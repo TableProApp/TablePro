@@ -24,7 +24,7 @@ impl EditRefusal {
             Self::NoColumns => None,
             Self::Saving => Some(gettext("Wait for the changes to finish saving")),
             Self::NotCopyable => Some(gettext(
-                "Rows of this result can't be duplicated, since some values were read as text",
+                "Rows of this result can’t be duplicated, since some values were read as text",
             )),
         }
     }

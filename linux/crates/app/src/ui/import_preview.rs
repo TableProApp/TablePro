@@ -50,8 +50,8 @@ pub(crate) fn import_preview_dialog(preview: &ImportPreview, drivers: &DriverReg
         .child(&list)
         .build();
     dialog.set_extra_child(Some(&scrolled));
-    dialog.add_response(CANCEL, &crate::i18n::gettext("Cancel"));
-    dialog.add_response(IMPORT, &crate::i18n::gettext("Import"));
+    dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
+    dialog.add_response(IMPORT, &crate::i18n::gettext("_Import"));
     dialog.set_response_appearance(IMPORT, adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some(CANCEL));
     dialog.set_close_response(CANCEL);
@@ -218,7 +218,7 @@ fn looser_tls(mode: TlsMode, new_connection: TlsMode) -> Option<String> {
     }
     if new_connection.verifies_host_name() && !mode.verifies_host_name() {
         return Some(crate::i18n::gettext(
-            "Connects over TLS without checking the server's name",
+            "Connects over TLS without checking the server’s name",
         ));
     }
     if new_connection == TlsMode::Strict && mode != TlsMode::Strict {

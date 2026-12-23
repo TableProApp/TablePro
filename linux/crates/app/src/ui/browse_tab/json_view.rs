@@ -62,7 +62,7 @@ impl JsonView {
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&stack));
         let root = adw::ToolbarView::builder().content(&toasts).build();
-        let stale = adw::Banner::new(&gettext("Couldn't refresh rows. Showing the last loaded page."));
+        let stale = adw::Banner::new(&gettext("Couldn’t refresh rows. Showing the last loaded page."));
         root.add_top_bar(&stale);
         let notice = adw::Banner::new("");
         notice.set_use_markup(false);
@@ -123,7 +123,7 @@ impl JsonView {
                 state.clear();
                 state.stack.set_visible_child_name("loading");
             }
-            ContentPage::Error(failure) => state.show_error(&gettext("Couldn't Load Rows"), &failure.message()),
+            ContentPage::Error(failure) => state.show_error(&gettext("Could Not Load Rows"), &failure.message()),
             ContentPage::Content => {
                 state.pending.replace(Some((generation, json_preview(grid))));
                 state.start_next();
@@ -146,7 +146,7 @@ impl State {
         };
         let Some(tasks) = self.tasks.as_ref() else {
             self.show_error(
-                &gettext("Can't Show Rows as JSON"),
+                &gettext("Could Not Show Rows as JSON"),
                 &gettext("Connect to a database first."),
             );
             return;
@@ -168,7 +168,7 @@ impl State {
                     Err(failure) => {
                         tracing::warn!(%failure, "JSON preview rendering failed");
                         state.show_error(
-                            &gettext("Can't Show Rows as JSON"),
+                            &gettext("Could Not Show Rows as JSON"),
                             &gettext("The JSON preview could not be created. Try refreshing the rows."),
                         );
                     }
@@ -195,9 +195,9 @@ impl State {
     fn show_encode_error(&self, error: EncodeError) {
         let (EncodeError::Undecodable { column } | EncodeError::NotXmlText { column }) = error;
         self.show_error(
-            &gettext("Can't Show Rows as JSON"),
+            &gettext("Could Not Show Rows as JSON"),
             &gettext_f(
-                "The column “{column}” holds a value TablePro couldn't read, so these rows have no JSON to show.",
+                "The column “{column}” holds a value TablePro couldn’t read, so these rows have no JSON to show.",
                 &[("column", &column)],
             ),
         );
@@ -277,12 +277,12 @@ fn loading_page() -> adw::StatusPage {
 }
 
 fn error_page(retry: Rc<impl Fn() + 'static>) -> adw::StatusPage {
-    let button = gtk::Button::with_label(&gettext("Try Again"));
+    let button = gtk::Button::with_mnemonic(&gettext("_Try Again"));
     button.add_css_class("suggested-action");
     button.set_halign(gtk::Align::Center);
     button.connect_clicked(move |_| retry());
     adw::StatusPage::builder()
-        .title(gettext("Couldn't Load Rows"))
+        .title(gettext("Could Not Load Rows"))
         .child(&button)
         .build()
 }

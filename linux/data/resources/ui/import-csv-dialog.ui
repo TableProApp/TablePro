@@ -17,7 +17,8 @@
             </property>
             <child type="end">
               <object class="GtkButton" id="import_button">
-                <property name="label" translatable="yes">Import</property>
+                <property name="label" translatable="yes">_Import</property>
+                <property name="use-underline">true</property>
                 <property name="sensitive">false</property>
                 <style>
                   <class name="suggested-action"/>
@@ -49,7 +50,7 @@
                 <child>
                   <object class="AdwSwitchRow" id="header_row">
                     <property name="title" translatable="yes">First Row Is a Header</property>
-                    <property name="subtitle" translatable="yes">Its values name the fields instead of being imported.</property>
+                    <property name="subtitle" translatable="yes">Its values name the fields instead of being imported</property>
                     <property name="active">true</property>
                   </object>
                 </child>

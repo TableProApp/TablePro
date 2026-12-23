@@ -32,7 +32,7 @@ pub(super) fn subtitle(entry: &Entry, now: SystemTime) -> String {
         parts.push(duration_text(micros));
     }
     if entry.cancelled {
-        parts.push(gettext("cancelled"));
+        parts.push(gettext("stopped"));
     } else if let Some(error) = &entry.error {
         parts.push(truncated(&error_text(error), ERROR_CHARS));
     } else if let Some(rows) = entry.rows_affected {
@@ -71,7 +71,7 @@ fn duration_text(micros: i64) -> String {
 /// What the status icon stands for, for a screen reader.
 pub(super) fn outcome_label(entry: &Entry) -> String {
     if entry.cancelled {
-        gettext("Cancelled")
+        gettext("Stopped")
     } else if entry.success {
         gettext("Succeeded")
     } else {

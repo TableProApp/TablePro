@@ -30,7 +30,7 @@
     </child>
     <child>
       <object class="AdwComboRow" id="row_height_row">
-        <property name="title" translatable="yes">Row Height</property>
+        <property name="title" translatable="yes">Row height</property>
         <property name="model">
           <object class="GtkStringList">
             <items>
@@ -63,7 +63,7 @@
     </child>
     <child>
       <object class="AdwComboRow" id="date_format_row">
-        <property name="title" translatable="yes">Date Format</property>
+        <property name="title" translatable="yes">Date format</property>
         <!-- No subtitle: its width would squeeze the chosen example. -->
         <property name="tooltip-text" translatable="yes">How cells show dates and timestamps. Copy and export use the original values.</property>
         <property name="model">
@@ -84,7 +84,7 @@
     </child>
     <child>
       <object class="AdwComboRow" id="default_sort_row">
-        <property name="title" translatable="yes">Default Sort</property>
+        <property name="title" translatable="yes">Default sort</property>
         <property name="subtitle" translatable="yes">How a table is ordered when it opens</property>
         <property name="model">
           <object class="GtkStringList">
@@ -99,7 +99,7 @@
     </child>
     <child>
       <object class="AdwComboRow" id="default_sort_direction_row">
-        <property name="title" translatable="yes">Default Sort Direction</property>
+        <property name="title" translatable="yes">Default sort direction</property>
         <property name="model">
           <object class="GtkStringList">
             <items>
@@ -112,7 +112,7 @@
     </child>
     <child>
       <object class="AdwComboRow" id="row_copy_format_row">
-        <property name="title" translatable="yes">Copy Rows As</property>
+        <property name="title" translatable="yes">Copy rows as</property>
         <property name="subtitle" translatable="yes">The format Copy writes when several rows are selected</property>
         <property name="model">
           <object class="GtkStringList">
@@ -142,12 +142,12 @@
     </child>
     <child>
       <object class="AdwActionRow" id="grid_font_row">
-        <property name="title" translatable="yes">Cell Font</property>
+        <property name="title" translatable="yes">Cell font</property>
         <property name="activatable-widget">grid_font_button</property>
         <child type="suffix">
           <object class="GtkFontDialogButton" id="grid_font_button">
             <accessibility>
-              <property name="label" translatable="yes">Cell Font</property>
+              <property name="label" translatable="yes">Cell font</property>
             </accessibility>
             <property name="valign">center</property>
             <property name="dialog">

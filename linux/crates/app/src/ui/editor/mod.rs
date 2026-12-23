@@ -1071,8 +1071,8 @@ impl SqlEditor {
                 "The file is loaded into this tab, and what is written here now is replaced. Undo brings it back.",
             )),
         );
-        dialog.add_response("cancel", &crate::i18n::gettext("Cancel"));
-        dialog.add_response("replace", &crate::i18n::gettext("Replace"));
+        dialog.add_response("cancel", &crate::i18n::gettext("_Cancel"));
+        dialog.add_response("replace", &crate::i18n::gettext("_Replace"));
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
         let weak = self.downgrade();
@@ -1156,10 +1156,10 @@ fn show_cursor_position(label: &gtk4::Label, view: &EditorView) {
 
 fn label_run_button(button: &gtk4::Button, has_selection: bool) {
     if has_selection {
-        button.set_label(&crate::i18n::gettext("Run Selection"));
+        button.set_label(&crate::i18n::gettext("_Run Selection"));
         button.set_tooltip_text(Some(&crate::i18n::gettext("Run the Selected Text")));
     } else {
-        button.set_label(&crate::i18n::gettext("Run"));
+        button.set_label(&crate::i18n::gettext("_Run"));
         button.set_tooltip_text(Some(&crate::i18n::gettext("Run the Script")));
     }
 }

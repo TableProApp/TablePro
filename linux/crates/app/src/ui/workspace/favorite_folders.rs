@@ -70,9 +70,9 @@ impl WorkspaceShell {
             (None, None) => gettext("New Folder"),
         };
         let verb = if rename.is_some() {
-            gettext("Rename")
+            gettext("_Rename")
         } else {
-            gettext("Create")
+            gettext("C_reate")
         };
         let dialog = adw::AlertDialog::new(Some(&title), None);
         let entry = adw::EntryRow::builder()
@@ -85,7 +85,7 @@ impl WorkspaceShell {
         let group = adw::PreferencesGroup::new();
         group.add(&entry);
         dialog.set_extra_child(Some(&group));
-        dialog.add_response("cancel", &gettext("Cancel"));
+        dialog.add_response("cancel", &gettext("_Cancel"));
         dialog.add_response("ok", &verb);
         dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("ok"));
@@ -114,8 +114,8 @@ impl WorkspaceShell {
                 "This folder and its subfolders will be deleted. Their saved queries will move to the top level.",
             )),
         );
-        dialog.add_response("cancel", &gettext("Cancel"));
-        dialog.add_response("delete", &gettext("Delete"));
+        dialog.add_response("cancel", &gettext("_Cancel"));
+        dialog.add_response("delete", &gettext("_Delete"));
         dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");

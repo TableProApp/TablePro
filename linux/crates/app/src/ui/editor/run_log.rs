@@ -205,12 +205,12 @@ fn failed_message(error: &DriverError, lost: bool, in_transaction: bool) -> Stri
     // transaction open, the next run is refused rather than reopening.
     if lost && in_transaction {
         message = crate::i18n::gettext_f(
-            "{error} This tab's connection was lost, so the server rolled back its open transaction.",
+            "{error} This tab’s connection was lost, so the server rolled back its open transaction.",
             &[("error", &message)],
         );
     } else if lost {
         message = crate::i18n::gettext_f(
-            "{error} This tab's connection was lost; the next run opens a new one.",
+            "{error} This tab’s connection was lost; the next run opens a new one.",
             &[("error", &message)],
         );
     }

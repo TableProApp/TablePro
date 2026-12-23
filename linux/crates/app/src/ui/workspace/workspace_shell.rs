@@ -1075,17 +1075,17 @@ impl WorkspaceShell {
             Some(DataModel::KeyValue) => (
                 gettext("Select a Key"),
                 gettext("Choose a key in the sidebar or open the editor."),
-                gettext("Open Editor"),
+                gettext("_Open Editor"),
             ),
             Some(DataModel::Document) => (
                 gettext("Select a Collection"),
                 gettext("Choose a collection in the sidebar or open the editor."),
-                gettext("Open Editor"),
+                gettext("_Open Editor"),
             ),
             Some(DataModel::Relational) | None => (
                 gettext("Select a Table"),
                 gettext("Choose a table in the sidebar or open the SQL editor."),
-                gettext("Open SQL Editor"),
+                gettext("_Open SQL Editor"),
             ),
         };
         imp.empty_page.set_title(&title);
@@ -1399,7 +1399,7 @@ mod tests {
             descendants(&shell.toast_overlay())
                 .iter()
                 .filter_map(|widget| widget.downcast_ref::<gtk::Label>())
-                .any(|label| label.label() == "That name is already used by another saved query.")
+                .any(|label| label.label() == "That name is already used by another saved query")
         })
         .expect("name conflict explained");
         wait_until(WAIT, || test.hold.live() == 0).expect("hold ended after failure");

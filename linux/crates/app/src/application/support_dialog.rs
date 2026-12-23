@@ -38,10 +38,10 @@ fn support_dialog(has_paid: bool) -> adw::AlertDialog {
         Some(&gettext("Support TablePro")),
         Some(&format!("{first}\n\n{second}")),
     );
-    dialog.add_response(CLOSE, &gettext("Close"));
-    dialog.add_response(SPONSOR, &gettext("Sponsor on GitHub"));
+    dialog.add_response(CLOSE, &gettext("_Close"));
+    dialog.add_response(SPONSOR, &gettext("_Sponsor on GitHub"));
     if !has_paid {
-        dialog.add_response(BUY, &gettext("Buy a License"));
+        dialog.add_response(BUY, &gettext("_Buy a License"));
         dialog.set_response_appearance(BUY, adw::ResponseAppearance::Suggested);
     }
     dialog.set_default_response(Some(CLOSE));

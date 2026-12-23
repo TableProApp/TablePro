@@ -14,7 +14,8 @@
               <object class="AdwHeaderBar">
                 <child type="start">
                   <object class="GtkToggleButton" id="select_button">
-                    <property name="label" translatable="yes">Select</property>
+                    <property name="label" translatable="yes">_Select</property>
+                    <property name="use-underline">true</property>
                     <property name="tooltip-text" translatable="yes">Select Queries</property>
                     <property name="active" bind-source="TableProHistoryDialog" bind-property="selecting" bind-flags="bidirectional|sync-create"/>
                   </object>
@@ -130,14 +131,16 @@
                     </child>
                     <child>
                       <object class="GtkMenuButton">
-                        <property name="label" translatable="yes">Export</property>
+                        <property name="label" translatable="yes">_Export</property>
+                        <property name="use-underline">true</property>
                         <property name="always-show-arrow">true</property>
                         <property name="menu-model">export_menu</property>
                       </object>
                     </child>
                     <child>
                       <object class="GtkButton">
-                        <property name="label" translatable="yes">Delete</property>
+                        <property name="label" translatable="yes">_Delete</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">history.delete-selected</property>
                         <style>
                           <class name="destructive-action"/>

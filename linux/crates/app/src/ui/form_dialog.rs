@@ -215,6 +215,7 @@ pub(crate) mod tests {
         adw::init().expect("libadwaita initialises under the test backend");
         let (form, dialog) = FormDialog::new("Add Index", "_Add");
 
+        crate::test_support::assert_button_access_keys(&dialog);
         assert_eq!(dialog.default_widget().as_ref(), Some(form.submit.upcast_ref()));
         assert!(!form.submit.is_sensitive());
         assert_eq!(form.caption(), None);

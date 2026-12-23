@@ -91,8 +91,8 @@ impl KeywordPrompt {
         content.append(&group);
         content.append(&message);
         alert.set_extra_child(Some(&content));
-        alert.add_response("cancel", &gettext("Cancel"));
-        alert.add_response(SET, &gettext("Set"));
+        alert.add_response("cancel", &gettext("_Cancel"));
+        alert.add_response(SET, &gettext("_Set"));
         alert.set_response_appearance(SET, adw::ResponseAppearance::Suggested);
         alert.set_default_response(Some(SET));
         alert.set_close_response("cancel");

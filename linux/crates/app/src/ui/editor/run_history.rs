@@ -48,7 +48,7 @@ pub fn history_entry(
 
 fn timed_out_text(limit: TimeLimit) -> String {
     match limit {
-        TimeLimit::Connection => crate::i18n::gettext("The statement ran past this connection's Custom Query Timeout."),
+        TimeLimit::Connection => crate::i18n::gettext("The statement ran past this connection’s Custom Query Timeout."),
         TimeLimit::Preferences => crate::i18n::gettext("The statement ran past the query timeout in Preferences."),
         TimeLimit::Other => crate::i18n::gettext("The statement ran past its time limit."),
     }
@@ -132,7 +132,7 @@ mod tests {
         for (limit, text) in [
             (
                 TimeLimit::Connection,
-                "The statement ran past this connection's Custom Query Timeout.",
+                "The statement ran past this connection’s Custom Query Timeout.",
             ),
             (
                 TimeLimit::Preferences,

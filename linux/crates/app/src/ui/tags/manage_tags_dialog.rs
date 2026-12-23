@@ -47,7 +47,8 @@ impl ManageTagsDialog {
             ))
             .build();
         let new_tag = gtk::Button::builder()
-            .label(crate::i18n::gettext("New Tag"))
+            .label(crate::i18n::gettext("_New Tag"))
+            .use_underline(true)
             .halign(gtk::Align::Center)
             .build();
         new_tag.set_css_classes(&["pill", "suggested-action"]);
@@ -237,8 +238,8 @@ pub(super) fn delete_alert(tag: &ConnectionTag, count: usize) -> adw::AlertDialo
         )),
         body.as_deref(),
     );
-    dialog.add_response(CANCEL, &crate::i18n::gettext("Cancel"));
-    dialog.add_response(DELETE, &crate::i18n::gettext("Delete"));
+    dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
+    dialog.add_response(DELETE, &crate::i18n::gettext("_Delete"));
     dialog.set_response_appearance(DELETE, adw::ResponseAppearance::Destructive);
     dialog.set_default_response(Some(CANCEL));
     dialog.set_close_response(CANCEL);

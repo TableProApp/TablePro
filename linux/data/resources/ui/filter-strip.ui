@@ -73,7 +73,8 @@
                     <property name="spacing">6</property>
                     <child>
                       <object class="GtkButton" id="clear_button">
-                        <property name="label" translatable="yes">Clear All</property>
+                        <property name="label" translatable="yes">C_lear All</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">filter.clear</property>
                         <style>
                           <class name="flat"/>
@@ -82,7 +83,8 @@
                     </child>
                     <child>
                       <object class="GtkButton" id="apply_button">
-                        <property name="label" translatable="yes">Apply</property>
+                        <property name="label" translatable="yes">_Apply</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">filter.apply</property>
                         <style>
                           <class name="suggested-action"/>
@@ -161,7 +163,8 @@
                             </child>
                             <child>
                               <object class="GtkButton" id="add_rule_button">
-                                <property name="label" translatable="yes">Add Rule</property>
+                                <property name="label" translatable="yes">Add _Rule</property>
+                                <property name="use-underline">true</property>
                                 <property name="halign">start</property>
                                 <property name="action-name">filter.add-rule</property>
                                 <style>

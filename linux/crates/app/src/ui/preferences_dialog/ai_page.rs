@@ -259,9 +259,9 @@ impl AiPage {
         let compatible = provider == Some(AiProvider::OpenAiCompatible);
         imp.address_row.set_visible(compatible);
         imp.key_row.set_title(&if compatible {
-            crate::i18n::gettext("API Key (optional)")
+            crate::i18n::gettext("API key (optional)")
         } else {
-            crate::i18n::gettext("API Key")
+            crate::i18n::gettext("API key")
         });
         imp.key_row.set_text("");
         imp.key_state.set_visible(false);
@@ -542,7 +542,7 @@ mod tests {
             default,
             "saved on first use"
         );
-        assert_eq!(imp.key_row.title(), "API Key");
+        assert_eq!(imp.key_row.title(), "API key");
 
         imp.model_row.set_text("claude-haiku-5-5");
         assert_eq!(settings.get().ai_model(AiProvider::Anthropic), "claude-haiku-5-5");
@@ -648,7 +648,7 @@ mod tests {
         imp.address_row.set_text("http://gpu-box:11434/v1");
 
         assert!(imp.address_row.is_visible());
-        assert_eq!(imp.key_row.title(), "API Key (optional)");
+        assert_eq!(imp.key_row.title(), "API key (optional)");
         assert_eq!(
             settings.get().ai_base_url(AiProvider::OpenAiCompatible),
             "http://gpu-box:11434/v1"

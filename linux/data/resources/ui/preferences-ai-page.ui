@@ -25,13 +25,13 @@
         <property name="description" translatable="yes">The API key is kept in the keyring.</property>
         <child>
           <object class="AdwEntryRow" id="address_row">
-            <property name="title" translatable="yes">Server Address</property>
+            <property name="title" translatable="yes">Server address</property>
             <property name="input-purpose">url</property>
           </object>
         </child>
         <child>
           <object class="AdwPasswordEntryRow" id="key_row">
-            <property name="title" translatable="yes">API Key</property>
+            <property name="title" translatable="yes">API key</property>
             <property name="show-apply-button">true</property>
             <child type="suffix">
               <object class="GtkLabel" id="key_state">

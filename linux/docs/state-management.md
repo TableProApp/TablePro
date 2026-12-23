@@ -33,7 +33,7 @@ Windows share nothing but `AppServices`. CI fails on a `thread_local!` under `cr
 
 **A failed read is asked again on the next link.** `FailedRequests` holds the kinds whose last accepted reply failed. When `link_changes` reports a newer `LinkGeneration`, the tab asks those again on the new connection; a reply that failed after the link had already moved is asked again at once. A tab whose reads all landed keeps its rows. A browse tab's row count is not asked again: it can run for its whole deadline, so it runs only when the estimate or the user asks.
 
-**Content stays through a failed read.** A browse or structure tab tracks its read with `ContentLoad`. The spinner shows only until the first read lands; a read of the content on screen keeps it there and spins the tab's page in the tab bar, and a failure then leaves it under a `StaleBanner` with Retry. The error page, with Try Again, is for a tab with nothing to show, or whose failed read asked for other rows than the ones on screen.
+**Content stays through a failed read.** A browse or structure tab tracks its read with `ContentLoad`. The spinner shows only until the first read lands; a read of the content on screen keeps it there and spins the tab's page in the tab bar, and a failure then leaves it under a `StaleBanner` with Try Again. The error page, with Try Again, is for a tab with nothing to show, or whose failed read asked for other rows than the ones on screen.
 
 **The catalog belongs to the session.** `SchemaCatalog` (`core/crates/session/src/session/schema_catalog.rs`) holds the schemas, each scope's objects and each table's columns. Views read through `Session::schemas`, `objects` and `columns`, or `refresh_objects` and `refresh_columns` to fetch again. Callers that ask for the same thing at once share one fetch, a fetch runs as its own task so a view that closes does not stop it, and a failed refresh keeps the list it had. A schema change calls `invalidate_table`, which marks the table stale and keeps its data until the next fetch lands. The sidebar's Refresh, and an editor run that sent DDL or a commit (`catalog_change::changes_catalog`), cannot name the tables they touched: they call `invalidate_columns`, which does the same for every table, and read the object lists again. A failed read leaves the sidebar's list under a banner with Retry until a read lands.
 
@@ -42,7 +42,7 @@ Windows share nothing but `AppServices`. CI fails on a `thread_local!` under `cr
 **A structure save is reviewed before it starts.** `WorkspaceHandle::save` is the one route for a tab's Save and Ctrl+S and for a close that chose Save, so the review is never skipped. For a structure tab it plans the draft with the session's `DdlDialect` into a `ChangeReview` before it takes anything from the tracker or opens a `SaveLedger` entry:
 
 - The review dialog asks first when the plan loses something (a dropped column, index or foreign key, a type change, a table rebuild), or when the engine applies DDL statement by statement (`EngineProfile`, from the driver's `ddl_writes`) and the plan has more than one statement. Cancel is the default response.
-- After Apply the draft is planned again, and a plan that changed while the dialog was open is refused with `BuildDdlError::NotAsReviewed`. The save itself runs only a plan that `ChangeReview::matches`, so a connection replaced in the meantime never runs statements the user did not see.
+- After Save the draft is planned again, and a plan that changed while the dialog was open is refused with `BuildDdlError::NotAsReviewed`. The save itself runs only a plan that `ChangeReview::matches`, so a connection replaced in the meantime never runs statements the user did not see.
 - A tab has one review at a time. A second save while it is open gets `SaveRejection::InReview`.
 - Cancel returns `SaveRejection::ReviewDeclined`, which shows no alert. `CloseGuard` takes it as Keep Open and starts none of the saves after it.
 
@@ -160,7 +160,7 @@ The tab emits `transaction-changed` when that flips, and the workspace reads `Wo
 Its pure `SearchIndex` prepares names and ranks candidates on a blocking worker, with a limit of
 200 displayed results. Request stamps discard older index and search replies. A changed search
 cannot activate the old selection; Enter waits for the current results. Catalog updates preserve
-the selected object's identity, and failed reads retain the displayed content with Retry.
+the selected object's identity, and failed reads retain the displayed content with Try Again.
 
 The workspace closes the dialog when another session comes forward or the workspace shuts down.
 Closing stops watches and cancels delivery even while the workspace still retains the widget.

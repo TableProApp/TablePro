@@ -99,12 +99,12 @@ impl EditController {
         }
         match outcome {
             PasteOutcome::Nothing => grid.toast(gettext("The clipboard has no rows to paste.")),
-            PasteOutcome::Failed => grid.toast(gettext("Couldn't read the clipboard.")),
+            PasteOutcome::Failed => grid.toast(gettext("Couldn’t read the clipboard.")),
             PasteOutcome::TooLarge => grid.toast(gettext(
                 "The clipboard holds too much to paste. Import CSV takes large amounts of data.",
             )),
-            PasteOutcome::Unreadable(error) => self.alert(grid, &gettext("Couldn't Paste"), &unreadable_text(&error)),
-            PasteOutcome::Refused(error) => self.alert(grid, &gettext("Couldn't Paste"), &row_error_message(&error)),
+            PasteOutcome::Unreadable(error) => self.alert(grid, &gettext("Could Not Paste"), &unreadable_text(&error)),
+            PasteOutcome::Refused(error) => self.alert(grid, &gettext("Could Not Paste"), &row_error_message(&error)),
             PasteOutcome::Value(text) => match request.at {
                 Some(at) => self.paste_value(grid, at, text.as_deref()),
                 None => tracing::error!("a single value came back for a paste with no cell"),
@@ -195,11 +195,11 @@ impl EditController {
             &[("n", &format_thousands(count))],
         );
         let body = gettext(
-            "Each one is added as a new row that waits until you save. Import CSV, in the table's menu in the sidebar, writes large amounts of data straight to the table.",
+            "Each one is added as a new row that waits until you save. Import CSV, in the table’s menu in the sidebar, writes large amounts of data straight to the table.",
         );
         let dialog = adw::AlertDialog::new(Some(&title), Some(&body));
-        dialog.add_response("cancel", &gettext("Cancel"));
-        dialog.add_response("paste", &gettext("Paste"));
+        dialog.add_response("cancel", &gettext("_Cancel"));
+        dialog.add_response("paste", &gettext("_Paste"));
         dialog.set_response_appearance("paste", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("paste"));
         dialog.set_close_response("cancel");
@@ -287,7 +287,7 @@ fn unreadable_text(error: &ImportError) -> String {
             &[("line", &line.to_string()), ("limit", &limit.to_string())],
         ),
         ImportError::NotUtf8 { .. } | ImportError::Malformed { .. } | ImportError::NoColumns => {
-            gettext("The pasted text couldn't be read as rows.")
+            gettext("The pasted text couldn’t be read as rows.")
         }
     }
 }

@@ -18,8 +18,8 @@ pub(crate) fn ask_name(parent: Option<&impl IsA<gtk::Widget>>, query: &SavedQuer
     let group = adw::PreferencesGroup::new();
     group.add(&entry);
     dialog.set_extra_child(Some(&group));
-    dialog.add_response("cancel", &gettext("Cancel"));
-    dialog.add_response("rename", &gettext("Rename"));
+    dialog.add_response("cancel", &gettext("_Cancel"));
+    dialog.add_response("rename", &gettext("_Rename"));
     dialog.set_response_appearance("rename", adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some("rename"));
     dialog.set_close_response("cancel");
@@ -40,8 +40,8 @@ pub(crate) fn ask_deletion(parent: Option<&impl IsA<gtk::Widget>>, query: &Saved
         Some(&gettext_f("Delete “{name}”?", &[("name", &query.name)])),
         Some(&gettext("The saved query is deleted. This cannot be undone.")),
     );
-    dialog.add_response("cancel", &gettext("Cancel"));
-    dialog.add_response("delete", &gettext("Delete"));
+    dialog.add_response("cancel", &gettext("_Cancel"));
+    dialog.add_response("delete", &gettext("_Delete"));
     dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
     dialog.set_default_response(Some("cancel"));
     dialog.set_close_response("cancel");
@@ -80,8 +80,8 @@ pub(crate) fn ask_folder(
     choice.set_tooltip_text(names.get(at as usize).copied());
     let dialog = adw::AlertDialog::new(Some(&gettext_f("Move “{name}”", &[("name", &query.name)])), None);
     dialog.set_extra_child(Some(&choice));
-    dialog.add_response("cancel", &gettext("Cancel"));
-    dialog.add_response("move", &gettext("Move"));
+    dialog.add_response("cancel", &gettext("_Cancel"));
+    dialog.add_response("move", &gettext("_Move"));
     dialog.set_response_appearance("move", adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some("move"));
     dialog.set_close_response("cancel");
