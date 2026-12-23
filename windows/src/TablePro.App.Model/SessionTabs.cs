@@ -16,12 +16,13 @@ public static class SessionTabs
         int selected) =>
         Without(tabs, selected, tab => tab is { Kind: TabKind.Terminal, KeepsRunning: false });
 
-    // A second tab on the same thing. The file, the unsaved edits and the open transaction stay with the first.
+    // A second tab on the same thing. Its name, its file, the unsaved edits and the open transaction stay with the first.
     public static SessionTab Copy(SessionTab tab)
     {
         ArgumentNullException.ThrowIfNull(tab);
         return tab with
         {
+            CustomTitle = null,
             FilePath = null,
             FileStamp = null,
             FileUnsaved = false,

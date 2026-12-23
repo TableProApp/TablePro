@@ -208,10 +208,22 @@ public sealed partial class DataGridView
             case VirtualKey.Enter when control || !_editor.AcceptsReturn:
                 Commit(refocus: true);
                 return true;
-            // Ctrl+Tab is the window's, for the next tab, once the host takes the text. The editor stays, since the window
-            // hears the key from it, and closes as the grid leaves.
+            // Ctrl+Tab is the window's, for the next tab, once the host takes the text. The window hears the key from the
+            // editor, which closes after it, in a window with no other tab too.
             case VirtualKey.Tab when control:
-                return !Apply();
+                if (!Apply())
+                {
+                    return true;
+                }
+                var session = _editSession;
+                DispatcherQueue.TryEnqueueUi(() =>
+                {
+                    if (session == _editSession && IsEditing)
+                    {
+                        Commit(EditorFocused);
+                    }
+                });
+                return false;
             case VirtualKey.Tab:
                 // As NSTableView moves a field editor on: the next cell in the row is edited.
                 var next = edit.Column + (shift ? -1 : 1);

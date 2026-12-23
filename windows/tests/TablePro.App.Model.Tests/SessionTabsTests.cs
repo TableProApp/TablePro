@@ -85,12 +85,13 @@ public sealed class SessionTabsTests
     }
 
     [Fact]
-    public void ACopyLeavesTheFileTheEditsAndTheTransactionWithTheFirstTab()
+    public void ACopyLeavesTheNameTheFileTheEditsAndTheTransactionWithTheFirstTab()
     {
         var tab = new SessionTab
         {
             Kind = TabKind.Query,
             Title = "report.sql",
+            CustomTitle = "Monthly",
             Sql = "SELECT 1",
             Database = "shop",
             FilePath = "/tmp/report.sql",

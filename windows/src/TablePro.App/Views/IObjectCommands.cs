@@ -19,7 +19,8 @@ internal interface IObjectCommands
 
     bool CanDrop(ObjectEntry entry);
 
-    void Open(ObjectEntry entry);
+    // False for an object with nothing to open.
+    bool Open(ObjectEntry entry);
 
     void OpenInNewTab(ObjectEntry entry);
 

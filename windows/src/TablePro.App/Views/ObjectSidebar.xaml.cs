@@ -463,7 +463,12 @@ public sealed partial class ObjectSidebar : UserControl
             // A table's row opens it; only its chevron opens the columns under it.
             case ObjectNodeKind.Item:
                 args.Handled = true;
-                Open(node);
+                if (Open(node))
+                {
+                    // The path is the tab's now, which can be of another session's object.
+                    return;
+                }
+
                 break;
             case ObjectNodeKind.ShowAll when node.Folder is { } folder:
                 ShowList(
@@ -503,13 +508,7 @@ public sealed partial class ObjectSidebar : UserControl
         }
     }
 
-    private void Open(ObjectNode node)
-    {
-        if (node.Entry is { } entry)
-        {
-            _commands.Open(entry);
-        }
-    }
+    private bool Open(ObjectNode node) => node.Entry is { } entry && _commands.Open(entry);
 
     private void MarkPending(IEnumerable<ObjectNode> nodes)
     {

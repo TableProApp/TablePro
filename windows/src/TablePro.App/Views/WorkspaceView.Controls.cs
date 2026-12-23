@@ -67,7 +67,7 @@ public sealed partial class WorkspaceView : IObjectCommands
     bool IObjectCommands.IsSavingPending => _savingPending;
 
     // Rows open a table tab, code a definition tab; an unknown kind has nothing to open.
-    void IObjectCommands.Open(ObjectEntry entry)
+    bool IObjectCommands.Open(ObjectEntry entry)
     {
         if (ObjectFolders.HasRows(entry.Kind))
         {
@@ -84,9 +84,14 @@ public sealed partial class WorkspaceView : IObjectCommands
             UncoverTabs();
             OpenKey(entry);
         }
+        else
+        {
+            return false;
+        }
 
         // Its tab can be in front already, while the tree shows a row picked since.
         FollowActiveTab();
+        return true;
     }
 
     void IObjectCommands.OpenInNewTab(ObjectEntry entry)

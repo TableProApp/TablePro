@@ -727,7 +727,7 @@ public sealed partial class WorkspaceView : UserControl
 
         if (tab.Kind == TabKind.Query)
         {
-            tab = QueryTitles.Reopened(tab, TakenQueryTitles(), Strings.Get("QueryTabTitle"));
+            tab = tab with { Title = QueryTitles.Next(TakenQueryTitles(), Strings.Get("QueryTabTitle")) };
         }
 
         Restore(tab, _tabManager.IndexOf(item) + 1);

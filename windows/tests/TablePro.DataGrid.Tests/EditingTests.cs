@@ -274,7 +274,8 @@ public sealed class EditingTests
 
         refused = false;
         Assert.False(grid.HandleEditorKey(VirtualKey.Tab, control: true, shift: false));
-        Assert.True(grid.CommitEdit());
+        Assert.True(grid.IsEditing);
+        await SettleAsync(grid);
 
         Assert.False(grid.IsEditing);
         Assert.Equal<string>(["typed", "typed"], texts);
