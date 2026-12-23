@@ -362,8 +362,8 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "CKRecord.ID raises past 255 UTF-16 units. Go through SyncRecordMapper.recordID(type:id:in:), or CloudKitRecordID.make(name:in:) for a name the core engine gives."
     severity: error
-  # One builder sets every alert's keys, so Return and Escape answer the same way in each. The four files after the
-  # builders still raise their own; drop each from the list when it moves over. Apps outside `apple/TablePro` have none.
+  # One builder sets every alert's keys, so Return and Escape answer the same way in each. Apps outside `apple/TablePro`
+  # don't have it.
   alert_outside_builder:
     name: "Alert Outside The Builder"
     regex: '\bNSAlert\(|(?<!Self)(?<!RequestAlert)\.(?:alert|confirmationDialog)\(|^\s*(?:alert|confirmationDialog)\('
@@ -371,7 +371,6 @@ custom_rules:
       - '.*/(Packages|Plugins|TableProMobile)/'
       - '.*/[^/]*Tests/'
       - '.*/(AlertHelper|ErrorAlert)\.swift$'
-      - '.*/(FilterBar|StoragePartsView|TransferProgressView|ImportProgressView)\.swift$'
     excluded_match_kinds: [comment, doccomment]
     message: "Ask with .messageAlert or AlertHelper, and say a failure with .errorAlert or AlertHelper.showError."
     severity: error

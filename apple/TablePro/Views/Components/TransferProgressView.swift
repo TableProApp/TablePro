@@ -65,15 +65,25 @@ internal struct TransferStopButton: View {
         .keyboardShortcut(.cancelAction)
         .secondaryActionStyle()
         .disabled(stopping)
-        .alert(policy.confirmationTitle, isPresented: $isConfirming) {
-            Button(policy.dismissButton, role: .cancel) {}
-            Button(policy.confirmButton, role: .destructive) {
+        .messageAlert(isPresented: $isConfirming) {
+            Self.request(for: policy) {
                 hasConfirmed = true
                 onStop()
             }
-        } message: {
-            Text(policy.consequence)
         }
+    }
+
+    internal static func request(
+        for policy: TransferStopPolicy,
+        onConfirm: @escaping @MainActor () -> Void
+    ) -> MessageAlertRequest {
+        .command(
+            policy.confirmationTitle,
+            message: policy.consequence,
+            verb: policy.confirmButton,
+            cancel: policy.dismissButton,
+            onConfirm: onConfirm
+        )
     }
 
     private var stopping: Bool {

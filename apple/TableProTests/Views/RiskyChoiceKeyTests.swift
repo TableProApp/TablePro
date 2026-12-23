@@ -69,6 +69,62 @@ struct RiskyChoiceKeyTests {
         #expect(alert.buttons.last?.hasDestructiveAction == true)
     }
 
+    @Test("Stopping an import that can still commit: neither outcome takes Return, and Roll Back is red")
+    func importStopWithACommit() throws {
+        var answers: [ImportStopChoice?] = []
+        let request = importStopRequest(canCommit: true) { answers.append($0) }
+        let alert = AlertHelper.makeAlert(try #require(request.content))
+        #expect(alert.messageText == "Stop Import?")
+        #expect(alert.buttons.map(\.title) == ["Stop and Commit", "Cancel", "Stop and Roll Back"])
+        #expect(alert.buttons.last?.hasDestructiveAction == true)
+        #expect(noButtonTakesReturn(alert))
+        for role in [AlertKind.Role.answer(0), .answer(1), .cancel] {
+            request.respond(AlertResult(role: role, suppressed: false, withdrawn: false))
+        }
+        #expect(answers == [.commit, .rollBack, nil])
+    }
+
+    @Test("Stopping any other import is the command that was chosen, and it rolls back what it can")
+    func importStopWithoutACommit() throws {
+        var answers: [ImportStopChoice?] = []
+        let request = importStopRequest(canCommit: false) { answers.append($0) }
+        #expect(request.content?.kind == .command("Stop Import"))
+        request.respond(AlertResult(role: .answer(0), suppressed: false, withdrawn: false))
+        #expect(answers == [.rollBack])
+    }
+
+    @Test("An import whose question goes away with its sheet is stopped, not resumed")
+    func importStopWithdrawn() {
+        var answers = 0
+        var abandoned = 0
+        let request = importStopRequest(canCommit: true, abandon: { abandoned += 1 }, answer: { _ in answers += 1 })
+        request.respond(AlertResult(role: .cancel, suppressed: false, withdrawn: true))
+        #expect(answers == 0)
+        #expect(abandoned == 1)
+    }
+
+    private func importStopRequest(
+        canCommit: Bool,
+        abandon: @escaping @MainActor () -> Void = {},
+        answer: @escaping @MainActor (ImportStopChoice?) -> Void
+    ) -> MessageAlertRequest {
+        var ledger = ImportLedger()
+        ledger.currentState = canCommit ? .open : .idle
+        ledger.holder = canCommit ? .owned : .none
+        ledger.effects[0] = ImportFileEffect(index: 0, table: "orders", rollback: .transactional, admittedWrite: true)
+        return ImportStopButton.request(for: ImportStopQuestion(generation: 1, ledger: ledger), answer: answer, abandon: abandon)
+    }
+
+    @Test("A transfer's Stop is the command that was chosen, and Cancel Backup? is left with Continue")
+    func transferStop() {
+        let backup = TransferStopButton.request(for: TransferJob.backup(databaseCount: 1).stopPolicy) {}
+        #expect(backup.content?.title == "Cancel Backup?")
+        #expect(backup.content?.message == "The partial backup file is removed.")
+        #expect(backup.content?.kind == .command("Cancel Backup", cancel: "Continue"))
+        let export = TransferStopButton.request(for: TransferJob.export.stopPolicy) {}
+        #expect(export.content?.kind == .command("Stop Export", cancel: "Cancel"))
+    }
+
     @Test("Words Match and Confirm in the key checks take no Return, and Cancel takes Escape")
     func identityChecks() {
         let keys = [
