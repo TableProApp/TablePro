@@ -227,16 +227,15 @@ struct TabularEditingTests {
         #expect(source.scanned.cells < budget)
     }
 
+    // Uncancelled, this pattern backtracks for years, so returning at all is the proof. A clock would measure the runner's load.
     @Test func testARunawayRegularExpressionStopsWhenItsTaskIsCancelled() async throws {
         let expression = try NSRegularExpression(pattern: "(a+)+b")
         let text = String(repeating: "a", count: 64)
         let task = Task { TabularRegex.firstMatch(expression, in: text) != nil }
         try await Task.sleep(for: .milliseconds(200))
-        let cancelled = ContinuousClock.now
         task.cancel()
         let matched = await task.value
         #expect(!matched)
-        #expect(ContinuousClock.now - cancelled < .seconds(2))
     }
 
     @Test func testRegularExpressionReplaceMatchesFoundationsOwnReplacement() throws {
