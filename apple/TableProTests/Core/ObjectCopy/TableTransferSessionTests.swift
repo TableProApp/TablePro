@@ -40,12 +40,13 @@ struct TableTransferSessionTests {
 
     // `columns` answers for a table on one database.
     private static func session(
-        source: DatabaseEndpoint = Self.source,
+        source: DatabaseEndpoint? = nil,
         schemas: [String] = [],
         tables: @escaping @MainActor (String?) throws -> [String] = { _ in ["clicks", "orders", "users"] },
         columns: @escaping @MainActor (String, String) -> [String] = { _, _ in ["id", "name"] }
     ) -> TableTransferSession {
-        TableTransferSession(
+        let source = source ?? Self.source
+        return TableTransferSession(
             source: source,
             sourceConnection: DatabaseConnection(
                 id: source.connectionId, name: source.connectionName, type: source.databaseType
@@ -133,7 +134,7 @@ struct TableTransferSessionTests {
         })
         let seed = Self.ticked("orders", "clicks", "users")
         await transfer.adopt(TableTransferInput(seed: seed, target: nil))
-        #expect(transfer.match(for: "orders") == .none)
+        #expect(transfer.match(for: "orders") == .noTarget)
 
         await transfer.adopt(TableTransferInput(seed: seed, target: Self.warehouse))
         #expect(transfer.match(for: "orders") == .mapped(count: 1, skipped: 1))

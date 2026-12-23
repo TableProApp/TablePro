@@ -42,7 +42,7 @@ internal struct CopyObjectsConfigureView: View {
         VStack(alignment: .leading, spacing: 16) {
             ChoiceTiles(
                 label: String(localized: "Copy"),
-                tiles: session.choices.map(Self.tile(for:)),
+                tiles: session.choices.map { Self.tile(for: $0) },
                 selection: $session.choice
             )
             .accessibilityIdentifier("copy-objects-content")

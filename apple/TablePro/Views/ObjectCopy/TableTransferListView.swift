@@ -65,7 +65,7 @@ internal struct TableTransferListView: View {
     @ViewBuilder
     private func matchSummary(for table: String) -> some View {
         switch transfer.match(for: table) {
-        case .none:
+        case .noTarget:
             EmptyView()
         case .reading:
             ProgressView()

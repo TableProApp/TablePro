@@ -18,7 +18,7 @@ internal struct TableTransferInput: Equatable {
 // another's. It reads any engine, so it is the only choice where the object copy has no SQL to write.
 @MainActor
 internal final class TableTransferSession: ObservableObject {
-    internal struct Reader {
+    internal struct Reader: Sendable {
         internal var schemas: @MainActor (DatabaseEndpoint, DatabaseConnection) async throws -> [String]
         internal var tables: @MainActor (DatabaseScope, DatabaseConnection) async throws -> [TableInfo]
         internal var columns: @MainActor (String, DatabaseScope) async throws -> [String]
@@ -240,8 +240,7 @@ internal final class TableTransferSession: ObservableObject {
     }
 
     internal enum Match: Equatable {
-        // No target to match against yet.
-        case none
+        case noTarget
         case reading
         case noTable
         case noColumns
@@ -249,7 +248,7 @@ internal final class TableTransferSession: ObservableObject {
     }
 
     internal func match(for table: String) -> Match {
-        guard usableTarget != nil else { return .none }
+        guard usableTarget != nil else { return .noTarget }
         guard targetColumns[catalogName: table] != nil else { return columnReads > 0 ? .reading : .noTable }
         let pairs = mapping(for: table)
         guard !pairs.isEmpty else { return .noColumns }
@@ -432,7 +431,7 @@ internal final class TableTransferSession: ObservableObject {
 }
 
 internal extension TableTransferSession.Reader {
-    @MainActor static let live = Self(
+    static let live = Self(
         schemas: { endpoint, connection in
             try await ObjectCopyCatalog().schemas(in: endpoint, connection: connection)
         },
