@@ -176,12 +176,12 @@ extension DataGridViewController {
             context
         ))
         items.append(menuItem(
-            String(format: String(localized: "Open %@"), info.referencedTable),
-            #selector(openForeignKeyFromMenu(_:)),
+            String(localized: "Go to Referenced Row"),
+            #selector(goToReferencedRow(_:)),
             context
         ))
         items.append(menuItem(
-            String(format: String(localized: "Open %@ in New Tab"), info.referencedTable),
+            String(localized: "Go to Referenced Row in New Tab"),
             #selector(openForeignKeyInNewTabFromMenu(_:)),
             context
         ))
@@ -269,7 +269,6 @@ extension DataGridViewController {
         #selector(DataGridViewController.openValueEditorFromMenu(_:)),
         #selector(DataGridViewController.chooseForeignKeyRowFromMenu(_:)),
         #selector(DataGridViewController.previewForeignKeyFromMenu(_:)),
-        #selector(DataGridViewController.openForeignKeyFromMenu(_:)),
         #selector(DataGridViewController.openForeignKeyInNewTabFromMenu(_:)),
         #selector(DataGridViewController.applySetValueFromMenu(_:)),
         #selector(DataGridViewController.removeFieldFromMenu(_:)),
@@ -343,7 +342,8 @@ extension DataGridViewController {
         toggleForeignKeyPreview()
     }
 
-    @objc func openForeignKeyFromMenu(_ sender: Any?) {
+    // Navigate's item too, which acts on the active cell.
+    @objc func goToReferencedRow(_ sender: Any?) {
         openForeignKey(from: sender, intent: .follow)
     }
 

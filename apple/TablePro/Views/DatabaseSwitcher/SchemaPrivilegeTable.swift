@@ -77,8 +77,9 @@ struct SchemaPrivilegeTable: View {
                     .padding(.vertical, 4)
                     .background(offset.isMultiple(of: 2) ? Color.clear : Color(nsColor: .alternatingContentBackgroundColors[1]))
                     .contextMenu {
-                        Button(String(localized: "Remove Role")) { model.removeGrantee(row.grantee) }
-                            .disabled(!model.canRemoveGrantee(row.grantee))
+                        if model.canRemoveGrantee(row.grantee) {
+                            Button(String(localized: "Remove Role")) { model.removeGrantee(row.grantee) }
+                        }
                     }
                 }
             }

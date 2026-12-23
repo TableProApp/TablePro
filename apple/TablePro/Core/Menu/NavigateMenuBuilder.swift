@@ -77,6 +77,15 @@ enum NavigateMenuBuilder {
                 .jumpToColumn,
                 action: #selector(MainSplitViewController.jumpToColumn(_:)),
                 keyboard: keyboard
+            ),
+            MenuItemFactory.item(
+                .previewFKReference,
+                action: #selector(MainSplitViewController.previewFKReference(_:)),
+                keyboard: keyboard
+            ),
+            MenuItemFactory.item(
+                String(localized: "Go to Referenced Row"),
+                action: #selector(MainSplitViewController.goToReferencedRow(_:))
             )
         ]
         return MenuItemFactory.menu(title, items: history + tabItems(keyboard: keyboard) + connections)

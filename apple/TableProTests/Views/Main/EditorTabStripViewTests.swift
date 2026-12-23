@@ -256,7 +256,7 @@ struct EditorTabStripViewTests {
         let names = view.accessibilityCustomActions()?.map(\.name) ?? []
         #expect(names.contains(String(localized: "Close Tab")))
         #expect(names.contains(String(localized: "Pin Tab")))
-        #expect(!names.contains(String(localized: "Keep Open")))
+        #expect(!names.contains(String(localized: "Keep Tab Open")))
         #expect(!names.contains(String(localized: "Rename Tab")))
     }
 

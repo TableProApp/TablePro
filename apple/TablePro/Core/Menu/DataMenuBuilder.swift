@@ -11,6 +11,7 @@ enum DataMenuBuilder {
     // Retained for the app's lifetime: `NSMenu.delegate` is unowned.
     private static let delegate = DataMenuDelegate()
     private static let autoRefreshDelegate = TableAutoRefreshMenuDelegate()
+    private static let displayFormatDelegate = ColumnDisplayFormatMenuDelegate()
 
     static var title: String {
         String(localized: "menu.data", defaultValue: "Data", comment: "The Data menu in the menu bar")
@@ -55,6 +56,7 @@ enum DataMenuBuilder {
                 String(localized: "Don't Sort"),
                 action: #selector(GridSortCommandResponding.clearSortFromDataMenu(_:))
             ),
+            columnSubmenu(),
             MenuItemFactory.separator,
             MenuItemFactory.item(
                 .previewSQL,
@@ -128,6 +130,70 @@ enum DataMenuBuilder {
                 .setCellsToValue,
                 action: #selector(SetValueCommandResponding.setCellsToValue(_:)),
                 keyboard: keyboard
+            )
+        ])
+    }
+
+    // The column header's menu, for the active cell's column. Hidden columns come back from View > Columns.
+    private static func columnSubmenu() -> NSMenuItem {
+        let displayAs = MenuItemFactory.submenu(String(localized: "Display As"), items: [])
+        displayAs.submenu?.delegate = displayFormatDelegate
+        return MenuItemFactory.submenu(String(localized: "Column"), items: [
+            MenuItemFactory.item(
+                String(localized: "Select Column"),
+                action: #selector(DataGridViewController.selectColumnFromMenu(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Copy Column Name"),
+                action: #selector(DataGridViewController.copyColumnNameFromMenu(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Copy Column Values"),
+                action: #selector(DataGridViewController.copyColumnValuesFromMenu(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Fill Column…"),
+                action: #selector(DataGridViewController.fillColumnFromMenu(_:))
+            ),
+            MenuItemFactory.separator,
+            MenuItemFactory.item(
+                String(localized: "Filter with Column"),
+                action: #selector(DataGridViewController.filterWithColumnFromMenu(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Filter by Value…"),
+                action: #selector(DataGridViewController.filterValuesFromMenu(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Clear Value Filter"),
+                action: #selector(DataGridViewController.clearValueFilterFromMenu(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Clear All Value Filters"),
+                action: #selector(DataGridViewController.clearAllValueFiltersFromMenu(_:))
+            ),
+            MenuItemFactory.separator,
+            displayAs,
+            MenuItemFactory.separator,
+            MenuItemFactory.item(
+                String(localized: "Size to Fit"),
+                action: #selector(DataGridViewController.sizeColumnToFitFromMenu(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Size All Columns to Fit"),
+                action: #selector(DataGridViewController.sizeAllColumnsToFitFromMenu(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Hide Column"),
+                action: #selector(DataGridViewController.hideColumnFromMenu(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Freeze Up to This Column"),
+                action: #selector(DataGridViewController.freezeColumnsFromMenu(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Unfreeze Columns"),
+                action: #selector(DataGridViewController.unfreezeColumnsFromMenu(_:))
             )
         ])
     }

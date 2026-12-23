@@ -149,15 +149,15 @@ if #available(macOS 14.0, *) {
         let comparable = session.dataPlans
             .filter { selected.contains($0.id) && $0.isComparable }
             .map { $0.id }
-        Button("Include") {
-            setEnabled(true, forIds: comparable)
+        if !comparable.isEmpty {
+            Button("Include") {
+                setEnabled(true, forIds: comparable)
+            }
+            Button("Exclude") {
+                setEnabled(false, forIds: comparable)
+            }
+            Divider()
         }
-        .disabled(comparable.isEmpty)
-        Button("Exclude") {
-            setEnabled(false, forIds: comparable)
-        }
-        .disabled(comparable.isEmpty)
-        Divider()
         Button("Include Every Table") {
             session.setAllPlansEnabled(true)
         }

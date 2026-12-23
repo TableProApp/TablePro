@@ -103,6 +103,37 @@ internal extension MainSplitViewController {
         return manager.canPromotePreviewTab(id: id)
     }
 
+    // `NSWindow` declares this selector for its own tabs, which a connection window never has. This controller answers first.
+    @objc func moveTabToNewWindow(_ sender: Any?) {
+        guard let workspace = workspaces.selected,
+              let id = workspace.sessionState?.tabManager.selectedTab?.id,
+              Self.canMoveTabToNewWindow(id, from: workspace)
+        else { return }
+        WindowManager.shared.openTabInNewWindow(connectionId: workspace.connectionId, tabId: id)
+    }
+
+    var canMoveSelectedTabToNewWindow: Bool {
+        guard let workspace = workspaces.selected,
+              let id = workspace.sessionState?.tabManager.selectedTab?.id
+        else { return false }
+        return Self.canMoveTabToNewWindow(id, from: workspace)
+    }
+
+    private static func canMoveTabToNewWindow(_ id: UUID, from workspace: ConnectionWorkspace) -> Bool {
+        guard let sessionState = workspace.sessionState,
+              let tab = sessionState.tabManager.tabs.first(where: { $0.id == id })
+        else { return false }
+        return EditorTabDetachPolicy.canDetach(
+            tabType: tab.tabType,
+            tabCount: sessionState.tabManager.tabs.count,
+            hasUnsavedWork: sessionState.coordinator.hasUnsavedWork(forTab: id),
+            isBusy: sessionState.coordinator.holdsWorkThatCannotMove(tab),
+            // Not the driver handle, which stays installed through a reconnect and after the monitor gives up.
+            isConnected: DatabaseManager.shared.activeSessions[workspace.connectionId]?
+                .reportedStatus.isConnected == true
+        )
+    }
+
     // The strip holds the field, so a hidden bar shows for the edit and goes again once it ends.
     @objc func renameEditorTab(_ sender: Any?) {
         guard let workspace = workspaces.selected,
@@ -229,19 +260,8 @@ internal extension MainSplitViewController {
                 WindowManager.shared.openTabInNewWindow(connectionId: connectionId, tabId: id, droppedAt: dropPoint)
             },
             canTearOff: { [weak workspace] id in
-                guard let workspace,
-                      let sessionState = workspace.sessionState,
-                      let tab = sessionState.tabManager.tabs.first(where: { $0.id == id })
-                else { return false }
-                return EditorTabDetachPolicy.canDetach(
-                    tabType: tab.tabType,
-                    tabCount: sessionState.tabManager.tabs.count,
-                    hasUnsavedWork: sessionState.coordinator.hasUnsavedWork(forTab: id),
-                    isBusy: sessionState.coordinator.holdsWorkThatCannotMove(tab),
-                    // Not the driver handle, which stays installed through a reconnect and after the monitor gives up.
-                    isConnected: DatabaseManager.shared.activeSessions[workspace.connectionId]?
-                        .reportedStatus.isConnected == true
-                )
+                guard let workspace else { return false }
+                return Self.canMoveTabToNewWindow(id, from: workspace)
             },
             receiveTab: { [weak workspace] id, index in
                 guard let workspace else { return false }

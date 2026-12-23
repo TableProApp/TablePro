@@ -147,7 +147,7 @@ struct ShortcutRecordingClassifyTests {
         #expect(try step(.return) == .refuse(ShortcutAction.refresh.modifierRefusal))
     }
 
-    @Test("A bare Space records only for Preview FK Reference")
+    @Test("A bare Space records only for Preview Referenced Row")
     func bareSpace() throws {
         #expect(try step(.space, for: .previewFKReference) == .capture(.special(.space)))
         #expect(try step(.space) == .refuse(ShortcutAction.refresh.modifierRefusal))

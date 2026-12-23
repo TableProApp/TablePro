@@ -224,11 +224,14 @@ extension DataGridViewController: GridSortCommandResponding {
         clearSortFromMenu(sender)
     }
 
-    // A row selection names no column, so the menu bar's sort needs a cell or a column picked.
-    var activeSortColumn: DataGridColumn? {
-        guard model.configuration.supportsColumnSort, !model.selection.picksRows,
-              let position = model.selection.activeCell?.displayColumn else { return nil }
+    // A row selection names no column, so the menu bar's column commands need a cell or a column picked.
+    var activeColumn: DataGridColumn? {
+        guard !model.selection.picksRows, let position = model.selection.activeCell?.displayColumn else { return nil }
         return model.columns.column(at: position)
+    }
+
+    var activeSortColumn: DataGridColumn? {
+        model.configuration.supportsColumnSort ? activeColumn : nil
     }
 
     // On for the direction the active column already sorts in, as the header's arrow shows.

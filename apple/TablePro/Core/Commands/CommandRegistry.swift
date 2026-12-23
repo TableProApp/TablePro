@@ -468,7 +468,7 @@ enum CommandRegistry {
                 key: .character("h", command: true, shift: true)
             )
         case .previewFKReference:
-            Command(action, String(localized: "Preview FK Reference"), .dataGrid, context: .dataGrid, key: .special(.space))
+            Command(action, String(localized: "Preview Referenced Row"), .dataGrid, context: .dataGrid, key: .special(.space))
         case .openValueEditor:
             Command(
                 action, String(localized: "Edit Value"), .dataGrid, context: .dataGrid,

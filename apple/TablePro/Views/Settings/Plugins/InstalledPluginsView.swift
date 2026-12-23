@@ -361,11 +361,10 @@ private struct ExtensionsPluginRowView: View {
     private func menu(_ install: PluginInstallTracker.Entry?) -> some View {
         if let install {
             switch install.phase {
-            case .downloading, .installing:
+            case .downloading:
                 Button(String(localized: "Cancel Update")) {
                     tracker.cancel(pluginId: row.id)
                 }
-                .disabled(install.phase == .installing)
             case .failed:
                 if install.retry != nil {
                     Button(String(localized: "Try Again")) {
@@ -375,12 +374,12 @@ private struct ExtensionsPluginRowView: View {
                 Button(String(localized: "Dismiss")) {
                     tracker.cancel(pluginId: row.id)
                 }
-            case .completed:
+            case .installing, .completed:
                 EmptyView()
             }
         }
         if !row.isBuiltIn {
-            if install.map({ $0.phase != .completed }) == true {
+            if let phase = install?.phase, phase != .completed, phase != .installing {
                 Divider()
             }
             Button(String(localized: "Uninstall…")) {

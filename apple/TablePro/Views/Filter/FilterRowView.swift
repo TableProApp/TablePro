@@ -493,12 +493,13 @@ struct FilterRowView: View {
 
     @ViewBuilder
     private var rowContextMenu: some View {
-        Toggle(isOn: appliesAloneBinding) {
-            Label(String(localized: "Apply Only This Filter"), systemImage: "play")
-        }
-        .disabled(!filter.isValid && !isAppliedAlone)
+        if filter.isValid || isAppliedAlone {
+            Toggle(isOn: appliesAloneBinding) {
+                Label(String(localized: "Apply Only This Filter"), systemImage: "play")
+            }
 
-        Divider()
+            Divider()
+        }
 
         Button {
             onAdd()

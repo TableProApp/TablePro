@@ -689,16 +689,66 @@ struct MainMenuValidationTests {
         #expect(enabled(#selector(MainSplitViewController.toggleQueryParameters(_:)), context))
     }
 
-    @Test("Explain With shows only for an engine with several plans")
-    func explainWithShowsForSeveralPlans() {
-        let container = NSMenuItem(title: "Explain With", action: nil, keyEquivalent: "")
-        container.identifier = QueryMenuBuilder.explainVariantsIdentifier
-        let other = NSMenuItem(title: "Format Query", action: nil, keyEquivalent: "")
-        for (count, hidden) in [(0, true), (1, true), (2, false), (3, false)] {
-            MainSplitViewController.showExplainVariants(count, among: [other, container])
-            #expect(container.isHidden == hidden, "\(count) variants")
-            #expect(!other.isHidden)
-        }
+    @Test("Explain With is always listed, and says so when there is no plan to offer")
+    func explainWithIsAlwaysListed() throws {
+        let query = try #require(buildMenu().items.first { $0.title == String(localized: "Query") }?.submenu)
+        let explainWith = try #require(query.items.first { $0.identifier == QueryMenuBuilder.explainVariantsIdentifier })
+        #expect(!explainWith.isHidden)
+
+        let menu = NSMenu()
+        ExplainVariantMenuDelegate.fill(menu, with: [])
+        #expect(menu.items.count == 1)
+        #expect(menu.items.first?.isEnabled == false)
+    }
+
+    @Test("Navigate previews and opens the referenced row; Query keeps folding in one submenu")
+    func referenceCommandsAndFoldingHaveTheirMenus() throws {
+        let menu = buildMenu()
+        let navigate = try #require(menu.items.first { $0.title == NavigateMenuBuilder.title }?.submenu)
+        let preview = try #require(navigate.items.first {
+            $0.action == #selector(MainSplitViewController.previewFKReference(_:))
+        })
+        #expect(preview.title == String(localized: "Preview Referenced Row"))
+        // The grid reads Space itself; as a key equivalent it would take Space from every text field.
+        #expect(preview.keyEquivalent.isEmpty)
+        let goTo = try #require(navigate.items.first {
+            $0.action == #selector(MainSplitViewController.goToReferencedRow(_:))
+        })
+        #expect(goTo.title == String(localized: "Go to Referenced Row"))
+
+        let query = try #require(menu.items.first { $0.title == String(localized: "Query") }?.submenu)
+        let folding = try #require(query.items.first { $0.title == String(localized: "Code Folding") }?.submenu)
+        let foldActions: [Selector?] = [
+            #selector(MainSplitViewController.toggleFold(_:)),
+            #selector(MainSplitViewController.foldAll(_:)),
+            #selector(MainSplitViewController.unfoldAll(_:)),
+        ]
+        #expect(folding.items.map { $0.action } == foldActions)
+        #expect(!query.items.contains { foldActions.contains($0.action) && $0.action != nil })
+    }
+
+    @Test("Data > Column holds the column header's commands")
+    func dataColumnSubmenuHoldsTheHeaderCommands() throws {
+        let data = try #require(buildMenu().items.first { $0.title == DataMenuBuilder.title }?.submenu)
+        let column = try #require(data.items.first { $0.title == String(localized: "Column") }?.submenu)
+        let expected: [Selector] = [
+            #selector(DataGridViewController.selectColumnFromMenu(_:)),
+            #selector(DataGridViewController.copyColumnNameFromMenu(_:)),
+            #selector(DataGridViewController.copyColumnValuesFromMenu(_:)),
+            #selector(DataGridViewController.fillColumnFromMenu(_:)),
+            #selector(DataGridViewController.filterWithColumnFromMenu(_:)),
+            #selector(DataGridViewController.filterValuesFromMenu(_:)),
+            #selector(DataGridViewController.clearValueFilterFromMenu(_:)),
+            #selector(DataGridViewController.clearAllValueFiltersFromMenu(_:)),
+            #selector(DataGridViewController.sizeColumnToFitFromMenu(_:)),
+            #selector(DataGridViewController.sizeAllColumnsToFitFromMenu(_:)),
+            #selector(DataGridViewController.hideColumnFromMenu(_:)),
+            #selector(DataGridViewController.freezeColumnsFromMenu(_:)),
+            #selector(DataGridViewController.unfreezeColumnsFromMenu(_:)),
+        ]
+        #expect(column.items.filter { !$0.isSeparatorItem && $0.submenu == nil }.compactMap { $0.action } == expected)
+        let displayAs = try #require(column.items.first { $0.title == String(localized: "Display As") }?.submenu)
+        #expect(displayAs.delegate is ColumnDisplayFormatMenuDelegate)
     }
 
     @Test("The Query menu carries Show Parameters and Explain With")

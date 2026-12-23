@@ -103,6 +103,8 @@ struct MenuValidationContext: Equatable {
     var canKeepEditorTabOpen = false
     var showsEditorTabStrip = false
     var canMoveTabToConnection = false
+    // Filled only when Move Tab to New Window is validated.
+    var canMoveTabToNewWindow = false
     var editorTabCount = 0
     // Read off the Select Tab item being validated; nil for any other item.
     var requestedTabNumber: Int?
@@ -206,7 +208,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             return context.isConnected
 
         // The focused data grid answers and validates these itself; reaching the window means no grid has focus.
-        case #selector(previewFKReference(_:)), #selector(openValueEditor(_:)):
+        case #selector(previewFKReference(_:)), #selector(goToReferencedRow(_:)), #selector(openValueEditor(_:)):
             return false
 
         // Only Select Tab N sets `requestedTabNumber`; Select Last Tab needs just the second tab.
@@ -509,6 +511,9 @@ extension MainSplitViewController: NSMenuItemValidation {
 
         // Not `isConnected`: the SQL text is what moves, so a source that lost its connection can still hand it over.
         case #selector(moveTabToConnection(_:)): return context.canMoveTabToConnection
+
+        // A sheet stands over the tab, so the tab stays under it.
+        case #selector(moveTabToNewWindow(_:)): return context.canMoveTabToNewWindow && !context.isPresentingSheet
 
         // The name is typed into the strip, so a hidden strip leaves nowhere to type it.
         case #selector(renameEditorTab(_:)):
@@ -877,6 +882,9 @@ extension MainSplitViewController: NSMenuItemValidation {
         if action == #selector(openLiveMessages(_:)) {
             context.canOpenLiveMessages = canOpenLiveMessages
         }
+        if action == #selector(moveTabToNewWindow(_:)) {
+            context.canMoveTabToNewWindow = canMoveSelectedTabToNewWindow
+        }
         if action == #selector(delete(_:)), let tree = focusedObjectTree {
             context.focusedTreeCanDrop = tree.keyboardDropCommand != nil
         }
@@ -940,7 +948,8 @@ extension MainSplitViewController: NSMenuItemValidation {
         case #selector(toggleAssistant(_:)):
             setResolvedTitle(TrailingPaneCommandResolver.assistantToggleTitle(trailingPaneCommandContext), on: menuItem)
         case #selector(toggleWorkspaceRail(_:)):
-            setTitle(isWorkspaceRailEnabled ? "Hide Connections" : "Show Connections", on: menuItem)
+            // What is on screen, not the setting: with one connection the strip never shows.
+            setTitle(isWorkspaceRailVisible ? "Hide Connections" : "Show Connections", on: menuItem)
         // A setting with a checkmark, as in Safari. The title is set too: NSWindow retitles the shared item in a data file window.
         case #selector(toggleTabBar(_:)):
             setTitle("Always Show Tab Bar", on: menuItem)
@@ -955,8 +964,6 @@ extension MainSplitViewController: NSMenuItemValidation {
             setTitle(commandActions?.isResultsVisible == true ? "Hide Results" : "Show Results", on: menuItem)
         case #selector(toggleQueryParameters(_:)):
             setTitle(commandActions?.isQueryParameterPaneVisible == true ? "Hide Parameters" : "Show Parameters", on: menuItem)
-        case #selector(explainQuery(_:)):
-            Self.showExplainVariants(commandActions?.explainVariants.count ?? 0, among: menuItem.menu?.items ?? [])
         case #selector(pinResult(_:)):
             setTitle(commandActions?.isResultTabPinned == true ? "Unpin Result" : "Pin Result", on: menuItem)
         case #selector(togglePinnedEditorTab(_:)):
@@ -1029,14 +1036,6 @@ extension MainSplitViewController: NSMenuItemValidation {
             let hidden = identifier != shown
             if !hidden { MenuFootnote.wrap(footnote) }
             if footnote.isHidden != hidden { footnote.isHidden = hidden }
-        }
-    }
-
-    // A submenu container validates nothing itself, so its sibling Explain Query decides whether it shows.
-    static func showExplainVariants(_ count: Int, among items: [NSMenuItem]) {
-        let hidden = count < 2
-        for item in items where item.identifier == QueryMenuBuilder.explainVariantsIdentifier && item.isHidden != hidden {
-            item.isHidden = hidden
         }
     }
 

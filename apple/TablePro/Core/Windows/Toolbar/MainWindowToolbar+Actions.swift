@@ -62,6 +62,10 @@ extension MainWindowToolbar {
         coordinator?.commandActions?.toggleFilterPanel()
     }
 
+    @objc func performToggleAssistant(_ sender: Any?) {
+        host?.toggleAssistant(sender)
+    }
+
     @objc func performExport(_ sender: Any?) {
         coordinator?.commandActions?.exportTables()
     }

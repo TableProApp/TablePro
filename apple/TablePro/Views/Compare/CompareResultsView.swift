@@ -178,14 +178,14 @@ internal struct CompareResultsView: View {
     @ViewBuilder
     private func inclusionCommands(for selection: Set<String>, groups: [CompareResultGroup]) -> some View {
         let ids = CompareResultGrouping.objectIds(in: selection, groups: groups)
-        Button("Include") {
-            session.setIncluded(true, forIds: ids)
+        if !ids.isEmpty {
+            Button("Include") {
+                session.setIncluded(true, forIds: ids)
+            }
+            Button("Exclude") {
+                session.setIncluded(false, forIds: ids)
+            }
         }
-        .disabled(ids.isEmpty)
-        Button("Exclude") {
-            session.setIncluded(false, forIds: ids)
-        }
-        .disabled(ids.isEmpty)
     }
 
     // MARK: - Cells

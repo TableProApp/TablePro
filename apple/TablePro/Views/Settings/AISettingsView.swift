@@ -244,11 +244,12 @@ struct AISettingsView: View {
             AIProviderRow(provider: provider, isActive: isActive, hasKey: paneModel.hasKey(provider.id))
         }
         .contextMenu {
-            Button(String(localized: "Set as Active")) {
-                settings.activeProviderID = provider.id
+            if !isActive {
+                Button(String(localized: "Set as Active")) {
+                    settings.activeProviderID = provider.id
+                }
+                Divider()
             }
-            .disabled(isActive)
-            Divider()
             Button(String(localized: "Remove…"), role: .destructive) {
                 paneModel.pendingRemoval = provider
             }

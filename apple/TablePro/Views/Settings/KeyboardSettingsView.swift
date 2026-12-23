@@ -152,14 +152,16 @@ struct KeyboardSettingsView: View {
         Button(String(localized: "Record Shortcut")) {
             session.begin(action)
         }
-        Button(String(localized: "Remove Shortcut")) {
-            keyboard.value = keyboard.value.clearing(action)
+        if settings.boundKey(for: action) != nil {
+            Button(String(localized: "Remove Shortcut")) {
+                keyboard.value = keyboard.value.clearing(action)
+            }
         }
-        .disabled(settings.boundKey(for: action) == nil)
-        Button(String(localized: "Reset to Default")) {
-            keyboard.value = keyboard.value.resetting(action)
+        if settings.isCustomized(action) {
+            Button(String(localized: "Reset to Default")) {
+                keyboard.value = keyboard.value.resetting(action)
+            }
         }
-        .disabled(!settings.isCustomized(action))
     }
 
     static func summary(customized count: Int) -> String {

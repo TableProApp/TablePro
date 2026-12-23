@@ -320,6 +320,7 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     nonisolated static let newTab = NSToolbarItem.Identifier("com.TablePro.toolbar.newTab")
     nonisolated static let results = NSToolbarItem.Identifier("com.TablePro.toolbar.results")
     nonisolated static let filter = NSToolbarItem.Identifier("com.TablePro.toolbar.filter")
+    nonisolated static let assistant = NSToolbarItem.Identifier("com.TablePro.toolbar.assistant")
     // `.toggleInspector` is macOS 14, so 13 gets an app-owned identifier.
     nonisolated static let inspector: NSToolbarItem.Identifier = {
         if #available(macOS 14.0, *) {
@@ -393,6 +394,7 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         importTables,
         restorePreviousValues,
         quickSwitcher,
+        assistant,
     ]
 
     nonisolated internal static func defaultItems(includingDebugItems: Bool) -> [NSToolbarItem.Identifier] {
