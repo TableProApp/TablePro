@@ -286,6 +286,82 @@ public sealed class TableTabTests
     }
 
     [Fact]
+    public async Task ARefusedSortStaysOnThePageShown()
+    {
+        await _tab.RunAsync();
+        await _tab.NextPageAsync();
+        var shown = _tab.Page.Offset;
+        _session.RefusesSort = true;
+
+        await _tab.SortAsync(new GridSort(0, SortDirection.Ascending));
+
+        Assert.True(shown > 0);
+        Assert.Equal(shown, _tab.Page.Offset);
+    }
+
+    [Fact]
+    public async Task ASortStoppedAfterItsFirstRowsIsOnThePageOfThoseRows()
+    {
+        await _tab.RunAsync();
+        await _tab.NextPageAsync();
+        var sort = new GridSort(1, SortDirection.Descending);
+        _session.StopsAfter = 40;
+
+        await _tab.SortAsync(sort);
+
+        Assert.Equal(0, _tab.Page.Offset);
+        Assert.Equal(40, _tab.Page.Rows);
+        Assert.Equal(sort, _tab.ShownSort);
+
+        _session.StopsAfter = null;
+        await _tab.NextPageAsync();
+
+        Assert.Equal(2, _tab.Page.Number);
+        Assert.Equal(_tab.Page.Size, _tab.Page.Offset);
+    }
+
+    [Fact]
+    public async Task ASortStoppedBeforeItsFirstRowKeepsTheNextPageOfOneCutForSize()
+    {
+        _session.CutAfter = 60;
+        await _tab.RunAsync();
+        _session.CutAfter = null;
+        _session.StopsAfter = 0;
+
+        await _tab.SortAsync(new GridSort(1, SortDirection.Descending));
+
+        Assert.True(_tab.Page.HasNext);
+        Assert.Equal(60, _tab.Page.NextOffset);
+    }
+
+    [Fact]
+    public async Task ASortStoppedBeforeItsFirstRowStaysOnThePageShown()
+    {
+        await _tab.RunAsync();
+        await _tab.NextPageAsync();
+        var before = _tab.Page;
+        _session.StopsAfter = 0;
+
+        await _tab.SortAsync(new GridSort(1, SortDirection.Descending));
+
+        Assert.Equal(before, _tab.Page);
+        Assert.Equal(GridSort.None, _tab.ShownSort);
+    }
+
+    [Fact]
+    public async Task ACopiedTabReadsItsPageInTheOrderOfTheFirst()
+    {
+        var sort = new GridSort(1, SortDirection.Descending);
+        var copy = New(new SessionTab { Kind = TabKind.Table, Title = "Artist", Table = "Artist", Offset = 200, Sort = sort });
+
+        await copy.ShowAsync();
+
+        Assert.Equal(new ColumnSort(1, false), _session.Queries[^1].Sort);
+        Assert.Equal(200, _session.Queries[^1].Offset);
+        Assert.Equal(sort, copy.ShownSort);
+    }
+
+    [Fact]
     public async Task EveryReloadMayGoWhileTheTabHasNothingOfItsOwnToLose()
     {
         Assert.False(_tab.HasUnsavedChanges);

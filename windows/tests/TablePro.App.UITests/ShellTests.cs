@@ -1,4 +1,5 @@
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using FlaUI.Core.Tools;
 using FlaUI.Core.WindowsAPI;
@@ -162,6 +163,44 @@ public sealed partial class ShellTests
         var tree = app.Find("ConnectionTree");
         app.FindByNamePrefix("Chinook (Sample),", tree);
         app.Screenshot("09-home-library");
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheTitleBarHidesAndShowsTheObjectPane(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        var toggle = app.Find("SidebarToggleButton");
+        Assert.Equal("Object pane", toggle.Name);
+        Assert.Equal(ToggleState.On, toggle.Patterns.Toggle.Pattern.ToggleState.Value);
+
+        // A real click, since the title bar keeps a click for itself outside the areas it lets through.
+        app.Click(toggle, () => app.TryFind("ObjectTree") is null or { IsOffscreen: true });
+        Assert.Equal(ToggleState.Off, app.Find("SidebarToggleButton").Patterns.Toggle.Pattern.ToggleState.Value);
+
+        app.Chord(
+            () => app.TryFind("ObjectTree") is { IsOffscreen: false }, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_B);
+        Assert.Equal(ToggleState.On, app.Find("SidebarToggleButton").Patterns.Toggle.Pattern.ToggleState.Value);
+    }
+
+    // Its item stays selected on a sub-page, so choosing it again did nothing.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void SettingsComesBackFromItsSubPage(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        app.Click(app.Find("FileMenu"), () => app.TryFind("MenuSettings") is not null);
+        app.Click(app.Find("MenuSettings"), () => app.TryFind("SettingsPage") is not null);
+        app.Find("ShortcutsCard").Patterns.Invoke.Pattern.Invoke();
+        Assert.True(Retry.WhileFalse(
+            () => app.TryFind("SettingsPage") is null, AppSession.Wait, throwOnTimeout: false).Success);
+
+        app.Click(app.Find("FileMenu"), () => app.TryFind("MenuSettings") is not null);
+        app.Click(app.Find("MenuSettings"), () => app.TryFind("SettingsPage") is not null);
     }
 
     [Theory]

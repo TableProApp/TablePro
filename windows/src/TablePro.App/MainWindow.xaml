@@ -27,10 +27,58 @@
                 VerticalAlignment="Stretch">
                 <TabView.TabStripHeader>
                     <Grid Background="Transparent" Padding="8,0,0,0" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <Image Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" />
+                        <StackPanel Orientation="Horizontal" SizeChanged="OnTitleBarPartSizeChanged" Spacing="8" VerticalAlignment="Center">
+                            <ToggleButton
+                                x:Uid="SidebarToggleButton"
+                                x:Name="SidebarToggleButton"
+                                Width="32"
+                                Height="32"
+                                Padding="0"
+                                BorderThickness="0"
+                                AutomationProperties.AutomationId="SidebarToggleButton"
+                                Click="OnToggleObjects">
+                                <!-- Quiet like the title bar's other button; the glyph shows the state. -->
+                                <ToggleButton.Resources>
+                                    <ResourceDictionary>
+                                        <ResourceDictionary.ThemeDictionaries>
+                                            <ResourceDictionary x:Key="Light">
+                                                <StaticResource x:Key="ToggleButtonBackground" ResourceKey="SubtleFillColorTransparentBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundPressed" ResourceKey="SubtleFillColorTertiaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundDisabled" ResourceKey="SubtleFillColorTransparentBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundChecked" ResourceKey="SubtleFillColorTransparentBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundCheckedPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundCheckedPressed" ResourceKey="SubtleFillColorTertiaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundCheckedDisabled" ResourceKey="SubtleFillColorTransparentBrush" />
+                                                <StaticResource x:Key="ToggleButtonForegroundChecked" ResourceKey="TextFillColorPrimaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonForegroundCheckedPointerOver" ResourceKey="TextFillColorPrimaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonForegroundCheckedPressed" ResourceKey="TextFillColorSecondaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonForegroundCheckedDisabled" ResourceKey="TextFillColorDisabledBrush" />
+                                            </ResourceDictionary>
+                                            <ResourceDictionary x:Key="Dark">
+                                                <StaticResource x:Key="ToggleButtonBackground" ResourceKey="SubtleFillColorTransparentBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundPressed" ResourceKey="SubtleFillColorTertiaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundDisabled" ResourceKey="SubtleFillColorTransparentBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundChecked" ResourceKey="SubtleFillColorTransparentBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundCheckedPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundCheckedPressed" ResourceKey="SubtleFillColorTertiaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonBackgroundCheckedDisabled" ResourceKey="SubtleFillColorTransparentBrush" />
+                                                <StaticResource x:Key="ToggleButtonForegroundChecked" ResourceKey="TextFillColorPrimaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonForegroundCheckedPointerOver" ResourceKey="TextFillColorPrimaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonForegroundCheckedPressed" ResourceKey="TextFillColorSecondaryBrush" />
+                                                <StaticResource x:Key="ToggleButtonForegroundCheckedDisabled" ResourceKey="TextFillColorDisabledBrush" />
+                                            </ResourceDictionary>
+                                        </ResourceDictionary.ThemeDictionaries>
+                                    </ResourceDictionary>
+                                </ToggleButton.Resources>
+                                <FontIcon x:Name="SidebarToggleIcon" FontSize="16" Glyph="&#xE89F;" />
+                            </ToggleButton>
+                            <Image x:Name="TitleBarIcon" Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" />
                             <TextBlock
                                 x:Name="TitleBarConnectionName"
+                                TextTrimming="CharacterEllipsis"
+                                TextWrapping="NoWrap"
                                 AutomationProperties.AutomationId="TitleBarConnectionName"
                                 VerticalAlignment="Center"
                                 Style="{StaticResource CaptionTextBlockStyle}" />
@@ -39,7 +87,7 @@
                 </TabView.TabStripHeader>
                 <TabView.TabStripFooter>
                     <Grid x:Name="DragRegion" Background="Transparent" MinWidth="48">
-                        <StackPanel x:Name="TitleBarEnd" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <StackPanel x:Name="TitleBarEnd" SizeChanged="OnTitleBarPartSizeChanged" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <Border x:Name="EnvironmentHost" />
                             <Button
                                 x:Uid="TitleBarSupportButton"
@@ -333,10 +381,11 @@
             AutomationProperties.AutomationId="Rail"
             PaneDisplayMode="LeftCompact"
             IsPaneVisible="False"
-            IsPaneToggleButtonVisible="False"
+            IsPaneToggleButtonVisible="True"
             IsBackButtonVisible="Collapsed"
             IsSettingsVisible="True"
             IsTitleBarAutoPaddingEnabled="False"
+            ItemInvoked="OnRailItemInvoked"
             SelectionChanged="OnRailSelectionChanged">
             <NavigationView.MenuItems>
                 <NavigationViewItem x:Uid="HomeItem" x:Name="HomeItem" Tag="home" AutomationProperties.AutomationId="HomeItem">

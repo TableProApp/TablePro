@@ -481,6 +481,16 @@ public sealed partial class ConnectionFormWindow : Window
         ToolTipService.SetToolTip(StatusText, string.IsNullOrEmpty(text) ? null : text);
     }
 
+    private void OnFooterSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var beside = AdaptiveLayout.FormStatusBeside(e.NewSize.Width);
+        Grid.SetRow(StatusPanel, beside ? 1 : 0);
+        Grid.SetColumn(StatusPanel, beside ? 2 : 0);
+        Grid.SetColumnSpan(StatusPanel, beside ? 1 : 4);
+        StatusPanel.Margin = new Thickness(0, 0, 0, beside ? 0 : 12);
+        StatusText.TextWrapping = beside ? TextWrapping.NoWrap : TextWrapping.Wrap;
+    }
+
     private void SetFailure(CoreError error)
     {
         var message = error.TlsFailure is { } failure

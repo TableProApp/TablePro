@@ -7,6 +7,7 @@ using TablePro.App.Services;
 using TablePro.DataGrid.Model;
 using TablePro.Editor;
 using TablePro.Editor.Model;
+using TablePro.Graphics;
 using TablePro.Interop;
 using Windows.System;
 
@@ -83,14 +84,33 @@ public sealed partial class SettingsView : UserControl
     public void ShowAbout()
     {
         AboutExpander.IsExpanded = true;
-        AboutExpander.StartBringIntoView();
+        BringIntoView(AboutExpander);
     }
 
     public void ShowCard(string cardKey)
     {
         if (FindName(cardKey) is FrameworkElement card)
         {
+            BringIntoView(card);
+        }
+    }
+
+    // Settings may have just opened with no layout yet, and an expander makes its cards only near the viewport.
+    private void BringIntoView(FrameworkElement card)
+    {
+        if (card.IsLoaded)
+        {
+            UpdateLayout();
             card.StartBringIntoView();
+            return;
+        }
+
+        card.Loaded += OnLoaded;
+
+        void OnLoaded(object sender, RoutedEventArgs args)
+        {
+            card.Loaded -= OnLoaded;
+            DispatcherQueue.TryEnqueueUi(card.StartBringIntoView);
         }
     }
 

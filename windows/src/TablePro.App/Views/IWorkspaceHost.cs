@@ -18,6 +18,12 @@ internal interface IWorkspaceHost
     // The window the user works in now.
     bool IsInFront { get; }
 
+    // Whether the window's shared strip shows this workspace's selection, not another connection's.
+    bool Shows(WorkspaceView workspace);
+
+    // Takes one workspace's tabs out of the shared strip without selecting another connection's.
+    void RemoveTabs(IReadOnlyList<TabViewItem> tabs);
+
     WindowId TearOutWindow(OpenConnection connection);
 
     void TearOut(TabViewItem tab, WindowId window);

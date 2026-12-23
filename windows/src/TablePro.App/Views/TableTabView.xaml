@@ -28,12 +28,13 @@
                 AutomationProperties.AutomationId="TableStructureItem" />
         </SelectorBar>
 
-        <Grid x:Name="DataArea" Grid.Row="1">
+        <Grid x:Name="DataArea" Grid.Row="1" SizeChanged="OnDataAreaSizeChanged">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
+                <RowDefinition x:Name="DetailsRow" Height="0" />
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -128,7 +129,7 @@
 
             <local:ResultsPane x:Name="Results" Grid.Row="3" />
 
-            <!-- Made the first time Details is turned on. -->
+            <!-- Made the first time Details is turned on; below the rows in a tab too narrow for both. -->
             <Border x:Name="DetailsHost" Grid.Row="3" Grid.Column="1" Visibility="Collapsed" />
         </Grid>
 

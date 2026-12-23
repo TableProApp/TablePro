@@ -41,4 +41,23 @@ public sealed partial class ShellTests
         Assert.True(Retry.WhileTrue(() => app.TryFind("PaletteSearch") is not null, AppSession.Wait, throwOnTimeout: false).Success);
         Assert.Equal(Past, AppSession.EditorText(app.FindEditor("Query 2")).TrimEnd('\r', '\n'));
     }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void ThePaletteOpensTheSectionThatHoldsTheDataFolder(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.Click(app.Find("FileMenu"), () => app.TryFind("MenuCommandPalette") is not null);
+        app.Click(app.Find("MenuCommandPalette"), () => app.TryFind("PaletteSearch") is not null);
+        app.Find("PaletteSearch").AsTextBox().Text = "data folder";
+        AutomationElement Row() => app.FindByName("Open the data folder", app.Find("PaletteResults"));
+        Assert.True(Retry.WhileFalse(
+            () => AppSession.Holds(() => Row() is { IsOffscreen: false } row && row.BoundingRectangle.Height > 0),
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
+
+        app.Click(Row(), () => app.TryFind("SettingsPage") is not null);
+        Assert.NotNull(Retry.WhileNull(
+            () => app.TryFind("DataFolderCard") is { IsOffscreen: false } card ? card : null, AppSession.Wait, throwOnTimeout: false).Result);
+    }
 }
