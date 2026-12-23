@@ -47,13 +47,15 @@ struct DocumentEditorPresentationTests {
         #expect(!missing.showsEditor)
         #expect(!missing.showsSave)
         #expect(missing.cancelTitle == String(localized: "Close"))
-        let missingPane = StatePaneContent(try #require(missing.paneState(tryAgain: {})))
+        let missingState = missing.paneState(tryAgain: {})
+        let missingPane = StatePaneContent(try #require(missingState))
         #expect(missingPane.message != nil)
         #expect(missingPane.actions.isEmpty)
 
         let failed = DocumentEditorPresentation(kind: edit, phase: .loadFailed("refused"))
         var attempts = 0
-        let failedPane = StatePaneContent(try #require(failed.paneState(tryAgain: { attempts += 1 })))
+        let failedState = failed.paneState(tryAgain: { attempts += 1 })
+        let failedPane = StatePaneContent(try #require(failedState))
         #expect(failedPane.title == String(localized: "Couldn't Read the Document"))
         #expect(failedPane.message == "refused")
         #expect(failedPane.primary?.title == String(localized: "Try Again"))
