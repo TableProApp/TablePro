@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProPluginKit
+import TableProSSHConfig
 import Testing
 
 @testable import TablePro
@@ -166,6 +167,77 @@ struct ConnectionURLParserTLSPortTests {
         }
     }
 
+    @Test("A TLS scheme keeps its TLS behind an SSH server, as the same URL without +ssh does")
+    func sshURLKeepsTheSchemeTLS() throws {
+        let cases: [(url: String, mode: SSLMode)] = [
+            ("rediss://cache.example.com:6380/2", .required),
+            ("redis://cache.example.com:6380/2", .disabled),
+            ("rediss://cache.example.com?sslmode=verify-full", .verifyIdentity),
+            ("rediss://cache.example.com?sslmode=disable", .disabled),
+            ("rediss://cache.example.com?ssl=false", .disabled),
+            ("rediss://cache.example.com?ssl=true", .required),
+            ("neo4j+s://graph.example.com?ssl=true", .verifyIdentity),
+            ("clickhouse+ssc://ch.example.com/default", .required),
+            ("clickhouse+ssc://ch.example.com/default?sslmode=strict", .verifyIdentity),
+            ("neo4j+s://graph.example.com", .verifyIdentity),
+            ("neo4j+ssc://graph.example.com", .required),
+            ("bolt+s://graph.example.com:7688", .verifyIdentity),
+            ("bolt+ssc://graph.example.com", .required),
+            ("bolt://graph.example.com", .disabled)
+        ]
+        for (url, mode) in cases {
+            let direct = TransientConnectionFactory.build(from: try parse(url))
+            let tunneledURL = url.replacingOccurrences(of: "://", with: "+ssh://deploy@bastion.example.com/")
+            let tunneled = TransientConnectionFactory.build(from: try parse(tunneledURL))
+            #expect(direct.sslConfig.mode == mode, "\(url)")
+            #expect(tunneled.sslConfig.mode == mode, "\(tunneledURL)")
+            #expect(tunneled.type == direct.type, "\(tunneledURL)")
+            #expect(tunneled.host == direct.host, "\(tunneledURL)")
+            #expect(tunneled.port == direct.port, "\(tunneledURL)")
+            #expect(tunneled.sshConfig.host == "bastion.example.com", "\(tunneledURL)")
+        }
+    }
+
+    @Test("Importing rediss+ssh:// into the form turns TLS on with the SSH tunnel")
+    func sshFormImportKeepsTheSchemeTLS() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let store = fixture.makeStore(.new(
+            type: nil, parsedURL: try parse("rediss+ssh://deploy@bastion.example.com/cache.example.com:6379")
+        ))
+        #expect(store.draft.ssl.mode == .required)
+        #expect(store.draft.ssh.host == "bastion.example.com")
+    }
+
+    // The tunnel cannot carry an SRV lookup, so the connection has to arrive as SRV to be refused by name.
+    @Test("mongodb+srv+ssh:// stays an SRV connection with TLS, which the tunnel then refuses")
+    func srvBehindSSHStaysSRV() throws {
+        let parsed = try parse("mongodb+srv+ssh://deploy@bastion.example.com/app:secret@cluster.example.net/shop")
+        #expect(parsed.useSrv)
+        #expect(parsed.sslMode == .required)
+        let connection = TransientConnectionFactory.build(from: parsed)
+        #expect(ConnectionTunnelError.refusal(for: connection) == .srvLookupBehindTunnel)
+    }
+
+    @Test("A port written next to +s is the one the connection opens, even when it is the plain default")
+    func writtenPortSurvivesASchemeThatTurnsTLSOn() throws {
+        let direct = try parse("clickhouse+s://ch.example.com:8123/default")
+        #expect(direct.sslMode == .verifyIdentity)
+        #expect(direct.resolvedPort == 8_123)
+        let tunneled = try parse("clickhouse+s+ssh://deploy@bastion.example.com/ch.example.com:8123/default")
+        #expect(tunneled.sslMode == .verifyIdentity)
+        #expect(tunneled.resolvedPort == 8_123)
+    }
+
+    @Test("A project scan keeps a TLS server and a plain one on the same host apart")
+    func projectScanKeepsTLSAndPlainPortsApart() throws {
+        let candidates = try ["clickhouse+s://ch.example.com:8443/default", "clickhouse://ch.example.com:8123/default"].map {
+            try #require(ScannedConnectionURLBuilder.candidate(
+                fromURL: $0, key: $0, relativePath: ".env", kind: .dotenv, tier: .nearCertain
+            ))
+        }
+        #expect(ScannedConnectionRanking.rankAndDeduplicate(candidates).count == 2)
+    }
+
     @Test("An etcd URL sets the TLS Mode its driver reads, never the generic SSL Mode it ignores")
     func etcdURLSetsTheDriverTLSMode() throws {
         let cases: [(url: String, tlsMode: String)] = [
@@ -177,7 +249,11 @@ struct ConnectionURLParserTLSPortTests {
             ("etcd://etcd.example.com:2379?tls=true", "Required"),
             ("etcd://etcd.example.com:2379?sslmode=prefer", "Required"),
             ("etcd://etcd.example.com:2379?tls=false", "Disabled"),
-            ("etcd+ssh://me@bastion.example.com/10.0.0.5:2379?sslmode=verify-full", "VerifyIdentity")
+            ("etcd+ssh://me@bastion.example.com/10.0.0.5:2379?sslmode=verify-full", "VerifyIdentity"),
+            ("etcds+ssh://me@bastion.example.com/10.0.0.5:2379", "Required"),
+            ("etcds+ssh://me@bastion.example.com/10.0.0.5:2379?sslmode=disable", "Disabled"),
+            ("etcds+ssh://me@bastion.example.com/10.0.0.5:2379?ssl=false", "Disabled"),
+            ("etcd+ssh://me@bastion.example.com/10.0.0.5:2379", "Disabled")
         ]
         for (url, tlsMode) in cases {
             let parsed = try parse(url)

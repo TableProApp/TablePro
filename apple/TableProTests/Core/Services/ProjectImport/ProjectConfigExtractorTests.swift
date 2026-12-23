@@ -8,6 +8,23 @@ import Testing
 @testable import TablePro
 
 struct ScannedURLNormalizerTests {
+    @Test("An SSH URL keeps the SSH server and the database server apart", arguments: [
+        "mysql+ssh", "clickhouse+s+ssh"
+    ])
+    func sshURLKeepsBothServers(scheme: String) throws {
+        let parsed = try #require(ScannedConnectionURLBuilder.parse(
+            "\(scheme)://deploy:s@h@bastion.example.com:2222/app:p@ss@db.example.com:9000/shop"
+        ))
+        #expect(parsed.sshHost == "bastion.example.com")
+        #expect(parsed.sshPort == 2_222)
+        #expect(parsed.sshUsername == "deploy")
+        #expect(parsed.sshPassword == "s@h")
+        #expect(parsed.host == "db.example.com")
+        #expect(parsed.port == 9_000)
+        #expect(parsed.username == "app")
+        #expect(parsed.password == "p@ss")
+        #expect(parsed.database == "shop")
+    }
 
     @Test("A raw at sign in the password is encoded using the last separator")
     func testRawAtSignEncoded() {

@@ -22,12 +22,21 @@ enum ScannedURLNormalizer {
         guard !remainder.hasPrefix("/") else {
             return trimmed
         }
+        // An SSH URL names two servers, each with a login of its own: the SSH server up to the first `/`, then the database.
+        if scheme.lowercased().hasSuffix("+ssh://"), let slash = remainder.firstIndex(of: "/") {
+            return scheme + normalizeAuthority(String(remainder[..<slash]))
+                + "/" + normalizeAuthority(String(remainder[remainder.index(after: slash)...]))
+        }
+        return scheme + normalizeAuthority(remainder)
+    }
+
+    private static func normalizeAuthority(_ remainder: String) -> String {
         guard let separator = lastUserInfoSeparator(in: remainder) else {
-            return trimmed
+            return remainder
         }
         let userInfo = String(remainder[remainder.startIndex..<separator])
         let rest = String(remainder[remainder.index(after: separator)...])
-        return scheme + encode(userInfo: userInfo) + "@" + rest
+        return encode(userInfo: userInfo) + "@" + rest
     }
 
     private static func lastUserInfoSeparator(in remainder: String) -> String.Index? {
