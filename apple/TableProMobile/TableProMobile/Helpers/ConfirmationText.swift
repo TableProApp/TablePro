@@ -29,6 +29,14 @@ nonisolated enum ConfirmationText {
             : String(localized: "Its connections move to Ungrouped.")
     }
 
+    static func truncateTitle(_ table: String) -> String {
+        String(format: String(localized: "Truncate “%@”?"), table)
+    }
+
+    static func dropTitle(_ table: String) -> String {
+        String(format: String(localized: "Drop “%@”?"), table)
+    }
+
     static func disconnectTitle(_ connectionName: String) -> String {
         String(format: String(localized: "Disconnect from “%@”?"), connectionName)
     }
