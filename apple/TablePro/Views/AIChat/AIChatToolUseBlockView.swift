@@ -163,8 +163,10 @@ struct AIChatToolUseBlockView: View {
         return decoded == .unreadable ? nil : decoded
     }
 
+    // A tool on an outside server asks every time whatever is granted (`computeInitialApprovalState`), so its card
+    // offers no Always Allow.
     private var allowsStandingGrant: Bool {
-        !isDestructive
+        !isDestructive && !ChatToolRegistry.shared.isRemoteTool(named: block.name)
     }
 
     // confirm_destructive_operation, the one path a DROP, a TRUNCATE or a DELETE with no WHERE takes.

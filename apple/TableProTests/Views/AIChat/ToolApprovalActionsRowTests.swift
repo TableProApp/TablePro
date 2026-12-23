@@ -31,6 +31,21 @@ struct ToolApprovalActionsRowTests {
         }
     }
 
+    @Test("Always Allow says which tool it covers and where, by the tool's title rather than its code name")
+    func alwaysAllowNamesItsScope() {
+        for connectionName in ["Shop", nil] {
+            let texts = [
+                ToolApprovalActionsRow.standingGrantScope(toolName: "execute_query", connectionName: connectionName),
+                ToolApprovalActionsRow.alwaysAllowLabel(toolName: "execute_query", connectionName: connectionName),
+            ]
+            for text in texts {
+                #expect(text.contains(ChatToolTitle.title(forTool: "execute_query")), "\(text)")
+                #expect(!text.contains("execute_query"), "\(text)")
+                #expect(text.contains("Shop") == (connectionName != nil), "\(text)")
+            }
+        }
+    }
+
     @Test("Reject is recorded as Rejected and the model hears the person rejected the call")
     func rejectIsRecordedAsRejected() async throws {
         let registry = ChatToolRegistry()

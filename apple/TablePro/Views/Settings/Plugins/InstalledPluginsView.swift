@@ -25,7 +25,8 @@ struct InstalledPluginsView: View {
     var body: some View {
         let content = model.snapshot.filtered(filter.query)
         Group {
-            if content.isFiltering && content.isEmpty {
+            // With no catalog to search, "no results" would be a guess.
+            if content.isFiltering && content.isEmpty && !isCatalogMissing {
                 UnavailableStateView.search(text: filter.query)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("extensions-no-results")
@@ -34,7 +35,7 @@ struct InstalledPluginsView: View {
             }
         }
         .task(id: visit.count) {
-            _ = await model.registryClient.fetch(policy: .ifStale)
+            await model.loadCatalog()
         }
         .task(id: reveal.pending?.id) {
             await model.revealPending(in: context)
@@ -46,9 +47,13 @@ struct InstalledPluginsView: View {
         }
         .overlay { dropHighlight }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result else { return }
-            model.install(urls, context: context)
+            model.installPicked(result, context: context)
         }
+    }
+
+    // A policy that turns the catalog off has its own note at the top.
+    private var isCatalogMissing: Bool {
+        policy.snapshot.allowsPluginCatalog && model.catalog != .loaded
     }
 
     private func form(_ content: ExtensionsFilteredContent) -> some View {
@@ -86,7 +91,11 @@ struct InstalledPluginsView: View {
                 }
             }
 
-            if !content.available.isEmpty {
+            if isCatalogMissing {
+                ExtensionsCatalogStateSection(isLoading: model.catalog == .loading) {
+                    Task { await model.retryCatalog() }
+                }
+            } else if !content.available.isEmpty {
                 Section {
                     ForEach(content.available) { row in
                         ExtensionsAvailableRowView(row: row, context: context, tracker: model.manager.installTracker)
@@ -193,6 +202,38 @@ private struct ExtensionsAttentionSection: View {
             }
         case .completed:
             EmptyView()
+        }
+    }
+}
+
+// Stands where the Available plugins would be until there is a list of them.
+private struct ExtensionsCatalogStateSection: View {
+    let isLoading: Bool
+    let onRetry: () -> Void
+
+    var body: some View {
+        Section(String(localized: "Available")) {
+            if isLoading {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityHidden(true)
+                    Text("Loading the plugin catalog…")
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("extensions-catalog-loading")
+            } else {
+                LabeledContent {
+                    Button(String(localized: "Try Again"), action: onRetry)
+                        .accessibilityIdentifier("extensions-catalog-try-again")
+                } label: {
+                    Text("Couldn't Load the Plugin Catalog")
+                    Text("Check your internet connection, then try again. Installed plugins keep working.")
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("extensions-catalog-failed")
+            }
         }
     }
 }

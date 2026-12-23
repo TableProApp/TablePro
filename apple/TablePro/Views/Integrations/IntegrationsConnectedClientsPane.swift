@@ -2,6 +2,7 @@ import SwiftUI
 import TableProMCPClients
 
 struct IntegrationsConnectedClientsPane: View {
+    @Binding var section: IntegrationsActivitySection
     @ObservedObject private var manager = MCPServerManager.shared
     @State private var selection: MCPServerManager.SessionSnapshot.ID?
     @State private var disconnectCandidate: MCPServerManager.SessionSnapshot?
@@ -29,9 +30,14 @@ struct IntegrationsConnectedClientsPane: View {
         .task(id: ambiguousClientIDs) { await detectAmbiguousClients() }
         .navigationSubtitle(subtitle)
         .task { await manager.refreshClientsWhileShown() }
-        .toolbar(content: toolbar)
+        .secondaryWindowBar(toolbar: toolbar) {
+            IntegrationsActivitySwitcher(section: $section)
+            Spacer(minLength: 0)
+            connectButton
+            disconnectButton
+        }
         .alert(
-            String(localized: "Disconnect client?"),
+            disconnectTitle,
             isPresented: disconnectAlertBinding,
             presenting: disconnectCandidate,
             actions: alertActions,
@@ -53,16 +59,23 @@ struct IntegrationsConnectedClientsPane: View {
         } description: {
             Text(emptyStateDescription)
         } actions: {
-            Button(String(localized: "Connect a Client…")) {
-                showSetupSheet = true
+            if manager.isRunning {
+                Button(String(localized: "Connect a Client…")) {
+                    showSetupSheet = true
+                }
+                .accessibilityIdentifier("connected-clients-connect")
+            } else if let recovery = MCPServerRecovery(state: manager.state) {
+                Button(recovery.title) {
+                    recovery.perform()
+                }
+                .accessibilityIdentifier("connected-clients-server-recovery")
             }
-            .accessibilityIdentifier("connected-clients-connect")
         }
     }
 
     private var emptyStateTitle: String {
         switch manager.state {
-        case .running: String(localized: "No clients connected")
+        case .running: String(localized: "No Clients Connected")
         case .starting: String(localized: "MCP Server Starting")
         case .stopped: String(localized: "MCP Server Off")
         case .failed: String(localized: "MCP Server Couldn't Start")
@@ -85,9 +98,10 @@ struct IntegrationsConnectedClientsPane: View {
         case .starting:
             String(localized: "Clients can connect once the MCP server is running.")
         case .stopped:
-            String(localized: "Clients can connect while the MCP server is on. Turn it on in Settings > AI.")
+            String(localized: "Clients can connect while the MCP server is on.")
         case .failed:
-            String(localized: "Clients cannot connect until it runs. Open Settings > AI to see why and try again.")
+            MCPServerStatusPresentation(state: manager.state, configuredPort: 0).detail
+                ?? String(localized: "Clients can't connect until it runs.")
         }
     }
 
@@ -125,24 +139,36 @@ struct IntegrationsConnectedClientsPane: View {
 
     @ToolbarContentBuilder
     private func toolbar() -> some ToolbarContent {
-        ToolbarItem {
-            Button {
-                showSetupSheet = true
-            } label: {
-                Label(String(localized: "Connect a Client…"), systemImage: "plus")
-            }
-            .help(String(localized: "Set up an app to use TablePro's MCP server"))
-            .accessibilityIdentifier("connected-clients-toolbar-connect")
+        ToolbarItem { connectButton }
+        ToolbarItem { disconnectButton }
+    }
+
+    private var connectButton: some View {
+        Button {
+            showSetupSheet = true
+        } label: {
+            Label(String(localized: "Connect a Client…"), systemImage: "plus")
         }
-        ToolbarItem {
-            Button(role: .destructive) {
-                disconnectSelection()
-            } label: {
-                Label(String(localized: "Disconnect"), systemImage: ToolbarSymbols.disconnect())
-            }
-            .help(String(localized: "Disconnect the selected client"))
-            .disabled(selection == nil)
+        .help(String(localized: "Set up an app to use TablePro's MCP server"))
+        .accessibilityIdentifier("connected-clients-toolbar-connect")
+    }
+
+    private var disconnectButton: some View {
+        Button(role: .destructive) {
+            disconnectSelection()
+        } label: {
+            Label(String(localized: "Disconnect"), systemImage: ToolbarSymbols.disconnect())
         }
+        .help(String(localized: "Disconnect the selected client"))
+        .disabled(selection == nil)
+    }
+
+    private var disconnectTitle: String {
+        guard let client = disconnectCandidate else { return "" }
+        return String(
+            format: String(localized: "Disconnect “%@”?"),
+            client.clientDisplayName(detected: detectedClientIDs)
+        )
     }
 
     @ViewBuilder
@@ -163,15 +189,11 @@ struct IntegrationsConnectedClientsPane: View {
     private func alertMessage(client: MCPServerManager.SessionSnapshot) -> some View {
         switch client.transport {
         case .http:
-            Text(String(
-                format: String(localized: "“%@” will be disconnected and its token revoked. Any in-flight requests will be cancelled."),
-                client.clientDisplayName(detected: detectedClientIDs)
-            ))
+            Text(String(localized: "Its token stops working, and its running requests are cancelled."))
         case .stdioBridge:
             Text(String(
                 // swiftlint:disable:next line_length
-                format: String(localized: "“%@”'s running requests will be cancelled, but it can send new ones right away. To stop it, remove TablePro from it in Connect a Client, or turn off the MCP server."),
-                client.clientDisplayName(detected: detectedClientIDs)
+                localized: "Its running requests are cancelled, but it can send new ones right away. To stop it, remove TablePro from it in Connect a Client, or turn off the MCP server."
             ))
         }
     }

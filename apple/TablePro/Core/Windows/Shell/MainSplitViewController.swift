@@ -117,6 +117,9 @@ internal final class MainSplitViewController: NSSplitViewController {
     let connectionNotices = ConnectionNoticesController()
     internal private(set) var tabBarHost: SplitItemTopBar!
 
+    // One bar per window, at the top of the trailing pane, showing the header of the surface it shows.
+    let trailingPaneBar = TrailingPaneBarController()
+
     // Shows the bar over a single tab while it is renamed or another window's tab is dragged over this one.
     var tabBarHolds: Set<EditorTabBarHold> = []
 
@@ -292,7 +295,9 @@ internal final class MainSplitViewController: NSSplitViewController {
 
         inspectorPaneHost = WorkspacePaneHost()
         inspectorPaneHost.installBackdrop(SplitItemBackdrop.makeView())
-        inspectorSplitItem = NSSplitViewItem(inspectorWithViewController: inspectorPaneHost)
+        inspectorSplitItem = SplitItemTopBar(content: inspectorPaneHost, bar: trailingPaneBar) {
+            NSSplitViewItem(inspectorWithViewController: $0)
+        }.item
         inspectorSplitItem.canCollapse = true
         inspectorSplitItem.minimumThickness = Self.inspectorMinThickness
         inspectorSplitItem.maximumThickness = NSSplitViewItem.unspecifiedDimension
@@ -700,8 +705,7 @@ internal final class MainSplitViewController: NSSplitViewController {
     private func refreshPanes(of workspace: ConnectionWorkspace) {
         workspace.panes.sidebar.rootView = AnyView(buildSidebarView(for: workspace).onSplitItem())
         workspace.panes.detail.rootView = AnyView(buildDetailView(for: workspace))
-        workspace.panes.inspector.rootView = AnyView(buildInspectorView(for: workspace).onSplitItem())
-        workspace.panes.assistant.rootView = AnyView(buildAssistantView(for: workspace).onSplitItem())
+        refreshTrailingPanes(of: workspace)
         refreshTabStripPane(of: workspace)
         workspace.panes.markRendered(workspace.paneRenderKey)
         guard isShowing(workspace) else { return }
@@ -865,7 +869,6 @@ internal final class MainSplitViewController: NSSplitViewController {
             TrailingPaneUnavailableView(
                 surface: .inspector,
                 reason: .forPane(workspace.resolvedPane),
-                paneState: workspace.trailingPaneState,
                 onConnect: connectAction(for: workspace)
             )
         }
@@ -885,16 +888,36 @@ internal final class MainSplitViewController: NSSplitViewController {
             TrailingPaneUnavailableView(
                 surface: .assistant,
                 reason: .forPane(workspace.resolvedPane),
-                paneState: workspace.trailingPaneState,
                 onConnect: connectAction(for: workspace)
             )
         }
     }
 
+    // The header of the pane beside it: the surface's own while its content is up, or the picker alone.
+    @ViewBuilder
+    private func buildTrailingHeader(_ surface: TrailingPaneSurface, for workspace: ConnectionWorkspace) -> some View {
+        if workspace.resolvedPane == .content, workspace.session != nil, let paneState = workspace.trailingPaneState {
+            switch surface {
+            case .inspector: InspectorPaneHeader(paneState: paneState)
+            case .assistant: AssistantPaneHeader(paneState: paneState)
+            }
+        } else {
+            TrailingPaneHeaderView(surface: surface, paneState: workspace.trailingPaneState, hasContent: false) { _ in
+                EmptyView()
+            }
+        }
+    }
+
+    private func refreshTrailingPanes(of workspace: ConnectionWorkspace) {
+        workspace.panes.inspector.rootView = AnyView(buildInspectorView(for: workspace).onSplitItem())
+        workspace.panes.assistant.rootView = AnyView(buildAssistantView(for: workspace).onSplitItem())
+        workspace.panes.inspectorHeader.rootView = AnyView(buildTrailingHeader(.inspector, for: workspace).onSplitItem())
+        workspace.panes.assistantHeader.rootView = AnyView(buildTrailingHeader(.assistant, for: workspace).onSplitItem())
+    }
+
     func rebuildTrailingPanes() {
         guard let selected = workspaces.selected else { return }
-        selected.panes.inspector.rootView = AnyView(buildInspectorView(for: selected).onSplitItem())
-        selected.panes.assistant.rootView = AnyView(buildAssistantView(for: selected).onSplitItem())
+        refreshTrailingPanes(of: selected)
     }
 
     // The window's own reconnect, offered only while the connection is down rather than dialing.

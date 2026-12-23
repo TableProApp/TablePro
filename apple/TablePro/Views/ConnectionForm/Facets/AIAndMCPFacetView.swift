@@ -55,14 +55,16 @@ struct AIAndMCPFacetView: View {
             .editorRowFocus(row, store: store)
         case .builtIn(.alwaysAllowedTools):
             ForEach(store.draft.ai.alwaysAllowedTools, id: \.self) { tool in
+                // As the Assistant's Always Allow button names it.
+                let title = ChatToolTitle.title(forTool: tool)
                 LabeledContent {
                     Button(String(localized: "Forget")) {
                         store.noteEdited(row)
                         store.forgetAlwaysAllowed(tool)
                     }
-                    .accessibilityLabel(String(format: String(localized: "Forget %@"), tool))
+                    .accessibilityLabel(String(format: String(localized: "Forget %@"), title))
                 } label: {
-                    Text(verbatim: tool)
+                    Text(verbatim: title)
                     Text(String(localized: "Always allowed"))
                 }
             }

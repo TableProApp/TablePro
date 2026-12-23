@@ -19,6 +19,13 @@ final class SplitItemTopBar {
     private let lowerAccessory: NSViewController?
     private var visibilityChange = 0
 
+    // Before macOS 26 the bar is stacked over the content: no accessory insets it and no scroll edge marks where it
+    // ends, so the bar brings its own margins and line.
+    nonisolated static var stacksBar: Bool {
+        if #available(macOS 26.0, *) { return false }
+        return true
+    }
+
     init(
         content: NSViewController,
         bar: NSViewController,

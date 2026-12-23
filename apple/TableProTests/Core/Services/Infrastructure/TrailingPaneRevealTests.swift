@@ -102,6 +102,27 @@ struct TrailingPaneRevealTests {
         #expect(harness.controller.isAssistantVisible)
     }
 
+    @Test("The header sits in the trailing pane's top bar and changes with the surface")
+    func headerFollowsTheSurface() throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        try harness.requireContent()
+        harness.controller.showInspector()
+        let bar = harness.controller.trailingPaneBar
+        #expect(bar.shown === harness.selected.panes.inspectorHeader)
+        #expect(!harness.selected.panes.inspectorHeader.view.isDescendant(of: harness.controller.inspectorPaneHost.view))
+        if #available(macOS 26.0, *) {
+            let accessory = try #require(harness.controller.inspectorSplitItem.topAlignedAccessoryViewControllers.first)
+            #expect(bar.view.isDescendant(of: accessory.view))
+        }
+        Self.drainRunLoop()
+
+        harness.paneState.surface = .assistant
+
+        #expect(Self.turnRunLoop { bar.shown === harness.selected.panes.assistantHeader })
+        #expect(harness.selected.panes.inspectorHeader.view.superview == nil)
+    }
+
     @Test("Only the selected workspace's inspector is on screen, and only while the pane is open")
     func inspectorIsOnScreenOnlyForTheSelectedOpenPane() throws {
         let harness = try Harness()

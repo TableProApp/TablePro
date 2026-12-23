@@ -50,9 +50,23 @@ struct MCPClientSetupSheet: View {
             NoticeLabel(String(localized: "TablePro is running from a disk image or a temporary location. Move it to the Applications folder first, then open it from there."))
                 .font(.callout)
         }
-        if isServerDown {
-            NoticeLabel(String(localized: "The MCP server is not running, so clients you add cannot connect yet. Turn it on in Settings > AI."))
-                .font(.callout)
+        if let recovery = MCPServerRecovery(state: manager.state) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                NoticeLabel(Self.serverNotice(for: recovery))
+                    .font(.callout)
+                Spacer(minLength: 0)
+                Button(recovery.title) {
+                    recovery.perform()
+                }
+                .accessibilityIdentifier("mcp-client-setup-server-recovery")
+            }
+        }
+    }
+
+    private static func serverNotice(for recovery: MCPServerRecovery) -> String {
+        switch recovery {
+        case .turnOn: String(localized: "The MCP server is off, so clients you add can't connect yet.")
+        case .tryAgain: String(localized: "The MCP server couldn't start, so clients you add can't connect yet.")
         }
     }
 
@@ -221,13 +235,6 @@ struct MCPClientSetupSheet: View {
 
     private var selectedRow: MCPClientRow? {
         selection.flatMap { service.row(id: $0) }
-    }
-
-    private var isServerDown: Bool {
-        switch manager.state {
-        case .stopped, .failed: true
-        case .starting, .running: false
-        }
     }
 
     private func perform(_ action: MCPClientRowAction, on row: MCPClientRow) {

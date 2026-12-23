@@ -73,6 +73,18 @@ internal final class RowInspectorState: ObservableObject {
         return failure.presentation
     }
 
+    internal var showsFields: Bool {
+        viewMode == .fields || context.jsonRow == nil
+    }
+
+    // Only a data row can be drawn both ways; a structure definition or a pane with no row offers no choice.
+    internal var offeredRendering: InspectorViewMode? {
+        guard historyInspection == nil, context.structure == nil, context.queryPlan == nil, context.object == nil,
+              context.chart == nil, context.liveMessage == nil,
+              context.hasRow, context.jsonRow != nil else { return nil }
+        return showsFields ? .fields : .json
+    }
+
     internal static func viewModeKey(_ connectionId: UUID) -> String {
         "com.TablePro.inspector.viewMode.\(connectionId.uuidString)"
     }
