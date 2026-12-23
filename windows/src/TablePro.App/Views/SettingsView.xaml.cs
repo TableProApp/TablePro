@@ -87,14 +87,14 @@ public sealed partial class SettingsView : UserControl
     public void ShowAbout()
     {
         AboutExpander.IsExpanded = true;
-        BringIntoView(AboutExpander);
+        BringIntoView(SettingsPage.Updates, AboutExpander);
     }
 
-    public void ShowCard(string cardKey)
+    public void ShowCard(SettingsPage page, string cardKey)
     {
         if (FindName(cardKey) is FrameworkElement card)
         {
-            BringIntoView(card);
+            BringIntoView(page, card);
         }
     }
 
@@ -147,28 +147,11 @@ public sealed partial class SettingsView : UserControl
             ? NavigationViewPaneDisplayMode.Left
             : NavigationViewPaneDisplayMode.Top;
 
-    // Null for a card an expander has not made yet, which has no parent.
-    private SettingsPage? PageOf(FrameworkElement card)
+    // Settings may have just opened with no layout yet, and an expander makes its cards only near the viewport. The caller
+    // names the page, since a card has no Parent to find it by until Settings has loaded.
+    private void BringIntoView(SettingsPage page, FrameworkElement card)
     {
-        for (var element = card; element is not null; element = element.Parent as FrameworkElement)
-        {
-            if (ReferenceEquals(element.Parent, PagesHost) && element.Tag is string tag)
-            {
-                return Enum.Parse<SettingsPage>(tag);
-            }
-        }
-
-        return null;
-    }
-
-    // Settings may have just opened with no layout yet, and an expander makes its cards only near the viewport.
-    private void BringIntoView(FrameworkElement card)
-    {
-        if (PageOf(card) is { } page)
-        {
-            SwitchTo(page);
-        }
-
+        SwitchTo(page);
         if (card.IsLoaded)
         {
             UpdateLayout();

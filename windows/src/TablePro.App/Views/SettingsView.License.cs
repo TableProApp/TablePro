@@ -72,7 +72,7 @@ public sealed partial class SettingsView
     // From a license notice elsewhere in the app: the Account page is where the account is signed in to and checked.
     public async Task SignInAsync()
     {
-        BringIntoView(AccountCard);
+        BringIntoView(SettingsPage.Account, AccountCard);
         if (_workbench.AccountPanel.Stage is AccountStage.SignedOut)
         {
             await StartSignInAsync();
@@ -81,9 +81,9 @@ public sealed partial class SettingsView
 
     public async Task RefreshAccountAsync()
     {
-        BringIntoView(AccountCard);
+        BringIntoView(SettingsPage.Account, AccountCard);
         await RunAccountAsync(account => account.RefreshAsync());
     }
 
-    public void ShowAccountSection() => BringIntoView(AccountCard);
+    public void ShowAccountSection() => BringIntoView(SettingsPage.Account, AccountCard);
 }
