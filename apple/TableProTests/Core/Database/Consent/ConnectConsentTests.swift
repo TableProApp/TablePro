@@ -255,4 +255,29 @@ struct ConnectConsentTests {
 
         #expect(size.height < 720)
     }
+
+    private func scrollViews(in view: NSView) -> [NSScrollView] {
+        view.subviews.flatMap { subview in
+            [subview as? NSScrollView].compactMap { $0 } + scrollViews(in: subview)
+        }
+    }
+
+    @Test("A list that scrolls keeps its scroller in sight, so an item below the fold is not allowed unnoticed")
+    func foldedListKeepsItsScroller() async throws {
+        var connection = askingForEverything()
+        connection.preConnectScript = Array(repeating: "echo line", count: 50).joined(separator: "\n")
+        let request = try await request(connection)
+        let host = NSHostingController(rootView: ConnectConsentSheet(request: request) { _ in })
+        host.sizingOptions = []
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(host.sizeThatFits(in: NSSize(width: ConnectConsentSheet.width, height: 2_000)))
+        host.view.layoutSubtreeIfNeeded()
+
+        let list = try #require(scrollViews(in: host.view).first)
+
+        #expect((list.documentView?.frame.height ?? 0) > list.contentSize.height)
+        #expect(list.scrollerStyle == .legacy)
+        #expect(list.hasVerticalScroller)
+    }
 }

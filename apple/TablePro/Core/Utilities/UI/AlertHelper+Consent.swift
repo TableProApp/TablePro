@@ -40,11 +40,12 @@ extension AlertHelper {
     }
 
     // Everything one connect asks for, with one answer. Only Allow and Connect approves: Escape, closing the sheet and
-    // the same 60 seconds an alert waits all approve nothing.
+    // running out of time approve nothing. Each item gets the time its own alert would, so four are not read in one's.
     static func runConnectConsent(_ request: ConnectConsentRequest) async -> ConsentAnswer {
         let gate = ModalDecisionGate<ConsentAnswer>(cancellationOutcome: .success(.declined))
+        let limit = consentAnswerWindow * Double(request.kinds.count)
         let withdrawal = Task {
-            try? await Task.sleep(for: .seconds(consentAnswerWindow))
+            try? await Task.sleep(for: .seconds(limit))
             guard !Task.isCancelled else { return }
             gate.deliver(.success(.unanswered))
         }

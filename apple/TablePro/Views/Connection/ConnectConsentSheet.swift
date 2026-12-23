@@ -36,6 +36,7 @@ internal struct ConnectConsentSheet: View {
                     ScrollView {
                         list
                             .padding(.trailing, 12)
+                            .background(AlwaysVisibleScroller())
                     }
                 }
             }
@@ -101,6 +102,20 @@ private struct ConsentCodeBox: NSViewRepresentable {
     }
 
     func updateNSView(_ box: NSScrollView, context: Context) {}
+}
+
+// An overlay scroller fades out, and an item below the fold is part of what the button allows.
+private struct AlwaysVisibleScroller: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { ScrollerStyler() }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class ScrollerStyler: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            enclosingScrollView?.scrollerStyle = .legacy
+        }
+    }
 }
 
 // Offers its one child no more than `maximum` height, so ViewThatFits scrolls a list that would outgrow the screen.
