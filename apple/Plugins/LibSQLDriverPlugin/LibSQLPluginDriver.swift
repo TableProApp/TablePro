@@ -804,6 +804,14 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         return def
     }
 
+    func generateModifyColumnSQL(
+        table: String,
+        oldColumn: PluginColumnDefinition,
+        newColumn: PluginColumnDefinition
+    ) -> String? {
+        SQLiteTableDDL.modifyColumnStatement(table: table, oldColumn: oldColumn, newColumn: newColumn)
+    }
+
     func generateDropColumnSQL(table: String, columnName: String) -> String? {
         "ALTER TABLE \(quoteIdentifier(table)) DROP COLUMN \(quoteIdentifier(columnName))"
     }
@@ -879,6 +887,11 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         switch operation {
         case .addColumn(let column):
             return Self.columnRefusal(column)
+        case .modifyColumn(let old, let new) where SQLiteTableDDL.needsRebuild(oldColumn: old, newColumn: new):
+            return String(
+                format: String(localized: "Only the name of %@ can be changed here. The rest needs the table to be created again."),
+                old.name
+            )
         case .addIndex(let index):
             return Self.indexRefusal(index)
         default:

@@ -581,6 +581,11 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     func generateRenameCheckConstraintSQL(table: String, schema: String?, from oldName: String, to newName: String) -> String?
     func generateModifyPrimaryKeySQL(table: String, schema: String?, oldColumns: [String], newColumns: [String], constraintName: String?) -> [String]?
 
+    // What the host calls. One entry per request, for a server that refuses a second statement in the same one. The
+    // defaults send the single text of the requirements above as one entry.
+    func generateAddColumnStatements(table: String, schema: String?, column: PluginColumnDefinition) -> [String]?
+    func generateModifyColumnStatements(table: String, schema: String?, oldColumn: PluginColumnDefinition, newColumn: PluginColumnDefinition) -> [String]?
+
     /// The statements that put `table`'s columns into `desiredOrder`, or nil where the engine
     /// cannot reorder them.
     ///
@@ -1495,19 +1500,6 @@ public extension PluginDatabaseDriver {
     func generateRenameCheckConstraintSQL(table: String, from oldName: String, to newName: String) -> String? { nil }
     func generateModifyPrimaryKeySQL(table: String, oldColumns: [String], newColumns: [String], constraintName: String?) -> [String]? { nil }
     func generateMoveColumnSQL(table: String, column: PluginColumnDefinition, afterColumn: String?) -> String? { nil }
-
-    func generateAddColumnSQL(table: String, schema: String?, column: PluginColumnDefinition) -> String? {
-        generateAddColumnSQL(table: table, column: column)
-    }
-
-    func generateModifyColumnSQL(
-        table: String,
-        schema: String?,
-        oldColumn: PluginColumnDefinition,
-        newColumn: PluginColumnDefinition
-    ) -> String? {
-        generateModifyColumnSQL(table: table, oldColumn: oldColumn, newColumn: newColumn)
-    }
 
     func generateDropColumnSQL(table: String, schema: String?, columnName: String) -> String? {
         generateDropColumnSQL(table: table, columnName: columnName)

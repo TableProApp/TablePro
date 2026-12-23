@@ -159,7 +159,13 @@ enum StructureRebase {
                 changes.append((key: key, change: operations.deletion(baseline)))
                 continue
             }
-            // An addition the table now has ran. An edit is still owed only where the table differs from it.
+            // An addition the table now has ran, and may have stopped before its last statement. An edit is still owed
+            // only where the table differs from it.
+            if earlierByID[entity.id] == nil, let owed = operations.unfinishedAddition(baseline, entity) {
+                rebasedWorking.append(owed)
+                changes.append((key: key, change: operations.modification(baseline, owed)))
+                continue
+            }
             guard let before = earlierByID[entity.id],
                   operations.needsStatement(before, entity),
                   operations.needsStatement(baseline, entity)

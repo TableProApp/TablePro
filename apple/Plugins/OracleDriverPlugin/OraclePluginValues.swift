@@ -38,7 +38,7 @@ nonisolated extension OracleColumnRow {
             extra: nil,
             charset: nil,
             collation: nil,
-            comment: nil,
+            comment: comment,
             identityKind: identityGeneration.map(\.identityKind),
             isGenerated: isVirtual,
             allowedValues: nil,

@@ -62,6 +62,55 @@ public enum TrinoDDLSQL {
         return "ALTER TABLE \(qualifiedTable) ALTER COLUMN \(TrinoIntrospectionSQL.quoteIdentifier(name)) SET DATA TYPE \(type)"
     }
 
+    /// Nil when nothing changed, or when the server has no statement for part of the change:
+    /// `requiresUnsupportedNotNull`, `requiresUnsupportedComment` and `TrinoTypeMapper.isWritable` say which part.
+    public static func modifyColumn(
+        qualifiedTable: String,
+        old: TrinoColumnSpec,
+        new: TrinoColumnSpec,
+        flavor: TrinoServerFlavor
+    ) -> [String]? {
+        guard !requiresUnsupportedNotNull(old: old, new: new, flavor: flavor),
+              !requiresUnsupportedComment(old: old, new: new, flavor: flavor) else { return nil }
+        var statements: [String] = []
+        if old.name != new.name {
+            statements.append(renameColumn(qualifiedTable: qualifiedTable, from: old.name, to: new.name))
+        }
+        if old.type != new.type {
+            guard let statement = setColumnType(qualifiedTable: qualifiedTable, name: new.name, type: new.type) else {
+                return nil
+            }
+            statements.append(statement)
+        }
+        if old.nullable != new.nullable {
+            let action = new.nullable ? "DROP" : "SET"
+            let name = TrinoIntrospectionSQL.quoteIdentifier(new.name)
+            statements.append("ALTER TABLE \(qualifiedTable) ALTER COLUMN \(name) \(action) NOT NULL")
+        }
+        if old.comment != new.comment {
+            statements.append(setColumnComment(qualifiedTable: qualifiedTable, name: new.name, comment: new.comment))
+        }
+        return statements.isEmpty ? nil : statements
+    }
+
+    /// Trino's grammar has `DROP NOT NULL` and no `SET NOT NULL`. Presto's has both.
+    public static func requiresUnsupportedNotNull(
+        old: TrinoColumnSpec,
+        new: TrinoColumnSpec,
+        flavor: TrinoServerFlavor
+    ) -> Bool {
+        flavor == .trino && old.nullable && !new.nullable
+    }
+
+    /// Presto has no `COMMENT ON`.
+    public static func requiresUnsupportedComment(
+        old: TrinoColumnSpec,
+        new: TrinoColumnSpec,
+        flavor: TrinoServerFlavor
+    ) -> Bool {
+        flavor == .presto && old.comment != new.comment
+    }
+
     public static func setColumnComment(qualifiedTable: String, name: String, comment: String?) -> String {
         let reference = "\(qualifiedTable).\(TrinoIntrospectionSQL.quoteIdentifier(name))"
         return "COMMENT ON COLUMN \(reference) IS \(commentValue(comment))"
