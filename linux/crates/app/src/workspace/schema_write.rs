@@ -11,6 +11,7 @@ use tablepro_core::{CommitResolution, CommitToken, DriverError, ErrorCategory, W
 use tablepro_session::{OperationError, OperationKind, Session};
 use tokio_util::sync::CancellationToken;
 
+use super::PendingContainerDrop;
 use super::workspace_handle::{HistoryEntry, record, resolve_commit};
 
 /// Plan a schema change with the dialect of the connection that runs
@@ -64,16 +65,54 @@ pub(crate) async fn run_catalog_change<P>(
 where
     P: Fn(&dyn SqlDialect, &TableRef) -> Result<DdlPlan, BuildDdlError> + Send + Sync,
 {
-    let CatalogChange { kind, target, history } = change;
-    let (statements, written) = run_plan(&session, kind, target, cancel, plan)
-        .await
-        .unwrap_or_else(|error| (Vec::new(), Err(error)));
-    let resolution = resolve_commit(&session, &written).await;
-    record(history, statements, &written, resolution.as_ref()).await;
+    let (written, resolution) = write_catalog_change(&session, change, cancel, plan).await;
     landed(written, resolution)
 }
 
-/// Outcome of running a batch of staged table truncates and drops.
+/// Run a schema's or a database's drop on its own, with the outcome a batch
+/// has: Save has to tell a drop that failed from one that may have landed.
+pub(super) async fn run_container_drop(
+    session: Arc<Session>,
+    drop: PendingContainerDrop,
+    history: HistoryEntry,
+    cancel: &CancellationToken,
+) -> CatalogBatchOutcome {
+    let change = CatalogChange {
+        kind: drop.write_kind(),
+        target: database_target(drop.name()),
+        history,
+    };
+    let (written, resolution) =
+        write_catalog_change(&session, change, cancel, move |dialect, _| drop.plan(dialect)).await;
+    classify_batch_outcome(written, resolution, &[])
+}
+
+/// What a write came to, and the server's answer about a commit whose
+/// acknowledgement was lost.
+type Written = (
+    Result<WriteReport, OperationError>,
+    Option<Result<CommitResolution, OperationError>>,
+);
+
+async fn write_catalog_change<P>(
+    session: &Session,
+    change: CatalogChange,
+    cancel: &CancellationToken,
+    plan: P,
+) -> Written
+where
+    P: Fn(&dyn SqlDialect, &TableRef) -> Result<DdlPlan, BuildDdlError> + Send + Sync,
+{
+    let CatalogChange { kind, target, history } = change;
+    let (statements, written) = run_plan(session, kind, target, cancel, plan)
+        .await
+        .unwrap_or_else(|error| (Vec::new(), Err(error)));
+    let resolution = resolve_commit(session, &written).await;
+    record(history, statements, &written, resolution.as_ref()).await;
+    (written, resolution)
+}
+
+/// Outcome of running what waited for Save.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum CatalogBatchOutcome {
     Done,
@@ -81,7 +120,7 @@ pub(crate) enum CatalogBatchOutcome {
     Unknown { landed: u32, error: OperationError },
 }
 
-/// Plan, run, resolve, and record staged catalog changes as one write batch.
+/// Plan, run, resolve, and record the waiting table changes as one write batch.
 pub(crate) async fn run_catalog_batch(
     session: Arc<Session>,
     ops: Vec<CatalogBatchOp>,
@@ -174,7 +213,7 @@ fn classify_batch_outcome(
     }
 }
 
-/// A database names no table, so its batch names it as a schema.
+/// A schema or a database names no table, so its batch names it as a schema.
 pub(crate) fn database_target(database: &str) -> TableRef {
     TableRef::new(Some(database.to_owned()), "")
 }

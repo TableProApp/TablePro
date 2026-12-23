@@ -8988,8 +8988,8 @@ msgid "Drop Database"
 msgstr "Xóa cơ sở dữ liệu"
 
 #: crates/app/src/ui/session_window/other_databases.rs
-msgid "Nothing is dropped until you confirm on the next step."
-msgstr "Chưa xóa gì cho đến khi bạn xác nhận ở bước tiếp theo."
+msgid "Nothing is dropped until you confirm on the next step and save."
+msgstr "Chưa xóa gì cho đến khi bạn xác nhận ở bước tiếp theo rồi lưu."
 
 #: crates/app/src/ui/session_window/picker_page.rs
 msgid "New Connection"
@@ -10291,8 +10291,8 @@ msgid_plural "“{schema}” still holds {n} objects. Drop them first."
 msgstr[0] "“{schema}” vẫn chứa {n} đối tượng. Hãy xóa trước."
 
 #: crates/app/src/ui/workspace/catalog_ops.rs
-msgid "Everything in it will be permanently deleted."
-msgstr "Mọi nội dung bên trong sẽ bị xóa vĩnh viễn."
+msgid "Everything in it will be permanently deleted when you save."
+msgstr "Mọi nội dung bên trong sẽ bị xóa vĩnh viễn khi bạn lưu."
 
 #: crates/app/src/ui/workspace/catalog_ops.rs
 #, rust-format
@@ -10338,8 +10338,8 @@ msgid "Drop Database “{name}”?"
 msgstr "Xóa cơ sở dữ liệu “{name}”?"
 
 #: crates/app/src/ui/workspace/catalog_ops.rs
-msgid "All tables and data in it will be permanently deleted."
-msgstr "Mọi bảng và dữ liệu bên trong sẽ bị xóa vĩnh viễn."
+msgid "All tables and data in it will be permanently deleted when you save."
+msgstr "Mọi bảng và dữ liệu bên trong sẽ bị xóa vĩnh viễn khi bạn lưu."
 
 #: crates/app/src/ui/workspace/catalog_ops.rs
 msgid "Where it is open beside this connection, it closes first."
@@ -10406,19 +10406,19 @@ msgstr[0] "Cũng làm trống {tables}"
 
 #: crates/app/src/ui/workspace/catalog_ops.rs
 msgid ""
-"All documents in it will be deleted. The collection, its indexes and its "
-"options stay."
+"All documents in it will be deleted when you save. The collection, its "
+"indexes and its options stay."
 msgstr ""
-"Mọi document bên trong sẽ bị xóa. Collection, chỉ mục và các tùy chọn vẫn "
-"được giữ lại."
+"Mọi document bên trong sẽ bị xóa khi bạn lưu. Collection, chỉ mục và các tùy "
+"chọn vẫn được giữ lại."
 
 #: crates/app/src/ui/workspace/catalog_ops.rs
 msgid ""
-"All rows in it will be deleted. The table and its structure stay. This can’t "
-"be undone from inside TablePro."
+"All rows in it will be deleted when you save. The table and its structure "
+"stay. Once saved, this can’t be undone from inside TablePro."
 msgstr ""
-"Mọi dòng bên trong sẽ bị xóa. Bảng và cấu trúc vẫn được giữ lại. Không thể "
-"hoàn tác thao tác này trong TablePro."
+"Mọi dòng bên trong sẽ bị xóa khi bạn lưu. Bảng và cấu trúc vẫn được giữ lại. "
+"Sau khi lưu, không thể hoàn tác thao tác này trong TablePro."
 
 #: crates/app/src/ui/workspace/catalog_ops.rs
 #, rust-format
@@ -10429,6 +10429,55 @@ msgstr[0] "{tables} trỏ đến bảng này. Bật Cascade để làm trống c
 #: crates/app/src/ui/workspace/catalog_ops.rs
 msgid "Unsaved changes to its rows in open tabs will be discarded."
 msgstr "Các thay đổi chưa lưu đối với dòng trong các tab đang mở sẽ bị bỏ."
+
+#: crates/app/src/ui/workspace/catalog_ops.rs
+#, rust-format
+msgid "“{change}” waits for Save"
+msgstr "“{change}” đang chờ lưu"
+
+#: crates/app/src/ui/workspace/catalog_ops.rs
+#, rust-format
+msgid "“{change}” no longer waits for Save"
+msgstr "“{change}” không còn chờ lưu"
+
+#: crates/app/src/ui/workspace/catalog_ops.rs
+msgid "Could Not Preview SQL"
+msgstr "Không xem trước được SQL"
+
+#: crates/app/src/ui/workspace/catalog_ops.rs
+#, rust-format
+msgid "SQL of {n} Change"
+msgid_plural "SQL of {n} Changes"
+msgstr[0] "SQL của {n} thay đổi"
+
+#: crates/app/src/ui/workspace/catalog_ops.rs
+msgid "The last save may already have run some of these statements."
+msgstr "Lần lưu trước có thể đã chạy một số câu lệnh này."
+
+#: crates/app/src/ui/workspace/catalog_ops.rs
+msgid "These statements run in this order when you save."
+msgstr "Các câu lệnh này chạy theo thứ tự này khi bạn lưu."
+
+#: crates/app/src/ui/workspace/catalog_ops.rs
+#, rust-format
+msgid "The changes may already be in the database: {error}"
+msgstr "Các thay đổi có thể đã vào cơ sở dữ liệu: {error}"
+
+#: crates/app/src/ui/workspace/catalog_ops.rs
+#, rust-format
+msgid ""
+"{landed} change was saved. The others may already be in the database: {error}"
+msgid_plural ""
+"{landed} changes were saved. The others may already be in the database: "
+"{error}"
+msgstr[0] ""
+"Đã lưu {landed} thay đổi. Các thay đổi còn lại có thể đã vào cơ sở dữ liệu: "
+"{error}"
+
+#: crates/app/src/ui/workspace/catalog_ops.rs
+#, rust-format
+msgid "Dropped “{table}”"
+msgstr "Đã xóa “{table}”"
 
 #: crates/app/src/ui/workspace/database_transfer.rs
 msgid "This database cannot run a SQL file."
@@ -10969,6 +11018,22 @@ msgstr "Xóa _keyspace…"
 msgid "Drop Data_base…"
 msgstr "Xóa cơ sở _dữ liệu…"
 
+#: crates/app/src/ui/workspace/sidebar/sidebar_menu.rs
+msgid "Ca_ncel Delete All Documents"
+msgstr "_Hủy xóa mọi document"
+
+#: crates/app/src/ui/workspace/sidebar/sidebar_menu.rs
+msgid "Ca_ncel Truncate"
+msgstr "_Hủy làm trống"
+
+#: crates/app/src/ui/workspace/sidebar/sidebar_menu.rs
+msgid "Ca_ncel Drop"
+msgstr "_Hủy xóa"
+
+#: crates/app/src/ui/workspace/sidebar/sidebar_menu.rs
+msgid "_Cancel Drop"
+msgstr "_Hủy xóa"
+
 #: crates/app/src/ui/workspace/sidebar/sidebar_model.rs
 #: data/resources/ui/diagram-tab.ui
 msgid "No Tables"
@@ -11102,6 +11167,18 @@ msgid "{count} object"
 msgid_plural "{count} objects"
 msgstr[0] "{count} đối tượng"
 
+#. Translators: a table's or a schema's name, or its kind, in a row whose drop waits for Save.
+#: crates/app/src/ui/workspace/sidebar/tree_row.rs
+#, rust-format
+msgid "{what}, dropped when you save"
+msgstr "{what}, sẽ bị xóa khi bạn lưu"
+
+#. Translators: a table's name, or its kind, in a row whose truncate waits for Save.
+#: crates/app/src/ui/workspace/sidebar/tree_row.rs
+#, rust-format
+msgid "{what}, emptied when you save"
+msgstr "{what}, sẽ bị làm trống khi bạn lưu"
+
 #: crates/app/src/ui/workspace/status_pages.rs
 msgid "Query History Unavailable"
 msgstr "Lịch sử truy vấn không khả dụng"
@@ -11183,20 +11260,11 @@ msgstr "Xóa {table}?"
 
 #: crates/app/src/ui/workspace/structure.rs
 msgid ""
-"All rows and the table definition will be removed. This can’t be undone from "
-"inside TablePro."
+"All rows and the table definition will be removed when you save. Once saved, "
+"this can’t be undone from inside TablePro."
 msgstr ""
-"Mọi dòng và định nghĩa bảng sẽ bị xóa. Không thể hoàn tác thao tác này từ "
-"bên trong TablePro."
-
-#: crates/app/src/ui/workspace/structure.rs
-#, rust-format
-msgid ""
-"A foreign key on another table points at {table}, so it was not dropped. "
-"Drop that foreign key first."
-msgstr ""
-"Một khóa ngoại trên bảng khác trỏ tới {table}, nên bảng chưa bị xóa. Hãy xóa "
-"khóa ngoại đó trước."
+"Mọi dòng và định nghĩa bảng sẽ bị xóa khi bạn lưu. Sau khi lưu, không thể "
+"hoàn tác thao tác này từ bên trong TablePro."
 
 #: crates/app/src/ui/workspace/structure.rs
 msgid "Could Not Show CREATE TABLE"
@@ -11536,6 +11604,16 @@ msgstr ""
 "Chế độ an toàn trên “{connection}” hỏi trước mỗi thay đổi đối với cơ sở dữ "
 "liệu."
 
+#: crates/app/src/ui/write_confirmation.rs
+#, rust-format
+msgid "Save {n} Change?"
+msgid_plural "Save {n} Changes?"
+msgstr[0] "Lưu {n} thay đổi?"
+
+#: crates/app/src/ui/write_confirmation.rs
+msgid "This can’t be undone from inside TablePro."
+msgstr "Không thể hoàn tác thao tác này từ trong TablePro."
+
 #: crates/app/src/workspace/close_guard.rs
 #, rust-format
 msgid "“{tab}”: {reason}"
@@ -11711,6 +11789,44 @@ msgstr "Đang lưu thay đổi"
 #: data/resources/ui/pending-changes-bar.ui data/resources/ui/structure-tab.ui
 msgid "_Stop Saving"
 msgstr "_Dừng lưu"
+
+#: crates/app/src/workspace/pending_catalog.rs
+#, rust-format
+msgid "Delete all documents in {collection}"
+msgstr "Xóa mọi document trong {collection}"
+
+#: crates/app/src/workspace/pending_catalog.rs
+#, rust-format
+msgid "Truncate {table}"
+msgstr "Làm trống {table}"
+
+#: crates/app/src/workspace/pending_catalog.rs
+#, rust-format
+msgid "Drop {table}"
+msgstr "Xóa {table}"
+
+#: crates/app/src/workspace/pending_catalog.rs
+#, rust-format
+msgid "Drop schema {name}"
+msgstr "Xóa schema {name}"
+
+#: crates/app/src/workspace/pending_catalog.rs
+#, rust-format
+msgid "Drop keyspace {name}"
+msgstr "Xóa keyspace {name}"
+
+#: crates/app/src/workspace/pending_catalog.rs
+#, rust-format
+msgid "Drop database {name}"
+msgstr "Xóa cơ sở dữ liệu {name}"
+
+#: crates/app/src/workspace/workspace_handle.rs
+msgid ""
+"A foreign key on another table points at one of the tables, so nothing was "
+"saved. Drop that foreign key first."
+msgstr ""
+"Một khóa ngoại trên bảng khác trỏ tới một trong các bảng này, nên chưa lưu "
+"gì. Hãy xóa khóa ngoại đó trước."
 
 #: data/app.tablepro.TablePro.desktop.in.in
 msgid "Database Client"
@@ -15134,6 +15250,27 @@ msgstr "Mở shell trên {host}?"
 msgid "Safe Mode asks before changes to {connection}, and a shell on its SSH server can change anything there."
 msgstr "Safe Mode hỏi trước khi thay đổi {connection}, còn shell trên máy chủ SSH của nó có thể thay đổi mọi thứ ở đó."
 
+#: crates/app/src/ui/workspace/pending_catalog_bar.rs
+#, rust-format
+msgid ""
+"The last save on {connection} may already be in the database. Check it, then "
+"discard these changes."
+msgstr ""
+"Lần lưu trước trên {connection} có thể đã vào cơ sở dữ liệu. Hãy kiểm tra "
+"rồi loại bỏ các thay đổi này."
+
+#: crates/app/src/ui/workspace/pending_catalog_bar.rs
+#, rust-format
+msgid "Saving {n} change on {connection}…"
+msgid_plural "Saving {n} changes on {connection}…"
+msgstr[0] "Đang lưu {n} thay đổi trên {connection}…"
+
+#: crates/app/src/ui/workspace/pending_catalog_bar.rs
+#, rust-format
+msgid "{n} change on {connection} waits for Save"
+msgid_plural "{n} changes on {connection} wait for Save"
+msgstr[0] "{n} thay đổi trên {connection} đang chờ lưu"
+
 #: data/resources/gtk/menus.ui
 msgid "Open SSH She_ll"
 msgstr "Mở she_ll SSH"
@@ -15149,6 +15286,22 @@ msgstr "Cho SQL đọc và ghi tệp bên ngoài cơ sở dữ liệu này"
 #: data/resources/ui/sql-editor.ui
 msgid "Run File in _Client"
 msgstr "Chạy tệp trong _client"
+
+#: data/resources/ui/pending-catalog-bar.ui
+msgid "Sa_ve"
+msgstr "_Lưu"
+
+#: data/resources/ui/pending-catalog-bar.ui
+msgid "Disca_rd"
+msgstr "Loại _bỏ"
+
+#: data/resources/ui/pending-catalog-bar.ui
+msgid "Previe_w SQL…"
+msgstr "_Xem trước SQL…"
+
+#: data/resources/ui/pending-catalog-bar.ui
+msgid "S_top Saving"
+msgstr "_Dừng lưu"
 
 #: data/app.tablepro.TablePro.metainfo.xml.in.in
 msgid "Terminal tabs in every package, shells on your SSH servers, and security fixes."

@@ -50,6 +50,7 @@ fn template_classes() -> Vec<glib::Type> {
         ssh_section::SshSection::static_type(),
         structure_tab::StructureTab::static_type(),
         welcome_view::WelcomeView::static_type(),
+        workspace::PendingCatalogBar::static_type(),
         workspace::Workspace::static_type(),
         workspace::WorkspaceShell::static_type(),
     ]

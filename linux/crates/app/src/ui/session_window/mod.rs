@@ -537,7 +537,9 @@ impl SessionWindow {
             SessionWindowInput::NewDatabaseIn(key) => self.deliver_to(&key, WorkspaceInput::NewDatabasePrompt),
             SessionWindowInput::NewSchemaIn(key) => self.deliver_to(&key, WorkspaceInput::NewSchemaPrompt),
             SessionWindowInput::DropDatabaseIn(key) => self.drop_database_in(key),
-            SessionWindowInput::ReleaseDatabase { target, options } => self.release_database(target, options),
+            SessionWindowInput::ReleaseDatabase { target, container, run } => {
+                self.release_database(target, container, run);
+            }
             SessionWindowInput::DatabaseDropFinished(target) => self.lift_reservation(&target),
             SessionWindowInput::DatabasesChanged(key) => self.databases_changed(&key),
             SessionWindowInput::OpenDatabaseIn { key, database } => self.open_database_in(&key, database),

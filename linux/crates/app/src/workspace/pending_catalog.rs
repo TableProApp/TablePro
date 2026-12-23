@@ -2,8 +2,15 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use tablepro_core::ddl::{CatalogBatchOp, TruncateTableOptions, order_catalog_batch};
+use tablepro_core::WriteKind;
+use tablepro_core::ddl::{
+    BuildDdlError, CatalogBatchOp, DatabaseNoun, DdlPlan, DropDatabaseOptions, DropSchemaOptions, TruncateTableOptions,
+    order_catalog_batch, plan_drop_database, plan_drop_schema,
+};
+use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::TableRef;
+
+use crate::i18n::gettext_f;
 
 /// Kind of table change held until Save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -52,9 +59,96 @@ impl PendingCatalogOp {
             },
         }
     }
+
+    /// What it does, for the bar and the close prompt. `documents` is
+    /// whether the session's tables are collections.
+    pub fn title(&self, documents: bool) -> String {
+        let table = self.table();
+        let name = match &table.schema {
+            Some(schema) => format!("{schema}.{}", table.name),
+            None => table.name.clone(),
+        };
+        match self {
+            Self::Truncate { .. } if documents => {
+                gettext_f("Delete all documents in {collection}", &[("collection", &name)])
+            }
+            Self::Truncate { .. } => gettext_f("Truncate {table}", &[("table", &name)]),
+            Self::Drop { .. } => gettext_f("Drop {table}", &[("table", &name)]),
+        }
+    }
 }
 
-/// Result of running staged catalog changes against the server.
+/// A schema or a database waiting to be dropped. Each runs on its own:
+/// PostgreSQL and SQL Server refuse a database's drop in a transaction,
+/// and the window first closes a database it holds open (0034).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PendingContainerDrop {
+    Schema {
+        schema: String,
+        options: DropSchemaOptions,
+    },
+    Database {
+        database: String,
+        noun: DatabaseNoun,
+        options: DropDatabaseOptions,
+    },
+}
+
+impl PendingContainerDrop {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Schema { schema, .. } => schema,
+            Self::Database { database, .. } => database,
+        }
+    }
+
+    pub fn is_database(&self) -> bool {
+        matches!(self, Self::Database { .. })
+    }
+
+    pub fn title(&self) -> String {
+        let args = [("name", self.name())];
+        match self {
+            Self::Schema { .. } => gettext_f("Drop schema {name}", &args),
+            Self::Database {
+                noun: DatabaseNoun::Keyspace,
+                ..
+            } => gettext_f("Drop keyspace {name}", &args),
+            Self::Database {
+                noun: DatabaseNoun::Database,
+                ..
+            } => gettext_f("Drop database {name}", &args),
+        }
+    }
+
+    pub(super) fn plan(&self, dialect: &dyn SqlDialect) -> Result<DdlPlan, BuildDdlError> {
+        match self {
+            Self::Schema { schema, options } => plan_drop_schema(dialect, schema, *options),
+            Self::Database { database, options, .. } => plan_drop_database(dialect, database, options),
+        }
+    }
+
+    pub(super) fn write_kind(&self) -> WriteKind {
+        match self {
+            Self::Schema { .. } => WriteKind::SchemaChanges,
+            Self::Database { .. } => WriteKind::DatabaseChanges,
+        }
+    }
+
+    fn is(&self, name: &str, database: bool) -> bool {
+        self.name() == name && self.is_database() == database
+    }
+}
+
+/// What Save runs next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PendingCatalogStep {
+    /// Every table change, in one write.
+    Tables(Vec<PendingCatalogOp>),
+    Container(PendingContainerDrop),
+}
+
+/// Result of running waiting changes against the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PendingCatalogOutcome {
     Done,
@@ -62,25 +156,43 @@ pub enum PendingCatalogOutcome {
     Unknown { landed: u32 },
 }
 
-/// Staged table truncates and drops held until Save, at most one per table.
+/// The truncates and drops held until Save: at most one per table, and one
+/// per schema or database.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PendingCatalogChanges {
     staged: Vec<PendingCatalogOp>,
+    /// In the order they were chosen, which is the order they run in.
+    containers: Vec<PendingContainerDrop>,
     saving: bool,
     unknown_landed: Option<u32>,
 }
 
+// Each method that changes something says whether it did, so the handle tells its listeners only then.
 impl PendingCatalogChanges {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn stage_truncate(&mut self, table: TableRef, options: TruncateTableOptions) -> bool {
+        self.stage(PendingCatalogOp::Truncate { table, options })
     }
 
-    pub fn stage_truncate(&mut self, table: TableRef, options: TruncateTableOptions) {
-        let _ = self.stage(PendingCatalogOp::Truncate { table, options });
+    pub fn stage_drop(&mut self, table: TableRef) -> bool {
+        self.stage(PendingCatalogOp::Drop { table })
     }
 
-    pub fn stage_drop(&mut self, table: TableRef) {
-        let _ = self.stage(PendingCatalogOp::Drop { table });
+    pub fn stage_container(&mut self, container: PendingContainerDrop) -> bool {
+        let waiting = self
+            .containers
+            .iter_mut()
+            .find(|waiting| waiting.is(container.name(), container.is_database()));
+        match waiting {
+            Some(waiting) if *waiting == container => false,
+            Some(waiting) => {
+                *waiting = container;
+                true
+            }
+            None => {
+                self.containers.push(container);
+                true
+            }
+        }
     }
 
     pub fn unstage(&mut self, table: &TableRef) -> Option<PendingCatalogOp> {
@@ -88,8 +200,20 @@ impl PendingCatalogChanges {
         Some(self.staged.remove(index))
     }
 
-    pub fn clear(&mut self) {
-        let _ = self.clear_inner();
+    pub fn unstage_container(&mut self, name: &str, database: bool) -> Option<PendingContainerDrop> {
+        let index = self
+            .containers
+            .iter()
+            .position(|container| container.is(name, database))?;
+        Some(self.containers.remove(index))
+    }
+
+    pub fn clear(&mut self) -> bool {
+        let changed = !self.is_empty() || self.unknown_landed.is_some();
+        self.staged.clear();
+        self.containers.clear();
+        self.unknown_landed = None;
+        changed
     }
 
     pub fn pending_for(&self, table: &TableRef) -> Option<PendingCatalogKind> {
@@ -99,33 +223,57 @@ impl PendingCatalogChanges {
             .map(PendingCatalogOp::kind)
     }
 
+    pub fn container_waits(&self, name: &str, database: bool) -> bool {
+        self.containers.iter().any(|container| container.is(name, database))
+    }
+
     /// Staged operations in the order they were staged.
     pub fn ops(&self) -> Vec<PendingCatalogOp> {
         self.staged.clone()
     }
 
+    pub fn containers(&self) -> &[PendingContainerDrop] {
+        &self.containers
+    }
+
+    /// The tables first: a schema that is not dropped with what it holds
+    /// has to be empty by then.
+    pub fn next_step(&self) -> Option<PendingCatalogStep> {
+        match self.staged.is_empty() {
+            true => self.containers.first().cloned().map(PendingCatalogStep::Container),
+            false => Some(PendingCatalogStep::Tables(self.staged.clone())),
+        }
+    }
+
+    pub fn titles(&self, documents: bool) -> Vec<String> {
+        let tables = self.staged.iter().map(|op| op.title(documents));
+        tables
+            .chain(self.containers.iter().map(PendingContainerDrop::title))
+            .collect()
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.staged.is_empty()
+        self.staged.is_empty() && self.containers.is_empty()
     }
 
     pub fn len(&self) -> usize {
-        self.staged.len()
+        self.staged.len() + self.containers.len()
     }
 
     pub fn is_saving(&self) -> bool {
         self.saving
     }
 
-    pub fn set_saving(&mut self, saving: bool) {
-        let _ = self.set_saving_inner(saving);
+    pub fn set_saving(&mut self, saving: bool) -> bool {
+        std::mem::replace(&mut self.saving, saving) != saving
     }
 
     pub fn unknown_landed(&self) -> Option<u32> {
         self.unknown_landed
     }
 
-    pub fn set_unknown(&mut self, landed: Option<u32>) {
-        let _ = self.set_unknown_inner(landed);
+    pub fn set_unknown(&mut self, landed: Option<u32>) -> bool {
+        std::mem::replace(&mut self.unknown_landed, landed) != landed
     }
 
     /// Remove the first `count` operations in batch execution order
@@ -175,6 +323,23 @@ impl PendingCatalogChanges {
         forgotten
     }
 
+    /// The drop landed, so it waits no longer, nor does a change to a table
+    /// that went with it. `holds_tables` is false for a database whose
+    /// tables this session never lists.
+    pub fn land_container(&mut self, landed: &PendingContainerDrop, holds_tables: bool) {
+        let _ = self.unstage_container(landed.name(), landed.is_database());
+        if holds_tables {
+            let inside: Vec<TableRef> = self
+                .staged
+                .iter()
+                .map(PendingCatalogOp::table)
+                .filter(|table| table.schema.as_deref() == Some(landed.name()))
+                .cloned()
+                .collect();
+            let _ = self.forget_tables(&inside);
+        }
+    }
+
     fn stage(&mut self, op: PendingCatalogOp) -> bool {
         // A truncate replaces a drop on the same table, and a drop replaces a truncate, matching Windows and macOS.
         if let Some(existing) = self.staged.iter_mut().find(|staged| staged.table() == op.table()) {
@@ -187,34 +352,11 @@ impl PendingCatalogChanges {
         self.staged.push(op);
         true
     }
-
-    fn clear_inner(&mut self) -> bool {
-        let changed = !self.staged.is_empty() || self.unknown_landed.is_some();
-        self.staged.clear();
-        self.unknown_landed = None;
-        changed
-    }
-
-    fn set_saving_inner(&mut self, saving: bool) -> bool {
-        if self.saving == saving {
-            return false;
-        }
-        self.saving = saving;
-        true
-    }
-
-    fn set_unknown_inner(&mut self, landed: Option<u32>) -> bool {
-        if self.unknown_landed == landed {
-            return false;
-        }
-        self.unknown_landed = landed;
-        true
-    }
 }
 
 type Listener = Rc<dyn Fn()>;
 
-/// Shared handle to a workspace's staged table truncates and drops.
+/// Shared handle to what a workspace has waiting for Save.
 #[derive(Clone, Default)]
 pub struct PendingCatalogHandle(Rc<Inner>);
 
@@ -230,44 +372,56 @@ impl PendingCatalogHandle {
     }
 
     pub fn stage_truncate(&self, table: TableRef, options: TruncateTableOptions) {
-        let changed = self
-            .0
-            .changes
-            .borrow_mut()
-            .stage(PendingCatalogOp::Truncate { table, options });
-        if changed {
-            self.notify();
-        }
+        let changed = self.0.changes.borrow_mut().stage_truncate(table, options);
+        self.notify_if(changed);
     }
 
     pub fn stage_drop(&self, table: TableRef) {
-        let changed = self.0.changes.borrow_mut().stage(PendingCatalogOp::Drop { table });
-        if changed {
-            self.notify();
-        }
+        let changed = self.0.changes.borrow_mut().stage_drop(table);
+        self.notify_if(changed);
+    }
+
+    pub fn stage_container(&self, container: PendingContainerDrop) {
+        let changed = self.0.changes.borrow_mut().stage_container(container);
+        self.notify_if(changed);
     }
 
     pub fn unstage(&self, table: &TableRef) -> Option<PendingCatalogOp> {
         let removed = self.0.changes.borrow_mut().unstage(table);
-        if removed.is_some() {
-            self.notify();
-        }
+        self.notify_if(removed.is_some());
+        removed
+    }
+
+    pub fn unstage_container(&self, name: &str, database: bool) -> Option<PendingContainerDrop> {
+        let removed = self.0.changes.borrow_mut().unstage_container(name, database);
+        self.notify_if(removed.is_some());
         removed
     }
 
     pub fn clear(&self) {
-        let changed = self.0.changes.borrow_mut().clear_inner();
-        if changed {
-            self.notify();
-        }
+        let changed = self.0.changes.borrow_mut().clear();
+        self.notify_if(changed);
     }
 
     pub fn pending_for(&self, table: &TableRef) -> Option<PendingCatalogKind> {
         self.0.changes.borrow().pending_for(table)
     }
 
-    pub fn ops(&self) -> Vec<PendingCatalogOp> {
-        self.0.changes.borrow().ops()
+    pub fn container_waits(&self, name: &str, database: bool) -> bool {
+        self.0.changes.borrow().container_waits(name, database)
+    }
+
+    /// What waits now, to compare with what waits later.
+    pub fn snapshot(&self) -> PendingCatalogChanges {
+        self.0.changes.borrow().clone()
+    }
+
+    pub fn next_step(&self) -> Option<PendingCatalogStep> {
+        self.0.changes.borrow().next_step()
+    }
+
+    pub fn titles(&self, documents: bool) -> Vec<String> {
+        self.0.changes.borrow().titles(documents)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -283,10 +437,8 @@ impl PendingCatalogHandle {
     }
 
     pub fn set_saving(&self, saving: bool) {
-        let changed = self.0.changes.borrow_mut().set_saving_inner(saving);
-        if changed {
-            self.notify();
-        }
+        let changed = self.0.changes.borrow_mut().set_saving(saving);
+        self.notify_if(changed);
     }
 
     pub fn unknown_landed(&self) -> Option<u32> {
@@ -294,31 +446,30 @@ impl PendingCatalogHandle {
     }
 
     pub fn set_unknown(&self, landed: Option<u32>) {
-        let changed = self.0.changes.borrow_mut().set_unknown_inner(landed);
-        if changed {
-            self.notify();
-        }
+        let changed = self.0.changes.borrow_mut().set_unknown(landed);
+        self.notify_if(changed);
     }
 
     pub fn forget_landed(&self, count: u32) -> Vec<PendingCatalogOp> {
         let forgotten = self.0.changes.borrow_mut().forget_landed(count);
-        if !forgotten.is_empty() {
-            self.notify();
-        }
+        self.notify_if(!forgotten.is_empty());
         forgotten
     }
 
-    pub fn forget_tables(&self, tables: &[TableRef]) -> Vec<PendingCatalogOp> {
-        let forgotten = self.0.changes.borrow_mut().forget_tables(tables);
-        if !forgotten.is_empty() {
-            self.notify();
-        }
-        forgotten
+    pub fn land_container(&self, landed: &PendingContainerDrop, holds_tables: bool) {
+        self.0.changes.borrow_mut().land_container(landed, holds_tables);
+        self.notify();
     }
 
-    /// Call `listener` whenever staged ops, saving state, or unknown state changes.
+    /// Call `listener` whenever what waits, the saving state or the unknown state changes.
     pub fn on_change(&self, listener: impl Fn() + 'static) {
         self.0.listeners.borrow_mut().push(Rc::new(listener));
+    }
+
+    fn notify_if(&self, changed: bool) {
+        if changed {
+            self.notify();
+        }
     }
 
     fn notify(&self) {
@@ -360,7 +511,7 @@ mod tests {
 
     #[test]
     fn stage_keeps_one_op_per_table_in_staged_order() {
-        let mut changes = PendingCatalogChanges::new();
+        let mut changes = PendingCatalogChanges::default();
         changes.stage_truncate(table("orders"), truncate_opts(false, true));
         changes.stage_drop(table("audit"));
 
@@ -386,7 +537,7 @@ mod tests {
 
     #[test]
     fn stage_drop_replaces_truncate_and_stage_truncate_replaces_drop_in_place() {
-        let mut changes = PendingCatalogChanges::new();
+        let mut changes = PendingCatalogChanges::default();
         changes.stage_truncate(table("orders"), truncate_opts(false, false));
         changes.stage_drop(table("events"));
 
@@ -408,7 +559,7 @@ mod tests {
 
     #[test]
     fn unstage_removes_only_target_table() {
-        let mut changes = PendingCatalogChanges::new();
+        let mut changes = PendingCatalogChanges::default();
         changes.stage_truncate(table("a"), TruncateTableOptions::default());
         changes.stage_drop(table("b"));
 
@@ -425,7 +576,7 @@ mod tests {
 
     #[test]
     fn clear_drops_staged_ops_and_unknown_landed() {
-        let mut changes = PendingCatalogChanges::new();
+        let mut changes = PendingCatalogChanges::default();
         changes.stage_drop(table("a"));
         changes.set_saving(true);
         changes.set_unknown(Some(1));
@@ -439,7 +590,7 @@ mod tests {
 
     #[test]
     fn forget_landed_uses_batch_execution_order() {
-        let mut changes = PendingCatalogChanges::new();
+        let mut changes = PendingCatalogChanges::default();
         changes.stage_drop(table("drop_first"));
         changes.stage_truncate(table("trunc_first"), TruncateTableOptions::default());
         changes.stage_drop(table("drop_second"));
@@ -467,7 +618,7 @@ mod tests {
 
     #[test]
     fn forget_tables_removes_matching_tables_in_order() {
-        let mut changes = PendingCatalogChanges::new();
+        let mut changes = PendingCatalogChanges::default();
         changes.stage_drop(table("a"));
         changes.stage_truncate(table("b"), TruncateTableOptions::default());
         changes.stage_drop(table("c"));
@@ -485,6 +636,90 @@ mod tests {
                 options: TruncateTableOptions::default(),
             }]
         );
+    }
+
+    fn schema(name: &str) -> PendingContainerDrop {
+        PendingContainerDrop::Schema {
+            schema: name.to_owned(),
+            options: DropSchemaOptions::default(),
+        }
+    }
+
+    fn database(name: &str) -> PendingContainerDrop {
+        PendingContainerDrop::Database {
+            database: name.to_owned(),
+            noun: DatabaseNoun::Database,
+            options: DropDatabaseOptions::default(),
+        }
+    }
+
+    #[test]
+    fn the_tables_run_first_and_then_each_schema_and_database_in_the_order_chosen() {
+        let mut changes = PendingCatalogChanges::default();
+        changes.stage_container(schema("sales"));
+        changes.stage_drop(table("orders"));
+        changes.stage_container(database("archive"));
+
+        assert_eq!(
+            changes.titles(false),
+            ["Drop public.orders", "Drop schema sales", "Drop database archive"]
+        );
+        assert_eq!(changes.next_step(), Some(PendingCatalogStep::Tables(changes.ops())));
+        let _ = changes.forget_landed(u32::MAX);
+        assert_eq!(
+            changes.next_step(),
+            Some(PendingCatalogStep::Container(schema("sales")))
+        );
+        changes.land_container(&schema("sales"), true);
+        assert_eq!(
+            changes.next_step(),
+            Some(PendingCatalogStep::Container(database("archive")))
+        );
+        changes.land_container(&database("archive"), false);
+        assert_eq!(changes.next_step(), None);
+    }
+
+    #[test]
+    fn a_schema_waits_once_and_apart_from_a_database_of_its_name() {
+        let mut changes = PendingCatalogChanges::default();
+        assert!(changes.stage_container(schema("sales")));
+        assert!(!changes.stage_container(schema("sales")));
+        assert!(changes.stage_container(PendingContainerDrop::Schema {
+            schema: "sales".to_owned(),
+            options: DropSchemaOptions { cascade: true },
+        }));
+        assert_eq!(changes.len(), 1);
+
+        assert!(!changes.container_waits("sales", true));
+        assert_eq!(changes.unstage_container("sales", true), None);
+        assert!(changes.unstage_container("sales", false).is_some());
+        assert!(changes.is_empty());
+    }
+
+    #[test]
+    fn a_dropped_schema_takes_the_changes_inside_it_along() {
+        let sales = || TableRef::new(Some("sales".to_owned()), "orders");
+        let mut changes = PendingCatalogChanges::default();
+        changes.stage_drop(sales());
+        changes.stage_drop(table("users"));
+
+        changes.land_container(&database("sales"), false);
+        assert_eq!(changes.len(), 2, "another database's tables were taken for this one's");
+        changes.land_container(&schema("sales"), true);
+
+        assert_eq!(changes.pending_for(&sales()), None);
+        assert_eq!(changes.pending_for(&table("users")), Some(PendingCatalogKind::Drop));
+    }
+
+    #[test]
+    fn a_collection_is_emptied_by_deleting_its_documents() {
+        let truncate = PendingCatalogOp::Truncate {
+            table: table("orders"),
+            options: TruncateTableOptions::default(),
+        };
+
+        assert_eq!(truncate.title(false), "Truncate public.orders");
+        assert_eq!(truncate.title(true), "Delete all documents in public.orders");
     }
 
     #[test]

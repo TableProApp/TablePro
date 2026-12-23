@@ -99,6 +99,9 @@ impl WorkspaceModel {
             }
             WorkspaceEvent::SaveSettled { settled, in_prompt } => self.on_save_settled(*settled, in_prompt),
             WorkspaceEvent::Discarded { tabs, reload } => {
+                if tabs.contains(&self.workspace_handle.catalog_tab()) {
+                    self.on_pending_catalog_discarded(reload);
+                }
                 for tab in tabs {
                     let browse = match reload {
                         true => browse_tab::SaveInput::DiscardAndRefresh,
@@ -115,9 +118,19 @@ impl WorkspaceModel {
                     }
                 }
             }
-            WorkspaceEvent::CatalogSaveSettled { landed, outcome, error } => {
-                self.on_catalog_save_settled(landed, outcome, error);
-            }
+            WorkspaceEvent::CatalogSaveSettled {
+                landed,
+                outcome,
+                error,
+                in_prompt,
+            } => self.on_catalog_save_settled(landed, outcome, error, in_prompt),
+            WorkspaceEvent::DropDatabaseNext { container, run } => self.on_drop_database_next(container, run),
+            WorkspaceEvent::ContainerDropSettled {
+                container,
+                outcome,
+                error,
+                in_prompt,
+            } => self.on_container_drop_settled(&container, outcome, error, in_prompt),
         }
         self.refresh_unsaved();
     }

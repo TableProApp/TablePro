@@ -157,6 +157,14 @@ pub const ACCELERATORS: &[Accelerator] = &[
         &["F5", "<Primary>r"],
         Listed(Tabs),
     ),
+    // A tab with something to save takes the key first; past it, Save has the drops and truncates that wait.
+    local(
+        WorkspaceShell,
+        BUBBLE,
+        "win.save-pending-changes",
+        &["<Primary>s"],
+        Unlisted,
+    ),
     // F2 renames, as in GNOME Files; a grid cell takes it first, in the capture phase, to edit.
     local(WorkspaceShell, BUBBLE, "win.rename-tab", &["F2"], Listed(Tabs)),
     local(BrowseTab, BUBBLE, "browse.filter", &["<Primary>f"], Listed(BrowseTable)),

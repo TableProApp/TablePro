@@ -282,7 +282,7 @@ columnview.data-table.row-spacious > listview > row > cell > * {
   padding: 6px 6px;
 }
 
-/* Tables waiting to be dropped or truncated on Save. */
+/* Tables and schemas whose drop or truncate waits for Save. */
 label.tp-pending-drop {
   text-decoration: line-through;
 }

@@ -94,12 +94,7 @@ mod imp {
                 };
                 let name = object.qualified_name();
                 let text = match row.imp().pending.get() {
-                    Some(PendingCatalogKind::Drop) => {
-                        crate::i18n::gettext_f("{name} (Drop staged until Save)", &[("name", &name)])
-                    }
-                    Some(PendingCatalogKind::Truncate) => {
-                        crate::i18n::gettext_f("{name} (Truncate staged until Save)", &[("name", &name)])
-                    }
+                    Some(pending) => when_saved(&name, pending),
                     None => name,
                 };
                 tooltip.set_text(Some(&text));
@@ -255,26 +250,24 @@ impl TreeRow {
         }
     }
 
+    /// Mark the table or the schema the row shows as waiting for Save, or
+    /// take the mark off.
     pub(super) fn set_pending(&self, pending: Option<PendingCatalogKind>) {
         let imp = self.imp();
-        imp.pending.set(pending);
-        let Some(object) = self.shown().and_downcast::<SidebarObject>() else {
+        let Some(kind) = self.shown().as_ref().and_then(markable_kind) else {
             return;
         };
+        if imp.pending.replace(pending) == pending {
+            return;
+        }
         let classes: &[&str] = match pending {
             Some(PendingCatalogKind::Drop) => &["tp-pending-drop"],
             Some(PendingCatalogKind::Truncate) => &["tp-pending-truncate"],
             None => &[],
         };
         set_classes(&imp.name, classes);
-        let kind = object.kind_name();
         let description = match pending {
-            Some(PendingCatalogKind::Drop) => {
-                crate::i18n::gettext_f("{kind}, drop staged until Save", &[("kind", &kind)])
-            }
-            Some(PendingCatalogKind::Truncate) => {
-                crate::i18n::gettext_f("{kind}, truncate staged until Save", &[("kind", &kind)])
-            }
+            Some(pending) => when_saved(&kind, pending),
             None => kind,
         };
         if let Some(item) = imp.item.upgrade() {
@@ -494,6 +487,26 @@ impl TreeRow {
         if let Some(kind) = self.imp().kind.get() {
             kind.set_visible(false);
         }
+    }
+}
+
+/// What a screen reader calls a row that can wait for Save: a table or a
+/// schema.
+fn markable_kind(shown: &glib::Object) -> Option<String> {
+    if let Some(object) = shown.downcast_ref::<SidebarObject>() {
+        return Some(object.kind_name());
+    }
+    let node = shown.downcast_ref::<TreeNode>()?;
+    (node.kind() == NodeKind::Schema).then(|| crate::i18n::gettext("Schema"))
+}
+
+fn when_saved(what: &str, pending: PendingCatalogKind) -> String {
+    let args = [("what", what)];
+    match pending {
+        // Translators: a table's or a schema's name, or its kind, in a row whose drop waits for Save.
+        PendingCatalogKind::Drop => crate::i18n::gettext_f("{what}, dropped when you save", &args),
+        // Translators: a table's name, or its kind, in a row whose truncate waits for Save.
+        PendingCatalogKind::Truncate => crate::i18n::gettext_f("{what}, emptied when you save", &args),
     }
 }
 

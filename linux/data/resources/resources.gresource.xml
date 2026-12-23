@@ -27,6 +27,7 @@
     <file compressed="true" preprocess="xml-stripblanks">ui/import-csv-dialog.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/import-from-app-dialog.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/pager-bar.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">ui/pending-catalog-bar.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/pending-changes-bar.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/picker-page.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/preferences-account-page.ui</file>

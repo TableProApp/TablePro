@@ -1,10 +1,10 @@
 use tablepro_core::WriteKind;
 use uuid::Uuid;
 
-use super::{PendingCatalogOp, PendingCatalogOutcome, SaveSettled};
+use super::{CatalogRun, PendingCatalogOp, PendingCatalogOutcome, PendingContainerDrop, SaveSettled};
 
 /// What the workspace did that its tabs have to show.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum WorkspaceEvent {
     SaveStarted {
         tab: Uuid,
@@ -22,10 +22,26 @@ pub enum WorkspaceEvent {
         tabs: Vec<Uuid>,
         reload: bool,
     },
-    /// A batch of staged table truncates and drops finished running.
+    /// Save ran the table truncates and drops that waited, in one write.
     CatalogSaveSettled {
         landed: Vec<PendingCatalogOp>,
         outcome: PendingCatalogOutcome,
         error: Option<String>,
+        /// As in `SaveSettled`.
+        in_prompt: bool,
+    },
+    /// Save reached a database's drop. The window lets go of the database
+    /// first (0034), then `WorkspaceHandle::run_container_drop` runs it.
+    DropDatabaseNext {
+        container: PendingContainerDrop,
+        run: Box<CatalogRun>,
+    },
+    /// Save ran a schema's or a database's drop.
+    ContainerDropSettled {
+        container: PendingContainerDrop,
+        outcome: PendingCatalogOutcome,
+        error: Option<String>,
+        /// As in `SaveSettled`.
+        in_prompt: bool,
     },
 }

@@ -81,11 +81,11 @@ pub(crate) fn object_menu(
     let danger = gio::Menu::new();
     // C and D are taken by Show CREATE TABLE and Show ER Diagram / Delete All Documents.
     if pending == Some(PendingCatalogKind::Truncate) {
-        danger.append_item(&item(
-            &crate::i18n::gettext("Ca_ncel Truncate"),
-            CANCEL_CATALOG_CHANGE,
-            key,
-        ));
+        let label = match holds {
+            Holds::Collections => crate::i18n::gettext("Ca_ncel Delete All Documents"),
+            Holds::Tables | Holds::Keys => crate::i18n::gettext("Ca_ncel Truncate"),
+        };
+        danger.append_item(&item(&label, CANCEL_CATALOG_CHANGE, key));
     } else if affordances.catalog.truncate_table {
         // A collection is emptied by deleting its documents, which is
         // what the dialog asks before.
@@ -106,17 +106,27 @@ pub(crate) fn object_menu(
     menu
 }
 
+/// Whether a schema's menu drops it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SchemaDrop {
+    Offered,
+    /// The drop waits for Save, and the same command takes it back.
+    Waits,
+    Refused,
+}
+
 /// A schema's menu: New Table where the connection creates tables, New
 /// Schema where it creates schemas, the schema's diagram where it holds
 /// tables in SQL, and the schema's drop, or its database's, when the list
-/// offers to drop it. ClickHouse creates no table: one there needs an
-/// engine and a sorting key the structure tab has no place for. Keys
-/// have none of them. New Table and the diagram carry the schema, or
-/// nothing for the objects an engine lists with none; a drop carries the
-/// schema's name and is never offered without one.
+/// offers to drop it, which reads Cancel Drop while it waits for Save.
+/// ClickHouse creates no table: one there needs an engine and a sorting
+/// key the structure tab has no place for. Keys have none of them. New
+/// Table and the diagram carry the schema, or nothing for the objects an
+/// engine lists with none; a drop carries the schema's name and is never
+/// offered without one.
 pub(crate) fn schema_menu(
     schema: Option<&str>,
-    droppable: bool,
+    offer: SchemaDrop,
     affordances: SidebarAffordances,
     holds: Holds,
 ) -> Option<gio::Menu> {
@@ -145,9 +155,15 @@ pub(crate) fn schema_menu(
         show.append_item(&item);
     }
     append_filled(&menu, &show);
-    if let (Some(schema), true, Some(action)) = (schema, droppable, schema_drop(affordances)) {
+    if let Some(schema) = schema.filter(|_| offer != SchemaDrop::Refused)
+        && let Some(action) = schema_drop(affordances)
+    {
         let danger = gio::Menu::new();
-        let item = gio::MenuItem::new(Some(&drop_label(action, affordances.catalog.database_noun)), None);
+        let label = match offer {
+            SchemaDrop::Waits => crate::i18n::gettext("_Cancel Drop"),
+            SchemaDrop::Offered | SchemaDrop::Refused => drop_label(action, affordances.catalog.database_noun),
+        };
+        let item = gio::MenuItem::new(Some(&label), None);
         item.set_action_and_target_value(Some(&format!("{GROUP}.{action}")), Some(&schema.to_variant()));
         danger.append_item(&item);
         menu.append_section(None, &danger);
@@ -341,13 +357,13 @@ mod tests {
             Holds::Collections,
             Some(PendingCatalogKind::Truncate),
         ));
-        assert_access_keys(&schema_menu(Some("sales"), false, all(), Holds::Tables).expect("a menu"));
+        assert_access_keys(&schema_menu(Some("sales"), SchemaDrop::Refused, all(), Holds::Tables).expect("a menu"));
         for affordances in [
             everything(),
             databases(DatabaseNoun::Database),
             databases(DatabaseNoun::Keyspace),
         ] {
-            let menu = schema_menu(Some("sales"), true, affordances, Holds::Tables).expect("a menu");
+            let menu = schema_menu(Some("sales"), SchemaDrop::Offered, affordances, Holds::Tables).expect("a menu");
             assert_access_keys(&menu);
         }
     }
@@ -507,7 +523,7 @@ mod tests {
 
     #[test]
     fn a_schema_menu_offers_new_table_and_its_diagram_with_the_schema() {
-        let menu = schema_menu(Some("sales"), false, all(), Holds::Tables).expect("a menu");
+        let menu = schema_menu(Some("sales"), SchemaDrop::Refused, all(), Holds::Tables).expect("a menu");
 
         let found = items(menu.upcast_ref());
         let actions: Vec<&str> = found.iter().map(|(action, _)| action.as_str()).collect();
@@ -523,7 +539,7 @@ mod tests {
 
     #[test]
     fn a_droppable_schema_offers_a_new_schema_and_its_drop_by_name() {
-        let menu = schema_menu(Some("sales"), true, everything(), Holds::Tables).expect("a menu");
+        let menu = schema_menu(Some("sales"), SchemaDrop::Offered, everything(), Holds::Tables).expect("a menu");
 
         let found = items(menu.upcast_ref());
         let actions: Vec<&str> = found.iter().map(|(action, _)| action.as_str()).collect();
@@ -556,7 +572,7 @@ mod tests {
             (DatabaseNoun::Database, "Drop Data_base…"),
             (DatabaseNoun::Keyspace, "Drop _Keyspace…"),
         ] {
-            let menu = schema_menu(Some("shop"), true, databases(noun), Holds::Tables).expect("a menu");
+            let menu = schema_menu(Some("shop"), SchemaDrop::Offered, databases(noun), Holds::Tables).expect("a menu");
 
             let found = items(menu.upcast_ref());
             let actions: Vec<&str> = found.iter().map(|(action, _)| action.as_str()).collect();
@@ -589,14 +605,29 @@ mod tests {
         };
 
         for offered in [
-            actions(schema_menu(Some("public"), false, everything(), Holds::Tables)),
-            actions(schema_menu(None, true, everything(), Holds::Tables)),
-            actions(schema_menu(Some("sales"), true, read_only, Holds::Tables)),
+            actions(schema_menu(
+                Some("public"),
+                SchemaDrop::Refused,
+                everything(),
+                Holds::Tables,
+            )),
+            actions(schema_menu(None, SchemaDrop::Offered, everything(), Holds::Tables)),
+            actions(schema_menu(
+                Some("sales"),
+                SchemaDrop::Offered,
+                read_only,
+                Holds::Tables,
+            )),
         ] {
             assert!(!offered.contains(&"sidebar.drop-schema".to_owned()), "{offered:?}");
         }
         assert_eq!(
-            actions(schema_menu(Some("sales"), true, read_only, Holds::Tables)),
+            actions(schema_menu(
+                Some("sales"),
+                SchemaDrop::Offered,
+                read_only,
+                Holds::Tables
+            )),
             ["sidebar.show-schema-diagram"]
         );
         assert_eq!(schema_drop(read_only), None);
@@ -619,12 +650,12 @@ mod tests {
 
         let actions = |menu: Option<gio::Menu>| menu.map(|menu| actions(&menu)).unwrap_or_default();
         assert_eq!(
-            actions(schema_menu(None, false, read_only, Holds::Tables)),
+            actions(schema_menu(None, SchemaDrop::Refused, read_only, Holds::Tables)),
             ["sidebar.show-schema-diagram"]
         );
-        assert!(schema_menu(Some("shop"), true, documents, Holds::Collections).is_none());
+        assert!(schema_menu(Some("shop"), SchemaDrop::Offered, documents, Holds::Collections).is_none());
         assert!(
-            schema_menu(None, false, everything(), Holds::Keys).is_none(),
+            schema_menu(None, SchemaDrop::Refused, everything(), Holds::Keys).is_none(),
             "keys have no diagram"
         );
     }
@@ -646,6 +677,20 @@ mod tests {
         for action in [EDIT_STRUCTURE, IMPORT_CSV, DROP_TABLE] {
             assert!(!offers(action, ObjectKind::View, all()), "{action}");
             assert!(offers(action, ObjectKind::PartitionedTable, all()), "{action}");
+        }
+    }
+
+    #[test]
+    fn a_schema_whose_drop_waits_offers_to_cancel_it() {
+        for (affordances, action) in [
+            (everything(), "sidebar.drop-schema"),
+            (databases(DatabaseNoun::Keyspace), "sidebar.drop-database"),
+        ] {
+            let menu = schema_menu(Some("sales"), SchemaDrop::Waits, affordances, Holds::Tables).expect("a menu");
+
+            assert!(labels(menu.upcast_ref()).contains(&"_Cancel Drop".to_owned()));
+            assert!(actions(&menu).contains(&action.to_owned()));
+            assert_access_keys(&menu);
         }
     }
 

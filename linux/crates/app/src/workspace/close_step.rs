@@ -15,8 +15,6 @@ pub enum CloseStep {
     ResolveUnknownOutcome(Vec<DirtyTab>),
     ConfirmOpenTransactions(Vec<DirtyTab>),
     AskSaveChanges(Vec<DirtyTab>),
-    /// Table truncates or drops waiting for Save across the workspace.
-    AskCatalogChanges,
     Approve,
 }
 

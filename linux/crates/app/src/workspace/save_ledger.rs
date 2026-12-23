@@ -113,6 +113,11 @@ impl SaveLedger {
             .count()
     }
 
+    /// The tabs with a save running.
+    pub fn saving(&self) -> Vec<Uuid> {
+        self.state.borrow().entries.values().map(|entry| entry.tab).collect()
+    }
+
     /// Resolves once no save `scope` covers is running.
     pub fn when_idle(&self, scope: CloseScope) -> impl Future<Output = ()> + use<> {
         let receiver = if self.in_flight_in(scope) == 0 {

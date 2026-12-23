@@ -3,6 +3,7 @@
 //! prompts that decide whether they may close. Also which sessions the
 //! windows show, so a launch opens them again.
 
+mod catalog_run;
 mod close_blocker;
 mod close_blocker_dialog;
 mod close_decision;
@@ -70,6 +71,7 @@ mod workspace_store;
 mod write_job;
 mod writes_in_flight;
 
+pub use catalog_run::CatalogRun;
 pub use close_blocker::{CloseBlockPrompt, CloseBlocker};
 pub use close_decision::CloseDecision;
 pub(crate) use close_guard::CloseGuard;
@@ -93,6 +95,7 @@ pub use open_sessions_load::OpenSessionsLoad;
 pub use open_sessions_record::OpenSessionsRecord;
 pub use pending_catalog::{
     PendingCatalogChanges, PendingCatalogHandle, PendingCatalogKind, PendingCatalogOp, PendingCatalogOutcome,
+    PendingCatalogStep, PendingContainerDrop,
 };
 pub use pending_state::PendingState;
 pub use persist_debouncer::PersistDebouncer;

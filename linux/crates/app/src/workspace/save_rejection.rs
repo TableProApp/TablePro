@@ -38,7 +38,7 @@ pub enum SaveRejection {
     NoConnection,
     /// An editor tab's file could not be written; the sentence says why.
     FileNotSaved(String),
-    /// Staged catalog changes could not be planned as one write.
+    /// The table drops and truncates that wait cannot run as one write.
     Catalog(String),
 }
 

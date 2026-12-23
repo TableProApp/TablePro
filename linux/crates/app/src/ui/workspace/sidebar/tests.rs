@@ -22,7 +22,7 @@ use super::connection_tree::{Pane, TreeInner, Which};
 use super::object_key::ObjectKey;
 use super::object_target::ObjectTarget;
 use super::sidebar_event::SidebarEvent;
-use super::sidebar_menu::{object_menu, schema_menu};
+use super::sidebar_menu::{SchemaDrop, object_menu, schema_menu};
 use super::sidebar_object::SidebarObject;
 use super::sidebar_view::Holds;
 use super::tree_node::TreeNode;
@@ -2754,6 +2754,43 @@ fn a_collection_is_emptied_by_deleting_its_documents() {
     );
 }
 
+#[gtk4::test]
+fn a_table_and_a_schema_that_wait_for_save_are_marked_until_they_are_taken_back() {
+    let saved = connection("Shop", None);
+    let shown = Shown::new(std::slice::from_ref(&saved));
+    let (view, _) = session_of(
+        &[object("public", "orders")],
+        &["public", "sales"],
+        catalog_affordance(),
+    );
+    let catalog = crate::workspace::PendingCatalogHandle::new();
+    view.set_catalog(catalog.clone());
+    shown.open(&saved, &view);
+    shown.row("public").set_expanded(true);
+    let marked = |name: &str| shown.row_widget(name).imp().name.has_css_class("tp-pending-drop");
+    let offered = |name: &str| {
+        shown.menu(name);
+        let labels = shown.popover().menu_model().map(|menu| menu_labels(&menu));
+        shown.popover().popdown();
+        labels.unwrap_or_default()
+    };
+
+    catalog.stage_drop(table("orders"));
+    catalog.stage_container(crate::workspace::PendingContainerDrop::Schema {
+        schema: "sales".to_owned(),
+        options: tablepro_core::ddl::DropSchemaOptions::default(),
+    });
+    view.notify_pending_changed();
+    assert!(marked("orders") && marked("sales"));
+    assert!(!marked("public"));
+    assert!(offered("orders").contains(&"Ca_ncel Drop".to_owned()));
+    assert!(offered("sales").contains(&"_Cancel Drop".to_owned()));
+
+    catalog.clear();
+    view.notify_pending_changed();
+    assert!(!marked("orders") && !marked("sales"));
+}
+
 /// The menus and the actions they name are kept apart by hand, so every
 /// item a menu can offer must name an action the view installed, with
 /// the target that action takes.
@@ -2790,8 +2827,18 @@ fn every_item_a_sidebar_menu_offers_names_an_action_of_the_view() {
         Holds::Tables,
         Some(crate::workspace::PendingCatalogKind::Drop),
     ));
-    menus.extend(schema_menu(Some("sales"), true, catalog_affordance(), Holds::Tables));
-    menus.extend(schema_menu(Some("sales"), true, databases, Holds::Tables));
+    menus.extend(schema_menu(
+        Some("sales"),
+        SchemaDrop::Offered,
+        catalog_affordance(),
+        Holds::Tables,
+    ));
+    menus.extend(schema_menu(
+        Some("sales"),
+        SchemaDrop::Offered,
+        databases,
+        Holds::Tables,
+    ));
 
     for menu in menus {
         for (action, target) in menu_items(menu.upcast_ref()) {

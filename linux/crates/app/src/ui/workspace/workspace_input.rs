@@ -213,8 +213,6 @@ pub(crate) enum WorkspaceInput {
         schema: Option<String>,
         table: String,
     },
-    /// The table is gone, so its tabs close without asking.
-    DropTableSucceeded(tablepro_core::TableRef),
     /// Sidebar "Truncate Table…" or "Delete All Documents…".
     TruncateTablePrompt(tablepro_core::TableRef),
     /// Sidebar "New Schema…".
@@ -226,11 +224,12 @@ pub(crate) enum WorkspaceInput {
     /// "Drop Database…" or "Drop Keyspace…", from the sidebar or the
     /// window.
     DropDatabasePrompt(String),
-    /// The window let go of the database the user confirmed dropping,
-    /// so the DROP can run (0034).
+    /// The window let go of the database Save drops, so the DROP can run
+    /// (0034).
     DropDatabaseReleased {
         target: DatabaseDrop,
-        options: tablepro_core::ddl::DropDatabaseOptions,
+        container: crate::workspace::PendingContainerDrop,
+        run: Box<crate::workspace::CatalogRun>,
     },
     /// A database of the connection was created or dropped, here or in
     /// another of its sessions.

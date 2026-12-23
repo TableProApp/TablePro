@@ -103,6 +103,27 @@ impl WriteConfirmation {
         }
     }
 
+    /// The drops and truncates of the sidebar, once Save sends them, on a
+    /// connection that asks before every write.
+    pub(crate) fn catalog_save(connection: &str, changes: usize, sql: String) -> Self {
+        Self {
+            heading: crate::i18n::ngettext_f(
+                "Save {n} Change?",
+                "Save {n} Changes?",
+                changes,
+                &[("n", &changes.to_string())],
+            ),
+            body: format!(
+                "{}\n{}",
+                asks_before_writes(connection),
+                crate::i18n::gettext("This can’t be undone from inside TablePro.")
+            ),
+            sql,
+            proceed: crate::i18n::gettext("_Save"),
+            destructive: true,
+        }
+    }
+
     /// A CSV import on a connection that asks before every write. A file
     /// can plan thousands of statements, so the first stands for them.
     pub(crate) fn import(connection: &str, table: &str, rows: usize, statements: &[String]) -> Self {

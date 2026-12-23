@@ -58,6 +58,7 @@ struct SidebarInner {
     key_search: RefCell<String>,
     /// Asks the workspace for a new listing of keys.
     relist: RefCell<Option<Box<dyn Fn()>>>,
+    /// What waits for Save, which the rows mark.
     catalog: RefCell<PendingCatalogHandle>,
     observers: RefCell<Vec<(u64, RowsObserver)>>,
     pending_observers: RefCell<Vec<(u64, RowsObserver)>>,
@@ -243,6 +244,13 @@ impl SidebarView {
 
     pub(crate) fn pending_for(&self, table: &TableRef) -> Option<PendingCatalogKind> {
         self.inner.catalog.borrow().pending_for(table)
+    }
+
+    /// Whether the drop of the schema, or of the database it is, waits for
+    /// Save.
+    pub(crate) fn schema_waits(&self, schema: &str) -> bool {
+        let database = self.affordances().lists_databases;
+        self.inner.catalog.borrow().container_waits(schema, database)
     }
 
     pub(crate) fn connect_pending_changed(&self, observer: impl Fn() + 'static) -> RowsObserverId {

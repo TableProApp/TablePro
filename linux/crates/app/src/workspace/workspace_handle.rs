@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use futures::future::LocalBoxFuture;
 use gtk4 as gtk;
-use tablepro_core::ddl::{
-    BuildDdlError, CatalogBatchError, CatalogBatchOp, ChangeReview, order_catalog_batch, plan_catalog_batch,
-};
+use tablepro_core::ddl::{BuildDdlError, CatalogBatchError, CatalogBatchOp, ChangeReview, plan_catalog_batch};
+use tablepro_core::dialect::DatabaseLayout;
 use tablepro_core::save::{SavePlan, plan_save};
+use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::statement::Statement;
 use tablepro_core::value::same_value;
 use tablepro_core::{CommitResolution, DriverError, SafeModeLevel, WriteKind, WriteReport};
@@ -18,11 +18,12 @@ use tablepro_storage::query_history::Outcome;
 use uuid::Uuid;
 
 use super::ran_statements::RanStatements;
-use super::schema_write::{CatalogBatchOutcome, run_catalog_batch, run_schema_plan};
+use super::schema_write::{CatalogBatchOutcome, run_catalog_batch, run_container_drop, run_schema_plan};
 use super::{
-    CloseBlocker, CloseScope, CloseStep, DirtyKind, DirtyTab, EngineProfile, PendingCatalogHandle, PendingCatalogOp,
-    PendingCatalogOutcome, PendingState, RollbackCause, SaveId, SaveLedger, SaveOutcome, SaveRejection, SaveSettled,
-    SaveStart, SaveTicket, TabDirectory, UnknownCause, WorkspaceEvent, next_close_step,
+    CatalogRun, CloseBlocker, CloseScope, CloseStep, DirtyKind, DirtyTab, EngineProfile, PendingCatalogChanges,
+    PendingCatalogHandle, PendingCatalogOp, PendingCatalogOutcome, PendingCatalogStep, PendingContainerDrop,
+    PendingState, RollbackCause, SaveId, SaveLedger, SaveOutcome, SaveRejection, SaveSettled, SaveStart, SaveTicket,
+    TabDirectory, UnknownCause, WorkspaceEvent, next_close_step,
 };
 use crate::services::active_session::ActiveSession;
 use crate::services::change_origins::ChangeOrigins;
@@ -57,13 +58,24 @@ pub struct WorkspaceHandle(Rc<Inner>);
 struct Inner {
     deps: WorkspaceDeps,
     ledger: SaveLedger,
+    /// The drops and truncates that wait for Save.
     catalog: PendingCatalogHandle,
+    /// The id they are saved and discarded under, as a tab's changes are
+    /// under the tab's.
+    catalog_tab: Uuid,
+    /// Why nobody knows what their last save did, while that is so.
+    catalog_unknown: RefCell<Option<UnknownCause>>,
+    /// How many tab saves did not land, for a save after them to notice.
+    failed_saves: Cell<u64>,
     /// The structure tabs whose save waits on a review.
     reviewing: RefCell<HashSet<Uuid>>,
     /// Work a window close asks about before it closes any tab.
     blockers: RefCell<Vec<Rc<dyn CloseBlocker>>>,
     /// What the close prompt deciding now covers.
     asking: Cell<Option<CloseScope>>,
+    /// The tabs whose open transaction the user agreed to lose in the
+    /// close prompt deciding now.
+    agreed: RefCell<HashSet<Uuid>>,
 }
 
 impl Inner {
@@ -73,6 +85,9 @@ impl Inner {
     fn settled(&self, id: SaveId, settled: SaveSettled) {
         // Read here: the prompt this wakes can end before the tab hears.
         let in_prompt = self.asking.get().is_some_and(|scope| scope.covers(settled.tab));
+        if !matches!(settled.outcome, SaveOutcome::Committed { .. }) {
+            self.failed_saves.set(self.failed_saves.get() + 1);
+        }
         self.ledger.settle(id);
         (self.deps.events)(WorkspaceEvent::SaveSettled {
             settled: Box::new(settled),
@@ -90,6 +105,9 @@ pub struct PromptClaim {
 impl Drop for PromptClaim {
     fn drop(&mut self) {
         self.inner.asking.set(self.previous);
+        if self.previous.is_none() {
+            self.inner.agreed.borrow_mut().clear();
+        }
     }
 }
 
@@ -137,9 +155,13 @@ impl WorkspaceHandle {
             deps,
             ledger: SaveLedger::new(),
             catalog: PendingCatalogHandle::new(),
+            catalog_tab: Uuid::new_v4(),
+            catalog_unknown: RefCell::default(),
+            failed_saves: Cell::new(0),
             reviewing: RefCell::default(),
             blockers: RefCell::default(),
             asking: Cell::new(None),
+            agreed: RefCell::default(),
         }))
     }
 
@@ -152,6 +174,16 @@ impl WorkspaceHandle {
             inner: self.0.clone(),
             previous,
         }
+    }
+
+    pub(super) fn asking(&self) -> Option<CloseScope> {
+        self.0.asking.get()
+    }
+
+    /// The user agreed to lose these tabs' open transactions, for as long
+    /// as the prompt that asked is deciding.
+    pub(super) fn agree_to_lose(&self, tabs: &[Uuid]) {
+        self.0.agreed.borrow_mut().extend(tabs);
     }
 
     /// Have every close of the whole window ask about `blocker`'s work
@@ -176,6 +208,42 @@ impl WorkspaceHandle {
 
     pub fn catalog(&self) -> &PendingCatalogHandle {
         &self.0.catalog
+    }
+
+    /// The id the drops and truncates that wait are saved, stopped and
+    /// discarded under.
+    pub fn catalog_tab(&self) -> Uuid {
+        self.0.catalog_tab
+    }
+
+    /// Why nothing may join or leave the drops and truncates that wait.
+    pub fn catalog_locked(&self) -> Option<SaveRejection> {
+        if self.0.catalog.is_saving() {
+            return Some(SaveRejection::AlreadySaving);
+        }
+        self.0
+            .catalog
+            .unknown_landed()
+            .is_some()
+            .then_some(SaveRejection::OutcomeUnknown)
+    }
+
+    /// What each drop and truncate that waits does, in the order they run.
+    pub fn catalog_titles(&self) -> Vec<String> {
+        let documents = self
+            .0
+            .deps
+            .session
+            .get()
+            .and_then(|session| session.current_dialect())
+            .is_some_and(|dialect| dialect.grammar() == SqlGrammar::Mongo);
+        self.0.catalog.titles(documents)
+    }
+
+    /// Every statement Save would run now, in order.
+    pub fn catalog_preview(&self) -> Result<String, SaveRejection> {
+        let session = self.0.deps.session.get().ok_or(SaveRejection::NoConnection)?;
+        catalog_sql(&session, &self.0.catalog.snapshot())
     }
 
     /// Save each tab, in order. A structure save that needs the user's
@@ -227,6 +295,9 @@ impl WorkspaceHandle {
     /// outcome was unknown. `reload` has each tab read its table again.
     pub fn discard(&self, tabs: &[Uuid], reload: bool) {
         for tab in tabs {
+            if *tab == self.0.catalog_tab {
+                self.0.catalog.clear();
+            }
             if let Some(tracker) = self.0.deps.rows.get(*tab) {
                 let _ = tracker.discard();
             }
@@ -242,7 +313,8 @@ impl WorkspaceHandle {
 
     /// Every tab closing would lose something in, in tab order. An
     /// editor tab can have both an open transaction and an unsaved file,
-    /// and is listed once for each.
+    /// and is listed once for each. The drops and truncates that wait
+    /// come last, as one more tab, so a save of them all runs them last.
     pub fn dirty_tabs(&self) -> Vec<DirtyTab> {
         self.0
             .deps
@@ -265,7 +337,24 @@ impl WorkspaceHandle {
                     kind,
                 })
             })
+            .chain(self.waiting_catalog())
             .collect()
+    }
+
+    fn waiting_catalog(&self) -> Option<DirtyTab> {
+        let kind = match self.0.catalog.unknown_landed() {
+            Some(_) => {
+                let cause = self.0.catalog_unknown.borrow().clone();
+                DirtyKind::OutcomeUnknown(cause.unwrap_or(UnknownCause::Interrupted))
+            }
+            None if self.0.catalog.is_empty() => return None,
+            None => DirtyKind::Unsaved,
+        };
+        Some(DirtyTab {
+            id: self.0.catalog_tab,
+            title: self.catalog_titles().join(", "),
+            kind,
+        })
     }
 
     /// What closing `scope` has to settle next. Open transactions the
@@ -285,127 +374,114 @@ impl WorkspaceHandle {
             .into_iter()
             .filter(|tab| {
                 let agreed_to_lose = matches!(tab.kind, DirtyKind::OpenTransaction | DirtyKind::UnsavedFile);
-                !(agreed_to_lose && acknowledged.contains(&tab.id))
+                !(agreed_to_lose && (acknowledged.contains(&tab.id) || self.0.agreed.borrow().contains(&tab.id)))
             })
             .collect();
-        let in_flight = self
-            .0
-            .ledger
-            .in_flight_in(scope)
-            .max(usize::from(scope == CloseScope::Window && self.0.catalog.is_saving()));
-        let step = next_close_step(scope, in_flight, &dirty);
-        if step == CloseStep::Approve
-            && scope == CloseScope::Window
-            && (!self.0.catalog.is_empty() || self.0.catalog.unknown_landed().is_some())
-        {
-            return CloseStep::AskCatalogChanges;
-        }
-        step
+        next_close_step(scope, self.0.ledger.in_flight_in(scope), &dirty)
     }
 
-    /// Plan, confirm when Safe Mode asks, and run the workspace's staged
-    /// table truncates and drops as one write holding the process.
+    /// Save the drops and truncates that wait, once every save running now
+    /// has landed. They stay waiting when one of those does not land, as
+    /// they do on the Mac.
     pub async fn save_catalog(&self, parent: &gtk::Widget) -> SaveStart {
+        self.save_catalog_after(parent, self.failed_saves()).await
+    }
+
+    /// How many tab saves have not landed so far.
+    pub(super) fn failed_saves(&self) -> u64 {
+        self.0.failed_saves.get()
+    }
+
+    /// Save what waits, unless a save failed since `failed_before` was
+    /// read. The table changes run in one write, then each schema and
+    /// database on its own, and the first that does not land stops the
+    /// rest.
+    pub(super) async fn save_catalog_after(&self, parent: &gtk::Widget, failed_before: u64) -> SaveStart {
+        if let Some(rejection) = self.catalog_locked() {
+            return SaveStart::Rejected(rejection);
+        }
         if self.0.catalog.is_empty() {
             return SaveStart::NothingToSave;
         }
-        if self.0.catalog.is_saving() {
-            return SaveStart::Rejected(SaveRejection::AlreadySaving);
-        }
-        if self.0.catalog.unknown_landed().is_some() {
-            return SaveStart::Rejected(SaveRejection::OutcomeUnknown);
-        }
-        let session = match self.writable_session(PendingState::Unsaved) {
-            Ok(Some(session)) => session,
-            Ok(None) => return SaveStart::NothingToSave,
+        let tab = self.0.catalog_tab;
+        let Some(_claim) = ReviewClaim::take(&self.0.reviewing, tab) else {
+            return SaveStart::Rejected(SaveRejection::InReview);
+        };
+        let session = match self.confirm_catalog(parent).await {
+            Ok(session) => session,
             Err(rejection) => return SaveStart::Rejected(rejection),
         };
-        let staged = self.0.catalog.ops();
-        let batch_ops: Vec<CatalogBatchOp> = staged.iter().map(PendingCatalogOp::to_batch_op).collect();
-        let preview = match plan_batch_preview(&session, &batch_ops) {
-            Ok(preview) => preview,
-            Err(start) => return start,
-        };
-        let session = match self
-            .confirm_catalog_batch(parent, &session, &staged, &batch_ops, &preview)
-            .await
-        {
-            Ok(session) => session,
-            Err(start) => return start,
-        };
-        self.start_catalog_batch(session, staged, batch_ops)
-    }
-
-    async fn confirm_catalog_batch(
-        &self,
-        parent: &gtk::Widget,
-        session: &Arc<Session>,
-        staged: &[PendingCatalogOp],
-        batch_ops: &[CatalogBatchOp],
-        preview: &str,
-    ) -> Result<Arc<Session>, SaveStart> {
-        if session.safe_mode() != SafeModeLevel::Alert {
-            return Ok(session.clone());
-        }
-        let count = staged.len();
-        let confirmation = WriteConfirmation {
-            heading: crate::i18n::ngettext_f(
-                "Save {n} Catalog Change?",
-                "Save {n} Catalog Changes?",
-                count,
-                &[("n", &count.to_string())],
-            ),
-            body: format!(
-                "{}\n{}",
-                write_confirmation::asks_before_writes(&session.metadata().name),
-                crate::i18n::gettext("Truncating or dropping a table cannot be undone from inside TablePro.")
-            ),
-            sql: preview.to_owned(),
-            proceed: crate::i18n::gettext("_Save"),
-            destructive: true,
-        };
-        if !write_confirmation::confirm(parent, &confirmation).await {
-            return Err(SaveStart::Rejected(SaveRejection::ReviewDeclined));
-        }
-        if self.0.catalog.is_saving() {
-            return Err(SaveStart::Rejected(SaveRejection::AlreadySaving));
-        }
-        if self.0.catalog.unknown_landed().is_some() {
-            return Err(SaveStart::Rejected(SaveRejection::OutcomeUnknown));
-        }
-        if self.0.catalog.ops() != staged {
-            return Err(SaveStart::Rejected(SaveRejection::ChangedDuringReview));
-        }
-        let current = match self.writable_session(PendingState::Unsaved) {
-            Ok(Some(session)) => session,
-            Ok(None) => return Err(SaveStart::NothingToSave),
-            Err(rejection) => return Err(SaveStart::Rejected(rejection)),
-        };
-        match plan_batch_preview(&current, batch_ops) {
-            Ok(now) if now == preview => Ok(current),
-            _ => Err(SaveStart::Rejected(SaveRejection::ChangedDuringReview)),
-        }
-    }
-
-    fn start_catalog_batch(
-        &self,
-        session: Arc<Session>,
-        staged: Vec<PendingCatalogOp>,
-        batch_ops: Vec<CatalogBatchOp>,
-    ) -> SaveStart {
-        let Some(ticket) = self
-            .0
-            .ledger
-            .begin(&*self.0.deps.hold, Uuid::new_v4(), WriteKind::SchemaChanges)
-        else {
+        let Some(ticket) = self.0.ledger.begin(&*self.0.deps.hold, tab, WriteKind::SchemaChanges) else {
             return SaveStart::Rejected(SaveRejection::AlreadySaving);
         };
-        self.0.catalog.set_saving(true);
-        let history = self.history_entry(&session);
-        let cancel = ticket.cancel.clone();
-        let work = async move { run_catalog_batch(session, batch_ops, history, &cancel).await };
-        let inner = self.0.clone();
         let id = ticket.id;
+        let run = Box::new(CatalogRun::new(self.clone(), session, ticket));
+        let handle = self.clone();
+        gtk::glib::spawn_future_local(async move {
+            if run.unless_stopped(handle.other_saves()).await && handle.failed_saves() == failed_before {
+                handle.run_catalog(run);
+            }
+        });
+        SaveStart::Started(id)
+    }
+
+    /// The session to save on, once every statement plans. On a connection
+    /// that asks before every write the statements are shown first, and
+    /// what runs has to be what was shown.
+    async fn confirm_catalog(&self, parent: &gtk::Widget) -> Result<Arc<Session>, SaveRejection> {
+        let session = self.catalog_session()?;
+        let changes = self.0.catalog.snapshot();
+        let sql = catalog_sql(&session, &changes)?;
+        if session.safe_mode() != SafeModeLevel::Alert {
+            return Ok(session);
+        }
+        let confirmation = WriteConfirmation::catalog_save(&session.metadata().name, changes.len(), sql.clone());
+        if !write_confirmation::confirm(parent, &confirmation).await {
+            return Err(SaveRejection::ReviewDeclined);
+        }
+        let session = self.catalog_session()?;
+        if self.0.catalog.snapshot() != changes || catalog_sql(&session, &changes)? != sql {
+            return Err(SaveRejection::ChangedDuringReview);
+        }
+        Ok(session)
+    }
+
+    fn catalog_session(&self) -> Result<Arc<Session>, SaveRejection> {
+        self.writable_session(PendingState::Unsaved)?
+            .ok_or(SaveRejection::NoConnection)
+    }
+
+    /// Resolves once every save running now but the drops' own has
+    /// settled.
+    async fn other_saves(&self) {
+        for tab in self.0.ledger.saving() {
+            if tab != self.0.catalog_tab {
+                self.0.ledger.when_idle(CloseScope::Tab(tab)).await;
+            }
+        }
+    }
+
+    /// Run what waits next. The save ends when `run` goes, however that is.
+    fn run_catalog(&self, run: Box<CatalogRun>) {
+        if run.is_stopped() {
+            return;
+        }
+        match self.0.catalog.next_step() {
+            Some(PendingCatalogStep::Tables(ops)) => self.run_tables(run, &ops),
+            Some(PendingCatalogStep::Container(container)) if container.is_database() => {
+                self.emit(WorkspaceEvent::DropDatabaseNext { container, run });
+            }
+            Some(PendingCatalogStep::Container(container)) => self.run_container_drop(run, container),
+            None => {}
+        }
+    }
+
+    fn run_tables(&self, run: Box<CatalogRun>, ops: &[PendingCatalogOp]) {
+        let batch: Vec<CatalogBatchOp> = ops.iter().map(PendingCatalogOp::to_batch_op).collect();
+        let (session, cancel) = (run.session().clone(), run.cancel());
+        let history = self.history_entry(&session);
+        let work = async move { run_catalog_batch(session, batch, history, &cancel).await };
+        let handle = self.clone();
         let _delivery = crate::runtime::spawn_and_deliver(&self.0.deps.tasks, work, move |finished| {
             let outcome = match finished {
                 Ok((_, outcome)) => outcome,
@@ -414,18 +490,81 @@ impl WorkspaceHandle {
                     error: OperationError::from(failure),
                 },
             };
-            // Reconcile the catalog handle before settling the ledger so a close
-            // waiting on the ledger reads the settled state, not saving or stale ops.
-            let (landed, kind, error) = settle_catalog_outcome(&inner.catalog, staged, outcome);
-            inner.catalog.set_saving(false);
-            (inner.deps.events)(WorkspaceEvent::CatalogSaveSettled {
+            let catalog = &handle.0.catalog;
+            let (landed, outcome, error) = match outcome {
+                CatalogBatchOutcome::Done => (catalog.forget_landed(u32::MAX), PendingCatalogOutcome::Done, None),
+                CatalogBatchOutcome::Failed(error) => (Vec::new(), PendingCatalogOutcome::Failed, Some(error)),
+                CatalogBatchOutcome::Unknown { landed, error } => (
+                    catalog.forget_landed(landed),
+                    handle.lock_catalog(landed, &error),
+                    Some(error),
+                ),
+            };
+            handle.emit(WorkspaceEvent::CatalogSaveSettled {
                 landed,
-                outcome: kind,
-                error,
+                outcome,
+                error: error.as_ref().map(catalog_error_message),
+                in_prompt: handle.asked_about_catalog(),
             });
-            inner.ledger.settle(id);
+            if outcome == PendingCatalogOutcome::Done {
+                handle.run_catalog(run);
+            }
         });
-        SaveStart::Started(id)
+    }
+
+    /// Drop a schema or a database, and go on with what waits after it.
+    pub(crate) fn run_container_drop(&self, run: Box<CatalogRun>, container: PendingContainerDrop) {
+        let (session, cancel) = (run.session().clone(), run.cancel());
+        let history = self.history_entry(&session);
+        // Where the databases are the schemas, the session lists the tables
+        // of every one of them.
+        let holds_tables = !container.is_database()
+            || session
+                .current_dialect()
+                .is_some_and(|dialect| dialect.database_layout() == DatabaseLayout::AsSchemas);
+        let dropped = container.clone();
+        let work = async move { run_container_drop(session, dropped, history, &cancel).await };
+        let handle = self.clone();
+        let _delivery = crate::runtime::spawn_and_deliver(&self.0.deps.tasks, work, move |finished| {
+            let outcome = finished.unwrap_or_else(|failure| CatalogBatchOutcome::Unknown {
+                landed: 0,
+                error: OperationError::from(failure),
+            });
+            let (outcome, error) = match outcome {
+                CatalogBatchOutcome::Done => {
+                    handle.0.catalog.land_container(&container, holds_tables);
+                    (PendingCatalogOutcome::Done, None)
+                }
+                CatalogBatchOutcome::Failed(error) => (PendingCatalogOutcome::Failed, Some(error)),
+                CatalogBatchOutcome::Unknown { landed, error } => (handle.lock_catalog(landed, &error), Some(error)),
+            };
+            handle.emit(WorkspaceEvent::ContainerDropSettled {
+                container,
+                outcome,
+                error: error.as_ref().map(catalog_error_message),
+                in_prompt: handle.asked_about_catalog(),
+            });
+            if outcome == PendingCatalogOutcome::Done {
+                handle.run_catalog(run);
+            }
+        });
+    }
+
+    /// Nobody knows what the save did, so nothing is saved again until the
+    /// user discards what waits.
+    fn lock_catalog(&self, landed: u32, error: &OperationError) -> PendingCatalogOutcome {
+        let cause = match SaveOutcome::classify(Err(error.clone())) {
+            SaveOutcome::Unknown(cause) => cause,
+            SaveOutcome::Committed { .. } | SaveOutcome::RolledBack(_) => UnknownCause::Interrupted,
+        };
+        self.0.catalog_unknown.replace(Some(cause));
+        self.0.catalog.set_unknown(Some(landed));
+        PendingCatalogOutcome::Unknown { landed }
+    }
+
+    /// Whether a close prompt deciding now covers the drops and truncates.
+    fn asked_about_catalog(&self) -> bool {
+        self.asking().is_some_and(|scope| scope.covers(self.0.catalog_tab))
     }
 
     fn pending_state(&self, tab: Uuid) -> PendingState {
@@ -469,6 +608,9 @@ impl WorkspaceHandle {
     }
 
     async fn save_tab(&self, parent: &gtk::Widget, tab: Uuid) -> SaveStart {
+        if tab == self.0.catalog_tab {
+            return self.save_catalog(parent).await;
+        }
         // An editor tab holds a row tracker beside its file; a clean one leaves the save to the file.
         // Neither does a table tab whose only edits are its Structure view's.
         let rows_are_all = !self.0.deps.directory.has_file(tab) && self.structure_state(tab) == PendingState::Clean;
@@ -811,56 +953,32 @@ impl std::fmt::Debug for WorkspaceHandle {
     }
 }
 
-fn plan_batch_preview(session: &Session, ops: &[CatalogBatchOp]) -> Result<String, SaveStart> {
-    let dialect = session
-        .current_dialect()
-        .ok_or(SaveStart::Rejected(SaveRejection::NoConnection))?;
-    plan_catalog_batch(ops, &*dialect)
-        .map(|(_, _, plan)| plan.preview())
-        .map_err(|error| SaveStart::Rejected(catalog_batch_rejection(error)))
-}
-
-fn catalog_batch_rejection(error: CatalogBatchError) -> SaveRejection {
-    match error {
-        CatalogBatchError::Build(error) => SaveRejection::Unplannable(error),
-        other => SaveRejection::Catalog(other.to_string()),
+/// The statements that run `changes`, in the order they run.
+fn catalog_sql(session: &Session, changes: &PendingCatalogChanges) -> Result<String, SaveRejection> {
+    let dialect = session.current_dialect().ok_or(SaveRejection::NoConnection)?;
+    let mut scripts = Vec::new();
+    let tables: Vec<CatalogBatchOp> = changes.ops().iter().map(PendingCatalogOp::to_batch_op).collect();
+    if !tables.is_empty() {
+        let (_, _, batch) = plan_catalog_batch(&tables, &*dialect).map_err(|error| match error {
+            CatalogBatchError::Build(error) => SaveRejection::Unplannable(error),
+            other => SaveRejection::Catalog(other.to_string()),
+        })?;
+        scripts.push(batch.preview());
     }
-}
-
-fn settle_catalog_outcome(
-    catalog: &PendingCatalogHandle,
-    staged: Vec<PendingCatalogOp>,
-    outcome: CatalogBatchOutcome,
-) -> (Vec<PendingCatalogOp>, PendingCatalogOutcome, Option<String>) {
-    match outcome {
-        CatalogBatchOutcome::Done => {
-            let ordered = order_catalog_batch(staged, |op| Some(op.to_batch_op().batch_rank()))
-                .map(|(_, ops)| ops)
-                .unwrap_or_default();
-            catalog.clear();
-            (ordered, PendingCatalogOutcome::Done, None)
-        }
-        CatalogBatchOutcome::Failed(error) => (
-            Vec::new(),
-            PendingCatalogOutcome::Failed,
-            Some(catalog_batch_error_message(&error)),
-        ),
-        CatalogBatchOutcome::Unknown { landed, error } => {
-            let forgotten = catalog.forget_landed(landed);
-            catalog.set_unknown(Some(landed));
-            (
-                forgotten,
-                PendingCatalogOutcome::Unknown { landed },
-                Some(catalog_batch_error_message(&error)),
-            )
-        }
+    for container in changes.containers() {
+        let plan = container.plan(&*dialect).map_err(SaveRejection::Unplannable)?;
+        scripts.push(plan.preview());
     }
+    Ok(scripts.join("\n\n"))
 }
 
-fn catalog_batch_error_message(error: &OperationError) -> String {
+fn catalog_error_message(error: &OperationError) -> String {
     match error {
+        // The only guard these plans carry is SQLite's count of the keys
+        // pointing at a table, which one added since the prompt read them
+        // fails.
         OperationError::Driver(DriverError::RowGuardFailed { .. }) => crate::i18n::gettext(
-            "A foreign key on another table points at one of the tables, so it was not dropped. Drop that foreign key first.",
+            "A foreign key on another table points at one of the tables, so nothing was saved. Drop that foreign key first.",
         ),
         other => crate::ui::error_text::operation_error_message(other),
     }

@@ -191,9 +191,7 @@ impl WorkspaceModel {
         for id in marked {
             self.retitle_tab(id);
         }
-        let dirty = dirty_tabs.iter().any(|tab| tab.kind.lost_with_the_window())
-            || !self.workspace_handle.catalog().is_empty()
-            || self.workspace_handle.catalog().unknown_landed().is_some();
+        let dirty = dirty_tabs.iter().any(|tab| tab.kind.lost_with_the_window());
         if let Some(workspace) = self.this.upgrade()
             && workspace.imp().dirty.replace(dirty) != dirty
         {

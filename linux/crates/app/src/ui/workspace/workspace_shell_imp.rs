@@ -111,6 +111,8 @@ pub struct WorkspaceShell {
     #[template_child]
     pub session_banners: TemplateChild<gtk::Stack>,
     #[template_child]
+    pub pending_bars: TemplateChild<gtk::Box>,
+    #[template_child]
     pub tab_stack: TemplateChild<gtk::Stack>,
     #[template_child]
     pub empty_page: TemplateChild<adw::StatusPage>,

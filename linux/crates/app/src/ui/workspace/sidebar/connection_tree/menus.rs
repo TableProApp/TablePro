@@ -7,7 +7,8 @@ use tablepro_session::SessionKey;
 use uuid::Uuid;
 
 use super::super::object_key::ObjectKey;
-use super::super::sidebar_menu::{GROUP, object_menu, schema_menu};
+use super::super::object_target::ObjectTarget;
+use super::super::sidebar_menu::{GROUP, SchemaDrop, object_menu, schema_menu};
 use super::super::sidebar_object::SidebarObject;
 use super::super::tree_menu::{InWindow, session_section};
 use super::super::tree_node::{NodeKind, TreeNode};
@@ -60,8 +61,8 @@ impl TreeInner {
             let view = view?;
             let target = object.target();
             let pending = match &target {
-                super::super::object_target::ObjectTarget::Rows(table) => view.pending_for(table),
-                super::super::object_target::ObjectTarget::Definition(_) => None,
+                ObjectTarget::Rows(table) => view.pending_for(table),
+                ObjectTarget::Definition(_) => None,
             };
             self.popover.insert_action_group(GROUP, Some(view.actions()));
             return Some(object_menu(
@@ -79,7 +80,12 @@ impl TreeInner {
                 self.popover.insert_action_group(GROUP, Some(view.actions()));
                 let schema = node.schema_name();
                 let droppable = schema.as_deref().is_some_and(|schema| view.droppable(schema));
-                schema_menu(schema.as_deref(), droppable, view.affordances(), view.holds())
+                let offer = match schema.as_deref() {
+                    Some(schema) if droppable && view.schema_waits(schema) => SchemaDrop::Waits,
+                    Some(_) if droppable => SchemaDrop::Offered,
+                    _ => SchemaDrop::Refused,
+                };
+                schema_menu(schema.as_deref(), offer, view.affordances(), view.holds())
             }
             NodeKind::Connection => self.connection_menu(node),
             NodeKind::Group => self.group_menu(node),
