@@ -24,7 +24,9 @@ use tablepro_core::{
     APPLICATION_NAME, ConfigError, ConnectEnvironment, Credentials, DriverError, LivenessPolicy, LossPhase,
     NetworkTarget, ServerCode, ServerInfo, TimeoutPhase, TlsFailure, Transport,
 };
-use tablepro_net::tls::{TlsSetupError, build_client_config_checking, serves_tls, set_up_off_runtime};
+use tablepro_net::tls::{
+    CertificateRequest, TlsSetupError, build_client_config_checking, serves_tls, set_up_off_runtime,
+};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -113,6 +115,7 @@ impl CqlEndpoint {
         let identity = SelfIdentity::new()
             .with_application_name(APPLICATION_NAME)
             .with_application_version(self.client_version.clone());
+        let (tls, certificate_request) = self.tls.as_ref().map(CertificateRequest::watch).unzip();
         let mut builder = SessionBuilder::new()
             .known_node_addr(relay.address())
             .host_filter(pin.clone())
@@ -125,7 +128,7 @@ impl CqlEndpoint {
             .fetch_schema_metadata(false)
             .default_execution_profile_handle(profile)
             .custom_identity(identity)
-            .tls_context(self.tls.clone());
+            .tls_context(tls);
         if let Some((username, password)) = &self.login {
             builder = builder.user(username.as_str(), password.expose_secret());
         }
@@ -155,6 +158,7 @@ impl CqlEndpoint {
                     });
                 }
                 let failed = self.explain(&relay, new_session_error(error)).await;
+                let failed = certificate_request.unwrap_or_default().explain(failed);
                 return Err(tokio::select! {
                     () = cancel.cancelled() => DriverError::Cancelled,
                     refused = self.refused_in_the_clear(failed, until) => refused,
@@ -510,6 +514,48 @@ mod tests {
             "Keyspace 'kept' is being dropped"
         )));
         assert!(!keyspace_missing(&NewSessionError::EmptyKnownNodesList));
+    }
+
+    // Only Linux and Windows name a loopback connection's owner; elsewhere the relay serves no one.
+    #[cfg(any(target_os = "linux", windows))]
+    #[tokio::test]
+    async fn a_node_that_hangs_up_for_want_of_a_certificate_is_a_tls_failure() {
+        use tablepro_core::{NetworkEndpoint, TlsConfig};
+        use tablepro_net::DirectTcpTransport;
+        use tablepro_test_fixtures::{CertificateAsker, PkiFile, TestPki};
+
+        let pki = TestPki::generate().unwrap();
+        let server = CertificateAsker::start(&pki).await.unwrap();
+        let liveness = LivenessPolicy::DESKTOP;
+        let address = NetworkEndpoint::new("127.0.0.1", server.address().port()).unwrap();
+        let target = NetworkTarget {
+            transport: Arc::new(DirectTcpTransport::new(address, &liveness)),
+            credentials: Credentials::Password {
+                username: String::new(),
+                password: SecretString::from(String::new()),
+            },
+            database: None,
+            tls: TlsConfig {
+                ca_file: Some(pki.path(PkiFile::Ca)),
+                server_name: Some(TestPki::SERVER_NAMES[0].to_owned()),
+                ..TlsConfig::verify_full()
+            },
+            options: Default::default(),
+        };
+        let endpoint = CqlEndpoint::new(&target, liveness, &ConnectEnvironment::new("test"))
+            .await
+            .unwrap();
+
+        let refused = endpoint.open(None, &CancellationToken::new()).await.err();
+
+        assert!(
+            matches!(
+                &refused,
+                Some(DriverError::Tls { failure: TlsFailure::HandshakeRejected, detail })
+                    if detail.contains("client certificate")
+            ),
+            "{refused:?}"
+        );
     }
 
     #[test]

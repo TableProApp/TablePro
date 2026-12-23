@@ -663,7 +663,10 @@ fn a_tls_failure_with_no_sentence_of_its_own_hides_the_librarys_text() {
     });
 
     assert_eq!(other, "The secure connection failed.");
-    assert_eq!(rejected, "The server ended the secure handshake.");
+    assert_eq!(
+        rejected,
+        "The server ended the secure handshake. It may require a client certificate."
+    );
 }
 
 #[test]

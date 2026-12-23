@@ -110,6 +110,15 @@ public sealed class DestinationTextTests
         Assert.Equal("report#old.sqlite", DestinationText.Connection(connection with { Database = "report#old.sqlite" }, isFileEngine: true));
     }
 
+    [Fact]
+    public void ATunnelNamesItsServerAndThePortTheConnectionSets()
+    {
+        var ssh = new SshSettings("ops@gateway", 2222, "ops", [], SshAuthMethod.Agent);
+
+        Assert.Equal("gateway:2222", DestinationText.Ssh(ssh));
+        Assert.Equal("gateway", DestinationText.Ssh(ssh with { Port = null }));
+    }
+
     private static SavedConnection Connection(string host, int port, string database) =>
         new(null, "Orders", "postgres", host, port, database, string.Empty, TlsSettings.Disabled);
 }

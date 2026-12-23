@@ -775,6 +775,10 @@ static class _UniFFILib {
     );
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void UniffiCallbackInterfaceAiApproverMethod1(
+        ulong @uniffiHandle,RustBuffer @request,IntPtr /*sbyte*/ @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
+    );
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void UniffiCallbackInterfaceAiApproverMethod2(
         ulong @uniffiHandle,ulong @requestId,IntPtr @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
     );
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -986,6 +990,7 @@ static class _UniFFILib {
         public IntPtr @uniffiFree;
         public IntPtr @uniffiClone;
         public IntPtr @approve;
+        public IntPtr @approveConnection;
         public IntPtr @withdraw;
     }
     [StructLayout(LayoutKind.Sequential)]
@@ -1123,6 +1128,7 @@ static class _UniFFILib {
         public IntPtr @categories;
         public IntPtr @apply;
     }
+    
     
     
     
@@ -18368,6 +18374,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_aiapprover_approve_connection(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_aiapprover_withdraw(
     );
 
@@ -22621,9 +22638,15 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_aiapprover_approve_connection();
+            if (checksum != 4476) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_aiapprover_approve_connection` checksum `4476`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_aiapprover_withdraw();
-            if (checksum != 50723) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_aiapprover_withdraw` checksum `50723`, library returned `{checksum}`");
+            if (checksum != 24845) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_aiapprover_withdraw` checksum `24845`, library returned `{checksum}`");
             }
         }
         {
@@ -38763,6 +38786,36 @@ class FfiConverterTypeAiChatArg: FfiConverterRustBuffer<AiChatArg> {
 
 
 
+internal record AiConnectionRequest (
+    ulong Id, 
+    ConnectionRecord Connection
+) {
+}
+
+class FfiConverterTypeAiConnectionRequest: FfiConverterRustBuffer<AiConnectionRequest> {
+    public static FfiConverterTypeAiConnectionRequest INSTANCE = new FfiConverterTypeAiConnectionRequest();
+
+    public override AiConnectionRequest Read(BigEndianStream stream) {
+        return new AiConnectionRequest(
+            Id: FfiConverterUInt64.INSTANCE.Read(stream),
+            Connection: FfiConverterTypeConnectionRecord.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(AiConnectionRequest value) {
+        return 0
+            + FfiConverterUInt64.INSTANCE.AllocationSize(value.Id)
+            + FfiConverterTypeConnectionRecord.INSTANCE.AllocationSize(value.Connection);
+    }
+
+    public override void Write(AiConnectionRequest value, BigEndianStream stream) {
+            FfiConverterUInt64.INSTANCE.Write(value.Id, stream);
+            FfiConverterTypeConnectionRecord.INSTANCE.Write(value.Connection, stream);
+    }
+}
+
+
+
 internal record AiConversationArg (
     string Engine, 
     string Asked, 
@@ -39015,8 +39068,7 @@ class FfiConverterTypeAiSettingsArg: FfiConverterRustBuffer<AiSettingsArg> {
 
 internal record AiWriteRequest (
     ulong Id, 
-    string ConnectionId, 
-    string ConnectionName, 
+    ConnectionRecord Connection, 
     string? Database, 
     string Sql, 
     bool Destructive
@@ -39029,8 +39081,7 @@ class FfiConverterTypeAiWriteRequest: FfiConverterRustBuffer<AiWriteRequest> {
     public override AiWriteRequest Read(BigEndianStream stream) {
         return new AiWriteRequest(
             Id: FfiConverterUInt64.INSTANCE.Read(stream),
-            ConnectionId: FfiConverterString.INSTANCE.Read(stream),
-            ConnectionName: FfiConverterString.INSTANCE.Read(stream),
+            Connection: FfiConverterTypeConnectionRecord.INSTANCE.Read(stream),
             Database: FfiConverterOptionalString.INSTANCE.Read(stream),
             Sql: FfiConverterString.INSTANCE.Read(stream),
             Destructive: FfiConverterBoolean.INSTANCE.Read(stream)
@@ -39040,8 +39091,7 @@ class FfiConverterTypeAiWriteRequest: FfiConverterRustBuffer<AiWriteRequest> {
     public override int AllocationSize(AiWriteRequest value) {
         return 0
             + FfiConverterUInt64.INSTANCE.AllocationSize(value.Id)
-            + FfiConverterString.INSTANCE.AllocationSize(value.ConnectionId)
-            + FfiConverterString.INSTANCE.AllocationSize(value.ConnectionName)
+            + FfiConverterTypeConnectionRecord.INSTANCE.AllocationSize(value.Connection)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Database)
             + FfiConverterString.INSTANCE.AllocationSize(value.Sql)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Destructive);
@@ -39049,8 +39099,7 @@ class FfiConverterTypeAiWriteRequest: FfiConverterRustBuffer<AiWriteRequest> {
 
     public override void Write(AiWriteRequest value, BigEndianStream stream) {
             FfiConverterUInt64.INSTANCE.Write(value.Id, stream);
-            FfiConverterString.INSTANCE.Write(value.ConnectionId, stream);
-            FfiConverterString.INSTANCE.Write(value.ConnectionName, stream);
+            FfiConverterTypeConnectionRecord.INSTANCE.Write(value.Connection, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Database, stream);
             FfiConverterString.INSTANCE.Write(value.Sql, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Destructive, stream);
@@ -68732,6 +68781,7 @@ class FfiConverterTypeAccountListener: FfiConverter<AccountListener, ulong> {
 
 internal interface AiApprover {
     bool Approve(AiWriteRequest @request);
+    bool ApproveConnection(AiConnectionRequest @request);
     void Withdraw(ulong @requestId);
 }
 
@@ -68745,6 +68795,30 @@ class UniffiCallbackInterfaceAiApprover {
             var result =
             uniffiObject.Approve(
                 FfiConverterTypeAiWriteRequest.INSTANCE.Lift(@request));
+            unsafe {
+                *(sbyte*)uniffiOutReturn = FfiConverterBoolean.INSTANCE.Lower(result);
+            }
+
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.SUCCESS;
+        }
+        catch (System.Exception e){
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.UNEXPECTED_ERROR;
+            try {
+                _uniffi_out_err.error_buf = FfiConverterString.INSTANCE.Lower(e.Message);
+            }
+            catch {
+            }
+        }
+    }
+    static void ApproveConnection(ulong @uniffiHandle,RustBuffer @request,IntPtr /*sbyte*/ @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err) {
+        var handle = @uniffiHandle;
+        try {
+            if (!FfiConverterTypeAiApprover.INSTANCE.handleMap.TryGet(handle, out var uniffiObject)) {
+                throw new InternalException($"No callback in handlemap '{handle}'");
+            }
+            var result =
+            uniffiObject.ApproveConnection(
+                FfiConverterTypeAiConnectionRequest.INSTANCE.Lift(@request));
             unsafe {
                 *(sbyte*)uniffiOutReturn = FfiConverterBoolean.INSTANCE.Lower(result);
             }
@@ -68796,7 +68870,8 @@ class UniffiCallbackInterfaceAiApprover {
         }
     }
     static _UniFFILib.UniffiCallbackInterfaceAiApproverMethod0 _m0 = new _UniFFILib.UniffiCallbackInterfaceAiApproverMethod0(Approve);
-    static _UniFFILib.UniffiCallbackInterfaceAiApproverMethod1 _m1 = new _UniFFILib.UniffiCallbackInterfaceAiApproverMethod1(Withdraw);
+    static _UniFFILib.UniffiCallbackInterfaceAiApproverMethod1 _m1 = new _UniFFILib.UniffiCallbackInterfaceAiApproverMethod1(ApproveConnection);
+    static _UniFFILib.UniffiCallbackInterfaceAiApproverMethod2 _m2 = new _UniFFILib.UniffiCallbackInterfaceAiApproverMethod2(Withdraw);
     static _UniFFILib.UniffiCallbackInterfaceFree _callback_interface_free = new _UniFFILib.UniffiCallbackInterfaceFree(UniffiFree);
     static _UniFFILib.UniffiCallbackInterfaceClone _callback_interface_clone = new _UniFFILib.UniffiCallbackInterfaceClone(UniffiClone);
 
@@ -68806,7 +68881,8 @@ class UniffiCallbackInterfaceAiApprover {
         if (_vtablePin.HasValue) return;
         _UniFFILib.UniffiVTableCallbackInterfaceAiApprover _vtable = new _UniFFILib.UniffiVTableCallbackInterfaceAiApprover {
             @approve = Marshal.GetFunctionPointerForDelegate(_m0),
-            @withdraw = Marshal.GetFunctionPointerForDelegate(_m1),
+            @approveConnection = Marshal.GetFunctionPointerForDelegate(_m1),
+            @withdraw = Marshal.GetFunctionPointerForDelegate(_m2),
             @uniffiFree = Marshal.GetFunctionPointerForDelegate(_callback_interface_free),
             @uniffiClone = Marshal.GetFunctionPointerForDelegate(_callback_interface_clone),
         };
