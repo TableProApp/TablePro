@@ -23,7 +23,7 @@ public sealed partial class ShellTests
         app.Chord(() => app.TryFind("ObjectsTryAgainButton") is not null, VirtualKeyShort.F5);
         app.FindByName("Couldn't read the objects", app.Find("ObjectsErrorBar"));
         Assert.Null(app.TryFind("ObjectsEmptyText"));
-        app.Screenshot("434-object-pane-read-failed");
+        app.Screenshot("435-object-pane-read-failed");
 
         SwapHeader(database, header);
         app.Find("ObjectsTryAgainButton").AsButton().Invoke();
