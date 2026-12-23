@@ -45,6 +45,14 @@ struct QueryInsightsSelectionTests {
         #expect(Self.snapshot.query(for: QueryInsightsRowID(panel: .regressions, fingerprintHash: 1)) == "SELECT 1 -- slower now")
     }
 
+    @Test("A query that leads two panels is two rows, so selecting one leaves the other")
+    func sameQueryInTwoPanels() {
+        let mostRun = Self.snapshot.mostRun.map { QueryInsightsRow(panel: .mostRun, query: $0).id }
+        let slowest = Self.snapshot.slowest.map { QueryInsightsRow(panel: .slowest, query: $0).id }
+
+        #expect(Set(mostRun + slowest).count == mostRun.count + slowest.count)
+    }
+
     @Test("A row a refresh dropped has no statement, so nothing opens")
     func droppedRow() {
         #expect(Self.snapshot.query(for: QueryInsightsRowID(panel: .failures, fingerprintHash: 1)) == nil)

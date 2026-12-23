@@ -16,9 +16,9 @@ struct QueryInsightsGroupList: View {
     let metric: QueryInsightsGroupMetric
 
     var body: some View {
-        ForEach(groups) { group in
-            row(group)
-                .tag(QueryInsightsRowID(panel: panel, fingerprintHash: group.id))
+        ForEach(groups.map { QueryInsightsRow(panel: panel, query: $0) }) { entry in
+            row(entry.query)
+                .tag(entry.id)
         }
     }
 
@@ -127,9 +127,9 @@ struct QueryInsightsRegressionList: View {
     let regressions: [QueryInsightsRegression]
 
     var body: some View {
-        ForEach(regressions) { regression in
-            row(regression)
-                .tag(QueryInsightsRowID(panel: .regressions, fingerprintHash: regression.id))
+        ForEach(regressions.map { QueryInsightsRow(panel: .regressions, query: $0) }) { entry in
+            row(entry.query)
+                .tag(entry.id)
         }
     }
 

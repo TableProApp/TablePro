@@ -251,3 +251,14 @@ struct QueryInsightsRowID: Hashable, Sendable {
     let panel: QueryInsightsPanel
     let fingerprintHash: Int64
 }
+
+// A panel's query as a row of the one list. With the query's own id, a row in a later panel selects the row of the
+// first panel that has the query.
+struct QueryInsightsRow<Query: Identifiable>: Identifiable where Query.ID == Int64 {
+    let panel: QueryInsightsPanel
+    let query: Query
+
+    var id: QueryInsightsRowID {
+        QueryInsightsRowID(panel: panel, fingerprintHash: query.id)
+    }
+}
