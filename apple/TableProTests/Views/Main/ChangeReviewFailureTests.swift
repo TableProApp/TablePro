@@ -45,6 +45,7 @@ struct ChangeReviewFailureTests {
         #expect(fixture.coordinator.toolbarState.previewStatements == ["DROP TABLE orders;"])
         #expect(fixture.coordinator.toolbarState.previewFailure == nil)
     }
+
     private static func gridFixture() -> CoordinatorFixture {
         let fixture = CoordinatorFixture(connection: TestFixtures.makeConnection(database: "shop", type: .mysql))
         var tab = QueryTab(title: "orders", query: "SELECT * FROM orders", tabType: .table, tableName: "orders")
@@ -124,7 +125,9 @@ struct ChangeReviewFailureTests {
             save: SQLReviewSheet.PrimaryAction(title: "Save Changes", isDestructive: false, work: .immediate {})
         )
         let window = try await HostedAccessibility.host(
-            sheet, showing: "sql-review-execute", size: NSSize(width: 800, height: 560)
+            sheet,
+            showing: holdsRows ? "change-review-list" : "sql-review-execute",
+            size: NSSize(width: 800, height: 560)
         )
         defer { window.orderOut(nil) }
 

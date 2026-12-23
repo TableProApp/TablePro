@@ -3,6 +3,7 @@
 //  TablePro
 //
 
+import Combine
 import SwiftUI
 import TableProPluginKit
 
@@ -14,29 +15,49 @@ struct ChangeReviewBrowser: View {
     let script: SQLReviewSheet.Prepared?
 
     @ObservedObject private var dataGridSettings = AppSettingsManager.shared.dataGridSlice
-    @State private var selection: ChangeReview.ItemID? = .everything
+    @StateObject private var selection = ChangeReviewSelection()
 
     static let minWidth: CGFloat = 640
     static let idealWidth: CGFloat = 780
 
     var body: some View {
-        HSplitView {
-            list
+        let nullDisplay = dataGridSettings.value.nullDisplay
+        AutosavingSplitView(
+            autosaveName: "com.TablePro.changeReview.rowsDetail",
+            primaryMinimum: 200,
+            primaryMaximum: 360,
+            secondaryMinimum: 340,
+            primaryThicknessFraction: 0.36
+        ) {
+            ChangeReviewList(review: review, selection: selection, nullDisplay: nullDisplay)
                 .padding(.trailing, 8)
-                .frame(minWidth: 200, idealWidth: 280, maxWidth: 360, maxHeight: .infinity)
-            detail
-                .padding(.leading, 8)
-                .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } secondary: {
+            ChangeReviewDetail(
+                review: review,
+                databaseType: databaseType,
+                script: script,
+                selection: selection,
+                nullDisplay: nullDisplay
+            )
+            .padding(.leading, 8)
         }
         .frame(minHeight: 220, idealHeight: 380, maxHeight: .infinity)
     }
+}
 
-    private var nullDisplay: String {
-        dataGridSettings.value.nullDisplay
-    }
+// Shared by the two panes, which the split view hosts in roots of their own.
+@MainActor
+private final class ChangeReviewSelection: ObservableObject {
+    @Published var id: ChangeReview.ItemID? = .everything
+}
 
-    private var list: some View {
-        List(selection: $selection) {
+private struct ChangeReviewList: View {
+    let review: ChangeReview
+    @ObservedObject var selection: ChangeReviewSelection
+    let nullDisplay: String
+
+    var body: some View {
+        List(selection: $selection.id) {
             Label(String(localized: "All Changes"), systemImage: "list.bullet")
                 .tag(ChangeReview.ItemID.everything)
             ForEach(review.sections) { section in
@@ -54,11 +75,24 @@ struct ChangeReviewBrowser: View {
         .accessibilityLabel(String(localized: "Changes"))
         .accessibilityIdentifier("change-review-list")
     }
+}
+
+private struct ChangeReviewDetail: View {
+    let review: ChangeReview
+    let databaseType: DatabaseType
+    let script: SQLReviewSheet.Prepared?
+    @ObservedObject var selection: ChangeReviewSelection
+    let nullDisplay: String
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
 
     // Clicking the empty part of the list selects nothing, which reads as the whole save.
     @ViewBuilder
-    private var detail: some View {
-        if let item = selection.flatMap(review.item) {
+    private var content: some View {
+        if let id = selection.id, let item = review.item(id) {
             VStack(alignment: .leading) {
                 if let row = item.row {
                     ChangeReviewValues(row: row, nullDisplay: nullDisplay)
@@ -76,7 +110,6 @@ struct ChangeReviewBrowser: View {
         } else {
             ProgressView()
                 .controlSize(.small)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
