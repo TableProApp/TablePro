@@ -236,6 +236,12 @@ struct DropPrincipalSheet: View {
 // MARK: - Role membership
 
 struct RoleMembershipSheet: View {
+    private struct Role: Identifiable {
+        let name: String
+
+        var id: String { name }
+    }
+
     @ObservedObject var viewModel: UsersRolesViewModel
     let principal: PluginPrincipalRef
 
@@ -244,16 +250,24 @@ struct RoleMembershipSheet: View {
     @State private var filter = ""
     @State private var selected: Set<String> = []
 
-    private var roles: [String] {
-        let names = viewModel.changeManager.principals
+    private var roles: [Role] {
+        viewModel.changeManager.principals
             .filter { $0.isRole && $0.ref != principal }
-            .map(\.ref.name)
-        guard !filter.isEmpty else { return names }
-        return names.filter { $0.localizedCaseInsensitiveContains(filter) }
+            .map { Role(name: $0.ref.name) }
     }
 
-    private var hasRoles: Bool {
-        viewModel.changeManager.principals.contains { $0.isRole && $0.ref != principal }
+    private var shownRoles: [Role] {
+        let query = filter.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return roles }
+        return roles.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
+    private var hasRoles: Bool { !roles.isEmpty }
+
+    private var allShownChecked: Bool? {
+        let checked = checkedCount(in: shownRoles)
+        if checked == 0 { return false }
+        return checked == shownRoles.count ? true : nil
     }
 
     var body: some View {
@@ -267,13 +281,35 @@ struct RoleMembershipSheet: View {
             cancel: DialogAction(String(localized: "Cancel")) { dismiss() }
         ) {
             if hasRoles {
-                VStack(spacing: 8) {
-                    NativeSearchField(text: $filter, placeholder: String(localized: "Filter Roles"))
-                    List(roles, id: \.self) { role in
-                        Toggle(role, isOn: binding(for: role))
-                            .toggleStyle(.checkbox)
-                    }
-                    .listStyle(.bordered)
+                CheckableObjectList(
+                    searchText: $filter,
+                    searchPrompt: String(localized: "Filter Roles"),
+                    items: shownRoles,
+                    isChecked: { selected.contains($0.name) },
+                    setChecked: { role, isOn in
+                        if isOn {
+                            selected.insert(role.name)
+                        } else {
+                            selected.remove(role.name)
+                        }
+                    },
+                    allChecked: allShownChecked,
+                    toggleAll: {
+                        if allShownChecked == true {
+                            selected.subtract(shownRoles.map(\.name))
+                        } else {
+                            selected.formUnion(shownRoles.map(\.name))
+                        }
+                    },
+                    summary: String(
+                        format: String(localized: "%1$lld of %2$lld roles"),
+                        Int64(checkedCount(in: roles)),
+                        Int64(roles.count)
+                    ),
+                    visibleRows: 6,
+                    identifierPrefix: "usersroles-membership"
+                ) { role in
+                    Text(verbatim: role.name)
                 }
             } else {
                 StatePane(.empty(PaneState.Empty(
@@ -286,23 +322,16 @@ struct RoleMembershipSheet: View {
                 )))
             }
         }
-        .fittedSheet(minWidth: 400, idealWidth: 440, minHeight: 320, idealHeight: 400)
+        // The checklist has a fixed height, so the sheet's own height comes from it.
+        .fittedSheet(minWidth: 400, idealWidth: 440, minHeight: 400)
         .onAppear {
             selected = Set(viewModel.changeManager.draftDefinition(for: principal)?.memberOf ?? [])
         }
     }
 
-    private func binding(for role: String) -> Binding<Bool> {
-        Binding(
-            get: { selected.contains(role) },
-            set: { isOn in
-                if isOn {
-                    selected.insert(role)
-                } else {
-                    selected.remove(role)
-                }
-            }
-        )
+    // A membership in a role the list leaves out, such as PostgreSQL's own, stays selected and is not counted.
+    private func checkedCount(in roles: [Role]) -> Int {
+        roles.count { selected.contains($0.name) }
     }
 
     // A staged create is not in the server's list yet, and its draft is the create itself.
@@ -327,6 +356,12 @@ struct RoleMembershipSheet: View {
 // MARK: - Copy privileges
 
 struct CopyPrivilegesSheet: View {
+    // A list read while the sheet is open drops the grants read for the old one, so they are read again.
+    private struct SourceRead: Equatable {
+        let source: PluginPrincipalRef?
+        let listReadAt: Date?
+    }
+
     @ObservedObject var viewModel: UsersRolesViewModel
     let target: PluginPrincipalRef
 
@@ -346,6 +381,10 @@ struct CopyPrivilegesSheet: View {
         return viewModel.changeManager.hasLoadedGrants(for: source)
     }
 
+    private var sourceError: String? {
+        source.flatMap { viewModel.grantsError(for: $0) }
+    }
+
     var body: some View {
         DialogScaffold(
             String(localized: "Copy Privileges"),
@@ -358,9 +397,22 @@ struct CopyPrivilegesSheet: View {
                         .tag(row.ref)
                 }
                 .listStyle(.bordered)
+                if let sourceError {
+                    NoticeBar(
+                        severity: .error,
+                        message: String(localized: "Couldn't Load Privileges"),
+                        detail: sourceError,
+                        actions: [
+                            PaneAction(String(localized: "Try Again"), identifier: "usersroles-copy-retry") {
+                                Task { await loadSource() }
+                            },
+                        ]
+                    )
+                    .accessibilityIdentifier("usersroles-copy-error")
+                }
             }
         } auxiliary: {
-            if source != nil, !isSourceLoaded {
+            if source != nil, !isSourceLoaded, sourceError == nil {
                 StatusLine(String(localized: "Reading Privileges…"))
             }
         } actions: {
@@ -378,9 +430,13 @@ struct CopyPrivilegesSheet: View {
             .accessibilityIdentifier("usersroles-copy-privileges")
         }
         .fittedSheet(minWidth: 400, idealWidth: 440, minHeight: 320, idealHeight: 400)
-        .task(id: source) {
-            guard let source else { return }
-            await viewModel.loadGrants(for: source)
+        .task(id: SourceRead(source: source, listReadAt: viewModel.lastLoadedAt)) {
+            await loadSource()
         }
+    }
+
+    private func loadSource() async {
+        guard let source else { return }
+        await viewModel.loadGrants(for: source)
     }
 }
