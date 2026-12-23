@@ -105,7 +105,11 @@ struct ChatComposerFieldTests {
         #expect(sent == 1)
         #expect(textView.string == "\n\n")
 
-        #expect(ChatComposerField.Coordinator.handle(#selector(NSResponder.cancelOperation(_:)), in: textView, modifiers: []) {})
+        var cancelled = 0
+        #expect(ChatComposerField.Coordinator.handle(
+            #selector(NSResponder.cancelOperation(_:)), in: textView, modifiers: [], submit: {}, cancel: { cancelled += 1 }
+        ))
+        #expect(cancelled == 1)
         #expect(!ChatComposerField.Coordinator.handle(#selector(NSResponder.moveUp(_:)), in: textView, modifiers: []) {})
     }
 
