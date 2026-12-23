@@ -241,7 +241,10 @@
                                 <ItemsRepeater.ItemTemplate>
                                     <DataTemplate x:DataType="local:TagChip">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <Ellipse Width="8" Height="8" VerticalAlignment="Center" Fill="{x:Bind Fill}" />
+                                            <Grid Width="8" Height="8" VerticalAlignment="Center">
+                                                <Ellipse Fill="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind PlainDotVisibility}" />
+                                                <Ellipse Fill="{x:Bind Fill}" />
+                                            </Grid>
                                             <TextBlock
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                 Style="{StaticResource CaptionTextBlockStyle}"

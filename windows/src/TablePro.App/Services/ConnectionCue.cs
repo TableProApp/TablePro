@@ -69,12 +69,13 @@ internal static class ConnectionCue
         };
         foreach (var tag in tags)
         {
-            label.Inlines.Add(new Run
+            var dot = new Run { Text = "●" };
+            // Without a colour of its own the dot takes the label's, which follows the window's theme.
+            if (EngineIcons.Brush(theme, tag.Color) is { } brush)
             {
-                Text = "●",
-                Foreground = EngineIcons.Brush(theme, tag.Color)
-                    ?? (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-            });
+                dot.Foreground = brush;
+            }
+            label.Inlines.Add(dot);
             var last = ReferenceEquals(tag, tags[^1]);
             label.Inlines.Add(new Run { Text = " " + tag.Name + (last ? string.Empty : "   ") });
         }
