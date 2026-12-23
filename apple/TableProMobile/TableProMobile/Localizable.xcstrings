@@ -994,6 +994,9 @@
         }
       }
     },
+    "%@ needs an update operator such as $set. To replace the whole document, use a replace method." : {
+
+    },
     "%@ no longer exists" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -1031,6 +1034,9 @@
 
     },
     "%@ statements" : {
+
+    },
+    "%@ takes a whole document, not update operators such as $set." : {
 
     },
     "%@ was deleted outside TablePro." : {

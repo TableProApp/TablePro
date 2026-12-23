@@ -7496,6 +7496,10 @@
     "%@ needs an SSL Mode other than Disabled" : {
 
     },
+    "%@ needs an update operator such as $set. To replace the whole document, use a replace method." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ needs every key in the same hash slot. Give the keys a shared hash tag, like {user}:1 and {user}:2." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -8611,6 +8615,10 @@
     },
     "%@ tables could not be searched." : {
 
+    },
+    "%@ takes a whole document, not update operators such as $set." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "%@ takes no ORDER BY, LIMIT or OFFSET" : {
       "extractionState" : "manual",
