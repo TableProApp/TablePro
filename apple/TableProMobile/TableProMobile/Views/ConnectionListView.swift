@@ -298,7 +298,7 @@ struct ConnectionListView: View {
             open(id)
         }
         .confirmationDialog(
-            ConfirmationText.disconnectTitle(connectionPendingDisconnect.map(displayName(of:)) ?? ""),
+            disconnectionTitle,
             isPresented: disconnectPresented,
             titleVisibility: .visible,
             presenting: connectionPendingDisconnect
@@ -1026,6 +1026,11 @@ struct ConnectionListView: View {
 
     private var deletionTitle: String {
         ConfirmationText.deleteConnectionsTitle(connectionsPendingDeletion.map(displayName(of:)))
+    }
+
+    private var disconnectionTitle: String {
+        guard let connectionId = connectionPendingDisconnect else { return "" }
+        return ConfirmationText.disconnectTitle(displayName(of: connectionId))
     }
 
     private func displayName(of connectionId: UUID) -> String {

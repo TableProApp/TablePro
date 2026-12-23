@@ -265,8 +265,8 @@ struct DataBrowserView: View {
                 } label: {
                     Text("^[Delete \(pending.locators.count) Row](inflect: true)")
                 }
-            } message: { _ in
-                Text(ConfirmationText.cannotBeUndone)
+            } message: { pending in
+                Text(ConfirmationText.deleteRowMessage(key: pending.locators.count == 1 ? pending.locators[0].keyValues : nil))
             }
             .sheet(isPresented: $showFilterSheet) {
                 FilterSheetView(
