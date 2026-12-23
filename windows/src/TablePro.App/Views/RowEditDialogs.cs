@@ -74,9 +74,10 @@ internal static class RowEditDialogs
 
     // Safe Mode's question before a save: every statement in full with the values it binds.
     public static Task<bool> ConfirmSaveAsync(FrameworkElement owner, string connection, IReadOnlyList<PlannedStatement> statements) =>
-        ReviewAsync(owner, Strings.Get("SaveReviewTitle"), Strings.Get("SaveReviewAction"), connection, statements);
+        ReviewAsync(
+            owner, Title("SaveReviewTitle", statements.Count), Strings.Get("SaveReviewAction"), connection, statements);
 
-    // The same question before a statement that runs at once and saves nothing; the title names what it does.
+    // The same question before a statement that runs at once and saves nothing; the title asks what it does.
     public static Task<bool> ConfirmRunAsync(
         FrameworkElement owner, string title, string connection, IReadOnlyList<PlannedStatement> statements) =>
         ReviewAsync(owner, title, Strings.Get("RunReviewAction"), connection, statements);
@@ -94,7 +95,7 @@ internal static class RowEditDialogs
         content.Children.Add(CopyAllButton(statements));
         return await ShowAsync(owner, new ContentDialog
         {
-            Title = Title(title, statements.Count),
+            Title = title,
             Content = new ScrollViewer { Content = content, MaxHeight = 480 },
             PrimaryButtonText = action,
             CloseButtonText = Strings.Get("Cancel"),
@@ -122,7 +123,7 @@ internal static class RowEditDialogs
 
         await ShowAsync(owner, new ContentDialog
         {
-            Title = error is null && statements.Count > 0 ? Title(Strings.Get("PreviewSqlTitle"), statements.Count) : Strings.Get("PreviewSqlTitle"),
+            Title = error is null && statements.Count > 0 ? Title("PreviewSqlTitle", statements.Count) : Strings.Get("PreviewSqlTitle"),
             Content = new ScrollViewer { Content = content, MaxHeight = 480 },
             CloseButtonText = Strings.Get("PreviewSqlDone"),
             DefaultButton = ContentDialogButton.Close,
@@ -158,8 +159,8 @@ internal static class RowEditDialogs
             : $"{statement.Sql};\n-- {Strings.Format("PreviewSqlValues", string.Join(", ", statement.Values))}"));
     }
 
-    private static string Title(string title, int statements) =>
-        Strings.Format("JoinParenthetical", title, Strings.Plural("StatementCount", statements, statements));
+    private static string Title(string name, int statements) =>
+        Strings.Format("JoinParenthetical", Strings.Get(name), Strings.Plural("StatementCount", statements, statements));
 
     public static TextBlock StatementsBlock(IReadOnlyList<PlannedStatement> statements, string automationId)
     {

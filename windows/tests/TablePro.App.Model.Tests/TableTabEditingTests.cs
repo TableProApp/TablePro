@@ -769,6 +769,28 @@ public sealed class TableTabEditingTests
     }
 
     [Fact]
+    public async Task NextPageStaysWhereTheSaveLeftNoPageAfterThisOne()
+    {
+        _session.TableRows = 3;
+        await _tab.RunAsync();
+        await _tab.ResizeAsync(2);
+        Assert.True(_tab.Page.HasNext);
+        _view.ReloadAnswer = SaveBeforeClose.Save;
+        Editor.Outcome = () =>
+        {
+            _session.TableRows = 1;
+            return new RowSaveOutcome.Saved(2);
+        };
+
+        _tab.DeleteRows([0, 1]);
+        await _tab.NextPageAsync();
+
+        Assert.Single(Editor.Saves);
+        Assert.Equal(0, _tab.Page.Offset);
+        Assert.Equal(1, _tab.Page.Rows);
+    }
+
+    [Fact]
     public async Task ANewPageSizeAfterASaveDropsTheTotalFromBeforeIt()
     {
         _session.TableRows = 5;

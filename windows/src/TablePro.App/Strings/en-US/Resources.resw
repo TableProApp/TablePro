@@ -5516,13 +5516,13 @@ New fingerprint: {2}</value>
     <value>Create</value>
   </data>
   <data name="CreateSchemaReviewTitle" xml:space="preserve">
-    <value>Create schema “{0}”</value>
+    <value>Create schema “{0}”?</value>
   </data>
   <data name="CreateDatabaseReviewTitle" xml:space="preserve">
-    <value>Create database “{0}”</value>
+    <value>Create database “{0}”?</value>
   </data>
   <data name="CreateKeyspaceReviewTitle" xml:space="preserve">
-    <value>Create keyspace “{0}”</value>
+    <value>Create keyspace “{0}”?</value>
   </data>
   <data name="CreateSchemaFailed" xml:space="preserve">
     <value>Could not create schema</value>

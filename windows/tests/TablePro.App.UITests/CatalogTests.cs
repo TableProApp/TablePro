@@ -270,7 +270,7 @@ public sealed partial class ShellTests
 
         app.Click(app.Find("PendingSaveButton"), () => app.TryFind("SaveReviewStatements") is not null);
         Assert.Equal("DROP SCHEMA \"tablepro_sales\";", app.Find("SaveReviewStatements").Name);
-        app.PressDialogButton("Execute");
+        app.PressDialogButton("Save");
         Assert.True(Retry.WhileFalse(
             () => tree.FindFirstDescendant(condition => condition.ByName("tablepro_sales, dropped on save")) is null
                 && tree.FindFirstDescendant(condition => condition.ByName("tablepro_sales")) is null,

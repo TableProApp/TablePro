@@ -789,7 +789,9 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
 
     public Task PreviousPageAsync() => PageToAsync(page => page.PreviousOffset, keepsResumes: true);
 
-    public Task NextPageAsync() => PageToAsync(page => page.NextOffset, keepsResumes: true);
+    // Rows a save deleted on the way can leave no page after this one.
+    public Task NextPageAsync() =>
+        PageToAsync(page => page.HasNext ? page.NextOffset : page.Offset, keepsResumes: true);
 
     public Task LastPageAsync() =>
         _page.HasLast ? PageToAsync(page => page.LastOffset, needsTotal: true) : Task.CompletedTask;
