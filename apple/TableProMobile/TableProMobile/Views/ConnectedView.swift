@@ -159,7 +159,7 @@ struct ConnectedView: View {
                 ))
             }
             .confirmationDialog(
-                String(format: String(localized: "Disconnect from %@?"), displayTitle),
+                ConfirmationText.disconnectTitle(displayTitle),
                 isPresented: $isConfirmingDisconnect,
                 titleVisibility: .visible
             ) {

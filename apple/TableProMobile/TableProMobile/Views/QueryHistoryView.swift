@@ -72,10 +72,16 @@ struct QueryHistoryView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .confirmationDialog(String(localized: "Clear History"), isPresented: $showClearConfirmation) {
+        .confirmationDialog(
+            ConfirmationText.clearHistoryTitle(coordinator.displayName),
+            isPresented: $showClearConfirmation,
+            titleVisibility: .visible
+        ) {
             Button(String(localized: "Clear All"), role: .destructive) {
                 coordinator.clearHistory()
             }
+        } message: {
+            Text(ConfirmationText.clearHistoryMessage(deletesDamagedCopy: coordinator.keepsDamagedHistoryCopy))
         }
         .searchable(text: $searchText, prompt: Text("Search History"))
         .overlay {

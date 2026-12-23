@@ -22,7 +22,7 @@ struct TagManagementView: View {
                 }
             }
             .confirmationDialog(
-                String(localized: "Delete Tag"),
+                ConfirmationText.deleteTitle(tagPendingDeletion?.tag.name ?? ""),
                 isPresented: deletionPresented,
                 titleVisibility: .visible,
                 presenting: tagPendingDeletion

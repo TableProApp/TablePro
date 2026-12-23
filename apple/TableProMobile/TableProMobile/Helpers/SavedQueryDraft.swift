@@ -246,7 +246,7 @@ nonisolated enum SavedQueryPreview {
     static let maximumLength = 50
 
     // Bounded scan: a saved query can be one 900 KB line, and every row draws its preview.
-    static func firstLine(of sql: String) -> String? {
+    static func firstLine(of sql: String, maximumLength: Int = SavedQueryPreview.maximumLength) -> String? {
         let text = sql as NSString
         let length = text.length
         let content = CharacterSet.whitespacesAndNewlines.inverted

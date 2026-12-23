@@ -252,7 +252,7 @@ struct DataBrowserView: View {
                 .environment(coordinator)
             }
             .confirmationDialog(
-                Text("^[Delete \(pendingSelectionDelete?.locators.count ?? 0) Row](inflect: true)?"),
+                ConfirmationText.deleteRowsTitle(count: pendingSelectionDelete?.locators.count ?? 0, table: table.name),
                 isPresented: Binding(
                     get: { pendingSelectionDelete != nil },
                     set: { if !$0 { pendingSelectionDelete = nil } }
@@ -265,8 +265,8 @@ struct DataBrowserView: View {
                 } label: {
                     Text("^[Delete \(pending.locators.count) Row](inflect: true)")
                 }
-            } message: { _ in
-                Text("This action cannot be undone.")
+            } message: { pending in
+                Text(ConfirmationText.deleteRowMessage(key: pending.locators.count == 1 ? pending.locators[0].keyValues : nil))
             }
             .sheet(isPresented: $showFilterSheet) {
                 FilterSheetView(
@@ -313,14 +313,17 @@ struct DataBrowserView: View {
             .sheet(isPresented: $showShareSheet) {
                 ActivityViewController(items: [shareText])
             }
-            .confirmationDialog("Delete Row", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
+            .confirmationDialog(
+                ConfirmationText.deleteRowTitle(table: table.name),
+                isPresented: $showDeleteConfirmation,
+                titleVisibility: .visible,
+                presenting: deleteTarget
+            ) { target in
                 Button("Delete", role: .destructive) {
-                    if let deleteTarget {
-                        Task { await performDelete(deleteTarget) }
-                    }
+                    Task { await performDelete(target) }
                 }
-            } message: {
-                Text("Are you sure you want to delete this row? This action cannot be undone.")
+            } message: { target in
+                Text(ConfirmationText.deleteRowMessage(key: target.locator.keyValues))
             }
             .alert(
                 viewModel.operationError?.title ?? "Error",
