@@ -38,7 +38,8 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
     }
 
     func fetchGrantableChildren(of scope: PluginPrivilegeScope) async throws -> [PluginPrivilegeScope] {
-        guard case .server = scope else { return [] }
+        // The tree lists the databases itself and never asks for the server's children.
+        guard case .database = scope else { return [] }
         return try await fetchTables(schema: nil).map {
             .table(database: TypesensePlugin.defaultGroupName, schema: nil, table: $0.name)
         }
@@ -49,8 +50,11 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
     func principalOwnsObjects(_ principal: PluginPrincipalRef) async throws -> Bool { false }
 
     func privilegeCascades(from ancestor: PluginPrivilegeScope, to descendant: PluginPrivilegeScope) -> Bool {
-        if case .server = ancestor { return true }
-        return ancestor == descendant
+        switch ancestor {
+        case .server: true
+        case .database: descendant != .server
+        default: ancestor == descendant
+        }
     }
 
     // MARK: - Statements
