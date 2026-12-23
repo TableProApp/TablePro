@@ -202,8 +202,6 @@ final class SyncNewIdentityModel: ObservableObject {
             plan = try await moves.planNewIdentity()
             readProblem = nil
         } catch {
-            // The pane went away while it read, and its next appearance reads again.
-            guard !Task.isCancelled else { return }
             Self.logger.error("The plan for the new account did not read: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
             // A plan already read still names its account, and the core refuses an answer for another one.
             if plan == nil {

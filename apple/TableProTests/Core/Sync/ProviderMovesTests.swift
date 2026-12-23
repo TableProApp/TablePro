@@ -1069,6 +1069,19 @@ struct ProviderMovesTests {
         #expect(model.message.hasPrefix(question))
     }
 
+    @Test("A read that fails after the pane went away still offers Try Again when the pane is back")
+    func newIdentityReadFailsWhileAway() async {
+        let fixture = Fixture(provider: .tableproSync, open: .tableproSync)
+        fixture.opened?.update { $0.newIdentityReadFailures = 1 }
+        let model = SyncNewIdentityModel(moves: fixture.moves)
+
+        let read = Task { await model.readPlan() }
+        read.cancel()
+        await read.value
+
+        #expect(model.offersTryAgain)
+    }
+
     @Test("Start Empty asks first when changes were never uploaded, and chooses only once confirmed")
     func startEmptyAsksBeforeLosingChanges() async throws {
         let fixture = Fixture(provider: .tableproSync, open: .tableproSync)

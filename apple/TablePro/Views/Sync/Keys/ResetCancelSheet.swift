@@ -27,6 +27,7 @@ internal struct ResetCancelSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                 AccountRecoveryKeyField(text: $recoveryKey, onSubmit: stopReset)
                     .disabled(model.work != nil)
+                AccountKeysFailureNotice(message: model.recoveryKeyFailure)
             }
         } actions: {
             Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
