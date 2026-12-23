@@ -115,6 +115,12 @@ extension MSSQLPluginDriver {
             stmts.append("ALTER TABLE \(qt) ADD DEFAULT \(expression) FOR \(colName)")
         }
 
+        if (oldColumn.comment ?? "") != (newColumn.comment ?? "") {
+            stmts.append(MSSQLTableDefinitionSQL.columnCommentStatement(
+                schema: effectiveSchema(schema), table: table, column: newColumn.name, comment: newColumn.comment
+            ))
+        }
+
         return stmts.isEmpty ? nil : stmts.joined(separator: ";\n")
     }
 

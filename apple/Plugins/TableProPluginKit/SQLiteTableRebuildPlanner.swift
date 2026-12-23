@@ -207,12 +207,7 @@ public enum SQLiteTableRebuildPlanner {
             statements.append("ALTER TABLE \(quotedOriginal) DROP COLUMN \(SQLiteTableDDL.quote(column))")
         }
         for (from, to) in respecification.renamedColumns.sorted(by: { $0.key < $1.key }) {
-            statements.append(
-                """
-                ALTER TABLE \(quotedOriginal) RENAME COLUMN \(SQLiteTableDDL.quote(from)) \
-                TO \(SQLiteTableDDL.quote(to))
-                """
-            )
+            statements.append(SQLiteTableDDL.renameColumnStatement(table: tableName, from: from, to: to))
         }
 
         /// Compiling each dependent object's body catches what the `ALTER`s do not refuse. Measured:

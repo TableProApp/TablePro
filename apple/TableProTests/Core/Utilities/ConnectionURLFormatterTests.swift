@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProPluginKit
+import TableProRedisCore
 @testable import TableProSSHConfig
 import Testing
 
@@ -24,14 +25,147 @@ struct ConnectionURLFormatterTests {
         #expect(url == "mysql://root:pass@localhost/testdb")
     }
 
-    @Test("A Databend connection copies as a mysql:// URL for its MySQL handler, port kept")
-    func testDatabendCopiesAsMySQLURL() {
-        let conn = DatabaseConnection(
-            name: "", host: "warehouse", port: 3_307, database: "default",
-            username: "root", type: .databend, sslConfig: SSLConfiguration(mode: DatabaseType.databend.defaultSSLMode)
+    // A type at the server its own editor fields name.
+    private func reachable(_ type: DatabaseType) -> DatabaseConnection {
+        DatabaseConnection(
+            name: "", host: "db.example.com", port: type.defaultPort, database: type == .redis ? "" : "/shop",
+            username: "app", type: type, sslConfig: SSLConfiguration(mode: type.defaultSSLMode),
+            additionalFields: ["databaseUrl": "https://shop.turso.io", "cfAccountId": "abc123"]
         )
-        let url = ConnectionURLFormatter.format(conn, password: nil, sshPassword: nil)
-        #expect(url == "mysql://root@warehouse:3307/default")
+    }
+
+    @Test("Every type that offers its URL gets the same type back from the parser")
+    func offeredURLsComeBackAsTheirType() {
+        let offered = PluginMetadataRegistry.shared.allRegisteredTypeIds()
+            .map { reachable(DatabaseType(rawValue: $0)) }
+            .filter { ConnectionURLFormatter.canFormat($0) }
+        for conn in offered {
+            let url = ConnectionURLFormatter.format(conn, password: nil, sshPassword: nil)
+            guard case .success(let parsed) = ConnectionURLParser.parse(url) else {
+                Issue.record("\(conn.type.rawValue) offers \(url), which the parser refuses")
+                continue
+            }
+            #expect(parsed.type == conn.type, "\(conn.type.rawValue) offers \(url)")
+        }
+    }
+
+    @Test("Only a type with a URL scheme of its own offers a URL")
+    func typesWithoutASchemeOfferNoURL() {
+        let registry = PluginMetadataRegistry.shared
+        for id in registry.allRegisteredTypeIds() {
+            let type = DatabaseType(rawValue: id)
+            let hasScheme = registry.snapshot(for: type)?.urlSchemes.isEmpty == false
+            #expect(ConnectionURLFormatter.canFormat(reachable(type)) == hasScheme, "\(id)")
+        }
+        #expect(!ConnectionURLFormatter.canFormat(reachable(.databend)))
+        #expect(!ConnectionURLFormatter.canFormat(reachable(.dynamodb)))
+        #expect(!ConnectionURLFormatter.canFormat(reachable(DatabaseType(rawValue: "SomeUninstalledPlugin"))))
+    }
+
+    @Test("A server kept in the driver's own field is the one the URL names", arguments: [
+        ("libSQL", ["databaseUrl": "https://shop.example.com:8443"], "libsql://:token@shop.example.com:8443/"),
+        ("Turso", ["databaseUrl": "libsql://shop-anna.turso.io"], "turso://:token@shop-anna.turso.io/"),
+        ("Cloudflare D1", ["cfAccountId": "abc123"], "d1://:token@abc123/")
+    ])
+    func driverFieldServers(typeId: String, fields: [String: String], expected: String) {
+        let conn = DatabaseConnection(name: "", host: "localhost", type: DatabaseType(rawValue: typeId), additionalFields: fields)
+
+        #expect(ConnectionURLFormatter.canFormat(conn))
+        #expect(ConnectionURLFormatter.format(conn, password: "token", sshPassword: nil).hasPrefix(expected))
+    }
+
+    @Test("A libSQL file, an address the URL can't carry and a missing one offer no URL")
+    func unreachableDriverFieldServers() {
+        let libSQL = DatabaseType(rawValue: "libSQL")
+        let local = ["libsqlMode": "local", "libsqlFilePath": "/tmp/shop.db", "databaseUrl": "https://shop.example.com"]
+        #expect(!ConnectionURLFormatter.canFormat(DatabaseConnection(name: "", type: libSQL, additionalFields: local)))
+        for address in ["http://localhost:8080", "https://gateway.example.com/team/shop", ""] {
+            let conn = DatabaseConnection(name: "", type: libSQL, additionalFields: ["databaseUrl": address])
+            #expect(!ConnectionURLFormatter.canFormat(conn), "\(address)")
+        }
+        #expect(!ConnectionURLFormatter.canFormat(DatabaseConnection(name: "", type: DatabaseType(rawValue: "Cloudflare D1"))))
+    }
+
+    @Test("A file, a socket or a jump host behind SSH offers no URL, which would lead to another database")
+    func sshRoutesOfferNoURL() {
+        var ssh = SSHConfiguration()
+        ssh.enabled = true
+        ssh.host = "bastion.example.com"
+        ssh.remoteFilePath = "/srv/shop.db"
+        let remote = DatabaseConnection(name: "", database: "/tmp/old.db", type: .sqlite, sshConfig: ssh)
+
+        #expect(!ConnectionURLFormatter.canFormat(remote))
+        #expect(ConnectionURLFormatter.canFormat(DatabaseConnection(name: "", database: "/tmp/old.db", type: .sqlite)))
+
+        ssh.remoteFilePath = ""
+        var socket = DatabaseConnection(name: "", type: .mysql, sshConfig: ssh)
+        #expect(ConnectionURLFormatter.canFormat(socket))
+        socket.sshForwardUnixSocketPath = "/run/mysqld/mysqld.sock"
+        #expect(!ConnectionURLFormatter.canFormat(socket))
+
+        ssh.jumpHosts = [SSHJumpHost(host: "jump.example.com")]
+        #expect(!ConnectionURLFormatter.canFormat(DatabaseConnection(name: "", type: .mysql, sshConfig: ssh)))
+    }
+
+    @Test("A tunnel that names the server itself offers no URL, which would name Host instead")
+    func tunnelsOfferNoURL() {
+        let tunneled = [
+            DatabaseConnection(
+                name: "", type: .postgresql, cloudflareTunnelMode: .inline(CloudflareConfiguration(accessHostname: "db.example.com"))
+            ),
+            DatabaseConnection(
+                name: "", type: .postgresql,
+                cloudSQLProxyMode: .inline(CloudSQLProxyConfiguration(instanceConnectionName: "shop:europe-west1:db"))
+            ),
+            DatabaseConnection(name: "", type: .postgresql, tunnelCommandMode: .inline(TunnelCommandConfiguration()))
+        ]
+        for conn in tunneled {
+            #expect(!ConnectionURLFormatter.canFormat(conn), "\(conn.enabledTunnelKinds)")
+        }
+        #expect(ConnectionURLFormatter.canFormat(DatabaseConnection(name: "", type: .postgresql)))
+    }
+
+    @Test("Redis Sentinel and Cluster offer no URL, which would name a standalone server", arguments: [
+        ("sentinel", false), ("cluster", false), ("standalone", true)
+    ])
+    func redisNodeListsOfferNoURL(mode: String, offered: Bool) {
+        let conn = DatabaseConnection(name: "", type: .redis, additionalFields: [
+            RedisConnectionMode.fieldId: mode, "redisSentinelHosts": "node.example.com:26379", "redisClusterHosts": "node.example.com:7000"
+        ])
+        #expect(ConnectionURLFormatter.canFormat(conn) == offered)
+    }
+
+    @Test("The default port stays in a URL whose TLS stands for another one")
+    func defaultPortWithTLS() {
+        for type in [DatabaseType.clickhouse, .trino] {
+            let conn = DatabaseConnection(
+                name: "", host: "db.example.com", port: type.defaultPort, type: type, sslConfig: SSLConfiguration(mode: .required)
+            )
+            let url = ConnectionURLFormatter.format(conn, password: nil, sshPassword: nil)
+            guard case .success(let parsed) = ConnectionURLParser.parse(url) else {
+                Issue.record("\(url) did not parse")
+                continue
+            }
+            #expect(parsed.resolvedPort == type.defaultPort, "\(url)")
+        }
+    }
+
+    @Test("A password with no username stays in the URL, directly and through SSH")
+    func passwordWithoutUsername() throws {
+        var ssh = SSHConfiguration()
+        ssh.enabled = true
+        ssh.host = "bastion.example.com"
+        for config in [SSHConfiguration(), ssh] {
+            let conn = DatabaseConnection(name: "", host: "cache", port: 6_379, username: "", type: .redis, sshConfig: config)
+            let url = ConnectionURLFormatter.format(conn, password: "s3cret", sshPassword: nil)
+            #expect(url.contains(":s3cret@cache/"), "\(url)")
+            guard case .success(let parsed) = ConnectionURLParser.parse(url) else {
+                Issue.record("\(url) did not parse")
+                continue
+            }
+            #expect(parsed.password == "s3cret")
+            #expect(parsed.username.isEmpty)
+        }
     }
 
     @Test("Basic PostgreSQL URL")
@@ -225,6 +359,21 @@ struct ConnectionURLFormatterTests {
         )
         let url = ConnectionURLFormatter.format(conn, password: "dbpass", sshPassword: "sshpass")
         #expect(url == "mysql+ssh://sshuser:sshpass@sshhost:1234/dbuser:dbpass@127.0.0.1/db")
+    }
+
+    @Test("An SSH password stays when the SSH config names the user")
+    func sshPasswordWithoutUsername() {
+        var ssh = SSHConfiguration()
+        ssh.enabled = true
+        ssh.host = "bastion"
+        let conn = DatabaseConnection(name: "", host: "db", username: "app", type: .mysql, sshConfig: ssh)
+        let url = ConnectionURLFormatter.format(conn, password: nil, sshPassword: "s3cret")
+        guard case .success(let parsed) = ConnectionURLParser.parse(url) else {
+            Issue.record("\(url) did not parse")
+            return
+        }
+        #expect(parsed.sshPassword == "s3cret")
+        #expect(parsed.sshHost == "bastion")
     }
 
     @Test("SSH with default port omitted")

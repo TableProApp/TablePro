@@ -42,6 +42,41 @@ nonisolated extension ClickHousePluginDriver {
         }
     }
 
+    /// A MATERIALIZED, EPHEMERAL or ALIAS column has no default, so a statement that gives it one converts it, and its
+    /// values stop being computed. The kind has no place on a column definition, so it is read from the server.
+    func reviewSchemaChange(
+        table: String,
+        schema: String?,
+        operations: [PluginSchemaOperation]
+    ) async throws -> PluginSchemaChangeReview {
+        // A column that already refuses NULL would start to allow it again by its type alone.
+        for case .modifyColumn(let old, let new) in operations
+        where !old.isNullable && !new.isNullable && new.dataType.lowercased().hasPrefix("nullable(") {
+            return PluginSchemaChangeReview(refusal: String(
+                format: String(localized: "The type of %@ allows NULL, but the column does not. Change one of them."), new.name
+            ))
+        }
+        let given = operations.compactMap { operation -> String? in
+            guard case .modifyColumn(let old, let new) = operation, let value = new.defaultValue,
+                  value != old.defaultValue else { return nil }
+            return old.name
+        }
+        guard !given.isEmpty else { return PluginSchemaChangeReview() }
+        let result = try await execute(query: """
+            SELECT name, default_kind
+            FROM system.columns
+            WHERE database = \(Self.databaseExpression(schema)) AND table = \(Self.stringLiteral(table))
+            AND default_kind NOT IN ('', 'DEFAULT')
+            """)
+        let computed = result.rows.first { row in given.contains(row[safe: 0]?.asText ?? "") }
+        guard let name = computed?[safe: 0]?.asText, let kind = computed?[safe: 1]?.asText else {
+            return PluginSchemaChangeReview()
+        }
+        return PluginSchemaChangeReview(refusal: String(
+            format: String(localized: "%1$@ is a column of the kind %2$@, so it cannot also have a default."), name, kind
+        ))
+    }
+
     func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {
         let database = Self.databaseExpression(schema)
         let tableLiteral = Self.stringLiteral(table)
@@ -64,11 +99,6 @@ nonisolated extension ClickHousePluginDriver {
             ORDER BY position
             """
         let result = try await execute(query: sql)
-        nonDefaultColumnKinds = Set(result.rows.compactMap { row -> String? in
-            guard let name = row[safe: 0]?.asText else { return nil }
-            guard let kind = row[safe: 2]?.asText, !kind.isEmpty, kind != "DEFAULT" else { return nil }
-            return name
-        })
         return result.rows.compactMap { row -> PluginColumnInfo? in
             guard let name = row[safe: 0]?.asText else { return nil }
             let dataType = (row[safe: 1]?.asText) ?? "String"

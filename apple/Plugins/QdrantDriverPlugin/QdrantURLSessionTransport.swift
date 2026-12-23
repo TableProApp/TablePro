@@ -5,6 +5,7 @@ import TableProPluginKit
 import TableProQdrantClient
 import TableProQdrantCore
 import TableProTLSClientIdentity
+import TableProWireIO
 
 struct QdrantTLS: @unchecked Sendable {
     enum Verification: Sendable, Equatable {
@@ -95,7 +96,7 @@ final class URLSessionQdrantTransport: QdrantTransport, @unchecked Sendable {
         inFlight.cancelAll()
     }
 
-    func send(_ request: QdrantHTTPRequest) async throws -> QdrantHTTPResponse {
+    func send(_ request: QdrantHTTPRequest, limit: JSONReplyLimit?) async throws -> QdrantHTTPResponse {
         var urlRequest = URLRequest(url: request.url)
         urlRequest.httpMethod = request.method
         urlRequest.httpBody = request.body
@@ -107,13 +108,25 @@ final class URLSessionQdrantTransport: QdrantTransport, @unchecked Sendable {
         let delegate = QdrantTaskDelegate(registry: inFlight, tls: tls)
         defer { delegate.finish() }
         do {
-            let (data, response) = try await session.data(
-                for: urlRequest, delegate: delegate, startGate: delegate.startGate
-            )
+            let body: Data
+            let response: URLResponse
+            var limited: QdrantLimitedRead?
+            if let limit {
+                let reply: LimitedJSONReply
+                (reply, response) = try await session.limitedJSONReply(
+                    for: urlRequest, delegate: delegate, startGate: delegate.startGate, limit: limit
+                )
+                body = reply.body
+                limited = QdrantLimitedRead(isCut: reply.isCut, rows: reply.rows, bytes: reply.bytes)
+            } else {
+                (body, response) = try await session.data(
+                    for: urlRequest, delegate: delegate, startGate: delegate.startGate
+                )
+            }
             guard let http = response as? HTTPURLResponse else {
                 throw QdrantError.transport(String(localized: "Qdrant answered with something other than HTTP."))
             }
-            return QdrantHTTPResponse(statusCode: http.statusCode, body: data)
+            return QdrantHTTPResponse(statusCode: http.statusCode, body: body, limited: limited)
         } catch let error as URLError where error.code == .cancelled {
             if let refusal = delegate.refusal {
                 throw QdrantError.transport(refusal)

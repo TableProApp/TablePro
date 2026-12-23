@@ -7,6 +7,7 @@ import Foundation
 import os
 import TableProPluginKit
 import TableProR2SQLCore
+import TableProWireIO
 
 final class CloudflareR2SQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     static let logger = Logger(subsystem: "com.TablePro", category: "CloudflareR2SQL")
@@ -102,14 +103,27 @@ final class CloudflareR2SQLPluginDriver: PluginDatabaseDriver, @unchecked Sendab
         try await run(sql: sql, timeoutInterval: queryTimeout.requestTimeoutInterval)
     }
 
+    // The leading rows of the same statement, and whether the reply held more.
+    func run(sql: String, limit: JSONReplyLimit) async throws -> (result: R2SQLResult, isCut: Bool) {
+        let response = try await send(sql: sql, timeoutInterval: queryTimeout.requestTimeoutInterval, limit: limit)
+        return (try R2SQLResponseDecoder.decode(response), response.isCut)
+    }
+
     private func run(sql: String, timeoutInterval: TimeInterval) async throws -> R2SQLResult {
+        try R2SQLResponseDecoder.decode(await send(sql: sql, timeoutInterval: timeoutInterval, limit: nil))
+    }
+
+    private func send(
+        sql: String,
+        timeoutInterval: TimeInterval,
+        limit: JSONReplyLimit?
+    ) async throws -> R2SQLHTTPResponse {
         guard lock.withLock({ isConnected }) else { throw R2SQLError.notConnected }
         let request = try R2SQLRequestBuilder.queryRequest(
             config: connectionConfig,
             sql: sql,
             timeoutInterval: timeoutInterval
         )
-        let response = try await transport.send(request)
-        return try R2SQLResponseDecoder.decode(response)
+        return try await transport.send(request, limit: limit)
     }
 }

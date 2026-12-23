@@ -1573,7 +1573,13 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
                 return String(localized: "An auto-increment column takes its values from a sequence, so it cannot also have a default.")
             }
             return duckdbColumnTextRefusal(for: column)
-        case .modifyColumn(_, let column):
+        case .modifyColumn(let old, let column):
+            guard old.autoIncrement == column.autoIncrement else {
+                return String(
+                    format: String(localized: "Auto Increment on %@ cannot be changed, because the column already exists."),
+                    old.name
+                )
+            }
             return duckdbColumnTextRefusal(for: column)
         case .addIndex(let index):
             return duckdbIndexExpressionRefusal(for: index)
@@ -1588,21 +1594,27 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     // MARK: - ALTER TABLE DDL
 
-    // One statement only; an auto-increment column needs its sequence created first, so it is unsupported here.
-    func generateAddColumnSQL(table: String, schema: String?, column: PluginColumnDefinition) -> String? {
+    // An auto-increment column needs its sequence created first, so it is unsupported here.
+    func generateAddColumnStatements(table: String, schema: String?, column: PluginColumnDefinition) -> [String]? {
         guard !column.autoIncrement, duckdbColumnTextRefusal(for: column) == nil else { return nil }
         let colDef = duckdbColumnDefinition(
             column, schema: resolveSchema(schema), table: table, inlinePK: false, inCreateTable: false, quote: quoteIdentifier
         )
-        return "ALTER TABLE \(qualifiedTableName(table, schema: schema)) ADD COLUMN \(colDef)"
+        var stmts = ["ALTER TABLE \(qualifiedTableName(table, schema: schema)) ADD COLUMN \(colDef)"]
+        if let comment = column.comment, !comment.isEmpty {
+            stmts.append(DuckDBSchemaQueries.columnCommentStatement(
+                schema: resolveSchema(schema), table: table, column: column.name, comment: comment
+            ))
+        }
+        return stmts
     }
 
-    func generateModifyColumnSQL(
+    func generateModifyColumnStatements(
         table: String,
         schema: String?,
         oldColumn: PluginColumnDefinition,
         newColumn: PluginColumnDefinition
-    ) -> String? {
+    ) -> [String]? {
         guard duckdbColumnTextRefusal(for: newColumn) == nil else { return nil }
         let qt = qualifiedTableName(table, schema: schema)
         var stmts: [String] = []
@@ -1630,7 +1642,13 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             }
         }
 
-        return stmts.isEmpty ? nil : stmts.joined(separator: ";\n")
+        if (oldColumn.comment ?? "") != (newColumn.comment ?? "") {
+            stmts.append(DuckDBSchemaQueries.columnCommentStatement(
+                schema: resolveSchema(schema), table: table, column: newColumn.name, comment: newColumn.comment
+            ))
+        }
+
+        return stmts.isEmpty ? nil : stmts
     }
 
     func generateDropColumnSQL(table: String, schema: String?, columnName: String) -> String? {

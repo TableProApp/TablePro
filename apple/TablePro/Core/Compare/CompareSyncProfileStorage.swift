@@ -72,7 +72,12 @@ internal struct CompareSyncProfile: Codable, Hashable, Identifiable {
         source = try container.decode(DatabaseScope.self, forKey: .source)
         target = try container.decode(DatabaseScope.self, forKey: .target)
         mode = try container.decode(CompareSyncMode.self, forKey: .mode)
-        includedKinds = try container.decodeIfPresent(Set<CompareObjectKind>.self, forKey: .includedKinds) ?? [.table]
+        // By raw value, so a kind this version does not compare leaves the rest of the profile readable. Sequences were
+        // offered once and never compared.
+        let savedKinds = try container.decodeIfPresent(Set<String>.self, forKey: .includedKinds) ?? []
+        let comparedKinds = Set(savedKinds.compactMap(CompareObjectKind.init(rawValue:)))
+            .intersection(CompareObjectKind.compared)
+        includedKinds = comparedKinds.isEmpty ? [.table] : comparedKinds
         structureOptions = try container.decodeIfPresent(StructureCompareOptions.self, forKey: .structureOptions)
             ?? .default
         dataOptions = try container.decodeIfPresent(DataCompareOptions.self, forKey: .dataOptions) ?? .default

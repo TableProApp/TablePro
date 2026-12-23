@@ -72,6 +72,11 @@ struct PluginSchemaDDLDefaultsTests {
 
         #expect(driver.generateAddColumnSQL(table: "t", schema: "s", column: column) == "add t")
         #expect(driver.generateModifyColumnSQL(table: "t", schema: "s", oldColumn: column, newColumn: column) == "modify t")
+        #expect(driver.generateAddColumnStatements(table: "t", schema: "s", column: column) == ["add t"])
+        #expect(
+            driver.generateModifyColumnStatements(table: "t", schema: "s", oldColumn: column, newColumn: column)
+                == ["modify t"]
+        )
         #expect(driver.generateDropColumnSQL(table: "t", schema: "s", columnName: "c") == "drop t")
         #expect(driver.generateAddIndexSQL(table: "t", schema: "s", index: index) == "index t")
         #expect(driver.generateDropIndexSQL(table: "t", schema: "s", indexName: "i") == "drop index t")

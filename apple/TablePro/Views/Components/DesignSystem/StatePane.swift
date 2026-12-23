@@ -184,28 +184,31 @@ struct StatePane: View {
         }
     }
 
-    // Apple documents the unavailable view for a settled state, so work in flight is assembled here.
+    // Apple documents the unavailable view for a settled state, so work in flight is assembled here. The
+    // stack is there before the reveal: with nothing on screen SwiftUI cancels the `.task` a caller put on this pane.
     private var loading: some View {
-        LoadingReveal(isActive: true) {
-            VStack(spacing: 10) {
-                ProgressView()
-                    .controlSize(.regular)
-                    .accessibilityHidden(true)
-                Text(content.title)
-                    .font(.title3)
-                if let message = content.message {
-                    Text(message)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+        ZStack {
+            LoadingReveal(isActive: true) {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .accessibilityHidden(true)
+                    Text(content.title)
+                        .font(.title3)
+                    if let message = content.message {
+                        Text(message)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let cancel = content.primary {
+                        StatePaneButton(action: cancel, isPrimary: false)
+                            .padding(.top, 6)
+                    }
                 }
-                if let cancel = content.primary {
-                    StatePaneButton(action: cancel, isPrimary: false)
-                        .padding(.top, 6)
-                }
+                .multilineTextAlignment(.center)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(content.accessibilityLabel)
             }
-            .multilineTextAlignment(.center)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(content.accessibilityLabel)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

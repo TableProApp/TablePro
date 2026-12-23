@@ -57,7 +57,7 @@ internal struct CompareOptionsView: View {
 
     private var objectKindsSection: some View {
         Section {
-            ForEach(CompareObjectKind.allCases, id: \.self) { kind in
+            ForEach(CompareObjectKind.compared, id: \.self) { kind in
                 Toggle(kind.displayName, isOn: kindBinding(kind))
                     .disabled(kind == .table)
                     .accessibilityIdentifier("compare.options.kind.\(kind.rawValue)")

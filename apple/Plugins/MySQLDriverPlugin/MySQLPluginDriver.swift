@@ -1485,10 +1485,20 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         return literalSpelling.respelled("ALTER TABLE \(quoteIdentifier(table)) ADD COLUMN \(definition)")
     }
 
-    func generateModifyColumnSQL(table: String, oldColumn: PluginColumnDefinition, newColumn: PluginColumnDefinition) -> String? {
+    func generateModifyColumnStatements(
+        table: String,
+        schema: String?,
+        oldColumn: PluginColumnDefinition,
+        newColumn: PluginColumnDefinition
+    ) -> [String]? {
         guard !flavor.isDatabend else {
-            return DatabendCatalog.modifyColumnSQL(table: table, oldColumn: oldColumn, newColumn: newColumn)
+            return DatabendCatalog.modifyColumnStatements(table: table, oldColumn: oldColumn, newColumn: newColumn)
         }
+        return generateModifyColumnSQL(table: table, oldColumn: oldColumn, newColumn: newColumn).map { [$0] }
+    }
+
+    func generateModifyColumnSQL(table: String, oldColumn: PluginColumnDefinition, newColumn: PluginColumnDefinition) -> String? {
+        guard !flavor.isDatabend else { return nil }
         let tableName = quoteIdentifier(table)
         let isMariaDB = flavor.isMariaDB
         let check = isMariaDB

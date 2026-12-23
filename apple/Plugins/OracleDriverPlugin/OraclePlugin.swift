@@ -439,7 +439,9 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     // Health monitor sends "SELECT 1" as a ping; Oracle requires FROM DUAL.
     private static func sentText(of query: String) -> String {
-        query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "select 1" ? OracleSchemaQueries.ping : query
+        query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "select 1"
+            ? OracleSchemaQueries.ping
+            : OracleStatementTerminator.removed(from: query)
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
@@ -1059,6 +1061,9 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         if case .reorderColumns = operation {
             return columnReorderRefusal
         }
+        if case .modifyColumn(let old, let new) = operation {
+            return OracleColumnStatements.modifyRefusal(oldColumn: old, newColumn: new)
+        }
         guard case .addColumn(let column) = operation, column.autoIncrement else { return nil }
         if let release = core?.serverRelease, !release.hasIdentityColumns {
             return String(localized: "Oracle 11g has no identity columns, so a column cannot be auto-increment.")
@@ -1085,24 +1090,26 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     // MARK: - ALTER TABLE DDL
 
-    func generateAddColumnSQL(table: String, schema: String?, column: PluginColumnDefinition) -> String? {
+    func generateAddColumnStatements(table: String, schema: String?, column: PluginColumnDefinition) -> [String]? {
         let qt = oracleQualifiedTable(table, schema: schema)
         let colDef = oracleColumnDefinition(column, inlinePK: false)
-        return "ALTER TABLE \(qt) ADD (\(colDef))"
+        return ["ALTER TABLE \(qt) ADD (\(colDef))"]
+            + OracleColumnStatements.commentStatements(qualifiedTable: qt, columns: [column])
     }
 
-    func generateModifyColumnSQL(
+    func generateModifyColumnStatements(
         table: String,
         schema: String?,
         oldColumn: PluginColumnDefinition,
         newColumn: PluginColumnDefinition
-    ) -> String? {
-        OracleColumnStatements.modify(
+    ) -> [String]? {
+        let statements = OracleColumnStatements.modify(
             qualifiedTable: oracleQualifiedTable(table, schema: schema),
             oldColumn: oldColumn,
             newColumn: newColumn,
             quote: quoteIdentifier
         )
+        return statements.isEmpty ? nil : statements
     }
 
     func generateDropColumnSQL(table: String, schema: String?, columnName: String) -> String? {

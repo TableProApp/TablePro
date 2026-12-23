@@ -44,6 +44,14 @@ enum TypesenseOperations {
             && segments[3] == "export"
     }
 
+    // `/collections/:c/documents/search`, whose reply is one search's hits.
+    static func isSearchPath(_ path: String) -> Bool {
+        let route = path.split(separator: "?", maxSplits: 1).first ?? ""
+        let segments = route.split(separator: "/")
+        return segments.count == 4 && segments[0] == "collections" && segments[2] == "documents"
+            && segments[3] == "search"
+    }
+
     // MARK: - Collection Operations
 
     /// Only a collection can be dropped. Typesense has no databases, views or schemas, so an
