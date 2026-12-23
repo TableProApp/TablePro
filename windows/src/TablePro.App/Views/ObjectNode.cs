@@ -48,6 +48,9 @@ public sealed partial class ObjectNode : INotifyPropertyChanged
 
     public string Detail { get; set; } = string.Empty;
 
+    // The gap goes with the detail, so a name alone is not cut for the space after it.
+    public string DetailAfterTitle => Detail.Length == 0 ? string.Empty : "\u2002" + Detail;
+
     public Symbol Icon { get; set; } = Symbol.Document;
 
     public string? Schema { get; set; }

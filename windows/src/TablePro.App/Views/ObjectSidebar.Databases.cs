@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Interop;
 
@@ -20,6 +21,7 @@ public sealed partial class ObjectSidebar
         var current = _database.Current;
         DatabaseButton.Visibility = Visibility.Visible;
         DatabaseButtonText.Text = current ?? Strings.Get("DatabaseNone");
+        CutText.SetTip(DatabaseButtonText, current);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
             DatabaseButton, Strings.Format("DatabaseButtonName", current ?? Strings.Get("DatabaseNone")));
         if (_followed is not null)
@@ -75,7 +77,12 @@ public sealed partial class ObjectSidebar
         }
         catch (TableProException exception)
         {
-            ShowListMessage(Strings.Error(exception.Error));
+            if (Holds(session))
+            {
+                _reads.Fail(new ObjectReadFailure(
+                    ObjectReadKind.Databases, null, Strings.Error(exception.Error), ShowDatabaseMenuAsync));
+            }
+
             return;
         }
         finally
@@ -91,6 +98,7 @@ public sealed partial class ObjectSidebar
             return;
         }
 
+        _reads.Succeed(ObjectReadKind.Databases);
         _database.Learn(databases.FirstOrDefault(database => database.IsDefault)?.Name);
         var current = _database.Current;
         var menu = new MenuFlyout();

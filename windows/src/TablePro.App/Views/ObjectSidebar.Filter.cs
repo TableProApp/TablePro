@@ -40,6 +40,7 @@ public sealed partial class ObjectSidebar
             do
             {
                 reading = _everyObject ??= ReadCatalogAsync(session);
+                using var read = reading.IsCompleted ? null : _reads.Begin();
                 catalog = await reading.ConfigureAwait(true);
                 if (filtering.IsCancellationRequested || !ReferenceEquals(_session, session))
                 {
@@ -65,6 +66,7 @@ public sealed partial class ObjectSidebar
                 return;
             }
 
+            _reads.Succeed(ObjectReadKind.Filter);
             ShowList(nodes, Strings.Format("FilterMatches", nodes.Count));
         }
         catch (OperationCanceledException) when (filtering.IsCancellationRequested)
@@ -79,12 +81,13 @@ public sealed partial class ObjectSidebar
             }
 
             // Every keystroke waits on one read, so only the newest says it failed.
-            if (generation != _filterGeneration)
+            if (generation != _filterGeneration || !Holds(session))
             {
                 return;
             }
 
-            ShowListMessage(Strings.Error(exception.Error));
+            _reads.Fail(new ObjectReadFailure(
+                ObjectReadKind.Filter, null, Strings.Error(exception.Error), () => FilterAsync(ObjectFilter.Text)));
         }
         finally
         {
@@ -122,6 +125,8 @@ public sealed partial class ObjectSidebar
         ListHeader.Visibility = Visibility.Collapsed;
         NoMatchesText.Visibility = Visibility.Collapsed;
         ObjectTree.Visibility = Visibility.Visible;
+        _reads.Succeed(ObjectReadKind.Filter);
+        ShowEmpty();
     }
 
     private void ShowList(List<ObjectNode> nodes, string header)
@@ -139,12 +144,7 @@ public sealed partial class ObjectSidebar
         NoMatchesText.Visibility = nodes.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
         ListHeaderText.Text = header;
         ListHeader.Visibility = Visibility.Visible;
-    }
-
-    private void ShowListMessage(string message)
-    {
-        NoMatchesText.Text = message;
-        NoMatchesText.Visibility = Visibility.Visible;
+        ShowEmpty();
     }
 
     // The tree lists each database as a schema, so the pick opens that schema's row and brings it into view.
