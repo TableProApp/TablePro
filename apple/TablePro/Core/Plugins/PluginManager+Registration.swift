@@ -479,6 +479,14 @@ extension PluginManager {
         PluginMetadataRegistry.shared.snapshot(for: databaseType)?.capabilities.supportsMatchAnyFilters ?? true
     }
 
+    func supportsRegexFilters(for databaseType: DatabaseType) -> Bool {
+        PluginMetadataRegistry.shared.snapshot(for: databaseType)?.supportsRegexFilters ?? true
+    }
+
+    func hostWritesRegexFilters(for databaseType: DatabaseType) -> Bool {
+        PluginMetadataRegistry.shared.snapshot(for: databaseType)?.hostWritesRegexFilters ?? true
+    }
+
     func supportsRawFilter(for databaseType: DatabaseType) -> Bool {
         PluginMetadataRegistry.shared.snapshot(for: databaseType)?.capabilities.supportsRawFilter ?? true
     }

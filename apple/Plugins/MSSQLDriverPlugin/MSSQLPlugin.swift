@@ -1001,6 +1001,8 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         offset: Int,
         columnKinds: [String: PluginColumnKind]
     ) -> String? {
+        // Nil hands the page back to the app, which refuses a pattern this server has no operator for.
+        guard !filters.contains(where: { $0.column != Self.rawConditionColumn && $0.op == "REGEX" }) else { return nil }
         let whereClause = mssqlWhereClause(filters: filters, logicMode: logicMode, columnKinds: columnKinds)
         let orderBy = PluginSQLFilter.buildOrderByClause(
             sortColumns: sortColumns, columns: columns, quoteIdentifier: mssqlQuoteIdentifier
@@ -1042,9 +1044,7 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 kind: columnKinds[filter.column],
                 quoteIdentifier: mssqlQuoteIdentifier,
                 escapeTypedValue: mssqlEscapeValue,
-                regexCondition: { quoted, value in
-                    "\(quoted) LIKE \(MSSQLStringLiteral.quoted("%\(value)%"))"
-                }
+                regexCondition: { _, _ in nil }
             )
         }
         guard !conditions.isEmpty else { return "" }

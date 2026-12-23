@@ -163,13 +163,16 @@ extension DataGridActions {
     func gridHighlightValuesMenuItem(for column: DataGridColumn) -> NSMenuItem? { nil }
 }
 
+// Writes the statements when called, off the main actor for a long selection. Nil when no row makes one.
+typealias DataGridStatementBuilder = @Sendable () -> String?
+
 @MainActor
 protocol DataGridSQLExporting: AnyObject {
     func canCopyAsInsert(_ rows: TableRows) -> Bool
     func canCopyAsUpdate(_ rows: TableRows) -> Bool
-    func insertStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> String?
-    func updateStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> String?
-    func inClause(values: [PluginCellValue], column: DataGridColumn) -> String?
+    func insertStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> DataGridStatementBuilder?
+    func updateStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> DataGridStatementBuilder?
+    func inClause(values: [PluginCellValue], column: DataGridColumn) -> DataGridStatementBuilder?
 }
 
 @MainActor

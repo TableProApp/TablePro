@@ -243,13 +243,10 @@ struct FilterSQLGeneratorCaseSensitivityTests {
         #expect(sql == "match(`name`, '(?i)a.*')")
     }
 
-    @Test("A dialect with no regex degrades to LIKE and still folds")
-    func testRegexFallbackStillFolds() {
-        let sql = condition(Self.bigquery, .regex, value: "a.*", isCaseSensitive: false)
-        #expect(sql == "LOWER(`name`) LIKE LOWER('%a.*%')")
+    @Test("A dialect with no regex writes no condition, folded or not", arguments: [true, false])
+    func regexWithoutSyntaxIsRefused(isCaseSensitive: Bool) {
+        #expect(condition(Self.bigquery, .regex, value: "a.*", isCaseSensitive: isCaseSensitive) == nil)
     }
-
-    // MARK: - Trino
 
     @Test("Trino contains ignoring case uses an unanchored regex")
     func testTrinoContains() {

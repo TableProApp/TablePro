@@ -4871,6 +4871,9 @@
         }
       }
     },
+    "%@ can't match a pattern (regex). Choose another operator, such as contains." : {
+
+    },
     "%@ cannot add or remove a table's constraints." : {
       "localizations" : {
         "fr" : {
@@ -143410,6 +143413,10 @@
         }
       }
     },
+    "LIMIT ALL takes no SKIP. Start from an OFFSET or a TIME instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "LIMIT must be between 1 and %d." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -183424,6 +183431,10 @@
           }
         }
       }
+    },
+    "Partition %1$d of %2$@ stopped at offset %3$lld before its end at %4$lld, so the messages after it could not be read." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Partition %d" : {
       "localizations" : {
@@ -260666,6 +260677,9 @@
     "The database didn't connect to TablePro at %@ in time." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "The database driver writes a pattern (regex) condition when the filter runs, so it can't be shown here." : {
+
     },
     "the database file" : {
       "extractionState" : "manual",

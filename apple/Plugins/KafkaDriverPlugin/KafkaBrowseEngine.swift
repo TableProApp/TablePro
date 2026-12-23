@@ -194,7 +194,9 @@ enum KafkaBrowseEngine {
             isIncomplete: isIncomplete,
             inReadOrder: reach != nil
         )
-        if isIncomplete || collected.count > query.skip + query.limit { truncated = true }
+        // A full page of LIMIT ALL may have more behind it, which only a stream reads.
+        let isFull = collected.count >= query.skip + query.limit
+        if isIncomplete || collected.count > query.skip + query.limit || (query.takesEveryMessage && isFull) { truncated = true }
         return KafkaBrowsePage(
             records: page, window: window, truncated: truncated, isIncomplete: isIncomplete, topicId: topic.topicId
         )

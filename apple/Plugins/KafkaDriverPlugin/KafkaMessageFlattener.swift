@@ -83,8 +83,7 @@ enum KafkaMessageFlattener {
     private static func payload(_ data: Data?, asText: Bool) -> PluginCellValue {
         guard let data else { return .null }
         guard asText else { return .bytes(data) }
-        guard let text = String(data: data, encoding: .utf8) else { return .bytes(data) }
-        return .text(text)
+        return decodedText(data).map(PluginCellValue.text) ?? .bytes(data)
     }
 
     private static func headers(_ headers: [KafkaRecordHeader]) -> PluginCellValue {
@@ -98,10 +97,14 @@ enum KafkaMessageFlattener {
 
     // Bytes shown as text is the lossier mistake, and a Schema Registry value's leading zero can sit in valid UTF-8.
     private static func allDecodeAsText<S: Sequence>(_ payloads: S) -> Bool where S.Element == Data? {
-        for case let payload? in payloads where payload.first == 0 || String(data: payload, encoding: .utf8) == nil {
+        for case let payload? in payloads where decodedText(payload) == nil {
             return false
         }
         return true
+    }
+
+    private static func decodedText(_ payload: Data) -> String? {
+        payload.first == 0 ? nil : String(data: payload, encoding: .utf8)
     }
 
     /// Kafka timestamps are milliseconds since the epoch, always UTC. -1 means the producer

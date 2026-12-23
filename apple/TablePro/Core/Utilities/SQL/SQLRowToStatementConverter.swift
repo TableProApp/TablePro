@@ -46,8 +46,6 @@ internal struct SQLRowToStatementConverter {
     // Rows can share the key, so the row is found by every column while the key still stays out of SET.
     private let matchesEveryColumn: Bool
 
-    private static let maxRows = 50_000
-
     init(
         tableName: String,
         schemaName: String? = nil,
@@ -100,13 +98,15 @@ internal struct SQLRowToStatementConverter {
 
     // MARK: - INSERT
 
-    internal func generateInserts(rows: [SourceRow]) -> String {
-        let copied = rows.prefix(Self.maxRows)
-        let unreadable = copied.reduce(0) { $0 + unreadableValueCount(in: $1) }
-        return UnreadableTextTally.leadingComment(
-            count: unreadable,
-            before: copied.compactMap(insertStatement).joined(separator: "\n")
-        )
+    internal func generateInserts(rows: some Sequence<SourceRow>) -> String {
+        var unreadable = 0
+        var statements: [String] = []
+        statements.reserveCapacity(rows.underestimatedCount)
+        for row in rows {
+            unreadable += unreadableValueCount(in: row)
+            if let statement = insertStatement(row: row) { statements.append(statement) }
+        }
+        return UnreadableTextTally.leadingComment(count: unreadable, before: statements.joined(separator: "\n"))
     }
 
     // A column the server owns, or one the row leaves to its default, stays out, so the copy inserts what a save would.
@@ -159,8 +159,8 @@ internal struct SQLRowToStatementConverter {
 
     // MARK: - UPDATE
 
-    internal func generateUpdates(rows: [SourceRow]) -> String {
-        rows.prefix(Self.maxRows).compactMap(updateStatement).joined(separator: "\n")
+    internal func generateUpdates(rows: some Sequence<SourceRow>) -> String {
+        rows.compactMap(updateStatement).joined(separator: "\n")
     }
 
     // Nothing for a row the table does not hold yet, a NULL key, a row with nothing to assign, text the server sent

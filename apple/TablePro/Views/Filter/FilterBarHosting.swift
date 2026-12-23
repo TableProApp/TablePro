@@ -64,6 +64,7 @@ internal struct FilterBarConfiguration {
     // The server's message when the clause last failed to run.
     var rawClauseError: String?
     var caseMatching: FilterCaseMatching
+    var operators: [FilterOperator] = FilterOperator.allCases
     var offersMatchAny = true
     var offersAnyColumn = false
     var sqlPreview: (any FilterSQLPreviewing)?

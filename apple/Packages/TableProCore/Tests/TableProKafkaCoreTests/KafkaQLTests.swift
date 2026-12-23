@@ -48,6 +48,40 @@ struct KafkaQLTests {
         #expect(throws: KafkaQLSyntaxError.self) { try KafkaQL.parse("CONSUME orders, DROP TOPIC orders") }
     }
 
+    @Test("An export's statement reads the whole topic from its first message, whatever the topic is called", arguments: [
+        "orders", "LIMIT", "a \"quoted\" topic", #"back\slash"#,
+    ])
+    func everyMessageParses(topic: String) throws {
+        guard case .consume(let query) = try KafkaQL.parse(KafkaQL.everyMessage(in: topic)) else {
+            Issue.record("Expected .consume")
+            return
+        }
+        #expect(query.topic == topic)
+        #expect(query.start == .oldest)
+        #expect(query.takesEveryMessage)
+        #expect(query.skip == 0)
+        #expect(query.partitions == nil)
+    }
+
+    @Test("LIMIT ALL joins any start and partition list, and a page of it stops at the most a page can hold")
+    func limitAll() throws {
+        guard case .consume(let query) = try KafkaQL.parse("consume orders partition (1) from offset 7 limit all;") else {
+            Issue.record("Expected .consume")
+            return
+        }
+        #expect(query.takesEveryMessage)
+        #expect(query.start == .offset(7))
+        #expect(query.partitions == [1])
+        #expect(query.limit == 50_000)
+        #expect(throws: KafkaQLSyntaxError.self) { try KafkaQL.parse("CONSUME orders LIMIT ALL SKIP 5") }
+        #expect(throws: KafkaQLSyntaxError.self) { try KafkaQL.parse("CONSUME orders LIMIT 0") }
+        guard case .consume(let counted) = try KafkaQL.parse("CONSUME orders LIMIT 5") else {
+            Issue.record("Expected .consume")
+            return
+        }
+        #expect(!counted.takesEveryMessage)
+    }
+
     @Test("CONSUME and SELECT read their clauses")
     func consumeParses() throws {
         guard case .consume(let partitions) = try KafkaQL.parse("CONSUME orders PARTITION (0, 1) LIMIT 5") else {

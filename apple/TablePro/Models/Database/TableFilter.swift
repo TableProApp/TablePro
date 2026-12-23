@@ -32,6 +32,10 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
 
     var id: String { rawValue }
 
+    static func choices(offeringRegex: Bool) -> [FilterOperator] {
+        allCases.filter { $0 != .regex || offeringRegex }
+    }
+
     /// Whether this operator requires a value input
     var requiresValue: Bool {
         switch self {

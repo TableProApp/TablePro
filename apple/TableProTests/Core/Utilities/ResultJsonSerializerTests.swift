@@ -76,18 +76,22 @@ struct ResultJsonSerializerTests {
         #expect(output.json == "[]")
     }
 
-    @Test("Past the document's row cap the count is the rows written, so Copy as JSON still copies")
-    func rowCountStopsAtTheCap() {
+    @Test("A document takes every row unless its reader sets a limit, and then counts the rows written")
+    func rowLimitIsTheCallers() {
         let rows = ContiguousArray((0..<50_001).map { Row(id: .existing($0), values: [.text("r\($0)")]) })
-        let output = ResultJsonSerializer.serialize(
-            tableRows: TableRows(rows: rows, columns: ["name"], columnTypes: [.text(rawType: nil)]),
-            displayIDs: nil,
-            selectedDisplayIndices: [],
-            columns: .identity
-        )
+        let tableRows = TableRows(rows: rows, columns: ["name"], columnTypes: [.text(rawType: nil)])
 
-        #expect(output.rowCount == 50_000)
-        #expect(output.json.contains("\"r49999\""))
-        #expect(!output.json.contains("\"r50000\""))
+        let whole = ResultJsonSerializer.serialize(
+            tableRows: tableRows, displayIDs: nil, selectedDisplayIndices: [], columns: .identity
+        )
+        #expect(whole.rowCount == 50_001)
+        #expect(whole.json.contains("\"r50000\""))
+
+        let limited = ResultJsonSerializer.serialize(
+            tableRows: tableRows, displayIDs: nil, selectedDisplayIndices: [], columns: .identity, maxRows: 2
+        )
+        #expect(limited.rowCount == 2)
+        #expect(limited.json.contains("\"r1\""))
+        #expect(!limited.json.contains("\"r2\""))
     }
 }

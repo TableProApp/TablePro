@@ -556,15 +556,17 @@ final class RowEditingCoordinator: ObservableObject {
         }) else { return }
         let model = parent.gridModel(forTab: tab.id)
         let tableRows = parent.tabSessionRegistry.tableRows(for: tab.id)
-        let output = ResultJsonSerializer.serialize(
+        let copied = GridCopySnapshot(
             tableRows: tableRows,
-            displayIDs: model.displayedRowIDs,
-            selectedDisplayIndices: Set(rowIDs.compactMap { model.displayIndex(of: $0) }),
-            defaultedCells: parent.changeManager(forTab: tab.id).defaultedCells(in: tableRows),
-            columns: VisibleColumnProjection(indices: presentedColumnIndices(tabId: tab.id))
+            rowIDs: rowIDs.compactMap { id in model.displayIndex(of: id).map { (id, $0) } }.sorted { $0.1 < $1.1 }.map(\.0),
+            projection: VisibleColumnProjection(indices: presentedColumnIndices(tabId: tab.id)),
+            includeHeaders: false,
+            expressionColumns: [:],
+            defaultedCells: parent.changeManager(forTab: tab.id).defaultedCells(in: tableRows)
         )
-        guard output.rowCount > 0 else { return }
-        ClipboardService.shared.writeText(output.json)
+        GridRowsCopy.write(rowCount: copied.rowIDs.count, building: { copied.json() }, commit: {
+            ClipboardService.shared.writeText($0)
+        })
     }
 
     // The columns the grid presents, in its order: hidden ones go, moved ones follow.
@@ -573,7 +575,7 @@ final class RowEditingCoordinator: ObservableObject {
     }
 
     func pasteRows() {
-        guard parent.canEditActiveResult(.insert),
+        guard !GridRowsCopy.isPending, parent.canEditActiveResult(.insert),
               let (tab, tabIndex) = parent.tabManager.selectedTabAndIndex,
               tab.tabType == .table else { return }
 
