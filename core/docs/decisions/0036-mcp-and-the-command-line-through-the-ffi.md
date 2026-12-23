@@ -1,6 +1,6 @@
 # 0036: The MCP server and the command line cross the FFI
 
-- **Status**: Accepted
+- **Status**: Accepted; the connections a client sees amended by 0148
 - **Date**: 2026-11-18
 
 ## Context

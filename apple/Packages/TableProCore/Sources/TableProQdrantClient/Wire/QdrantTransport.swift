@@ -1,4 +1,5 @@
 import Foundation
+import TableProWireIO
 
 public struct QdrantHTTPRequest: Sendable, Equatable {
     public let method: String
@@ -19,10 +20,13 @@ public struct QdrantHTTPRequest: Sendable, Equatable {
 public struct QdrantHTTPResponse: Sendable, Equatable {
     public let statusCode: Int
     public let body: Data
+    // Set for a read under a limit, whose body ends after the last row kept when it was cut.
+    public let limited: QdrantLimitedRead?
 
-    public init(statusCode: Int, body: Data) {
+    public init(statusCode: Int, body: Data, limited: QdrantLimitedRead? = nil) {
         self.statusCode = statusCode
         self.body = body
+        self.limited = limited
     }
 
     public var json: Any? {
@@ -34,7 +38,20 @@ public struct QdrantHTTPResponse: Sendable, Equatable {
     }
 }
 
+public struct QdrantLimitedRead: Sendable, Equatable {
+    public let isCut: Bool
+    public let rows: Int
+    public let bytes: Int
+
+    public init(isCut: Bool, rows: Int, bytes: Int) {
+        self.isCut = isCut
+        self.rows = rows
+        self.bytes = bytes
+    }
+}
+
 public protocol QdrantTransport: Sendable {
-    func send(_ request: QdrantHTTPRequest) async throws -> QdrantHTTPResponse
+    // `limit` nil reads the whole reply.
+    func send(_ request: QdrantHTTPRequest, limit: JSONReplyLimit?) async throws -> QdrantHTTPResponse
     func cancelAll()
 }

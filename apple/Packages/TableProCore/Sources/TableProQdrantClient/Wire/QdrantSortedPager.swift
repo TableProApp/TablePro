@@ -1,5 +1,6 @@
 import Foundation
 import TableProQdrantCore
+import TableProWireIO
 
 // `order_by` walks Qdrant's range index, which holds only points with a value in it and holds a point
 // once per value. So the grid's rows are the ordered points first, then the points without a value in
@@ -13,8 +14,9 @@ public extension QdrantClient {
         ascending: Bool,
         offset: Int,
         limit: Int,
-        cache: QdrantPagingCache
-    ) async throws -> [QdrantPoint] {
+        cache: QdrantPagingCache,
+        replyLimit: JSONReplyLimit? = nil
+    ) async throws -> QdrantPointPage {
         let hasValue: [String: Any] = ["key": key, "range": [String: Any]()]
         let ordered = QdrantFilterBuilder.allOf(filter, hasValue)
         func orderBody(offset: Int, limit: Int, withData: Bool) -> [String: Any] {
@@ -51,20 +53,22 @@ public extension QdrantClient {
         }
 
         let orderedCount = try await count(collection: collection, filter: ordered)
-        var points: [QdrantPoint] = []
+        var page = QdrantPointPage(points: [], limited: nil, limit: replyLimit)
         if offset < orderedCount {
-            points = try await query(
+            page = try await query(
                 collection: collection,
-                body: orderBody(offset: offset, limit: min(limit, orderedCount - offset), withData: true)
+                body: orderBody(offset: offset, limit: min(limit, orderedCount - offset), withData: true),
+                limit: replyLimit
             )
         }
-        guard points.count < limit else { return points }
+        guard page.points.count < limit, !page.isCut else { return page }
         let withoutValue = QdrantFilterBuilder.allOf(filter, QdrantFilterBuilder.negated([hasValue]))
-        return points + (try await pointPage(
+        return page.followed(by: try await pointPage(
             collection: collection,
             filter: withoutValue,
             offset: max(offset - orderedCount, 0),
-            limit: limit - points.count
+            limit: limit - page.points.count,
+            replyLimit: page.limitLeft
         ))
     }
 }

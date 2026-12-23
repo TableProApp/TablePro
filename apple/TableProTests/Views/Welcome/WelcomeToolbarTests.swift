@@ -200,6 +200,64 @@ struct WelcomeOutlineFocusTests {
     func focusPicksFromTheCurrentOutline() throws {
         let viewModel = fixture.viewModel
         let outlineView = WelcomeNSOutlineView()
+        let window = makeWindow(hosting: outlineView)
+        defer { window.orderOut(nil) }
+        let coordinator = attach(outlineView: outlineView, to: viewModel)
+        let beta = try #require(viewModel.connections.first { $0.name == "Beta" })
+
+        // Only Beta's name holds a "b"; the outline view still lists all three until a revision reaches it.
+        viewModel.searchText = "b"
+        viewModel.submitSearch()
+
+        #expect(coordinator.selectedRows() == [.connection(beta.id, section: .connections)])
+        #expect(window.firstResponder === outlineView)
+    }
+
+    @Test("Return in a search picks the matching connection, not its group or a row selected before the search")
+    func submittedSearchPicksTheConnection() throws {
+        let viewModel = fixture.viewModel
+        let group = ConnectionGroup(name: "Production")
+        try viewModel.groupStorage.addGroup(group)
+        viewModel.loadConnections()
+        let beta = try #require(viewModel.connections.first { $0.name == "Beta" })
+        viewModel.moveConnections([beta.id], toGroup: group.id, before: nil, undoManager: nil)
+        let outlineView = WelcomeNSOutlineView()
+        let window = makeWindow(hosting: outlineView)
+        defer { window.orderOut(nil) }
+        let coordinator = attach(outlineView: outlineView, to: viewModel)
+        outlineView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        #expect(coordinator.selectedRows() == [.group(group.id)])
+
+        viewModel.searchText = "beta"
+        viewModel.submitSearch()
+
+        #expect(coordinator.selectedRows() == [.connection(beta.id, section: .connections)])
+
+        outlineView.collapseItem(outlineView.item(atRow: 0))
+        #expect(coordinator.selectedRows() != [.connection(beta.id, section: .connections)])
+        viewModel.submitSearch()
+
+        #expect(coordinator.selectedRows() == [.connection(beta.id, section: .connections)])
+    }
+
+    @Test("Return in a search that finds only an empty group picks the group")
+    func submittedSearchPicksAnEmptyGroup() throws {
+        let viewModel = fixture.viewModel
+        let empty = ConnectionGroup(name: "Sandbox")
+        try viewModel.groupStorage.addGroup(empty)
+        viewModel.loadConnections()
+        let outlineView = WelcomeNSOutlineView()
+        let window = makeWindow(hosting: outlineView)
+        defer { window.orderOut(nil) }
+        let coordinator = attach(outlineView: outlineView, to: viewModel)
+
+        viewModel.searchText = "sandbox"
+        viewModel.submitSearch()
+
+        #expect(coordinator.selectedRows() == [.group(empty.id)])
+    }
+
+    private func makeWindow(hosting outlineView: WelcomeNSOutlineView) -> NSWindow {
         let scrollView = SidebarOutlineScaffold.makeScrollView(
             outlineView: outlineView,
             configuration: SidebarOutlineScaffold.Configuration(
@@ -217,19 +275,15 @@ struct WelcomeOutlineFocusTests {
         )
         window.isReleasedWhenClosed = false
         window.contentView = scrollView
-        defer { window.orderOut(nil) }
+        return window
+    }
+
+    private func attach(outlineView: WelcomeNSOutlineView, to viewModel: WelcomeViewModel) -> WelcomeOutlineCoordinator {
         let coordinator = WelcomeOutlineCoordinator(viewModel: viewModel)
         outlineView.dataSource = coordinator
         outlineView.delegate = coordinator
         coordinator.attach(outlineView: outlineView)
-        let beta = try #require(viewModel.connections.first { $0.name == "Beta" })
-
-        // Only Beta's name holds a "b"; the outline view still lists all three until a revision reaches it.
-        viewModel.searchText = "b"
-        viewModel.submitSearch()
-
-        #expect(coordinator.selectedRows() == [.connection(beta.id, section: .connections)])
-        #expect(window.firstResponder === outlineView)
+        return coordinator
     }
 }
 

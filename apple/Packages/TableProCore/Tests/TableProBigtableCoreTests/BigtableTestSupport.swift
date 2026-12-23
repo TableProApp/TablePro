@@ -1,5 +1,6 @@
 import Foundation
 import TableProGoogleCloud
+import TableProWireIO
 
 func b64(_ text: String) -> String {
     Data(text.utf8).base64EncodedString()
@@ -26,7 +27,7 @@ final class RecordingTransport: GoogleRESTTransport, @unchecked Sendable {
         lock.withLock { sent }
     }
 
-    func send(_ request: GoogleRESTRequest) async throws -> GoogleRESTResponse {
+    func send(_ request: GoogleRESTRequest, limit: JSONReplyLimit?) async throws -> GoogleRESTResponse {
         lock.withLock { sent.append(request) }
         return reply(request)
     }

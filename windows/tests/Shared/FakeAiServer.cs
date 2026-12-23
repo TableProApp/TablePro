@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -27,6 +28,8 @@ internal sealed class FakeAiServer : IDisposable
 
     public sealed record Request(string Method, string Path, IReadOnlyDictionary<string, string> Headers, string Body);
 
+    public sealed record ToolCall(string Name, object Arguments);
+
     public string Reply { get; }
 
     public IReadOnlyList<string> Models { get; }
@@ -34,6 +37,9 @@ internal sealed class FakeAiServer : IDisposable
     public int Status { get; }
 
     public string? Error { get; }
+
+    // Answered one a request, before the reply, as a model in agent mode asks for its tools.
+    public ConcurrentQueue<ToolCall> ToolCalls { get; } = new();
 
     // With the version path, as the settings take it.
     public string Address => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/v1";
@@ -109,6 +115,16 @@ internal sealed class FakeAiServer : IDisposable
         {
             var listing = new { @object = "list", data = Models.Select(model => new { id = model }).ToArray() };
             return (200, "application/json", JsonSerializer.Serialize(listing));
+        }
+
+        if (ToolCalls.TryDequeue(out var call))
+        {
+            var function = new { name = call.Name, arguments = JsonSerializer.Serialize(call.Arguments) };
+            var asked = new { index = 0, id = $"call_{ToolCalls.Count}", type = "function", function };
+            var delta = new { choices = new[] { new { delta = new { tool_calls = new[] { asked } } } } };
+            return (200, "text/event-stream",
+                $"data: {JsonSerializer.Serialize(delta)}\n\n"
+                + """data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""" + "\n\ndata: [DONE]\n\n");
         }
 
         var builder = new StringBuilder();

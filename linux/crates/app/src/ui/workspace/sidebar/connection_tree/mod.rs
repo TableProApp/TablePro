@@ -658,7 +658,7 @@ impl TreeInner {
                 Some(saved) => {
                     // An open connection of another project is found by its group too.
                     let group = self.saved.group_label(&saved);
-                    search.matches(&saved, group.as_deref(), &self.saved.tags())
+                    search.matches(&saved, &saved.driver_id, group.as_deref(), &self.saved.tags())
                 }
                 None => search.matches_name(&node.title()),
             },

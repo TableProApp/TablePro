@@ -5,10 +5,12 @@ use deadpool::Runtime;
 use deadpool::managed::{Manager, Metrics, Pool, RecycleError, RecycleResult, Timeouts};
 use sqlx::Connection as _;
 use tablepro_core::{DriverError, LivenessPolicy};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::errors::map_error;
 use crate::physical::{MySqlPhysical, MysqlEndpoint, SessionKind};
+use crate::pool_stall::{ping_within, report_login};
 use crate::session_statements::SessionLimits;
 
 /// The workspace pool's size. Exported so the conformance suite proves
@@ -30,9 +32,15 @@ impl Manager for MysqlManager {
     type Error = DriverError;
 
     async fn create(&self) -> Result<MySqlPhysical, DriverError> {
-        self.endpoint
+        let started = Instant::now();
+        let opened = self
+            .endpoint
             .connect_physical(SessionKind::Workspace, &self.limits, &CancellationToken::new())
-            .await
+            .await;
+        if opened.is_ok() {
+            report_login(started);
+        }
+        opened
     }
 
     /// A member is handed out again only once the server has answered a
@@ -40,10 +48,10 @@ impl Manager for MysqlManager {
     /// takes it out of the pool instead.
     async fn recycle(&self, member: &mut MySqlPhysical, _: &Metrics) -> RecycleResult<DriverError> {
         let bound = self.endpoint.liveness().probe_timeout;
-        match tokio::time::timeout(bound, member.connection.ping()).await {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(error)) => Err(RecycleError::Backend(map_error(&error, member.flavour))),
-            Err(_) => Err(RecycleError::message("the server did not answer a ping in time")),
+        match ping_within(bound, member.connection.ping()).await {
+            Some(Ok(())) => Ok(()),
+            Some(Err(error)) => Err(RecycleError::Backend(map_error(&error, member.flavour))),
+            None => Err(RecycleError::message("the server did not answer a ping in time")),
         }
     }
 }

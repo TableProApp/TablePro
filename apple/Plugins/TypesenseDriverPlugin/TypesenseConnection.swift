@@ -7,7 +7,9 @@
 
 import Foundation
 import os
+import TableProHTTP
 import TableProPluginKit
+import TableProWireIO
 
 internal enum TypesenseError: Error, LocalizedError {
     case notConnected
@@ -42,6 +44,8 @@ internal struct TypesenseResponse {
     let statusCode: Int
     let json: Any?
     let rawText: String
+    // Set for a read under a limit, whose reply ends after the last hit kept when it was cut.
+    var limited: LimitedJSONReply?
 
     var isSuccess: Bool { (200 ..< 300).contains(statusCode) }
 }
@@ -165,10 +169,18 @@ internal final class TypesenseConnection: @unchecked Sendable {
 
     /// Every search goes through `multi_search`, which takes its searches in a body and so has no
     /// URL length ceiling. Results come back in request order, one per search.
-    func multiSearch(_ searches: [[String: Any]]) async throws -> [[String: Any]] {
-        guard !searches.isEmpty else { return [] }
+    // Under a limit, `limited` says how much of the reply was read.
+    func multiSearch(
+        _ searches: [[String: Any]],
+        limit: JSONReplyLimit? = nil
+    ) async throws -> (results: [[String: Any]], limited: LimitedJSONReply?) {
+        guard !searches.isEmpty else { return ([], nil) }
         let body = try serialize(TypesenseQueryBuilder.multiSearchBody(searches))
-        let response = try await request(method: "POST", path: "/multi_search", body: body)
+        // A search that fails says so in its own result, so with several the reply is read to the last one.
+        let response = try await request(
+            method: "POST", path: "/multi_search", body: body,
+            limit: searches.count > 1 ? limit?.readingToTheEnd() : limit
+        )
         guard response.isSuccess, let json = response.json as? [String: Any],
               let results = json["results"] as? [[String: Any]]
         else { throw mapError(response, fallback: "Search failed") }
@@ -176,7 +188,7 @@ internal final class TypesenseConnection: @unchecked Sendable {
         if let failure = results.first(where: { $0["error"] is String }) {
             throw searchError(failure)
         }
-        return results
+        return (results, response.limited)
     }
 
     // The export answers JSONL for the whole collection, past the 250-hit search ceiling, and each line is handed over
@@ -248,7 +260,8 @@ internal final class TypesenseConnection: @unchecked Sendable {
         path: String,
         body: String? = nil,
         timeoutInterval: TimeInterval? = nil,
-        cancelsWithTask: Bool = false
+        cancelsWithTask: Bool = false,
+        limit: JSONReplyLimit? = nil
     ) async throws -> TypesenseResponse {
         let session: URLSession = try lock.withLock {
             guard let session = _session else { throw TypesenseError.notConnected }
@@ -273,7 +286,12 @@ internal final class TypesenseConnection: @unchecked Sendable {
 
         let taskBox = cancelsWithTask ? PluginURLSessionTaskBox() : nil
         let dataAndResponse: (Data, URLResponse)
-        if let taskBox {
+        var limited: LimitedJSONReply?
+        if let limit {
+            let (reply, response) = try await sendLimited(urlRequest, through: session, limit: limit)
+            dataAndResponse = (reply.body, response)
+            limited = reply
+        } else if let taskBox {
             dataAndResponse = try await withTaskCancellationHandler {
                 try await send(urlRequest, through: session, taskBox: taskBox)
             } onCancel: {
@@ -291,8 +309,30 @@ internal final class TypesenseConnection: @unchecked Sendable {
         return TypesenseResponse(
             statusCode: httpResponse.statusCode,
             json: try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
-            rawText: String(data: data, encoding: .utf8) ?? ""
+            rawText: String(data: data, encoding: .utf8) ?? "",
+            limited: limited
         )
+    }
+
+    // The task delegate leaves the certificate to the session's own, as a task without one does.
+    private func sendLimited(
+        _ request: URLRequest,
+        through session: URLSession,
+        limit: JSONReplyLimit
+    ) async throws -> (LimitedJSONReply, URLResponse) {
+        let delegate = PluginTrackedTaskDelegate(registry: inFlight)
+        defer { delegate.finish() }
+        do {
+            return try await session.limitedJSONReply(
+                for: request, delegate: delegate, startGate: delegate.startGate, limit: limit
+            )
+        } catch let error as URLError {
+            guard error.code == .cancelled else {
+                throw TypesenseError.connectionFailed(error.localizedDescription)
+            }
+            let refusal: Error? = tlsDelegate.takeRefusal()
+            throw refusal ?? TypesenseError.requestCancelled
+        }
     }
 
     private func send(

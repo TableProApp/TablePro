@@ -1,6 +1,6 @@
 # 0018: One command line for the apps on the core
 
-- **Status**: Accepted; Windows host by [0036](0036-mcp-and-the-command-line-through-the-ffi.md)
+- **Status**: Accepted; Windows host by [0036](0036-mcp-and-the-command-line-through-the-ffi.md); the connections it lists amended by [0148](0148-never-hides-a-connection-from-every-tool.md)
 - **Date**: 2026-11-08
 
 ## Context

@@ -151,3 +151,4 @@ The Status line of each page says what later decisions changed.
 | [0145](0145-a-connection-s-client-runs-a-file-and-exits.md) | A connection's client runs a file and exits |
 | [0146](0146-a-duckdb-connection-opens-one-file-on-every-device.md) | A DuckDB connection opens one file on every device, and its file access is for that file |
 | [0147](0147-a-move-marker-holds-a-connection-s-driver-fields-by-unit.md) | A move marker holds a connection's driver fields by unit |
+| [0148](0148-never-hides-a-connection-from-every-tool.md) | An AI policy of Never hides a connection from every tool |
