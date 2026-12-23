@@ -1406,6 +1406,34 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "%1$@ %2$@, row %3$lld" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$@, %3$lld행"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$@, dòng %3$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$@，第 %3$lld 行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$@，第 %3$lld 列"
+          }
+        }
+      }
+    },
     "%1$@ could not represent %2$@ and other characters. Each was written as \"?\"." : {
 
     },
@@ -8803,6 +8831,34 @@
     "Copy" : {
 
     },
+    "Copy %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 복사"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sao chép %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製 %@"
+          }
+        }
+      }
+    },
     "COPY at line %@: %@ lines sent" : {
       "localizations" : {
         "en" : {
@@ -8962,6 +9018,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "複製列"
+          }
+        }
+      }
+    },
+    "Copy Row as %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "행을 %@(으)로 복사"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sao chép dòng dạng %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将行复制为 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將列複製為 %@"
           }
         }
       }
@@ -25117,6 +25201,34 @@
     "Remove “%@”?" : {
 
     },
+    "Remove Condition" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "조건 제거"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bỏ điều kiện"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除条件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除條件"
+          }
+        }
+      }
+    },
     "Remove from Favorites" : {
       "localizations" : {
         "ko" : {
@@ -27858,6 +27970,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分享列"
+          }
+        }
+      }
+    },
+    "Share Row as %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "행을 %@(으)로 공유"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chia sẻ dòng dạng %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将行共享为 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將列分享為 %@"
           }
         }
       }

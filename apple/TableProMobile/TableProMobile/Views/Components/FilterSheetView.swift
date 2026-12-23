@@ -24,9 +24,12 @@ struct FilterSheetView: View {
         PluginSQLCaseFolding.isAdjustable(style: SQLBuilder.caseSensitivityStyle(for: databaseType))
     }
 
-    private func bindingForFilter(_ id: UUID) -> Binding<TableFilter>? {
-        guard let index = sheet.conditions.firstIndex(where: { $0.id == id }) else { return nil }
-        return $sheet.conditions[index]
+    // Found by id on every read: a field still on screen reads it once more after its condition was removed.
+    private func conditionBinding(for filter: TableFilter) -> Binding<TableFilter> {
+        Binding(
+            get: { sheet.conditions.first { $0.id == filter.id } ?? filter },
+            set: { sheet.update($0) }
+        )
     }
 
     private func operatorSelection(_ filter: Binding<TableFilter>) -> Binding<FilterOperator> {
@@ -123,11 +126,13 @@ struct FilterSheetView: View {
         }
 
         ForEach(sheet.conditions) { filter in
-            if let binding = bindingForFilter(filter.id) {
-                Section {
-                    Toggle("Use This Condition", isOn: binding.isEnabled)
-                    conditionFields(filter: filter, binding: binding)
-                        .disabled(!filter.isEnabled)
+            let binding = conditionBinding(for: filter)
+            Section {
+                Toggle("Use This Condition", isOn: binding.isEnabled)
+                conditionFields(filter: filter, binding: binding)
+                    .disabled(!filter.isEnabled)
+                Button("Remove Condition", role: .destructive) {
+                    sheet.removeCondition(id: filter.id)
                 }
             }
         }
@@ -229,6 +234,15 @@ nonisolated struct FilterSheetDraft {
             return conditions.contains { $0.isEnabled && $0.isValid }
                 || (!conditions.isEmpty && !conditions.contains(where: \.isEnabled))
         }
+    }
+
+    mutating func update(_ condition: TableFilter) {
+        guard let index = conditions.firstIndex(where: { $0.id == condition.id }) else { return }
+        conditions[index] = condition
+    }
+
+    mutating func removeCondition(id: UUID) {
+        conditions.removeAll { $0.id == id }
     }
 
     var hasAnything: Bool {
