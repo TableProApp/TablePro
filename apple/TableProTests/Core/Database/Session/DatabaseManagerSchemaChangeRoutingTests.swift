@@ -283,7 +283,7 @@ extension GlobalStateSuites {
             #expect(pooled.executedQueries.last?.contains("ADD COLUMN") == true)
         }
 
-        @Test("A review refusal stops SQL Preview and Save with the driver's reason before anything runs")
+        @Test("A review refusal stops Review Changes and Save with the driver's reason before anything runs")
         func reviewRefusalStopsTheSave() async throws {
             let (connection, _) = Self.makeSession(savedDatabase: "orders")
             defer { Self.tearDown(connection) }
@@ -301,7 +301,7 @@ extension GlobalStateSuites {
             #expect(pooled.statementsRunBeforeEachCheck.isEmpty)
         }
 
-        /// SQL Preview composes the same script as Save, so a check that reads the data belongs only on
+        /// Review Changes composes the same script as Save, so a check that reads the data belongs only on
         /// the path that goes on to write.
         @Test("The check that reads the data runs on Save alone, on the writing connection, before any statement")
         func checkBeforeWritingRunsOnSaveOnly() async throws {

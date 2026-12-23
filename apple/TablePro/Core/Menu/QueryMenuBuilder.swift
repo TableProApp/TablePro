@@ -49,7 +49,6 @@ enum QueryMenuBuilder {
                 action: #selector(MainSplitViewController.removeInvisibleCharacters(_:)),
                 keyboard: keyboard
             ),
-            MenuItemFactory.item(.previewSQL, action: #selector(MainSplitViewController.previewSQL(_:)), keyboard: keyboard),
             MenuItemFactory.separator,
             MenuItemFactory.item(
                 .previousStatement,

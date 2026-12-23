@@ -81,7 +81,7 @@
         <p>
           Unless you turn it off in Preferences > General > Privacy, a daily launch with the kinds and number
           of open connections, the first connection and query, sign-in and sign-out, and upgrade clicks go to
-          PostHog at eu.i.posthog.com, with a random installation ID, or the account's ID with the TablePro and
+          PostHog at eu.i.posthog.com, with a random installation ID, or the account’s ID with the TablePro and
           system versions, processor type and language once signed in. Never a host name, a password, a query
           or a row.
         </p>
@@ -111,7 +111,7 @@
         <p>Terminal tabs in every package, shells on your SSH servers, and security fixes.</p>
         <ul>
           <li>Terminal tabs in the .deb and .rpm packages</li>
-          <li>Open a shell on the SSH server of a connection's tunnel</li>
+          <li>Open a shell on the SSH server of a connection’s tunnel</li>
           <li>DuckDB connections keep SQL from other files until you turn on Allow File Access</li>
           <li>Stricter safety checks on SQL from MCP clients</li>
         </ul>
@@ -123,9 +123,9 @@
         <p>The first release of TablePro for Linux.</p>
         <ul>
           <li>Connects to PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis and MongoDB</li>
-          <li>Terminal tabs in the Flatpak: your shell, or a connection's command-line client</li>
-          <li>Projects keep each product's connections, saved queries and history apart</li>
-          <li>Sign in to your organization's own TablePro server</li>
+          <li>Terminal tabs in the Flatpak: your shell, or a connection’s command-line client</li>
+          <li>Projects keep each product’s connections, saved queries and history apart</li>
+          <li>Sign in to your organization’s own TablePro server</li>
         </ul>
       </description>
     </release>
@@ -165,7 +165,7 @@
       <description>
         <p>The second beta of TablePro for Linux.</p>
         <ul>
-          <li>The app icon is TablePro's logo instead of a placeholder</li>
+          <li>The app icon is TablePro’s logo instead of a placeholder</li>
           <li>Preferences > Account names the Pro plan correctly</li>
         </ul>
       </description>
@@ -178,7 +178,7 @@
           <li>Connect to PostgreSQL, MySQL, MariaDB, SQLite, DuckDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, Redis and MongoDB, directly or through an SSH tunnel</li>
           <li>Browse tables and edit rows in place, with undo until you save</li>
           <li>Run SQL with completion, find and replace, and a searchable query history</li>
-          <li>Change a table's columns, indexes and foreign keys</li>
+          <li>Change a table’s columns, indexes and foreign keys</li>
           <li>Export results and tables to CSV, JSON, SQL and other formats</li>
         </ul>
       </description>
