@@ -63,7 +63,7 @@ struct ConnectionRecoveryPresentationTests {
 
     @Test("Declining a question before the dial says what was not allowed and where to review it")
     func declinedConsentPane() {
-        for kind in [ConnectConsentKind.localCredential, .envVarReferences, .preConnectScript, .extensions] {
+        for kind in [ConnectConsentKind.localCredential, .envVarReferences, .preConnectScript, .extensions, .several] {
             let reason = ConnectionUnavailableReason.declined(kind)
             #expect(ConnectionUnavailableView.headline(for: reason, connectionName: "Shop") == kind.headline)
             #expect(ConnectionUnavailableView.primaryActionTitle(for: reason) == String(localized: "Review in Connection Settings…"))

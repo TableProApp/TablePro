@@ -39,6 +39,28 @@ extension AlertHelper {
         return result(of: alert, kind: kind, response: response).answer == 0 ? .approved : .declined
     }
 
+    // Everything one connect asks for, with one answer. Only Allow and Connect approves: Escape, closing the sheet and
+    // the same 60 seconds an alert waits all approve nothing.
+    static func runConnectConsent(_ request: ConnectConsentRequest) async -> ConsentAnswer {
+        let gate = ModalDecisionGate<ConsentAnswer>(cancellationOutcome: .success(.declined))
+        let withdrawal = Task {
+            try? await Task.sleep(for: .seconds(consentAnswerWindow))
+            guard !Task.isCancelled else { return }
+            gate.deliver(.success(.unanswered))
+        }
+        defer { withdrawal.cancel() }
+        let answer = try? await runHostedDecision(
+            title: ConnectConsentPrompt.title(for: request),
+            fittingWidth: ConnectConsentSheet.width,
+            gate: gate,
+            window: nil,
+            rootView: ConnectConsentSheet(request: request) { allowed in
+                gate.deliver(.success(allowed ? .approved : .declined))
+            }
+        )
+        return answer ?? .declined
+    }
+
     // `informativeText` neither scrolls nor reveals invisible characters, so line breaks or a bidi override could hide
     // part of the code being approved.
     static func codeAccessory(_ sections: [ConsentCode], for alert: NSAlert) -> NSView {

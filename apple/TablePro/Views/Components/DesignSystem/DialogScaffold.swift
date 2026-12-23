@@ -96,6 +96,7 @@ struct DialogScaffold<Content: View, Auxiliary: View, Actions: View>: View {
                         .font(.title3)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("dialog-lead")
                 }
             }
             // A fitted sheet keeps the height it opened at when its content shrinks, so the content reads from the top. A root

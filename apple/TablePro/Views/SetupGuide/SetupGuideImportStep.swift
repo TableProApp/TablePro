@@ -116,6 +116,13 @@ private struct SetupGuideSourceCard: View {
                     : String(localized: "Include passwords"))
             }
             .accessibilityIdentifier("setup-guide-passwords-\(row.id)")
+            if let notice = KeychainNotice.needed(for: row.importer, request: request, inventory: row.inventory) {
+                Text(verbatim: notice.footnote)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("setup-guide-keychain-note-\(row.id)")
+            }
             if model.offersSavedQueries(row) {
                 Toggle(isOn: Binding(get: { request.includeSavedQueries }, set: { model.setIncludeSavedQueries($0, for: row) })) {
                     Text(verbatim: String(localized: "Include saved queries"))

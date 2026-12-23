@@ -52,31 +52,20 @@ struct SyncMoveSheet: View {
     }
 
     private var moveContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(fromICloud ? String(localized: "Move to TablePro Sync") : String(localized: "Upload to TablePro Sync"))
-                    .font(.title2.bold())
-                    .accessibilityAddTraits(.isHeader)
-
-                content
+        DialogScaffold(fromICloud ? String(localized: "Move to TablePro Sync") : String(localized: "Upload to TablePro Sync")) {
+            content
+        } actions: {
+            Button(String(localized: "Cancel"), role: .cancel) {
+                dismiss()
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .keyboardShortcut(.cancelAction)
+            .secondaryActionStyle()
+            .disabled(step == .moving)
 
-            Divider()
-
-            DialogFooter {
-                Button(String(localized: "Cancel"), role: .cancel) {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-                .disabled(step == .moving)
-
-                primaryButton
-            }
-            .padding()
+            primaryButton
         }
-        .fittedSheet(minWidth: 420, idealWidth: 480)
+        // The plan arrives after the sheet opens, and a fitted sheet keeps the height it opened at.
+        .fittedSheet(minWidth: 420, idealWidth: 480, minHeight: 320)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-sync-move-sheet")
     }
@@ -204,6 +193,7 @@ struct SyncMoveSheet: View {
             Button(String(localized: "Try Again")) {
                 Task { await move() }
             }
+            .secondaryActionStyle()
             .accessibilityIdentifier("settings-sync-move-try-again")
 
             Button(String(localized: "Move Anyway")) {
@@ -211,6 +201,7 @@ struct SyncMoveSheet: View {
                 Task { await move() }
             }
             .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
             .accessibilityIdentifier("settings-sync-move-anyway")
         case .failed:
             Button(String(localized: "Try Again")) {
@@ -223,11 +214,13 @@ struct SyncMoveSheet: View {
                 }
             }
             .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
         case .loading, .review, .moving:
             Button(fromICloud ? String(localized: "Move to TablePro Sync") : String(localized: "Upload")) {
                 Task { await move() }
             }
             .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
             .disabled(plan == nil || step == .moving)
             .accessibilityIdentifier("settings-sync-move-confirm")
         }
@@ -241,12 +234,14 @@ struct SyncMoveSheet: View {
                 keysSheet = .setUpRecoveryKey
             }
             .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
             .accessibilityIdentifier("settings-sync-move-set-up-recovery-key")
         case .approveThisMac:
             Button(String(localized: "Approve This Mac…")) {
                 keysSheet = keysStep
             }
             .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
             .accessibilityIdentifier("settings-sync-move-approve")
         case .openEncryptionSettings:
             Button(String(localized: "Open End-to-End Encryption Settings")) {
@@ -254,6 +249,7 @@ struct SyncMoveSheet: View {
                 WindowOpener.shared.openSettings(SettingsLocation(page: .accountEncryption))
             }
             .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
         case .signIn:
             if isSigningIn {
                 ProgressView()
@@ -265,6 +261,7 @@ struct SyncMoveSheet: View {
                 Task { await signInAndMove() }
             }
             .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
             .disabled(isSigningIn)
             .accessibilityIdentifier("settings-sync-move-sign-in")
         case .checkAgain:
@@ -272,6 +269,7 @@ struct SyncMoveSheet: View {
                 Task { await move() }
             }
             .keyboardShortcut(.defaultAction)
+            .primaryActionStyle()
         }
     }
 
