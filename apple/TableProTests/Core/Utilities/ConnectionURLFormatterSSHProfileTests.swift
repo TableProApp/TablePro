@@ -65,6 +65,19 @@ struct ConnectionURLFormatterSSHProfileTests {
         #expect(url.contains(":2222"))
     }
 
+    @Test("A profile edited since the connection was saved gives the URL its server")
+    func editedProfileWinsOverTheSnapshot() {
+        let profile = SSHProfile(name: "Bastion", host: "new.example.com", username: "app")
+        var stale = profile.toSSHConfiguration()
+        stale.host = "old.example.com"
+        var conn = DatabaseConnection(name: "", host: "db.example.com", type: .mysql)
+        conn.sshTunnelMode = .profile(id: profile.id, snapshot: stale)
+
+        let url = ConnectionURLFormatter.format(conn, password: nil, sshPassword: "s3cret", sshProfile: profile)
+
+        #expect(url.hasPrefix("mysql+ssh://app:s3cret@new.example.com/"))
+    }
+
     @Test("No profile fallback produces URL with inline SSH data")
     /// Driven through `sshTunnelMode`, which is what `resolvedSSHConfig` reads. Setting the legacy
     /// `sshConfig` field no longer turns a tunnel on, so these were formatting a plain mysql:// URL

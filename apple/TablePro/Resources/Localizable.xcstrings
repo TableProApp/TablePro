@@ -251966,6 +251966,9 @@
     "TablePro is turned off in %1$@. Turn it on in %1$@'s MCP settings to use it." : {
 
     },
+    "TablePro lists the RDS and Aurora databases a profile can reach in the regions you choose." : {
+
+    },
     "TablePro lists the RDS, Aurora and Redshift databases a profile can reach in the regions you choose." : {
       "localizations" : {
         "fr" : {
