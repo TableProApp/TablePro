@@ -55,6 +55,7 @@ enum PaneState {
         var primary: PaneAction?
         var secondary: [PaneAction] = []
         var footnote: String?
+        var messageIdentifier: String?
     }
 
     struct Failure {
@@ -111,6 +112,7 @@ struct StatePaneContent {
             primary = empty.primary
             secondary = empty.secondary
             footnote = empty.footnote
+            messageIdentifier = empty.messageIdentifier
         case let .filteredEmpty(subject, clear, edit):
             kind = .filteredEmpty
             systemImage = "line.3.horizontal.decrease.circle"

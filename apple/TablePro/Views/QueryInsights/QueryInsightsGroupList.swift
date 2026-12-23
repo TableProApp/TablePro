@@ -9,20 +9,16 @@ enum QueryInsightsGroupMetric {
     case failures
 }
 
+// The rows of one section of the Insights list, which owns their selection, menu and keys.
 struct QueryInsightsGroupList: View {
+    let panel: QueryInsightsPanel
     let groups: [QueryInsightsGroup]
     let metric: QueryInsightsGroupMetric
-    let onCopy: (QueryInsightsGroup) -> Void
-    let onLoadInEditor: (QueryInsightsGroup) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-                if index > 0 {
-                    Divider()
-                }
-                row(group)
-            }
+        ForEach(groups) { group in
+            row(group)
+                .tag(QueryInsightsRowID(panel: panel, fingerprintHash: group.id))
         }
     }
 
@@ -39,7 +35,6 @@ struct QueryInsightsGroupList: View {
                     .font(.system(.callout, design: .monospaced))
                     .lineLimit(2)
                     .truncationMode(.tail)
-                    .textSelection(.enabled)
 
                 Text(subtitle(group))
                     .font(.caption)
@@ -61,14 +56,9 @@ struct QueryInsightsGroupList: View {
 
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 7)
-        .contentShape(Rectangle())
+        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(headline(group)). \(group.normalizedQuery). \(subtitle(group))")
-        .contextMenu {
-            Button(String(localized: "Copy Query")) { onCopy(group) }
-            Button(String(localized: "Load in Editor")) { onLoadInEditor(group) }
-        }
     }
 
     private func headline(_ group: QueryInsightsGroup) -> String {
@@ -135,17 +125,11 @@ struct QueryInsightsGroupList: View {
 
 struct QueryInsightsRegressionList: View {
     let regressions: [QueryInsightsRegression]
-    let onCopy: (String) -> Void
-    let onLoadInEditor: (String) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(regressions.enumerated()), id: \.element.id) { index, regression in
-                if index > 0 {
-                    Divider()
-                }
-                row(regression)
-            }
+        ForEach(regressions) { regression in
+            row(regression)
+                .tag(QueryInsightsRowID(panel: .regressions, fingerprintHash: regression.id))
         }
     }
 
@@ -165,7 +149,6 @@ struct QueryInsightsRegressionList: View {
                     .font(.system(.callout, design: .monospaced))
                     .lineLimit(2)
                     .truncationMode(.tail)
-                    .textSelection(.enabled)
 
                 Text(detail(regression))
                     .font(.caption)
@@ -174,14 +157,9 @@ struct QueryInsightsRegressionList: View {
 
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 7)
-        .contentShape(Rectangle())
+        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(regression.normalizedQuery). \(detail(regression))")
-        .contextMenu {
-            Button(String(localized: "Copy Query")) { onCopy(regression.representativeQuery) }
-            Button(String(localized: "Load in Editor")) { onLoadInEditor(regression.representativeQuery) }
-        }
     }
 
     private func detail(_ regression: QueryInsightsRegression) -> String {

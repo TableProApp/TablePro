@@ -31,7 +31,10 @@ struct TableHealthView: View {
                 TableHealthPaneControls(viewModel: viewModel, databaseType: databaseType, actions: actions)
             }
         } content: {
-            findings
+            VStack(spacing: 0) {
+                notices
+                findings
+            }
         }
         .task { await viewModel.loadIfNeeded() }
     }
@@ -56,7 +59,7 @@ struct TableHealthView: View {
             return .failed(PaneState.Failure(
                 title: String(localized: "Couldn't Read Table Health"),
                 message: RevealedText(error).plainText,
-                primary: PaneAction(String(localized: "Retry"), identifier: "table-health-retry") {
+                primary: PaneAction(String(localized: "Try Again"), identifier: "table-health-retry") {
                     Task { await viewModel.refresh() }
                 }
             ))
@@ -64,6 +67,25 @@ struct TableHealthView: View {
         return .loading(PaneState.Loading(
             title: String(format: String(localized: "Checking tables in %@"), databaseName)
         ))
+    }
+
+    // The last findings stay on screen under these, so each says what did not update and offers it again.
+    private var notices: some View {
+        ForEach(viewModel.notices) { notice in
+            NoticeBar(
+                severity: .warning,
+                message: notice.title,
+                detail: notice.detail,
+                actions: [
+                    PaneAction(String(localized: "Try Again"), identifier: "\(notice.identifier)-retry") {
+                        Task { await viewModel.refresh() }
+                    }
+                ],
+                detailLineLimit: 3
+            )
+            .accessibilityIdentifier(notice.identifier)
+            Divider()
+        }
     }
 
     private var findings: some View {

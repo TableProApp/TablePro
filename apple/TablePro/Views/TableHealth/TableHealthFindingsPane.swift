@@ -60,74 +60,88 @@ struct TableHealthFindingsPane: View {
 
     @ViewBuilder
     private var content: some View {
-        switch viewModel.listState {
-        case .rows:
-            if viewModel.scope == .resolved {
-                TableHealthResolvedTable(viewModel: viewModel)
-            } else {
-                TableHealthFindingsTable(viewModel: viewModel, databaseType: databaseType, actions: actions)
-            }
-        case .noFindings(let description):
-            UnavailableStateView(
-                String(localized: "No Findings"),
-                systemImage: "checkmark.circle",
-                description: description.isEmpty ? nil : Text(verbatim: description)
-            )
-        case .skipped(let reason):
-            UnavailableStateView(
-                String(localized: "Check Skipped"),
-                systemImage: "info.circle",
-                description: Text(verbatim: reason)
-            )
-        case .failed(let message):
-            UnavailableStateView {
-                Label(String(localized: "Check Failed"), systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(verbatim: message)
-            } actions: {
-                Button(String(localized: "Try Again")) {
-                    Task { await viewModel.refresh() }
-                }
-            }
-        case .noResults:
+        if let state = Self.state(
+            for: viewModel.listState,
+            tryAgain: { Task { await viewModel.refresh() } },
+            showIgnored: { viewModel.showIgnored = true }
+        ) {
+            StatePane(state)
+        } else if viewModel.listState == .noResults {
             UnavailableStateView.search(text: viewModel.filterText)
-        case .ignoredHidden(let count):
-            UnavailableStateView {
-                Label(String(localized: "No Findings"), systemImage: "eye.slash")
-            } description: {
-                Text(Self.hiddenIgnoredText(count))
-            } actions: {
-                Button(String(localized: "Show Ignored")) { viewModel.showIgnored = true }
-            }
-        case .someChecksFailed(let failed, let hiddenIgnored):
-            UnavailableStateView {
-                Label(String(localized: "Some Checks Failed"), systemImage: "exclamationmark.triangle")
-            } description: {
-                VStack(spacing: 4) {
-                    Text(Self.failedChecksText(failed))
-                    if hiddenIgnored > 0 {
-                        Text(Self.hiddenIgnoredText(hiddenIgnored))
-                    }
-                }
-            } actions: {
-                if hiddenIgnored > 0 {
-                    Button(String(localized: "Show Ignored")) { viewModel.showIgnored = true }
-                }
-            }
-        case .noResolved:
-            UnavailableStateView(
-                String(localized: "No Resolved Findings"),
-                systemImage: "clock.arrow.circlepath",
-                description: Text("A finding moves here when a refresh no longer reports it.")
-            )
+        } else if viewModel.scope == .resolved {
+            TableHealthResolvedTable(viewModel: viewModel)
+        } else {
+            TableHealthFindingsTable(viewModel: viewModel, databaseType: databaseType, actions: actions)
         }
     }
 
-    private static func failedChecksText(_ count: Int) -> LocalizedStringKey {
-        "^[\(count) check](inflect: true) could not run. Select one to see why."
+    // Nil for rows, and for a search with no match, which has the system's own view.
+    static func state(
+        for listState: TableHealthListState,
+        tryAgain: @escaping @MainActor () -> Void,
+        showIgnored: @escaping @MainActor () -> Void
+    ) -> PaneState? {
+        let tryAgainAction = PaneAction(
+            String(localized: "Try Again"),
+            identifier: "table-health-checks-retry",
+            perform: tryAgain
+        )
+        let showIgnoredAction = PaneAction(String(localized: "Show Ignored"), perform: showIgnored)
+        switch listState {
+        case .rows, .noResults:
+            return nil
+        case .noFindings(let description):
+            return .empty(PaneState.Empty(
+                title: String(localized: "No Findings"),
+                message: description.isEmpty ? nil : description,
+                systemImage: "checkmark.circle"
+            ))
+        case .skipped(let reason):
+            return .unavailable(PaneState.Unavailable(
+                title: String(localized: "Check Skipped"),
+                message: reason,
+                systemImage: "info.circle"
+            ))
+        case .failed(let message):
+            return .failed(PaneState.Failure(
+                title: String(localized: "Couldn't Run the Check"),
+                message: message,
+                primary: tryAgainAction
+            ))
+        case .ignoredHidden(let count):
+            return .empty(PaneState.Empty(
+                title: String(localized: "No Findings"),
+                message: hiddenIgnoredText(count),
+                systemImage: "eye.slash",
+                primary: showIgnoredAction
+            ))
+        case .someChecksFailed(let failed, let hiddenIgnored):
+            let lines = [failedChecksText(failed)] + (hiddenIgnored > 0 ? [hiddenIgnoredText(hiddenIgnored)] : [])
+            return .failed(PaneState.Failure(
+                title: failed == 1 ? String(localized: "Couldn't Run a Check") : String(localized: "Couldn't Run Some Checks"),
+                message: lines.joined(separator: "\n"),
+                primary: tryAgainAction,
+                secondary: hiddenIgnored > 0 ? [showIgnoredAction] : []
+            ))
+        case .noResolved:
+            return .empty(PaneState.Empty(
+                title: String(localized: "No Resolved Findings"),
+                message: String(localized: "A finding moves here when a refresh no longer reports it."),
+                systemImage: "clock.arrow.circlepath"
+            ))
+        }
     }
 
-    private static func hiddenIgnoredText(_ count: Int) -> LocalizedStringKey {
-        "^[\(count) ignored finding](inflect: true) hidden."
+    // Two keys rather than inflection markup, which a plain String does not resolve.
+    private static func failedChecksText(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 check could not run. Select it to see why.")
+            : String(format: String(localized: "%@ checks could not run. Select one to see why."), count.formatted())
+    }
+
+    private static func hiddenIgnoredText(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 ignored finding hidden.")
+            : String(format: String(localized: "%@ ignored findings hidden."), count.formatted())
     }
 }

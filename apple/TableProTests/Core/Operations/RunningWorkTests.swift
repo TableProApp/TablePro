@@ -237,6 +237,14 @@ struct RunningWorkTests {
         #expect(prompt.message.contains("stay applied"))
     }
 
+    @Test("Maintenance says what stopping it can cost")
+    func maintenanceNote() throws {
+        let prompt = try #require(RunningWorkPrompt.make(action: .close, work: [work(.maintenance, subject: "VACUUM “orders”")]))
+
+        #expect(prompt.message.contains("Running VACUUM “orders” on Production"))
+        #expect(prompt.message.contains(MaintenanceStopPrompt.warning))
+    }
+
     @Test("An unnamed import or export still reads as a sentence")
     func unnamedSubjects() {
         #expect(RunningWorkPrompt.line(for: work(.dataImport, subject: " ")) == "Importing into Production")

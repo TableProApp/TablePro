@@ -23,9 +23,11 @@ internal struct GenerateRowsConfigureView: View {
                         .id(column.name)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    Text(String(localized: "Select a column"))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    StatePane(.unavailable(PaneState.Unavailable(
+                        title: String(localized: "No Column Selected"),
+                        message: String(localized: "Select a column to choose how its values are made."),
+                        systemImage: "tablecells"
+                    )))
                 }
             }
             .frame(maxHeight: .infinity)

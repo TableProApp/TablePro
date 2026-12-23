@@ -102,7 +102,7 @@ struct PrivilegeChecklistView: View {
             StatePane(.failed(PaneState.Failure(
                 title: String(localized: "Couldn't Load Privileges"),
                 message: error,
-                primary: PaneAction(String(localized: "Retry")) { Task { await reloadGrants() } }
+                primary: PaneAction(String(localized: "Try Again")) { Task { await reloadGrants() } }
             )))
         } else if viewModel.privilegeSections.isEmpty {
             emptyPrivileges

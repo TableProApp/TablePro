@@ -37,18 +37,28 @@ struct DocumentEditorPresentationTests {
         #expect(!loading.showsSave)
         #expect(loading.canCancel)
         #expect(!loading.dismissDisabled)
-        #expect(loading.message == nil)
+        #expect(loading.paneState(tryAgain: {}) == nil)
     }
 
-    @Test("A document that is gone, or failed to load, offers only Close with the reason")
-    func noDocument() {
+    @Test("A document that is gone offers only Close, and one that failed to load can be read again")
+    @MainActor
+    func noDocument() throws {
         let missing = DocumentEditorPresentation(kind: edit, phase: .missing)
         #expect(!missing.showsEditor)
         #expect(!missing.showsSave)
         #expect(missing.cancelTitle == String(localized: "Close"))
-        #expect(missing.message != nil)
+        let missingPane = StatePaneContent(try #require(missing.paneState(tryAgain: {})))
+        #expect(missingPane.message != nil)
+        #expect(missingPane.actions.isEmpty)
+
         let failed = DocumentEditorPresentation(kind: edit, phase: .loadFailed("refused"))
-        #expect(failed.message == "refused")
+        var attempts = 0
+        let failedPane = StatePaneContent(try #require(failed.paneState(tryAgain: { attempts += 1 })))
+        #expect(failedPane.title == String(localized: "Couldn't Read the Document"))
+        #expect(failedPane.message == "refused")
+        #expect(failedPane.primary?.title == String(localized: "Try Again"))
+        failedPane.primary?.perform()
+        #expect(attempts == 1)
         #expect(!failed.showsSave)
     }
 

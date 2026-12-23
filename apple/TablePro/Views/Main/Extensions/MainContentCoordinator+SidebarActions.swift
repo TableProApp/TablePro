@@ -520,24 +520,34 @@ extension MainContentCoordinator {
             guard let reason = decision.deniedReason else { return .cancelled }
             return .failed(ErrorPresentation(title: failureTitle, message: reason))
         }
+        guard !Task.isCancelled else { return .cancelled }
         let started = ContinuousClock.now
         do {
             var results: [QueryResult] = []
-            let route = DatabaseManager.shared.executionRoute(for: scope)
+            // On a connection of its own where one reaches the database, as a structure change is: a long run would
+            // hold every query on the session behind it. SQLite's temp schema exists only on the session's.
+            let isTemporary = scope.schema?.caseInsensitiveCompare("temp") == .orderedSame
+            let runScope = isTemporary ? scope.sessionBound : scope
+            let route = DatabaseManager.shared.schemaChangeRoute(for: runScope)
             for sql in statements {
-                // A half-applied OPTIMIZE or REPAIR cannot be undone by retrying, so Stop never reaches it.
-                let result = try await DatabaseManager.shared.withScopedDriver(
-                    scope: scope,
+                try Task.checkCancellation()
+                // Stop is the person's choice, confirmed with what it can cost, so it cancels on the server too.
+                let result = try await DatabaseManager.shared.withCancellableRead(
+                    scope: runScope,
                     route: route,
-                    cancellation: .protectedWrite
+                    workload: .bulk
                 ) { scopedDriver in
                     try await scopedDriver.execute(query: sql)
                 }
                 results.append(result)
             }
+            if Task.isCancelled, MaintenanceResultNote.reportsError(results) {
+                return .stopped
+            }
             AccessibilityAnnouncement.post(String(format: String(localized: "%@ completed"), operation.name))
             return .succeeded(note: MaintenanceResultNote.note(from: results), duration: started.duration(to: .now))
         } catch {
+            guard !Task.isCancelled else { return .stopped }
             return .failed(
                 ErrorPresentationMapper.presentation(for: error, title: failureTitle)
                     ?? ErrorPresentation(title: failureTitle, message: error.localizedDescription)
@@ -554,6 +564,16 @@ internal enum MaintenanceResultNote {
     static func note(from results: [QueryResult]) -> String? {
         let notes = results.flatMap(noteLines(in:))
         return notes.isEmpty ? nil : notes.joined(separator: "\n")
+    }
+
+    // MySQL and MariaDB answer a killed OPTIMIZE or REPAIR with an error row rather than an error.
+    static func reportsError(_ results: [QueryResult]) -> Bool {
+        results.contains { result in
+            guard let column = result.columns.firstIndex(where: { $0.lowercased() == "msg_type" }) else { return false }
+            return result.rows.contains { row in
+                column < row.count && row[column].asText?.caseInsensitiveCompare("error") == .orderedSame
+            }
+        }
     }
 
     private static func noteLines(in result: QueryResult) -> [String] {

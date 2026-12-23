@@ -384,6 +384,7 @@ struct TableHealthViewModelTests {
         await viewModel.refresh()
         #expect(viewModel.loadError == "No active connection")
         #expect(viewModel.report == nil)
+        #expect(viewModel.notices.isEmpty)
         #expect(metadata.server.queries.isEmpty)
 
         metadata.leaseFails = false
@@ -403,6 +404,12 @@ struct TableHealthViewModelTests {
 
         #expect(viewModel.report?.findingCount == 1)
         #expect(viewModel.loadError != nil)
+        #expect(viewModel.notices.map(\.title) == [String(localized: "Couldn't Refresh Table Health")])
+        #expect(viewModel.notices.first?.detail == "No active connection")
+
+        metadata.leaseFails = false
+        await viewModel.refresh()
+        #expect(viewModel.notices.isEmpty)
     }
 
     @Test("A check that fails on refresh keeps its findings and its selection, under the error")
@@ -546,6 +553,7 @@ struct TableHealthViewModelTests {
         #expect(viewModel.report?.findingCount == 1)
         #expect(viewModel.storeError == "The disk is full")
         #expect(viewModel.loadError == nil)
+        #expect(viewModel.notices.map(\.detail) == ["The disk is full"])
 
         history.failsWrites = false
         await viewModel.refresh()

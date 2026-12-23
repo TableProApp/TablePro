@@ -229,7 +229,7 @@ struct ToolPanelHeader<Accessory: View>: View {
 
     private func staleNotice(_ message: String) -> some View {
         HStack(spacing: 4) {
-            // Merged apart from Retry, which a merged element would swallow as one more line of text.
+            // Merged apart from Try Again, which a merged element would swallow as one more line of text.
             HStack(spacing: 4) {
                 Image(systemName: NoticeSeverity.warning.symbolName)
                     .foregroundStyle(NoticeSeverity.warning.tint)
@@ -241,7 +241,7 @@ struct ToolPanelHeader<Accessory: View>: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(String(format: String(localized: "Couldn't refresh. %@"), RevealedText(message).plainText))
             if let retry {
-                Button(String(localized: "Retry"), action: retry)
+                Button(String(localized: "Try Again"), action: retry)
                     .controlSize(.small)
             }
         }
@@ -256,7 +256,7 @@ extension ToolPanelHeader where Accessory == EmptyView {
     }
 }
 
-// One line for a panel too short for a state pane: the words, and Retry when the read failed.
+// One line for a panel too short for a state pane: the words, and Try Again when the read failed.
 struct ToolPanelInlineState: View {
     let state: ToolPanelState
     let loading: String
@@ -279,7 +279,7 @@ struct ToolPanelInlineState: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .textSelection(.enabled)
-                Button(String(localized: "Retry"), action: retry)
+                Button(String(localized: "Try Again"), action: retry)
                     .controlSize(.small)
                     .accessibilityIdentifier("tool-panel-retry")
             case .loaded:

@@ -1392,7 +1392,7 @@ internal enum ExternalDisconnectRefusal {
 
     private static func loss(for kind: RunningWorkKind) -> Loss {
         switch kind {
-        case .query: return .query
+        case .query, .maintenance: return .query
         case .restore, .dataImport, .dataExport, .backup, .tableTransfer, .objectCopy: return .transfer
         case .agentReply: return .agentReply
         case .compareRun, .compareApply: return .comparison

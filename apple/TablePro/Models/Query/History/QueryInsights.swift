@@ -227,4 +227,27 @@ struct QueryInsightsSnapshot: Sendable, Equatable {
     )
 
     var isEmpty: Bool { totals.totalCount == 0 }
+
+    // The statement behind a row, or nil once a refresh has dropped it.
+    func query(for row: QueryInsightsRowID) -> String? {
+        switch row.panel {
+        case .mostRun: mostRun.first { $0.id == row.fingerprintHash }?.representativeQuery
+        case .slowest: slowest.first { $0.id == row.fingerprintHash }?.representativeQuery
+        case .regressions: regressions.first { $0.id == row.fingerprintHash }?.representativeQuery
+        case .failures: failures.first { $0.id == row.fingerprintHash }?.representativeQuery
+        }
+    }
+}
+
+enum QueryInsightsPanel: Hashable, Sendable {
+    case mostRun
+    case slowest
+    case regressions
+    case failures
+}
+
+// One query can lead several panels, so a selected row is named by its panel as well.
+struct QueryInsightsRowID: Hashable, Sendable {
+    let panel: QueryInsightsPanel
+    let fingerprintHash: Int64
 }
