@@ -572,10 +572,9 @@ extension ERDiagramViewModel {
     func previewStagedEdits(coordinator: MainContentCoordinator) async {
         await awaitPendingStaging()
         guard let edits = editsIfCreated, edits.hasChanges else { return }
-        let statements = await edits.previewStatements()
+        let review = await edits.reviewStatements()
         guard coordinator.activeSheet == nil else { return }
-        coordinator.toolbarState.previewStatements = statements
-        coordinator.activeSheet = .sqlPreview
+        coordinator.presentChangeReview(review.statements, failure: review.failure)
     }
 
     func discardStagedEdits() {

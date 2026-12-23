@@ -68,8 +68,11 @@ struct SQLReviewSheet: View {
     var showsStatementsVerbatim = false
     var warning: String?
     var failure: String?
+    var failureTitle = String(localized: "Couldn't Run the Statement")
     var primaryAction: PrimaryAction?
     var onOpenInEditor: (() -> Void)?
+    // Off in a decision window, which sizes the review from its own measure (`DialogScaffold`).
+    var fillsHeight = true
 
     @State private var prepared: Prepared?
     @State private var isExecuting = false
@@ -96,26 +99,31 @@ struct SQLReviewSheet: View {
     static let shownRows = 3...24
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-
-            Divider()
-
-            content
-                .statementPreviewHeight(
-                    for: statements, width: Self.width - 2 * Self.contentPadding, padding: Self.contentPadding
-                )
-
-            Divider()
-
-            footer
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+        DialogScaffold(
+            title ?? String(localized: "Review Changes"),
+            lead: subtitle,
+            fillsHeight: fillsHeight
+        ) {
+            VStack(alignment: .leading) {
+                if let failure {
+                    InlineErrorBanner(message: failure, title: failureTitle)
+                }
+                if !statements.isEmpty {
+                    statementSection
+                } else if failure == nil {
+                    // A review refused for a reason has nothing to list, but the work it was made from is still staged.
+                    emptyState
+                }
+            }
+        } auxiliary: {
+            if let onOpenInEditor {
+                Button(String(localized: "Open in Query Editor"), action: onOpenInEditor)
+                    .disabled(statements.isEmpty || isExecuting)
+            }
+        } actions: {
+            actions
         }
-        .frame(width: Self.width)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .fittedSheet(minWidth: Self.width, idealWidth: Self.width)
         // Cancel is off while the statements run, and so is Escape: what they answer shows up here.
         .onExitCommand {
             guard !isExecuting else { return }
@@ -125,18 +133,43 @@ struct SQLReviewSheet: View {
     }
 
     @ViewBuilder
-    private var content: some View {
-        if statements.isEmpty {
-            // A review refused for a reason has nothing to list, but the work it was made from is still staged.
-            if failure == nil { emptyState } else { Color.clear }
-        } else if let prepared {
-            editor(for: prepared)
-                .padding(Self.contentPadding)
+    private var statementSection: some View {
+        HStack {
+            Text("^[\(statements.count) statement](inflect: true)")
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button(action: copyAll) {
+                Label(String(localized: "Copy All"), systemImage: "doc.on.doc")
+            }
+            .controlSize(.small)
+            .disabled(prepared == nil)
+        }
+        statementArea
+            .statementPreviewHeight(for: statements, width: Self.width - 2 * Self.contentPadding)
+        if prepared?.mode == .truncated {
+            note(String(localized: "Output truncated for display"), systemImage: "info.circle")
+        }
+        if let warning {
+            note(warning, systemImage: "exclamationmark.triangle")
+        }
+    }
+
+    @ViewBuilder
+    private var statementArea: some View {
+        if let prepared {
+            SQLStatementPreview(prepared: prepared, databaseType: databaseType)
         } else {
             ProgressView()
                 .controlSize(.small)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func note(_ text: String, systemImage: String) -> some View {
+        Label(text, systemImage: systemImage)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func prepare() async {
@@ -245,105 +278,31 @@ struct SQLReviewSheet: View {
         )
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(title ?? defaultTitle)
-                    .font(.body.weight(.semibold))
-                if !statements.isEmpty {
-                    Text("(^[\(statements.count) statement](inflect: true))")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if !statements.isEmpty {
-                    Button(action: copyAll) {
-                        Label(String(localized: "Copy All"), systemImage: "doc.on.doc")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(prepared == nil)
-                }
-            }
-            if let subtitle {
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    private var defaultTitle: String {
-        String(
-            format: String(localized: "%@ Preview"),
-            PluginManager.shared.queryLanguageName(for: databaseType)
-        )
-    }
-
     private var emptyState: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "doc.plaintext")
-                .font(.title)
-                .foregroundStyle(.tertiary)
-            Text(String(localized: "No pending changes"))
-                .font(.body)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        StatePane(.empty(PaneState.Empty(
+            title: String(localized: "No Pending Changes"),
+            systemImage: "doc.plaintext"
+        )))
+        .frame(minHeight: 160)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sql-review-empty")
     }
 
-    private func editor(for prepared: Prepared) -> some View {
-        SQLStatementPreview(prepared: prepared, databaseType: databaseType)
-    }
-
     @ViewBuilder
-    private var footer: some View {
-        VStack(spacing: 8) {
-            if let failure {
-                InlineErrorBanner(message: failure)
-            }
-            HStack(spacing: 12) {
-                if let onOpenInEditor {
-                    Button(String(localized: "Open in Query Editor"), action: onOpenInEditor)
-                        .controlSize(.small)
-                        .disabled(statements.isEmpty || isExecuting)
-                }
-                if prepared?.mode == .truncated {
-                    Label(
-                        String(localized: "Output truncated for display"),
-                        systemImage: "info.circle"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-                if let warning {
-                    Label(warning, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer()
-
-                if isExecuting {
-                    ProgressView().controlSize(.small)
-                }
-                if let primaryAction {
-                    Button(String(localized: "Cancel"), role: .cancel) { isPresented = false }
-                        .keyboardShortcut(for: primaryAction.keys.cancel)
-                        .secondaryActionStyle()
-                        .disabled(isExecuting)
-                    executeButton(primaryAction)
-                        .keyboardShortcut(for: primaryAction.keys.primary)
-                } else {
-                    Button(String(localized: "Done")) { isPresented = false }
-                        .keyboardShortcut(.cancelAction)
-                }
-            }
+    private var actions: some View {
+        if isExecuting {
+            ProgressView().controlSize(.small)
+        }
+        if let primaryAction {
+            Button(String(localized: "Cancel"), role: .cancel) { isPresented = false }
+                .keyboardShortcut(for: primaryAction.keys.cancel)
+                .secondaryActionStyle()
+                .disabled(isExecuting)
+            executeButton(primaryAction)
+                .keyboardShortcut(for: primaryAction.keys.primary)
+        } else {
+            Button(String(localized: "Done")) { isPresented = false }
+                .keyboardShortcut(.cancelAction)
         }
     }
 
@@ -383,12 +342,30 @@ struct SQLReviewSheet: View {
     }
 }
 
+extension SQLReviewSheet {
+    // Save builds the same statements again, so a review that couldn't build them offers no save.
+    static func changeReview(
+        isPresented: Binding<Bool>,
+        state: ConnectionToolbarState,
+        save: PrimaryAction?
+    ) -> SQLReviewSheet {
+        SQLReviewSheet(
+            isPresented: isPresented,
+            statements: state.previewStatements,
+            databaseType: state.databaseType,
+            failure: state.previewFailure,
+            failureTitle: String(localized: "Couldn't Build the Statements"),
+            primaryAction: state.previewFailure == nil ? save : nil
+        )
+    }
+}
+
 extension View {
     // Measured from the statements, but a short screen takes rows off it rather than push the buttons out of the window.
-    func statementPreviewHeight(for statements: [String], width: CGFloat, padding: CGFloat = 0) -> some View {
-        let ideal = SQLReviewSheet.statementHeight(for: statements, width: width) + 2 * padding
+    func statementPreviewHeight(for statements: [String], width: CGFloat) -> some View {
+        let ideal = SQLReviewSheet.statementHeight(for: statements, width: width)
         return frame(
-            minHeight: SQLReviewSheet.minimumStatementHeight(width: width) + 2 * padding,
+            minHeight: SQLReviewSheet.minimumStatementHeight(width: width),
             idealHeight: ideal,
             maxHeight: ideal
         )

@@ -30,7 +30,7 @@ extension DatabaseManager {
     ///
     /// The driver is asked `schemaChangeRefusalBeforeWriting` on the same connection, after the
     /// user has confirmed and before the first statement, which is the only point a check that
-    /// reads the data belongs: SQL Preview composes the same script and must not pay for it. It is
+    /// reads the data belongs: Review Changes composes the same script and must not pay for it. It is
     /// asked `schemaChangeShortfallAfterWriting` after the last one, because a statement that
     /// succeeds over many rows can still miss one another client wrote while it ran.
     ///

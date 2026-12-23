@@ -342,7 +342,7 @@ enum CommandRegistry {
             )
         case .previewSQL:
             Command(
-                action, String(localized: "Preview SQL"), .editor, context: .editor,
+                action, String(localized: "Review Changes"), .editor, context: .editor,
                 key: .character("p", command: true, shift: true)
             )
         case .toggleQueryParameters:

@@ -39,7 +39,7 @@ enum ERDiagramEditError: LocalizedError, Equatable {
     }
 }
 
-// Each edited table stages on a Structure tab session of its own, so Preview SQL and Save run the
+// Each edited table stages on a Structure tab session of its own, so Review Changes and Save run the
 // Structure tab's statement generator, Safe Mode check, confirmation and SQLite rebuild review.
 @MainActor
 final class ERDiagramSchemaEdits {
@@ -479,20 +479,31 @@ final class ERDiagramSchemaEdits {
         onChange?()
     }
 
-    // MARK: - Preview and Save
+    // MARK: - Review and Save
 
-    func previewStatements() async -> [String] {
+    struct Review: Equatable {
         var statements: [String] = []
+        // One line per table whose statements couldn't be built, by its name.
+        var failure: String?
+    }
+
+    func reviewStatements() async -> Review {
+        var statements: [String] = []
+        var failures: [String] = []
         for table in orderedForSave {
             guard let session = sessions[table] else { continue }
             do {
                 let plan = try await session.stagedSavePlan(for: session.changeManager.getChangesArray())
                 statements += plan.displayStatements
             } catch {
-                statements.append("-- Error generating SQL: \(error.localizedDescription)")
+                failures.append(String(
+                    format: String(localized: "“%1$@”: %2$@", comment: "A table and why its statements couldn't be built"),
+                    table.text,
+                    error.localizedDescription
+                ))
             }
         }
-        return statements
+        return Review(statements: statements, failure: failures.isEmpty ? nil : failures.joined(separator: "\n"))
     }
 
     struct SaveResult: Equatable {
