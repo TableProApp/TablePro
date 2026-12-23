@@ -43,7 +43,7 @@ The app opened only `tablepro://share` links and only the files File > Open pick
 - The link grammar is logic both apps need, so it is the core's, as the share link rule is.
 - A URL from any web page fills a form instead of connecting, so nothing reaches a server the user has not looked at.
 - `AppNotificationManager` and `FlashWindowEx` are what Windows offers an app for this; no custom popup.
-- Stock WinUI controls for the editors and the JSON view: MenuFlyout with radio and toggle items, Flyout, CalendarView, TimePicker, SelectorBar, TextBox and TreeView.
+- Stock WinUI controls for the editors and the JSON view: MenuFlyout with radio items, Flyout, CheckBox, CalendarView, TimePicker, SelectorBar, TextBox and TreeView.
 - The JSON is written with `Utf8JsonWriter` and `JsonDocument`, which keep key order and exact numbers and need no reflection under Native AOT.
 
 ## Consequences
