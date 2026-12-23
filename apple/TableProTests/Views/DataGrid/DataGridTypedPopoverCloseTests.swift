@@ -192,6 +192,42 @@ struct DataGridTypedPopoverCloseTests {
         #expect(!DataGridViewController.isCancelEvent(nil))
     }
 
+    // MARK: - Set
+
+    private func setGrid(_ value: PluginCellValue) -> EditingGrid {
+        EditingGrid(rows: TableRows.from(
+            queryRows: [[.text("1"), value]],
+            columns: ["id", "flags"],
+            columnTypes: [.integer(rawType: "INT"), .set(rawType: "SET('a','b','c')", values: ["a", "b", "c"])],
+            columnEnumValues: ["flags": ["a", "b", "c"]]
+        ))
+    }
+
+    @Test("A set opens one popover that takes several picks and stages them as one edit")
+    func setTakesSeveralPicksInOneOpening() throws {
+        let grid = setGrid(.text("a"))
+        defer { grid.tearDown() }
+        let (popover, session) = try open(GridCoord(row: 0, displayColumn: 1), in: grid)
+
+        session.draft = "a,b"
+        session.draft = "a,b,c"
+        #expect(grid.owner.commits.isEmpty)
+        #expect(clickOutside(popover, in: grid))
+
+        #expect(committedText(grid) == ["a,b,c"])
+    }
+
+    @Test("Closing the set popover over a NULL nobody touched keeps it NULL")
+    func untouchedNullSetStaysNull() throws {
+        let grid = setGrid(.null)
+        defer { grid.tearDown() }
+        let (popover, _) = try open(GridCoord(row: 0, displayColumn: 1), in: grid)
+
+        #expect(clickOutside(popover, in: grid))
+
+        #expect(grid.owner.commits.isEmpty)
+    }
+
     // MARK: - Detach
 
     @Test("Dragging the JSON popover off its cell moves the draft into the JSON window, which stages it on close")

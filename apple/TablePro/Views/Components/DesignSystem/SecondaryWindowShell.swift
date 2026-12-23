@@ -124,6 +124,18 @@ internal final class SecondaryWindowToolbar: NSObject, NSToolbarDelegate, NSTool
         toolbar.delegate = self
     }
 
+    // Every command follows one condition. AppKit validates a toolbar after events, and a value that finishes loading
+    // is none, so a change asks for it.
+    func enableCommands(while condition: CurrentValueSubject<Bool, Never>) {
+        isCommandEnabled = { _ in condition.value }
+        condition
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak toolbar = self.toolbar] _ in toolbar?.validateVisibleItems() }
+            .store(in: &subscriptions)
+    }
+
     private static func toolbarIdentifier(of item: Item) -> NSToolbarItem.Identifier {
         switch item {
         case .modes(let identifier, _, _, _), .button(let identifier, _, _, _), .menu(let identifier, _, _, _, _, _):

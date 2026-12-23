@@ -7,16 +7,24 @@ import Combine
 import SwiftUI
 import TableProTheme
 
-internal enum BinaryValueViewMode: Hashable {
+internal enum BinaryValueViewMode: CaseIterable, Hashable {
     case tree
     case text
     case hex
 }
 
 internal struct BinaryValueViewerView: View {
+    // A value window's toolbar holds the views, which exist only once the value decodes.
+    struct WindowSwitcher {
+        let modes: CurrentValueSubject<Int, Never>
+        let isDecoded: CurrentValueSubject<Bool, Never>
+    }
+
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let data: Data
     let format: BinaryValueFormat
+    // Nil keeps the switcher in a bar over the content, where the view is part of a larger one.
+    let windowSwitcher: WindowSwitcher?
 
     @State private var viewMode: BinaryValueViewMode = .tree
     @State private var document: BinaryValueDocument?
@@ -25,36 +33,57 @@ internal struct BinaryValueViewerView: View {
     @State private var searchText = ""
     @State private var schemaRevision = 0
 
-    init(data: Data, format: BinaryValueFormat) {
+    init(data: Data, format: BinaryValueFormat, windowSwitcher: WindowSwitcher? = nil) {
         self.data = data
         self.format = format
+        self.windowSwitcher = windowSwitcher
+    }
+
+    static var modeTitles: [String] {
+        [String(localized: "Tree"), String(localized: "Text"), String(localized: "Hex")]
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            toolbar
-            Divider()
+        chromed
+            .task(id: TaskKey(data: data, format: format, schemaRevision: schemaRevision)) {
+                await decode()
+            }
+            // Matched on the format, not the document: a decode still running may be about to report it missing.
+            .onReceive(NotificationCenter.default.publisher(for: AvroSchemaStore.didRestoreSchema).receive(on: RunLoop.main)) { notification in
+                guard case .avro(let schemaID) = format,
+                      notification.userInfo?[AvroSchemaStore.schemaIDKey] as? String == schemaID else { return }
+                schemaRevision += 1
+            }
+            .onReceive(NotificationCenter.default.publisher(for: ProtobufSchemaStore.didRestoreSchema).receive(on: RunLoop.main)) { notification in
+                guard case .protobufSchema(let schemaID, _) = format,
+                      notification.userInfo?[ProtobufSchemaStore.schemaIDKey] as? String == schemaID else { return }
+                schemaRevision += 1
+            }
+            .onReceive(NotificationCenter.default.publisher(for: SchemaRegistryCache.didChange).receive(on: RunLoop.main)) { notification in
+                guard case .schemaRegistry(let connectionID) = format,
+                      notification.userInfo?[SchemaRegistryCache.connectionIDKey] as? UUID == connectionID else { return }
+                schemaRevision += 1
+            }
+    }
+
+    @ViewBuilder
+    private var chromed: some View {
+        if let windowSwitcher {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .task(id: TaskKey(data: data, format: format, schemaRevision: schemaRevision)) {
-            await decode()
-        }
-        // Matched on the format, not the document: a decode still running may be about to report it missing.
-        .onReceive(NotificationCenter.default.publisher(for: AvroSchemaStore.didRestoreSchema).receive(on: RunLoop.main)) { notification in
-            guard case .avro(let schemaID) = format,
-                  notification.userInfo?[AvroSchemaStore.schemaIDKey] as? String == schemaID else { return }
-            schemaRevision += 1
-        }
-        .onReceive(NotificationCenter.default.publisher(for: ProtobufSchemaStore.didRestoreSchema).receive(on: RunLoop.main)) { notification in
-            guard case .protobufSchema(let schemaID, _) = format,
-                  notification.userInfo?[ProtobufSchemaStore.schemaIDKey] as? String == schemaID else { return }
-            schemaRevision += 1
-        }
-        .onReceive(NotificationCenter.default.publisher(for: SchemaRegistryCache.didChange).receive(on: RunLoop.main)) { notification in
-            guard case .schemaRegistry(let connectionID) = format,
-                  notification.userInfo?[SchemaRegistryCache.connectionIDKey] as? UUID == connectionID else { return }
-            schemaRevision += 1
+                .onReceive(windowSwitcher.modes) { index in
+                    let modes = BinaryValueViewMode.allCases
+                    let mode = modes.indices.contains(index) ? modes[index] : .tree
+                    if mode != viewMode { viewMode = mode }
+                }
+                .onChange(of: isDecoded) { windowSwitcher.isDecoded.send($0) }
+        } else {
+            VStack(spacing: 0) {
+                toolbar
+                Divider()
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 

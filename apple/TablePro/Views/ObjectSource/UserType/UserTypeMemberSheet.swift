@@ -103,12 +103,13 @@ struct UserTypeMemberSheet: View {
                 .disabled(!canRenameField)
                 .accessibilityIdentifier("user-type-field-name")
             LabeledContent(String(localized: "Type:")) {
-                SuggestionComboBox(
-                    suggestions: { typeSuggestions },
-                    placeholder: "integer",
-                    accessibilityLabel: String(localized: "Type"),
-                    accessibilityIdentifier: "user-type-field-type",
-                    value: $secondText
+                TypeField(
+                    label: String(localized: "Type"),
+                    text: $secondText,
+                    identifier: "user-type-field-type",
+                    databaseType: databaseType,
+                    scope: model.scope,
+                    prompt: "integer"
                 )
                 .disabled(!canRetypeField)
             }
@@ -136,10 +137,6 @@ struct UserTypeMemberSheet: View {
     private var canRetypeField: Bool {
         if case .editField = sheet { return model.support.changeFieldType }
         return true
-    }
-
-    private var typeSuggestions: [String] {
-        PluginManager.shared.columnTypesByCategory(for: databaseType).values.flatMap { $0 }.sorted()
     }
 
     private func seed() {
