@@ -422,6 +422,9 @@ struct RowGridLineStyle {
     let selectionWidth: CGFloat
 }
 
+// Mixed rather than see-through: a pinned cell in it covers the columns scrolled under it.
+private let selectedRowFill = Color(.systemBackground).mix(with: .accentColor, by: 0.2)
+
 struct RowGridLine<CellMenu: View, RowPreview: View>: View {
     let columns: [ColumnInfo]
     let values: [String?]
@@ -436,7 +439,7 @@ struct RowGridLine<CellMenu: View, RowPreview: View>: View {
 
     // Opaque, so the pinned cells still cover the columns scrolled under them.
     private var background: Color {
-        isSelected == true ? Color(.systemGray5) : Color(.systemBackground)
+        isSelected == true ? selectedRowFill : Color(.systemBackground)
     }
 
     var body: some View {
@@ -458,7 +461,7 @@ struct RowGridLine<CellMenu: View, RowPreview: View>: View {
             }
         }
         .frame(width: width, alignment: .leading)
-        .background(isSelected == true ? Color(.systemGray5) : Color.clear)
+        .background(isSelected == true ? selectedRowFill : Color.clear)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Color(.separator)).frame(height: style.hairline)
         }

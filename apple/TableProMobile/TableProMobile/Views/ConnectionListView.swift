@@ -97,11 +97,6 @@ struct ConnectionListView: View {
         editMode == .active
     }
 
-    // The title menu takes the room of one bar item, so Edit moves into More and "+" stays on the bar.
-    private var foldsEditIntoMore: Bool {
-        !appState.projects.isEmpty
-    }
-
     private var hasLibraryItems: Bool {
         !appState.connections.isEmpty || !appState.groups.isEmpty
     }
@@ -175,8 +170,7 @@ struct ConnectionListView: View {
                 .modifier(ProjectTitleModifier(
                     activeProject: appState.activeProject,
                     projects: appState.orderedProjects,
-                    selection: activeProjectBinding,
-                    manage: { presenter.present(.projects) }
+                    selection: activeProjectBinding
                 ))
                 .toolbar { toolbarContent }
                 .onChange(of: libraryMenuSignature, initial: true) { publishLibraryMenu() }
@@ -709,10 +703,8 @@ struct ConnectionListView: View {
             }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if !(foldsEditIntoMore && isEditing) {
-                moreMenu
-            }
-            if hasLibraryItems, !foldsEditIntoMore || isEditing {
+            moreMenu
+            if hasLibraryItems {
                 editButton
             }
             Button {
@@ -832,12 +824,6 @@ struct ConnectionListView: View {
 
     private var moreMenu: some View {
         Menu {
-            if foldsEditIntoMore, hasLibraryItems {
-                Section {
-                    editButton
-                }
-            }
-
             Picker(selection: sortModeBinding) {
                 ForEach(LibrarySortMode.allCases, id: \.self) { mode in
                     Text(mode.mobileTitle).tag(mode)
@@ -1320,7 +1306,6 @@ private struct ProjectTitleModifier: ViewModifier {
     let activeProject: ConnectionProject?
     let projects: [ConnectionProject]
     let selection: Binding<UUID?>
-    let manage: () -> Void
 
     func body(content: Content) -> some View {
         if projects.isEmpty {
@@ -1338,9 +1323,6 @@ private struct ProjectTitleModifier: ViewModifier {
                         }
                     }
                     .pickerStyle(.inline)
-                    Button(action: manage) {
-                        Label("Manage Projects…", systemImage: "square.stack")
-                    }
                 }
         }
     }
