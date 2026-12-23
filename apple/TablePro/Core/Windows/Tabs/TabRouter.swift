@@ -63,7 +63,7 @@ internal final class TabRouter {
 
         case .openTable(let id, let database, let schema, let table, let isView, let objectType):
             try await openTable(
-                connectionId: id, transientConnection: nil,
+                connectionId: id,
                 database: database, schema: schema, table: table, isView: isView, objectType: objectType
             )
 
@@ -195,15 +195,16 @@ internal final class TabRouter {
     // MARK: - Table
 
     private func openTable(
-        connectionId: UUID, transientConnection: DatabaseConnection? = nil,
+        connectionId: UUID, approvedConnection: DatabaseConnection? = nil,
         database: String?, schema: String?, table: String, isView: Bool,
         objectType: TableInfo.TableType? = nil,
         initialFilterState: TabFilterState? = nil,
         passwordOverride: String? = nil, sshPasswordOverride: String? = nil
     ) async throws {
         let connection: DatabaseConnection
-        if let transientConnection {
-            connection = transientConnection
+        // The one the alert named: read again from the library, it could have moved to another server meanwhile.
+        if let approvedConnection {
+            connection = approvedConnection
         } else if let stored = ConnectionStorage.shared.loadConnections().first(where: { $0.id == connectionId }) {
             connection = stored
         } else {
@@ -360,7 +361,7 @@ internal final class TabRouter {
         try await failuresShownInWindow(of: connection.id) {
             try await openTable(
                 connectionId: connection.id,
-                transientConnection: isTransient ? connection : nil,
+                approvedConnection: connection,
                 database: Self.linkedTableDatabase(
                     parsed, openedDatabase: DatabaseManager.shared.session(for: connection.id)?.openedDatabase
                 ),

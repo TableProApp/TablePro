@@ -202,16 +202,12 @@ extension DatabaseManager {
             session.recovery = nil
             disconnectReasons.removeValue(forKey: connection.id)
             markSessionVerified(connection.id)
-            if let passwordOverride, !connection.usesIAMToken {
-                session.cachedPassword = passwordOverride
-                // Only once it authenticated: a mistyped answer shared with the profile locked every connection out.
-                if promptsForPassword {
-                    promptedPasswords[promptCacheKey] = passwordOverride
-                    if let record = PasswordPromptRecord.current, record.remember, let typedFor = record.destination {
-                        rememberPromptedPassword(passwordOverride, for: connection, typedFor: typedFor)
-                    }
-                }
-            }
+            // Of this dial alone: one an earlier link carried could belong to a server the row has since left.
+            session.cachedPassword = connection.usesIAMToken ? nil : passwordOverride
+            keepPromptAnswer(
+                session.cachedPassword, typed: promptsForPassword, linked: incomingPasswordOverride != nil,
+                for: connection, key: promptCacheKey
+            )
             setSession(session, for: connection.id)
 
             // Before `finish`, so the clear is still the current attempt's to make.
@@ -246,23 +242,49 @@ extension DatabaseManager {
         }
     }
 
-    private func resolvePasswordOverride(
+    // Only once it authenticated: a mistyped answer shared with the profile locked every connection out.
+    private func keepPromptAnswer(
+        _ password: String?,
+        typed: Bool,
+        linked: Bool,
+        for connection: DatabaseConnection,
+        key: PromptedPasswordKey
+    ) {
+        guard let password else { return }
+        if typed {
+            promptedPasswords[key] = password
+            if let record = PasswordPromptRecord.current, record.remember, let typedFor = record.destination {
+                rememberPromptedPassword(password, for: connection, typedFor: typedFor)
+            }
+        } else if linked, promptedPasswords[key] != password {
+            // The link's password worked where the last answer may not, and a redial reads that answer first.
+            promptedPasswords[key] = nil
+        }
+    }
+
+    // Whether the password was typed into the prompt says whether later connects may reuse it: one a link carries was
+    // approved for that link's server alone, and a credential profile would hand it to every connection on it.
+    internal func resolvePasswordOverride(
         for connection: DatabaseConnection,
         incoming: String?,
         attempt: Int
     ) async throws -> (String?, Bool, PromptedPasswordKey) {
         let promptsForPassword = ConnectionCredentialResolver.promptsForPassword(connection)
         let promptCacheKey = Self.promptCacheKey(for: connection)
-        guard incoming == nil, promptsForPassword, !pluginManager.hidesPassword(for: connection) else {
-            return (incoming, promptsForPassword, promptCacheKey)
+        guard incoming == nil else { return (incoming, false, promptCacheKey) }
+        guard promptsForPassword, !pluginManager.hidesPassword(for: connection) else {
+            return (nil, promptsForPassword, promptCacheKey)
         }
         // A session's answer is reused only while the connection still dials where it was typed for.
         let session = activeSessions[connection.id]
         let sessionPassword = session?.connection.destination.digest == connection.dialedDestination.digest
             ? session?.cachedPassword
             : nil
-        if let cached = promptedPasswords[promptCacheKey] ?? sessionPassword {
+        if let cached = promptedPasswords[promptCacheKey] {
             return (cached, promptsForPassword, promptCacheKey)
+        }
+        if let sessionPassword {
+            return (sessionPassword, false, promptCacheKey)
         }
 
         let isApiOnly = pluginManager.connectionMode(for: connection.type) == .apiOnly
