@@ -34,6 +34,12 @@ internal enum ConnectionFailureClassifier {
         return .failed(info(for: error))
     }
 
+    // The alert's title where the pane that names the connection isn't on screen.
+    internal static func alertTitle(connectionName: String?) -> String {
+        guard let connectionName, !connectionName.isEmpty else { return String(localized: "Couldn't Connect") }
+        return String(format: String(localized: "Couldn't Connect to “%@”"), connectionName)
+    }
+
     internal static func endReason(for error: Error, canEditConnection: Bool) -> ConnectionEndReason? {
         switch outcome(for: error, canEditConnection: canEditConnection) {
         case .cancelled, .declined:

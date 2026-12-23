@@ -470,6 +470,7 @@ struct ConnectionSwitcherPopover: View {
     /// one between windows belongs to the connections strip, which owns that arrangement.
     private func switchTo(connectionId: UUID) {
         let opensNewWindow = NSApp.currentEvent?.modifierFlags.contains(.command) == true
+        let name = sections.flatMap(\.items).first { $0.id == connectionId }?.connection.name
         dismiss()
         Task {
             do {
@@ -485,7 +486,7 @@ struct ConnectionSwitcherPopover: View {
                     guard !WindowManager.shared.hasOpenWindow(for: connectionId) else { return }
                     AlertHelper.showError(
                         error,
-                        title: String(localized: "Couldn't Connect"),
+                        title: ConnectionFailureClassifier.alertTitle(connectionName: name),
                         window: NSApp.keyWindow
                     )
                 }
