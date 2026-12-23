@@ -26,7 +26,7 @@ A plugin that's already built has to keep loading in a newer app, so PluginKit i
 - **What you can add:** a requirement with a default implementation (bridge it in `PluginDriverAdapter`), an initializer overload for a new field (mark the old one `@_disfavoredOverload`), or a case on an enum that isn't `@frozen`. Only freeze an enum whose cases will never grow.
 - **Every ABI change raises `TABLEPRO_PLUGINKIT_VERSION`** in `apple/Configs/PluginKit.xcconfig` to one past the highest kit a `v*` tag shipped, including tags on `release/*`. Later changes before the next tag share that number. A `release/*` line never raises it.
 - **A breaking change also raises `TABLEPRO_PLUGINKIT_MINIMUM_VERSION`** to the same number. Then the app refuses every plugin built before it.
-- `verify.sh abi [base]` compares the ABI with the tag that shipped the highest kit and says what the versions should be. CI runs it on a plugin change, and on a `release/*` pull request it allows no change at all.
+- `verify.sh abi [base]` compares the ABI with the tag that shipped the highest kit and says what the versions should be. CI runs it on a plugin change. On a `release/*` line, for a pull request or a push, it allows no change at all.
 - `TableProPluginKitVersion` stays an `<integer>` in each `Info.plist`, because shipped apps read it as one. That's why the source file fails `plutil -lint`.
 
 ## One PluginKit per process
