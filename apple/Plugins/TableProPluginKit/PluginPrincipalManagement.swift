@@ -47,6 +47,9 @@ public protocol PluginPrincipalManagement: AnyObject, Sendable {
     // the host's own answer fits.
     func revokeRefusal(changeSet: PluginPrincipalChangeSet) -> String?
 
+    // The same for `generateGrantSQL(changeSet:)`.
+    func grantRefusal(changeSet: PluginPrincipalChangeSet) -> String?
+
     // What `generateRevokeSQL(changeSet:)` reads for `principal` beyond the grants `fetchGrants(for:)` returned, as that
     // call last read it. A review keeps it, and a save whose own read finds other bytes is outdated. Nil where a revoke
     // reads nothing more.
@@ -75,6 +78,7 @@ public extension PluginPrincipalManagement {
     func principalDatabase() async throws -> String? { nil }
     func principalStatementsRefusal() async throws -> String? { nil }
     func revokeRefusal(changeSet: PluginPrincipalChangeSet) -> String? { nil }
+    func grantRefusal(changeSet: PluginPrincipalChangeSet) -> String? { nil }
     func revokeBasis(for principal: PluginPrincipalRef) -> Data? { nil }
     var returnsIssuedSecrets: Bool { false }
     func issuedSecret(of statement: String, columns: [String], rows: [[PluginCellValue]]) -> String? { nil }

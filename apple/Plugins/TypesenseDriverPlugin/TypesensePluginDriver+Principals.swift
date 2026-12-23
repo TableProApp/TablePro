@@ -88,6 +88,14 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
 
     func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]? { nil }
 
+    func grantRefusal(changeSet: PluginPrincipalChangeSet) -> String? { Self.privilegesRefusal }
+
+    func revokeRefusal(changeSet: PluginPrincipalChangeSet) -> String? { Self.privilegesRefusal }
+
+    private static var privilegesRefusal: String {
+        String(localized: "A key's privileges can't be changed here. To make a key with other privileges, run POST /keys in a query tab.")
+    }
+
     func issuedSecret(of statement: String, columns: [String], rows: [[PluginCellValue]]) -> String? {
         TypesenseApiKeys.createdValue(from: statement, answer: rows.first?.first?.asText)
     }

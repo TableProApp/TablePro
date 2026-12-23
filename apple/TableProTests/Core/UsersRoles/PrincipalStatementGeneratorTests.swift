@@ -45,7 +45,13 @@ private final class MockPrincipalDriver: PluginPrincipalManagement, @unchecked S
     }
 
     func generateGrantSQL(changeSet: PluginPrincipalChangeSet) -> [String]? {
-        ["GRANT TO \(changeSet.principal.name)"]
+        grantRefusal == nil ? ["GRANT TO \(changeSet.principal.name)"] : nil
+    }
+
+    var grantRefusal: String?
+
+    func grantRefusal(changeSet: PluginPrincipalChangeSet) -> String? {
+        grantRefusal
     }
 
     var revokeResult: [String]? = ["REVOKE FROM alice"]
@@ -86,6 +92,21 @@ struct PrincipalStatementGeneratorTests {
             "GRANT TO alice",
             "DROP ROLE bob"
         ])
+    }
+
+    @Test("A grant the driver cannot make refuses the review with the driver's reason")
+    func refusedGrantSaysWhy() {
+        let driver = MockPrincipalDriver()
+        driver.grantRefusal = "Set them when you make the key."
+        let change = PrincipalChange.modifyGrants(PluginPrincipalChangeSet(
+            principal: alice, grantsToAdd: [PluginGrantInfo(privilege: "search", scope: .server)]
+        ))
+
+        #expect {
+            try PrincipalStatementGenerator(driver: driver).generate(changes: [change])
+        } throws: { error in
+            error.localizedDescription.contains("Set them when you make the key.")
+        }
     }
 
     @Test("Drops and revokes are marked destructive")
