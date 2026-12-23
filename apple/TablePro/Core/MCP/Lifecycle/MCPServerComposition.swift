@@ -28,7 +28,10 @@ internal struct MCPServerComposition {
             pairingService: .shared,
             tokenRevoker: tokenStore
         )
-        let subscriptions = MCPSubscriptionRegistry()
+        let subscriptions = MCPSubscriptionRegistry(
+            listedConnections: MCPSubscriptionVisibility.listedConnections,
+            activeProjectScope: MCPAuthPolicy.defaultActiveProjectScope
+        )
         let services = MCPToolServices(
             connectionBridge: MCPConnectionBridge(),
             authPolicy: MCPAuthPolicy()

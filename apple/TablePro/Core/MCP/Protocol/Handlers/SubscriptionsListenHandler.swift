@@ -28,8 +28,9 @@ public struct SubscriptionsListenHandler: MCPMethodHandler {
             MCPSubscriptionNotification.acknowledgment(subscriptionId: subscriptionId, filter: honoured)
         )
 
+        let stream = MCPSubscriptionStream(subscriptionId: subscriptionId)
         let acknowledged = await subscriptions.open(
-            id: context.requestId,
+            stream,
             filter: honoured,
             responder: context.responder,
             principal: context.principal
@@ -41,23 +42,23 @@ public struct SubscriptionsListenHandler: MCPMethodHandler {
             """
         )
 
-        await awaitClosure(requestId: context.requestId, cancellation: context.cancellation)
+        await awaitClosure(stream, cancellation: context.cancellation)
 
         var closed = MCPResult.empty
         closed.meta.subscriptionId = context.requestId
         return closed
     }
 
-    private func awaitClosure(requestId: JsonRpcId, cancellation: MCPCancellationToken) async {
+    private func awaitClosure(_ stream: MCPSubscriptionStream, cancellation: MCPCancellationToken) async {
         let registry = subscriptions
         await cancellation.onCancel { _ in
-            await registry.close(id: requestId)
+            await registry.close(stream)
         }
         await withTaskCancellationHandler {
-            await registry.awaitClosure(id: requestId)
+            await registry.awaitClosure(stream)
         } onCancel: {
-            Task { await registry.close(id: requestId) }
+            Task { await registry.close(stream) }
         }
-        await registry.close(id: requestId)
+        await registry.close(stream)
     }
 }
