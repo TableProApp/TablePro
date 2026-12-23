@@ -108,6 +108,7 @@ struct ConnectionEditorStoreSSHAndProxiesTests {
             #expect(flagged == (store.missingJumpHostField(hop.id) != nil), "\(hop.host)")
         }
     }
+
     @Test("Focusing a hop selects it, so its fields are there for the keyboard and the pane's scroll")
     func focusSelectsTheHop() throws {
         let fixture = try ConnectionEditorStoreFixture()
