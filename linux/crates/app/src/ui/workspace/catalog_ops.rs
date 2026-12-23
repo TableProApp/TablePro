@@ -1105,7 +1105,7 @@ fn cluster_choice(
 
 /// A destructive catalog question as the HIG asks for one: Cancel first,
 /// the default and what Escape answers; the verb in red; the options as
-/// rows of a boxed list; and under Confirm Writes the statements, written
+/// rows of a boxed list; and under Ask First the statements, written
 /// again whenever an option changes.
 struct CatalogPrompt {
     dialog: adw::AlertDialog,

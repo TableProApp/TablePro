@@ -6,7 +6,7 @@
 import SwiftUI
 import TableProFFI
 
-// The reset rows of the account's keys page: a pending reset with its wait and its Cancel or Finish, the resets that
+// The reset rows of the account's keys page: a pending reset with its wait and its Stop or Finish, the resets that
 // ended, and the way to start one. Every device shows a pending reset (core ADR 0056, Reset, Proposal).
 internal struct ResetKeysSection: View {
     let model: ResetKeysModel
@@ -189,14 +189,14 @@ private struct ResetKeysRows: View {
         let asked = ResetKeysModel.date(reset.takenAtUs).formatted(date: .long, time: .shortened)
         if let device = reset.proposedBy {
             return String(
-                format: String(localized: "%1$@ asked to reset your keys on %2$@. It finishes on %3$@ unless you cancel it. If you didn't ask for this, cancel it now."),
+                format: String(localized: "%1$@ asked to reset your keys on %2$@. It finishes on %3$@ unless you stop it. If you didn't ask for this, stop it now."),
                 device,
                 asked,
                 finishes
             )
         }
         return String(
-            format: String(localized: "A device asked to reset your keys on %1$@. It finishes on %2$@ unless you cancel it. If you didn't ask for this, cancel it now."),
+            format: String(localized: "A device asked to reset your keys on %1$@. It finishes on %2$@ unless you stop it. If you didn't ask for this, stop it now."),
             asked,
             finishes
         )
@@ -204,8 +204,8 @@ private struct ResetKeysRows: View {
 
     private var activationTitle: String {
         model.pendingActivation?.kind == .startEmpty
-            ? String(localized: "Finish the reset and start empty?")
-            : String(localized: "Finish the reset?")
+            ? String(localized: "Finish the Reset and Start Empty?")
+            : String(localized: "Finish the Reset?")
     }
 
     private func activationMessage(_ reset: PendingResetInfo) -> String {

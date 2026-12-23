@@ -49,9 +49,9 @@ const ACTIONS: [(&str, ActionInput); 15] = [
     }),
 ];
 
-/// The actions a connection tree row or a toast fires for its own
+/// The actions a connection tree row, a pane or a toast fires for its own
 /// session, which take the session as their target (`session_target`).
-const SESSION_ACTIONS: [(&str, SessionInput); 12] = [
+const SESSION_ACTIONS: [(&str, SessionInput); 13] = [
     ("show-session", SessionWindowInput::ShowSession),
     ("disconnect-session", SessionWindowInput::DisconnectSession),
     ("stop-connecting", SessionWindowInput::StopConnecting),
@@ -64,6 +64,7 @@ const SESSION_ACTIONS: [(&str, SessionInput); 12] = [
     ("drop-database-in", SessionWindowInput::DropDatabaseIn),
     ("show-connect-failure", SessionWindowInput::ShowConnectFailure),
     ("forget-connect-failure", SessionWindowInput::ForgetConnectFailure),
+    ("edit-assistant-setting", SessionWindowInput::EditAssistantSetting),
 ];
 
 pub(super) fn install(window: &adw::ApplicationWindow, input: &InputSender<SessionWindowInput>) {
@@ -321,11 +322,10 @@ pub(super) fn sync(window: &adw::ApplicationWindow, page: SessionPage, failed: O
 
 #[cfg(test)]
 mod tests {
-    use libadwaita::prelude::*;
-
     use super::*;
     use crate::runtime::Delivery;
     use crate::test_support::wait_until;
+    use crate::ui::name_prompt::tests::ShownPrompt;
     use crate::ui::session_window::tests::{TestWindow, WAIT, editors};
 
     #[gtk4::test]
@@ -463,20 +463,10 @@ mod tests {
         let test = TestWindow::picker("NewGroupFromTheMenu");
 
         WidgetExt::activate_action(&test.window, "win.new-group", None).expect("win.new-group");
-        let mut dialog = None;
-        wait_until(WAIT, || {
-            dialog = crate::workspace::visible_alert(&test.window);
-            dialog.is_some()
-        })
-        .expect("the New Group dialog");
-        let dialog = dialog.expect("the New Group dialog");
-        assert_eq!(dialog.heading().as_deref(), Some("New Group"));
-        crate::test_support::descendants(&dialog)
-            .into_iter()
-            .find_map(|widget| widget.downcast::<adw::EntryRow>().ok())
-            .expect("the name row")
-            .set_text("Archive");
-        crate::test_support::respond(&dialog, "create");
+        let prompt = ShownPrompt::wait(&test.window);
+        assert_eq!(prompt.title(), "New Group");
+        prompt.entry.set_text("Archive");
+        prompt.submit();
 
         wait_until(WAIT, || {
             test.services.storage.connections().list_blocking().is_ok_and(|list| {

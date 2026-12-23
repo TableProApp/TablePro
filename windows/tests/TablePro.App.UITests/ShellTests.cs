@@ -1,4 +1,5 @@
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using FlaUI.Core.Tools;
 using FlaUI.Core.WindowsAPI;
@@ -46,6 +47,7 @@ public sealed partial class ShellTests
             AppSession.Wait,
             throwOnTimeout: false).Success;
         Assert.True(saved);
+        app.ShowSettingsPage("Updates");
         app.Find("AboutExpander");
     }
 
@@ -166,6 +168,47 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
+    public void TheTitleBarHidesAndShowsTheObjectPane(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        var toggle = app.Find("SidebarToggleButton");
+        Assert.Equal("Objects", toggle.Name);
+        Assert.Equal(ToggleState.On, toggle.Patterns.Toggle.Pattern.ToggleState.Value);
+
+        // A real click, since the title bar keeps a click for itself outside the areas it lets through.
+        app.Click(toggle, () => app.TryFind("ObjectTree") is null or { IsOffscreen: true });
+        Assert.Equal(ToggleState.Off, app.Find("SidebarToggleButton").Patterns.Toggle.Pattern.ToggleState.Value);
+
+        app.Chord(
+            () => app.TryFind("ObjectTree") is { IsOffscreen: false }, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_B);
+        Assert.Equal(ToggleState.On, app.Find("SidebarToggleButton").Patterns.Toggle.Pattern.ToggleState.Value);
+    }
+
+    // Its item stays selected on a sub-page, so choosing it again did nothing.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void SettingsComesBackFromItsSubPage(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        app.Click(app.Find("FileMenu"), () => app.TryFind("MenuSettings") is not null);
+        app.Click(app.Find("MenuSettings"), () => app.TryFind("SettingsPage") is not null);
+        app.ShowSettingsPage("Editor");
+        app.Find("ShortcutsCard").Patterns.Invoke.Pattern.Invoke();
+        Assert.True(Retry.WhileFalse(
+            () => app.TryFind("SettingsPage") is null, AppSession.Wait, throwOnTimeout: false).Success);
+
+        app.Click(app.Find("FileMenu"), () => app.TryFind("MenuSettings") is not null);
+        app.Click(app.Find("MenuSettings"), () => app.TryFind("SettingsPage") is not null);
+        // It comes back on the page the sub-page opened from.
+        app.Find("ShortcutsCard");
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
     public void AFailedConnectShowsRetryEditAndCopy(string theme)
     {
         using var app = AppSession.Launch(theme);
@@ -231,5 +274,106 @@ public sealed partial class ShellTests
         var status = AppSession.WaitForText(app.Find("FormStatus", form), value => value.Length > 0);
         Assert.Equal("Fix the marked fields", status);
         app.Screenshot("11-form-error", form);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheFormAsksForADatabaseWhereTheEngineNeedsOne(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
+        var form = app.WaitForWindow("New connection");
+        app.Click(app.Find("Engine_mysql", form), () => app.TryFind("HostBox", form) is not null, form);
+        app.Find("TestButton", form).AsButton().Invoke();
+
+        Assert.Equal("Fix the marked fields", AppSession.WaitForText(app.Find("FormStatus", form), value => value.Length > 0));
+        Assert.Equal("Required", app.Find("DatabaseBox", form).Properties.FullDescription.ValueOrDefault);
+        app.Screenshot("12-form-database-required", form);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void AFailedTestSaysWhyInABarOfItsOwn(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
+        var form = app.WaitForWindow("New connection");
+        app.Click(app.Find("Engine_postgres", form), () => app.TryFind("HostBox", form) is not null, form);
+        app.Find("HostBox", form).AsTextBox().Text = "127.0.0.1";
+        app.Find("PortBox", form).AsTextBox().Text = "1";
+        app.Find("UserBox", form).AsTextBox().Text = "nobody";
+        app.Find("TestButton", form).AsButton().Invoke();
+
+        var bar = app.Find("FormFailureBar", form);
+        app.Screenshot("13-form-test-failed", form);
+        AssertInside(form, bar);
+        Assert.True(bar.BoundingRectangle.Bottom <= app.Find("TestButton", form).BoundingRectangle.Top);
+        Assert.Equal("Test", app.Find("TestButton", form).Name);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void ARunningTestIsStoppedFromItsOwnButton(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
+        var form = app.WaitForWindow("New connection");
+        app.Click(app.Find("Engine_postgres", form), () => app.TryFind("HostBox", form) is not null, form);
+        // A documentation address that drops packets, so the test waits until stopped.
+        app.Find("HostBox", form).AsTextBox().Text = "192.0.2.1";
+        app.Find("UserBox", form).AsTextBox().Text = "nobody";
+        app.Find("TestButton", form).AsButton().Invoke();
+        bool Reads(string name) => AppSession.Holds(() => app.Find("TestButton", form).Name == name);
+        Assert.True(Retry.WhileFalse(() => Reads("Cancel test"), AppSession.Wait, throwOnTimeout: false).Success);
+        app.Screenshot("14-form-testing", form);
+
+        app.Find("TestButton", form).AsButton().Invoke();
+
+        Assert.True(Retry.WhileFalse(() => Reads("Test"), AppSession.Wait, throwOnTimeout: false).Success);
+        Assert.True(app.HasWindow("New connection"));
+        Assert.Equal("192.0.2.1", app.Find("HostBox", form).AsTextBox().Text);
+
+        // Another engine starts without the test of the one before.
+        app.Find("TestButton", form).AsButton().Invoke();
+        Assert.True(Retry.WhileFalse(() => Reads("Cancel test"), AppSession.Wait, throwOnTimeout: false).Success);
+        app.Click(app.Find("ChangeEngineButton", form), () => app.TryFind("Engine_mssql", form) is not null, form);
+        app.Click(app.Find("Engine_mssql", form), () => app.TryFind("HostBox", form) is not null, form);
+        Assert.True(Retry.WhileFalse(() => Reads("Test"), AppSession.Wait, throwOnTimeout: false).Success);
+        Assert.Null(app.TryFind("FormFailureBar", form));
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void AFormWithEditsAsksBeforeItCloses(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
+        var form = app.WaitForWindow("New connection");
+        app.Click(app.Find("Engine_postgres", form), () => app.TryFind("HostBox", form) is not null, form);
+        app.Find("NameBox", form).AsTextBox().Text = "Half filled";
+        app.Find("CancelButton", form).AsButton().Invoke();
+        app.FindByName("Do you want to save changes to Half filled?", form);
+        app.Screenshot("15-form-close-question", form);
+
+        app.Find("CloseButton", form).AsButton().Invoke();
+        Assert.True(Retry.WhileFalse(
+            () => app.TryFind("SecondaryButton", form) is null, AppSession.Wait, throwOnTimeout: false).Success);
+        Assert.Equal("Half filled", app.Find("NameBox", form).AsTextBox().Text);
+
+        app.Find("CancelButton", form).AsButton().Invoke();
+        app.Find("PrimaryButton", form).AsButton().Invoke();
+        app.WaitForClose("New connection");
+
+        app.RightClick(app.FindByNamePrefix("Half filled,", app.Find("ConnectionTree")));
+        app.FindMenuItem("Edit...").Patterns.Invoke.Pattern.Invoke();
+        var edit = app.WaitForWindow("Edit connection");
+        app.Find("HostBox", edit).AsTextBox().Text = "db.example.com";
+        app.Find("CancelButton", edit).AsButton().Invoke();
+        app.Find("SecondaryButton", edit).AsButton().Invoke();
+        app.WaitForClose("Edit connection");
     }
 }

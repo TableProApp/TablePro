@@ -358,7 +358,8 @@ final class AlertHelper {
                 isDestructive: isDestructive,
                 takesDefaultAction: false,
                 work: .immediate { gate.deliver(.success(true)) }
-            )
+            ),
+            fillsHeight: false
         )
         guard !Task.isCancelled else { return false }
         // A caller that gives up takes the review down as a no, the way Escape would.

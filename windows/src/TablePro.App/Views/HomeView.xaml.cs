@@ -261,7 +261,7 @@ public sealed partial class HomeView : UserControl
         }
 
         ConnectionTree.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-        LibrarySearch.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        SearchHost.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         foreach (var command in new UIElement[] { TagsButton, SelectButton })
         {
             command.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
@@ -390,9 +390,8 @@ public sealed partial class HomeView : UserControl
             LibraryNodeKind.TeamConnection => (node.Title, Describe(node.TeamConnection!.Connection), Symbol.Library),
             _ => (node.Title, Describe(node.Connection!), Symbol.Library),
         };
-        var fallback = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
         var tags = node.Tags
-            .Select(tag => new TagChip(tag.Name, EngineIcons.Brush(ActualTheme, tag.Color) ?? fallback))
+            .Select(tag => new TagChip(tag.Name, EngineIcons.Brush(ActualTheme, tag.Color)))
             .ToList();
         var item = new LibraryItem(node, title, detail, symbol, searching || !_collapsed.Contains(node.Key), tags);
         foreach (var child in node.Children)

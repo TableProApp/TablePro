@@ -12,6 +12,7 @@ use tablepro_core::dump::{DumpRequest, DumpScope};
 use tablepro_session::Session;
 
 use crate::ui::export::{DumpJob, ExportLedger};
+use crate::ui::form_dialog::ActionHeader;
 
 pub(crate) struct DumpDialogInit {
     pub parent: adw::ApplicationWindow,
@@ -89,26 +90,19 @@ pub(crate) fn present(init: DumpDialogInit) {
     group.add(&gzip);
     page.add(&group);
 
-    let export_button = gtk::Button::builder()
-        .label(crate::i18n::gettext("_Export…"))
-        .use_underline(true)
-        .halign(gtk::Align::End)
-        .margin_top(6)
-        .margin_bottom(12)
-        .margin_start(12)
-        .margin_end(12)
-        .build();
-    export_button.add_css_class("suggested-action");
     let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&adw::HeaderBar::new());
     toolbar.set_content(Some(&page));
-    toolbar.add_bottom_bar(&export_button);
     let dialog = adw::Dialog::builder()
         .title(crate::i18n::gettext("Export Database"))
         .content_width(480)
         .child(&toolbar)
         .build();
-    dialog.set_default_widget(Some(&export_button));
+    let ActionHeader {
+        bar,
+        action: export_button,
+        ..
+    } = ActionHeader::new(&dialog, &crate::i18n::gettext("_Export…"));
+    toolbar.add_top_bar(&bar);
 
     let form = DumpForm {
         contents,

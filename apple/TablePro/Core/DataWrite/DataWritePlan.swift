@@ -360,7 +360,7 @@ struct DataWritePlan: Sendable {
             && prologue.isEmpty
     }
 
-    // What the Preview SQL sheet, the Safe Mode confirmation and the authorization gate show: `WHERE "id" = ?`
+    // What the Review Changes sheet, the Safe Mode confirmation and the authorization gate show: `WHERE "id" = ?`
     // names no row at all.
     var displayStatements: [String] {
         prologue

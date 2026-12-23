@@ -7,6 +7,7 @@ public enum FormField
 {
     Host,
     Port,
+    Database,
     File,
     SshHost,
     SshPort,
@@ -59,6 +60,8 @@ public sealed class ConnectionDraft
     public string EngineId { get; set; } = string.Empty;
 
     public bool IsFileEngine { get; set; }
+
+    public bool DatabaseRequired { get; set; }
 
     public bool SupportsClientIdentity { get; set; }
 
@@ -162,6 +165,9 @@ public sealed class ConnectionDraft
 
     public bool IsNew => Id is null;
 
+    // The saved connection signed in to SSH with a password, which a save keeps while the field is empty.
+    public bool KeepsSshPassword => _savedSsh is { Auth: SshAuthMethod.Password };
+
     public bool VerifiesCertificate => TlsMode is TlsMode.VerifyCa or TlsMode.VerifyFull or TlsMode.Strict;
 
     public bool UsesClientIdentity => SupportsClientIdentity && TlsMode != TlsMode.Disable;
@@ -181,6 +187,7 @@ public sealed class ConnectionDraft
         {
             EngineId = engine.Id,
             IsFileEngine = engine.DefaultPort is null,
+            DatabaseRequired = engine.DatabaseRequired,
             SupportsClientIdentity = engine.SupportsClientIdentity,
             ServerNameOverride = engine.ServerNameOverride,
             OffersFileAccess = engine.OffersFileAccess,
@@ -218,6 +225,7 @@ public sealed class ConnectionDraft
             Id = connection.Id,
             EngineId = connection.EngineId,
             IsFileEngine = engine.DefaultPort is null,
+            DatabaseRequired = engine.DatabaseRequired,
             SupportsClientIdentity = engine.SupportsClientIdentity,
             ServerNameOverride = engine.ServerNameOverride,
             OffersFileAccess = engine.OffersFileAccess,
@@ -264,6 +272,7 @@ public sealed class ConnectionDraft
         ArgumentNullException.ThrowIfNull(engine);
         EngineId = url.EngineId;
         IsFileEngine = engine.DefaultPort is null;
+        DatabaseRequired = engine.DatabaseRequired;
         SupportsClientIdentity = engine.SupportsClientIdentity;
         ServerNameOverride = engine.ServerNameOverride;
         OffersFileAccess = engine.OffersFileAccess;
@@ -335,6 +344,11 @@ public sealed class ConnectionDraft
         }
 
         CheckPort(errors, FormField.Port, Port, required: true);
+        if (DatabaseRequired && string.IsNullOrWhiteSpace(Database))
+        {
+            errors.Add(new FieldError(FormField.Database, FieldProblem.Required));
+        }
+
         if (UseSsh)
         {
             if (string.IsNullOrWhiteSpace(SshHost))
@@ -372,6 +386,25 @@ public sealed class ConnectionDraft
         return errors;
     }
 
+    // Whether the two hold the same text and choices, so that closing one opened as the other loses nothing. The group
+    // is left out: the form lists the groups after it opens.
+    public bool HoldsTheSameAs(ConnectionDraft other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return Enumerable.SequenceEqual(Held(), other.Held());
+    }
+
+    private object?[] Held() =>
+    [
+        Name, Host, Port, Database, UserName, IntegratedAuth, Password,
+        UseSsh, SshHost, SshPort, SshUserName, SshAuth, SshKeyPath, SshPassword, JumpHosts,
+        TlsMode, CaFile, ServerName, ClientCertificate, ClientKey,
+        SafeMode, AiPolicy, ExternalAccess, LocalOnly, AllowsFileAccess, Timeout, ConnectTimeout, Color,
+    ];
+
+    // The name a save gives the connection.
+    public string SavedName => string.IsNullOrWhiteSpace(Name) ? SuggestedName() : Name.Trim();
+
     public string SuggestedName()
     {
         if (IsFileEngine)
@@ -388,7 +421,7 @@ public sealed class ConnectionDraft
     // Call after Validate found nothing.
     public SavedConnection ToConnection()
     {
-        var name = string.IsNullOrWhiteSpace(Name) ? SuggestedName() : Name.Trim();
+        var name = SavedName;
         if (IsFileEngine)
         {
             return new SavedConnection(

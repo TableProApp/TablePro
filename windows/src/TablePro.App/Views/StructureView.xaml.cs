@@ -386,18 +386,12 @@ public sealed partial class StructureView : UserControl
         AppClipboard.Copy(ddl, (FrameworkElement)sender);
     }
 
-    // A draft is dropped only once the user agrees, and the table is then read again as the server defines it now.
+    // A draft is saved or dropped first, as the user says, and the table is then read again as the server defines it now.
     private async void OnRefresh(object sender, RoutedEventArgs e)
     {
-        if (Designer?.Design is { } design)
+        if (Designer?.Design is { } design && !await design.RefreshAsync().ConfigureAwait(true))
         {
-            if (design.HasChanges && !await RowEditDialogs.ConfirmReloadAsync(_owner(), Strings.Get("DesignRefreshDiscards"))
-                    .ConfigureAwait(true))
-            {
-                return;
-            }
-
-            await design.ReloadAsync().ConfigureAwait(true);
+            return;
         }
 
         await LoadAsync(refresh: true).ConfigureAwait(true);

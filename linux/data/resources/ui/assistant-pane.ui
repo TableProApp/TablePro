@@ -68,7 +68,17 @@
                   <object class="AdwStatusPage">
                     <property name="icon-name">action-unavailable-symbolic</property>
                     <property name="title" translatable="yes">Off for This Connection</property>
-                    <property name="description" translatable="yes">This connection’s AI Assistant setting is Never, so nothing from it is sent. Edit the connection to change it.</property>
+                    <property name="description" translatable="yes">This connection’s AI Assistant setting is Never, so nothing from it is sent.</property>
+                    <property name="child">
+                      <object class="GtkButton" id="edit_connection_button">
+                        <property name="label" translatable="yes">_Edit Connection…</property>
+                        <property name="use-underline">true</property>
+                        <property name="halign">center</property>
+                        <style>
+                          <class name="pill"/>
+                        </style>
+                      </object>
+                    </property>
                     <style>
                       <class name="compact"/>
                     </style>

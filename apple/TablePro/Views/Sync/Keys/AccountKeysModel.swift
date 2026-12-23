@@ -232,7 +232,7 @@ internal final class AccountKeysModel: ObservableObject {
             return false
         case .needsApproval, .locked:
             actionFailure = AccountActionFailure(
-                title: String(format: String(localized: "This Mac can't remove “%@”"), name),
+                title: String(format: String(localized: "This Mac Can't Remove “%@”"), name),
                 message: AccountKeysText.removalNeedsKeys
             )
         case .approved:
@@ -526,7 +526,7 @@ internal final class AccountKeysModel: ObservableObject {
     private func report(_ name: String, _ message: String, retrying removal: PendingRemoval? = nil) {
         removalToRetry = removal
         actionFailure = AccountActionFailure(
-            title: String(format: String(localized: "Could not remove “%@”"), name),
+            title: String(format: String(localized: "Couldn't Remove “%@”"), name),
             message: message,
             offersRetry: removal != nil
         )

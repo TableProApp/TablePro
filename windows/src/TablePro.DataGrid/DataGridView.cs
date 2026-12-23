@@ -197,6 +197,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         AutomationProperties.SetName(this, HostStrings.Get("GridName"));
         GotFocus += (_, _) => UpdateFocusBox();
         LostFocus += (_, _) => UpdateFocusBox();
+        LostFocus += (_, _) => OnRefusalFocusLost();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         ActualThemeChanged += (_, _) => RefreshTheme();
@@ -515,6 +516,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
     {
         CancelColumnMove();
         ClearCellTip();
+        CloseRefusal();
         Cancel(EditorFocused);
         // A copy still reading the old data would read it after the host lets it go, then put it on the clipboard.
         _copy?.Cancel();
@@ -819,6 +821,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         }
         CancelColumnMove();
         ClearCellTip();
+        CloseRefusal();
         // As when the editor loses focus, so text typed into a grid that leaves the window still reaches the host.
         CommitOrCancel(refocus: false);
         foreach (var rows in new[]
@@ -891,6 +894,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
     {
         // A wider column may show the value whole now.
         ClearCellTip();
+        CloseRefusal();
         _layoutVersion++;
         _content.Width = _columns.ScrollWidth;
         _frozenContent.Width = _columns.FrozenWidth;
@@ -1024,6 +1028,11 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         if (x != _viewX || y != _viewY)
         {
             ClearCellTip();
+        }
+        // Not for the part of a pixel by which the ScrollViewer rounds the offset that brought the cell into view.
+        if (Math.Abs(x - _viewX) >= 1 || Math.Abs(y - _viewY) >= 1)
+        {
+            CloseRefusal();
         }
         _viewX = x;
         _viewY = y;

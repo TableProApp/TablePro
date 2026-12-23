@@ -10,7 +10,10 @@ import TableProUIModels
 // A query Safe Mode asked about, run as it was planned once the person confirms it.
 private struct ConfirmedQuery {
     let sql: String
-    let writes: Bool
+    // The line a write shows before it runs, nil for a read.
+    let writeLine: String?
+
+    var writes: Bool { writeLine != nil }
 }
 
 struct QueryEditorView: View {
@@ -332,7 +335,9 @@ struct QueryEditorView: View {
                 Text("This query calls a function that can change data, which Read-Only does not run. Switch Safe Mode to \(SafeModeTile.askFirst.title(proof: .current)) to run it.")
             }
             .confirmationDialog(
-                pendingQuery?.writes == false ? String(localized: "Run Query?") : String(localized: "Execute Write Query?"),
+                pendingQuery?.writes == false
+                    ? String(localized: "Run Query?")
+                    : ConfirmationText.writeQueryTitle(coordinator.displayName),
                 isPresented: gate($showQueryConfirmation, inResultsSheet),
                 titleVisibility: .visible,
                 presenting: pendingQuery
@@ -343,8 +348,8 @@ struct QueryEditorView: View {
                     Button(String(localized: "Run")) { runConfirmed(pending) }
                 }
             } message: { pending in
-                if pending.writes {
-                    Text("This query will modify data. Are you sure you want to continue?")
+                if let line = pending.writeLine {
+                    Text(verbatim: line)
                 } else {
                     Text("This connection's Safe Mode asks before every statement.")
                 }
@@ -899,6 +904,7 @@ struct QueryEditorView: View {
             window: window,
             keyColumn: RowKey.columnIndex(columns: columns, primaryKeys: []),
             selectedRows: isSelecting ? viewModel.selection.rows : nil,
+            firstRowNumber: window.firstAbsoluteIndex + 1,
             columnWidths: $resultColumnWidths
         ) { index, column in
             resultCellMenu(columns: columns, rowIndex: index, column: column)
@@ -922,6 +928,7 @@ struct QueryEditorView: View {
                     line
                 }
                 .hoverEffect()
+                .accessibilityActions { copyRowActions(columns: columns, rowIndex: index) }
             }
         }
     }
@@ -1010,44 +1017,19 @@ struct QueryEditorView: View {
     }
 
     private func resultRowCard(columns: [ColumnInfo], row: [String?]) -> some View {
-        let budget = DuoLayoutResolver.previewFieldCount(for: duoWidthClass)
-        let preview = Array(zip(columns, row).prefix(budget))
-        return VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(preview.enumerated()), id: \.offset) { index, pair in
-                HStack(spacing: 6) {
-                    Text(pair.0.name)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                    Text(verbatim: pair.1 ?? "NULL")
-                        .font(index == 0 ? .subheadline : .caption)
-                        .fontWeight(index == 0 ? .medium : .regular)
-                        .foregroundStyle(pair.1 == nil ? .secondary : .primary)
-                        .lineLimit(1)
-                }
-            }
-            if columns.count > budget {
-                Text("+\(columns.count - budget) more columns")
-                    .font(.caption2)
-                    .foregroundStyle(.quaternary)
-            }
-        }
-        .padding(.vertical, 2)
+        RowCard(
+            columns: columns,
+            columnDetails: [],
+            row: row,
+            previewFieldCount: DuoLayoutResolver.previewFieldCount(for: duoWidthClass)
+        )
     }
 
     @ViewBuilder
     private func resultCellMenu(columns: [ColumnInfo], rowIndex: Int, column: Int) -> some View {
         let rows = viewModel.window.rows
         let cells = rows.indices.contains(rowIndex) ? rows[rowIndex].cells : []
-        if cells.indices.contains(column), case .text(let value) = cells[column] {
-            Button("Copy Value", systemImage: "doc.on.doc") {
-                ClipboardExporter.copyToClipboard(value)
-            }
-        }
-        if columns.indices.contains(column) {
-            Button("Copy Column Name", systemImage: "textformat") {
-                ClipboardExporter.copyToClipboard(columns[column].name)
-            }
-        }
+        RowGridCellCommands.buttons(columns: columns, cells: cells, column: column)
         Divider()
         copyRowMenu(columns: columns, cells: cells)
     }
@@ -1056,11 +1038,10 @@ struct QueryEditorView: View {
     private func resultRowContextMenu(columns: [ColumnInfo], rowIndex: Int) -> some View {
         let rows = viewModel.window.rows
         let cells = rows.indices.contains(rowIndex) ? rows[rowIndex].cells : []
-        if case .text(let value)? = cells.first {
-            Button {
+        // The value at the top of the card. A card has no value under the finger, so the command names the column.
+        if case .text(let value)? = cells.first, let column = columns.first {
+            Button(String(format: String(localized: "Copy %@"), column.name), systemImage: "doc.on.doc") {
                 ClipboardExporter.copyToClipboard(value)
-            } label: {
-                Label("Copy Value", systemImage: "doc.on.doc")
             }
         }
         copyRowMenu(columns: columns, cells: cells)
@@ -1071,17 +1052,31 @@ struct QueryEditorView: View {
         if ClipboardExporter.incompleteColumns(columns: columns, cells: cells).isEmpty {
             Menu("Copy Row") {
                 ForEach(ExportFormat.offered(for: databaseType)) { format in
-                    Button(format.rawValue) {
-                        guard let text = try? ClipboardExporter.exportRow(
-                            columns: columns, cells: cells,
-                            format: format,
-                            databaseType: databaseType, driver: coordinator.session?.driver
-                        ) else { return }
-                        ClipboardExporter.copyToClipboard(text)
-                    }
+                    Button(format.rawValue) { copyRow(columns: columns, cells: cells, as: format) }
                 }
             }
         }
+    }
+
+    // Copy Row, flat: a list of actions has no submenus.
+    @ViewBuilder
+    private func copyRowActions(columns: [ColumnInfo], rowIndex: Int) -> some View {
+        let rows = viewModel.window.rows
+        let cells = rows.indices.contains(rowIndex) ? rows[rowIndex].cells : []
+        if ClipboardExporter.incompleteColumns(columns: columns, cells: cells).isEmpty {
+            ForEach(ExportFormat.offered(for: databaseType)) { format in
+                Button(format.copyRowTitle) { copyRow(columns: columns, cells: cells, as: format) }
+            }
+        }
+    }
+
+    private func copyRow(columns: [ColumnInfo], cells: [Cell], as format: ExportFormat) {
+        guard let text = try? ClipboardExporter.exportRow(
+            columns: columns, cells: cells,
+            format: format,
+            databaseType: databaseType, driver: coordinator.session?.driver
+        ) else { return }
+        ClipboardExporter.copyToClipboard(text)
     }
 
     // MARK: - Query Menu
@@ -1286,7 +1281,9 @@ struct QueryEditorView: View {
                 showWriteBlockedAlert = true
                 return
             case .requiresConfirmation:
-                askToRun(ConfirmedQuery(sql: trimmed, writes: true))
+                askToRun(ConfirmedQuery(
+                    sql: trimmed, writeLine: ConfirmationText.writeQueryLine(of: outline, databaseType: databaseType)
+                ))
                 return
             case .proceed:
                 break
@@ -1295,7 +1292,7 @@ struct QueryEditorView: View {
             showFunctionBlockedAlert = true
             return
         } else if safeModeLevel.confirmsReads {
-            askToRun(ConfirmedQuery(sql: trimmed, writes: false))
+            askToRun(ConfirmedQuery(sql: trimmed, writeLine: nil))
             return
         }
 

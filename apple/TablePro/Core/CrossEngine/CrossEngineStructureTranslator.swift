@@ -56,7 +56,7 @@ internal enum CrossEngineStructureTranslator {
         targetServerVersion: String? = nil,
         targetStringEscapes: SQLStringEscapes? = nil
     ) -> Result {
-        let snapshot = if source == target {
+        var snapshot = if source == target {
             snapshot
         } else if identityOptionEngines.contains(target) {
             snapshot.droppingUnreadIdentityOptions()
@@ -80,6 +80,8 @@ internal enum CrossEngineStructureTranslator {
             )
         }
 
+        let unreadable = snapshot.columns.filter { !$0.isReadable }
+        snapshot = snapshot.droppingUnreadableColumns()
         let sourceFamily = SQLTypeFamily.of(source)
         let jsonColumnType = PostgreSQLServerVersion.jsonColumnType(
             for: target, serverVersion: targetServerVersion
@@ -121,7 +123,7 @@ internal enum CrossEngineStructureTranslator {
             )
         }
 
-        var notes: [CrossEngineConversionNote] = []
+        var notes = unreadable.map { leftOutNote(for: $0, table: snapshot.name) }
         var sourceKindsByColumn: [String: CanonicalTypeKind] = [:]
         var kindsByColumn: [String: CanonicalTypeKind] = [:]
         var columns: [EditableColumnDefinition] = []
@@ -284,6 +286,16 @@ internal enum CrossEngineStructureTranslator {
         }
 
         return ColumnOutcome(column: translated, notes: notes)
+    }
+
+    private static func leftOutNote(for column: EditableColumnDefinition, table: String) -> CrossEngineConversionNote {
+        CrossEngineConversionNote(
+            table: table,
+            subject: column.name,
+            summary: String(format: String(localized: "%@ is left out"), column.name),
+            reason: String(localized: "It only passes a value on while a row is written, so the table holds nothing to copy."),
+            fidelity: .approximated
+        )
     }
 
     /// SQL Server measures an `NVARCHAR(n)` in UTF-16 code units, and a character outside the Basic

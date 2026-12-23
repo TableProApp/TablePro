@@ -14,17 +14,8 @@ public sealed partial class ThemeBrushTests
     private static readonly string[] UiProjects =
         ["TablePro.App", "TablePro.Editor", "TablePro.DataGrid", "TablePro.Terminal", "TablePro.Graphics"];
 
-    // They still read one (#5452). A file that no longer does leaves the list.
-    private static readonly string[] Waiting = ["ConnectionCue.cs", "HighlightRulesDialog.cs", "HomeView.xaml.cs"];
-
     [Fact]
-    public void CodeReadsNoBrushFromTheResources()
-    {
-        var found = UiProjects.SelectMany(BrushReads).ToLookup(read => Waiting.Contains(read.File, StringComparer.Ordinal));
-
-        Assert.Empty(found[false]);
-        Assert.Equal(Waiting, found[true].Select(read => read.File).Distinct().Order(StringComparer.Ordinal));
-    }
+    public void CodeReadsNoBrushFromTheResources() => Assert.Empty(UiProjects.SelectMany(BrushReads));
 
     [Theory]
     [InlineData("""Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],""")]

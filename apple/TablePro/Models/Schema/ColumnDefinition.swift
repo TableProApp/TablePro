@@ -379,4 +379,18 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
         copy.id = UUID()
         return copy
     }
+
+    /// The expression is SQL of the engine it was copied from. In another kind of database the column keeps it only where
+    /// `showsExpression` lets it be corrected, and an ephemeral column never does, since no other engine has one.
+    func pasted(
+        from source: DatabaseType?, into target: DatabaseType, showsExpression: Bool
+    ) -> EditableColumnDefinition {
+        var copy = withNewIdentity()
+        if let source, source != target, !showsExpression || !isReadable {
+            copy.generationKind = nil
+            copy.generationExpression = nil
+            copy.extra = nil
+        }
+        return copy
+    }
 }

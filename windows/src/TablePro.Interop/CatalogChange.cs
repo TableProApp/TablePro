@@ -254,8 +254,8 @@ public sealed partial class DatabaseSession
         return new CatalogChange(CoreCall.Run(() => _session.PlanCatalogChange(native)), [operation]);
     }
 
-    // Emptying and dropping held until Save, as one write in the core's order: empties, then views and foreign tables,
-    // then tables, then sequences. Another kind of change throws catalog.not_batchable.
+    // Emptying and dropping held until Save, as one change in the core's order: empties, then views and foreign tables,
+    // tables, sequences and schemas in one write, then each database by itself. A creation throws catalog.not_batchable.
     public CatalogChange PlanCatalogChanges(IReadOnlyList<CatalogOperation> operations)
     {
         ArgumentNullException.ThrowIfNull(operations);

@@ -96,6 +96,31 @@ fn each_pane_owns_its_header_bar() {
     );
 }
 
+/// The two did the same thing by the look of them: one reads the
+/// selected tab again, the other the table list.
+#[gtk4::test]
+fn each_refresh_sits_with_what_it_reads_again() {
+    let test = TestWindow::connected("TwoRefreshes");
+    let shell = shell_of(&test.workspace());
+    let imp = shell.imp();
+
+    assert!(imp.refresh_tables_button.is_ancestor(&imp.sidebar_bar.get()));
+    assert!(
+        crate::test_support::find_by_action_name(&imp.sidebar_header.get(), "win.refresh-tables").is_none(),
+        "a second Refresh in the sidebar's header"
+    );
+}
+
+#[gtk4::test]
+fn the_header_leaves_save_to_the_tab() {
+    let test = TestWindow::connected("HeaderWithoutSave");
+    let shell = shell_of(&test.workspace());
+    let header = shell.imp().content_header.get();
+
+    assert!(crate::test_support::find_by_action_name(&header, "win.refresh-page").is_some());
+    assert!(crate::test_support::find_by_action_name(&header, "win.save-changes").is_none());
+}
+
 #[gtk4::test]
 fn tab_overview_is_the_window_content() {
     let test = TestWindow::connected("OverviewRoot");
@@ -276,22 +301,6 @@ fn wide_window_shows_tab_bar() {
     assert!(!imp.split_view.is_collapsed());
 }
 
-#[gtk4::test]
-fn save_changes_leaves_the_narrow_header() {
-    for (name, width, height, shown) in [("NarrowSave", 360, 294, false), ("WideSave", 1200, 760, true)] {
-        let test = sized(name, width, height);
-        let workspace = test.workspace();
-        let shell = shell_of(&workspace);
-        let imp = shell.imp();
-        let narrow = (!shown).then(|| imp.narrow_breakpoint.get());
-        wait_until(Duration::from_secs(2), || {
-            imp.breakpoint_bin.width() > 0 && imp.breakpoint_bin.current_breakpoint() == narrow
-        })
-        .expect("the breakpoint for the width");
-        assert_eq!(imp.save_changes_button.is_visible(), shown, "{name}");
-    }
-}
-
 fn fits_the_floor(root: &gtk::Widget) {
     let (min_width, ..) = root.measure(gtk::Orientation::Horizontal, -1);
     let (min_height, ..) = root.measure(gtk::Orientation::Vertical, 360);
@@ -466,11 +475,17 @@ fn primary_menu_has_no_quit() {
         "app.manage-shared-links",
         "app.preferences",
         "app.shortcuts",
+        "app.help",
         "app.support",
         "app.about",
     ] {
         assert!(actions.iter().any(|action| action == expected), "{expected} is missing");
     }
+    assert_eq!(
+        &actions[actions.len().saturating_sub(4)..],
+        ["app.preferences", "app.shortcuts", "app.help", "app.about"],
+        "the main menu does not end with Preferences, Keyboard Shortcuts, Help and About TablePro"
+    );
     assert!(!actions.iter().any(|action| action == "app.quit"), "the menu has Quit");
     assert!(
         test.app.menu_by_id("tab_overview_menu").is_some(),
@@ -509,8 +524,8 @@ fn application_and_session_commands_have_separate_native_menus() {
     let primary = test.app.menu_by_id("primary_menu").expect("the primary menu");
     let mut app_actions = Vec::new();
     collect_actions(primary.upcast_ref(), &mut app_actions);
-    // New Project… and Manage Projects…, and the radio item of All Connections above them.
-    assert_eq!(app_actions.len(), 16);
+    // The Project submenu's New Project…, and the radio item of All Connections above it, are two of them.
+    assert_eq!(app_actions.len(), 17);
     assert!(
         app_actions.iter().any(|action| action == "win.setup-guide"),
         "the menu has the Setup Guide"
@@ -573,7 +588,7 @@ fn the_session_menu_changes_safe_mode_through_its_radio_item() {
     button.popup();
     let menu = button.popover().expect("the session menu");
     click_menu_item(&menu, "Safe Mode");
-    click_menu_item(&menu, "Confirm Writes");
+    click_menu_item(&menu, "Ask First");
     wait_until(WAIT, || {
         test.window
             .front_session()
@@ -888,7 +903,8 @@ fn the_sidebar_add_menu_makes_objects_in_the_session_in_front() {
     let shell = shell_of(&test.workspace());
     let imp = shell.imp();
     let (bar, button) = (imp.sidebar_bar.get(), imp.sidebar_add_button.get());
-    wait_until(WAIT, || bar.is_revealed()).expect("the bar under the tree");
+    wait_until(WAIT, || button.is_visible()).expect("the Add button under the tree");
+    assert!(bar.is_revealed());
     crate::test_support::assert_labelled(&button).expect("the Add button is named");
     let target = crate::ui::session_target::to_variant(&test.key());
     let offered = button
@@ -975,7 +991,8 @@ fn a_read_only_connection_has_no_add_menu() {
 
     assert_eq!(test.workspace().creation_menu().map(|menu| menu.n_items()), Some(0));
     assert!(!imp.sidebar_add_button.is_visible());
-    assert!(!imp.sidebar_bar.is_revealed());
+    assert!(imp.sidebar_bar.is_revealed(), "the bar went with its Refresh");
+    assert!(imp.refresh_tables_button.is_visible());
 }
 
 #[gtk4::test]

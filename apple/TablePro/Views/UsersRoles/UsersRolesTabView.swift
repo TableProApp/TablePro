@@ -22,6 +22,20 @@ struct UsersRolesTabView: View {
             UsersRolesPaneControls(viewModel: viewModel)
         } content: {
             VStack(spacing: 0) {
+                if let error = viewModel.refreshError {
+                    NoticeBar(
+                        severity: .error,
+                        message: String(localized: "Couldn't Refresh Users and Roles"),
+                        detail: error,
+                        actions: [
+                            PaneAction(String(localized: "Try Again"), identifier: "usersroles-refresh-retry") {
+                                Task { await viewModel.load(forceReload: true) }
+                            },
+                        ]
+                    )
+                    .accessibilityIdentifier("usersroles-refresh-error")
+                    Divider()
+                }
                 AutosavingSplitView(
                     autosaveName: "com.TablePro.usersRoles.mainSplit",
                     primaryMinimum: UsersRolesLayoutMetrics.principalListMinimumWidth,
@@ -187,7 +201,7 @@ struct UsersRolesTabView: View {
         let title: String
         if existing.count == 1, let row = existing.first {
             title = String(
-                format: row.info.isRole ? String(localized: "Drop Role %@?") : String(localized: "Drop User %@?"),
+                format: row.info.isRole ? String(localized: "Drop Role “%@”?") : String(localized: "Drop User “%@”?"),
                 row.ref.displayName
             )
         } else {

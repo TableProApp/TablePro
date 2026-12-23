@@ -1,6 +1,7 @@
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.App.Views;
 
@@ -18,7 +19,8 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (Rail.IsPaneVisible)
+        // Its item stays selected on a sub-page, so selecting it again would not lead back.
+        if (Rail.IsPaneVisible && !ReferenceEquals(Rail.SelectedItem, Rail.SettingsItem))
         {
             Rail.SelectedItem = Rail.SettingsItem;
         }
@@ -26,6 +28,13 @@ public sealed partial class MainWindow
         {
             Show(Settings());
         }
+    }
+
+    // Settings on one of its pages; without one it opens on the page it last showed.
+    public void ShowSettings(SettingsPage page)
+    {
+        ShowSettings();
+        _primary.Settings().ShowPage(page);
     }
 
     // A sub-page of Settings: it leads back there, as Settings leads back to the Connections page.
@@ -139,7 +148,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (Rail.IsPaneVisible)
+        if (Rail.IsPaneVisible && !ReferenceEquals(Rail.SelectedItem, HomeItem))
         {
             Rail.SelectedItem = HomeItem;
         }
@@ -159,6 +168,16 @@ public sealed partial class MainWindow
         var visible = _open.Count > 0;
         Rail.IsPaneVisible = visible;
         _home.SetSettingsButtonVisible(!visible);
+    }
+
+    private void OnRailItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.IsSettingsInvoked
+            && ReferenceEquals(Rail.SelectedItem, Rail.SettingsItem)
+            && Rail.Content is not SettingsView)
+        {
+            Show(Settings());
+        }
     }
 
     private void OnRailSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

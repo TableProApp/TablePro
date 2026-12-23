@@ -180,6 +180,24 @@ struct RedisDatabaseSelectionGateTests {
         #expect(DatabaseManager.shared.session(for: connection.id)?.browseDatabase == "0")
     }
 
+    @Test("Trying a refused database again asks the server for it instead of reading the one the session is on")
+    func retryAsksForTheRefusedDatabase() async throws {
+        let (connection, recorder) = makeSession()
+        defer { cleanUp(connection.id) }
+        recorder.refuseSelections(with: RefusedSelection())
+        let coordinator = makeCoordinator(for: connection)
+        defer { coordinator.teardown() }
+
+        coordinator.openTableTab("db3")
+        await coordinator.redisDatabaseSwitchTask?.value
+        #expect(coordinator.tabManager.selectedTab?.execution.errorOrigin == .tableLoad)
+
+        #expect(coordinator.reselectRefusedRedisDatabase())
+        #expect(coordinator.redisDatabaseSwitchTarget?.databaseIndex == 3)
+        await coordinator.redisDatabaseSwitchTask?.value
+        #expect(recorder.executedQueries.isEmpty)
+    }
+
     /// Changing tab does not cancel the selection, so the answer has to find the tab it was for
     /// rather than whichever one is in front when the server replies.
     @Test("A refusal that arrives after a tab change lands on the retargeted tab")

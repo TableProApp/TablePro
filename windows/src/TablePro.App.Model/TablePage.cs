@@ -35,7 +35,7 @@ public sealed record TablePage(long Offset, int Size, long Rows, long? Total, bo
     public bool HasPrevious => Offset > 0;
 
     // Without a count, a full page may have more after it.
-    public bool HasNext => !EndsTable && (CutForSize || (Total is { } total ? LastRow < total : Rows >= Size));
+    public bool HasNext => !EndsTable && (CutForSize || (Total is { } total ? NextOffset < total : Rows >= Size));
 
     public bool HasLast => CanSeek && Total is not null && LastOffset > Offset;
 

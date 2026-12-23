@@ -1,3 +1,4 @@
+using TablePro.App.Model;
 using TablePro.Interop;
 
 namespace TablePro.App.Services;
@@ -32,6 +33,11 @@ internal static class AssistantText
         AiAction.Optimize => "AiOptimize",
         _ => "AiFix",
     });
+
+    public static string Permission(AssistantLevel permission) => Strings.Get("AssistantPermission_" + permission);
+
+    public static string PermissionDescription(AssistantLevel permission) =>
+        Strings.Get("AssistantPermissionDescription_" + permission);
 
     // A code with no sentence of its own here, a secret.* one included, is worded as every other error is.
     public static string Error(CoreError error)

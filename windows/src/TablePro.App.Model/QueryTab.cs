@@ -467,18 +467,15 @@ public sealed partial class QueryTab : IWorkspaceTab
     public async Task SortAsync(GridSort sort)
     {
         if (IsRunning || IsSavingRows || _sorting || _switching
-            || !await MayReplaceResultAsync(ResultReplacement.Sort).ConfigureAwait(true)
+            || !await MayReplaceResultAsync(ResultReplacement.Sort, rowsStay: SortedBy(sort) is null).ConfigureAwait(true)
             || IsRunning || _sorting || _switching)
         {
             _results.Sort = _sort;
             return;
         }
 
-        var columns = _results.Columns.Select(column => column.Name).ToList();
-        var sorted = _statement is null || _results.ResultSetCount != 1 || sort.Column >= columns.Count
-            ? null
-            : SortedQuery(_statement, columns, sort.Column, sort.Direction == SortDirection.Ascending);
-        if (sorted is null)
+        // Asked again, since the question can outlive the result.
+        if (SortedBy(sort) is not { } sorted)
         {
             // The close cancels it and waits for it, since it clears the sets the sort reads.
             await _work.RunAsync(token => SortHeldRowsAsync(sort, token)).ConfigureAwait(true);
@@ -487,6 +484,15 @@ public sealed partial class QueryTab : IWorkspaceTab
 
         _sort = sort;
         await RunSqlAsync(sorted, record: false).ConfigureAwait(true);
+    }
+
+    // Null where the rows held are sorted instead.
+    private string? SortedBy(GridSort sort)
+    {
+        var columns = _results.Columns.Select(column => column.Name).ToList();
+        return _statement is null || _results.ResultSetCount != 1 || sort.Column >= columns.Count
+            ? null
+            : SortedQuery(_statement, columns, sort.Column, sort.Direction == SortDirection.Ascending);
     }
 
     // The grid shows another set of the run, unsorted.
@@ -533,7 +539,8 @@ public sealed partial class QueryTab : IWorkspaceTab
     {
         ArgumentException.ThrowIfNullOrEmpty(database);
         if (!CanPickDatabase || database == ShownDatabase
-            || !await MayReplaceResultAsync(ResultReplacement.Database).ConfigureAwait(true) || !CanPickDatabase)
+            || !await MayReplaceResultAsync(ResultReplacement.Database, rowsStay: true).ConfigureAwait(true)
+            || !CanPickDatabase)
         {
             return;
         }

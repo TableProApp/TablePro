@@ -139,13 +139,8 @@ impl KeyTab {
         let stack = gtk::Stack::new();
         stack.set_vexpand(true);
         root.append(&stack);
-        let spinner = adw::Spinner::builder()
-            .halign(gtk::Align::Center)
-            .valign(gtk::Align::Center)
-            .width_request(32)
-            .height_request(32)
-            .build();
-        stack.add_named(&spinner, Some(LOADING));
+        let loading = crate::ui::loading_page::loading_page(&crate::i18n::gettext("Loading Key"));
+        stack.add_named(&loading, Some(LOADING));
         let error = adw::StatusPage::builder()
             .icon_name(crate::ui::icons::DIALOG_ERROR)
             .title(crate::i18n::gettext("Could Not Read the Key"))
@@ -329,8 +324,16 @@ fn content_page(grid: &DataGrid) -> (gtk::Box, ContentParts) {
         &crate::i18n::gettext("Row Details"),
         Some("grid.show-details"),
     );
+    let export = gtk::Button::builder()
+        .label(crate::i18n::gettext("_Export Rows…"))
+        .use_underline(true)
+        .action_name("grid.export")
+        .build();
+    export.add_css_class("flat");
+    crate::ui::a11y::announce_key_shortcuts(&export, "win.export-results");
     header.append(&type_label);
     header.append(&summary);
+    header.append(&export);
     header.append(&details);
     header.append(&refresh);
     let body = gtk::Stack::builder().vexpand(true).build();

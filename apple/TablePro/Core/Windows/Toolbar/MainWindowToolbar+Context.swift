@@ -41,7 +41,6 @@ internal extension MainWindowToolbar {
             hasSelectedWorkspace: host?.hasSelectedWorkspace ?? false,
             canToggleTrailingPane: host?.canToggleTrailingPane ?? false,
             pendingChange: state?.pendingChange,
-            hasDataPendingChanges: state?.hasDataPendingChanges ?? false,
             blocksAllWrites: state?.safeModeLevel.blocksAllWrites ?? false,
             canAddRow: coordinator?.canAddRow ?? false,
             canRestorePreviousValues: coordinator?.canRewindSelectedTab ?? false,

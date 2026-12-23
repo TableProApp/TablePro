@@ -211,6 +211,10 @@ struct DataDictionaryDocument {
 
     static func defaultText(of column: PluginColumnInfo) -> String? {
         if let value = column.defaultValue, hasText(value) { return value }
+        if column.generationKind == .ephemeral {
+            return [GenerationKind.ephemeral.rawValue, column.generationExpression]
+                .compactMap { $0 }.filter(hasText).joined(separator: " ")
+        }
         if let expression = column.generationExpression, hasText(expression) {
             let storage = column.generationKind.map { " \($0.rawValue)" } ?? ""
             return "GENERATED ALWAYS AS (\(expression))\(storage)"

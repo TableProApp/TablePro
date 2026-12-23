@@ -68,6 +68,7 @@ extension MainSplitViewController {
 
     // Reached when no editor or grid has focus: a table tab's grid finds, else the window's editor, so sidebar Cmd+F works.
     @objc func performFind(_ sender: Any?) {
+        if let finder = findableTerminal?.finder { return finder.showFind() }
         guard commandActions?.canUseTableResultCommands == true else {
             EditorEventRouter.shared.showFindPanelForKeyWindow()
             return
@@ -85,6 +86,7 @@ extension MainSplitViewController {
     }
 
     @objc func useSelectionForFind(_ sender: Any?) {
+        if let finder = findableTerminal?.finder { return finder.useSelectionForFind() }
         guard menuValidationContext.usesGridSelectionForFind else {
             EditorEventRouter.shared.useSelectionForFindInKeyWindow()
             return
@@ -93,6 +95,7 @@ extension MainSplitViewController {
     }
 
     @objc func findNext(_ sender: Any?) {
+        if let finder = findableTerminal?.finder { return finder.stepFind(older: false) }
         guard commandActions?.hasActiveGridFind == true else {
             EditorEventRouter.shared.findNext()
             return
@@ -101,6 +104,7 @@ extension MainSplitViewController {
     }
 
     @objc func findPrevious(_ sender: Any?) {
+        if let finder = findableTerminal?.finder { return finder.stepFind(older: true) }
         guard commandActions?.hasActiveGridFind == true else {
             EditorEventRouter.shared.findPrevious()
             return

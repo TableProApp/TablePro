@@ -1,5 +1,6 @@
 using Microsoft.UI;
 using Microsoft.UI.Xaml.Controls;
+using TablePro.App.Model;
 using TablePro.Interop;
 
 namespace TablePro.App.Views;
@@ -18,6 +19,12 @@ internal interface IWorkspaceHost
     // The window the user works in now.
     bool IsInFront { get; }
 
+    // Whether the window's shared strip shows this workspace's selection, not another connection's.
+    bool Shows(WorkspaceView workspace);
+
+    // Takes one workspace's tabs out of the shared strip without selecting another connection's.
+    void RemoveTabs(IReadOnlyList<TabViewItem> tabs);
+
     WindowId TearOutWindow(OpenConnection connection);
 
     void TearOut(TabViewItem tab, WindowId window);
@@ -27,8 +34,8 @@ internal interface IWorkspaceHost
     // At once and on this thread, before a table tab's save sends anything; a refused write is logged.
     void WriteSessionNow();
 
-    // The Settings page, in the window with the rail.
-    void ShowSettings();
+    // Settings on one of its pages, in the window with the rail.
+    void ShowSettings(SettingsPage page);
 
     // A query tab's run finished without an error: the one moment the license ask may come (docs/decisions/0032).
     void NoteQueryFinished();

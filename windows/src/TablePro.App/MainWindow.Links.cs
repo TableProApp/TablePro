@@ -106,6 +106,9 @@ public sealed partial class MainWindow
 
         switch (parsed)
         {
+            case AppLink.OpenSettings settings when SettingsPages.ForLink(settings.Pane) is { } page:
+                ShowSettings(page);
+                break;
             case AppLink.OpenSettings:
                 ShowSettings();
                 break;

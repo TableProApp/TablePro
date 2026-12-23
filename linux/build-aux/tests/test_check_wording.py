@@ -60,8 +60,8 @@ class TextTests(unittest.TestCase):
             "Couldn’t count the rows. {reason}",
             "Cannot connect to an address",
             "Query Failed",
-            "e.g. created_at > now() - interval '1 day'",
-            "e.g. { qty: { $gt: 1 }, status: 'A' }",
+            "created_at > now() - interval '1 day'",
+            "{ qty: { $gt: 1 }, status: 'A' }",
             "No results match what you typed.",
         ]:
             self.assertEqual(check_wording.text_problems(text), [], text)

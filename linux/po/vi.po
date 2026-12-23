@@ -55,7 +55,7 @@ msgstr ""
 #: crates/app/src/ui/form_dialog.rs
 #: crates/app/src/ui/preferences_dialog/account_page.rs
 #: crates/app/src/ui/preferences_dialog/device_limit_dialog.rs
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #: crates/app/src/ui/session_window/file_location_dialog.rs
 #: crates/app/src/ui/session_window/locate_file.rs
 #: crates/app/src/ui/structure_tab/review_dialog.rs
@@ -291,11 +291,6 @@ msgstr ""
 "dạng văn bản"
 
 #: crates/app/src/services/grid/edit_policy.rs
-#, rust-format
-msgid "{n} selected · press Delete to remove"
-msgstr "Đã chọn {n} · bấm Delete để gỡ"
-
-#: crates/app/src/services/grid/edit_policy.rs
 #: crates/app/src/ui/history_dialog/mod.rs
 #, rust-format
 msgid "{n} selected"
@@ -525,7 +520,7 @@ msgstr "Cổng thông tin bí mật (secret portal) không khả dụng."
 #: crates/app/src/services/secret_save_report.rs
 #: crates/app/src/ui/assistant/error_text.rs
 #: crates/app/src/ui/error_text/secret.rs
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "The keyring reported: {detail}"
 msgstr "Chùm khóa báo: {detail}"
@@ -533,7 +528,7 @@ msgstr "Chùm khóa báo: {detail}"
 #: crates/app/src/services/secret_save_report.rs
 #: crates/app/src/ui/assistant/error_text.rs
 #: crates/app/src/ui/error_text/secret.rs
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "The keyring failed without giving a reason."
 msgstr "Chùm khóa thất bại mà không nêu lý do."
 
@@ -684,7 +679,7 @@ msgid "Thinking…"
 msgstr "Đang suy nghĩ…"
 
 #: crates/app/src/ui/assistant/code_block.rs
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #: crates/app/src/ui/share_dialog/pages.rs crates/app/src/ui/source_dialog.rs
 msgid "Copy"
 msgstr "Sao chép"
@@ -923,7 +918,7 @@ msgstr "Đang tải…"
 #: crates/app/src/ui/share_dialog/pages.rs
 #: crates/app/src/ui/workspace/sidebar/favorites_pane.rs
 #: data/resources/ui/browse-tab.ui data/resources/ui/diagram-tab.ui
-#: data/resources/ui/preferences-mcp-page.ui
+#: data/resources/ui/preferences-mcp-group.ui
 #: data/resources/ui/saved-queries-dialog.ui data/resources/ui/structure-tab.ui
 msgid "Try Again"
 msgstr "Thử lại"
@@ -967,18 +962,16 @@ msgstr "_Lọc dòng"
 
 #: crates/app/src/ui/browse_tab/layout.rs
 #: crates/app/src/ui/data_grid/grid_menu.rs
+#: data/resources/ui/results-pane.ui
 msgid "Col_umns…"
 msgstr "_Cột…"
-
-#: data/resources/ui/browse-tab.ui
-msgid "_Columns"
-msgstr "_Cột"
 
 #: crates/app/src/ui/browse_tab/layout.rs
 msgid "_Count Rows"
 msgstr "Đế_m dòng"
 
 #: crates/app/src/ui/browse_tab/layout.rs
+#: data/resources/ui/results-pane.ui
 msgid "_Highlight Rules…"
 msgstr "_Quy tắc tô sáng…"
 
@@ -1216,6 +1209,16 @@ msgid "Couldn’t copy to the clipboard"
 msgstr "Không sao chép được vào bảng nhớ tạm"
 
 #: crates/app/src/ui/connect_dialog/appearance.rs
+msgctxt "no group"
+msgid "None"
+msgstr "Không"
+
+#: crates/app/src/ui/connect_dialog/appearance.rs
+msgctxt "no color"
+msgid "None"
+msgstr "Không"
+
+#: crates/app/src/ui/connect_dialog/appearance.rs
 msgid "New Tag…"
 msgstr "Thẻ mới…"
 
@@ -1358,8 +1361,8 @@ msgid "Stop"
 msgstr "Dừng"
 
 #: crates/app/src/ui/connect_dialog/mod.rs
-msgid "St_op"
-msgstr "_Dừng"
+msgid "Sto_p Test"
+msgstr "_Dừng kiểm tra"
 
 #: crates/app/src/ui/connect_dialog/mod.rs
 msgid "Stop the Test"
@@ -1370,8 +1373,69 @@ msgid "Connection works"
 msgstr "Kết nối hoạt động"
 
 #: crates/app/src/ui/connect_dialog/mod.rs data/resources/ui/connect-dialog.ui
-msgid "_Test"
-msgstr "Kiểm _tra"
+msgid "_Test Connection"
+msgstr "Kiểm _tra kết nối"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Replica set: {name}"
+msgstr "Replica set: {name}"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Replica set on"
+msgstr "Replica set đang bật"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Replica set off"
+msgstr "Replica set đang tắt"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Encryption: {mode}"
+msgstr "Mã hóa: {mode}"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Channel binding on"
+msgstr "Ràng buộc kênh đang bật"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Channel binding off"
+msgstr "Ràng buộc kênh đang tắt"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "SSH tunnel on"
+msgstr "Đường hầm SSH đang bật"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "SSH tunnel off"
+msgstr "Đường hầm SSH đang tắt"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "File access on"
+msgstr "Truy cập tệp đang bật"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "File access off"
+msgstr "Truy cập tệp đang tắt"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "MCP clients: {level}"
+msgstr "Client MCP: {level}"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "AI assistant: {policy}"
+msgstr "Trợ lý AI: {policy}"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Query timeout from Preferences"
+msgstr "Thời gian chờ truy vấn theo Tùy chỉnh"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "No query timeout"
+msgstr "Không giới hạn thời gian chờ truy vấn"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Query timeout: {n} second"
+msgid_plural "Query timeout: {n} seconds"
+msgstr[0] "Thời gian chờ truy vấn: {n} giây"
 
 #: crates/app/src/ui/connect_dialog/mod.rs data/resources/ui/connect-dialog.ui
 msgid "Connect Once to Check the Settings"
@@ -1641,11 +1705,6 @@ msgstr "Yêu cầu mật khẩu"
 #, rust-format
 msgid "Enter the database password for {target}."
 msgstr "Nhập mật khẩu cơ sở dữ liệu cho {target}."
-
-#: crates/app/src/ui/credential_prompt/prompt_text.rs
-#: crates/app/src/ui/host_key_review.rs data/resources/ui/connect-dialog.ui
-msgid "Connect"
-msgstr "Kết nối"
 
 #: crates/app/src/ui/credential_prompt/prompt_text.rs
 #: crates/app/src/ui/host_key_review.rs
@@ -1953,6 +2012,10 @@ msgid "Highlighted gray"
 msgstr "Tô sáng màu xám"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
+msgid "Set _Value"
+msgstr "Đặt g_iá trị"
+
+#: crates/app/src/ui/data_grid/grid_menu.rs
 #: data/resources/ui/row-detail-pane.ui
 msgid "Set _to Empty"
 msgstr "Đặt thành rỗn_g"
@@ -1976,6 +2039,10 @@ msgid "_Edit Cell"
 msgstr "Sử_a ô"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
+msgid "For a Spreadsheet"
+msgstr "Cho bảng tính"
+
+#: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "_Rows"
 msgstr "Dòn_g"
 
@@ -1992,6 +2059,10 @@ msgid "CSV With _Headers"
 msgstr "C_SV kèm tiêu đề"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
+msgid "For Code"
+msgstr "Cho mã nguồn"
+
+#: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "_JSON"
 msgstr "_JSON"
 
@@ -2000,12 +2071,20 @@ msgid "JSON _Lines"
 msgstr "JSON _Lines"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
+msgid "For a Document"
+msgstr "Cho tài liệu"
+
+#: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "_Markdown"
 msgstr "Ma_rkdown"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "_Text Table"
 msgstr "Bảng _văn bản"
+
+#: crates/app/src/ui/data_grid/grid_menu.rs
+msgid "For SQL"
+msgstr "Cho SQL"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "_IN Clause"
@@ -2024,10 +2103,6 @@ msgid "INSERT Without Generated _Keys"
 msgstr "INSERT không có _khóa tự sinh"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
-msgid "Column _Name"
-msgstr "_Tên cột"
-
-#: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "_Copy"
 msgstr "Sao c_hép"
 
@@ -2040,20 +2115,16 @@ msgid "_Filter by Value"
 msgstr "_Lọc theo giá trị"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
-msgid "Exclude _Value"
-msgstr "Loại trừ _giá trị"
+msgid "E_xclude Value"
+msgstr "Loại t_rừ giá trị"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "Show Row as _JSON"
 msgstr "Hiện dòng dạng _JSON"
 
-#: crates/app/src/ui/data_grid/grid_menu.rs
-msgid "E_xport…"
-msgstr "Xuấ_t…"
-
-#: crates/app/src/ui/data_grid/grid_menu.rs
+#: crates/app/src/ui/browse_tab/layout.rs
 msgid "_Share Result…"
-msgstr "Chia sẻ kết _quả…"
+msgstr "Chia _sẻ kết quả…"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
 #: crates/app/src/ui/picker/connection_menu.rs
@@ -2100,7 +2171,7 @@ msgstr "_Cột"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "Copy Column _Name"
-msgstr "Sao chép tên _cột"
+msgstr "S_ao chép tên cột"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "Select _All Rows"
@@ -2184,7 +2255,6 @@ msgid "{from} to {to}"
 msgstr "{from} đến {to}"
 
 #: crates/app/src/ui/data_grid/highlight_dialog.rs
-#: data/resources/ui/browse-tab.ui data/resources/ui/results-pane.ui
 msgid "Highlight Rules"
 msgstr "Quy tắc tô sáng"
 
@@ -2305,14 +2375,6 @@ msgid "Add Value"
 msgstr "Thêm giá trị"
 
 #: crates/app/src/ui/data_grid/highlight_dialog.rs
-msgid "Move Up"
-msgstr "Chuyển lên"
-
-#: crates/app/src/ui/data_grid/highlight_dialog.rs
-msgid "Move Down"
-msgstr "Chuyển xuống"
-
-#: crates/app/src/ui/data_grid/highlight_dialog.rs
 #: crates/app/src/ui/filter_strip/rule_row.rs
 msgid "Remove Rule"
 msgstr "Gỡ quy tắc"
@@ -2320,6 +2382,14 @@ msgstr "Gỡ quy tắc"
 #: crates/app/src/ui/data_grid/highlight_dialog.rs
 msgid "Rule Actions"
 msgstr "Thao tác quy tắc"
+
+#: crates/app/src/ui/data_grid/highlight_dialog.rs
+msgid "_Remove Rule"
+msgstr "_Gỡ quy tắc"
+
+#: crates/app/src/ui/data_grid/highlight_dialog.rs
+msgid "Add Rule"
+msgstr "Thêm quy tắc"
 
 #: crates/app/src/ui/data_grid/highlight_dialog.rs
 msgid "Drag to Reorder"
@@ -2361,8 +2431,7 @@ msgid "Primary and foreign key"
 msgstr "Khóa chính và khóa ngoại"
 
 #: crates/app/src/ui/data_grid/row_detail/fields.rs
-#: crates/app/src/ui/structure_tab/draft_column_object.rs
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Primary key"
 msgstr "Khóa chính"
 
@@ -5341,7 +5410,7 @@ msgid "C_hoose CA Certificate…"
 msgstr "Chọn chứng chỉ C_A…"
 
 #: crates/app/src/ui/error_text/tls_remedy.rs
-msgid "_Set TLS Server Name"
+msgid "Set TLS Server _Name"
 msgstr "Đặt tên _máy chủ TLS"
 
 #: crates/app/src/ui/error_text/tls_remedy.rs
@@ -5689,6 +5758,12 @@ msgstr[0] "Đã xuất {tables} bảng vào {name}"
 
 #: crates/app/src/ui/export/export_failure_text.rs
 #, rust-format
+msgid "Exported {tables} table to {name}, with warnings"
+msgid_plural "Exported {tables} tables to {name}, with warnings"
+msgstr[0] "Đã xuất {tables} bảng vào {name}, có cảnh báo"
+
+#: crates/app/src/ui/export/export_failure_text.rs
+#, rust-format
 msgid ""
 "{count} value in {table}.{column} has no SQL form and was written as NULL."
 msgid_plural ""
@@ -5923,6 +5998,11 @@ msgid "Exported {name}"
 msgstr "Đã xuất {name}"
 
 #: crates/app/src/ui/export/export_failure_text.rs
+#, rust-format
+msgid "Could not export {name}"
+msgstr "Không xuất được {name}"
+
+#: crates/app/src/ui/export/export_failure_text.rs
 #: crates/app/src/ui/history_dialog/history_export.rs
 #: crates/app/src/ui/workspace/database_transfer.rs
 msgid "Could Not Export"
@@ -6032,6 +6112,10 @@ msgstr ""
 msgid "Could not show the file in Files"
 msgstr "Không hiện được tệp trong Tệp"
 
+#: crates/app/src/ui/filter_strip/mod.rs
+msgid "D_ocument"
+msgstr "Tài _liệu"
+
 #: crates/app/src/ui/filter_strip/mod.rs data/resources/ui/browse-tab.ui
 msgid "Filter"
 msgstr "Bộ lọc"
@@ -6039,10 +6123,6 @@ msgstr "Bộ lọc"
 #: data/resources/ui/browse-tab.ui
 msgid "_Filter"
 msgstr "_Bộ lọc"
-
-#: crates/app/src/ui/filter_strip/mod.rs
-msgid "e.g. { qty: { $gt: 1 }, status: 'A' }"
-msgstr "ví dụ: { qty: { $gt: 1 }, status: 'A' }"
 
 #: crates/app/src/ui/filter_strip/rule_row.rs
 msgid "Filter Rule"
@@ -6080,7 +6160,7 @@ msgid "The selected entries couldn’t be read from the query history."
 msgstr "Không đọc được các mục đã chọn từ lịch sử truy vấn."
 
 #: crates/app/src/ui/history_dialog/history_filters.rs
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #: crates/app/src/ui/workspace/sidebar/tree_row.rs
 #: data/resources/ui/connect-dialog.ui
 msgid "Connection"
@@ -6105,8 +6185,8 @@ msgid "stopped"
 msgstr "đã dừng"
 
 #: crates/app/src/ui/history_dialog/history_filters.rs
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
-#: data/resources/ui/preferences-mcp-page.ui
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
+#: data/resources/ui/preferences-mcp-group.ui
 msgid "Status"
 msgstr "Trạng thái"
 
@@ -6998,20 +7078,20 @@ msgid "_Edit…"
 msgstr "Sử_a…"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "Colo_r"
-msgstr "_Màu"
+msgid "O_rganize"
+msgstr "_Sắp xếp"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "Tag_s"
-msgstr "_Thẻ"
+msgid "Move to Project"
+msgstr "Chuyển vào dự án"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "_Move to Group"
-msgstr "_Di chuyển vào nhóm"
+msgid "Move to Group"
+msgstr "Chuyển vào nhóm"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "Dele_te…"
-msgstr "_Xóa…"
+msgid "Dele_te Connection…"
+msgstr "_Xóa kết nối…"
 
 #: crates/app/src/ui/picker/connection_menu.rs
 msgid "Remove from F_avorites"
@@ -7022,20 +7102,20 @@ msgid "_Add to Favorites"
 msgstr "_Thêm vào yêu thích"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "Move U_p"
-msgstr "Chuyển _lên"
+msgid "Mo_ve Up"
+msgstr "Chu_yển lên"
 
 #: crates/app/src/ui/picker/connection_menu.rs
 msgid "Move Do_wn"
-msgstr "Chuyển _xuống"
+msgstr "Chuyển x_uống"
 
 #: crates/app/src/ui/picker/connection_menu.rs
 msgid "_No Color"
 msgstr "_Không màu"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "_No Group"
-msgstr "_Không nhóm"
+msgid "No Gro_up"
+msgstr "Không _nhóm"
 
 #: crates/app/src/ui/picker/connection_menu.rs
 #: crates/app/src/ui/picker/group_menu.rs data/resources/gtk/menus.ui
@@ -7043,8 +7123,12 @@ msgid "New _Group…"
 msgstr "_Nhóm mới…"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "_New Tag…"
-msgstr "_Thẻ mới…"
+msgid "New T_ag…"
+msgstr "Thẻ _mới…"
+
+#: crates/app/src/ui/picker/connection_menu.rs
+msgid "N_ew Group…"
+msgstr "Nhóm mớ_i…"
 
 #: crates/app/src/ui/picker/connection_menu.rs data/resources/gtk/menus.ui
 msgid "_Manage Tags…"
@@ -7112,6 +7196,15 @@ msgid "In “{path}”"
 msgstr "Trong “{path}”"
 
 #: crates/app/src/ui/picker/new_group_dialog.rs
+msgid "A group name cannot contain control characters."
+msgstr "Tên nhóm không được chứa ký tự điều khiển."
+
+#: crates/app/src/ui/picker/new_group_dialog.rs
+#, rust-format
+msgid "A group named “{name}” already exists here."
+msgstr "Ở đây đã có một nhóm tên “{name}”."
+
+#: crates/app/src/ui/picker/new_group_dialog.rs
 msgid "New Group"
 msgstr "Nhóm mới"
 
@@ -7119,7 +7212,7 @@ msgstr "Nhóm mới"
 #: crates/app/src/ui/picker/rename_group_dialog.rs
 #: crates/app/src/ui/projects/project_name_dialog.rs
 #: crates/app/src/ui/saved_query_commands/prompts.rs
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 #: crates/app/src/ui/structure_tab/foreign_key_dialog.rs
 #: crates/app/src/ui/structure_tab/index_dialog.rs
 #: crates/app/src/ui/tags/tag_dialog.rs
@@ -7327,7 +7420,7 @@ msgstr ""
 
 #: crates/app/src/ui/preferences_dialog/account_page.rs
 #: crates/app/src/ui/preferences_dialog/device_limit_dialog.rs
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #: crates/app/src/ui/structure_tab/index_dialog.rs
 #: crates/app/src/ui/workspace/sidebar/tree_menu.rs
 msgid "_Remove"
@@ -7719,7 +7812,7 @@ msgstr ""
 "Yêu cầu được gửi đến địa chỉ máy chủ bên dưới, chẳng hạn Ollama trên máy "
 "tính này."
 
-#: crates/app/src/ui/preferences_dialog/data_browser_group.rs
+#: crates/app/src/ui/preferences_dialog/grid_page.rs
 #, rust-format
 msgid "Ask before deleting {n} or more rows at once"
 msgid_plural "Ask before deleting {n} or more rows at once"
@@ -7757,49 +7850,49 @@ msgid "{count} query cleared"
 msgid_plural "{count} queries cleared"
 msgstr[0] "Đã xóa {count} truy vấn"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Regenerate Access Token?"
 msgstr "Tạo lại Access Token?"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid ""
 "Clients that use the current token are refused until you give them the new "
 "one."
 msgstr ""
 "Client dùng token hiện tại sẽ bị từ chối cho đến khi bạn cung cấp token mới."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "_Regenerate"
 msgstr "_Tạo lại"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "New access token made. Copy it to your clients."
 msgstr "Đã tạo Access Token mới. Hãy sao chép cho các client của bạn."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Checking…"
 msgstr "Đang kiểm tra…"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "{client} is set up."
 msgstr "Đã thiết lập {client}."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "TablePro was removed from {client}."
 msgstr "Đã gỡ TablePro khỏi {client}."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "The change to the client stopped unexpectedly."
 msgstr "Thay đổi cho client đã dừng đột ngột."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "TablePro is turned off in {client}. Turn it on there to use it."
 msgstr "TablePro đang tắt trong {client}. Hãy bật lại ở đó để sử dụng."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid ""
 "A project in {client} has its own TablePro setup with an old address or "
@@ -7808,64 +7901,64 @@ msgstr ""
 "Một dự án trong {client} có thiết lập TablePro riêng với địa chỉ hoặc Access "
 "Token cũ, và dùng thiết lập đó thay cho thiết lập này."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Reason"
 msgstr "Lý do"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Configuration file"
 msgstr "Tệp cấu hình"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Manual Setup"
 msgstr "Thiết lập thủ công"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Copy the Setup"
 msgstr "Sao chép thiết lập"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "The access token is hidden here. Copy includes it."
 msgstr "Access Token được ẩn ở đây. Bản sao chép có đầy đủ token."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Install"
 msgstr "Cài đặt"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Update"
 msgstr "Cập nhật"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Remove…"
 msgstr "Gỡ bỏ…"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "{client} just connected"
 msgstr "{client} vừa kết nối"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "Install in {client}"
 msgstr "Cài đặt vào {client}"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "Update {client}"
 msgstr "Cập nhật {client}"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "Copy the Setup for {client}"
 msgstr "Sao chép thiết lập cho {client}"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "TablePro runs “{command}” to remove its entry."
 msgstr "TablePro chạy “{command}” để gỡ mục của mình."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid ""
 "TablePro removes its entry from {file}. The file as it was is kept as "
@@ -7874,60 +7967,60 @@ msgstr ""
 "TablePro gỡ mục của mình khỏi {file}. Bản trước đó của tệp được giữ ở "
 "{backup}."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "Remove TablePro From {client}?"
 msgstr "Gỡ TablePro khỏi {client}?"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Cannot connect to an address"
 msgstr "Không thể kết nối tới một địa chỉ"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Connects only to servers on the internet"
 msgstr "Chỉ kết nối tới máy chủ trên internet"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Not set up"
 msgstr "Chưa thiết lập"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Set up"
 msgstr "Đã thiết lập"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Set up but turned off in the client"
 msgstr "Đã thiết lập nhưng đang tắt trong client"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Set up, but a project uses an old setup"
 msgstr "Đã thiết lập, nhưng một dự án dùng thiết lập cũ"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Set up for another address"
 msgstr "Đã thiết lập cho địa chỉ khác"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Set up with an old access token"
 msgstr "Đã thiết lập với Access Token cũ"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Set up for another server"
 msgstr "Đã thiết lập cho máy chủ khác"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Set up for one project only"
 msgstr "Chỉ thiết lập cho một dự án"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Its configuration file cannot be read"
 msgstr "Không đọc được tệp cấu hình"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Set up by hand in the client"
 msgstr "Thiết lập thủ công trong client"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid ""
 "{client} runs only servers it starts itself, and TablePro on Linux serves "
@@ -7936,7 +8029,7 @@ msgstr ""
 "{client} chỉ chạy các máy chủ do chính nó khởi chạy, còn TablePro trên Linux "
 "phục vụ MCP qua một địa chỉ."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid ""
 "{client} connects to MCP servers from the internet, so it cannot reach "
@@ -7945,27 +8038,27 @@ msgstr ""
 "{client} kết nối tới máy chủ MCP từ internet nên không thể truy cập TablePro "
 "trên máy tính này."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "{client} picks up the change on its own."
 msgstr "{client} tự nhận thay đổi."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "Start a new session in {client} to use it."
 msgstr "Mở phiên mới trong {client} để sử dụng."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "Quit and reopen {client} to use it."
 msgstr "Thoát rồi mở lại {client} để sử dụng."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "Reload the MCP servers in {client} to use it."
 msgstr "Tải lại các máy chủ MCP trong {client} để sử dụng."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid ""
 "Run this command in a terminal. TablePro runs in a sandbox and cannot start "
@@ -7974,120 +8067,120 @@ msgstr ""
 "Chạy lệnh này trong terminal. TablePro chạy trong sandbox nên không thể tự "
 "khởi chạy {client}."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Run this command in a terminal."
 msgstr "Chạy lệnh này trong terminal."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "Add this to {file}."
 msgstr "Thêm nội dung này vào {file}."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "Add this in the MCP settings of {client}."
 msgstr "Thêm nội dung này vào cài đặt MCP của {client}."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "TablePro cannot set up this client. Copy the setup instead."
 msgstr "TablePro không thể thiết lập client này. Hãy sao chép thiết lập."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "The setup for this client could not be made."
 msgstr "Không tạo được thiết lập cho client này."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "{file} is not valid, so TablePro left it as it is."
 msgstr "{file} không hợp lệ nên TablePro giữ nguyên."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "{file} names a setting twice, so TablePro left it as it is."
 msgstr "{file} khai báo một thiết lập hai lần nên TablePro giữ nguyên."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid ""
 "{file} is written in a way TablePro does not edit. Copy the setup instead."
 msgstr ""
 "{file} được viết theo cách TablePro không chỉnh sửa. Hãy sao chép thiết lập."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "{file} could not be written: {detail}"
 msgstr "Không ghi được {file}: {detail}"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "{file} is not a text file, so TablePro left it as it is."
 msgstr "{file} không phải tệp văn bản nên TablePro giữ nguyên."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "{file} kept changing while TablePro wrote it. Try again."
 msgstr "{file} liên tục thay đổi khi TablePro đang ghi. Hãy thử lại."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "{file} did not keep the change. Check whether the client rewrote it."
 msgstr ""
 "{file} không giữ được thay đổi. Hãy kiểm tra xem client có ghi đè lên không."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "The client’s command failed."
 msgstr "Lệnh của client đã thất bại."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "The client’s command did not finish."
 msgstr "Lệnh của client không hoàn tất."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #: crates/app/src/ui/safe_mode.rs
 msgid "Off"
 msgstr "Tắt"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "Starting…"
 msgstr "Đang khởi động…"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "Running on port {port}"
 msgstr "Đang chạy trên cổng {port}"
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "Port {port} is in use by another program. Choose another port."
 msgstr "Chương trình khác đang dùng cổng {port}. Hãy chọn cổng khác."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid ""
 "The system does not let TablePro listen on port {port}. Choose another port."
 msgstr ""
 "Hệ thống không cho TablePro lắng nghe trên cổng {port}. Hãy chọn cổng khác."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 #, rust-format
 msgid "TablePro could not listen on port {port}."
 msgstr "TablePro không lắng nghe được trên cổng {port}."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid ""
 "The system’s random number source failed, so no access token could be made."
 msgstr ""
 "Nguồn số ngẫu nhiên của hệ thống bị lỗi nên không tạo được Access Token."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "The server stopped unexpectedly."
 msgstr "Máy chủ dừng đột ngột."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "The keyring is locked, so the access token cannot be read."
 msgstr "Chùm khóa đang bị khóa, nên không đọc được Access Token."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid ""
 "No keyring is running, so the access token cannot be kept. Start a keyring "
 "and try again."
@@ -8095,7 +8188,7 @@ msgstr ""
 "Không có kho khóa nào đang chạy nên không lưu được Access Token. Hãy khởi "
 "động kho khóa rồi thử lại."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid ""
 "The secret portal is unavailable, so the access token cannot be kept. Check "
 "that xdg-desktop-portal and a keyring are running."
@@ -8103,13 +8196,17 @@ msgstr ""
 "Cổng bí mật không khả dụng nên không lưu được Access Token. Hãy kiểm tra xem "
 "xdg-desktop-portal và kho khóa có đang chạy không."
 
-#: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/preferences_dialog/mcp_group.rs
 msgid "The stored access token is not readable text."
 msgstr "Access Token đã lưu không phải văn bản đọc được."
 
 #: crates/app/src/ui/quick_open/mod.rs data/resources/shortcuts-dialog.ui
 msgid "Open Quickly"
 msgstr "Mở nhanh"
+
+#: data/resources/builder/shortcuts-dialog.ui
+msgid "Open the Structure of a Table in Open Quickly"
+msgstr "Mở cấu trúc của bảng trong Mở nhanh"
 
 #: crates/app/src/ui/quick_open/mod.rs
 msgid "Tables and views"
@@ -8118,6 +8215,26 @@ msgstr "Bảng và view"
 #: crates/app/src/ui/quick_open/mod.rs
 msgid "Loading Tables and Views"
 msgstr "Đang tải bảng và view"
+
+#: crates/app/src/ui/browse_tab/json_view.rs data/resources/ui/browse-tab.ui
+msgid "Loading Rows"
+msgstr "Đang tải dòng"
+
+#: crates/app/src/ui/key_tab/mod.rs
+msgid "Loading Key"
+msgstr "Đang tải khóa"
+
+#: crates/app/src/ui/import_from_app/pages.rs
+msgid "Looking for Other Apps"
+msgstr "Đang tìm các ứng dụng khác"
+
+#: crates/app/src/ui/share_dialog/pages.rs
+msgid "Loading Share Options"
+msgstr "Đang tải tùy chọn chia sẻ"
+
+#: data/resources/ui/history-dialog.ui
+msgid "Loading History"
+msgstr "Đang tải lịch sử"
 
 #: crates/app/src/ui/quick_open/mod.rs
 msgid "Search tables and views"
@@ -8310,8 +8427,8 @@ msgid "Result {n} ({rows})"
 msgstr "Kết quả {n} ({rows})"
 
 #: crates/app/src/ui/safe_mode.rs
-msgid "Confirm Writes"
-msgstr "Xác nhận ghi"
+msgid "Ask First"
+msgstr "Hỏi trước"
 
 #: crates/app/src/ui/safe_mode.rs
 msgid "Read-Only"
@@ -8322,8 +8439,8 @@ msgid "_Off"
 msgstr "_Tắt"
 
 #: crates/app/src/ui/safe_mode.rs
-msgid "_Confirm Writes"
-msgstr "_Xác nhận ghi"
+msgid "_Ask First"
+msgstr "Hỏi t_rước"
 
 #: crates/app/src/ui/safe_mode.rs
 msgid "_Read-Only"
@@ -9154,8 +9271,7 @@ msgstr ""
 
 #: crates/app/src/ui/share_dialog/share_columns.rs
 #: crates/app/src/ui/structure_tab/foreign_key_dialog.rs
-#: data/resources/ui/browse-tab.ui data/resources/ui/column-chooser.ui
-#: data/resources/ui/import-csv-dialog.ui data/resources/ui/results-pane.ui
+#: data/resources/ui/column-chooser.ui data/resources/ui/import-csv-dialog.ui
 #: data/resources/ui/structure-tab.ui
 msgid "Columns"
 msgstr "Cột"
@@ -9584,63 +9700,47 @@ msgstr "Không đọc được các bộ ký tự của máy chủ."
 msgid "{collation} (default)"
 msgstr "{collation} (mặc định)"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 msgid "A primary key column can’t take NULL."
 msgstr "Cột khóa chính không thể nhận NULL."
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 msgid "Remove Column"
 msgstr "Gỡ cột"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 msgid "Type"
 msgstr "Kiểu"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_detail.rs
 #: crates/app/src/ui/workspace/catalog_dialogs.rs
 #: data/resources/ui/structure-tab.ui
 msgid "Collation"
 msgstr "Đối chiếu"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 msgid "Nullable"
 msgstr "Cho phép NULL"
 
-#: crates/app/src/ui/structure_tab/columns.rs
-msgid "Default value"
-msgstr "Giá trị mặc định"
-
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 msgid "Primary Key"
 msgstr "Khóa chính"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_detail.rs
 msgid "Auto Increment"
 msgstr "Tự động tăng"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_detail.rs
 msgid "Comment"
 msgstr "Ghi chú"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 msgid "Suggested Types"
 msgstr "Kiểu gợi ý"
 
 #: crates/app/src/ui/structure_tab/context.rs
 msgid "Connect to a database to check the default."
 msgstr "Hãy kết nối tới một cơ sở dữ liệu để kiểm tra giá trị mặc định."
-
-#: crates/app/src/ui/structure_tab/draft_column_object.rs
-msgid "nullable"
-msgstr "cho phép NULL"
-
-#: crates/app/src/ui/structure_tab/draft_column_object.rs
-msgid "NOT NULL"
-msgstr "NOT NULL"
-
-#: crates/app/src/ui/structure_tab/draft_column_object.rs
-msgid "auto-increment"
-msgstr "tự động tăng"
 
 #: crates/app/src/ui/structure_tab/fks.rs
 msgid "Remove Foreign Key"
@@ -9740,7 +9840,7 @@ msgid "Add the columns the index sorts by."
 msgstr "Thêm các cột mà chỉ mục sắp xếp theo."
 
 #: crates/app/src/ui/structure_tab/index_dialog.rs
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Descending"
 msgstr "Giảm dần"
 
@@ -9750,7 +9850,7 @@ msgstr "Chuyển _lên"
 
 #: crates/app/src/ui/structure_tab/index_dialog.rs
 msgid "Move D_own"
-msgstr "Chuyển _xuống"
+msgstr "Chuyển x_uống"
 
 #: crates/app/src/ui/structure_tab/index_dialog.rs
 msgid "Key Options"
@@ -9946,15 +10046,9 @@ msgstr ""
 
 #: crates/app/src/ui/structure_tab/save_handlers.rs
 msgid ""
-"Refreshing reloads the table structure from the database and discards its "
-"unsaved changes."
-msgstr ""
-"Làm mới sẽ tải lại cấu trúc bảng từ cơ sở dữ liệu và loại bỏ các thay đổi "
-"chưa lưu."
-
-#: crates/app/src/ui/structure_tab/save_handlers.rs
-msgid "Discard Structure Changes?"
-msgstr "Loại bỏ thay đổi cấu trúc?"
+"Refreshing reads the table structure from the database again. Changes you do "
+"not save are lost, and Undo cannot bring them back."
+msgstr "Làm mới sẽ đọc lại cấu trúc bảng từ cơ sở dữ liệu. Các thay đổi bạn không lưu sẽ bị mất và Hoàn tác không khôi phục được."
 
 #: crates/app/src/ui/structure_tab/save_handlers.rs
 #: crates/app/src/ui/workspace/workspace_tabs.rs
@@ -10044,8 +10138,8 @@ msgid "Manage Tags"
 msgstr "Quản lý thẻ"
 
 #: crates/app/src/ui/tags/manage_tags_dialog.rs
-msgid "Delete Tag"
-msgstr "Xóa thẻ"
+msgid "Tag Actions"
+msgstr "Thao tác thẻ"
 
 #: crates/app/src/ui/tags/manage_tags_dialog.rs
 msgid "No connections"
@@ -10071,6 +10165,21 @@ msgstr "Xóa “{tag}”?"
 #: crates/app/src/ui/tags/tag_dialog.rs
 msgid "Edit Tag"
 msgstr "Sửa thẻ"
+
+#: crates/app/src/ui/tags/tag_dialog.rs
+#, rust-format
+msgid "A tag named “{name}” already exists."
+msgstr "Đã có một thẻ tên “{name}”."
+
+#: crates/app/src/ui/tags/tag_dialog.rs
+#, rust-format
+msgid "A tag name can be at most {max} character long."
+msgid_plural "A tag name can be at most {max} characters long."
+msgstr[0] "Tên thẻ dài tối đa {max} ký tự."
+
+#: crates/app/src/ui/tags/tag_dialog.rs
+msgid "A tag name cannot contain control characters."
+msgstr "Tên thẻ không được chứa ký tự điều khiển."
 
 #: crates/app/src/ui/welcome_view.rs
 msgid "Recent"
@@ -10165,6 +10274,7 @@ msgstr "Tạo cơ sở dữ liệu “{name}”?"
 msgid "Default ({value})"
 msgstr "Mặc định ({value})"
 
+#: crates/app/src/ui/structure_tab/column_table.rs
 #: crates/app/src/ui/workspace/catalog_dialogs.rs
 msgid "Default"
 msgstr "Mặc định"
@@ -10878,7 +10988,7 @@ msgid "Tr_uncate Table…"
 msgstr "_Làm trống bảng…"
 
 #: crates/app/src/ui/workspace/sidebar/sidebar_menu.rs
-#: data/resources/ui/browse-tab.ui
+#: data/resources/ui/browse-tab.ui data/resources/ui/structure-tab.ui
 msgid "Drop _Table…"
 msgstr "_Xóa bảng…"
 
@@ -10999,6 +11109,10 @@ msgstr "_Cơ sở dữ liệu mới…"
 #: crates/app/src/ui/workspace/sidebar/tree_menu.rs
 msgid "New _Keyspace…"
 msgstr "_Keyspace mới…"
+
+#: crates/app/src/ui/workspace/sidebar/tree_menu.rs
+msgid "_New"
+msgstr "Mớ_i"
 
 #: crates/app/src/ui/workspace/sidebar/tree_menu.rs
 #, rust-format
@@ -11239,7 +11353,6 @@ msgstr "Chế độ an toàn"
 msgid "Show Sidebar"
 msgstr "Hiện thanh bên"
 
-#: crates/app/src/ui/workspace/workspace_shell.rs
 #: data/resources/ui/pending-changes-bar.ui
 msgid "Save Changes"
 msgstr "Lưu thay đổi"
@@ -11378,15 +11491,9 @@ msgstr ""
 
 #: crates/app/src/ui/workspace/workspace_tabs.rs
 msgid ""
-"Refreshing reloads the table from the database and drops every unsaved edit "
-"on this tab."
-msgstr ""
-"Làm mới sẽ tải lại bảng từ cơ sở dữ liệu và bỏ mọi chỉnh sửa chưa lưu trên "
-"tab này."
-
-#: crates/app/src/ui/workspace/workspace_tabs.rs
-msgid "Discard Pending Changes?"
-msgstr "Loại bỏ các thay đổi đang chờ?"
+"Refreshing reads the table from the database again. Changes you do not save "
+"are lost, and Undo cannot bring them back."
+msgstr "Làm mới sẽ đọc lại bảng từ cơ sở dữ liệu. Các thay đổi bạn không lưu sẽ bị mất và Hoàn tác không khôi phục được."
 
 #: crates/app/src/ui/write_confirmation.rs
 #, rust-format
@@ -11753,6 +11860,18 @@ msgstr "Chiều cao dòng của lưới dữ liệu"
 #: data/app.tablepro.TablePro.gschema.xml.in
 msgid "How much room a data grid row takes around its text."
 msgstr "Khoảng trống quanh văn bản trong mỗi dòng của lưới dữ liệu."
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid "How a table is filtered"
+msgstr "Cách lọc một bảng"
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid ""
+"What the filter of a table tab opens on: rules on columns, or a filter typed "
+"as SQL. It is what the user last chose."
+msgstr ""
+"Bộ lọc của tab bảng mở bằng gì: quy tắc trên cột, hay bộ lọc gõ bằng SQL. Đó "
+"là lựa chọn gần nhất của người dùng."
 
 #: data/app.tablepro.TablePro.gschema.xml.in
 msgid "Format of copied rows"
@@ -12248,6 +12367,166 @@ msgstr "Thay đổi các cột và chỉ mục của bảng"
 msgid "Connect through an SSH tunnel"
 msgstr "Kết nối qua đường hầm SSH"
 
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "TablePro account"
+msgstr "Tài khoản TablePro"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid ""
+"Signed in to a TablePro account, TablePro reaches account.tablepro.app and "
+"api.tablepro.app to keep the sign-in, to register this computer as a device "
+"with its host name, the TablePro and system versions and a machine ID hashed "
+"from /etc/machine-id, to check the plan at launch and once a day, and to "
+"list teams and devices while Preferences shows the account."
+msgstr ""
+"Khi đã đăng nhập tài khoản TablePro, TablePro kết nối tới "
+"account.tablepro.app và api.tablepro.app để duy trì phiên đăng nhập, để đăng "
+"ký máy tính này làm một thiết bị cùng tên máy, phiên bản TablePro và hệ "
+"thống và một mã máy được băm từ /etc/machine-id, để kiểm tra gói khi khởi "
+"động và mỗi ngày một lần, và để liệt kê nhóm và thiết bị khi Tùy chỉnh đang "
+"hiển thị tài khoản."
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Usage data"
+msgstr "Dữ liệu sử dụng"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid ""
+"Unless you turn it off in Preferences > General > Privacy, a daily launch "
+"with the kinds and number of open connections, the first connection and "
+"query, sign-in and sign-out, and upgrade clicks go to PostHog at "
+"eu.i.posthog.com, with a random installation ID, or the account’s ID with "
+"the TablePro and system versions, processor type and language once signed "
+"in. Never a host name, a password, a query or a row."
+msgstr ""
+"Trừ khi bạn tắt trong Tùy chỉnh > Tổng quát > Quyền riêng tư, mỗi ngày một "
+"lần khởi động kèm loại và số kết nối đang mở, kết nối và truy vấn đầu tiên, "
+"việc đăng nhập và đăng xuất, và các lượt nhấn nâng cấp được gửi tới PostHog "
+"tại eu.i.posthog.com, kèm một mã cài đặt ngẫu nhiên, hoặc mã tài khoản cùng "
+"phiên bản TablePro và hệ thống, loại bộ xử lý và ngôn ngữ khi đã đăng nhập. "
+"Không bao giờ gửi tên máy chủ, mật khẩu, truy vấn hay dòng dữ liệu."
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "The first release of TablePro for Linux."
+msgstr "Bản phát hành đầu tiên của TablePro cho Linux."
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Connects to PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis and MongoDB"
+msgstr "Kết nối tới PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis và MongoDB"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Terminal tabs in the Flatpak: your shell, or a connection’s command-line client"
+msgstr "Tab terminal trong bản Flatpak: shell của bạn, hoặc client dòng lệnh của một kết nối"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Projects keep each product’s connections, saved queries and history apart"
+msgstr "Dự án tách riêng kết nối, truy vấn đã lưu và lịch sử của từng sản phẩm"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Sign in to your organization’s own TablePro server"
+msgstr "Đăng nhập vào máy chủ TablePro riêng của tổ chức bạn"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "The fifth beta of TablePro for Linux."
+msgstr "Bản beta thứ năm của TablePro cho Linux."
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid ""
+"The tablepro command no longer refuses the running app on Linux kernels "
+"before 6.17"
+msgstr ""
+"Lệnh tablepro không còn từ chối ứng dụng đang chạy trên nhân Linux trước 6.17"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "The fourth beta of TablePro for Linux."
+msgstr "Bản beta thứ tư của TablePro cho Linux."
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "A tablepro command runs queries and lists, describes and exports tables"
+msgstr "Lệnh tablepro chạy truy vấn, liệt kê, mô tả và xuất bảng"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid ""
+"Share a query or a result as a public link, with sensitive columns masked "
+"first"
+msgstr ""
+"Chia sẻ truy vấn hoặc kết quả qua liên kết công khai, che các cột nhạy cảm "
+"trước"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid ""
+"Highlight Rules, Open Quickly, saved query folders, and a reworked sidebar "
+"and row details"
+msgstr ""
+"Quy tắc tô sáng, Mở nhanh, thư mục truy vấn đã lưu, cùng thanh bên và Chi "
+"tiết dòng được làm lại"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Safer handling of crafted SQLite and DuckDB files"
+msgstr "Xử lý an toàn hơn các tệp SQLite và DuckDB được tạo có chủ đích"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "The third beta of TablePro for Linux."
+msgstr "Bản beta thứ ba của TablePro cho Linux."
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid ""
+"Fedora packages are available for every supported version and architecture"
+msgstr "Có gói Fedora cho mọi phiên bản và kiến trúc được hỗ trợ"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid ""
+"Connecting with a saved password no longer hangs when the keyring is locked "
+"or its unlock prompt is dismissed"
+msgstr ""
+"Kết nối bằng mật khẩu đã lưu không còn bị treo khi keyring bị khoá hoặc hộp "
+"thoại mở khoá bị đóng"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "The second beta of TablePro for Linux."
+msgstr "Bản beta thứ hai của TablePro cho Linux."
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "The app icon is TablePro’s logo instead of a placeholder"
+msgstr "Biểu tượng ứng dụng là logo TablePro thay cho hình tạm"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Preferences > Account names the Pro plan correctly"
+msgstr "Tùy chỉnh > Tài khoản ghi đúng tên gói Pro"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "The first beta of TablePro for Linux."
+msgstr "Bản beta đầu tiên của TablePro cho Linux."
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid ""
+"Connect to PostgreSQL, MySQL, MariaDB, SQLite, DuckDB, SQL Server, "
+"ClickHouse, Cassandra, ScyllaDB, Redis and MongoDB, directly or through an "
+"SSH tunnel"
+msgstr ""
+"Kết nối tới PostgreSQL, MySQL, MariaDB, SQLite, DuckDB, SQL Server, "
+"ClickHouse, Cassandra, ScyllaDB, Redis và MongoDB, trực tiếp hoặc qua đường "
+"hầm SSH"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Browse tables and edit rows in place, with undo until you save"
+msgstr "Duyệt bảng và sửa dòng tại chỗ, có thể hoàn tác cho tới khi bạn lưu"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid ""
+"Run SQL with completion, find and replace, and a searchable query history"
+msgstr ""
+"Chạy SQL với gợi ý hoàn thành, tìm và thay thế, và lịch sử truy vấn có thể "
+"tìm kiếm"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Change a table’s columns, indexes and foreign keys"
+msgstr "Thay đổi các cột, chỉ mục và khóa ngoại của bảng"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Export results and tables to CSV, JSON, SQL and other formats"
+msgstr "Xuất kết quả và bảng sang CSV, JSON, SQL và các định dạng khác"
+
 #: data/resources/gtk/menus.ui
 msgid "_New Connection…"
 msgstr "_Kết nối mới…"
@@ -12269,6 +12548,10 @@ msgid "_Export Connections…"
 msgstr "_Xuất kết nối…"
 
 #: data/resources/gtk/menus.ui
+msgid "Manage Pr_ojects…"
+msgstr "Q_uản lý dự án…"
+
+#: data/resources/gtk/menus.ui
 msgid "Manage Shared _Links…"
 msgstr "Quản lý _liên kết chia sẻ…"
 
@@ -12279,6 +12562,10 @@ msgstr "_Tùy chỉnh"
 #: data/resources/gtk/menus.ui
 msgid "_Keyboard Shortcuts"
 msgstr "_Phím tắt"
+
+#: data/resources/gtk/menus.ui
+msgid "_Help"
+msgstr "T_rợ giúp"
 
 #: data/resources/gtk/menus.ui
 msgid "_About TablePro"
@@ -12658,11 +12945,14 @@ msgstr "Đã tắt cho kết nối này"
 
 #: data/resources/ui/assistant-pane.ui
 msgid ""
-"This connection’s AI Assistant setting is Never, so nothing from it is sent. "
-"Edit the connection to change it."
+"This connection’s AI Assistant setting is Never, so nothing from it is sent."
 msgstr ""
 "Cài đặt Trợ lý AI của kết nối này là Không bao giờ nên không gửi gì từ kết "
-"nối. Hãy sửa kết nối để thay đổi."
+"nối."
+
+#: data/resources/ui/assistant-pane.ui
+msgid "_Edit Connection…"
+msgstr "_Sửa kết nối…"
 
 #: data/resources/ui/assistant-pane.ui
 msgid "Ask About This Connection"
@@ -12706,7 +12996,7 @@ msgid "Structure"
 msgstr "Cấu trúc"
 
 #: data/resources/ui/browse-tab.ui
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "JSON"
 msgstr "JSON"
 
@@ -12718,17 +13008,9 @@ msgstr "Sao chép bản xem trước JSON"
 msgid "More JSON Actions"
 msgstr "Thao tác JSON khác"
 
-#: data/resources/ui/browse-tab.ui
+#: data/resources/ui/browse-tab.ui data/resources/ui/structure-tab.ui
 msgid "More Structure Actions"
 msgstr "Thao tác cấu trúc khác"
-
-#: data/resources/ui/browse-tab.ui
-msgid "Rows:"
-msgstr "Số dòng:"
-
-#: data/resources/ui/browse-tab.ui data/resources/ui/results-pane.ui
-msgid "Choose Columns"
-msgstr "Chọn cột"
 
 #: data/resources/ui/column-chooser.ui
 msgid "Search columns…"
@@ -12744,18 +13026,40 @@ msgstr "Đặt _lại cột"
 
 #: data/resources/ui/connect-dialog.ui
 msgid ""
-"Paste a URL such as postgresql://user@host:5432/database to fill in the "
-"fields below"
-msgstr ""
-"Dán URL như postgresql://user@host:5432/database để điền các trường bên dưới"
+"Paste a URL such as postgresql://user@host:5432/database to fill in the form"
+msgstr "Dán URL như postgresql://user@host:5432/database để điền biểu mẫu"
 
 #: data/resources/ui/connect-dialog.ui
 msgid "Connection URL"
 msgstr "URL kết nối"
 
 #: data/resources/ui/connect-dialog.ui
-msgid "Driver"
-msgstr "Trình điều khiển"
+msgid "Database Type"
+msgstr "Loại cơ sở dữ liệu"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Database type"
+msgstr "Loại cơ sở dữ liệu"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Group"
+msgstr "Nhóm"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Network"
+msgstr "Mạng"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Safety"
+msgstr "An toàn"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Advanced"
+msgstr "Nâng cao"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Replica Set"
+msgstr "Replica set"
 
 #: data/resources/ui/connect-dialog.ui
 msgid "Unix Socket"
@@ -12786,7 +13090,7 @@ msgid "Replica set (optional)"
 msgstr "Replica set (không bắt buộc)"
 
 #: data/resources/ui/connect-dialog.ui
-#: data/resources/ui/preferences-mcp-page.ui data/resources/ui/ssh-section.ui
+#: data/resources/ui/preferences-mcp-group.ui data/resources/ui/ssh-section.ui
 msgid "Port"
 msgstr "Cổng"
 
@@ -12915,6 +13219,10 @@ msgstr "Schema này không có bảng để vẽ."
 msgid "Reading Stopped"
 msgstr "Đã dừng đọc"
 
+#: crates/app/src/ui/tab_load/load_failure.rs
+msgid "Nothing is shown, since the read was stopped before it finished."
+msgstr "Không có gì để hiện vì việc đọc đã bị dừng trước khi xong."
+
 #: data/resources/ui/diagram-tab.ui
 msgid "The diagram was not drawn, since not every table was read."
 msgstr "Chưa vẽ sơ đồ vì chưa đọc đủ các bảng."
@@ -12940,34 +13248,28 @@ msgid "Operator"
 msgstr "Toán tử"
 
 #: data/resources/ui/filter-strip.ui
+msgid "Filter With"
+msgstr "Lọc bằng"
+
+#: data/resources/ui/filter-strip.ui
+msgid "R_ules"
+msgstr "Quy _tắc"
+
+#: data/resources/ui/filter-strip.ui
 msgid "Match"
 msgstr "Khớp"
 
 #: data/resources/ui/filter-strip.ui
-msgctxt "filter operator"
-msgid "all"
-msgstr "tất cả"
+msgid "_Match All"
+msgstr "Khớp tất _cả"
 
 #: data/resources/ui/filter-strip.ui
-msgctxt "filter operator"
-msgid "any"
-msgstr "một trong"
-
-#: data/resources/ui/filter-strip.ui
-msgid "of these rules"
-msgstr "các quy tắc này"
+msgid "Match An_y"
+msgstr "Khớp _một trong"
 
 #: data/resources/ui/filter-strip.ui
 msgid "C_lear All"
 msgstr "_Xóa tất cả"
-
-#: data/resources/ui/filter-strip.ui
-msgid "e.g. created_at > now() - interval '1 day'"
-msgstr "ví dụ: created_at > now() - interval '1 day'"
-
-#: data/resources/ui/filter-strip.ui
-msgid "Or use the rule editor"
-msgstr "Hoặc dùng trình soạn quy tắc"
 
 #: data/resources/ui/find-bar.ui
 msgid "Match _Case"
@@ -13233,59 +13535,67 @@ msgstr ""
 "Khi bạn tạm ngừng ở cuối dòng, trợ lý gợi ý phần tiếp theo bằng chữ mờ. Nhấn "
 "Tab để chấp nhận. Mỗi lần tạm ngừng sẽ gửi văn bản quanh con trỏ."
 
-#: data/resources/ui/preferences-data-browser-group.ui
-msgid "Data Browser"
-msgstr "Trình duyệt dữ liệu"
+#: data/resources/ui/preferences-grid-page.ui
+msgid "Rows and Pages"
+msgstr "Dòng và trang"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
+msgid "Display"
+msgstr "Hiển thị"
+
+#: data/resources/ui/preferences-grid-page.ui
+msgid "Editing"
+msgstr "Chỉnh sửa"
+
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Default page size"
 msgstr "Kích thước trang mặc định"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Rows fetched per request when browsing a table"
 msgstr "Số dòng lấy mỗi lần khi duyệt một bảng"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Show Alternate Row Backgrounds"
 msgstr "Hiện nền dòng xen kẽ"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Show Row Numbers"
 msgstr "Hiện số thứ tự dòng"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Row height"
 msgstr "Chiều cao dòng"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Compact"
 msgstr "Gọn"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Normal"
 msgstr "Bình thường"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Comfortable"
 msgstr "Thoải mái"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Spacious"
 msgstr "Rộng rãi"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Open Row Details on Selection"
 msgstr "Mở chi tiết dòng khi chọn"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Selecting a row opens its details pane"
 msgstr "Chọn một dòng sẽ mở khung chi tiết của dòng đó"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Show Invisible Characters"
 msgstr "Hiện ký tự ẩn"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid ""
 "Mark zero-width, control and special space characters in cells and value "
 "fields"
@@ -13293,94 +13603,94 @@ msgstr ""
 "Đánh dấu ký tự độ rộng bằng không, ký tự điều khiển và ký tự khoảng trắng "
 "đặc biệt trong ô và trường giá trị"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Wrap Text"
 msgstr "Ngắt dòng văn bản"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "New tabs show long values on up to 10 lines"
 msgstr "Tab mới hiện giá trị dài trên tối đa 10 dòng"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Date format"
 msgstr "Định dạng ngày"
 
 #. No subtitle: its width would squeeze the chosen example.
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid ""
 "How cells show dates and timestamps. Copy and export use the original values."
 msgstr ""
 "Cách ô hiển thị ngày và dấu thời gian. Sao chép và xuất dùng giá trị gốc."
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Default sort"
 msgstr "Sắp xếp mặc định"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "How a table is ordered when it opens"
 msgstr "Thứ tự của bảng khi mở"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "No sorting (server order)"
 msgstr "Không sắp xếp (thứ tự của máy chủ)"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "First column"
 msgstr "Cột đầu tiên"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Default sort direction"
 msgstr "Chiều sắp xếp mặc định"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Ascending"
 msgstr "Tăng dần"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Copy rows as"
 msgstr "Sao chép dòng dưới dạng"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "The format Copy writes when several rows are selected"
 msgstr "Định dạng mà Sao chép ghi ra khi chọn nhiều dòng"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "TSV"
 msgstr "TSV"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "TSV with Headers"
 msgstr "TSV kèm tiêu đề"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "CSV"
 msgstr "CSV"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "CSV with Headers"
 msgstr "CSV kèm tiêu đề"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Markdown"
 msgstr "Markdown"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Text for NULL"
 msgstr "Văn bản cho NULL"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Up to 20 characters. Empty text uses NULL."
 msgstr "Tối đa 20 ký tự. Để trống thì dùng NULL."
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Use the System Monospace Font for Cells"
 msgstr "Dùng phông chữ đơn cách của hệ thống cho ô"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Cell font"
 msgstr "Phông chữ của ô"
 
-#: data/resources/ui/preferences-data-browser-group.ui
+#: data/resources/ui/preferences-grid-page.ui
 msgid "Confirm Before Deleting Rows"
 msgstr "Xác nhận trước khi xóa dòng"
 
@@ -13503,15 +13813,11 @@ msgstr "Xóa…"
 msgid "Storage location"
 msgstr "Vị trí lưu trữ"
 
-#: data/resources/ui/preferences-mcp-page.ui
-msgid "MCP"
-msgstr "MCP"
-
-#: data/resources/ui/preferences-mcp-page.ui
+#: data/resources/ui/preferences-mcp-group.ui
 msgid "MCP Server"
 msgstr "MCP Server"
 
-#: data/resources/ui/preferences-mcp-page.ui
+#: data/resources/ui/preferences-mcp-group.ui
 msgid ""
 "AI clients on this computer can use your saved connections while TablePro is "
 "open. Each connection’s MCP Clients level decides what they may do, and one "
@@ -13521,19 +13827,19 @@ msgstr ""
 "mở. Mức Client MCP của từng kết nối quyết định quyền thao tác, và kết nối "
 "đặt Trợ lý AI thành Không bao giờ sẽ bị ẩn khỏi chúng."
 
-#: data/resources/ui/preferences-mcp-page.ui
+#: data/resources/ui/preferences-mcp-group.ui
 msgid "Enable MCP Server"
 msgstr "Bật MCP Server"
 
-#: data/resources/ui/preferences-mcp-page.ui
+#: data/resources/ui/preferences-mcp-group.ui
 msgid "On 127.0.0.1, which only this computer can reach"
 msgstr "Trên 127.0.0.1, chỉ máy tính này truy cập được"
 
-#: data/resources/ui/preferences-mcp-page.ui
-msgid "Client Setup"
-msgstr "Thiết lập client"
+#: data/resources/ui/preferences-mcp-group.ui
+msgid "MCP Client Setup"
+msgstr "Thiết lập client MCP"
 
-#: data/resources/ui/preferences-mcp-page.ui
+#: data/resources/ui/preferences-mcp-group.ui
 msgid ""
 "Give a client the address, and the Authorization header that carries the "
 "access token. The token is kept in the keyring."
@@ -13541,31 +13847,27 @@ msgstr ""
 "Cung cấp cho client địa chỉ và header Authorization chứa Access Token. Token "
 "được lưu trong kho khóa."
 
-#: data/resources/ui/preferences-mcp-page.ui
+#: data/resources/ui/preferences-mcp-group.ui
 msgid "Address"
 msgstr "Địa chỉ"
 
-#: data/resources/ui/preferences-mcp-page.ui
+#: data/resources/ui/preferences-mcp-group.ui
 msgid "Copy Address"
 msgstr "Sao chép địa chỉ"
 
-#: data/resources/ui/preferences-mcp-page.ui
+#: data/resources/ui/preferences-mcp-group.ui
 msgid "Authorization header"
 msgstr "Header Authorization"
 
-#: data/resources/ui/preferences-mcp-page.ui
+#: data/resources/ui/preferences-mcp-group.ui
 msgid "Copy Authorization Header"
 msgstr "Sao chép header Authorization"
 
-#: data/resources/ui/preferences-mcp-page.ui
+#: data/resources/ui/preferences-mcp-group.ui
 msgid "Regenerate Access Token…"
 msgstr "Tạo lại Access Token…"
 
-#: data/resources/ui/preferences-mcp-page.ui
-msgid "Clients"
-msgstr "Các client"
-
-#: data/resources/ui/preferences-mcp-page.ui
+#: data/resources/ui/preferences-mcp-group.ui
 msgid ""
 "TablePro can set up these clients to reach the server. A client that only "
 "starts programs on this computer cannot use it, since the server is reached "
@@ -13688,12 +13990,16 @@ msgid "_Open SQL File…"
 msgstr "Mở tệp _SQL…"
 
 #: data/resources/ui/sql-editor.ui
-msgid "Save _As…"
-msgstr "Lư_u thành…"
+msgid "_Save to File"
+msgstr "_Lưu vào tệp"
 
 #: data/resources/ui/sql-editor.ui
-msgid "Save _Query…"
-msgstr "Lưu t_ruy vấn…"
+msgid "Save to File _As…"
+msgstr "Lư_u vào tệp khác…"
+
+#: data/resources/ui/sql-editor.ui
+msgid "Save as Saved _Query…"
+msgstr "Lưu thành truy _vấn đã lưu…"
 
 #: data/resources/ui/sql-editor.ui
 msgid "E_xport Results…"
@@ -13776,8 +14082,8 @@ msgid "Couldn’t reload structure. Showing the last loaded version."
 msgstr "Không tải lại được cấu trúc. Đang hiện phiên bản đã tải gần nhất."
 
 #: data/resources/ui/structure-tab.ui
-msgid "Loading structure…"
-msgstr "Đang tải cấu trúc…"
+msgid "Loading Structure"
+msgstr "Đang tải cấu trúc"
 
 #: data/resources/ui/structure-tab.ui
 msgid "Reading columns, indexes, and foreign keys…"
@@ -13848,10 +14154,6 @@ msgstr "Thay đổi"
 #: data/resources/ui/structure-tab.ui
 msgid "Could Not Load Structure"
 msgstr "Không tải được cấu trúc"
-
-#: data/resources/ui/structure-tab.ui
-msgid "D_rop Table…"
-msgstr "_Xóa bảng…"
 
 #: data/resources/ui/tls-section.ui
 msgid "Security"
@@ -14313,8 +14615,8 @@ msgid "Move to Pro_ject"
 msgstr "Chuyển vào _dự án"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "_No Project"
-msgstr "_Không có dự án"
+msgid "No Proje_ct"
+msgstr "Không thuộc dự án nà_o"
 
 #: crates/app/src/ui/projects/manage_projects_dialog.rs
 #: crates/app/src/ui/projects/project_name_dialog.rs
@@ -14338,8 +14640,8 @@ msgid "Manage Projects"
 msgstr "Quản lý dự án"
 
 #: crates/app/src/ui/projects/manage_projects_dialog.rs
-msgid "Delete Project"
-msgstr "Xóa dự án"
+msgid "Project Actions"
+msgstr "Thao tác dự án"
 
 #: crates/app/src/ui/projects/manage_projects_dialog.rs
 #, rust-format
@@ -14902,6 +15204,26 @@ msgstr "Cho SQL đọc và ghi tệp bên ngoài cơ sở dữ liệu này"
 #: data/resources/ui/sql-editor.ui
 msgid "Run File in _Client"
 msgstr "Chạy tệp trong _client"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Terminal tabs in every package, shells on your SSH servers, and security fixes."
+msgstr "Tab terminal trong mọi gói, shell trên các máy chủ SSH của bạn, và các bản vá bảo mật."
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Terminal tabs in the .deb and .rpm packages"
+msgstr "Tab terminal trong các gói .deb và .rpm"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Open a shell on the SSH server of a connection’s tunnel"
+msgstr "Mở shell trên máy chủ SSH của đường hầm mà kết nối dùng"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "DuckDB connections keep SQL from other files until you turn on Allow File Access"
+msgstr "Kết nối DuckDB không cho SQL truy cập tệp khác cho tới khi bạn bật Cho phép truy cập tệp"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Stricter safety checks on SQL from MCP clients"
+msgstr "Kiểm tra an toàn chặt hơn với SQL từ các client MCP"
 
 #~ msgid ""
 #~ "The keyring is locked, so the API key cannot be read. Unlock it and try "

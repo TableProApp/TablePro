@@ -824,6 +824,14 @@ extension MainContentCoordinator {
         selectRedisDatabase(dbIndex, readsTab: false)
     }
 
+    // Reading the tab again would read whatever database the session is still on, so the refused one is asked for first.
+    func reselectRefusedRedisDatabase() -> Bool {
+        guard let tab = tabManager.selectedTab, redisRefusedTabIds.contains(tab.id),
+              let dbIndex = Int(tab.tableContext.databaseName) else { return false }
+        followRedisDatabase(dbIndex)
+        return true
+    }
+
     /// The session's own database rather than the connection's saved index: a Cluster serves
     /// database 0 only and records no other, and neither does a server that refused the saved one.
     func initRedisKeyTreeIfNeeded() {

@@ -1285,12 +1285,14 @@ struct DataBrowserViewModelTests {
         driver.scriptedExecuteResults = [.success(numberedPage(from: 501, count: 500))]
         await vm.goToNextPage()
         #expect(vm.paginationLabel == DataBrowserViewModel.pageRangeLabel(start: 501, end: 1_000, total: 3_503))
+        #expect(vm.firstRowNumber == 501)
 
         await vm.handlePressure(.warning)
 
         #expect(vm.window.shownValues.count == 100)
         #expect(vm.window.shownValues.first?.first == "901")
         #expect(vm.paginationLabel == DataBrowserViewModel.pageRangeLabel(start: 901, end: 1_000, total: 3_503))
+        #expect(vm.firstRowNumber == 901)
     }
 
     @Test("A memory notice from a trimmed page does not cover the result of a later load")

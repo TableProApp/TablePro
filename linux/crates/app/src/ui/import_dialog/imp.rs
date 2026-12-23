@@ -19,6 +19,8 @@ pub struct ImportCsvDialog {
     #[template_child]
     pub window_title: TemplateChild<adw::WindowTitle>,
     #[template_child]
+    pub cancel_button: TemplateChild<gtk::Button>,
+    #[template_child]
     pub import_button: TemplateChild<gtk::Button>,
     #[template_child]
     pub delimiter_row: TemplateChild<adw::ComboRow>,

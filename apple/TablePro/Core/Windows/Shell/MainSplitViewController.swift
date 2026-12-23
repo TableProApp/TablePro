@@ -593,7 +593,8 @@ internal final class MainSplitViewController: NSSplitViewController {
             toolbarNamesDatabase: toolbarNamesDatabase(for: paneConnection),
             tab: sessionState?.tabManager.selectedTab,
             hasTabs: !(sessionState?.tabManager.visibleTabs.isEmpty ?? true),
-            queryLanguageName: paneConnection.map { PluginManager.shared.queryLanguageName(for: $0.type) } ?? nil
+            queryLanguageName: paneConnection.map { PluginManager.shared.queryLanguageName(for: $0.type) } ?? nil,
+            terminalPlace: sessionState?.coordinator.selectedTerminalPlace
         )
         windowTitle = resolved.title
         windowSubtitle = resolved.subtitle
@@ -665,7 +666,12 @@ internal final class MainSplitViewController: NSSplitViewController {
             showSelectedTrailingPane()
         }
         syncFrontmostTabManager()
+        moveServerShellToTab(of: workspace)
         guard phaseChanged else { return }
+        // The user ended the connection, and the shell on its server with it.
+        if next == .unavailable(.disconnectedByUser) {
+            workspace.serverShell.close()
+        }
         if workspaces.selectedConnectionId == connectionId {
             applyPaneChrome()
             applyWindowTitle()
@@ -812,7 +818,11 @@ internal final class MainSplitViewController: NSSplitViewController {
                     self?.performUnavailablePrimaryAction(reason, for: connectionId)
                 },
                 onRetry: { [weak self] in self?.reconnectWorkspace(connectionId) },
-                onShowConnections: { [weak self] in self?.openConnectionList() }
+                onShowConnections: { [weak self] in self?.openConnectionList() },
+                shell: workspace.serverShell,
+                onOpenSSHShell: Self.canOpenServerShell(for: reason, on: connection)
+                    ? { [weak self] in self?.openServerShell(for: connectionId) }
+                    : nil
             )
         } else if pane == .content,
                   let session = workspace.session,

@@ -126,7 +126,7 @@ internal struct ShareSheet: View {
             targetSection
 
             Section {
-                TextField(String(localized: "Title"), text: $model.title)
+                TextField(String(localized: "Title"), text: $model.title, prompt: Text("Revenue by status"))
                     .accessibilityIdentifier("share-sheet-title")
                 TextField(String(localized: "Note"), text: $model.note, prompt: Text("Optional"), axis: .vertical)
                     .lineLimit(2...4)

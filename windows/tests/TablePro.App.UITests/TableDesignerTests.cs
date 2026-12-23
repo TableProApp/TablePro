@@ -52,9 +52,9 @@ public sealed partial class ShellTests
             AppSession.Wait,
             throwOnTimeout: false).Success);
 
-        // New Table... opens the designer on an empty draft, and the created table takes the tab's place.
-        app.RightClick(app.FindByName("Genre", tree), () => app.TryFindMenuItem("New Table...") is not null);
-        app.Click(app.FindMenuItem("New Table..."), () => app.TryFind("DesignTableName") is { IsOffscreen: false });
+        // New table... opens the designer on an empty draft, and the created table takes the tab's place.
+        app.RightClick(app.FindByName("Genre", tree), () => app.TryFindMenuItem("New table...") is not null);
+        app.Click(app.FindMenuItem("New table..."), () => app.TryFind("DesignTableName") is { IsOffscreen: false });
         app.Find("DesignTableName").AsTextBox().Text = "Gadget";
         var fresh = app.Find("DesignColumns");
         app.Click(app.Find("DesignAddColumn"), () => Rows(fresh) == 1);
@@ -84,7 +84,7 @@ public sealed partial class ShellTests
         Assert.True(selected);
         Assert.True(designed);
         Assert.Null(tabs.FindFirstDescendant(condition =>
-            condition.ByControlType(ControlType.TabItem).And(condition.ByName("New Table"))));
+            condition.ByControlType(ControlType.TabItem).And(condition.ByName("New table"))));
     }
 
     private static AutomationElement[] RowItems(AutomationElement list) =>
