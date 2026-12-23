@@ -104,7 +104,8 @@ extension AlertHelper {
         return await response(to: alert, in: window)
     }
 
-    private static func withdraw(_ alert: NSAlert) {
+    // Ends an alert whose question no longer stands. Its completion still runs, with a response no button gives.
+    static func withdraw(_ alert: NSAlert) {
         if let parent = alert.window.sheetParent {
             parent.endSheet(alert.window, returnCode: .abort)
             return
