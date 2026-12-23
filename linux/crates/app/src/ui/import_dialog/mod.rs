@@ -94,6 +94,12 @@ impl ImportCsvDialog {
     fn connect_inputs(&self) {
         let imp = self.imp();
         let dialog = self.downgrade();
+        imp.cancel_button.connect_clicked(move |_| {
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.close();
+            }
+        });
+        let dialog = self.downgrade();
         imp.import_button.connect_clicked(move |_| {
             if let Some(dialog) = dialog.upgrade() {
                 dialog.import();

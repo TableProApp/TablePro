@@ -1,6 +1,5 @@
 use gtk4 as gtk;
 use gtk4::prelude::*;
-use libadwaita::prelude::*;
 use tablepro_core::ddl::TableDraft;
 
 use super::save_gate::SaveGate;
@@ -9,7 +8,7 @@ use super::{
     ColumnsInput, SaveInput, StructureEffects, StructureMode, StructureModel, StructureTabInput, StructureTabOutput,
     StructureTabSender,
 };
-use crate::ui::discard_alert::confirm_discard;
+use crate::ui::discard_alert::{RefreshChoice, confirm_discard, confirm_refresh};
 use crate::ui::error_text::{build_error_text, save_blocker_text};
 
 impl StructureModel {
@@ -133,25 +132,32 @@ impl StructureModel {
             )
         } else {
             crate::i18n::gettext(
-                "Refreshing reloads the table structure from the database and discards its unsaved changes.",
+                "Refreshing reads the table structure from the database again. Changes you do not save are lost, and Undo cannot bring them back.",
             )
         };
-        let dialog =
-            libadwaita::AlertDialog::new(Some(&crate::i18n::gettext("Discard Structure Changes?")), Some(&body));
-        dialog.add_response("cancel", &crate::i18n::gettext("_Cancel"));
-        dialog.add_response("discard", &crate::i18n::gettext("_Discard and Refresh"));
-        dialog.set_response_appearance("discard", libadwaita::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
-        dialog.set_close_response("cancel");
         let sender = StructureTabSender { tab: self.this.clone() };
-        dialog.connect_response(None, move |_, response| {
-            if response == "discard" {
-                sender.input(SaveInput::DiscardAndReload {
+        let tracker = self.tracker.clone();
+        confirm_refresh(
+            Some(&self.widgets.inner_stack),
+            &body,
+            unknown,
+            move |choice| match choice {
+                RefreshChoice::Discard => sender.input(SaveInput::DiscardAndReload {
                     acknowledged_unknown: unknown,
-                });
-            }
-        });
-        dialog.present(Some(&self.widgets.inner_stack));
+                }),
+                // A save that settled while the prompt was open can leave its outcome unknown.
+                RefreshChoice::Save
+                    if matches!(
+                        tracker.pending_state(),
+                        crate::workspace::PendingState::OutcomeUnknown(_)
+                    ) =>
+                {
+                    sender.input(SaveInput::RequestRefresh);
+                }
+                // A save that lands reads the definition again.
+                RefreshChoice::Save => sender.input(SaveInput::Save),
+            },
+        );
     }
 
     fn save(&self, fx: &mut StructureEffects) {

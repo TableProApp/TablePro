@@ -301,7 +301,7 @@ impl SavedQueriesDialog {
 
     fn prompt_keyword(&self, id: Uuid) {
         if let Some(prompt) = self.keyword_prompt(id) {
-            prompt.alert.present(Some(self));
+            prompt.dialog.present(Some(self));
         }
     }
 

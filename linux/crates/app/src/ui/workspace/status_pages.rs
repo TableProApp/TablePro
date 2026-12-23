@@ -8,6 +8,7 @@ use crate::ui::saved_queries_dialog::{SavedQueriesDialog, SavedQueriesDialogInit
 
 use super::{WorkspaceInput, WorkspaceModel};
 use crate::runtime::DeliverInput;
+use crate::ui::name_prompt::{NameCheck, NamePrompt};
 use crate::ui::plain_toast;
 
 #[derive(Debug)]
@@ -177,37 +178,19 @@ impl WorkspaceModel {
             return;
         }
 
-        let dialog = adw::AlertDialog::new(Some(&crate::i18n::gettext("Save Query")), None);
-        let entry = adw::EntryRow::builder()
-            .title(crate::i18n::gettext("Name"))
-            .activates_default(true)
-            .build();
-        entry.set_text(&suggested_query_name(&query));
-        let group = adw::PreferencesGroup::new();
-        group.add(&entry);
-        dialog.set_extra_child(Some(&group));
-        dialog.add_response("cancel", &crate::i18n::gettext("_Cancel"));
-        dialog.add_response("save", &crate::i18n::gettext("_Save"));
-        dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
-        dialog.set_default_response(Some("save"));
-        dialog.set_close_response("cancel");
-        crate::ui::name_entry::require_name(&dialog, "save", &entry);
-
+        let prompt = NamePrompt::new(
+            &crate::i18n::gettext("Save Query"),
+            &crate::i18n::gettext("_Save"),
+            &suggested_query_name(&query),
+            NameCheck::not_blank,
+        );
         let input = self.input.clone();
-        dialog.connect_response(None, move |_, response| {
-            if response != "save" {
-                return;
-            }
-            let name = entry.text().to_string();
-            if name.trim().is_empty() {
-                return;
-            }
+        prompt.present(self.dialog_parent().as_ref(), move |name| {
             input.deliver(WorkspaceInput::SaveQueryNamed {
                 name,
                 query: query.clone(),
             });
         });
-        dialog.present(self.dialog_parent().as_ref());
     }
 
     pub(super) fn on_save_query_named(&self, name: String, query: String) {

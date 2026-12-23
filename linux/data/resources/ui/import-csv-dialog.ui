@@ -9,7 +9,16 @@
     <property name="child">
       <object class="AdwToolbarView">
         <child type="top">
+          <!-- The frame of ui/form_dialog.rs. -->
           <object class="AdwHeaderBar">
+            <property name="show-start-title-buttons">false</property>
+            <property name="show-end-title-buttons">false</property>
+            <child type="start">
+              <object class="GtkButton" id="cancel_button">
+                <property name="label" translatable="yes">_Cancel</property>
+                <property name="use-underline">true</property>
+              </object>
+            </child>
             <property name="title-widget">
               <object class="AdwWindowTitle" id="window_title">
                 <property name="title" translatable="yes">Import CSV</property>

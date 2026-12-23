@@ -862,7 +862,7 @@ impl WorkspaceShell {
                 shell.set_favorite_keyword(favorite.id, keyword);
             }
         });
-        prompt.alert.present(imp.window.upgrade().as_ref());
+        prompt.dialog.present(imp.window.upgrade().as_ref());
     }
 
     fn ask_favorite_deletion(&self, favorite: SavedQuery) {
@@ -1285,23 +1285,20 @@ mod tests {
     #[gtk4::test]
     fn favorite_rename_rejects_blank_names_and_reports_collisions() {
         use crate::test_support::{descendants, wait_until};
+        use crate::ui::name_prompt::tests::ShownPrompt;
         use crate::ui::session_window::tests::{TestWindow, WAIT};
-        use crate::workspace::{answer, visible_alert};
         let test = TestWindow::connected("FavoriteRenameErrors");
         let favorite = saved_favorite(&test, "Orders");
         saved_favorite(&test, "Taken");
         let shell = test.window.shell().expect("shell");
         shell.ask_favorite_name(favorite.clone());
-        let dialog = visible_alert(&test.window).expect("rename prompt");
-        let entry = descendants(&dialog)
-            .into_iter()
-            .find_map(|widget| widget.downcast::<adw::EntryRow>().ok())
-            .expect("name entry");
-        assert_eq!(entry.text(), "Orders");
-        entry.set_text("   ");
-        assert!(!dialog.is_response_enabled("rename"));
-        answer(&test.window, "cancel");
-        wait_until(WAIT, || visible_alert(&test.window).is_none()).expect("cancelled");
+        let prompt = ShownPrompt::wait(&test.window);
+        assert_eq!(prompt.title(), "Rename Saved Query");
+        assert_eq!(prompt.entry.text(), "Orders");
+        prompt.entry.set_text("   ");
+        assert!(!prompt.can_submit());
+        prompt.cancel();
+        wait_until(WAIT, || ShownPrompt::find(&test.window).is_none()).expect("cancelled");
         shell.rename_favorite(favorite.id, "Taken".to_owned());
         assert_eq!(test.hold.live(), 1);
         wait_until(WAIT, || {
@@ -1316,26 +1313,20 @@ mod tests {
 
     #[gtk4::test]
     fn a_keyword_is_set_from_the_sidebar() {
-        use crate::test_support::{descendants, finish_on_main, wait_until};
+        use crate::test_support::{finish_on_main, wait_until};
+        use crate::ui::name_prompt::tests::ShownPrompt;
         use crate::ui::session_window::tests::{TestWindow, WAIT};
-        use crate::workspace::{answer, visible_alert};
         let test = TestWindow::connected("FavoriteKeyword");
         let favorite = saved_favorite(&test, "Orders");
         let shell = test.window.shell().expect("shell");
         shell.ask_favorite_keyword(favorite.clone());
-        let dialog = visible_alert(&test.window).expect("keyword prompt");
-        let entry = descendants(&dialog)
-            .into_iter()
-            .find_map(|widget| widget.downcast::<adw::EntryRow>().ok())
-            .expect("keyword entry");
-        entry.set_text("two words");
-        assert!(!dialog.is_response_enabled(crate::ui::saved_query_commands::SET));
-        entry.set_text("ords");
-        wait_until(WAIT, || {
-            dialog.is_response_enabled(crate::ui::saved_query_commands::SET)
-        })
-        .expect("a free keyword");
-        answer(&test.window, crate::ui::saved_query_commands::SET);
+        let prompt = ShownPrompt::wait(&test.window);
+        assert_eq!(prompt.title(), "Set Keyword");
+        prompt.entry.set_text("two words");
+        assert!(!prompt.can_submit());
+        prompt.entry.set_text("ords");
+        wait_until(WAIT, || prompt.can_submit()).expect("a free keyword");
+        prompt.submit();
         wait_until(WAIT, || test.hold.live() == 0).expect("keyword stored");
         let store = test.services.history().saved().expect("saved queries").saved_queries();
         let reading = test

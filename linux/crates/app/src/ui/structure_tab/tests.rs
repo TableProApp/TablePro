@@ -1813,6 +1813,8 @@ fn cancelling_structure_refresh_keeps_the_draft_and_does_not_read() {
     let alert = shown_form(window)
         .downcast::<adw::AlertDialog>()
         .expect("the refresh prompt");
+    assert_eq!(alert.heading().as_deref(), Some("Discard Changes?"));
+    assert!(alert.has_response("save"), "the prompt offers no way to save");
     assert_eq!(alert.default_response().as_deref(), Some("cancel"));
     assert_eq!(alert.close_response(), "cancel");
     answer_discard(window, "cancel");
@@ -1845,6 +1847,50 @@ fn confirming_structure_refresh_discards_the_draft_and_reads_the_server() {
 }
 
 #[gtk4::test]
+fn saving_from_the_structure_refresh_prompt_keeps_the_draft_and_asks_for_the_save() {
+    let harness = refreshable_structure();
+    let window = in_window(&harness);
+    let saves = crate::test_support::SignalLog::connect(harness.tab(), "save-requested", |_| ());
+
+    harness.tab().request_refresh();
+    answer_discard(window, "save");
+
+    assert_eq!(saves.count(), 1);
+    assert_eq!(harness.comments(), [Some("pending comment".to_owned())]);
+    assert_eq!(
+        CallCounters::get(&harness.fake.connection.counters().fetch_table_definition),
+        1,
+        "the table was read before its changes were saved"
+    );
+}
+
+#[gtk4::test]
+fn a_refresh_prompt_does_not_save_again_over_a_new_unknown_outcome() {
+    let harness = refreshable_structure();
+    let window = in_window(&harness);
+    let saves = crate::test_support::SignalLog::connect(harness.tab(), "save-requested", |_| ());
+    harness.tab().request_refresh();
+    let _alert = shown_form(window);
+    let tracker = harness.tracker();
+    let _pending = tracker
+        .begin_save()
+        .expect("the draft can save")
+        .expect("a pending draft");
+    tracker.settle_save(&crate::workspace::SaveOutcome::Unknown(
+        crate::workspace::UnknownCause::Interrupted,
+    ));
+
+    answer_discard(window, "save");
+
+    assert_eq!(saves.count(), 0);
+    let warning = shown_form(window)
+        .downcast::<adw::AlertDialog>()
+        .expect("the warning about the unknown save");
+    assert!(warning.body().contains("may have changed the database"));
+    answer_discard(window, "cancel");
+}
+
+#[gtk4::test]
 fn structure_refresh_warns_about_an_unknown_save_before_discarding_it() {
     let harness = refreshable_structure();
     let window = in_window(&harness);
@@ -1864,6 +1910,8 @@ fn structure_refresh_warns_about_an_unknown_save_before_discarding_it() {
         .expect("the refresh prompt");
     assert!(alert.body().contains("The last save may have changed the database."));
     assert!(alert.body().contains("discard this draft"));
+    assert_eq!(alert.heading().as_deref(), Some("Discard Changes?"));
+    assert!(!alert.has_response("save"), "an unknown save can run again");
     assert_eq!(alert.default_response().as_deref(), Some("cancel"));
     answer_discard(window, "cancel");
     assert!(matches!(

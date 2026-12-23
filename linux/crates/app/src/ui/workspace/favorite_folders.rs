@@ -1,13 +1,14 @@
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;
-use libadwaita::prelude::{AdwDialogExt, AlertDialogExt, PreferencesGroupExt};
+use libadwaita::prelude::{AdwDialogExt, AlertDialogExt};
 use tablepro_storage::StorageError;
 use tablepro_storage::saved_queries::{SavedQuery, SavedQueryFolder};
 use uuid::Uuid;
 
 use super::WorkspaceShell;
 use crate::i18n::{gettext, gettext_f};
+use crate::ui::name_prompt::{NameCheck, NamePrompt};
 use crate::ui::saved_query_commands::{self, QueryChange, unavailable_text};
 
 impl WorkspaceShell {
@@ -74,28 +75,11 @@ impl WorkspaceShell {
         } else {
             gettext("C_reate")
         };
-        let dialog = adw::AlertDialog::new(Some(&title), None);
-        let entry = adw::EntryRow::builder()
-            .title(gettext("Name"))
-            .activates_default(true)
-            .build();
-        if let Some(folder) = &rename {
-            entry.set_text(&folder.name);
-        }
-        let group = adw::PreferencesGroup::new();
-        group.add(&entry);
-        dialog.set_extra_child(Some(&group));
-        dialog.add_response("cancel", &gettext("_Cancel"));
-        dialog.add_response("ok", &verb);
-        dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
-        dialog.set_default_response(Some("ok"));
-        dialog.set_close_response("cancel");
-        crate::ui::name_entry::require_name(&dialog, "ok", &entry);
-        dialog.set_focus(Some(&entry));
+        let current = rename.as_ref().map_or("", |folder| folder.name.as_str());
+        let prompt = NamePrompt::new(&title, &verb, current, NameCheck::not_blank);
         let shell = self.downgrade();
-        dialog.connect_response(None, move |_, response| {
-            let name = entry.text().trim().to_owned();
-            let Some(shell) = shell.upgrade().filter(|_| response == "ok" && !name.is_empty()) else {
+        prompt.present(self.imp().window.upgrade().as_ref(), move |name| {
+            let Some(shell) = shell.upgrade() else {
                 return;
             };
             match &rename {
@@ -104,7 +88,6 @@ impl WorkspaceShell {
                 None => shell.create_folder_for(connection, name, parent.as_ref().map(|folder| folder.id)),
             }
         });
-        dialog.present(self.imp().window.upgrade().as_ref());
     }
 
     pub(super) fn ask_folder_deletion(&self, folder: SavedQueryFolder) {
@@ -163,7 +146,8 @@ fn folder_failure_text(error: &StorageError, fallback: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{descendants, finish_on_main, wait_until};
+    use crate::test_support::{finish_on_main, wait_until};
+    use crate::ui::name_prompt::tests::ShownPrompt;
     use crate::ui::session_window::tests::{TestWindow, WAIT};
     use crate::workspace::{answer, visible_alert};
 
@@ -222,17 +206,13 @@ mod tests {
         let owner = test.workspace().connection_id().expect("owner");
         let shell = test.window.shell().expect("shell");
         shell.ask_folder_name(None, None);
-        let dialog = visible_alert(&test.window).expect("new folder prompt");
-        let entry = descendants(&dialog)
-            .into_iter()
-            .find_map(|widget| widget.downcast::<adw::EntryRow>().ok())
-            .expect("entry");
-        assert!(!dialog.is_response_enabled("ok"));
-        entry.set_text("Reports");
-        assert!(dialog.is_response_enabled("ok"));
+        let prompt = ShownPrompt::wait(&test.window);
+        assert!(!prompt.can_submit());
+        prompt.entry.set_text("Reports");
+        assert!(prompt.can_submit());
         shell.imp().front.replace(None);
         shell.reload_favorites();
-        answer(&test.window, "ok");
+        prompt.submit();
         assert_eq!(test.hold.live(), 1);
         wait_until(WAIT, || test.hold.live() == 0).expect("create finished");
         let saved = folders(&test, owner);

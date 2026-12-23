@@ -2,12 +2,10 @@ use gtk4 as gtk;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use tablepro_storage::{ConnectionColor, ConnectionTag, ConnectionTagName};
+use tablepro_storage::{ConnectionColor, ConnectionTag, ConnectionTagName, TagNameError};
 
 use crate::ui::connection_appearance::{color_dot, color_name, dot_classes, leading_factory};
-
-const CANCEL: &str = "cancel";
-const SAVE: &str = "save";
+use crate::ui::name_prompt::{NameCheck, NamePrompt};
 
 /// Ask for a new tag's name and colour. `None` when the user cancels.
 pub(crate) async fn ask_new_tag(
@@ -28,71 +26,65 @@ pub(crate) async fn ask_tag_changes(
     form.ask(parent).await
 }
 
-/// The dialog's rows. Save stays off until the name could be stored and
-/// no other tag has it in any case, so the dialog never closes on a name
-/// the store then refuses.
-pub(super) struct TagForm {
-    pub(super) dialog: adw::AlertDialog,
-    pub(super) name: adw::EntryRow,
-    pub(super) color: adw::ComboRow,
+/// The name prompt with a colour under the name. Save stays off until the
+/// name could be stored and no other tag has it in any case, so the
+/// prompt never closes on a name the store then refuses.
+struct TagForm {
+    prompt: NamePrompt,
+    color: adw::ComboRow,
 }
 
 impl TagForm {
-    pub(super) fn new(existing: &[ConnectionTag], editing: Option<&ConnectionTag>) -> Self {
-        let (heading, confirm) = match editing {
+    fn new(existing: &[ConnectionTag], editing: Option<&ConnectionTag>) -> Self {
+        let (title, confirm) = match editing {
             Some(_) => (crate::i18n::gettext("Edit Tag"), crate::i18n::gettext("_Save")),
             None => (crate::i18n::gettext("New Tag"), crate::i18n::gettext("C_reate")),
         };
-        let dialog = adw::AlertDialog::new(Some(&heading), None);
-        let name = adw::EntryRow::builder()
-            .title(crate::i18n::gettext("Name"))
-            .activates_default(true)
-            .build();
-        let color = color_row();
-        color.set_selected(position(preselected(existing, editing)));
-        let rows = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
-        rows.add_css_class("boxed-list");
-        rows.append(&name);
-        rows.append(&color);
-        dialog.set_extra_child(Some(&rows));
-        dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
-        dialog.add_response(SAVE, &confirm);
-        dialog.set_response_appearance(SAVE, adw::ResponseAppearance::Suggested);
-        dialog.set_default_response(Some(SAVE));
-        dialog.set_close_response(CANCEL);
         let taken: Vec<ConnectionTagName> = existing
             .iter()
             .filter(|tag| editing.is_none_or(|editing| editing.id != tag.id))
             .map(|tag| tag.name.clone())
             .collect();
-        let answering = dialog.downgrade();
-        name.connect_changed(move |name| {
-            let usable = ConnectionTagName::new(&name.text())
-                .is_ok_and(|typed| !taken.iter().any(|held| held.same_name(typed.as_str())));
-            if let Some(dialog) = answering.upgrade() {
-                dialog.set_response_enabled(SAVE, usable);
-            }
-        });
-        dialog.set_response_enabled(SAVE, false);
-        if let Some(tag) = editing {
-            name.set_text(&tag.name.shown());
-        }
-        Self { dialog, name, color }
+        let current = editing.map(|tag| tag.name.shown()).unwrap_or_default();
+        let prompt = NamePrompt::new(&title, &confirm, &current, move |typed| tag_name_check(typed, &taken));
+        let color = color_row();
+        color.set_selected(position(preselected(existing, editing)));
+        prompt.add_row(&color);
+        Self { prompt, color }
     }
 
     async fn ask(self, parent: &gtk::Widget) -> Option<(ConnectionTagName, ConnectionColor)> {
-        if crate::workspace::respond(&self.dialog, parent).await != SAVE {
+        if !self.prompt.submitted(parent).await {
             return None;
         }
         self.answer()
     }
 
-    pub(super) fn answer(&self) -> Option<(ConnectionTagName, ConnectionColor)> {
-        let name = ConnectionTagName::new(&self.name.text()).ok()?;
+    fn answer(&self) -> Option<(ConnectionTagName, ConnectionColor)> {
+        let name = ConnectionTagName::new(&self.prompt.typed()).ok()?;
         let color = ConnectionColor::ALL
             .get(usize::try_from(self.color.selected()).ok()?)
             .copied()?;
         Some((name, color))
+    }
+}
+
+fn tag_name_check(typed: &str, taken: &[ConnectionTagName]) -> NameCheck {
+    match ConnectionTagName::new(typed) {
+        Ok(name) if taken.iter().any(|held| held.same_name(name.as_str())) => NameCheck::Refused(
+            crate::i18n::gettext_f("A tag named “{name}” already exists.", &[("name", typed.trim())]),
+        ),
+        Ok(_) => NameCheck::Usable,
+        Err(TagNameError::Empty) => NameCheck::Waiting,
+        Err(TagNameError::TooLong { max }) => NameCheck::Refused(crate::i18n::ngettext_f(
+            "A tag name can be at most {max} character long.",
+            "A tag name can be at most {max} characters long.",
+            max,
+            &[("max", &max.to_string())],
+        )),
+        Err(TagNameError::ControlCharacter) => {
+            NameCheck::Refused(crate::i18n::gettext("A tag name cannot contain control characters."))
+        }
     }
 }
 
@@ -156,25 +148,34 @@ mod tests {
     }
 
     #[gtk4::test]
-    fn create_waits_for_a_name_no_other_tag_has() {
+    fn create_waits_for_a_name_no_other_tag_has_and_says_why() {
         let _ = adw::init();
         let production = tag("production", ConnectionColor::Red);
 
         let form = TagForm::new(std::slice::from_ref(&production), None);
 
-        assert!(!form.dialog.is_response_enabled(SAVE), "an empty name can be created");
-        for (typed, usable) in [
-            ("   ", false),
-            ("production", false),
-            (" PRODUCTION ", false),
-            ("acme", true),
-            (&"x".repeat(ConnectionTagName::MAX_CHARS + 1), false),
+        assert_eq!(form.prompt.dialog().title(), "New Tag");
+        assert!(!form.prompt.can_submit(), "an empty name can be created");
+        for (typed, usable, problem) in [
+            ("   ", false, None),
+            ("production", false, Some("A tag named “production” already exists.")),
+            (" PRODUCTION ", false, Some("A tag named “PRODUCTION” already exists.")),
+            ("acme", true, None),
+            (
+                &"x".repeat(ConnectionTagName::MAX_CHARS + 1),
+                false,
+                Some("A tag name can be at most 32 characters long."),
+            ),
+            (
+                "ac\u{7}me",
+                false,
+                Some("A tag name cannot contain control characters."),
+            ),
         ] {
-            form.name.set_text(typed);
-            assert_eq!(form.dialog.is_response_enabled(SAVE), usable, "{typed:?}");
+            form.prompt.entry().set_text(typed);
+            assert_eq!(form.prompt.can_submit(), usable, "{typed:?}");
+            assert_eq!(form.prompt.problem().as_deref(), problem, "{typed:?}");
         }
-        assert_eq!(form.dialog.default_response().as_deref(), Some(SAVE));
-        assert_eq!(form.dialog.close_response(), CANCEL);
     }
 
     #[gtk4::test]
@@ -183,7 +184,7 @@ mod tests {
         let tags = [tag("a", ConnectionColor::Blue), tag("b", ConnectionColor::Teal)];
 
         let form = TagForm::new(&tags, None);
-        form.name.set_text(" acme ");
+        form.prompt.entry().set_text(" acme ");
 
         assert_eq!(
             form.answer(),
@@ -203,11 +204,11 @@ mod tests {
 
         let form = TagForm::new(&tags, Some(&production));
 
-        assert_eq!(form.name.text(), "production");
-        assert!(form.dialog.is_response_enabled(SAVE));
+        assert_eq!(form.prompt.entry().text(), "production");
+        assert!(form.prompt.can_submit());
         form.color.set_selected(position(ConnectionColor::Purple));
-        form.name.set_text("Production");
-        assert!(form.dialog.is_response_enabled(SAVE));
+        form.prompt.entry().set_text("Production");
+        assert!(form.prompt.can_submit());
         assert_eq!(
             form.answer(),
             Some((
@@ -215,8 +216,8 @@ mod tests {
                 ConnectionColor::Purple
             ))
         );
-        form.name.set_text("ACME");
-        assert!(!form.dialog.is_response_enabled(SAVE));
+        form.prompt.entry().set_text("ACME");
+        assert!(!form.prompt.can_submit());
     }
 
     #[gtk4::test]

@@ -38,7 +38,7 @@ mod key_tab;
 mod library_drag;
 pub(crate) mod loading_page;
 mod menu_label;
-mod name_entry;
+mod name_prompt;
 mod picker;
 mod plain_toast;
 mod preferences_dialog;
