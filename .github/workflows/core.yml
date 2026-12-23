@@ -70,7 +70,9 @@ jobs:
           toolchain: "1.98"
           targets: ${{ matrix.target }}
       # Saved from main only: a pull request's cache serves that pull request alone and pushes main's out.
+      # Windows only: macOS saves 14 minutes with it, Windows close to an hour (.claude/rules/ci.md, Caches).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: runner.os == 'Windows'
         with:
           key: ${{ matrix.target }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -186,10 +188,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.98"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: sql-server-windows
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build the SQL Server tests
         run: cargo test --locked -p tablepro-driver-mssql --test integration --no-run
       - name: Install SQL Server 2022 Express

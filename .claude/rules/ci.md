@@ -57,7 +57,9 @@ Each workflow's `on:`, job `if:`, steps and comments are the record of what it r
 ## Caches
 
 - Every cache shares the repository's 10 GB, and the least recently used goes first. A Cargo cache is saved from main only, since a pull request's cache serves that pull request alone and evicts main's, and its build keeps line tables only (`CARGO_PROFILE_DEV_DEBUG`).
-- `~/.spm-cache` is keyed on the app's `Package.resolved`, saved by macOS Tests on a push or nightly miss and only restored by Release; `~/.spm-cache-ios` is the same for iOS.
+- Only a cache that saves several minutes per GB earns its place. In December 2026 the jobs asked for about 20 GB, so more than half their runs found none, and Core on Windows Arm64 took 66 minutes instead of 13.
+  - The Docker driver, session and SQL Server login jobs, the core and bindings jobs on macOS and the Swift package checkouts keep none: those measured saved 1 to 14 minutes for 0.4 to 2.1 GB each.
+  - Xcode's compilation cache stays off. A one-line app change recompiles the app and its tests, so a full cache saved 15% of a build, for 1.35 GB.
 - `setup-ghostty-vt` caches the built libghostty-vt per target and saves it on every ref. A job that builds the terminal uses it, directly or through `prepare-build`.
 - `release-windows.yml` restores no cache. There is no libs or DerivedData cache: the libs download takes about 16 seconds.
 

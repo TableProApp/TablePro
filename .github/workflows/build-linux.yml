@@ -523,6 +523,7 @@ jobs:
             manifest linux/build-aux/flatpak/app.tablepro.TablePro.Devel.json
 
   # Each fixture starts its engine's default release (core/docs/testing.md, Server releases).
+  # No Cargo cache here or in the session job (.claude/rules/ci.md, Caches).
   integration:
     name: Docker tests (${{ matrix.package }})
     if: ${{ !inputs.docs-only }}
@@ -572,15 +573,6 @@ jobs:
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.98"
-      # Saved from main only: a pull request's cache serves that pull request alone and pushes main's out.
-      # Without the job's id, the nightly's other server releases reuse each package's cache rather than keep a copy.
-      - &docker-cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: .
-          key: ${{ matrix.package }}
-          add-job-id-key: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - &docker-nextest
         uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
@@ -662,7 +654,6 @@ jobs:
       - *docker-checkout
       - *docker-system
       - *docker-toolchain
-      - *docker-cache
       - *docker-nextest
       - *docker-available
       - name: Docker tests
@@ -731,11 +722,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.98"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: .
-          key: tablepro-session
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
           tool: cargo-nextest@${{ env.CARGO_NEXTEST_VERSION }}

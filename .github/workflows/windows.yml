@@ -59,6 +59,7 @@ jobs:
           targets: ${{ matrix.target }}
       # Saved from main only: a pull request's cache serves that pull request alone and pushes main's out.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: runner.os == 'Windows'
         with:
           key: windows-${{ matrix.target }}
           save-if: ${{ github.ref == 'refs/heads/main' }}

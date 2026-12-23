@@ -49,7 +49,7 @@ LOCALIZATION_PREFERS_STRING_CATALOGS = YES
 MTL_FAST_MATH = YES
 
 // Xcode 26 and later cache compiled output, which pays back when switching between the branches
-// in .claude/worktrees. macos-tests.yml turns it off: a runner starts with an empty cache.
+// in .claude/worktrees. macos-tests.yml turns it off (.claude/rules/ci.md, Caches).
 COMPILATION_CACHE_ENABLE_CACHING = YES
 // A `#available` check is a runtime question; the symbol still has to exist in the SDK that
 // compiles the file. Xcode 26 with the macOS 26 SDK still builds the app, and CI builds with the
