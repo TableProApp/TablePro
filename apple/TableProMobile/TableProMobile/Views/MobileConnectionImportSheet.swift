@@ -1,6 +1,7 @@
 import SwiftUI
 import TableProImport
 import TableProModels
+import UniformTypeIdentifiers
 
 struct MobileConnectionImportSheet: View {
     let fileURL: URL
@@ -9,6 +10,10 @@ struct MobileConnectionImportSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
 
+    @State private var chosenURL: URL?
+    @State private var isChoosingFile = false
+    // Counts up with each file chosen, so the same one is read again too.
+    @State private var fileReads = 0
     @State private var phase: Phase = .loading
     @State private var review: Review?
     @State private var encryptedData: Data?
@@ -21,7 +26,13 @@ struct MobileConnectionImportSheet: View {
         case loading
         case passphrase
         case review
-        case failed(String)
+        case failed(Failure)
+    }
+
+    private struct Failure: Equatable {
+        let message: String
+        // Another file helps only when this one was the problem, not the library it goes into.
+        let isInFile: Bool
     }
 
     struct Review {
@@ -32,6 +43,29 @@ struct MobileConnectionImportSheet: View {
         func plan(targetProjectId: UUID?) -> ImportPlan {
             ImportPlanner.plan(preview, selection: selection, targetProjectId: targetProjectId)
         }
+
+        func pickedRows(_ statuses: [BundleRef: QueryStatus]) -> Set<ImportRowID> {
+            let connections = preview.connections.map(\.ref).filter { selection.resolution(for: $0) != nil }
+            let queries = preview.queries.map(\.ref).filter { statuses[$0]?.isIncluded == true }
+            return Set(connections.map(ImportRowID.connection)).union(queries.map(ImportRowID.query))
+        }
+
+        // Only what changed is written. A query left out because its connection is not picked keeps the choice it had
+        // for when that connection is picked again.
+        mutating func pick(_ rows: Set<ImportRowID>, from shown: Set<ImportRowID>) {
+            let changed = rows.symmetricDifference(shown)
+            for ref in preview.connections.map(\.ref) where changed.contains(.connection(ref)) {
+                selection.setSelected(rows.contains(.connection(ref)), connection: ref, in: preview)
+            }
+            for ref in preview.queries.map(\.ref) where changed.contains(.query(ref)) {
+                selection.setIncluded(rows.contains(.query(ref)), query: ref)
+            }
+        }
+    }
+
+    nonisolated enum ImportRowID: Hashable, Sendable {
+        case connection(BundleRef)
+        case query(BundleRef)
     }
 
     nonisolated private enum FileContents: Sendable {
@@ -47,7 +81,7 @@ struct MobileConnectionImportSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "Cancel")) { dismiss() }
+                        CancelButton { dismiss() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         if phase == .review, let review {
@@ -61,7 +95,15 @@ struct MobileConnectionImportSheet: View {
                     }
                 }
         }
-        .task { await loadFile() }
+        .fileImporter(
+            isPresented: $isChoosingFile,
+            allowedContentTypes: [.tableproConnectionShare],
+            allowsMultipleSelection: false
+        ) { result in
+            guard case .success(let urls) = result, let url = urls.first else { return }
+            read(url)
+        }
+        .task(id: fileReads) { await loadFile() }
         .task(id: isDecrypting) {
             guard isDecrypting else { return }
             await decrypt()
@@ -81,11 +123,16 @@ struct MobileConnectionImportSheet: View {
             ProgressView().controlSize(.large)
         case .passphrase:
             passphraseView
-        case .failed(let message):
+        case .failed(let failure):
             ContentUnavailableView {
                 Label(String(localized: "Can't Import"), systemImage: "exclamationmark.triangle")
             } description: {
-                Text(message)
+                Text(failure.message)
+            } actions: {
+                if failure.isInFile {
+                    Button("Choose Another File") { isChoosingFile = true }
+                        .buttonStyle(.borderedProminent)
+                }
             }
         case .review:
             if let review {
@@ -121,62 +168,49 @@ struct MobileConnectionImportSheet: View {
     }
 
     private func reviewList(_ review: Review) -> some View {
-        List {
+        let statuses = review.plan(targetProjectId: appState.activeProjectId).queryStatuses
+        return List(selection: pickedRows(in: review, statuses: statuses)) {
             Section {
                 ForEach(review.preview.connections) { row in
                     connectionRow(row, in: review)
+                        .tag(ImportRowID.connection(row.ref))
+                        .selectionDisabled(row.resolutions.isEmpty)
                 }
             } footer: {
                 if IOSConnectionImportService.leavesOutSavedQueries(review.preview) {
                     Text("Saved queries can't be read right now, so they are not imported.")
                 }
             }
-            savedQueriesSection(review)
-        }
-        .disabled(isImporting)
-    }
-
-    @ViewBuilder
-    private func savedQueriesSection(_ review: Review) -> some View {
-        if !review.preview.queries.isEmpty {
-            let statuses = review.plan(targetProjectId: appState.activeProjectId).queryStatuses
-            Section("Saved Queries") {
-                ForEach(review.preview.queries) { row in
-                    MobileImportQueryRow(row: row, status: statuses[row.ref]) { included in
-                        self.review?.selection.setIncluded(included, query: row.ref)
+            if !review.preview.queries.isEmpty {
+                Section("Saved Queries") {
+                    ForEach(review.preview.queries) { row in
+                        MobileImportQueryRow(row: row, status: statuses[row.ref])
+                            .tag(ImportRowID.query(row.ref))
+                            .selectionDisabled(statuses[row.ref]?.availability != .available)
                     }
                 }
             }
         }
+        .environment(\.editMode, .constant(.active))
+        .disabled(isImporting)
     }
 
     private func connectionRow(_ row: ConnectionRow, in review: Review) -> some View {
         let isSelected = review.selection.resolution(for: row.ref) != nil
         return HStack(spacing: 12) {
-            Button {
-                setSelected(!isSelected, row)
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+            DatabaseIconView(type: DatabaseType(rawValue: row.settings.type), size: 18)
+                .frame(width: 28, height: 28)
 
-                    DatabaseIconView(type: DatabaseType(rawValue: row.settings.type), size: 18)
-                        .frame(width: 28, height: 28)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(row.settings.name)
-                            .lineLimit(1)
-                        Text(Self.subtitle(for: row))
-                            .font(.caption)
-                            .foregroundStyle(Self.needsAttention(row) ? Color.orange : Color.secondary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-                }
-                .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.settings.name)
+                    .lineLimit(1)
+                Text(Self.subtitle(for: row))
+                    .font(.caption)
+                    .foregroundStyle(Self.needsAttention(row) ? Color.orange : Color.secondary)
+                    .lineLimit(1)
             }
-            .buttonStyle(.plain)
+
+            Spacer()
 
             if isSelected, row.duplicate != nil {
                 Picker("", selection: resolutionBinding(for: row, in: review)) {
@@ -227,9 +261,12 @@ struct MobileConnectionImportSheet: View {
 
     // MARK: - State helpers
 
-    private func setSelected(_ selected: Bool, _ row: ConnectionRow) {
-        guard let preview = review?.preview else { return }
-        review?.selection.setSelected(selected, connection: row.ref, in: preview)
+    private func pickedRows(in review: Review, statuses: [BundleRef: QueryStatus]) -> Binding<Set<ImportRowID>> {
+        let shown = review.pickedRows(statuses)
+        return Binding(
+            get: { shown },
+            set: { self.review?.pick($0, from: shown) }
+        )
     }
 
     private func resolutionBinding(for row: ConnectionRow, in review: Review) -> Binding<ConnectionResolution> {
@@ -243,16 +280,26 @@ struct MobileConnectionImportSheet: View {
 
     // MARK: - Actions
 
+    private func read(_ url: URL) {
+        chosenURL = url
+        review = nil
+        encryptedData = nil
+        passphrase = ""
+        passphraseError = nil
+        phase = .loading
+        fileReads += 1
+    }
+
     private func loadFile() async {
         guard phase == .loading else { return }
-        switch await Self.readFile(at: fileURL) {
+        switch await Self.readFile(at: chosenURL ?? fileURL) {
         case .encrypted(let data):
             encryptedData = data
             phase = .passphrase
         case .bundle(let bundle):
             await showReview(of: bundle)
         case .unreadable(let message):
-            phase = .failed(message)
+            phase = .failed(Failure(message: message, isInFile: true))
         }
     }
 
@@ -274,7 +321,7 @@ struct MobileConnectionImportSheet: View {
             passphrase = ""
             // Only a failed decryption can be fixed by another passphrase; a file that decrypts but cannot be read cannot.
             guard case .decryptionFailed? = error as? ConnectionBundleError else {
-                phase = .failed(error.localizedDescription)
+                phase = .failed(Failure(message: error.localizedDescription, isInFile: true))
                 return
             }
             passphraseError = error.localizedDescription
@@ -285,13 +332,13 @@ struct MobileConnectionImportSheet: View {
         do {
             let preview = try await IOSConnectionImportService.preview(
                 of: bundle,
-                fileName: fileURL.lastPathComponent,
+                fileName: (chosenURL ?? fileURL).lastPathComponent,
                 appState: appState
             )
             review = Review(preview: preview, selection: .defaults(for: preview))
             phase = .review
         } catch {
-            phase = .failed(Self.message(for: error))
+            phase = .failed(Failure(message: Self.message(for: error), isInFile: !(error is ImportStoreError)))
         }
     }
 
@@ -303,7 +350,7 @@ struct MobileConnectionImportSheet: View {
             secureStore: appState.secureStore
         )
         if outcome.failure != nil, !outcome.importedAnything {
-            phase = .failed(MobileImportOutcomeMessage(outcome).message)
+            phase = .failed(Failure(message: MobileImportOutcomeMessage(outcome).message, isInFile: false))
             return
         }
         onImported?(outcome)

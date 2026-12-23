@@ -4,56 +4,39 @@ import TableProImport
 struct MobileImportQueryRow: View {
     let row: QueryRow
     let status: QueryStatus?
-    let setIncluded: (Bool) -> Void
 
     var body: some View {
         let isAvailable = status?.availability == .available
-        let isIncluded = status?.isIncluded ?? false
-        Button {
-            setIncluded(!isIncluded)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: isIncluded ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isIncluded ? Color.accentColor : Color.secondary)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(verbatim: row.name)
-                            .foregroundStyle(isAvailable ? Color.primary : Color.secondary)
-                            .lineLimit(1)
-                        if status?.availability == .alreadySaved {
-                            Text("already saved")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Group {
-                        Text(verbatim: row.connectionName ?? String(localized: "All connections"))
-                        if let keyword = row.keyword, isAvailable, status?.droppedKeyword == nil {
-                            Text(verbatim: String(format: String(localized: "Keyword “%@”"), keyword))
-                        }
-                        if !row.folderPath.isEmpty {
-                            Text(verbatim: row.folderPath.joined(separator: " / "))
-                        }
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(verbatim: row.name)
+                    .foregroundStyle(isAvailable ? Color.primary : Color.secondary)
                     .lineLimit(1)
-
-                    if let note = Self.note(for: row, status: status) {
-                        Text(verbatim: note)
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
+                if status?.availability == .alreadySaved {
+                    Text("already saved")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-
-                Spacer()
             }
-            .contentShape(Rectangle())
+            Group {
+                Text(verbatim: row.connectionName ?? String(localized: "All connections"))
+                if let keyword = row.keyword, isAvailable, status?.droppedKeyword == nil {
+                    Text(verbatim: String(format: String(localized: "Keyword “%@”"), keyword))
+                }
+                if !row.folderPath.isEmpty {
+                    Text(verbatim: row.folderPath.joined(separator: " / "))
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+
+            if let note = Self.note(for: row, status: status) {
+                Text(verbatim: note)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(!isAvailable)
-        .accessibilityAddTraits(isIncluded ? .isSelected : [])
     }
 
     static func note(for row: QueryRow, status: QueryStatus?) -> String? {

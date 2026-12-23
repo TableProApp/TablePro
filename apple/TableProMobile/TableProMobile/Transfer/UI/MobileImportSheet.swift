@@ -3,6 +3,7 @@ import TableProDatabase
 import TableProModels
 import TableProPluginKit
 import TableProTabularIO
+import UniformTypeIdentifiers
 
 // Another connection for a file opened from another app. Picking one closes this sheet and opens that connection
 // with the file, the way a link to it opens it.
@@ -20,6 +21,15 @@ struct MobileImportSheet: View {
     private let connectionChoice: ImportConnectionChoice?
     private let onFinished: @MainActor () -> Void
 
+    @State private var chosen: ChosenFile?
+    @State private var isChoosingFile = false
+
+    // Its own id, so picking the same file again reads it again.
+    private struct ChosenFile {
+        let id = UUID()
+        let url: URL
+    }
+
     init(
         fileURL: URL,
         presetTable: String? = nil,
@@ -33,6 +43,31 @@ struct MobileImportSheet: View {
     }
 
     var body: some View {
+        importSheet(for: chosen?.url ?? fileURL)
+            .id(chosen?.id)
+            .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: contentTypes, allowsMultipleSelection: false) { result in
+                guard case .success(let urls) = result, let url = urls.first else { return }
+                chosen = ChosenFile(url: url)
+            }
+    }
+
+    // What this connection takes; a sheet opened from a table takes rows only.
+    private var contentTypes: [UTType] {
+        let type = coordinator.connection.type
+        var formats = MobileImportFormats.rowFormats(for: type)
+        if presetTable == nil, MobileImportFormats.offersSQLFile(for: type) {
+            formats.append(MobileImportFormats.sql)
+        }
+        return ImportPickerTypes.contentTypes(for: formats)
+    }
+
+    // Nil where the connection takes no file at all.
+    private var chooseAnotherFile: (() -> Void)? {
+        contentTypes.isEmpty ? nil : { isChoosingFile = true }
+    }
+
+    @ViewBuilder
+    private func importSheet(for fileURL: URL) -> some View {
         if let plugin = MobileImportFormats.plugin(for: fileURL) {
             let controller = ImportRunController(
                 sourceURL: fileURL,
@@ -42,7 +77,9 @@ struct MobileImportSheet: View {
                 connectionManager: appState.connectionManager
             )
             if type(of: plugin).formatId == type(of: MobileImportFormats.sql).formatId {
-                MobileSQLFileSheet(runner: controller, connectionChoice: connectionChoice) {
+                MobileSQLFileSheet(
+                    runner: controller, connectionChoice: connectionChoice, chooseAnotherFile: chooseAnotherFile
+                ) {
                     Task { await coordinator.refreshTables() }
                     onFinished()
                 }
@@ -53,11 +90,12 @@ struct MobileImportSheet: View {
                     presetTable: presetTable,
                     readTable: tableReader,
                     connectionChoice: connectionChoice,
+                    chooseAnotherFile: chooseAnotherFile,
                     onFinished: onFinished
                 )
             }
         } else {
-            UnsupportedImportFileView(fileName: fileURL.lastPathComponent)
+            UnsupportedImportFileView(fileName: fileURL.lastPathComponent, chooseAnotherFile: chooseAnotherFile)
         }
     }
 
@@ -103,6 +141,7 @@ struct MobileImportSheet: View {
 
 private struct UnsupportedImportFileView: View {
     let fileName: String
+    let chooseAnotherFile: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -113,10 +152,15 @@ private struct UnsupportedImportFileView: View {
                 Text(verbatim: String(
                     format: String(localized: "%@ is not a CSV, JSON, Excel or SQL file."), fileName
                 ))
+            } actions: {
+                if let chooseAnotherFile {
+                    Button("Choose Another File", action: chooseAnotherFile)
+                        .buttonStyle(.borderedProminent)
+                }
             }
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    CloseButton { dismiss() }
                 }
             }
         }
@@ -172,6 +216,7 @@ private struct ImportRunAlerts: ViewModifier {
 // What every import sheet shows outside configuring: the copy, the run, the summary, the failure.
 private struct ImportRunStateView: View {
     let runner: ImportRunController
+    let chooseAnotherFile: (() -> Void)?
 
     var body: some View {
         switch runner.phase {
@@ -210,6 +255,7 @@ private struct ImportRunStateView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                recoverySection
             }
         case .failed(let message):
             Form {
@@ -223,7 +269,26 @@ private struct ImportRunStateView: View {
                 } header: {
                     Text("Import Failed")
                 }
+                recoverySection
             }
+        }
+    }
+
+    @ViewBuilder
+    private var recoverySection: some View {
+        switch runner.recovery {
+        case .changeOptions:
+            Section {
+                Button("Change Options") { runner.reconfigure() }
+            }
+        case .chooseAnotherFile:
+            if let chooseAnotherFile {
+                Section {
+                    Button("Choose Another File", action: chooseAnotherFile)
+                }
+            }
+        case nil:
+            EmptyView()
         }
     }
 }
@@ -239,7 +304,7 @@ private func importToolbar(
     switch runner.phase {
     case .staging, .configuring:
         ToolbarItem(placement: .cancellationAction) {
-            Button(String(localized: "Cancel")) { dismiss() }
+            CancelButton { dismiss() }
         }
         ToolbarItem(placement: .confirmationAction) {
             Button(actionTitle, action: run)
@@ -250,8 +315,8 @@ private func importToolbar(
             Button(String(localized: "Stop"), role: .destructive) { runner.requestStop() }
         }
     case .finished, .failed:
-        ToolbarItem(placement: .confirmationAction) {
-            Button(String(localized: "Done")) { dismiss() }
+        ToolbarItem(placement: .topBarTrailing) {
+            CloseButton { dismiss() }
         }
     }
 }
@@ -293,6 +358,7 @@ struct MobileRowImportSheet: View {
     @State private var model: MobileRowImportModel
     @Environment(\.dismiss) private var dismiss
     private let connectionChoice: ImportConnectionChoice?
+    private let chooseAnotherFile: (() -> Void)?
 
     init(
         runner: ImportRunController,
@@ -300,6 +366,7 @@ struct MobileRowImportSheet: View {
         presetTable: String?,
         readTable: @escaping MobileRowImportModel.TableReader,
         connectionChoice: ImportConnectionChoice?,
+        chooseAnotherFile: (() -> Void)?,
         onFinished: @escaping @MainActor () -> Void
     ) {
         runner.onFinished = onFinished
@@ -307,6 +374,7 @@ struct MobileRowImportSheet: View {
             runner: runner, tables: tables, presetTable: presetTable, readTable: readTable
         ))
         self.connectionChoice = connectionChoice
+        self.chooseAnotherFile = chooseAnotherFile
     }
 
     private var runner: ImportRunController { model.runner }
@@ -317,7 +385,7 @@ struct MobileRowImportSheet: View {
                 if runner.isConfiguring {
                     configuration
                 } else {
-                    ImportRunStateView(runner: runner)
+                    ImportRunStateView(runner: runner, chooseAnotherFile: chooseAnotherFile)
                 }
             }
             .navigationTitle(Text("Import Rows"))
@@ -631,11 +699,18 @@ struct MobileSQLFileSheet: View {
     @State private var model: MobileSQLFileModel
     @Environment(\.dismiss) private var dismiss
     private let connectionChoice: ImportConnectionChoice?
+    private let chooseAnotherFile: (() -> Void)?
 
-    init(runner: ImportRunController, connectionChoice: ImportConnectionChoice?, onFinished: @escaping @MainActor () -> Void) {
+    init(
+        runner: ImportRunController,
+        connectionChoice: ImportConnectionChoice?,
+        chooseAnotherFile: (() -> Void)?,
+        onFinished: @escaping @MainActor () -> Void
+    ) {
         runner.onFinished = onFinished
         _model = State(initialValue: MobileSQLFileModel(runner: runner))
         self.connectionChoice = connectionChoice
+        self.chooseAnotherFile = chooseAnotherFile
     }
 
     private var runner: ImportRunController { model.runner }
@@ -646,7 +721,7 @@ struct MobileSQLFileSheet: View {
                 if runner.isConfiguring {
                     configuration
                 } else {
-                    ImportRunStateView(runner: runner)
+                    ImportRunStateView(runner: runner, chooseAnotherFile: chooseAnotherFile)
                 }
             }
             .navigationTitle(Text("Run SQL File"))

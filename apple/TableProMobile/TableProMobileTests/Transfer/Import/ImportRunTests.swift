@@ -523,6 +523,76 @@ struct ImportRunTests {
         #expect(outcome.transaction == .committed)
         #expect(try await driver.execute(query: "SELECT group_concat(a) FROM t").rows.first?.first == "2")
     }
+
+    // MARK: - What a failed import offers
+
+    @MainActor
+    private func controller(for source: URL, driver: any DatabaseDriver) -> ImportRunController {
+        ImportRunController(
+            sourceURL: source,
+            plugin: MobileImportFormats.sql,
+            context: ImportTargetContext(
+                connectionId: UUID(), connectionName: "Local", databaseType: .sqlite, database: nil, schema: nil,
+                catalogDatabase: "", safeModeLevel: .off, serverVersion: nil
+            ),
+            host: FakeSessionHost(driver: driver),
+            connectionManager: ConnectionManager(driverFactory: IOSDriverFactory(), secureStore: EphemeralSecureStore())
+        )
+    }
+
+    @MainActor
+    @Test("A file that cannot be read offers another file, and there are no options to go back to")
+    func unreadableFileOffersAnother() async throws {
+        let runner = controller(for: directory.appendingPathComponent("gone.sql"), driver: try await database())
+
+        #expect(await runner.stageIfNeeded() == false)
+        #expect(runner.recovery == .chooseAnotherFile)
+
+        runner.reconfigure()
+        #expect(!runner.isConfiguring)
+    }
+
+    @MainActor
+    @Test("A failed import goes back to its options with the file it had")
+    func failedImportGoesBackToItsOptions() async throws {
+        let source = directory.appendingPathComponent("seed.sql")
+        try Data("CREATE TABLE t (a INTEGER);\n".utf8).write(to: source)
+        let runner = controller(for: source, driver: try await database())
+        defer { runner.close() }
+        #expect(await runner.stageIfNeeded())
+        let file = try #require(runner.file)
+        #expect(runner.recovery == nil)
+
+        // Refused before anything runs, so the run throws and the sheet shows Import Failed.
+        runner.requestImport(ImportRequest(
+            formatId: "sql", file: file, connectionId: UUID(), connectionName: "Local", databaseType: .mongodb,
+            database: nil, safeModeLevel: .off, target: nil
+        ))
+        await ObservedCondition.wait { !runner.isRunning }
+        #expect(runner.recovery == .changeOptions)
+
+        runner.reconfigure()
+        #expect(runner.isConfiguring)
+        #expect(runner.file == file)
+        #expect(FileManager.default.fileExists(atPath: file.url.path))
+    }
+
+    @MainActor
+    @Test("An import that ended early offers its options again, and a complete one does not", arguments: [
+        (DataImportOutcome.Ending.completed, ImportRunController.Recovery?.none),
+        (.stopped, .changeOptions),
+        (.expired, .changeOptions),
+        (.failed("no such table: missing"), .changeOptions)
+    ])
+    func endedImportRecovery(ending: DataImportOutcome.Ending, expected: ImportRunController.Recovery?) {
+        let outcome = DataImportOutcome(
+            ending: ending, transaction: .none, tally: nil, executedStatements: 1, skippedStatements: 0, errors: [],
+            createdTable: false, catalogChanges: []
+        )
+        let phase = ImportRunController.Phase.finished(ImportFinishedSummary(outcome))
+
+        #expect(ImportRunController.recovery(after: phase, hasFile: true) == expected)
+    }
 }
 
 nonisolated enum SessionAdmissionCase: Sendable, CaseIterable {

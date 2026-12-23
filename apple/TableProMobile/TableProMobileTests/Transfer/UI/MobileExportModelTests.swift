@@ -123,7 +123,7 @@ struct MobileExportModelTests {
         #expect(model.formatId == expected.first)
     }
 
-    @Test("An export runs, shares, keeps the file for Share Again, and removes it when the sheet closes")
+    @Test("An export runs, keeps the file for Share, and removes it when the sheet closes")
     func runShareAndClose() async throws {
         let runner = ScriptedExportRunner()
         let requests = RequestLog()
@@ -146,7 +146,7 @@ struct MobileExportModelTests {
 
         let (folder, file) = try outcomeFolder()
         runner.finish(.success(ExportOutcome(folder: folder, files: [file], rowsWritten: 48_000, warnings: [], notes: [])))
-        await ObservedCondition.wait { model.phase == .sharing }
+        await ObservedCondition.wait { model.phase == .finished }
         #expect(model.finished?.files == [file])
         #expect(model.finished?.rowsWritten == 48_000)
         if case .query(let select)? = requests.requests.first?.source {
@@ -155,8 +155,6 @@ struct MobileExportModelTests {
             Issue.record("The result was not exported as a query")
         }
 
-        model.shareEnded()
-        #expect(model.phase == .finished)
         #expect(FileManager.default.fileExists(atPath: file.path))
 
         model.close()
@@ -319,10 +317,29 @@ struct MobileExportModelTests {
         #expect(routine.object.optionValues == [true, true, false])
         #expect(rows.first { $0.object.kind == .table }?.object.optionValues == [true, true, true])
 
-        model.setSelected(false, for: routine.id)
+        model.selectObjects(model.selectedObjectIds.subtracting([routine.id]))
         model.selectFormat(type(of: MobileExportFormats.csv).formatId)
         model.selectFormat(type(of: MobileExportFormats.sql).formatId)
         #expect(model.objectGroups.flatMap { $0.rows }.first { $0.id == routine.id }?.isSelected == false)
+    }
+
+    @Test("Picking objects writes only the ones on screen, so a kind the format leaves out keeps its pick")
+    func pickingLeavesHiddenKinds() async throws {
+        let model = MobileExportModel(
+            input: input(scopes: [ExportScopeOption(kind: .database, source: .database)]),
+            environment: environment(objects: [
+                object("orders", kind: .table), object("customers", kind: .table), object("total", kind: .routine)
+            ])
+        )
+        await model.loadObjectsIfNeeded()
+        let orders = try #require(model.objectGroups.flatMap(\.rows).first { $0.object.name == "orders" })
+        #expect(model.selectedObjectIds.count == 2)
+
+        model.selectObjects([orders.id])
+        #expect(model.exportableObjects.map(\.name) == ["orders"])
+
+        model.selectFormat(type(of: MobileExportFormats.sql).formatId)
+        #expect(Set(model.exportableObjects.map(\.name)) == ["orders", "total"])
     }
 
     @Test("A function and a procedure with one name are two rows, and picking one leaves the other")
@@ -343,7 +360,7 @@ struct MobileExportModelTests {
         let rows = model.objectGroups.flatMap { $0.rows }
         #expect(Set(rows.map(\.id)).count == 2)
         let procedureRow = try #require(rows.first { $0.object.tableType == "procedure" })
-        model.setSelected(false, for: procedureRow.id)
+        model.selectObjects(model.selectedObjectIds.subtracting([procedureRow.id]))
 
         #expect(model.exportableObjects.map(\.tableType) == ["function"])
     }

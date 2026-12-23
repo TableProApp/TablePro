@@ -970,7 +970,7 @@ struct ConnectionListView: View {
             MobileConnectionExportSheet()
                 .environment(appState)
         case .importData(let url):
-            DataImportConnectionChooser(fileURL: url) { connectionId in
+            DataImportConnectionChooser(fileURL: url, objects: sceneObjects) { connectionId in
                 presenter.requestDataImport(url, in: connectionId)
                 presenter.sheet = nil
             }

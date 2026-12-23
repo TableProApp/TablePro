@@ -77,6 +77,13 @@ final class ImportRunController {
         case failed(String)
     }
 
+    // What an import that did not go through offers next.
+    nonisolated enum Recovery: Equatable, Sendable {
+        case changeOptions
+        // The file could not be read, so there is no copy to set options for.
+        case chooseAnotherFile
+    }
+
     let context: ImportTargetContext
     let plugin: any ImportFormatPlugin
     let sourceURL: URL
@@ -132,6 +139,27 @@ final class ImportRunController {
     var isConfiguring: Bool {
         if case .configuring = phase { return true }
         return false
+    }
+
+    var recovery: Recovery? {
+        Self.recovery(after: phase, hasFile: file != nil)
+    }
+
+    static func recovery(after phase: Phase, hasFile: Bool) -> Recovery? {
+        switch phase {
+        case .failed:
+            return hasFile ? .changeOptions : .chooseAnotherFile
+        case .finished(let summary):
+            return summary.succeeded ? nil : .changeOptions
+        case .staging, .configuring, .running:
+            return nil
+        }
+    }
+
+    // Back to the options with the copy and every choice kept.
+    func reconfigure() {
+        guard recovery == .changeOptions else { return }
+        phase = .configuring
     }
 
     var fileName: String {

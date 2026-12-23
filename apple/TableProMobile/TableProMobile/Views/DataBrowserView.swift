@@ -27,7 +27,6 @@ struct DataBrowserView: View {
     @State private var searchFocused = false
     @State private var showInsertSheet = false
     @State private var showFilterSheet = false
-    @State private var showShareSheet = false
     @State private var showDeleteConfirmation = false
     @State private var page: TablePage = .data
     @State private var menuOwner = UUID()
@@ -38,7 +37,7 @@ struct DataBrowserView: View {
     @State private var showGoToPage = false
     @State private var deleteTarget: PendingRowDelete?
     @State private var fkPreviewItem: FKPreviewItem?
-    @State private var shareText = ""
+    @State private var sharedRow: SharedText?
     @State private var isCompletingCells = false
     @State private var hapticSuccess = false
     @State private var hapticError = false
@@ -319,9 +318,7 @@ struct DataBrowserView: View {
                 databaseType: connection.type,
                 allowsOpen: true
             )
-            .sheet(isPresented: $showShareSheet) {
-                ActivityViewController(items: [shareText])
-            }
+            .shareSheet(for: $sharedRow)
             .confirmationDialog(
                 ConfirmationText.deleteRowTitle(table: table.name),
                 isPresented: $showDeleteConfirmation,
@@ -695,18 +692,12 @@ struct DataBrowserView: View {
     private func rowContextMenu(index: Int) -> some View {
         let cells = viewModel.cells(at: index)
         if DataBrowserViewModel.canComplete(cells) {
-            Menu("Share Row") {
-                ForEach(ExportFormat.offered(for: connection.type)) { format in
-                    Button(format.rawValue) { shareRow(cells, as: format) }
+            Section("Row") {
+                CopyShareMenu(databaseType: connection.type, shared: $sharedRow) { format in
+                    try await exportedText([cells], asOneRow: true, format: format)
                 }
+                .disabled(isCompletingCells)
             }
-            .disabled(isCompletingCells)
-            Menu("Copy Row") {
-                ForEach(ExportFormat.offered(for: connection.type)) { format in
-                    Button(format.rawValue) { copyRow(cells, as: format) }
-                }
-            }
-            .disabled(isCompletingCells)
         }
         let references = referencedRows(from: cells)
         if !references.isEmpty {
@@ -726,10 +717,10 @@ struct DataBrowserView: View {
         if !isCompletingCells, DataBrowserViewModel.canComplete(cells) {
             let formats = ExportFormat.offered(for: connection.type)
             ForEach(formats) { format in
-                Button(format.shareRowTitle) { shareRow(cells, as: format) }
+                Button(format.copyRowTitle) { copyRows([cells], asOneRow: true, format: format) }
             }
             ForEach(formats) { format in
-                Button(format.copyRowTitle) { copyRow(cells, as: format) }
+                Button(format.shareRowTitle) { shareRow(cells, as: format) }
             }
         }
         referencedRowButtons(referencedRows(from: cells))
@@ -756,15 +747,10 @@ struct DataBrowserView: View {
     }
 
     private func shareRow(_ cells: [Cell], as format: ExportFormat) {
-        exportCompleted([cells], asOneRow: true, format: format) { text in
-            shareText = text
-            showShareSheet = true
-        }
-    }
-
-    private func copyRow(_ cells: [Cell], as format: ExportFormat) {
-        exportCompleted([cells], asOneRow: true, format: format) { text in
-            ClipboardExporter.copyToClipboard(text)
+        guard !isCompletingCells else { return }
+        Task {
+            guard let text = try? await exportedText([cells], asOneRow: true, format: format) else { return }
+            sharedRow = SharedText(text: text)
         }
     }
 
@@ -853,17 +839,11 @@ struct DataBrowserView: View {
                         }
                     }
                 }
-                Section("Copy Page") {
-                    ForEach(ExportFormat.offered(for: connection.type)) { format in
-                        Button {
-                            exportCompleted(viewModel.window.rows.map(\.cells), asOneRow: false, format: format) { text in
-                                ClipboardExporter.copyToClipboard(text)
-                            }
-                        } label: {
-                            Label(format.rawValue, systemImage: "doc.on.clipboard")
-                        }
-                        .disabled(isCompletingCells)
+                Section("Page") {
+                    CopyShareMenu(databaseType: connection.type, shared: $sharedRow) { format in
+                        try await exportedText(viewModel.window.rows.map(\.cells), asOneRow: false, format: format)
                     }
+                    .disabled(isCompletingCells)
                 }
             } label: {
                 Label("More", systemImage: ToolbarSymbols.more())
@@ -893,9 +873,7 @@ struct DataBrowserView: View {
                 Menu {
                     ForEach(ExportFormat.offered(for: connection.type)) { format in
                         Button(format.rawValue) {
-                            exportCompleted(indices.map(viewModel.cells(at:)), asOneRow: false, format: format) { text in
-                                ClipboardExporter.copyToClipboard(text)
-                            }
+                            copyRows(indices.map(viewModel.cells(at:)), asOneRow: false, format: format)
                         }
                     }
                 } label: {
@@ -993,48 +971,53 @@ struct DataBrowserView: View {
         )
     }
 
-    // Rows that cannot all be completed skip the reads: the exporter refuses them anyway.
-    private func exportCompleted(
-        _ pageRows: [[Cell]],
-        asOneRow: Bool,
-        format: ExportFormat,
-        deliver: @escaping (String) -> Void
-    ) {
+    private func copyRows(_ rows: [[Cell]], asOneRow: Bool, format: ExportFormat) {
         guard !isCompletingCells else { return }
+        Task {
+            guard let text = try? await exportedText(rows, asOneRow: asOneRow, format: format) else { return }
+            ClipboardExporter.copyToClipboard(text)
+        }
+    }
+
+    // Shows why on the screen before it throws. Rows that cannot all be completed skip the reads: the exporter refuses
+    // them anyway.
+    private func exportedText(_ pageRows: [[Cell]], asOneRow: Bool, format: ExportFormat) async throws -> String {
         let exportColumns = columns
         let driver = session?.driver
         let tableName = table.name
         let databaseType = connection.type
         let columnDetails = viewModel.columnDetails
         isCompletingCells = true
-        Task {
-            defer { isCompletingCells = false }
-            do {
-                var completed = pageRows
-                if let driver, pageRows.allSatisfy(DataBrowserViewModel.canComplete) {
-                    completed = try await viewModel.completeRows(pageRows, driver: driver)
-                }
-                deliver(try await Self.exportText(
-                    completed, columns: exportColumns, asOneRow: asOneRow, format: format,
-                    tableName: tableName, databaseType: databaseType, driver: driver, columnDetails: columnDetails
-                ))
-            } catch let error where error is ClipboardExporter.IncompleteValues || error is ClipboardExporter.TooLarge
-                        || error is CellLookupError {
-                viewModel.operationError = AppError(
-                    category: .query,
-                    title: String(localized: "Cannot Export"),
-                    message: error.localizedDescription,
-                    recovery: nil,
-                    underlying: error
-                )
-                hapticError.toggle()
-            } catch {
-                viewModel.operationError = ErrorClassifier.classify(
-                    error,
-                    context: ErrorContext(operation: "exportRows", databaseType: connection.type, host: connection.host)
-                )
-                hapticError.toggle()
+        defer { isCompletingCells = false }
+        do {
+            var completed = pageRows
+            if let driver, pageRows.allSatisfy(DataBrowserViewModel.canComplete) {
+                completed = try await viewModel.completeRows(pageRows, driver: driver)
             }
+            return try await Self.exportText(
+                completed, columns: exportColumns, asOneRow: asOneRow, format: format,
+                tableName: tableName, databaseType: databaseType, driver: driver, columnDetails: columnDetails
+            )
+        } catch let error as CancellationError {
+            throw error
+        } catch let error where error is ClipboardExporter.IncompleteValues || error is ClipboardExporter.TooLarge
+                    || error is CellLookupError {
+            viewModel.operationError = AppError(
+                category: .query,
+                title: String(localized: "Cannot Export"),
+                message: error.localizedDescription,
+                recovery: nil,
+                underlying: error
+            )
+            hapticError.toggle()
+            throw error
+        } catch {
+            viewModel.operationError = ErrorClassifier.classify(
+                error,
+                context: ErrorContext(operation: "exportRows", databaseType: connection.type, host: connection.host)
+            )
+            hapticError.toggle()
+            throw error
         }
     }
 

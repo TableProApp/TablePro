@@ -147,7 +147,6 @@ final class MobileExportModel {
     enum Phase: Equatable {
         case configuring
         case running(TransferProgress)
-        case sharing
         case finished
         case failed(String)
         case cancelled
@@ -300,8 +299,20 @@ final class MobileExportModel {
         })
     }
 
-    func setSelected(_ isSelected: Bool, for id: String) {
-        mutateRow(id) { $0.isSelected = isSelected }
+    var selectedObjectIds: Set<String> {
+        Set(objectGroups.flatMap(\.rows).filter(\.isSelected).map(\.id))
+    }
+
+    // Only the objects on screen: one this format leaves out keeps the pick it had.
+    func selectObjects(_ ids: Set<String>) {
+        guard case .loaded(let rows) = objects else { return }
+        let shown = Set(objectGroups.flatMap(\.rows).map(\.id))
+        objects = .loaded(rows.map { row in
+            guard shown.contains(row.id) else { return row }
+            var row = row
+            row.isSelected = ids.contains(row.id)
+            return row
+        })
     }
 
     func setSelected(_ isSelected: Bool, kind: PluginExportObjectKind) {
@@ -389,7 +400,7 @@ final class MobileExportModel {
         finished = Finished(
             files: outcome.files, rowsWritten: outcome.rowsWritten, warnings: outcome.warnings, notes: outcome.notes
         )
-        phase = .sharing
+        phase = .finished
     }
 
     private func fail(_ error: any Error, from source: any ExportRunning) {
@@ -402,13 +413,8 @@ final class MobileExportModel {
         }
     }
 
-    func shareEnded() {
-        guard case .sharing = phase else { return }
-        phase = .finished
-    }
-
     func reconfigure() {
-        guard !isRunning, phase != .sharing else { return }
+        guard !isRunning else { return }
         discardFile()
         phase = .configuring
     }
