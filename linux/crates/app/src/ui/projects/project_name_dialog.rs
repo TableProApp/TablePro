@@ -15,7 +15,7 @@ pub(crate) async fn ask_new_project(
 ) -> Option<ConnectionProjectName> {
     let form = NameForm::new(
         &crate::i18n::gettext("New Project"),
-        &crate::i18n::gettext("Create"),
+        &crate::i18n::gettext("C_reate"),
         taken,
         None,
     );
@@ -30,7 +30,7 @@ pub(crate) async fn ask_project_rename(
 ) -> Option<ConnectionProjectName> {
     let form = NameForm::new(
         &crate::i18n::gettext("Rename Project"),
-        &crate::i18n::gettext("Rename"),
+        &crate::i18n::gettext("_Rename"),
         taken,
         Some(current.clone()),
     );
@@ -68,7 +68,7 @@ impl NameForm {
         content.append(&rows);
         content.append(&problem);
         dialog.set_extra_child(Some(&content));
-        dialog.add_response(CANCEL, &crate::i18n::gettext("Cancel"));
+        dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
         dialog.add_response(SAVE, confirm);
         dialog.set_response_appearance(SAVE, adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some(SAVE));
@@ -173,7 +173,7 @@ mod tests {
     #[gtk4::test]
     fn create_stays_off_for_a_name_the_store_would_refuse_and_says_why() {
         let _ = adw::init();
-        let form = NameForm::new("New Project", "Create", vec![name("Acme")], None);
+        let form = NameForm::new("New Project", "C_reate", vec![name("Acme")], None);
 
         assert_eq!(form.dialog.heading().as_deref(), Some("New Project"));
         assert!(!form.dialog.is_response_enabled(SAVE), "an empty name can be saved");
@@ -201,7 +201,7 @@ mod tests {
     #[gtk4::test]
     fn a_rename_takes_a_change_of_case_and_not_the_name_it_has() {
         let _ = adw::init();
-        let form = NameForm::new("Rename Project", "Rename", vec![name("Side")], Some(name("Acme")));
+        let form = NameForm::new("Rename Project", "_Rename", vec![name("Side")], Some(name("Acme")));
 
         assert_eq!(form.entry.text().as_str(), "Acme");
         assert!(!form.dialog.is_response_enabled(SAVE), "an unchanged name can be saved");

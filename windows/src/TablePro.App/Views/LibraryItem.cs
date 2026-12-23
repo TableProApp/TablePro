@@ -8,11 +8,14 @@ using TablePro.App.Services;
 
 namespace TablePro.App.Views;
 
-public sealed partial class TagChip(string name, Brush fill)
+// No fill for a tag with no colour and in a contrast theme: the row then draws the dot in its own secondary colour.
+public sealed partial class TagChip(string name, Brush? fill)
 {
     public string Name { get; } = name;
 
-    public Brush Fill { get; } = fill;
+    public Brush? Fill { get; } = fill;
+
+    public Visibility PlainDotVisibility => Fill is null ? Visibility.Visible : Visibility.Collapsed;
 }
 
 public sealed partial class LibraryItem : INotifyPropertyChanged

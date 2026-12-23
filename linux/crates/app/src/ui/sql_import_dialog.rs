@@ -382,7 +382,7 @@ impl DonePage {
             .child(&failures)
             .build();
         let copy = gtk::Button::builder()
-            .label(gettext("_Copy Details"))
+            .label(gettext("Copy _Details"))
             .use_underline(true)
             .halign(gtk::Align::Start)
             .build();

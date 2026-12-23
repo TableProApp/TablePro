@@ -94,7 +94,6 @@ pub struct Workspace {
     /// What the window was last told closing would lose.
     pub(super) dirty: Cell<bool>,
     pub(super) saving: Cell<bool>,
-    pub(super) catalog_saveable: Cell<bool>,
     /// The window's shell, which holds this workspace and its tabs.
     pub(super) shell: glib::WeakRef<super::WorkspaceShell>,
     pub(super) sender: OnceCell<super::WorkspaceSender>,

@@ -52,7 +52,7 @@ impl SaveRejection {
             Self::AlreadySaving => crate::i18n::gettext("These changes are already being saved."),
             Self::ReadOnly => crate::i18n::gettext("This connection is read-only."),
             Self::ColumnsNotRead => {
-                crate::i18n::gettext("The table's columns have not been read yet. Try again in a moment.")
+                crate::i18n::gettext("The table’s columns have not been read yet. Try again in a moment.")
             }
             Self::Build(error) => crate::ui::error_text::operation_error_message(&OperationError::Build(error.clone())),
             Self::ColumnsChanged(columns) => {
@@ -63,7 +63,7 @@ impl SaveRejection {
                 )
             }
             Self::KeyChanged => crate::i18n::gettext(
-                "The table's primary key changed after these edits were made, so the rows they change can no longer be found. Nothing was saved. Discard the changes and make them again.",
+                "The table’s primary key changed after these edits were made, so the rows they change can no longer be found. Nothing was saved. Discard the changes and make them again.",
             ),
             Self::Blocked(blocker) => crate::ui::error_text::save_blocker_text(blocker),
             Self::Unplannable(error) => crate::ui::error_text::build_error_text(error),

@@ -107,7 +107,6 @@ internal enum ToolbarContextResolver {
     // The same commands as the menu bar's `sheetCommandSelectors`: a window with a sheet attached takes no second one.
     private static let sheetCommandIdentifiers: Set<NSToolbarItem.Identifier> = [
         MainWindowToolbar.saveChanges,
-        MainWindowToolbar.previewSQL,
         MainWindowToolbar.exportTables,
         MainWindowToolbar.importTables,
         MainWindowToolbar.restorePreviousValues,
@@ -144,8 +143,6 @@ internal enum ToolbarContextResolver {
             return context.isConnected && context.canNavigateBack
         case MainWindowToolbar.navigateForward:
             return context.isConnected && context.canNavigateForward
-        case MainWindowToolbar.previewSQL:
-            return context.isConnected && context.hasDataPendingChanges
         case MainWindowToolbar.results:
             // Only query tabs have a results pane to toggle.
             return context.isConnected && context.tabKind == .query

@@ -11,6 +11,7 @@ pub(super) struct StructureTabWidgets {
     /// The status page shown when the read fails, with the driver's
     /// error as its description.
     pub(super) error_status: adw::StatusPage,
+    pub(super) retry_button: gtk::Button,
     pub(super) stale_banner: StaleBanner,
     pub(super) name_entry: adw::EntryRow,
     /// The group around `name_entry`, visible only in New mode.
@@ -19,6 +20,7 @@ pub(super) struct StructureTabWidgets {
     /// which is no edit.
     pub(super) name_changed: glib::SignalHandlerId,
     pub(super) columns_box: gtk::Box,
+    pub(super) column_view: gtk::ColumnView,
     pub(super) indexes_box: gtk::Box,
     pub(super) fks_box: gtk::Box,
     pub(super) add_column_row: adw::ButtonRow,
@@ -29,7 +31,6 @@ pub(super) struct StructureTabWidgets {
     pub(super) pending_label: gtk::Label,
     pub(super) save_button: gtk::Button,
     pub(super) discard_button: gtk::Button,
-    pub(super) drop_button: gtk::Button,
     pub(super) saving_spinner: adw::Spinner,
     pub(super) stop_button: gtk::Button,
     /// The SQL preview follows the desktop theme through the app-wide

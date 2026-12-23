@@ -9,7 +9,7 @@ public sealed partial class WorkspaceView
     {
         get
         {
-            if (_session is not { } session || _exporting is not null || _savingPending)
+            if (_session is not { } session || _activity.IsBusy || _savingPending)
             {
                 return false;
             }
@@ -20,7 +20,7 @@ public sealed partial class WorkspaceView
 
     public async Task ShowServerSettingsAsync()
     {
-        if (_session is not { } session || _exporting is not null || _savingPending)
+        if (_session is not { } session || _activity.IsBusy || _savingPending)
         {
             return;
         }

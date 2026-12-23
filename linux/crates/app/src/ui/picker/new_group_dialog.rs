@@ -47,8 +47,8 @@ pub(super) fn new_group_dialog(
     rows.add_css_class("boxed-list");
     rows.append(&entry);
     dialog.set_extra_child(Some(&rows));
-    dialog.add_response(CANCEL, &crate::i18n::gettext("Cancel"));
-    dialog.add_response(CREATE, &crate::i18n::gettext("Create"));
+    dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
+    dialog.add_response(CREATE, &crate::i18n::gettext("C_reate"));
     dialog.set_response_appearance(CREATE, adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some(CREATE));
     dialog.set_close_response(CANCEL);

@@ -42,7 +42,7 @@ impl WorkspaceModel {
                     SaveStart::Started(save) => tracing::debug!(?save, %tab, "save started"),
                     SaveStart::Rejected(rejection) if rejection.needs_alert() => {
                         input.deliver(WorkspaceInput::ShowAlert {
-                            title: crate::i18n::gettext("Cannot Save"),
+                            title: crate::i18n::gettext("Could Not Save"),
                             body: rejection.message(),
                         });
                     }
@@ -60,7 +60,7 @@ impl WorkspaceModel {
         glib::spawn_future_local(async move {
             match handle.save_rows_of(&parent, tab).await {
                 SaveStart::Rejected(rejection) if rejection.needs_alert() => input.deliver(WorkspaceInput::ShowAlert {
-                    title: crate::i18n::gettext("Cannot Save"),
+                    title: crate::i18n::gettext("Could Not Save"),
                     body: rejection.message(),
                 }),
                 start => tracing::debug!(?start, %tab, "rows save"),
@@ -76,7 +76,7 @@ impl WorkspaceModel {
         glib::spawn_future_local(async move {
             match handle.save_structure_of(&parent, tab).await {
                 SaveStart::Rejected(rejection) if rejection.needs_alert() => input.deliver(WorkspaceInput::ShowAlert {
-                    title: crate::i18n::gettext("Cannot Save"),
+                    title: crate::i18n::gettext("Could Not Save"),
                     body: rejection.message(),
                 }),
                 start => tracing::debug!(?start, %tab, "structure save"),
@@ -162,7 +162,7 @@ impl WorkspaceModel {
             (WriteKind::RowChanges, SaveOutcome::RolledBack(cause)) => match self.editor_tab(tab) {
                 Some(editor) => {
                     editor.rows_save_failed(failing);
-                    self.show_error_alert(&crate::i18n::gettext("Save Failed"), &cause.message());
+                    self.show_error_alert(&crate::i18n::gettext("Could Not Save"), &cause.message());
                 }
                 None => {
                     // The row behind the failing step is marked before the

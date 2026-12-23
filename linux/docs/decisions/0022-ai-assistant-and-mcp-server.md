@@ -19,7 +19,7 @@ The Linux app gets both: an MCP server bound to `127.0.0.1`, off until the user 
 
 ## The MCP server
 
-- It listens on `127.0.0.1` alone, never on another interface, and only while TablePro runs with **Preferences > MCP > Enable MCP Server** on. The port is a preference.
+- It listens on `127.0.0.1` alone, never on another interface, and only while TablePro runs with **Preferences > AI > Enable MCP Server** on. The port is a preference.
 - Every request carries a bearer token, kept in the Secret Service, made on the first start and replaced from Preferences. Any program of any user on the machine can reach the port, so the token is what tells the user's own client apart. A request whose `Host` is not a loopback name, or that carries an `Origin`, is refused, so a web page cannot reach it through DNS rebinding.
 - Each saved connection has an External Clients level, set in its connect dialog. **Blocked** hides it: it is not listed and every call naming it is refused. **Read Only**, the default and the level of every connection saved before the level existed, lets a client read the schema and the data. **Read & Write** also lets it write.
 - A client reaches a connection only through the window that has it open, and `connect` opens it the way the picker does, with every prompt shown there. Passwords never leave the keyring.

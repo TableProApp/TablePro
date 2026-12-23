@@ -84,7 +84,7 @@ struct MySQLTableListingTests {
 
     /// Measured on OceanBase CE 4.4.2.1: `SHOW FULL TABLES` reports an external table as
     /// `EXTERNAL TABLE` and the server refuses INSERT on one with ERROR 1235. Folded into
-    /// `.systemTable`, which is row-editable, the browser offered Insert Row over it.
+    /// `.systemTable`, which is row-editable, the browser offered Add Row over it.
     @Test("an external table keeps its own kind and is read-only")
     func externalTableIsReadOnly() {
         let tables = MySQLTableListing.tables(

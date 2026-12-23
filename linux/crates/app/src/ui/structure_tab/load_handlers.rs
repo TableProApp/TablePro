@@ -1,16 +1,16 @@
 use std::sync::Arc;
 
 use gtk4::glib;
+use gtk4::prelude::*;
 use tablepro_core::ddl::{CharacterSet, TableDraft};
 use tablepro_session::{LinkGeneration, OperationError};
 
 use super::character_set_fetch::fetch_character_sets;
 use super::context::CharacterSets;
-use super::draft_column_object::DraftColumnObject;
 use super::structure_fetch::fetch_structure;
 use super::{
     LoadInput, LoadedStructure, SaveInput, StructureCommand, StructureEffects, StructureMode, StructureModel,
-    StructureRequestKind, StructureTabOutput, items, replace_items,
+    StructureRequestKind, StructureTabOutput,
 };
 use crate::runtime::{RequestTicket, Stamped};
 use crate::ui::tab_load::{ContentPage, LoadFailure, LoadPresentation};
@@ -39,7 +39,20 @@ impl StructureModel {
                 }
             }
             LoadInput::Retry => fx.input(SaveInput::RequestRefresh),
+            LoadInput::Stop => self.stop_reading(fx),
         }
+    }
+
+    /// Stop the read behind the loading page. With a definition on screen
+    /// there is nothing to stop: the page that offers it is not shown.
+    fn stop_reading(&mut self, fx: &mut StructureEffects) {
+        if self.load.has_content() || !self.load.is_running() {
+            return;
+        }
+        self.sequencer.cancel(StructureRequestKind::Definition);
+        // A stopped read is not asked again on the next connection.
+        self.failed.take();
+        self.on_load_failed(LoadFailure::Stopped, fx);
     }
 
     /// Read the table's definition. A definition on screen stays there
@@ -63,8 +76,17 @@ impl StructureModel {
                 // page. The page reads its description as markup.
                 self.widgets
                     .error_status
+                    .set_title(&failure.title(crate::i18n::gettext("Could Not Load Structure")));
+                self.widgets.error_status.set_icon_name(Some(failure.icon()));
+                self.widgets
+                    .error_status
                     .set_description(Some(&glib::markup_escape_text(&failure.message())));
+                // The page takes the place of Stop.
+                let had_focus = crate::ui::a11y::holds_focus(&self.widgets.inner_stack);
                 self.widgets.inner_stack.set_visible_child_name("error");
+                if had_focus {
+                    self.widgets.retry_button.grab_focus();
+                }
             }
         }
         self.widgets.stale_banner.show(presentation.stale.as_ref());
@@ -143,8 +165,8 @@ impl StructureModel {
         });
     }
 
-    /// The rows list the character sets as they are built, so the column
-    /// rows are built again, and the Options page refilled.
+    /// The selected column's rows list the character sets as they are
+    /// built, so they are built again, and the Options page refilled.
     fn on_character_sets(&mut self, value: Result<Vec<CharacterSet>, Arc<OperationError>>) {
         let lists_columns = {
             let mut context = self.context.borrow_mut();
@@ -156,7 +178,7 @@ impl StructureModel {
         };
         self.show_table_options();
         if lists_columns {
-            replace_items(&self.columns, items::<DraftColumnObject>(&self.columns));
+            self.restore_columns();
         }
     }
 

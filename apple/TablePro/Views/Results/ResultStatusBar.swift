@@ -152,7 +152,7 @@ struct ResultStatusBar: View {
                 isExecuting: execution.isExecuting,
                 startedAt: execution.startedAt,
                 canStop: execution.canStop,
-                onCancel: execution.onCancel
+                onCancel: model.controls.showsStop ? execution.onCancel : nil
             )
         }
     }

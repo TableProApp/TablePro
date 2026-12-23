@@ -55,6 +55,8 @@ public sealed partial class ShellTests
         app.Click(
             app.FindMenuItem("Truncate..."),
             () => app.Window.FindFirstDescendant(condition => condition.ByName("Cannot truncate table")) is not null);
+        Assert.NotNull(app.Window.FindFirstDescendant(condition =>
+            condition.ByAutomationId("CloseButton").And(condition.ByName("Close"))));
         app.Screenshot("101-truncate-refused");
         app.CloseDialog();
 
@@ -229,12 +231,20 @@ public sealed partial class ShellTests
 
         app.Click(app.Find("DatabaseMenu"), () => app.TryFindMenuItem("New schema...") is not null);
         app.Click(app.FindMenuItem("New schema..."), () => app.TryFind("CatalogName") is not null);
+        // PostgreSQL keeps 63 bytes of a name, so nothing is planned and a bar says so in place of the statement.
+        app.Find("CatalogName").AsTextBox().Text = new string('x', 64);
+        app.Find("CatalogPlanError");
+        Assert.False(app.Find("PrimaryButton").IsEnabled);
+        Assert.True(app.TryFind("CatalogStatements") is not { } empty || AppSession.TextOf(empty).Length == 0);
         app.Find("CatalogName").AsTextBox().Text = "tablepro_sales";
         Assert.Equal(
             "CREATE SCHEMA \"tablepro_sales\";",
             AppSession.WaitForText(app.Find("CatalogStatements"), text => text.Length > 0));
+        Assert.True(app.TryFind("CatalogPlanError") is null or { IsOffscreen: true });
         app.Screenshot("107-new-schema");
-        app.PressDialogButton("Create");
+        // Enter creates, from the name it was typed in.
+        app.Find("CatalogName").Focus();
+        app.Chord(() => app.TryFind("CatalogName") is null, VirtualKeyShort.RETURN);
         var sales = Retry.WhileNull(
                 () => tree.FindFirstDescendant(condition => condition.ByName("tablepro_sales")),
                 AppSession.Wait,

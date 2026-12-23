@@ -166,6 +166,15 @@ public sealed partial class LocalizationTests
         Assert.Contains(s_strings.Value["FileAccessCard.Header"], s_strings.Value[name], StringComparison.Ordinal);
 
     [Fact]
+    public void AQuestionAboutOneObjectAsksByItsNameInCurlyQuotes()
+    {
+        var questions = s_strings.Value.Where(entry => ObjectQuestion().IsMatch(entry.Key)).ToList();
+
+        Assert.NotEmpty(questions);
+        Assert.All(questions, entry => Assert.EndsWith(" “{0}”?", entry.Value, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void EveryPluralFormHasTheOtherForm()
     {
         var strings = s_strings.Value;
@@ -254,6 +263,10 @@ public sealed partial class LocalizationTests
 
     [GeneratedRegex(@"\b(?:Strings|HostStrings)\.(?<method>Get|Format|Plural)\(\s*""(?<name>[^""]+)""\s*[,)]")]
     private static partial Regex StringsCall();
+
+    // A refusal names no object and asks nothing.
+    [GeneratedRegex(@"^(?:Drop|Truncate|Maintenance|ReplaceSavedQuery)\w*(?<!Refused)Title$")]
+    private static partial Regex ObjectQuestion();
 
     [GeneratedRegex(@"_(?:zero|one|two|few|many)$")]
     private static partial Regex PluralForm();

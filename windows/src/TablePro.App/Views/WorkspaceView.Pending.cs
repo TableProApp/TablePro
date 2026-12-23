@@ -19,80 +19,17 @@ public sealed partial class WorkspaceView
 
     public bool CanChangePending => !_pending.IsEmpty && !_savingPending;
 
-    private void OnPendingChanged(object? sender, EventArgs e)
-    {
-        ShowPending();
-        MarkPending(Objects);
-        if (ObjectList.ItemsSource is IEnumerable<ObjectNode> listed)
-        {
-            foreach (var node in listed)
-            {
-                MarkPending(node);
-
-                // The list names a row's container once, when it is made (OnObjectContainerChanging).
-                if (ObjectList.ContainerFromItem(node) is DependencyObject container)
-                {
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(container, node.AccessibleName);
-                }
-            }
-        }
-
-        CommandsChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void MarkPending(IEnumerable<ObjectNode> nodes)
-    {
-        foreach (var node in nodes)
-        {
-            MarkPending(node);
-            if (node.Kind is ObjectNodeKind.Schema or ObjectNodeKind.Folder)
-            {
-                MarkPending(node.Children);
-            }
-        }
-    }
-
-    private ObjectNode MarkPending(ObjectNode node)
-    {
-        node.Pending = node is { Kind: ObjectNodeKind.Item, Entry: { } entry }
-            ? _pending.StateOf(PendingObject.Of(entry))
-            : PendingObjectChange.None;
-        return node;
-    }
+    private void OnPendingChanged(object? sender, EventArgs e) => ShowPending();
 
     private void ShowPending()
     {
-        if (_pending.IsEmpty)
-        {
-            PendingBar.IsOpen = false;
-            PendingBar.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        var truncated = _pending.Truncated.Select(target => target.Name).ToList();
-        var dropped = _pending.Dropped.Select(target => target.Name).ToList();
-        PendingBar.Title = Strings.Plural("PendingBarTitle", _pending.Count, _pending.Count);
-        PendingBar.Message = Strings.Sentences(
-            truncated.Count > 0 ? Strings.Format("PendingTruncateList", Strings.List(truncated)) : null,
-            dropped.Count > 0 ? Strings.Format("PendingDropList", Strings.List(dropped)) : null);
-        UpdatePendingButtons();
-        PendingBar.Visibility = Visibility.Visible;
-        // Narrator reads an InfoBar when it opens, not when its text changes, so it opens again.
-        PendingBar.IsOpen = false;
-        PendingBar.IsOpen = true;
+        PendingChanges.Show(_pending);
+        ShowPendingAnswers();
+        Sidebar.ShowPendingMarks();
+        CommandsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void UpdatePendingButtons()
-    {
-        PendingSaveButton.IsEnabled = !_savingPending && !EditingHeld;
-        PendingDiscardButton.IsEnabled = !_savingPending && !EditingHeld;
-    }
-
-    private async void OnSavePending(object sender, RoutedEventArgs e) => await SavePendingAsync().ConfigureAwait(true);
-
-    private async void OnPreviewPending(object sender, RoutedEventArgs e) => await PreviewPendingAsync().ConfigureAwait(true);
-
-    private async void OnDiscardPending(object sender, RoutedEventArgs e) => await DiscardPendingAsync().ConfigureAwait(true);
+    private void ShowPendingAnswers() => PendingChanges.AllowAnswers(!_savingPending && !EditingHeld);
 
     // Every statement in the order it runs, as Save plans it now; a plan the engine refuses says why instead.
     public async Task PreviewPendingAsync()
@@ -142,13 +79,13 @@ public sealed partial class WorkspaceView
             return true;
         }
 
-        if (_session is not { } session || _exporting is not null || _savingPending)
+        if (_session is not { } session || _activity.IsBusy || _savingPending)
         {
             return false;
         }
 
         _savingPending = true;
-        OnPendingChanged(this, EventArgs.Empty);
+        ShowPending();
         try
         {
             return await SavePendingAsync(session).ConfigureAwait(true);
@@ -156,7 +93,7 @@ public sealed partial class WorkspaceView
         finally
         {
             _savingPending = false;
-            OnPendingChanged(this, EventArgs.Empty);
+            ShowPending();
         }
     }
 
@@ -279,9 +216,9 @@ public sealed partial class WorkspaceView
             }
         }
 
-        if (dropped.Select(target => target.Schema).Distinct().ToList() is [{ } only] && !_singleSchema)
+        if (dropped.Select(target => target.Schema).Distinct().ToList() is [{ } only] && !Sidebar.SingleSchema)
         {
-            RevealSchema(only);
+            Sidebar.RevealSchema(only);
         }
     }
 

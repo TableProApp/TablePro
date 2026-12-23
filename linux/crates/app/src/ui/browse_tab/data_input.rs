@@ -10,4 +10,6 @@ pub(crate) enum DataInput {
     Command(Box<BrowseCommand>),
     LinkChanged(LinkGeneration),
     SchemaChanged,
+    /// The loading page's Stop.
+    Stop,
 }

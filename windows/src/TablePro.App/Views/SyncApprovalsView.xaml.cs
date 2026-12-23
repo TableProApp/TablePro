@@ -234,7 +234,7 @@ public sealed partial class SyncApprovalsView : UserControl
     }
 
     // This computer's value, an arrow, then the pulled one; a new record shows only the pulled one. Code and lists stack
-    // the two. A value is never cut short.
+    // the two. A value is never cut short. The card draws its description in the secondary colour of its own theme.
     private static FrameworkElement Change(ApprovalRow row)
     {
         if (row.To is ApprovalValue.Code or ApprovalValue.Lines || row.From is ApprovalValue.Code or ApprovalValue.Lines)
@@ -242,14 +242,14 @@ public sealed partial class SyncApprovalsView : UserControl
             var stacked = new StackPanel { Spacing = 4 };
             if (row.From is { } from)
             {
-                stacked.Children.Add(Block(from, isOld: true));
-                stacked.Children.Add(new FontIcon { Glyph = "\uE74B", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Left, Foreground = Secondary() });
+                stacked.Children.Add(Block(from));
+                stacked.Children.Add(new FontIcon { Glyph = "\uE74B", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Left });
             }
 
-            stacked.Children.Add(Block(row.To, isOld: false));
+            stacked.Children.Add(Block(row.To));
             if (row.ChangedOutOfSight)
             {
-                stacked.Children.Add(Text(Strings.Get("SyncApprovalOutOfSight"), isOld: true, code: false));
+                stacked.Children.Add(Text(Strings.Get("SyncApprovalOutOfSight"), code: false));
             }
 
             return stacked;
@@ -258,8 +258,8 @@ public sealed partial class SyncApprovalsView : UserControl
         var line = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         if (row.From is { } old)
         {
-            line.Inlines.Add(new Run { Text = ApprovalText.Value(old), Foreground = Secondary() });
-            line.Inlines.Add(new Run { Text = Arrow, Foreground = Secondary() });
+            line.Inlines.Add(new Run { Text = ApprovalText.Value(old) });
+            line.Inlines.Add(new Run { Text = Arrow });
         }
 
         line.Inlines.Add(new Run { Text = ApprovalText.Value(row.To) });
@@ -267,36 +267,31 @@ public sealed partial class SyncApprovalsView : UserControl
         if (row.ChangedOutOfSight)
         {
             line.Inlines.Add(new LineBreak());
-            line.Inlines.Add(new Run { Text = Strings.Get("SyncApprovalOutOfSight"), Foreground = Secondary() });
+            line.Inlines.Add(new Run { Text = Strings.Get("SyncApprovalOutOfSight") });
         }
 
         return line;
     }
 
-    private static FrameworkElement Block(ApprovalValue value, bool isOld)
+    private static FrameworkElement Block(ApprovalValue value)
     {
         if (value is ApprovalValue.Lines lines)
         {
             var list = new StackPanel { Spacing = 2 };
             foreach (var item in lines.Items)
             {
-                list.Children.Add(Text(ApprovalText.Line(item), isOld, code: false));
+                list.Children.Add(Text(ApprovalText.Line(item), code: false));
             }
 
             return list;
         }
 
-        return Text(ApprovalText.Value(value), isOld, code: value is ApprovalValue.Code);
+        return Text(ApprovalText.Value(value), code: value is ApprovalValue.Code);
     }
 
-    private static TextBlock Text(string text, bool isOld, bool code)
+    private static TextBlock Text(string text, bool code)
     {
         var block = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
-        if (isOld)
-        {
-            block.Foreground = Secondary();
-        }
-
         if (code)
         {
             block.FontFamily = Monospace;
@@ -304,8 +299,6 @@ public sealed partial class SyncApprovalsView : UserControl
 
         return block;
     }
-
-    private static Brush Secondary() => (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
 
     private static SettingsCard Card(string automationId, string header, object? content)
     {

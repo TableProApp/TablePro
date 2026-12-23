@@ -115,7 +115,7 @@ impl WorkspaceModel {
             return;
         }
         self.show_error_alert(
-            &crate::i18n::gettext("Cannot Drop Table"),
+            &crate::i18n::gettext("Could Not Drop Table"),
             &crate::i18n::gettext_f(
                 "Foreign keys on other tables point at {table}: {keys}. Drop those foreign keys first.",
                 &[
@@ -129,7 +129,7 @@ impl WorkspaceModel {
     fn present_drop_prompt(&self, table: &TableRef) {
         let title = crate::i18n::gettext_f("Drop {table}?", &[("table", &display_name(table))]);
         let body = crate::i18n::gettext(
-            "All rows and the table definition will be removed. This can't be undone from inside TablePro.",
+            "All rows and the table definition will be removed. This can’t be undone from inside TablePro.",
         );
         let dialog = adw::AlertDialog::new(Some(&title), Some(&body));
         if let Some((connection, sql)) = self.drop_asked_first(table) {
@@ -138,8 +138,8 @@ impl WorkspaceModel {
             dialog.set_prefer_wide_layout(true);
             dialog.set_extra_child(Some(&crate::ui::review_dialog::sql_view(&sql, &dialog)));
         }
-        dialog.add_response("cancel", &crate::i18n::gettext("Cancel"));
-        dialog.add_response("drop", &crate::i18n::gettext("Drop"));
+        dialog.add_response("cancel", &crate::i18n::gettext("_Cancel"));
+        dialog.add_response("drop", &crate::i18n::gettext("_Drop"));
         dialog.set_response_appearance("drop", adw::ResponseAppearance::Destructive);
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
@@ -331,12 +331,12 @@ impl WorkspaceModel {
                     }
                     Ok(None) => crate::i18n::gettext_f("Table {table} has no columns.", &[("table", &table)]),
                     Err(error) => crate::i18n::gettext_f(
-                        "Couldn't build SQL: {error}",
+                        "Couldn’t build SQL: {error}",
                         &[("error", &error_text::build_error_text(&error))],
                     ),
                 },
                 Err(error) => crate::i18n::gettext_f(
-                    "Couldn't read the table: {error}",
+                    "Couldn’t read the table: {error}",
                     &[("error", &error_text::operation_error_message(&error))],
                 ),
             };
@@ -690,7 +690,7 @@ mod tests {
         wait_until(WAIT, || visible_alert(&test.window).is_some()).expect("an alert");
 
         let alert = visible_alert(&test.window).expect("the alert");
-        assert_eq!(alert.heading().as_deref(), Some("Cannot Drop Table"));
+        assert_eq!(alert.heading().as_deref(), Some("Could Not Drop Table"));
         let body = alert.body();
         assert!(body.contains("orders (user_id), audit.log (actor_id)"), "{body}");
         assert!(

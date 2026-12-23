@@ -31,7 +31,7 @@ impl BrowseModel {
                 self.reload(fx);
             }
             SaveInput::SaveCommitted(origins) => self.save_committed(&origins, fx),
-            SaveInput::SaveFailed(message) => self.save_failed(gettext("Save Failed"), message, fx),
+            SaveInput::SaveFailed(message) => self.save_failed(gettext("Could Not Save"), message, fx),
             SaveInput::SaveOutcomeUnknown(message) => {
                 self.save_failed(gettext("Save Result Unknown"), message, fx);
             }

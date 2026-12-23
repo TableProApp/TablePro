@@ -12,14 +12,14 @@
         <child>
           <object class="AdwBanner" id="reconnect_banner">
             <property name="use-markup">false</property>
-            <property name="button-label" translatable="yes">Retry</property>
+            <property name="button-label" translatable="yes">_Try Again</property>
             <property name="action-name">win.reconnect</property>
           </object>
         </child>
         <child>
           <object class="AdwBanner" id="transaction_banner">
             <property name="use-markup">false</property>
-            <property name="button-label" translatable="yes">Show</property>
+            <property name="button-label" translatable="yes">_Show</property>
           </object>
         </child>
         <child>
@@ -28,7 +28,7 @@
           <object class="AdwBanner" id="layout_banner">
             <property name="use-markup">false</property>
             <property name="title" translatable="yes">Saved tabs could not be read, so the open tabs are not saved</property>
-            <property name="button-label" translatable="yes">Reset</property>
+            <property name="button-label" translatable="yes">_Reset</property>
             <property name="action-name">win.reset-workspace-layout</property>
             <property name="tooltip-text" translatable="yes">Moves the unreadable file aside, so the open tabs can be saved</property>
           </object>
@@ -96,7 +96,7 @@
     <child>
       <object class="AdwBanner" id="schema_filter_banner">
         <property name="use-markup">false</property>
-        <property name="button-label" translatable="yes">Show All</property>
+        <property name="button-label" translatable="yes">Show _All</property>
       </object>
     </child>
     <child>
@@ -104,7 +104,7 @@
            the banner says it may be out of date. -->
       <object class="AdwBanner" id="catalog_banner">
         <property name="use-markup">false</property>
-        <property name="button-label" translatable="yes">Retry</property>
+        <property name="button-label" translatable="yes">_Try Again</property>
         <property name="action-name">win.refresh-tables</property>
       </object>
     </child>

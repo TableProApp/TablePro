@@ -1,4 +1,5 @@
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.WindowsAPI;
 
 namespace TablePro.App.UITests;
 
@@ -44,5 +45,34 @@ public sealed partial class ShellTests
         app.Find("ConnectionForm");
         var errors = app.ScanAccessibility();
         Assert.Empty(errors);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void AWorkspacePassesAnAxeScanWithAQueryATableAndThePalette(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        List<string> errors = [];
+        var artist = app.FindByName("Artist", app.Find("ObjectTree"));
+        app.TypeInto("Query 1", "SELECT Name FROM Genre");
+        app.Chord(
+            () => app.Find("QueryStatus").Name.StartsWith("Rows: 25", StringComparison.Ordinal),
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.ENTER);
+        errors.AddRange(app.ScanAccessibility());
+
+        app.Click(artist, () => app.TryFind("TableStatus") is not null);
+        app.WaitForCell(app.Find("ResultsGrid"), 0, 1, value => value == "AC/DC");
+        app.Click(app.Find("DetailsButton"), () => app.TryFind("DetailsField_1") is not null);
+        errors.AddRange(app.ScanAccessibility());
+
+        app.Chord(
+            () => app.TryFind("PaletteSearch") is not null,
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.SHIFT,
+            VirtualKeyShort.KEY_O);
+        errors.AddRange(app.ScanAccessibility());
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
     }
 }

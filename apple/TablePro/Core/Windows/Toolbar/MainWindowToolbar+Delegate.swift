@@ -63,15 +63,6 @@ extension MainWindowToolbar {
             )
             group.isNavigational = true
             return group
-        case Self.previewSQL:
-            return menuOnlyItem(
-                id: itemIdentifier,
-                label: String(localized: "Preview"),
-                symbol: "eye",
-                action: #selector(performPreviewSQL(_:)),
-                shortcut: .previewSQL,
-                description: previewDescription
-            )
         case Self.results:
             let item = menuOnlyItem(
                 id: itemIdentifier,

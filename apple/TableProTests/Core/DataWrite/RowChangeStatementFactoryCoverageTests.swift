@@ -461,7 +461,7 @@ struct RowChangeStatementFactoryCoverageTests {
         }
     }
 
-    @Test("Preview SQL and Save both refuse the same mixed set")
+    @Test("Review Changes and Save both refuse the same mixed set")
     func buildRowWritesRefusesWhatGenerateSQLRefuses() {
         let manager = DataChangeManager()
         manager.configureForTable(

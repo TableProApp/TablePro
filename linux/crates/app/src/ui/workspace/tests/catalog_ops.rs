@@ -249,7 +249,7 @@ fn a_read_only_connection_empties_nothing() {
     test.workspace()
         .with_model(|model| model.on_truncate_table_prompt(users()));
 
-    wait_until(WAIT, || toast_shown(&test, "This connection is read-only.")).expect("the refusal");
+    wait_until(WAIT, || toast_shown(&test, "This connection is read-only")).expect("the refusal");
     drain_main_context();
     assert!(
         visible_alert(&test.window).is_none(),
@@ -303,7 +303,7 @@ fn a_table_other_tables_point_at_is_refused_where_the_server_refuses_it() {
     test.workspace()
         .with_model(|model| model.on_truncate_table_prompt(shop_users));
 
-    let alert = alert_titled(&test, "Cannot Truncate Table");
+    let alert = alert_titled(&test, "Could Not Truncate Table");
     let body = alert.body();
     assert!(body.contains("orders (user_id)"), "{body}");
     assert!(body.contains("Drop those foreign keys first"), "{body}");
@@ -401,9 +401,10 @@ fn a_new_database_waits_for_its_name_and_shows_only_its_engines_options() {
         .into_iter()
         .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
         // An entry row's own apply button is suggested-action too.
-        .find(|button| button.has_css_class("suggested-action") && button.label().as_deref() == Some("_Create"))
+        .find(|button| button.has_css_class("suggested-action") && button.label().as_deref() == Some("C_reate"))
         .expect("the Create button");
     assert!(!create.is_sensitive(), "Create was on with no name");
+    crate::test_support::assert_button_access_keys(&form);
 
     descendants(&form)
         .into_iter()
@@ -640,19 +641,13 @@ fn the_tables_that_point_at_one_are_named_once_each() {
 }
 
 #[gtk4::test]
-fn pending_bar_and_save_changes_fallback_follow_staged_catalog_changes() {
+fn pending_bar_follows_staged_catalog_changes() {
     let test = postgres_writing("CatalogPendingBar", Vec::new());
     let workspace = test.workspace();
     let imp = workspace.imp();
     let handle = workspace.handle().expect("the workspace handle");
-    let action = test
-        .window
-        .lookup_action("save-changes")
-        .and_downcast::<gio::SimpleAction>()
-        .expect("win.save-changes");
 
     assert!(!imp.catalog_pending_bar.is_visible());
-    assert!(!action.is_enabled());
 
     workspace.with_model(|model| model.on_drop_table_confirmed(Some("public".to_owned()), "users".to_owned()));
     wait_until(WAIT, || imp.catalog_pending_bar.is_visible()).expect("pending bar shown");
@@ -660,27 +655,22 @@ fn pending_bar_and_save_changes_fallback_follow_staged_catalog_changes() {
     assert!(imp.catalog_save_button.is_sensitive());
     assert!(imp.catalog_discard_button.is_sensitive());
     assert!(imp.catalog_preview_button.is_sensitive());
-    assert!(
-        action.is_enabled(),
-        "win.save-changes fallback enabled with no dirty tab"
-    );
 
     imp.catalog_discard_button.emit_clicked();
     wait_until(WAIT, || {
         handle.catalog().is_empty() && !imp.catalog_pending_bar.is_visible()
     })
     .expect("discard clears bar and staged ops");
-    assert!(!action.is_enabled());
 
     workspace.with_model(|model| model.on_drop_table_confirmed(Some("public".to_owned()), "users".to_owned()));
-    wait_until(WAIT, || workspace.can_save_catalog() && action.is_enabled()).expect("fallback re-enabled");
-    action.activate(None);
+    wait_until(WAIT, || imp.catalog_save_button.is_sensitive()).expect("Save offered again");
+    imp.catalog_save_button.emit_clicked();
     wait_until(WAIT, || {
         written(&test.connection())
             .iter()
             .any(|sql| sql.contains("DROP TABLE") && sql.contains("\"users\""))
     })
-    .expect("win.save-changes ran staged catalog drop");
+    .expect("Save ran the drop");
     wait_until(WAIT, || {
         handle.catalog().is_empty() && !imp.catalog_pending_bar.is_visible()
     })

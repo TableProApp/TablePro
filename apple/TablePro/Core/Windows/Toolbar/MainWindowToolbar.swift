@@ -156,7 +156,6 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         itemStateObservationGeneration += 1
         self.coordinator = coordinator
         observeItemState()
-        refreshConnectionScopedItems()
         refreshContext(forcing: true)
         managedToolbar.validateVisibleItems()
     }
@@ -223,19 +222,6 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     private func isObserving(_ generation: Int, _ coordinatorIdentifier: ObjectIdentifier) -> Bool {
         generation == itemStateObservationGeneration
             && coordinatorIdentifier == coordinator.map { ObjectIdentifier($0) }
-    }
-
-    // A label is not part of what `validate()` reconsiders, so text that follows the connection is pushed here.
-    private func refreshConnectionScopedItems() {
-        for item in allItems() {
-            switch item.itemIdentifier {
-            case Self.previewSQL:
-                updateShortcutDescription(previewDescription, for: Self.previewSQL)
-                applyShortcutBinding(to: item)
-            default:
-                continue
-            }
-        }
     }
 
     // Follows the tab kind the key carries, never the staged change: a Create Table draft raises and drops that as it
@@ -332,7 +318,6 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     nonisolated static let addRow = NSToolbarItem.Identifier("com.TablePro.toolbar.addRow")
     nonisolated static let quickSwitcher = NSToolbarItem.Identifier("com.TablePro.toolbar.quickSwitcher")
     nonisolated static let newTab = NSToolbarItem.Identifier("com.TablePro.toolbar.newTab")
-    nonisolated static let previewSQL = NSToolbarItem.Identifier("com.TablePro.toolbar.previewSQL")
     nonisolated static let results = NSToolbarItem.Identifier("com.TablePro.toolbar.results")
     nonisolated static let filter = NSToolbarItem.Identifier("com.TablePro.toolbar.filter")
     // `.toggleInspector` is macOS 14, so 13 gets an app-owned identifier.
@@ -403,7 +388,6 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     // Every identifier here must be one the delegate can build: answered nil, AppKit prunes it from the saved arrangement.
     nonisolated internal static let allowedItemIdentifiers: [NSToolbarItem.Identifier] = defaultItemIdentifiers + [
         refresh,
-        previewSQL,
         results,
         exportTables,
         importTables,

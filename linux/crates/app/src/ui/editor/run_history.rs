@@ -3,7 +3,7 @@ use std::time::SystemTime;
 use tablepro_session::ConnectionMetadata;
 use tablepro_storage::query_history::{NewEntry, Outcome, RunDetails, RunSource};
 
-use super::run_log::RunLog;
+use super::run_log::{RunLog, TimeLimit};
 
 /// The history line for one press of Run: the SQL that was sent, which
 /// is the selection when there was one, the database it went to, and
@@ -17,10 +17,8 @@ pub fn history_entry(
 ) -> NewEntry {
     let outcome = if let Some(message) = log.first_failure() {
         Outcome::Error(message.to_owned())
-    } else if log.timed_out() {
-        Outcome::Error(crate::i18n::gettext(
-            "The statement ran past the time limit set in Preferences.",
-        ))
+    } else if let Some(limit) = log.timed_out() {
+        Outcome::Error(timed_out_text(limit))
     } else if log.was_stopped() {
         Outcome::Cancelled
     } else {
@@ -45,6 +43,14 @@ pub fn history_entry(
             source: Some(RunSource::Editor),
             ..RunDetails::default()
         },
+    }
+}
+
+fn timed_out_text(limit: TimeLimit) -> String {
+    match limit {
+        TimeLimit::Connection => crate::i18n::gettext("The statement ran past this connection’s Custom Query Timeout."),
+        TimeLimit::Preferences => crate::i18n::gettext("The statement ran past the query timeout in Preferences."),
+        TimeLimit::Other => crate::i18n::gettext("The statement ran past its time limit."),
     }
 }
 
@@ -108,6 +114,34 @@ mod tests {
         assert_eq!(moved.details.database.as_deref(), Some("analytics"));
         assert_eq!(moved.details.source, Some(RunSource::Editor));
         assert_eq!(file.details.database, None);
+    }
+
+    #[test]
+    fn a_timeout_is_remembered_with_the_limit_it_ran_past() {
+        let remembered = |limit| {
+            let log = log_of(
+                vec![EntryKind::TimedOut {
+                    limit,
+                    server_cancelled: true,
+                }],
+                Verdict::Stopped,
+            );
+            history_entry(String::new(), &metadata(), SystemTime::now(), &log, None).outcome
+        };
+
+        for (limit, text) in [
+            (
+                TimeLimit::Connection,
+                "The statement ran past this connection’s Custom Query Timeout.",
+            ),
+            (
+                TimeLimit::Preferences,
+                "The statement ran past the query timeout in Preferences.",
+            ),
+            (TimeLimit::Other, "The statement ran past its time limit."),
+        ] {
+            assert_eq!(remembered(limit), Outcome::Error(text.to_owned()));
+        }
     }
 
     #[test]

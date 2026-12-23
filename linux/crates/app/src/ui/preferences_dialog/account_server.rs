@@ -148,7 +148,7 @@ fn ask_for_company_server(parent: &gtk4::Button, chosen: Rc<dyn Fn(Option<String
         .build();
     entry.update_property(&[gtk4::accessible::Property::Label(&gettext("Server address"))]);
     dialog.set_extra_child(Some(&entry));
-    let (cancel, proceed) = (gettext("Cancel"), gettext("Continue"));
+    let (cancel, proceed) = (gettext("_Cancel"), gettext("C_ontinue"));
     dialog.add_responses(&[(CANCEL, cancel.as_str()), (CONTINUE, proceed.as_str())]);
     dialog.set_response_appearance(CONTINUE, adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some(CONTINUE));

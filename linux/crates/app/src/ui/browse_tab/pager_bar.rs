@@ -231,8 +231,8 @@ impl PagerBar {
         imp.count_spinner.set_visible(counting);
         let (label, reason) = match total {
             RowTotal::Counting { .. } => (gettext("Counting…"), None),
-            RowTotal::Unavailable { reason, .. } => (gettext("Try Again"), Some(reason.as_str())),
-            RowTotal::Unknown | RowTotal::Estimated(_) | RowTotal::Exact(_) => (gettext("Count Rows"), None),
+            RowTotal::Unavailable { reason, .. } => (gettext("_Try Again"), Some(reason.as_str())),
+            RowTotal::Unknown | RowTotal::Estimated(_) | RowTotal::Exact(_) => (gettext("Cou_nt Rows"), None),
         };
         imp.count_label.set_label(&label);
         self.show_count_failure(reason);
@@ -252,7 +252,7 @@ impl PagerBar {
         if let Some(reason) = reason.filter(|_| news) {
             crate::ui::a11y::announce(
                 &button,
-                &crate::i18n::gettext_f("Couldn't count the rows. {reason}", &[("reason", reason)]),
+                &crate::i18n::gettext_f("Couldn’t count the rows. {reason}", &[("reason", reason)]),
                 gtk::AccessibleAnnouncementPriority::High,
             );
         }
@@ -432,7 +432,7 @@ mod tests {
         bar.show_total(&BrowsePager::new(100, 0), Some(&page(0, 100)), &RowTotal::Unknown);
         let imp = bar.imp();
         assert!(imp.count_button.is_visible() && imp.count_button.is_sensitive());
-        assert_eq!(imp.count_label.label(), "Count Rows");
+        assert_eq!(imp.count_label.label(), "Cou_nt Rows");
 
         imp.count_button.emit_clicked();
 
@@ -508,7 +508,7 @@ mod tests {
                 .last()
                 .map(|(said, priority)| (said.clone(), *priority)),
             Some((
-                "Couldn't count the rows. Counting took longer than 45 seconds and was stopped.".to_owned(),
+                "Couldn’t count the rows. Counting took longer than 45 seconds and was stopped.".to_owned(),
                 gtk::AccessibleAnnouncementPriority::High
             ))
         );

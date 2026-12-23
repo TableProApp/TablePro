@@ -242,7 +242,7 @@ impl WorkspaceModel {
             return;
         };
         if !capabilities.truncate_table {
-            self.refuse_catalog_change(&gettext("Cannot Truncate Table"), DdlOperation::TruncateTable);
+            self.refuse_catalog_change(&gettext("Could Not Truncate Table"), DdlOperation::TruncateTable);
             return;
         }
         let (walks_cascade, refuses_referenced) = (
@@ -285,7 +285,7 @@ impl WorkspaceModel {
         };
         if !check.referencing.is_empty() && capabilities.truncate_refused_when_referenced {
             self.show_error_alert(
-                &gettext("Cannot Truncate Table"),
+                &gettext("Could Not Truncate Table"),
                 &gettext_f(
                     "Foreign keys on other tables point at {table}: {keys}. Drop those foreign keys first, or delete the rows in a query.",
                     &[
@@ -350,23 +350,12 @@ impl WorkspaceModel {
     }
 
     pub(super) fn on_pending_catalog_changed(&mut self) {
-        let catalog = self.workspace_handle.catalog();
         // Do not clear `pending_cascades` here: `settle_catalog_outcome` clears
         // `catalog` before emitting `CatalogSaveSettled`, which still needs the
         // cascaded tables when it drains after this queued notification.
-        let saveable = !catalog.is_empty() && !catalog.is_saving() && catalog.unknown_landed().is_none();
-        if let Some(workspace) = self.this.upgrade() {
-            use gtk4::subclass::prelude::ObjectSubclassIsExt;
-            workspace.imp().catalog_saveable.set(saveable);
-        }
         self.refresh_catalog_pending_bar();
         self.refresh_unsaved();
         self.sidebar.notify_pending_changed();
-        if self.is_front()
-            && let Some(shell) = self.shell.upgrade()
-        {
-            shell.bind_save_changes();
-        }
     }
 
     pub(super) fn refresh_catalog_pending_bar(&self) {
@@ -648,7 +637,7 @@ impl WorkspaceModel {
             return;
         };
         if !capabilities.drop_schema {
-            self.refuse_catalog_change(&gettext("Cannot Drop Schema"), DdlOperation::DropSchema);
+            self.refuse_catalog_change(&gettext("Could Not Drop Schema"), DdlOperation::DropSchema);
             return;
         }
         if !droppable_schema(&self.catalog_schemas, session.database(), &*dialect, &schema) {
@@ -688,7 +677,7 @@ impl WorkspaceModel {
         let args = [("schema", schema.as_str()), ("n", &held.to_string())];
         if held > 0 && !capabilities.drop_schema_cascade {
             self.show_error_alert(
-                &gettext("Cannot Drop Schema"),
+                &gettext("Could Not Drop Schema"),
                 &ngettext_f(
                     "“{schema}” still holds {n} object. Drop it first.",
                     "“{schema}” still holds {n} objects. Drop them first.",
@@ -748,7 +737,7 @@ impl WorkspaceModel {
             move |dialect, _| ddl::plan_drop_schema(dialect, &schema, options),
             move |result| match result {
                 Ok(()) => WorkspaceInput::Catalog(CatalogInput::Landed(CatalogLanded::SchemaDropped(dropped))),
-                Err(error) => failed(gettext("Drop Failed"), &error),
+                Err(error) => failed(gettext("Could Not Drop Schema"), &error),
             },
         );
     }
@@ -761,7 +750,7 @@ impl WorkspaceModel {
             return;
         };
         if !capabilities.drop_database {
-            self.refuse_catalog_change(&gettext("Cannot Drop Database"), DdlOperation::DropDatabase);
+            self.refuse_catalog_change(&gettext("Could Not Drop Database"), DdlOperation::DropDatabase);
             return;
         }
         let free = match dialect.database_layout() {
@@ -888,7 +877,10 @@ impl WorkspaceModel {
         self.drop_finished(target);
         match result {
             Ok(()) => self.on_catalog_landed(CatalogLanded::DatabaseDropped(database)),
-            Err(error) => self.show_error_alert(&gettext("Drop Failed"), &error_text::operation_error_message(&error)),
+            Err(error) => self.show_error_alert(
+                &gettext("Could Not Drop Database"),
+                &error_text::operation_error_message(&error),
+            ),
         }
     }
 
@@ -1283,7 +1275,7 @@ fn truncate_body(
     let mut body = match documents {
         true => gettext("All documents in it will be deleted. The collection, its indexes and its options stay."),
         false => gettext(
-            "All rows in it will be deleted. The table and its structure stay. This can't be undone from inside TablePro.",
+            "All rows in it will be deleted. The table and its structure stay. This can’t be undone from inside TablePro.",
         ),
     };
     if needs_cascade {
@@ -1387,7 +1379,7 @@ fn cluster_choice(
 
 /// A destructive catalog question as the HIG asks for one: Cancel first,
 /// the default and what Escape answers; the verb in red; the options as
-/// rows of a boxed list; and under Confirm Writes the statements, written
+/// rows of a boxed list; and under Ask First the statements, written
 /// again whenever an option changes.
 struct CatalogPrompt {
     dialog: adw::AlertDialog,

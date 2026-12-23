@@ -541,7 +541,7 @@ impl SessionWindow {
             heading: gettext("Open Database"),
             body: gettext("It opens beside the connection, with tables and tabs of its own."),
             response: OPEN,
-            label: gettext("Open"),
+            label: gettext("_Open"),
         };
         self.ask_which(chooser, names, move |window, database| {
             // A drop can have started while the chooser was open.
@@ -576,7 +576,7 @@ impl SessionWindow {
             .default_response(chooser.response)
             .close_response("cancel")
             .build();
-        dialog.add_responses(&[("cancel", &gettext("Cancel")), (chooser.response, &chooser.label)]);
+        dialog.add_responses(&[("cancel", &gettext("_Cancel")), (chooser.response, &chooser.label)]);
         dialog.set_response_appearance(chooser.response, adw::ResponseAppearance::Suggested);
         let window = self.downgrade();
         let response = chooser.response;
@@ -647,7 +647,7 @@ impl SessionWindow {
             heading: gettext("Drop Database"),
             body: gettext("Nothing is dropped until you confirm on the next step."),
             response: CONTINUE,
-            label: gettext("Continue"),
+            label: gettext("C_ontinue"),
         };
         self.ask_which(chooser, names, move |window, database| {
             window.deliver_to(&SessionKey::Saved(id), WorkspaceInput::DropDatabasePrompt(database));

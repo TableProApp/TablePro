@@ -544,7 +544,7 @@ mod tests {
 
         let decision = guard(&window, &workspace.handle, CloseScope::Window);
         let asked = answer_next(&window, "Save Changes?", "save", None);
-        answer_next(&window, "Apply 1 Change to “t”?", "apply", Some(&asked));
+        answer_next(&window, "Save 1 Change to “t”?", "apply", Some(&asked));
 
         assert_eq!(decided(&decision), CloseDecision::Approved);
         assert_eq!(CallCounters::get(&workspace.counters().write_batch), 1);
@@ -558,7 +558,7 @@ mod tests {
 
         let decision = guard(&window, &workspace.handle, CloseScope::Window);
         let asked = answer_next(&window, "Save Changes?", "save", None);
-        answer_next(&window, "Apply 1 Change to “t”?", "cancel", Some(&asked));
+        answer_next(&window, "Save 1 Change to “t”?", "cancel", Some(&asked));
 
         assert_eq!(decided(&decision), CloseDecision::Cancelled);
         crate::test_support::drain_main_context();
@@ -578,7 +578,7 @@ mod tests {
 
         let decision = guard(&window, &workspace.handle, CloseScope::Window);
         let asked = answer_next(&window, "Save Changes?", "save", None);
-        answer_next(&window, "Apply 1 Change to “t”?", "cancel", Some(&asked));
+        answer_next(&window, "Save 1 Change to “t”?", "cancel", Some(&asked));
 
         assert_eq!(decided(&decision), CloseDecision::Cancelled);
         crate::test_support::drain_main_context();

@@ -46,9 +46,9 @@ impl Remedy {
     fn label(self, failure: &ConnectFailure) -> String {
         match self {
             Self::Reenter(kind) => super::secret_retry::reenter_label(kind),
-            Self::Locate => crate::i18n::gettext("Locate File…"),
+            Self::Locate => crate::i18n::gettext("_Locate File…"),
             Self::Edit => super::edit_label(failure),
-            Self::Retry => crate::i18n::gettext("Try Again"),
+            Self::Retry => crate::i18n::gettext("_Try Again"),
         }
     }
 }
@@ -61,7 +61,7 @@ impl SessionWindow {
             "Could not connect to “{name}”",
             &[("name", name)],
         ));
-        toast.set_button_label(Some(&crate::i18n::gettext("Details")));
+        toast.set_button_label(Some(&crate::i18n::gettext("_Details")));
         // The target goes first: an action that takes one, named without
         // it, warns that it cannot be activated.
         toast.set_action_target_value(Some(&crate::ui::session_target::to_variant(key)));

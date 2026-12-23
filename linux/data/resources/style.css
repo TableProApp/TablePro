@@ -96,41 +96,46 @@ columnview.tp-striped > listview > row:not(:selected) > cell > .tp-stripe {
   background: #6f8396;
 }
 
-/* A connection's icon in the window's tree, in the connection's colour. */
+/* A connection's icon in the window's tree, in the connection's color,
+   darkened or lightened as libadwaita does to an accent used for text. */
+.tp-connection-icon {
+  color: oklab(from var(--tp-connection-color) var(--standalone-color-oklab));
+}
+
 .tp-connection-icon.tp-tag-blue {
-  color: #3584e4;
+  --tp-connection-color: #3584e4;
 }
 
 .tp-connection-icon.tp-tag-teal {
-  color: #2190a4;
+  --tp-connection-color: #2190a4;
 }
 
 .tp-connection-icon.tp-tag-green {
-  color: #3a944a;
+  --tp-connection-color: #3a944a;
 }
 
 .tp-connection-icon.tp-tag-yellow {
-  color: #c88800;
+  --tp-connection-color: #c88800;
 }
 
 .tp-connection-icon.tp-tag-orange {
-  color: #ed5b00;
+  --tp-connection-color: #ed5b00;
 }
 
 .tp-connection-icon.tp-tag-red {
-  color: #e62d42;
+  --tp-connection-color: #e62d42;
 }
 
 .tp-connection-icon.tp-tag-pink {
-  color: #d56199;
+  --tp-connection-color: #d56199;
 }
 
 .tp-connection-icon.tp-tag-purple {
-  color: #9141ac;
+  --tp-connection-color: #9141ac;
 }
 
 .tp-connection-icon.tp-tag-slate {
-  color: #6f8396;
+  --tp-connection-color: #6f8396;
 }
 
 /* A tag beside a connection's name: tinted with its colour, the name in
@@ -177,6 +182,11 @@ columnview.tp-striped > listview > row:not(:selected) > cell > .tp-stripe {
 }
 
 @media (prefers-contrast: more) {
+  /* The row shows the color as an outlined dot instead. */
+  .tp-connection-icon {
+    color: inherit;
+  }
+
   .tp-connection-tag {
     min-width: 14px;
     min-height: 14px;

@@ -396,7 +396,7 @@ async fn run_in_a_new_editor_tab(window: &adw::ApplicationWindow, editor: &FakeE
             .filter(|widget| widget.type_().name() == "TableProSqlEditor")
             .flat_map(|editor| descendants(&editor))
             .filter_map(|widget| widget.downcast::<gtk4::Button>().ok())
-            .find(|button| button.label().as_deref() == Some("Run"));
+            .find(|button| button.label().as_deref() == Some("_Run"));
         run.is_some()
     })
     .await?;

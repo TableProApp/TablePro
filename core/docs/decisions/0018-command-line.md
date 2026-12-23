@@ -103,7 +103,7 @@ Host and command errors retain their `code()` values.
   existing Windows socket helper accepts only the current process. It cannot
   verify a separate app process as written. PowerShell completion also remains
   to be added.
-- Messages currently name Linux settings such as Preferences > MCP. Another app
+- Messages currently name Linux settings such as Preferences > AI. Another app
   must account for its own settings names when adopting the crate.
 - Commands remain subject to server limits. Query and export report truncation;
   they do not fetch the rest of a result automatically.

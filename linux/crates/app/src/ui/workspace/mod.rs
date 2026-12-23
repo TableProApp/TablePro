@@ -78,6 +78,7 @@ pub(crate) use self::catalog_ops::DatabaseDrop;
 pub(crate) use self::database_transfer::TransferInput;
 pub(crate) use self::saves::SaveRequest;
 use self::session_watches::SessionWatches;
+pub(crate) use self::sidebar::folder_destinations;
 pub(crate) use self::status_pages::SearchInput;
 #[cfg(feature = "terminal")]
 pub(crate) use self::tab_spec::TerminalOpen;
@@ -434,13 +435,14 @@ fn build_tabs(shell: &WorkspaceShell, init: TabsInit<'_>, input: &WorkspaceSende
 
 fn connect_workspace_parts(
     imp: &imp::Workspace,
+    key: &SessionKey,
     sidebar: &sidebar::SidebarView,
     tabs: &WorkspaceTabParts,
     input: &WorkspaceSender,
 ) -> assistant::AssistantColumn {
     sidebar.set_catalog(tabs.workspace_handle.catalog().clone());
     imp.factory.replace(Some(tabs.factory.clone()));
-    let assistant = assistant::install(tabs, input);
+    let assistant = assistant::install(key, tabs, input);
     let _ = imp.assistant_pane.set(assistant.pane());
     transaction_banner::connect_show(&imp.transaction_banner, input);
     catalog_ops::connect_pending_bar(
@@ -494,7 +496,7 @@ impl Workspace {
             &input,
         );
         let _ = imp.index.set(tabs.index.clone());
-        let assistant = connect_workspace_parts(imp, &sidebar, &tabs, &input);
+        let assistant = connect_workspace_parts(imp, &init.key, &sidebar, &tabs, &input);
         let (watches, draft_failures) = watch_session_and_drafts(&init.session, &init.services, &drafts, &input);
         let model = WorkspaceModel {
             assistant,
@@ -723,11 +725,6 @@ impl Workspace {
     /// Whether a save of the workspace's is still being written.
     pub(crate) fn is_saving(&self) -> bool {
         self.imp().saving.get()
-    }
-
-    /// Whether staged catalog changes can run through `win.save-changes`.
-    pub(crate) fn can_save_catalog(&self) -> bool {
-        self.imp().catalog_saveable.get()
     }
 
     /// What the window's actions, the shell, the tabs and background

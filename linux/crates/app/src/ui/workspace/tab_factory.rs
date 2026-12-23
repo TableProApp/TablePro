@@ -691,7 +691,7 @@ pub(super) fn connect_editor(
             return;
         };
         let toast = crate::ui::plain_toast(&title);
-        toast.set_button_label(Some(&crate::i18n::gettext("Undo")));
+        toast.set_button_label(Some(&crate::i18n::gettext("_Undo")));
         let editor = editor.downgrade();
         toast.connect_button_clicked(move |_| {
             if let Some(editor) = editor.upgrade() {

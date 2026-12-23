@@ -173,7 +173,7 @@ fn a_project_narrows_favourites_recent_the_tree_and_the_search_in_every_picker()
     let projects = two_projects();
     pickers.show(projects.library.clone());
     let all = [
-        section("Favourites", &["a1", "s1"]),
+        section("Favorites", &["a1", "s1"]),
         section("Recent", &["w1"]),
         section("Connections", &["Work", "  w1", "a1", "s1", "n1"]),
     ];
@@ -182,7 +182,7 @@ fn a_project_narrows_favourites_recent_the_tree_and_the_search_in_every_picker()
     pickers.list.set_active_project(Some(projects.acme.id));
 
     let acme = [
-        section("Favourites", &["a1"]),
+        section("Favorites", &["a1"]),
         section("Recent", &["w1"]),
         section("Connections", &["Work", "  w1", "a1"]),
     ];
@@ -204,7 +204,7 @@ fn a_project_narrows_favourites_recent_the_tree_and_the_search_in_every_picker()
     let (title, button) = view.status().expect("the status page");
     assert_eq!(title, "No Results in Acme");
     let button = button.expect("Search All Connections");
-    assert_eq!(button.label().as_deref(), Some("Search All Connections"));
+    assert_eq!(button.label().as_deref(), Some("Search _All Connections"));
     assert_eq!(button.action_name().as_deref(), Some("win.project"));
     assert_eq!(
         button.action_target_value().and_then(|target| target.get::<String>()),
@@ -242,7 +242,7 @@ fn an_empty_project_says_so_and_is_not_the_first_run_page() {
     let (title, button) = view.status().expect("the status page");
     assert_eq!(title, "No Connections in Empty");
     let button = button.expect("New Connection");
-    assert_eq!(button.label().as_deref(), Some("New Connection"));
+    assert_eq!(button.label().as_deref(), Some("_New Connection"));
     assert_eq!(button.action_name().as_deref(), Some("win.new-connection"));
 
     pickers.list.set_active_project(Some(projects.side.id));
@@ -639,7 +639,7 @@ fn favourites_follow_the_librarys_order_and_recent_leaves_them_out() {
     assert_eq!(
         pickers.views[0].sections(),
         [
-            section("Favourites", &["c", "d", "a"]),
+            section("Favorites", &["c", "d", "a"]),
             section("Recent", &["b"]),
             section("Connections", &["Work", "  d", "a", "b", "c"]),
         ]
@@ -663,13 +663,13 @@ fn a_connection_outside_the_tree_names_its_groups_path() {
     assert_eq!(
         view.sections(),
         [
-            section("Favourites", &["nested"]),
+            section("Favorites", &["nested"]),
             section("Connections", &["Work", "  Staging", "    nested", "  filed", "loose"]),
         ]
     );
     let favourite = view
         .node(LibrarySection::Favourites, "nested")
-        .expect("the Favourites row");
+        .expect("the Favorites row");
     let filed = view.node(LibrarySection::Tree, "nested").expect("the tree's row");
     assert!(
         favourite.subtitle().ends_with(" · Work / Staging"),
