@@ -9,14 +9,14 @@ pub(super) const SAMPLE_VALUES: usize = 3;
 pub(crate) fn import_error_text(error: &ImportError) -> String {
     match error {
         ImportError::NotUtf8 { offset } => gettext_f(
-            "The file isn't UTF-8 text from byte {offset} on. Save it as UTF-8 and import it again.",
+            "The file isn’t UTF-8 text from byte {offset} on. Save it as UTF-8 and import it again.",
             &[("offset", &offset.to_string())],
         ),
         ImportError::Malformed { line: Some(line) } => gettext_f(
-            "The file couldn't be read as CSV at line {line}.",
+            "The file couldn’t be read as CSV at line {line}.",
             &[("line", &line.to_string())],
         ),
-        ImportError::Malformed { line: None } => gettext("The file couldn't be read as CSV."),
+        ImportError::Malformed { line: None } => gettext("The file couldn’t be read as CSV."),
         ImportError::NoColumns => gettext("The file has no columns."),
         ImportError::TooManyFields { line, limit } => gettext_f(
             "Line {line} has more than {limit} fields, more than any table holds. Check the delimiter.",

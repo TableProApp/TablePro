@@ -10,6 +10,7 @@ use tablepro_session::fakes::{FakeConnector, FakeCredentialSource};
 use tablepro_session::operation::DefaultDeadlines;
 use tablepro_test_support::{ConnectionScript, FakeEditorSession, FakeReply, FakeRun, Replies};
 
+use super::run_log::TimeLimit;
 use super::*;
 use crate::services::history_preferences::HistoryPreferences;
 use crate::test_support::{MemorySettings, SignalLog, wait_until};
@@ -138,7 +139,7 @@ fn selected_text_is_the_only_sql_sent() {
     buffer.select_range(&start, &end);
     assert_eq!(
         harness.editor.imp().run_button.label().as_deref(),
-        Some("Run Selection")
+        Some("_Run Selection")
     );
 
     run_and_wait(&harness);
@@ -243,7 +244,9 @@ fn read_only_refuses_a_write_without_sending_it() {
     let log = harness.editor.imp().log.borrow();
     assert_eq!(
         log.as_ref().and_then(|log| log.first_failure()),
-        Some("Safe Mode is Read-Only on this connection. Choose another level in the main menu to make changes.")
+        Some(
+            "Safe Mode is Read-Only on this connection. Choose another level under Safe Mode in the Session Menu to make changes."
+        )
     );
 }
 
@@ -415,10 +418,13 @@ fn commit_runs_on_the_tabs_session_and_keeps_the_script() {
     let _window = InWindow::new(&harness.editor);
     run_and_wait(&harness);
     let before = sent(&harness.fake);
-    let commit = button_labelled(&harness, "Commit");
+    let commit = button_labelled(&harness, "Co_mmit");
     assert_eq!(hidden_ancestor(&harness, &commit), None);
     assert!(commit.is_sensitive(), "Commit is off with a transaction open");
-    assert_eq!(hidden_ancestor(&harness, &button_labelled(&harness, "Roll Back")), None);
+    assert_eq!(
+        hidden_ancestor(&harness, &button_labelled(&harness, "Roll _Back")),
+        None
+    );
 
     commit.emit_clicked();
     assert!(harness.editor.is_running(), "Commit did not start a run");
@@ -447,12 +453,15 @@ fn a_failed_transaction_offers_only_roll_back() {
     run_and_wait(&harness);
 
     assert_eq!(harness.editor.open_transaction(), Some(OpenTransaction::Failed));
-    assert_eq!(hidden_ancestor(&harness, &button_labelled(&harness, "Roll Back")), None);
-    assert!(!widget_shown(&harness, &button_labelled(&harness, "Commit")));
+    assert_eq!(
+        hidden_ancestor(&harness, &button_labelled(&harness, "Roll _Back")),
+        None
+    );
+    assert!(!widget_shown(&harness, &button_labelled(&harness, "Co_mmit")));
 }
 
 fn roll_back_prompt(harness: &Harness, window: &crate::test_support::OwnedWindow<adw::Window>) -> adw::AlertDialog {
-    button_labelled(harness, "Roll Back").emit_clicked();
+    button_labelled(harness, "Roll _Back").emit_clicked();
     let mut alert = None;
     wait_until(WAIT, || {
         alert = crate::workspace::visible_alert(window);
@@ -503,7 +512,7 @@ fn roll_back_once_confirmed_runs_on_the_tabs_session() {
 
     assert_eq!(buffer_text(&harness.editor.buffer()), OPENS_A_TRANSACTION);
     assert!(!harness.editor.has_open_transaction());
-    assert!(!widget_shown(&harness, &button_labelled(&harness, "Roll Back")));
+    assert!(!widget_shown(&harness, &button_labelled(&harness, "Roll _Back")));
 }
 
 #[gtk4::test]
@@ -543,6 +552,24 @@ fn the_connection_query_timeout_wins_over_the_preference() {
 
     wait_until(WAIT, || !harness.editor.is_running()).expect("the connection's timeout to end the run");
     assert_eq!(harness.editor.imp().results.n_entries(), 1);
+    assert_eq!(limit_reached(&harness), Some(TimeLimit::Connection));
+}
+
+#[gtk4::test]
+fn a_connection_without_its_own_timeout_times_out_by_the_preference() {
+    let mut runs = Replies::default();
+    runs.always(FakeRun::until_stopped());
+    let settings = MemorySettings::new();
+    settings.get().set_query_timeout_secs(1).expect("the preference");
+    let harness = build_editor_on(settings, runs, "SELECT pg_sleep(60)", |_| None);
+
+    run_and_wait(&harness);
+
+    assert_eq!(limit_reached(&harness), Some(TimeLimit::Preferences));
+}
+
+fn limit_reached(harness: &Harness) -> Option<TimeLimit> {
+    harness.editor.imp().log.borrow().as_ref().and_then(RunLog::timed_out)
 }
 
 #[gtk4::test]
@@ -911,7 +938,7 @@ fn truncated_result_reveals_banner_and_complete_result_hides_it() {
         capped.title(),
         "Showing the first 3 rows: the server stopped the statement at the row limit, before its end"
     );
-    assert_eq!(capped.button_label().as_deref(), Some("Export All…"));
+    assert_eq!(capped.button_label().as_deref(), Some("_Export All…"));
     assert!(!complete.is_revealed(), "a complete result shows a banner");
 }
 
@@ -2030,7 +2057,7 @@ fn nothing_to_replace_leaves_the_buffer_alone() {
     let harness = editor_with(answering(), "SELECT 1");
     let _window = InWindow::new(&harness.editor);
     let bar = search(&harness, "orders");
-    assert_eq!(bar.count_text(), "No results");
+    assert_eq!(bar.count_text(), "No Matches");
 
     let actions = bar.actions().expect("the find actions");
     assert!(

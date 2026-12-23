@@ -618,7 +618,7 @@ fn a_failed_read_after_a_save_keeps_the_saved_draft_locked() {
 }
 
 /// The save landed, so waiting for it is no help: the edit waits for a
-/// read of the table that only Retry starts.
+/// read of the table that only Try Again starts.
 #[gtk4::test]
 fn an_edit_after_a_failed_read_after_a_save_says_to_retry() {
     let harness = Harness::open(StructureMode::Edit, readable_once(), []);
@@ -631,7 +631,7 @@ fn an_edit_after_a_failed_read_after_a_save_says_to_retry() {
 
     assert_eq!(
         *toasts.borrow(),
-        ["The table couldn't be read after the save. Retry, then make the change again."]
+        ["The table couldn’t be read after the save. Try again, then make the change again."]
     );
     assert_eq!(harness.column_names(), ["id"]);
 }
@@ -2170,7 +2170,7 @@ fn a_convert_beside_a_column_change_says_why_before_save() {
 
     assert_eq!(
         preview(tab),
-        "-- Column title can't be changed this way. Save column and primary key changes before converting existing \
+        "-- Column title can’t be changed this way. Save column and primary key changes before converting existing \
          columns."
     );
 }
@@ -2331,7 +2331,7 @@ fn a_failed_character_set_read_leaves_the_tab_editable() {
         assert!(!row.is_sensitive());
         assert!(
             row.tooltip_text()
-                .is_some_and(|tip| tip.contains("character sets couldn't be read")),
+                .is_some_and(|tip| tip.contains("character sets couldn’t be read")),
             "{:?}",
             row.tooltip_text()
         );

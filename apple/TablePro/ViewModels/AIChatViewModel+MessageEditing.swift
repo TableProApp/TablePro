@@ -5,25 +5,77 @@
 
 import Foundation
 
+struct ChatMessageEdit {
+    // What the composer held before the edit took it over.
+    struct Draft {
+        let text: String
+        let context: [ContextItem]
+        let images: [ChatImageInput]
+    }
+
+    let messageID: UUID
+    let draft: Draft
+}
+
 extension AIChatViewModel {
     func editMessage(_ message: ChatTurn) {
         guard message.role == .user, !isStreaming else { return }
-        guard let idx = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        guard messages.contains(where: { $0.id == message.id }) else { return }
 
+        if let messageEdit {
+            attachedImages.forEach(deleteDraftFile(of:))
+            self.messageEdit = ChatMessageEdit(messageID: message.id, draft: messageEdit.draft)
+        } else {
+            messageEdit = ChatMessageEdit(
+                messageID: message.id,
+                draft: ChatMessageEdit.Draft(text: inputText, context: attachedContext, images: attachedImages)
+            )
+        }
         inputText = message.plainText
         attachedContext = message.blocks.compactMap { block in
             guard case .attachment(let item) = block.kind else { return nil }
             if case .queryContext = item { return nil }
             return item
         }
-        attachedImages.forEach(deleteDraftFile(of:))
         attachedImages = message.blocks.compactMap { block in
             guard case .image(let input) = block.kind else { return nil }
             return input
         }
         imagesFromTranscript.formUnion(attachedImages.compactMap(\.cacheFilename))
-        messages.removeSubrange(idx...)
-        persistCurrentConversation()
+        composerDraft.focusRequest &+= 1
+    }
+
+    // The conversation stays as it was, and what was being written before the edit comes back.
+    func cancelMessageEdit() {
+        guard let messageEdit else { return }
+        self.messageEdit = nil
+        restore(messageEdit.draft)
+    }
+
+    // Sending is what replaces the message and the replies after it. Called once the new turn has left the composer.
+    func applyMessageEdit() {
+        guard let messageEdit else { return }
+        self.messageEdit = nil
+        if let index = messages.firstIndex(where: { $0.id == messageEdit.messageID }) {
+            messages.removeSubrange(index...)
+        }
+        restore(messageEdit.draft)
+    }
+
+    // Whether the edit under way replaces this message or a reply after it.
+    func isReplacedByEdit(_ message: ChatTurn) -> Bool {
+        guard let messageEdit,
+              let edited = messages.firstIndex(where: { $0.id == messageEdit.messageID }),
+              let index = messages.firstIndex(where: { $0.id == message.id })
+        else { return false }
+        return index > edited
+    }
+
+    private func restore(_ draft: ChatMessageEdit.Draft) {
+        attachedImages.forEach(deleteDraftFile(of:))
+        inputText = draft.text
+        attachedContext = draft.context
+        attachedImages = draft.images
     }
 
     func resolveTurnForWire(_ turn: ChatTurn) async -> ChatTurnWire {

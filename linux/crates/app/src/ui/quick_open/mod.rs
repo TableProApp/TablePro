@@ -170,7 +170,7 @@ impl QuickOpen {
         stack.add_named(&status, Some("status"));
         stack.set_visible_child_name("status");
         let entry = gtk::SearchEntry::builder()
-            .placeholder_text(gettext("Search tables and views"))
+            .placeholder_text(gettext("Search tables and views…"))
             .hexpand(true)
             .margin_top(12)
             .margin_bottom(6)
@@ -180,7 +180,7 @@ impl QuickOpen {
         entry.update_property(&[gtk::accessible::Property::Label(&gettext("Search tables and views"))]);
         let banner = adw::Banner::builder()
             .title(gettext("Could not load tables and views."))
-            .button_label(gettext("Retry"))
+            .button_label(gettext("_Try Again"))
             .revealed(false)
             .build();
         let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -430,7 +430,7 @@ impl QuickOpen {
                 widgets.status.set_title(&gettext("Could Not Load Tables and Views"));
                 widgets
                     .status
-                    .set_description(Some(&gettext("Use Retry to try again.")));
+                    .set_description(Some(&gettext("Use Try Again to load them.")));
             }
             return;
         }
@@ -704,7 +704,7 @@ fn factory() -> gtk::SignalListItemFactory {
                     object.schema.as_deref().unwrap_or_default().to_owned(),
                 ),
             },
-            Candidate::SavedQuery { .. } => ("document-edit-symbolic", gettext("Saved Query"), gettext("Saved Query")),
+            Candidate::SavedQuery { .. } => (icons::SAVED_QUERY, gettext("Saved Query"), gettext("Saved Query")),
             Candidate::PastQuery { .. } => (
                 "document-open-recent-symbolic",
                 gettext("Past Query"),

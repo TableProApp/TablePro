@@ -80,7 +80,7 @@ fn scope_choices_with(origin: &ExportOrigin, format: impl Fn(u64) -> String) -> 
                 table.push(gettext("filters apply"));
             }
             if *has_unsaved_changes {
-                table.push(gettext("unsaved changes aren't included"));
+                table.push(gettext("unsaved changes aren’t included"));
             }
             vec![
                 ScopeChoice {
@@ -116,7 +116,7 @@ fn scope_choices_with(origin: &ExportOrigin, format: impl Fn(u64) -> String) -> 
             ScopeChoice {
                 title: gettext("All Rows"),
                 subtitle: gettext(
-                    "Runs the statement again on a separate read-only connection, without this editor's USE or SET changes",
+                    "Runs the statement again on a separate read-only connection, without this editor’s USE or SET changes",
                 ),
                 source: ScopeSource::Query,
                 expected: None,
@@ -277,7 +277,7 @@ mod tests {
         assert_eq!(clean[1].subtitle, "10 rows");
         assert_eq!(
             dirty[1].subtitle,
-            "10 rows, filters apply, unsaved changes aren't included"
+            "10 rows, filters apply, unsaved changes aren’t included"
         );
         assert_eq!(dirty[0].subtitle, "3 rows", "the page holds the pending edits");
     }

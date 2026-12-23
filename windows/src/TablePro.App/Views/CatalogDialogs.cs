@@ -277,8 +277,7 @@ internal static class CatalogDialogs
                 Text = detailValue is null ? Strings.Get(detail) : Strings.Format(detail, detailValue),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(28, 0, 0, 0),
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
             });
             _content.Children.Add(panel);
             _watches.Add(refresh =>

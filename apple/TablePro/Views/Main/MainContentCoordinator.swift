@@ -37,7 +37,7 @@ enum DiscardAction {
         case .filter: String(localized: "Filtering reloads the rows.")
         case .resultSwitch: String(localized: "Another result replaces this one.")
         case .resultClose: String(localized: "Closing this result removes its rows.")
-        case .clearResults: String(localized: "Clearing removes the results.")
+        case .clearResults: String(localized: "Closing all results removes their rows.")
         // Back and Forward both reach this guard, so it names neither.
         case .navigation: String(localized: "Moving through this tab's history replaces what it shows.")
         case .displayOrder: String(localized: "Changing which rows show replaces them.")

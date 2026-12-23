@@ -2,11 +2,16 @@ import SwiftUI
 import TableProConnectionLibrary
 
 extension View {
-    // Only what is in progress or wrong shows: a redial, a database or schema switch, or a session that is gone.
+    // Of the status, only what is in progress or wrong shows: a redial, a database or schema switch, or a session that
+    // is gone. `location` shows the rest of the time, on a screen whose title does not say where it is.
     @ViewBuilder
-    func connectionStatusToolbar(for coordinator: ConnectionCoordinator?, isEnabled: Bool = true) -> some View {
+    func connectionStatusToolbar(
+        for coordinator: ConnectionCoordinator?,
+        isEnabled: Bool = true,
+        location: String? = nil
+    ) -> some View {
         if let coordinator {
-            modifier(ConnectionStatusToolbar(coordinator: coordinator, isEnabled: isEnabled))
+            modifier(ConnectionStatusToolbar(coordinator: coordinator, isEnabled: isEnabled, location: location))
         } else {
             self
         }
@@ -16,6 +21,7 @@ extension View {
 private struct ConnectionStatusToolbar: ViewModifier {
     let coordinator: ConnectionCoordinator
     let isEnabled: Bool
+    let location: String?
 
     private var presentation: ConnectionStatusPresentation {
         ConnectionStatusPresentation(coordinator.displayStatus)
@@ -35,18 +41,22 @@ private struct ConnectionStatusToolbar: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        statusItems(content)
+            // From iOS 26 the state goes under the title, as Mail's does; the bottom toolbar sits under the floating tab bar.
+            .navigationLocation(location, status: statusTitle)
+    }
+
+    @ViewBuilder
+    private func statusItems(_ content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            // The bottom toolbar sits under the floating tab bar, so the state goes under the title, as Mail's does.
-            content
-                .navigationSubtitle(Text(verbatim: subtitle ?? ""))
-                .toolbar {
-                    // A bar item shows a label's icon alone, so the action reads as text beside the subtitle's state.
-                    if reconnectSymbol != nil, let help = presentation.help {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            reconnectButton(symbol: nil, help: help)
-                        }
+            content.toolbar {
+                // A bar item shows a label's icon alone, so the action reads as text beside the subtitle's state.
+                if reconnectSymbol != nil, let help = presentation.help {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        reconnectButton(symbol: nil, help: help)
                     }
                 }
+            }
         } else {
             content.toolbar {
                 if isEnabled, let progressTitle {
@@ -70,7 +80,7 @@ private struct ConnectionStatusToolbar: ViewModifier {
         }
     }
 
-    private var subtitle: String? {
+    private var statusTitle: String? {
         guard isEnabled else { return nil }
         if let progressTitle { return progressTitle }
         return reconnectSymbol == nil ? nil : presentation.title

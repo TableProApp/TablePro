@@ -1,5 +1,4 @@
 mod imp;
-mod keyword_prompt;
 mod saved_query_listing;
 mod saved_query_object;
 mod saved_query_object_imp;
@@ -18,14 +17,19 @@ use gtk4::{gio, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use tablepro_session::runtime::{ProcessHold, TaskFailure, Tasks, WatchForwarder};
+use tablepro_storage::saved_queries::{SavedQuery, SavedQueryFolder, SavedQueryFolders};
 use tablepro_storage::{SavedQueries, StorageError};
 use uuid::Uuid;
 
-use crate::i18n::{gettext, gettext_f};
+use crate::i18n::gettext;
 use crate::runtime::{spawn_and_deliver, spawn_held};
 use crate::services::saved_connection_list::SavedConnectionList;
+use crate::services::share_subject::ShareSubject;
 use crate::ui::history_dialog::QueryDestination;
-use keyword_prompt::{KeywordPrompt, keyword_failure_text};
+use crate::ui::saved_query_commands::{
+    self, COPY, DELETE, KEYWORD, KeywordPrompt, MOVE, OPEN, QueryChange, RENAME, REPLACE, SHARE,
+};
+use crate::ui::workspace::folder_destinations;
 use saved_query_listing::{Listing, matches};
 use saved_query_object::SavedQueryObject;
 pub(super) use saved_query_row::SavedQueryRow;
@@ -38,47 +42,35 @@ glib::wrapper! {
 
 pub(crate) struct SavedQueriesDialogInit {
     pub store: Option<SavedQueries>,
+    pub folders: Option<SavedQueryFolders>,
     // Its connection's queries are listed first.
     pub active_connection: Option<Uuid>,
     // Its scope narrows the list, and its scope signal reads it again.
     pub saved: Rc<SavedConnectionList>,
     pub tasks: Tasks,
     pub hold: Rc<dyn ProcessHold>,
+    // Opens the sheet that makes a link of the query.
+    pub share: Rc<dyn Fn(ShareSubject)>,
 }
+
+const ACTIONS: &str = "saved";
 
 // What the last search matched. None shows every query.
 type Matched = Rc<RefCell<Option<HashSet<Uuid>>>>;
 
 struct DialogParts {
     store: Option<SavedQueries>,
+    folders: Option<SavedQueryFolders>,
     active_connection: Option<Uuid>,
     saved: Rc<SavedConnectionList>,
     tasks: Tasks,
     hold: Rc<dyn ProcessHold>,
+    share: Rc<dyn Fn(ShareSubject)>,
     selection: gtk::SingleSelection,
     items: gio::ListStore,
     matched: Matched,
     filter: gtk::CustomFilter,
     sorted: gtk::SortListModel,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum StoreChange {
-    Rename,
-    Keyword,
-    Delete,
-}
-
-impl StoreChange {
-    fn failure_text(self, error: Option<&StorageError>) -> String {
-        match (self, error) {
-            (Self::Rename, Some(error)) => rename_failure_text(error),
-            (Self::Rename, None) => gettext("The saved query could not be renamed."),
-            (Self::Keyword, Some(error)) => keyword_failure_text(error),
-            (Self::Keyword, None) => gettext("The keyword could not be set."),
-            (Self::Delete, _) => gettext("Could not delete that saved query."),
-        }
-    }
 }
 
 impl SavedQueriesDialog {
@@ -108,10 +100,12 @@ impl SavedQueriesDialog {
         dialog.connect_closed(|dialog| dialog.imp().unfollow_scope());
         let _ = dialog.imp().parts.set(DialogParts {
             store: init.store,
+            folders: init.folders,
             active_connection: init.active_connection,
             saved: init.saved,
             tasks: init.tasks,
             hold: init.hold,
+            share: init.share,
             selection,
             items,
             matched,
@@ -203,7 +197,7 @@ impl SavedQueriesDialog {
                 return;
             };
             let row = SavedQueryRow::default();
-            row.insert_action_group("saved", Some(&dialog.row_actions(&row)));
+            row.insert_action_group(ACTIONS, Some(&dialog.row_actions(&row)));
             item.set_child(Some(&row));
         });
         factory.connect_bind(|_, object| {
@@ -231,16 +225,16 @@ impl SavedQueriesDialog {
     fn row_actions(&self, row: &SavedQueryRow) -> gio::SimpleActionGroup {
         let actions = gio::SimpleActionGroup::new();
         actions.add_action_entries([
-            self.row_action(row, "open", |dialog, id| {
-                dialog.send_query(id, QueryDestination::NewTab)
-            }),
-            self.row_action(row, "replace", |dialog, id| {
+            self.row_action(row, OPEN, |dialog, id| dialog.send_query(id, QueryDestination::NewTab)),
+            self.row_action(row, REPLACE, |dialog, id| {
                 dialog.send_query(id, QueryDestination::CurrentTab)
             }),
-            self.row_action(row, "copy", Self::copy_query),
-            self.row_action(row, "rename", Self::prompt_rename),
-            self.row_action(row, "keyword", Self::prompt_keyword),
-            self.row_action(row, "delete", Self::confirm_delete),
+            self.row_action(row, COPY, Self::copy_query),
+            self.row_action(row, RENAME, Self::prompt_rename),
+            self.row_action(row, KEYWORD, Self::prompt_keyword),
+            self.row_action(row, MOVE, Self::prompt_folder),
+            self.row_action(row, SHARE, Self::share_query),
+            self.row_action(row, DELETE, Self::confirm_delete),
         ]);
         actions
     }
@@ -272,6 +266,10 @@ impl SavedQueriesDialog {
             .find(|object| object.id() == Some(id))
     }
 
+    fn query_by_id(&self, id: Uuid) -> Option<SavedQuery> {
+        self.object_by_id(id).and_then(|object| object.saved().cloned())
+    }
+
     fn send_query(&self, id: Uuid, destination: QueryDestination) {
         let Some(query) = self
             .object_by_id(id)
@@ -293,42 +291,15 @@ impl SavedQueriesDialog {
     }
 
     fn prompt_rename(&self, id: Uuid) {
-        let Some(current) = self
-            .object_by_id(id)
-            .and_then(|object| object.name().map(str::to_owned))
-        else {
+        let Some(query) = self.query_by_id(id) else {
             return;
         };
-        let alert = adw::AlertDialog::new(Some(&gettext("Rename Saved Query")), None);
-        let entry = adw::EntryRow::builder()
-            .title(gettext("Name"))
-            .activates_default(true)
-            .build();
-        entry.set_text(&current);
-        let group = adw::PreferencesGroup::new();
-        group.add(&entry);
-        alert.set_extra_child(Some(&group));
-        alert.add_response("cancel", &gettext("Cancel"));
-        alert.add_response("rename", &gettext("Rename"));
-        alert.set_response_appearance("rename", adw::ResponseAppearance::Suggested);
-        alert.set_default_response(Some("rename"));
-        alert.set_close_response("cancel");
-        crate::ui::name_entry::require_name(&alert, "rename", &entry);
-
         let dialog = self.downgrade();
-        alert.connect_response(None, move |_, response| {
-            if response != "rename" {
-                return;
-            }
-            let name = entry.text().to_string();
-            if name.trim().is_empty() {
-                return;
-            }
+        saved_query_commands::ask_name(Some(self), &query, move |name| {
             if let Some(dialog) = dialog.upgrade() {
                 dialog.rename(id, name);
             }
         });
-        alert.present(Some(self));
     }
 
     fn prompt_keyword(&self, id: Uuid) {
@@ -340,69 +311,123 @@ impl SavedQueriesDialog {
     fn keyword_prompt(&self, id: Uuid) -> Option<KeywordPrompt> {
         let parts = self.imp().parts.get()?;
         let store = parts.store.clone()?;
-        let object = self.object_by_id(id)?;
-        let prompt = KeywordPrompt::new(object.keyword().unwrap_or_default());
-        prompt.follow(store, parts.tasks.clone(), object.connection_id(), id);
-        let (dialog, entry) = (self.downgrade(), prompt.entry.downgrade());
-        prompt.alert.connect_response(None, move |_, response| {
-            if response != keyword_prompt::SET {
-                return;
-            }
-            if let (Some(dialog), Some(entry)) = (dialog.upgrade(), entry.upgrade()) {
-                dialog.set_keyword(id, keyword_prompt::keyword_in(&entry));
+        let query = self.query_by_id(id)?;
+        let prompt = KeywordPrompt::new(query.keyword.as_deref().unwrap_or_default());
+        prompt.follow(store, parts.tasks.clone(), query.connection_id, id);
+        let dialog = self.downgrade();
+        prompt.connect_set(move |keyword| {
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.set_keyword(id, keyword);
             }
         });
         Some(prompt)
     }
 
-    fn confirm_delete(&self, id: Uuid) {
-        let Some(name) = self
-            .object_by_id(id)
-            .and_then(|object| object.name().map(str::to_owned))
-        else {
+    fn prompt_folder(&self, id: Uuid) {
+        let Some(parts) = self.imp().parts.get() else {
             return;
         };
-        let alert = adw::AlertDialog::new(
-            Some(&gettext_f("Delete “{name}”?", &[("name", &name)])),
-            Some(&gettext(
-                "The saved query is removed. The SQL itself is not run or changed.",
-            )),
-        );
-        alert.add_response("cancel", &gettext("Cancel"));
-        alert.add_response("delete", &gettext("Delete"));
-        alert.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
-        alert.set_default_response(Some("cancel"));
-        alert.set_close_response("cancel");
-
+        let (Some(store), Some(query)) = (parts.folders.clone(), self.query_by_id(id)) else {
+            return;
+        };
+        // No connection has the nil id, so this lists only the folders every connection shows, which are the
+        // ones a query of every connection can be filed in.
+        let owner = query.connection_id.unwrap_or_default();
         let dialog = self.downgrade();
-        alert.connect_response(None, move |_, response| {
-            if response == "delete"
-                && let Some(dialog) = dialog.upgrade()
-            {
+        drop(spawn_and_deliver(
+            &parts.tasks,
+            async move { store.list(owner).await },
+            move |listed| {
+                // A closed dialog has nowhere to ask.
+                if let Some(dialog) = dialog.upgrade().filter(|dialog| dialog.is_mapped()) {
+                    dialog.folders_arrived(&query, listed);
+                }
+            },
+        ));
+    }
+
+    fn folders_arrived(
+        &self,
+        query: &SavedQuery,
+        listed: Result<Result<Vec<SavedQueryFolder>, StorageError>, TaskFailure>,
+    ) {
+        let folders = match listed {
+            Ok(Ok(folders)) => folder_destinations(folders, query.connection_id),
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "could not read the saved query folders");
+                None
+            }
+            Err(failure) => {
+                tracing::warn!(%failure, "the saved query folders read did not finish");
+                None
+            }
+        };
+        let Some(folders) = folders else {
+            self.add_toast(&QueryChange::Move.failure_text(None));
+            return;
+        };
+        let (dialog, id) = (self.downgrade(), query.id);
+        saved_query_commands::ask_folder(Some(self), query, folders, move |folder| {
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.move_to(id, folder);
+            }
+        });
+    }
+
+    fn share_query(&self, id: Uuid) {
+        let (Some(parts), Some(query)) = (self.imp().parts.get(), self.query_by_id(id)) else {
+            return;
+        };
+        // A subject with no dialect takes the engine in front, which another connection's query is not for.
+        // An empty one names no engine.
+        let dialect = query
+            .connection_id
+            .filter(|connection| parts.active_connection != Some(*connection))
+            .map(|connection| {
+                parts
+                    .saved
+                    .get(connection)
+                    .map(|saved| saved.driver_id)
+                    .unwrap_or_default()
+            });
+        (parts.share)(ShareSubject::query(query.name, query.query, dialect));
+    }
+
+    fn confirm_delete(&self, id: Uuid) {
+        let Some(query) = self.query_by_id(id) else {
+            return;
+        };
+        let dialog = self.downgrade();
+        saved_query_commands::ask_deletion(Some(self), &query, move || {
+            if let Some(dialog) = dialog.upgrade() {
                 dialog.delete(id);
             }
         });
-        alert.present(Some(self));
     }
 
     fn rename(&self, id: Uuid, name: String) {
-        self.change(StoreChange::Rename, move |store| async move {
+        self.change(QueryChange::Rename, move |store| async move {
             store.rename(id, &name).await
         });
     }
 
-    // A blank keyword takes the query's away.
     fn set_keyword(&self, id: Uuid, keyword: String) {
-        self.change(StoreChange::Keyword, move |store| async move {
+        self.change(QueryChange::Keyword, move |store| async move {
             store.set_keyword(id, Some(&keyword)).await
         });
     }
 
-    fn delete(&self, id: Uuid) {
-        self.change(StoreChange::Delete, move |store| async move { store.delete(id).await });
+    fn move_to(&self, id: Uuid, folder: Option<Uuid>) {
+        self.change(QueryChange::Move, move |store| async move {
+            store.set_folder(id, folder).await
+        });
     }
 
-    fn change<W>(&self, change: StoreChange, work: impl FnOnce(SavedQueries) -> W + Send + 'static)
+    fn delete(&self, id: Uuid) {
+        self.change(QueryChange::Delete, move |store| async move { store.delete(id).await });
+    }
+
+    fn change<W>(&self, change: QueryChange, work: impl FnOnce(SavedQueries) -> W + Send + 'static)
     where
         W: Future<Output = Result<(), StorageError>> + Send + 'static,
     {
@@ -591,7 +616,7 @@ impl SavedQueriesDialog {
         }
         let page = &imp.status_page;
         if imp.search_entry.text().trim().is_empty() {
-            page.set_icon_name(Some(crate::ui::icons::DOCUMENT_OPEN_RECENT));
+            page.set_icon_name(Some(crate::ui::icons::SAVED_QUERY));
             page.set_title(&gettext("No Saved Queries"));
             page.set_description(Some(&gettext(
                 "Save a query from the editor and it will be listed here.",
@@ -668,32 +693,4 @@ fn section_title(saved: Option<&SavedQueryObject>) -> String {
             .unwrap_or_default()
             .to_owned(),
     }
-}
-
-// What a failed rename tells the user. A taken name is the one the user
-// can fix from the dialog.
-fn rename_failure_text(error: &StorageError) -> String {
-    match error {
-        StorageError::NameTaken => gettext("That name is already used by another saved query."),
-        StorageError::TooLarge { .. } => gettext("That name is too long."),
-        StorageError::NotFound => gettext("That saved query was deleted elsewhere."),
-        _ => gettext("The saved query could not be renamed."),
-    }
-}
-
-fn row_menu() -> gio::Menu {
-    let menu = gio::Menu::new();
-    let open_section = gio::Menu::new();
-    open_section.append(Some(&gettext("_Open in New Tab")), Some("saved.open"));
-    open_section.append(Some(&gettext("_Replace Current Tab")), Some("saved.replace"));
-    open_section.append(Some(&gettext("_Copy SQL")), Some("saved.copy"));
-    menu.append_section(None, &open_section);
-    let edit_section = gio::Menu::new();
-    edit_section.append(Some(&gettext("Re_name…")), Some("saved.rename"));
-    edit_section.append(Some(&gettext("Set _Keyword…")), Some("saved.keyword"));
-    menu.append_section(None, &edit_section);
-    let danger_section = gio::Menu::new();
-    danger_section.append(Some(&gettext("_Delete")), Some("saved.delete"));
-    menu.append_section(None, &danger_section);
-    menu
 }

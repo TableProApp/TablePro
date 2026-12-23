@@ -60,7 +60,7 @@ fn configuration_message(error: &DriverError) -> String {
 
 pub fn config_message(error: &ConfigError) -> String {
     match error {
-        ConfigError::EmptyHost => crate::i18n::gettext("Enter the server's host name."),
+        ConfigError::EmptyHost => crate::i18n::gettext("Enter the server’s host name."),
         ConfigError::InvalidHost => crate::i18n::gettext("The host name has spaces or control characters in it."),
         ConfigError::InvalidPort => crate::i18n::gettext("The port must be a number from 1 to 65535."),
         ConfigError::RelativePath => crate::i18n::gettext("Use a full path, starting with /."),
@@ -99,25 +99,25 @@ pub fn config_message(error: &ConfigError) -> String {
         }
         ConfigError::DatabaseRequired => crate::i18n::gettext("Enter the name of the database to open."),
         ConfigError::DatabaseNumber => {
-            crate::i18n::gettext("Enter the database's number, such as 0, or leave it empty.")
+            crate::i18n::gettext("Enter the database’s number, such as 0, or leave it empty.")
         }
         ConfigError::SeedListOverSsh => crate::i18n::gettext(
-            "A DNS seed list names servers an SSH tunnel cannot reach. Turn it off and enter one server's host.",
+            "A DNS seed list names servers an SSH tunnel cannot reach. Turn it off and enter one server’s host.",
         ),
         ConfigError::NetworkOptionUnsupported => {
-            crate::i18n::gettext("This database does not take one of this connection's options.")
+            crate::i18n::gettext("This database does not take one of this connection’s options.")
         }
         ConfigError::HostListOverSsh => crate::i18n::gettext(
-            "A replica set's other members cannot be reached through an SSH tunnel. Remove the other hosts and the replica set, or turn the tunnel off.",
+            "A replica set’s other members cannot be reached through an SSH tunnel. Remove the other hosts and the replica set, or turn the tunnel off.",
         ),
         ConfigError::HostListWithSeedList => crate::i18n::gettext(
             "A DNS seed list names the servers itself. Remove the other hosts, or turn the seed list off.",
         ),
         ConfigError::LocalSocketUnsupported => {
-            crate::i18n::gettext("This database does not connect through a socket. Enter the server's host name.")
+            crate::i18n::gettext("This database does not connect through a socket. Enter the server’s host name.")
         }
         ConfigError::LocalSocketOverSsh => crate::i18n::gettext(
-            "A socket is on this computer, so an SSH tunnel cannot reach it. Turn the tunnel off, or enter the server's host name.",
+            "A socket is on this computer, so an SSH tunnel cannot reach it. Turn the tunnel off, or enter the server’s host name.",
         ),
         ConfigError::TlsOverLocalSocket => crate::i18n::gettext(
             "This connection asks for TLS over a socket on this computer, which takes none. Edit the connection and save it to turn TLS off.",
@@ -191,7 +191,7 @@ fn authentication_message(error: &DriverError) -> String {
             &[("detail", &diagnostics.message)],
         ),
         DriverError::IntegratedAuth(detail) => crate::i18n::gettext_f(
-            "Kerberos login failed: {detail}. Check that klist shows a valid ticket, run kinit if it does not, and make sure the server's SPN matches the host you typed.",
+            "Kerberos login failed: {detail}. Check that klist shows a valid ticket, run kinit if it does not, and make sure the server’s SPN matches the host you typed.",
             &[("detail", detail)],
         ),
         _ => crate::i18n::gettext("Username or password is wrong."),
@@ -205,7 +205,7 @@ fn read_only_message(error: &DriverError) -> String {
             &[("message", &diagnostics.message)],
         ),
         _ => crate::i18n::gettext(
-            "Safe Mode is Read-Only on this connection. Choose another level in the main menu to make changes.",
+            "Safe Mode is Read-Only on this connection. Choose another level under Safe Mode in the Session Menu to make changes.",
         ),
     }
 }
@@ -302,7 +302,7 @@ fn write_outcome_message(error: &DriverError) -> String {
             statement_index,
             ..
         } => crate::i18n::gettext_f(
-            "{applied} of the save's statements were applied before statement {n} failed, and this database has no transaction to undo them. Reload to see what the server has.",
+            "{applied} of the save’s statements were applied before statement {n} failed, and this database has no transaction to undo them. Reload to see what the server has.",
             &[
                 ("applied", &applied.to_string()),
                 ("n", &(statement_index + 1).to_string()),
@@ -356,9 +356,9 @@ fn internal_message(error: &DriverError) -> String {
             "The driver could not read a value in column {column}.",
             &[("column", column)],
         ),
-        DriverError::Protocol(_) => crate::i18n::gettext("The driver could not read the server's reply."),
+        DriverError::Protocol(_) => crate::i18n::gettext("The driver could not read the server’s reply."),
         DriverError::CatalogTooLarge { limit_bytes } => crate::i18n::gettext_f(
-            "The database's structure is larger than TablePro reads at once ({size}).",
+            "The database’s structure is larger than TablePro reads at once ({size}).",
             &[("size", gtk4::glib::format_size(*limit_bytes).as_str())],
         ),
         _ => crate::i18n::gettext("The driver hit an internal error."),

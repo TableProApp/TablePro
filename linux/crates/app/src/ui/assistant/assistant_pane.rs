@@ -75,7 +75,7 @@ mod imp {
         /// to the reply's last event.
         pub(super) work: RefCell<Option<glib::JoinHandle<()>>>,
         pub(super) cancel: RefCell<Option<CancellationToken>>,
-        /// The Retry of the last turn, while it failed. A new question
+        /// The Try Again of the last turn, while it failed. A new question
         /// takes it away, since a retry asks for the last turn.
         pub(super) retry: RefCell<Option<gtk::Button>>,
         pub(super) busy: Cell<bool>,
@@ -137,7 +137,7 @@ pub(super) struct TurnRow {
     statement: Option<Rc<CodeBlock>>,
 }
 
-/// A turn as its Retry holds it: the button sits in the turn's footer,
+/// A turn as its Try Again holds it: the button sits in the turn's footer,
 /// so a strong hold would keep the turn alive after it left the pane.
 struct WeakTurnRow {
     reply: std::rc::Weak<MessageView>,
@@ -657,7 +657,7 @@ impl AssistantPane {
             .selectable(true)
             .build();
         label.add_css_class("error");
-        let retry = gtk::Button::with_label(&crate::i18n::gettext("Retry"));
+        let retry = gtk::Button::with_mnemonic(&crate::i18n::gettext("_Try Again"));
         retry.set_valign(gtk::Align::Start);
         let pane = self.downgrade();
         let failed = row.downgrade();
@@ -1013,7 +1013,7 @@ mod tests {
             descendants(&harness.pane)
                 .into_iter()
                 .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
-                .filter(|button| button.label().as_deref() == Some("Insert"))
+                .filter(|button| button.label().as_deref() == Some("_Insert"))
                 .collect::<Vec<_>>()
         };
         wait_until(WAIT, || inserts().len() == 2).expect("the reply's code block");

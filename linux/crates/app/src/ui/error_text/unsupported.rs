@@ -23,7 +23,7 @@ pub(super) fn unsupported_message(feature: UnsupportedFeature) -> String {
         UnsupportedFeature::CopyToStdoutInEditor => gettext("COPY TO STDOUT cannot run in the editor."),
         UnsupportedFeature::CopyFromStdin => gettext("This database cannot take the rows of COPY FROM STDIN."),
         UnsupportedFeature::TimestampInRepeatedHour => gettext(
-            "This time falls in the hour the session's time zone repeats, so the database cannot store it as one instant.",
+            "This time falls in the hour the session’s time zone repeats, so the database cannot store it as one instant.",
         ),
         UnsupportedFeature::TimeOutsideOneDay => gettext("This database has no times outside one day."),
         UnsupportedFeature::TimeWithOffset => gettext("This database has no times with an offset."),
@@ -50,11 +50,11 @@ pub(super) fn unsupported_message(feature: UnsupportedFeature) -> String {
         UnsupportedFeature::CharacterSets => gettext("This database has no character sets to pick from."),
         UnsupportedFeature::DatabaseSwitching => gettext("This connection cannot switch to another database."),
         UnsupportedFeature::DatabaseOptions => gettext("This database lists no options for a new database."),
-        UnsupportedFeature::ObjectDefinitions => gettext("This database cannot show the object's definition."),
+        UnsupportedFeature::ObjectDefinitions => gettext("This database cannot show the object’s definition."),
         UnsupportedFeature::ClrRoutine => {
             gettext("This routine runs code from a .NET assembly, so the server has no SQL for it.")
         }
-        UnsupportedFeature::EncryptedDefinition => gettext("The server keeps this object's definition encrypted."),
+        UnsupportedFeature::EncryptedDefinition => gettext("The server keeps this object’s definition encrypted."),
         UnsupportedFeature::EditorCommand { command } => gettext_f(
             "{command} cannot run in the editor: it turns the connection into a stream the editor cannot show.",
             &[("command", command)],

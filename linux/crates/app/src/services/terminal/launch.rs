@@ -62,7 +62,7 @@ impl OpenRefusal {
 
     // The heading and the sentence an alert shows, naming the client and, where it decided, the TLS mode.
     pub(crate) fn wording(&self, client: &str) -> (String, String) {
-        let title = crate::i18n::gettext_f("Cannot Open {client}", &[("client", client)]);
+        let title = crate::i18n::gettext_f("Could Not Open {client}", &[("client", client)]);
         let text = match self {
             Self::Closed => crate::i18n::gettext("The connection was closed."),
             Self::ReadOnly => crate::i18n::gettext(
@@ -73,7 +73,7 @@ impl OpenRefusal {
             Self::Check(refusal) | Self::Prepare(CliPrepareError::Refused(refusal)) => refusal_text(refusal, client),
             Self::NoClient => crate::i18n::gettext("This connection has no command-line client the terminal opens."),
             Self::NotFound => crate::i18n::gettext_f(
-                "{client} was not found. Install it, or add the folder it is in to PATH in your shell's startup file.",
+                "{client} was not found. Install it, or add the folder it is in to PATH in your shell’s startup file.",
                 &[("client", client)],
             ),
             Self::HostUnavailable => crate::i18n::gettext(
@@ -86,7 +86,7 @@ impl OpenRefusal {
                 &[("client", client)],
             ),
             Self::Prepare(CliPrepareError::Credentials(_)) | Self::Credentials(_) => {
-                crate::i18n::gettext("The client's login files could not be written.")
+                crate::i18n::gettext("The client’s login files could not be written.")
             }
             Self::Session(_) => crate::i18n::gettext("The terminal could not start the client."),
             Self::SandboxedFile => crate::i18n::gettext_f(
@@ -96,7 +96,7 @@ impl OpenRefusal {
             ),
             Self::RelayUnreachable => crate::i18n::gettext_f(
                 "{client} runs on your computer, outside the sandbox, and this installation does not share the \
-                 network with it, so {client} cannot reach the connection's SSH tunnel.",
+                 network with it, so {client} cannot reach the connection’s SSH tunnel.",
                 &[("client", client)],
             ),
             Self::Relay(_) => {
@@ -132,15 +132,15 @@ fn mode_name(mode: TlsMode) -> String {
 fn refusal_text(refusal: &CliRefusal, client: &str) -> String {
     match refusal {
         CliRefusal::TlsModeUnsupported { mode, .. } => crate::i18n::gettext_f(
-            "{client} cannot keep the connection's TLS mode, {mode}.",
+            "{client} cannot keep the connection’s TLS mode, {mode}.",
             &[("client", client), ("mode", &mode_name(*mode))],
         ),
         CliRefusal::TrustRootsMissing { mode } => crate::i18n::gettext_f(
-            "TLS mode {mode} checks the server's certificate, and no trusted certificates were found to check it with.",
+            "TLS mode {mode} checks the server’s certificate, and no trusted certificates were found to check it with.",
             &[("mode", &mode_name(*mode))],
         ),
         CliRefusal::ServerNameUnsupported { .. } => crate::i18n::gettext_f(
-            "{client} cannot check the server name this connection's TLS settings ask for.",
+            "{client} cannot check the server name this connection’s TLS settings ask for.",
             &[("client", client)],
         ),
         CliRefusal::HostListUnsupported { .. } => crate::i18n::gettext_f(
@@ -148,16 +148,16 @@ fn refusal_text(refusal: &CliRefusal, client: &str) -> String {
             &[("client", client)],
         ),
         CliRefusal::NoNativePort { .. } => crate::i18n::gettext_f(
-            "{client} uses ClickHouse's native protocol, whose port TablePro knows only for a direct connection on \
+            "{client} uses ClickHouse’s native protocol, whose port TablePro knows only for a direct connection on \
              HTTP port 8123, 8443 or 443.",
             &[("client", client)],
         ),
         CliRefusal::ClientIdentityUnsupported { .. } => crate::i18n::gettext_f(
-            "{client} cannot send the connection's client certificate.",
+            "{client} cannot send the connection’s client certificate.",
             &[("client", client)],
         ),
         CliRefusal::CaFileUnsupported { .. } => crate::i18n::gettext_f(
-            "{client} checks certificates against the system's trusted roots and cannot use the connection's CA file.",
+            "{client} checks certificates against the system’s trusted roots and cannot use the connection’s CA file.",
             &[("client", client)],
         ),
         CliRefusal::HostsNotRelayed { .. } => crate::i18n::gettext_f(
@@ -181,7 +181,7 @@ fn refusal_text(refusal: &CliRefusal, client: &str) -> String {
         | CliRefusal::MissingField { .. }
         | CliRefusal::NotAbsolute { .. }
         | CliRefusal::HostUnsupported { .. } => crate::i18n::gettext_f(
-            "{client} cannot take the connection's settings as they are.",
+            "{client} cannot take the connection’s settings as they are.",
             &[("client", client)],
         ),
     }
@@ -604,7 +604,7 @@ mod tests {
 
         let (title, text) = refusal.wording("redis-cli");
 
-        assert_eq!(title, "Cannot Open redis-cli");
+        assert_eq!(title, "Could Not Open redis-cli");
         assert!(text.contains("Verify full"), "{text}");
         assert_eq!(refusal.code(), "cli.tls_mode_unsupported");
     }
@@ -641,7 +641,7 @@ mod tests {
             ),
         ] {
             let (title, text) = OpenRefusal::Check(refusal).wording(client_name);
-            assert_eq!(title, format!("Cannot Open {client_name}"));
+            assert_eq!(title, format!("Could Not Open {client_name}"));
             assert!(text.contains(words), "{text}");
         }
     }
@@ -698,7 +698,7 @@ mod tests {
 
         let (title, text) = refusal.wording("psql");
 
-        assert_eq!(title, "Cannot Open psql");
+        assert_eq!(title, "Could Not Open psql");
         assert!(text.contains("sandbox"), "{text}");
         assert_eq!(refusal.code(), "terminal.relay_unreachable");
         assert_eq!(OpenRefusal::Relay("relay.bind_failed").code(), "relay.bind_failed");

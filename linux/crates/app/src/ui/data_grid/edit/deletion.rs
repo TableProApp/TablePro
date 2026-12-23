@@ -46,12 +46,12 @@ impl RowDeletion {
     /// one cannot be described as waiting for Save.
     pub(super) fn confirmation_body(&self) -> String {
         match (self.persisted.is_empty(), self.drafts.is_empty()) {
-            (_, true) => gettext("These rows will be marked for deletion. They aren't removed until you click Save."),
+            (_, true) => gettext("These rows will be marked for deletion. They aren’t removed until you click Save."),
             (true, false) => {
-                gettext("These rows were never saved. They're removed now, and Undo won't bring them back.")
+                gettext("These rows were never saved. They’re removed now, and Undo won’t bring them back.")
             }
             (false, false) => gettext(
-                "Saved rows will be marked for deletion and aren't removed until you click Save. Rows never saved are removed now, and Undo won't bring them back.",
+                "Saved rows will be marked for deletion and aren’t removed until you click Save. Rows never saved are removed now, and Undo won’t bring them back.",
             ),
         }
     }
@@ -105,8 +105,8 @@ impl EditController {
             &[("n", &count.to_string())],
         );
         let dialog = adw::AlertDialog::new(Some(&title), Some(&deletion.confirmation_body()));
-        dialog.add_response("cancel", &gettext("Cancel"));
-        dialog.add_response("delete", &gettext("Delete"));
+        dialog.add_response("cancel", &gettext("_Cancel"));
+        dialog.add_response("delete", &gettext("_Delete"));
         dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
@@ -142,7 +142,7 @@ impl EditController {
                 Some(rows) => deletion.persisted = rows,
                 None => {
                     grid.toast(gettext(
-                        "The table's primary key changed, so no rows were marked for deletion. Select them again.",
+                        "The table’s primary key changed, so no rows were marked for deletion. Select them again.",
                     ));
                     return;
                 }

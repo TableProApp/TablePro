@@ -2037,7 +2037,7 @@ fn the_connection_menu_holds_the_pickers_items() {
     for (action, target) in closed.iter().filter(|(action, _)| action.starts_with("picker.")) {
         let named = if action == "picker.set-favourite" {
             let favourite = target.as_ref().and_then(|target| target.get::<(String, bool)>());
-            assert_eq!(favourite, Some((id.clone(), true)), "Add to Favourites");
+            assert_eq!(favourite, Some((id.clone(), true)), "Add to Favorites");
             favourite.map(|(named, _)| named)
         } else {
             target.as_ref().and_then(|target| target.get::<String>())

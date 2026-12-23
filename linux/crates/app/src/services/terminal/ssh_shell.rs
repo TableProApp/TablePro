@@ -82,7 +82,7 @@ pub(crate) fn ssh_shell_refusal(error: &SessionShellError) -> (String, String) {
             crate::i18n::gettext_f("The shell did not start ({code}).", &[("code", error.code())])
         }
     };
-    (crate::i18n::gettext("Cannot Open the SSH Shell"), text)
+    (crate::i18n::gettext("Could Not Open the SSH Shell"), text)
 }
 
 #[cfg(test)]
@@ -150,7 +150,7 @@ mod tests {
     fn a_refusal_names_the_shell_and_why() {
         let (title, text) = ssh_shell_refusal(&SessionShellError::ReadOnly);
 
-        assert_eq!(title, "Cannot Open the SSH Shell");
+        assert_eq!(title, "Could Not Open the SSH Shell");
         assert!(text.contains("read-only"), "{text}");
         let (_, text) = ssh_shell_refusal(&SessionShellError::Shell(SshShellError::Unsupported));
         assert!(text.contains("ssh_shell.unsupported"), "{text}");

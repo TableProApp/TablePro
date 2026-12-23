@@ -107,6 +107,11 @@ struct ResultSetMenuModel: Equatable {
         entries.contains { $0.id != entry.id && !$0.isPinned }
     }
 
+    // Pinned results stay, so there has to be one that can go.
+    var canCloseAll: Bool {
+        entries.contains(where: canClose)
+    }
+
     func canCompare(_ entry: ResultSetMenuEntry) -> Bool {
         entry.isComparable
     }

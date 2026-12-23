@@ -20,7 +20,7 @@ pub(super) fn page_widget(dialog: &ShareDialog, page: &SheetPage) -> (gtk::Widge
             icons::ACCOUNT,
             "",
             &gettext("Sign in to your TablePro account to share links."),
-            Some(button(dialog, &gettext("Sign In…"), true, ShareDialog::sign_in)),
+            Some(button(dialog, &gettext("_Sign In…"), true, ShareDialog::sign_in)),
         ),
         SheetPage::SigningIn => {
             let waiting = gtk::Box::builder()
@@ -29,11 +29,11 @@ pub(super) fn page_widget(dialog: &ShareDialog, page: &SheetPage) -> (gtk::Widge
                 .halign(gtk::Align::Center)
                 .build();
             waiting.append(&adw::Spinner::builder().width_request(32).height_request(32).build());
-            waiting.append(&button(dialog, &gettext("Cancel"), false, ShareDialog::cancel_sign_in));
+            waiting.append(&button(dialog, &gettext("_Stop"), false, ShareDialog::cancel_sign_in));
             status(
                 icons::ACCOUNT,
                 "",
-                &gettext("Finish signing in in the web browser that opened."),
+                &gettext("Finish in the web browser that opened"),
                 Some(waiting.upcast()),
             )
         }
@@ -49,7 +49,7 @@ pub(super) fn page_widget(dialog: &ShareDialog, page: &SheetPage) -> (gtk::Widge
             icons::NETWORK_ERROR,
             "",
             message,
-            Some(button(dialog, &gettext("Try Again"), false, ShareDialog::load_limits)),
+            Some(button(dialog, &gettext("_Try Again"), false, ShareDialog::load_limits)),
         ),
         SheetPage::Unverified => status(
             icons::ACCOUNT,
@@ -57,7 +57,7 @@ pub(super) fn page_widget(dialog: &ShareDialog, page: &SheetPage) -> (gtk::Widge
             &gettext("Verify your email address to share links."),
             Some(button(
                 dialog,
-                &gettext("Open Account"),
+                &gettext("_Open Account"),
                 true,
                 ShareDialog::open_account,
             )),
@@ -118,6 +118,7 @@ fn status(icon: &str, title: &str, body: &str, child: Option<gtk::Widget>) -> gt
 fn button(dialog: &ShareDialog, label: &str, suggested: bool, act: fn(&ShareDialog)) -> gtk::Widget {
     let button = gtk::Button::builder()
         .label(label)
+        .use_underline(true)
         .halign(gtk::Align::Center)
         .css_classes(["pill"])
         .build();
@@ -201,11 +202,13 @@ fn created(
         .css_classes(["monospace"])
         .build();
     let copy = gtk::Button::builder()
-        .label(gettext("Copy"))
+        .label(gettext("_Copy"))
+        .use_underline(true)
         .css_classes(["pill"])
         .build();
     let open = gtk::Button::builder()
-        .label(gettext("Open in Browser"))
+        .label(gettext("_Open in Browser"))
+        .use_underline(true)
         .css_classes(["pill", "suggested-action"])
         .build();
     let weak = dialog.downgrade();

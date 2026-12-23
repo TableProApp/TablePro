@@ -96,13 +96,15 @@
                     </child>
                     <child>
                       <object class="GtkButton" id="replace_button">
-                        <property name="label" translatable="yes">Replace</property>
+                        <property name="label" translatable="yes">Re_place</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">find.replace</property>
                       </object>
                     </child>
                     <child>
                       <object class="GtkButton" id="replace_all_button">
-                        <property name="label" translatable="yes">Replace All</property>
+                        <property name="label" translatable="yes">Replace _All</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">find.replace-all</property>
                       </object>
                     </child>

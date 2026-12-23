@@ -2,7 +2,7 @@
 
 The Mac app is AppKit and SwiftUI, in Swift 6, for macOS 13 and later. `TableProMobile/` is the iPhone and iPad app. Paths here start from `apple/`, except `.claude/` and `.github/`.
 
-Build with what AppKit, SwiftUI and the system offer, used the way Apple documents it, in the look of the newest macOS the app runs on. How views are built: `.claude/rules/design.md`.
+Build with what AppKit, SwiftUI and the system offer, used the way Apple documents it, in the look of the newest macOS the app runs on. How views are built: `.claude/rules/design.md`, and `.claude/rules/design-ios.md` for iPhone and iPad.
 
 ## Where things are
 

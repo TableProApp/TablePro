@@ -66,7 +66,8 @@
             </child>
             <child>
               <object class="GtkLabel" id="count_label">
-                <property name="label" translatable="yes">Count Rows</property>
+                <property name="label" translatable="yes">Cou_nt Rows</property>
+                <property name="use-underline">true</property>
               </object>
             </child>
           </object>

@@ -81,7 +81,7 @@ pub(super) fn operators_for(column: &ColumnInfo, vocabulary: &FilterVocabulary) 
 fn label_for(op: FilterOp) -> &'static str {
     match op {
         FilterOp::Eq => "equals",
-        FilterOp::NotEq => "doesn't equal",
+        FilterOp::NotEq => "doesn’t equal",
         FilterOp::Lt => "less than",
         FilterOp::LtEq => "at most",
         FilterOp::Gt => "greater than",
@@ -90,7 +90,7 @@ fn label_for(op: FilterOp) -> &'static str {
         FilterOp::StartsWith => "starts with",
         FilterOp::EndsWith => "ends with",
         FilterOp::Like => "matches pattern",
-        FilterOp::NotLike => "doesn't match pattern",
+        FilterOp::NotLike => "doesn’t match pattern",
         FilterOp::Ilike => "matches, ignoring case",
         FilterOp::IsNull => "is empty",
         FilterOp::IsNotNull => "is not empty",

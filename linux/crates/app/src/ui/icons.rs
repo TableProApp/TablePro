@@ -63,6 +63,8 @@ pub const PREFERENCES_SYSTEM_TIME: &str = "preferences-system-time-symbolic";
 // Adwaita's only key glyph.
 pub const PRIMARY_KEY: &str = "dialog-password-symbolic";
 pub const PROCESS_STOP: &str = "process-stop-symbolic";
+/// A saved query, wherever one is listed.
+pub const SAVED_QUERY: &str = TEXT_X_GENERIC;
 pub const SECURITY_HIGH: &str = "security-high-symbolic";
 pub const STARRED: &str = "starred-symbolic";
 pub const STATEMENT_PENDING: &str = "statement-pending-symbolic";
