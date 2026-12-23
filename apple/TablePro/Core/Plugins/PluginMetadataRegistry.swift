@@ -81,7 +81,8 @@ struct PluginMetadataSnapshot: Sendable {
         // A URL or port that asks for TLS without naming a mode gets Verify Identity rather than Required. Kept apart from
         // `verifiesServerWithSystemTrust`: a libpq server on a private CA that connects with `ssl=true` today would stop.
         var requestedTLSVerifiesIdentity: Bool = false
-        // Whether the form offers a client certificate and key. FreeTDS sends neither, so SQL Server has none.
+        // Whether the form offers a client certificate and key. SQL Server's FreeTDS and Teradata's
+        // driver send neither.
         var supportsClientCertificates: Bool = true
         var supportsClientKeyPassphrase: Bool = false
         var supportsConnectionPooling: Bool = true

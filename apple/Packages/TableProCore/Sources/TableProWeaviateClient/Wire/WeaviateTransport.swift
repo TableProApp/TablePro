@@ -83,6 +83,7 @@ public protocol WeaviateTransport: Sendable {
 public final class URLSessionWeaviateTransport: WeaviateTransport, @unchecked Sendable {
     private let session: URLSession
     private let serverTrustCheck: WeaviateServerTrustCheck?
+    private let clientCredential: URLCredential?
     private let lock = NSLock()
     private var inFlight: [ObjectIdentifier: URLSessionTask] = [:]
 
@@ -90,16 +91,15 @@ public final class URLSessionWeaviateTransport: WeaviateTransport, @unchecked Se
         configuration: URLSessionConfiguration = .ephemeral,
         resourceTimeout: TimeInterval,
         skipTLSVerify: Bool = false,
-        serverTrustCheck: WeaviateServerTrustCheck? = nil
+        serverTrustCheck: WeaviateServerTrustCheck? = nil,
+        clientCredential: URLCredential? = nil
     ) {
         configuration.timeoutIntervalForResource = resourceTimeout
-        self.serverTrustCheck = skipTLSVerify ? nil : serverTrustCheck
-        if skipTLSVerify {
-            let delegate = InsecureTLSDelegate()
-            session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-        } else {
-            session = URLSession(configuration: configuration)
-        }
+        let acceptsAnyCertificate: WeaviateServerTrustCheck = { _, _ in nil }
+        self.serverTrustCheck = skipTLSVerify ? acceptsAnyCertificate : serverTrustCheck
+        self.clientCredential = clientCredential
+        // No session delegate: URLSession then hands each certificate challenge to the request's own delegate.
+        session = URLSession(configuration: configuration)
     }
 
     deinit {
@@ -120,7 +120,11 @@ public final class URLSessionWeaviateTransport: WeaviateTransport, @unchecked Se
             urlRequest.setValue(value, forHTTPHeaderField: name)
         }
 
-        let tracker = TaskTracker(transport: self, serverTrustCheck: serverTrustCheck)
+        let tracker = WeaviateTaskDelegate(
+            transport: self,
+            serverTrustCheck: serverTrustCheck,
+            clientCredential: clientCredential
+        )
         defer { tracker.finish() }
         do {
             let (data, response) = try await session.data(for: urlRequest, delegate: tracker)
@@ -146,47 +150,41 @@ public final class URLSessionWeaviateTransport: WeaviateTransport, @unchecked Se
     }
 }
 
-private final class InsecureTLSDelegate: NSObject, URLSessionDelegate {
-    func urlSession(
-        _ session: URLSession,
-        didReceive challenge: URLAuthenticationChallenge,
-        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-    ) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust
-        else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        completionHandler(.useCredential, URLCredential(trust: trust))
-    }
-}
-
-private final class TaskTracker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class WeaviateTaskDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private weak var transport: URLSessionWeaviateTransport?
     private let serverTrustCheck: WeaviateServerTrustCheck?
+    private let clientCredential: URLCredential?
     private let lock = NSLock()
     private var task: URLSessionTask?
     private var refusal: (any Error)?
 
-    init(transport: URLSessionWeaviateTransport, serverTrustCheck: WeaviateServerTrustCheck?) {
+    init(
+        transport: URLSessionWeaviateTransport?,
+        serverTrustCheck: WeaviateServerTrustCheck?,
+        clientCredential: URLCredential?
+    ) {
         self.transport = transport
         self.serverTrustCheck = serverTrustCheck
+        self.clientCredential = clientCredential
     }
 
     var trustRefusal: (any Error)? {
         lock.withLock { refusal }
     }
 
-    // Reached only when the session has no delegate of its own, which is every session but the skip-verify one.
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
         didReceive challenge: URLAuthenticationChallenge,
         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
+        let method = challenge.protectionSpace.authenticationMethod
+        if method == NSURLAuthenticationMethodClientCertificate, let clientCredential {
+            completionHandler(.useCredential, clientCredential)
+            return
+        }
         guard let serverTrustCheck,
-              challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              method == NSURLAuthenticationMethodServerTrust,
               let trust = challenge.protectionSpace.serverTrust
         else {
             completionHandler(.performDefaultHandling, nil)
