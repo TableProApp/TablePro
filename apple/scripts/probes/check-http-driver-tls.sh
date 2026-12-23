@@ -14,7 +14,7 @@ PRODUCTS="${1:?usage: check-http-driver-tls.sh <DerivedData>/Build/Products/Debu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="$(mktemp -d)"
 SERVER=""
-trap '[ -n "$SERVER" ] && kill "$SERVER" 2> /dev/null; rm -rf "$WORK"' EXIT
+trap '[ -n "$SERVER" ] && { kill "$SERVER"; wait "$SERVER"; } 2> /dev/null || true; rm -rf "$WORK"' EXIT
 
 ca() {
     openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=$2" \

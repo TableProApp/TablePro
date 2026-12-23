@@ -95,7 +95,8 @@ public final class URLSessionWeaviateTransport: WeaviateTransport, @unchecked Se
         clientCredential: URLCredential? = nil
     ) {
         configuration.timeoutIntervalForResource = resourceTimeout
-        self.serverTrustCheck = skipTLSVerify ? { _, _ in nil } : serverTrustCheck
+        let acceptsAnyCertificate: WeaviateServerTrustCheck = { _, _ in nil }
+        self.serverTrustCheck = skipTLSVerify ? acceptsAnyCertificate : serverTrustCheck
         self.clientCredential = clientCredential
         // No session delegate: URLSession then hands each certificate challenge to the request's own delegate.
         session = URLSession(configuration: configuration)

@@ -67,6 +67,12 @@ for name in ports.keys.sorted() {
     let distrusted = await connect(name, ssl: otherCA)
     check(distrusted.error is SSLHandshakeError, "\(name) refuses another CA: \(distrusted.error?.localizedDescription ?? "no")")
 
+    var unchecked = chosen
+    unchecked.mode = .required
+    unchecked.caCertificatePath = ""
+    _ = await connect(name, ssl: unchecked)
+    check(try requests(from: name).count > sent.count, "\(name) checks nothing with Required, and still sends the certificate")
+
     var withoutKey = chosen
     withoutKey.clientKeyPath = ""
     let keyless = await connect(name, ssl: withoutKey)
