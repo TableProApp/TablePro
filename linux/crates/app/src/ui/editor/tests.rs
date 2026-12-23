@@ -10,6 +10,7 @@ use tablepro_session::fakes::{FakeConnector, FakeCredentialSource};
 use tablepro_session::operation::DefaultDeadlines;
 use tablepro_test_support::{ConnectionScript, FakeEditorSession, FakeReply, FakeRun, Replies};
 
+use super::run_log::TimeLimit;
 use super::*;
 use crate::services::history_preferences::HistoryPreferences;
 use crate::test_support::{MemorySettings, SignalLog, wait_until};
@@ -243,7 +244,9 @@ fn read_only_refuses_a_write_without_sending_it() {
     let log = harness.editor.imp().log.borrow();
     assert_eq!(
         log.as_ref().and_then(|log| log.first_failure()),
-        Some("Safe Mode is Read-Only on this connection. Choose another level in the main menu to make changes.")
+        Some(
+            "Safe Mode is Read-Only on this connection. Choose another level under Safe Mode in the Session Menu to make changes."
+        )
     );
 }
 
@@ -543,6 +546,24 @@ fn the_connection_query_timeout_wins_over_the_preference() {
 
     wait_until(WAIT, || !harness.editor.is_running()).expect("the connection's timeout to end the run");
     assert_eq!(harness.editor.imp().results.n_entries(), 1);
+    assert_eq!(limit_reached(&harness), Some(TimeLimit::Connection));
+}
+
+#[gtk4::test]
+fn a_connection_without_its_own_timeout_times_out_by_the_preference() {
+    let mut runs = Replies::default();
+    runs.always(FakeRun::until_stopped());
+    let settings = MemorySettings::new();
+    settings.get().set_query_timeout_secs(1).expect("the preference");
+    let harness = build_editor_on(settings, runs, "SELECT pg_sleep(60)", |_| None);
+
+    run_and_wait(&harness);
+
+    assert_eq!(limit_reached(&harness), Some(TimeLimit::Preferences));
+}
+
+fn limit_reached(harness: &Harness) -> Option<TimeLimit> {
+    harness.editor.imp().log.borrow().as_ref().and_then(RunLog::timed_out)
 }
 
 #[gtk4::test]

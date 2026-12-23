@@ -1665,7 +1665,7 @@ mod tests {
         assert!(!harness.row("Pro").is_activatable());
         assert_eq!(
             imp.devices_group.description().as_deref(),
-            Some("A license covers 3 devices at a time, Mac or Linux.")
+            Some("A license covers 3 devices at a time.")
         );
         assert_eq!(harness.titles(&imp.devices_group), ["Ada's laptop", "Ada's Mac"]);
         assert!(

@@ -595,7 +595,7 @@ The 11 tools are `list_connections`, `connect`, `list_databases`, `list_schemas`
 
 ## TablePro account
 
-TablePro for Linux is licensed as the macOS app is: the same plans and accounts, and a license covers 3 devices at a time, Mac or Linux. Signing in uses your plan on this computer; everything else works without an account ([ADR 0038](docs/decisions/0038-account-page-and-license-ask.md), [ADR 0042](docs/decisions/0042-account-page-lists-this-platforms-features.md)).
+TablePro for Linux is licensed as the macOS app is: the same plans and accounts, and a license covers 3 devices at a time. Signing in uses your plan on this computer; everything else works without an account ([ADR 0038](docs/decisions/0038-account-page-and-license-ask.md), [ADR 0042](docs/decisions/0042-account-page-lists-this-platforms-features.md)).
 
 **Preferences > Account > Sign In** opens `account.tablepro.app` in your browser, which sends you back to TablePro once you approve. The page lists your plan, your devices with **Remove**, and your teams. A computer that never reaches the internet imports an offline file made for the Machine ID the page shows. What is sent, and when: [Privacy](#privacy).
 
