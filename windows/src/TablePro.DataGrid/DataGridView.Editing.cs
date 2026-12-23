@@ -211,11 +211,11 @@ public sealed partial class DataGridView
             // Ctrl+Tab is the window's, for the next tab, once the host takes the text. The window hears the key from the
             // editor, which closes after it, in a window with no other tab too.
             case VirtualKey.Tab when control:
+                var session = _editSession;
                 if (!Apply())
                 {
                     return true;
                 }
-                var session = _editSession;
                 DispatcherQueue.TryEnqueueUi(() =>
                 {
                     if (session == _editSession && IsEditing)

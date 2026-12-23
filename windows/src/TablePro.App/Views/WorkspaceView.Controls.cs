@@ -89,10 +89,12 @@ public sealed partial class WorkspaceView : IObjectCommands
             return false;
         }
 
-        // Its tab can be in front already, while the tree shows a row picked since.
-        FollowActiveTab();
+        FollowOpened();
         return true;
     }
+
+    // The tab can be in front already, so nothing says it was selected, while the tree shows a row picked since.
+    private void FollowOpened() => FollowActiveTab();
 
     void IObjectCommands.OpenInNewTab(ObjectEntry entry)
     {
@@ -104,18 +106,21 @@ public sealed partial class WorkspaceView : IObjectCommands
     {
         UncoverTabs();
         OpenTable(entry)?.ShowStructure();
+        FollowOpened();
     }
 
     void IObjectCommands.ShowDdl(ObjectEntry entry)
     {
         UncoverTabs();
         OpenTable(entry)?.ShowDdl();
+        FollowOpened();
     }
 
     void IObjectCommands.OpenDiagram(string? schema)
     {
         UncoverTabs();
         OpenDiagram(schema);
+        FollowOpened();
     }
 
     void IObjectCommands.NewTable(string? schema)

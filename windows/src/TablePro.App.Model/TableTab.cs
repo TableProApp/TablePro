@@ -1210,6 +1210,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
 
             _shownSort = _sort;
             _shownFilter = filter;
+            _filters?.Remember(Table, filter);
             // Rows came before the read stopped, and the grid shows them, so the tab is on their page.
             if (_results.Outcome is not QueryOutcome.Completed)
             {
@@ -1219,7 +1220,6 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
                 return;
             }
 
-            _filters?.Remember(Table, filter);
             var next = read.NextPage?.Invoke();
             KeepResume(page.NextOffset, next);
             _page = _page with

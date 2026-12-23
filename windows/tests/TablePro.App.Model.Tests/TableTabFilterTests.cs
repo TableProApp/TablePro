@@ -422,6 +422,20 @@ public sealed class TableTabFilterTests
         Assert.True(_tab.HasUnsavedChanges);
     }
 
+    [Fact]
+    public async Task AClearStoppedAfterItsFirstRowsIsRemembered()
+    {
+        var memory = new MemoryFilters();
+        var tab = New(filters: memory);
+        await tab.ApplyFilterAsync(ByName);
+        _session.StopsAfter = 40;
+
+        await tab.ApplyFilterAsync(null);
+
+        Assert.Null(tab.Filter);
+        Assert.Null(New(filters: memory).Filter);
+    }
+
     private TableTab New(SessionTab? restore = null, ObjectKind kind = ObjectKind.Table, ITableFilters? filters = null)
     {
         var tab = new TableTab(
