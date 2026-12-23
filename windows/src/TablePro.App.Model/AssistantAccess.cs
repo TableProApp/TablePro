@@ -17,7 +17,7 @@ public enum AssistantAvailability
 // disconnects. Agent mode's other connections are answered for one by one.
 public sealed class AssistantAccess(Func<AiSettings?> settings, Func<AiPolicy> policy)
 {
-    private readonly Dictionary<Guid, Destination> _others = [];
+    private readonly HashSet<(Guid Connection, string Address, Destination Destination)> _others = [];
     private Destination? _granted;
     private bool _asking;
 
@@ -75,12 +75,21 @@ public sealed class AssistantAccess(Func<AiSettings?> settings, Func<AiPolicy> p
             _granted = Destination.Of(askedFor);
         }
 
-        return IsGranted;
+        // A policy that opened up while it was asked does not turn a no into a yes.
+        return allowed && IsGranted;
     }
 
-    // Agent mode wants another connection that asks first. The answer is for that connection and the place it named, so
-    // the grant of this one says nothing about it.
-    public async Task<bool> PermitOtherAsync(Guid connection, Func<AiSettings, Task<bool>> ask)
+    // What was allowed to go to one of them may go to the other.
+    public static bool IsOnePlace(AiSettings first, AiSettings second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        return Destination.Of(first) == Destination.Of(second);
+    }
+
+    // Agent mode wants another connection that asks first. The answer is for that connection at that address and for
+    // the place the question named, so the grant of this one says nothing about it.
+    public async Task<bool> PermitOtherAsync(Guid connection, string address, Func<AiSettings, Task<bool>> ask)
     {
         ArgumentNullException.ThrowIfNull(ask);
         if (!IsGranted || settings() is not { } askedFor)
@@ -89,7 +98,7 @@ public sealed class AssistantAccess(Func<AiSettings?> settings, Func<AiPolicy> p
         }
 
         var destination = Destination.Of(askedFor);
-        if (_others.GetValueOrDefault(connection) == destination)
+        if (_others.Contains((connection, address, destination)))
         {
             return true;
         }
@@ -99,7 +108,7 @@ public sealed class AssistantAccess(Func<AiSettings?> settings, Func<AiPolicy> p
             return false;
         }
 
-        _others[connection] = destination;
+        _others.Add((connection, address, destination));
         return true;
     }
 

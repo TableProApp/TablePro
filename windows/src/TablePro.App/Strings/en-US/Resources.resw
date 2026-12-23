@@ -6618,10 +6618,10 @@ New fingerprint: {2}</value>
     <value>Run this statement?</value>
   </data>
   <data name="AssistantWriteMessage" xml:space="preserve">
-    <value>The assistant wants to run this statement on “{0}”.</value>
+    <value>The assistant wants to run this statement on “{0}” ({1}).</value>
   </data>
   <data name="AssistantWriteDestructive" xml:space="preserve">
-    <value>The assistant wants to run this statement on “{0}”. It drops, empties or rewrites a whole table.</value>
+    <value>The assistant wants to run this statement on “{0}” ({1}). It drops, empties or rewrites a whole table.</value>
   </data>
   <data name="AssistantWriteAllow" xml:space="preserve">
     <value>Run</value>

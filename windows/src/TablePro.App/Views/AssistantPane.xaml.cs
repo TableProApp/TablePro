@@ -75,6 +75,12 @@ public sealed partial class AssistantPane : UserControl
     // calls it as the settings or the connection's policy change.
     public void Refresh()
     {
+        // Its answers can quote a connection that was allowed to go to another provider.
+        if (_workbench.Settings.Assistant is { } now && _conversation?.MayGoTo(now) == false)
+        {
+            NewConversation();
+        }
+
         var availability = _access.Availability;
         // A reply on its way stops as Stop stops it, so its turn keeps what came, once it may no longer go where it went.
         if (_reply is not null && (_replySettings is null || !_access.MaySendTo(_replySettings)))
@@ -423,13 +429,16 @@ public sealed partial class AssistantPane : UserControl
         }
 
         // The agent may write on another connection than the pane's, or in another of its databases.
-        var target = request.Database is { Length: > 0 } database
-            ? Strings.Format("ConnectionInDatabase", request.ConnectionName, database)
-            : request.ConnectionName;
+        var written = request.Database is { Length: > 0 } database
+            ? request.Connection with { Database = database }
+            : request.Connection;
         var body = new StackPanel { Spacing = 8 };
         body.Children.Add(new TextBlock
         {
-            Text = Strings.Format(request.Destructive ? "AssistantWriteDestructive" : "AssistantWriteMessage", target),
+            Text = Strings.Format(
+                request.Destructive ? "AssistantWriteDestructive" : "AssistantWriteMessage",
+                request.Connection.Name,
+                AddressOf(written)),
             TextWrapping = TextWrapping.Wrap,
         });
         body.Children.Add(CodeBlock(request.Sql, actions: false));
@@ -459,34 +468,42 @@ public sealed partial class AssistantPane : UserControl
     }
 
     // The agent asks before it reads another connection whose policy asks first. An answer holds as this pane's own does.
-    private Task<bool> ApproveConnectionAsync(AiConnectionRequest request, CancellationToken withdrawn) =>
-        _access.PermitOtherAsync(request.ConnectionId, async settings =>
+    private async Task<bool> ApproveConnectionAsync(AiConnectionRequest request, CancellationToken withdrawn)
+    {
+        if (request.Connection.Id is not { } id)
         {
-            // Names can repeat, so the question says where the connection goes too.
-            var library = await _workbench.Library.GetSnapshotAsync().ConfigureAwait(true);
-            if (library.Connections.FirstOrDefault(saved => saved.Id == request.ConnectionId) is not { } wanted)
+            return false;
+        }
+
+        var address = AddressOf(request.Connection);
+        try
+        {
+            var allowed = await _access.PermitOtherAsync(id, address, settings => AskConsentAsync(
+                Strings.Format("AssistantOtherConsentTitle", request.Connection.Name),
+                Strings.Format(
+                    "AssistantOtherConsentMessage",
+                    request.Connection.Name,
+                    address,
+                    AssistantText.Destination(settings),
+                    _hooks.ConnectionName),
+                withdrawn)).ConfigureAwait(true);
+            if (allowed && _workbench.Settings.Assistant is { } settings)
             {
-                return false;
+                _conversation?.KeepTo(settings);
             }
 
-            try
-            {
-                return await AskConsentAsync(
-                    Strings.Format("AssistantOtherConsentTitle", request.ConnectionName),
-                    Strings.Format(
-                        "AssistantOtherConsentMessage",
-                        request.ConnectionName,
-                        DestinationText.Connection(wanted, _workbench.IsFileEngine(wanted.EngineId)),
-                        AssistantText.Destination(settings),
-                        _hooks.ConnectionName),
-                    withdrawn).ConfigureAwait(true);
-            }
-            catch (OperationCanceledException)
-            {
-                // The reply ended while the question was open.
-                return false;
-            }
-        });
+            return allowed;
+        }
+        catch (OperationCanceledException)
+        {
+            // The reply ended while the question was open.
+            return false;
+        }
+    }
+
+    // Names can repeat, so a question says where the connection goes too.
+    private string AddressOf(SavedConnection connection) =>
+        DestinationText.Connection(connection, _workbench.IsFileEngine(connection.EngineId));
 
     private void Finished(TurnView turn, int generation, AiReplyEvent.Finished end)
     {

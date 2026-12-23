@@ -63,17 +63,18 @@ public sealed record AiConversationStart(string System, IReadOnlyList<string> De
 public sealed record AiFailure(string? Host, int? Status, AiProvider? Provider, string? Detail);
 
 // A write the agent wants to run. Database is null for the connection's own; Destructive drops, empties or rewrites
-// a whole table. The pane asks about it, apart from the MCP server's own window consent.
+// a whole table. Connection is as its session was dialed, which an edit saved since then does not change. The pane
+// asks about it, apart from the MCP server's own window consent.
 public sealed record AiWriteRequest(
     ulong Id,
-    Guid ConnectionId,
-    string ConnectionName,
+    SavedConnection Connection,
     string? Database,
     string Sql,
     bool Destructive);
 
-// The agent wants a connection the conversation is not about, whose AI policy asks first.
-public sealed record AiConnectionRequest(ulong Id, Guid ConnectionId, string ConnectionName);
+// The agent wants a connection the conversation is not about, whose AI policy asks first. Connection is as its open
+// session was dialed, or as it is saved when it is closed.
+public sealed record AiConnectionRequest(ulong Id, SavedConnection Connection);
 
 // The core calls each on a thread it lets block, so the pane may wait on its UI thread for the answer.
 public interface IAiApprover
@@ -221,9 +222,8 @@ internal sealed class AiApproverAdapter(IAiApprover approver) : Native.AiApprove
     {
         try
         {
-            return Guid.TryParse(request.ConnectionId, out var id)
-                && approver.Approve(new AiWriteRequest(
-                    request.Id, id, request.ConnectionName, request.Database, request.Sql, request.Destructive));
+            return approver.Approve(new AiWriteRequest(
+                request.Id, Mapping.Connection(request.Connection), request.Database, request.Sql, request.Destructive));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -235,8 +235,7 @@ internal sealed class AiApproverAdapter(IAiApprover approver) : Native.AiApprove
     {
         try
         {
-            return Guid.TryParse(request.ConnectionId, out var id)
-                && approver.ApproveConnection(new AiConnectionRequest(request.Id, id, request.ConnectionName));
+            return approver.ApproveConnection(new AiConnectionRequest(request.Id, Mapping.Connection(request.Connection)));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

@@ -158,7 +158,7 @@ public sealed class AiAssistantTests : IAsyncLifetime
             _session, Compatible(server), Question("names?"), projectId: null, new NoWindows(), approver));
 
         var asked = Assert.Single(approver.Asked);
-        Assert.Equal((saved.Id.Value, "payroll"), (asked.ConnectionId, asked.ConnectionName));
+        Assert.Equal((saved.Id, "payroll", DatabasePath), (asked.Connection.Id, asked.Connection.Name, asked.Connection.Database));
         var finished = Assert.Single(events.OfType<AiReplyEvent.ToolFinished>());
         Assert.Equal(allowed, !finished.IsError);
         Assert.Equal(allowed, finished.Output.Contains("Ada Lovelace", StringComparison.Ordinal));

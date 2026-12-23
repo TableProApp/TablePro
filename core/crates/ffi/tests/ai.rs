@@ -997,7 +997,7 @@ async fn a_declined_write_goes_back_to_the_model_as_an_error() {
 
 // The conversation's connection, and a second one with a row of its own that the provider must not see by mistake.
 struct TwoConnections {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     core: Arc<Core>,
     asked_on: Arc<DatabaseSession>,
     other: Arc<DatabaseSession>,
@@ -1031,7 +1031,7 @@ impl TwoConnections {
         Self {
             asked_on: connect(&core, ids.pop().unwrap()).await,
             other: connect(&core, other_id.clone()).await,
-            _dir: dir,
+            dir,
             core,
             other_id,
         }
@@ -1110,10 +1110,43 @@ async fn the_agent_asks_once_before_it_uses_another_connection() {
         }
         let asked = approver.asked_to_use.lock().unwrap().clone();
         assert_eq!(asked.len(), 1, "{asked:?}");
-        assert_eq!(asked[0].connection_id, connections.other_id);
-        assert_eq!(asked[0].connection_name, "payroll");
+        assert_eq!(asked[0].connection.id, connections.other_id);
+        assert_eq!(asked[0].connection.name, "payroll");
         connections.close().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_names_where_the_open_session_goes_not_an_edit_saved_since() {
+    let connections = TwoConnections::open(None).await;
+    let dialed = connections.dir.path().join("payroll.sqlite");
+    connections
+        .core
+        .library()
+        .unwrap()
+        .save(
+            ConnectionRecord {
+                id: connections.other_id.clone(),
+                name: "payroll (staging)".to_owned(),
+                ..record(&connections.dir.path().join("staging.sqlite"), None)
+            },
+            ConnectionSecrets::default(),
+        )
+        .await
+        .unwrap();
+    let server = Server::start_sequence(vec![
+        tool_round("call_1", "browse_table", connections.browse_other()),
+        text_round("Ada Lovelace."),
+    ]);
+    let approver = Arc::new(Approver::default());
+    approver.lets_in.store(true, Ordering::SeqCst);
+
+    read_agent_to_end(&connections.ask(&server, &approver)).await;
+
+    let asked = approver.asked_to_use.lock().unwrap()[0].connection.clone();
+    assert_eq!(asked.name, "payroll (staging)");
+    assert_eq!(asked.database, dialed.display().to_string());
+    connections.close().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

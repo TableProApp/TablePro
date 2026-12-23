@@ -36,6 +36,43 @@ public sealed class AssistantTests
         Assert.False(await access.PermitAsync(_ => Task.FromResult(true)));
     }
 
+    private const string Address = "db.example.com:5432/shop";
+
+    [Fact]
+    public async Task ANoStaysANoWhenThePolicyOpensUpWhileItIsAsked()
+    {
+        var policy = AiPolicy.Ask;
+        var access = new AssistantAccess(() => Anthropic, () => policy);
+
+        Assert.False(await access.PermitAsync(_ =>
+        {
+            policy = AiPolicy.Allow;
+            return Task.FromResult(false);
+        }));
+    }
+
+    [Fact]
+    public async Task AnAnswerAboutAnotherConnectionHoldsOnlyForTheAddressItNamed()
+    {
+        var access = new AssistantAccess(() => Anthropic, () => AiPolicy.Allow);
+        var other = Guid.NewGuid();
+        Assert.True(await access.PermitOtherAsync(other, "staging:5432/shop", _ => Task.FromResult(true)));
+
+        Assert.False(await access.PermitOtherAsync(other, "production:5432/shop", _ => Task.FromResult(false)));
+    }
+
+    [Fact]
+    public void AConversationThatReadAnotherConnectionStaysWithItsProvider()
+    {
+        var conversation = new AssistantConversation("system", []);
+        Assert.True(conversation.MayGoTo(Anthropic));
+
+        conversation.KeepTo(Anthropic);
+
+        Assert.True(conversation.MayGoTo(Anthropic with { Model = "another model" }));
+        Assert.False(conversation.MayGoTo(Compatible("http://localhost:11434/v1")));
+    }
+
     [Fact]
     public async Task AskEachTimeAsksOnceAndTheAnswerHolds()
     {
@@ -125,12 +162,12 @@ public sealed class AssistantTests
             return Task.FromResult(true);
         }
 
-        Assert.True(await access.PermitOtherAsync(payroll, Ask));
-        Assert.True(await access.PermitOtherAsync(payroll, Ask));
+        Assert.True(await access.PermitOtherAsync(payroll, Address, Ask));
+        Assert.True(await access.PermitOtherAsync(payroll, Address, Ask));
         Assert.Equal(1, questions);
 
-        Assert.False(await access.PermitOtherAsync(shop, _ => Task.FromResult(false)));
-        Assert.True(await access.PermitOtherAsync(shop, Ask));
+        Assert.False(await access.PermitOtherAsync(shop, Address, _ => Task.FromResult(false)));
+        Assert.True(await access.PermitOtherAsync(shop, Address, Ask));
         Assert.Equal(2, questions);
     }
 
@@ -140,17 +177,17 @@ public sealed class AssistantTests
         var settings = Compatible("http://localhost:11434/v1");
         var access = new AssistantAccess(() => settings, () => AiPolicy.Allow);
         var other = Guid.NewGuid();
-        Assert.True(await access.PermitOtherAsync(other, _ => Task.FromResult(true)));
+        Assert.True(await access.PermitOtherAsync(other, Address, _ => Task.FromResult(true)));
 
         settings = Compatible("http://gpu-box:11434/v1");
 
-        Assert.False(await access.PermitOtherAsync(other, _ => Task.FromResult(false)));
-        Assert.False(await access.PermitOtherAsync(other, _ =>
+        Assert.False(await access.PermitOtherAsync(other, Address, _ => Task.FromResult(false)));
+        Assert.False(await access.PermitOtherAsync(other, Address, _ =>
         {
             settings = Compatible("http://third-box:11434/v1");
             return Task.FromResult(true);
         }));
-        Assert.False(await access.PermitOtherAsync(other, _ => Task.FromResult(false)));
+        Assert.False(await access.PermitOtherAsync(other, Address, _ => Task.FromResult(false)));
     }
 
     [Fact]
@@ -159,7 +196,7 @@ public sealed class AssistantTests
         var access = new AssistantAccess(() => Anthropic, () => AiPolicy.Ask);
         var asked = false;
 
-        Assert.False(await access.PermitOtherAsync(Guid.NewGuid(), _ => Task.FromResult(asked = true)));
+        Assert.False(await access.PermitOtherAsync(Guid.NewGuid(), Address, _ => Task.FromResult(asked = true)));
 
         Assert.False(asked);
     }

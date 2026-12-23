@@ -14,8 +14,8 @@ An outside client is most often an AI too, and what it reads goes to that AI's p
 ## Decision
 
 1. **Never hides a connection from every tool, whoever calls it.** `ToolContext` leaves it out of `list_connections` and answers any call that names it with `not_found`, as for a connection set to Blocked. That covers Agent mode, MCP clients and the `tablepro` command, on Linux and Windows.
-2. **Agent mode asks before it uses another connection on Ask.** `McpHost::may_use` runs before any tool touches the connection it was given. The agent's host lets the conversation's own connection and one on Allow through, and puts any other to the app with `AiApprover::approve_connection`. One answer, yes or no, holds for that connection until the reply ends. The app may remember a yes for longer, as it does for the conversation's own connection.
-3. **The connection is read again after the answer,** so a policy or a level changed while the question was open applies.
+2. **Agent mode asks before it uses another connection on Ask.** `McpHost::may_use` runs before any tool touches the connection it was given. The agent's host lets the conversation's own connection and one on Allow through, and puts any other to the app with `AiApprover::approve_connection`. One answer, yes or no, holds for that connection until the reply ends. The app may remember a yes for longer, as it does for the conversation's own connection. The question carries the connection as its open session was dialed, so an edit saved since cannot make it name another server.
+3. **The connection is read again after the answer,** so a policy or a level changed while the question was open applies, to a no as well.
 4. **MCP clients are not asked about a connection on Ask.** They keep what External Clients gives them.
 
 ## Rationale

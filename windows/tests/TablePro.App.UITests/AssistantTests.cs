@@ -155,7 +155,8 @@ public sealed partial class ShellTests
         app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
         var form = app.WaitForWindow("New connection");
         app.Click(app.Find("Engine_sqlite", form), () => app.TryFind("FileBox", form) is not null, form);
-        app.Find("FileBox", form).AsTextBox().Text = AppSession.SampleDatabase(app.DataFolder);
+        var database = AppSession.SampleDatabase(app.DataFolder);
+        app.Find("FileBox", form).AsTextBox().Text = database;
         app.Find("NameBox", form).AsTextBox().Text = "Payroll";
         app.Click(app.Find("OptionsExpander", form), () => app.TryFind("ExternalAccessBox", form) is { IsOffscreen: false }, form);
         var access = app.Find("ExternalAccessBox", form).AsComboBox();
@@ -181,13 +182,13 @@ public sealed partial class ShellTests
         app.PressDialogButton("Allow");
         var question = Retry.WhileFalse(
             () => app.TryFind("AssistantConsentText") is { } text
-                && AppSession.TextOf(text).StartsWith("The assistant wants to use another of your connections, “Payroll” (", StringComparison.Ordinal),
+                && AppSession.TextOf(text).StartsWith($"The assistant wants to use another of your connections, “Payroll” ({database}).", StringComparison.Ordinal),
             AppSession.Wait,
             throwOnTimeout: false);
         Assert.True(question.Success, "The assistant used Payroll without asking.");
         app.Screenshot("147-assistant-other-connection");
         app.PressDialogButton("Allow");
-        app.FindByName("The assistant wants to run this statement on “Payroll”.");
+        app.FindByName($"The assistant wants to run this statement on “Payroll” ({database}).");
         app.Screenshot("148-assistant-write");
         app.PressDialogButton("Run");
 

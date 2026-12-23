@@ -41,6 +41,7 @@ Agent mode ships, so "no agent mode" and "no saved conversations" above no longe
 ## Amendment: agent mode and other connections (2026-12-23)
 
 - Agent mode's tools never see a connection whose policy is Never ([core 0148](../../../core/docs/decisions/0148-never-hides-a-connection-from-every-tool.md)).
-- Before they use another connection on Ask each time, the pane asks in the dialog the first request uses. It names that connection and where its data goes, and Cancel is the default. A yes holds for that connection and that provider and address until the conversation's connection disconnects. A no holds for the reply.
+- Before they use another connection on Ask each time, the pane asks in the dialog the first request uses. It names that connection, its address and where its data goes, and Cancel is the default. A yes holds for that connection at that address and for that provider until the conversation's connection disconnects. A no holds for the reply. A question waits for any other open dialog.
+- Answers can quote the rows of a connection allowed this way, so choosing another provider then starts a new conversation.
 - The first question, the empty pane and the connection form say that Agent mode sends the rows it reads. The first question also says that it sends the names and addresses of the other connections, because the model lists them.
-- A write's question names the connection and the database it runs in, which may be another than the pane's.
+- A write's question names the connection it runs on, which may be another than the pane's, with its address and database.

@@ -14,6 +14,9 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::library::ConnectionRecord;
+use crate::mcp::open_sessions::OpenSessions;
+
 // Asked in the assistant pane, on a thread the core lets block. Model B in ADR 0014:
 // the in-app agent surfaces its write approvals here, not in the connection window.
 #[uniffi::export(callback_interface)]
@@ -30,8 +33,8 @@ pub trait AiApprover: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AiWriteRequest {
     pub id: u64,
-    pub connection_id: String,
-    pub connection_name: String,
+    // As its session was dialed, under the name it has now.
+    pub connection: ConnectionRecord,
     // Another of the server's databases open beside the connection; None for its own.
     pub database: Option<String>,
     pub sql: String,
@@ -42,8 +45,8 @@ pub struct AiWriteRequest {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AiConnectionRequest {
     pub id: u64,
-    pub connection_id: String,
-    pub connection_name: String,
+    // As the session the agent would read was dialed, or as it is saved when it is closed.
+    pub connection: ConnectionRecord,
 }
 
 // The agent's tool host: the app's MCP bridge for every call, except the two questions, which the
@@ -51,6 +54,7 @@ pub struct AiConnectionRequest {
 pub(crate) struct AgentHost {
     inner: Arc<dyn McpHost>,
     approver: Arc<dyn AiApprover>,
+    sessions: Arc<OpenSessions>,
     tasks: Tasks,
     requests: AtomicU64,
     // The user agreed to this one before the conversation started.
@@ -63,12 +67,14 @@ impl AgentHost {
     pub(crate) fn new(
         inner: Arc<dyn McpHost>,
         approver: Arc<dyn AiApprover>,
+        sessions: Arc<OpenSessions>,
         tasks: Tasks,
         asked_on: Option<Uuid>,
     ) -> Self {
         Self {
             inner,
             approver,
+            sessions,
             tasks,
             requests: AtomicU64::new(1),
             asked_on,
@@ -134,8 +140,10 @@ impl McpHost for AgentHost {
         let id = self.requests.fetch_add(1, Ordering::Relaxed);
         let request = AiConnectionRequest {
             id,
-            connection_id: connection.id.to_string(),
-            connection_name: connection.name.clone(),
+            connection: ConnectionRecord {
+                name: connection.name.clone(),
+                ..ConnectionRecord::from(self.sessions.dialed(connection.id, None).as_ref().unwrap_or(connection))
+            },
         };
         let Some(answer) = self
             .ask(id, cancel, move |approver| approver.approve_connection(request))
@@ -148,12 +156,21 @@ impl McpHost for AgentHost {
     }
 
     async fn approve(&self, approval: WriteApproval) -> bool {
+        // A session that closed since leaves nothing to write on.
+        let Some(dialed) = self
+            .sessions
+            .dialed(approval.connection_id, approval.database.as_deref())
+        else {
+            return false;
+        };
         let id = self.requests.fetch_add(1, Ordering::Relaxed);
         let cancel = approval.cancel;
         let request = AiWriteRequest {
             id,
-            connection_id: approval.connection_id.to_string(),
-            connection_name: approval.connection_name,
+            connection: ConnectionRecord {
+                name: approval.connection_name,
+                ..ConnectionRecord::from(&dialed)
+            },
             database: approval.database,
             sql: approval.sql,
             destructive: approval.destructive,

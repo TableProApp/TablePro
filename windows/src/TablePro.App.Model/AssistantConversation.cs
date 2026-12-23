@@ -25,6 +25,7 @@ public sealed record AssistantTurn(AssistantAsk Asked, string Message)
 public sealed class AssistantConversation(string system, IReadOnlyList<string> described)
 {
     private readonly List<AssistantTurn> _turns = [];
+    private AiSettings? _keptTo;
 
     // The tables whose structure the system prompt carries.
     public IReadOnlyList<string> Described { get; } = described;
@@ -46,6 +47,11 @@ public sealed class AssistantConversation(string system, IReadOnlyList<string> d
             _turns[^1].Answer = text;
         }
     }
+
+    // Another connection was allowed to go where these settings send it, and its rows can be in an answer.
+    public void KeepTo(AiSettings settings) => _keptTo = settings;
+
+    public bool MayGoTo(AiSettings settings) => _keptTo is null || AssistantAccess.IsOnePlace(_keptTo, settings);
 
     // The request for the last question. A turn with no answer is left out, so questions and answers alternate.
     public AiChat Request()

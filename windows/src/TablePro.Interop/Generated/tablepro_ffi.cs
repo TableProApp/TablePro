@@ -38788,8 +38788,7 @@ class FfiConverterTypeAiChatArg: FfiConverterRustBuffer<AiChatArg> {
 
 internal record AiConnectionRequest (
     ulong Id, 
-    string ConnectionId, 
-    string ConnectionName
+    ConnectionRecord Connection
 ) {
 }
 
@@ -38799,22 +38798,19 @@ class FfiConverterTypeAiConnectionRequest: FfiConverterRustBuffer<AiConnectionRe
     public override AiConnectionRequest Read(BigEndianStream stream) {
         return new AiConnectionRequest(
             Id: FfiConverterUInt64.INSTANCE.Read(stream),
-            ConnectionId: FfiConverterString.INSTANCE.Read(stream),
-            ConnectionName: FfiConverterString.INSTANCE.Read(stream)
+            Connection: FfiConverterTypeConnectionRecord.INSTANCE.Read(stream)
         );
     }
 
     public override int AllocationSize(AiConnectionRequest value) {
         return 0
             + FfiConverterUInt64.INSTANCE.AllocationSize(value.Id)
-            + FfiConverterString.INSTANCE.AllocationSize(value.ConnectionId)
-            + FfiConverterString.INSTANCE.AllocationSize(value.ConnectionName);
+            + FfiConverterTypeConnectionRecord.INSTANCE.AllocationSize(value.Connection);
     }
 
     public override void Write(AiConnectionRequest value, BigEndianStream stream) {
             FfiConverterUInt64.INSTANCE.Write(value.Id, stream);
-            FfiConverterString.INSTANCE.Write(value.ConnectionId, stream);
-            FfiConverterString.INSTANCE.Write(value.ConnectionName, stream);
+            FfiConverterTypeConnectionRecord.INSTANCE.Write(value.Connection, stream);
     }
 }
 
@@ -39072,8 +39068,7 @@ class FfiConverterTypeAiSettingsArg: FfiConverterRustBuffer<AiSettingsArg> {
 
 internal record AiWriteRequest (
     ulong Id, 
-    string ConnectionId, 
-    string ConnectionName, 
+    ConnectionRecord Connection, 
     string? Database, 
     string Sql, 
     bool Destructive
@@ -39086,8 +39081,7 @@ class FfiConverterTypeAiWriteRequest: FfiConverterRustBuffer<AiWriteRequest> {
     public override AiWriteRequest Read(BigEndianStream stream) {
         return new AiWriteRequest(
             Id: FfiConverterUInt64.INSTANCE.Read(stream),
-            ConnectionId: FfiConverterString.INSTANCE.Read(stream),
-            ConnectionName: FfiConverterString.INSTANCE.Read(stream),
+            Connection: FfiConverterTypeConnectionRecord.INSTANCE.Read(stream),
             Database: FfiConverterOptionalString.INSTANCE.Read(stream),
             Sql: FfiConverterString.INSTANCE.Read(stream),
             Destructive: FfiConverterBoolean.INSTANCE.Read(stream)
@@ -39097,8 +39091,7 @@ class FfiConverterTypeAiWriteRequest: FfiConverterRustBuffer<AiWriteRequest> {
     public override int AllocationSize(AiWriteRequest value) {
         return 0
             + FfiConverterUInt64.INSTANCE.AllocationSize(value.Id)
-            + FfiConverterString.INSTANCE.AllocationSize(value.ConnectionId)
-            + FfiConverterString.INSTANCE.AllocationSize(value.ConnectionName)
+            + FfiConverterTypeConnectionRecord.INSTANCE.AllocationSize(value.Connection)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Database)
             + FfiConverterString.INSTANCE.AllocationSize(value.Sql)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Destructive);
@@ -39106,8 +39099,7 @@ class FfiConverterTypeAiWriteRequest: FfiConverterRustBuffer<AiWriteRequest> {
 
     public override void Write(AiWriteRequest value, BigEndianStream stream) {
             FfiConverterUInt64.INSTANCE.Write(value.Id, stream);
-            FfiConverterString.INSTANCE.Write(value.ConnectionId, stream);
-            FfiConverterString.INSTANCE.Write(value.ConnectionName, stream);
+            FfiConverterTypeConnectionRecord.INSTANCE.Write(value.Connection, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Database, stream);
             FfiConverterString.INSTANCE.Write(value.Sql, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Destructive, stream);
