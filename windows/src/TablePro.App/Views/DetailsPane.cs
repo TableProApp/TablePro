@@ -29,6 +29,8 @@ internal sealed partial class DetailsPane : UserControl
     private bool _refreshQueued;
     private int _infoReads;
     private TextBlock? _rowStatus;
+    private readonly Grid _root = new() { Style = (Style)Application.Current.Resources["PaneDividerStyle"] };
+    private bool? _beside;
 
     // Longer values open read only and whole in View value: a wrapping TextBox lays out every character it holds.
     private const int FieldCharacters = 10_000;
@@ -38,7 +40,6 @@ internal sealed partial class DetailsPane : UserControl
         _model = model;
         _grid = grid;
         _refusalText = refusalText;
-        Width = 320;
         AutomationProperties.SetAutomationId(this, "DetailsPane");
         AutomationProperties.SetName(this, Strings.Get("DetailsPaneName"));
         _rowItem.Text = Strings.Get("DetailsRowView");
@@ -50,13 +51,12 @@ internal sealed partial class DetailsPane : UserControl
         _views.Items.Add(_tableItem);
         _views.SelectionChanged += (_, _) => ShowView();
         _scroller.Content = _rowPanel;
-        var root = new Grid { Style = (Style)Application.Current.Resources["PaneDividerStyle"] };
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow(_scroller, 1);
-        root.Children.Add(_views);
-        root.Children.Add(_scroller);
-        Content = root;
+        _root.Children.Add(_views);
+        _root.Children.Add(_scroller);
+        Content = _root;
         grid.FocusedCellChanged += (_, _) => QueueRefresh();
         model.StateChanged += (_, _) => QueueRefresh();
         model.ShownRowsChanged += (_, _) => QueueRefresh(rowsChanged: true);
@@ -91,6 +91,21 @@ internal sealed partial class DetailsPane : UserControl
 
         _shownRow = -1;
         QueueRefresh();
+    }
+
+    // Beside the grid at its own width, or below it across the tab.
+    public void Place(bool beside)
+    {
+        if (_beside == beside)
+        {
+            return;
+        }
+
+        _beside = beside;
+        Width = beside ? AdaptiveLayout.DetailsWidth : double.NaN;
+        _root.BorderThickness = beside ? new Thickness(1, 0, 0, 0) : new Thickness(0, 1, 0, 0);
+        // The other shape shows other fields, so the one being typed in is brought back into view.
+        _entries.FirstOrDefault(entry => entry.Box.FocusState != FocusState.Unfocused)?.Box.StartBringIntoView();
     }
 
     public void Show()

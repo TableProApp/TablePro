@@ -78,6 +78,7 @@ pub(crate) use self::catalog_ops::DatabaseDrop;
 pub(crate) use self::database_transfer::TransferInput;
 pub(crate) use self::saves::SaveRequest;
 use self::session_watches::SessionWatches;
+pub(crate) use self::sidebar::folder_destinations;
 pub(crate) use self::status_pages::SearchInput;
 #[cfg(feature = "terminal")]
 pub(crate) use self::tab_spec::TerminalOpen;

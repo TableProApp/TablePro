@@ -19,8 +19,8 @@ pub(super) fn delete_group_dialog(name: &str, subgroups: bool) -> adw::AlertDial
         Some(&crate::i18n::gettext_f("Delete “{name}”?", &[("name", name)])),
         Some(&body),
     );
-    dialog.add_response(CANCEL, &crate::i18n::gettext("Cancel"));
-    dialog.add_response(DELETE, &crate::i18n::gettext("Delete"));
+    dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
+    dialog.add_response(DELETE, &crate::i18n::gettext("_Delete"));
     dialog.set_response_appearance(DELETE, adw::ResponseAppearance::Destructive);
     // Enter never deletes: the delete has no undo.
     dialog.set_default_response(Some(CANCEL));

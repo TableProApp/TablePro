@@ -43,7 +43,11 @@ mod imp {
     impl ObjectImpl for SavedQueryRow {
         fn constructed(&self) {
             self.parent_constructed();
-            self.menu_button.set_menu_model(Some(&super::super::row_menu()));
+            self.menu_button
+                .set_menu_model(Some(&crate::ui::saved_query_commands::query_menu(
+                    super::super::ACTIONS,
+                    None,
+                )));
         }
     }
     impl WidgetImpl for SavedQueryRow {}

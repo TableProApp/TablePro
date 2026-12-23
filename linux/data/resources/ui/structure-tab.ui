@@ -12,7 +12,7 @@
         <property name="reveal-top-bars" bind-source="stale_banner" bind-property="revealed" bind-flags="sync-create"/>
         <child type="top">
           <object class="AdwBanner" id="stale_banner">
-            <property name="title" translatable="yes">Couldn't reload structure. Showing the last loaded version.</property>
+            <property name="title" translatable="yes">Couldn’t reload structure. Showing the last loaded version.</property>
             <property name="use-markup">false</property>
           </object>
         </child>
@@ -263,7 +263,7 @@
                                             <property name="description" translatable="yes">Columns added later take these. Existing columns keep their own unless they are converted.</property>
                                             <child>
                                               <object class="AdwComboRow" id="character_set_row">
-                                                <property name="title" translatable="yes">Character Set</property>
+                                                <property name="title" translatable="yes">Character set</property>
                                               </object>
                                             </child>
                                             <child>
@@ -273,7 +273,7 @@
                                             </child>
                                             <child>
                                               <object class="AdwSwitchRow" id="convert_row">
-                                                <property name="title" translatable="yes">Convert existing columns</property>
+                                                <property name="title" translatable="yes">Convert Existing Columns</property>
                                                 <property name="subtitle" translatable="yes">Rewrites the text in every column. TEXT can grow to MEDIUMTEXT, and the table is copied while it runs.</property>
                                               </object>
                                             </child>
@@ -285,7 +285,7 @@
                                             <property name="description" translatable="yes">A value at or below the highest one in use becomes that value plus one.</property>
                                             <child>
                                               <object class="AdwEntryRow" id="auto_increment_row">
-                                                <property name="title" translatable="yes">Next Auto Increment</property>
+                                                <property name="title" translatable="yes">Next auto increment</property>
                                                 <property name="input-purpose">digits</property>
                                               </object>
                                             </child>
@@ -300,7 +300,7 @@
                             <child>
                               <object class="AdwViewStackPage">
                                 <property name="name">sql</property>
-                                <property name="title" translatable="yes">SQL Preview</property>
+                                <property name="title" translatable="yes">Changes</property>
                                 <property name="icon-name">text-x-generic-symbolic</property>
                                 <property name="child">
                                   <object class="GtkBox">
@@ -334,7 +334,7 @@
                                             <property name="right-margin">6</property>
                                             <property name="bottom-margin">6</property>
                                             <accessibility>
-                                              <property name="label" translatable="yes">SQL Preview</property>
+                                              <property name="label" translatable="yes">Changes</property>
                                             </accessibility>
                                           </object>
                                         </property>
@@ -358,10 +358,11 @@
                 <property name="child">
                   <object class="AdwStatusPage" id="error_status">
                     <property name="icon-name">dialog-error-symbolic</property>
-                    <property name="title" translatable="yes">Couldn't Load Structure</property>
+                    <property name="title" translatable="yes">Could Not Load Structure</property>
                     <property name="child">
                       <object class="GtkButton" id="retry_button">
-                        <property name="label" translatable="yes">Try Again</property>
+                        <property name="label" translatable="yes">_Try Again</property>
+                        <property name="use-underline">true</property>
                         <property name="halign">center</property>
                         <style>
                           <class name="suggested-action"/>
@@ -397,7 +398,8 @@
               <!-- Away from Discard and Save, so a destructive action
                    never sits beside the primary one. -->
               <object class="GtkButton" id="drop_button">
-                <property name="label" translatable="yes">Drop Table…</property>
+                <property name="label" translatable="yes">D_rop Table…</property>
+                <property name="use-underline">true</property>
                 <style>
                   <class name="destructive-action"/>
                 </style>
@@ -405,7 +407,8 @@
             </child>
             <child type="end">
               <object class="GtkButton" id="save_button">
-                <property name="label" translatable="yes">Save</property>
+                <property name="label" translatable="yes">_Save</property>
+                <property name="use-underline">true</property>
                 <property name="sensitive">false</property>
                 <style>
                   <class name="suggested-action"/>
@@ -414,7 +417,8 @@
             </child>
             <child type="end">
               <object class="GtkButton" id="discard_button">
-                <property name="label" translatable="yes">Discard</property>
+                <property name="label" translatable="yes">_Discard</property>
+                <property name="use-underline">true</property>
                 <property name="sensitive">false</property>
               </object>
             </child>

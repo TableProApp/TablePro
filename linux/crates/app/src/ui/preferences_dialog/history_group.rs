@@ -190,8 +190,8 @@ impl HistoryGroup {
                 "This permanently deletes every history entry, including pinned ones. Saved queries are kept.",
             )),
         );
-        alert.add_response("cancel", &crate::i18n::gettext("Cancel"));
-        alert.add_response("clear", &crate::i18n::gettext("Clear"));
+        alert.add_response("cancel", &crate::i18n::gettext("_Cancel"));
+        alert.add_response("clear", &crate::i18n::gettext("C_lear"));
         alert.set_response_appearance("clear", adw::ResponseAppearance::Destructive);
         alert.set_default_response(Some("cancel"));
         alert.set_close_response("cancel");

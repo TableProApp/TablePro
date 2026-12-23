@@ -38,8 +38,8 @@ pub(super) fn rename_group_dialog(
     rows.add_css_class("boxed-list");
     rows.append(&entry);
     dialog.set_extra_child(Some(&rows));
-    dialog.add_response(CANCEL, &crate::i18n::gettext("Cancel"));
-    dialog.add_response(RENAME, &crate::i18n::gettext("Rename"));
+    dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
+    dialog.add_response(RENAME, &crate::i18n::gettext("_Rename"));
     dialog.set_response_appearance(RENAME, adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some(RENAME));
     dialog.set_close_response(CANCEL);

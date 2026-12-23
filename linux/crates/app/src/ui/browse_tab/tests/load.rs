@@ -165,7 +165,7 @@ fn first_load_failure_shows_error_page_with_try_again() {
     assert!(
         crate::ui::a11y::announced_in(&imp.error_page.get())
             .iter()
-            .any(|(said, priority)| said.starts_with("Couldn't Load Rows. ")
+            .any(|(said, priority)| said.starts_with("Could Not Load Rows. ")
                 && said.contains("relation <users> is gone")
                 && *priority == gtk4::AccessibleAnnouncementPriority::High),
         "the error page took the grid's place unsaid"

@@ -326,9 +326,14 @@ public sealed partial class MainWindow
         ShowName(open);
         TitleBarTabs.Visibility = Visibility.Visible;
         TitleBarPlain.Visibility = Visibility.Collapsed;
-        TitleBarConnectionName.Text = open.Title;
         open.View.UpdateTearOut();
         open.View.RestoreSelectedTab();
+        // With no tab of its own to select, the tab of the connection left would look chosen and not answer a click.
+        if (TitleBarTabs.SelectedItem is TabViewItem other && !ReferenceEquals(TabManager.HolderOf(other), open.View))
+        {
+            TitleBarTabs.SelectedItem = null;
+        }
+
         if (open.State == ConnectionState.NotConnected)
         {
             _ = open.ConnectAsync();

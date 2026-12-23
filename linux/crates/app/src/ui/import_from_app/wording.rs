@@ -141,7 +141,7 @@ pub(super) fn collect_failure(app: ForeignApp, error: &ForeignImportError) -> St
                 &[("app", app.display_name())],
             )
         }
-        ForeignImportError::Cancelled => gettext("The import was cancelled."),
+        ForeignImportError::Cancelled => gettext("The import was stopped."),
     }
 }
 
@@ -260,7 +260,7 @@ pub(super) fn query_subtitle(row: &QueryRow, status: Option<QueryStatus>) -> Str
         }
         Some(QueryAvailability::ConnectionSkipped) => gettext("Not imported: its connection is not imported"),
         Some(QueryAvailability::TooLarge) => gettext("Not imported: larger than a saved query can be"),
-        Some(QueryAvailability::NameTooLong) => gettext("Not imported: its name is longer than a saved query's can be"),
+        Some(QueryAvailability::NameTooLong) => gettext("Not imported: its name is longer than a saved query’s can be"),
         Some(QueryAvailability::AddedByAnotherRow) => {
             gettext("Another query of this name is imported for its connection")
         }

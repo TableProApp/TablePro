@@ -43,6 +43,8 @@ final class AIChatViewModel: ObservableObject {
     @Published var attachedImages: [ChatImageInput] = []
     // Files an edit brought back. The stored conversation may still show them, so detaching keeps the file.
     var imagesFromTranscript: Set<String> = []
+    // The sent message being rewritten. The conversation keeps it and its replies until the new one is sent.
+    @Published var messageEdit: ChatMessageEdit?
     @Published var savedQueries: [SQLFavorite] = []
 
     @Published var connection: DatabaseConnection?
@@ -205,6 +207,8 @@ final class AIChatViewModel: ObservableObject {
     func sendMessage() {
         let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachedImages.isEmpty else { return }
+        // The turn being streamed may be one the edit replaces.
+        guard messageEdit == nil || !isStreaming else { return }
 
         if let composed = composedCustomCommand,
            let invocation = SlashCommand.invocation(in: text),
@@ -247,11 +251,12 @@ final class AIChatViewModel: ObservableObject {
         blocks.append(contentsOf: attachedContext.map { .attachment($0) })
         blocks.append(contentsOf: attachedImages.map { .image($0) })
 
-        messages.append(ChatTurn(role: .user, blocks: blocks))
-        trimMessagesIfNeeded()
         inputText = ""
         attachedContext = []
         attachedImages = []
+        applyMessageEdit()
+        messages.append(ChatTurn(role: .user, blocks: blocks))
+        trimMessagesIfNeeded()
         clearError()
 
         startStreaming()
@@ -418,6 +423,7 @@ final class AIChatViewModel: ObservableObject {
         cancelStream()
         persistCurrentConversation()
         conversationToRestore = nil
+        cancelMessageEdit()
         messages.removeAll()
         activeConversationID = nil
         permission = services.appSettings.ai.chatMode
@@ -484,6 +490,7 @@ final class AIChatViewModel: ObservableObject {
     func showTranscript(_ conversation: AIConversation?) {
         conversationToRestore = nil
         guard let conversation else { return }
+        cancelMessageEdit()
         activeConversationID = conversation.id
         permission = AIChatMode.reopened(stored: conversation.permission, current: services.appSettings.ai.chatMode)
         // A stored card can never be answered, and older builds saved some still waiting.
@@ -514,6 +521,7 @@ final class AIChatViewModel: ObservableObject {
                 conversationToRestore = activeConversationID
             }
             activeConversationID = nil
+            cancelMessageEdit()
             messages = []
         }
         conversations = conversations.filter { entry in

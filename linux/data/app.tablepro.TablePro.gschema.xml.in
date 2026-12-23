@@ -81,7 +81,7 @@
     <key name="show-row-numbers" type="b">
       <default>true</default>
       <summary>Show row numbers</summary>
-      <description>Show each row's number in the first column of a data grid.</description>
+      <description>Show each row’s number in the first column of a data grid.</description>
     </key>
 
     <key name="grid-row-height" type="s">
@@ -160,7 +160,7 @@
       </choices>
       <default>"iso"</default>
       <summary>Date format of cells</summary>
-      <description>How the data grid spells dates and timestamps. A copy and an export keep the database's own spelling.</description>
+      <description>How the data grid spells dates and timestamps. A copy and an export keep the database’s own spelling.</description>
     </key>
 
     <key name="null-display" type="s">
@@ -186,7 +186,7 @@
       <default>60</default>
       <range min="0" max="3600"/>
       <summary>Query timeout in seconds</summary>
-      <description>How long the editor waits before cancelling a running query. Zero disables the timeout.</description>
+      <description>How long the editor waits before stopping a running query. Zero disables the timeout.</description>
     </key>
 
     <key name="use-system-font" type="b">
@@ -222,7 +222,7 @@
     <key name="vim-keybindings" type="b">
       <default>false</default>
       <summary>Vim keybindings in the SQL editor</summary>
-      <description>Whether the SQL editor takes Vim's modes and commands. The editor's own Ctrl shortcuts keep working in every mode.</description>
+      <description>Whether the SQL editor takes Vim’s modes and commands. The editor’s own Ctrl shortcuts keep working in every mode.</description>
     </key>
 
     <key name="shortcut-preset" type="s">
@@ -317,7 +317,7 @@
     <key name="mcp-server-enabled" type="b">
       <default>false</default>
       <summary>Run the MCP server</summary>
-      <description>Whether MCP clients on this computer can reach your saved connections over http://127.0.0.1 while TablePro runs. Each connection's External Clients level decides what they may do.</description>
+      <description>Whether MCP clients on this computer can reach your saved connections over http://127.0.0.1 while TablePro runs. Each connection’s MCP Clients level decides what they may do.</description>
     </key>
 
     <key name="mcp-server-port" type="u">
@@ -330,7 +330,7 @@
     <key name="ai-provider" enum="@app-id@.AiProvider">
       <default>'none'</default>
       <summary>AI assistant provider</summary>
-      <description>Who answers the AI assistant: Anthropic, OpenAI, or Ollama and other servers that speak OpenAI's protocol. None turns the assistant off, and then nothing is sent anywhere.</description>
+      <description>Who answers the AI assistant: Anthropic, OpenAI, or Ollama and other servers that speak OpenAI’s protocol. None turns the assistant off, and then nothing is sent anywhere.</description>
     </key>
 
     <key name="ai-anthropic-model" type="s">
@@ -395,7 +395,7 @@
 
     <key name="csv-sanitize-formulas" type="b">
       <default>false</default>
-      <summary>Neutralise spreadsheet formulas</summary>
+      <summary>Neutralize spreadsheet formulas</summary>
       <description>Whether a CSV export prefixes values starting with =, +, - or @ so a spreadsheet does not run them.</description>
     </key>
 

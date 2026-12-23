@@ -30,7 +30,7 @@
         <property name="top-bar-style">flat</property>
         <child type="top">
           <object class="AdwBanner" id="stale_banner">
-            <property name="title" translatable="yes">Couldn't read the tables again. Showing the diagram read before.</property>
+            <property name="title" translatable="yes">Couldn’t read the tables again. Showing the diagram read before.</property>
             <property name="use-markup">false</property>
           </object>
         </child>
@@ -38,7 +38,7 @@
           <object class="AdwBanner" id="outdated_banner">
             <property name="title" translatable="yes">Tables changed since the diagram was read.</property>
             <property name="use-markup">false</property>
-            <property name="button-label" translatable="yes">Refresh</property>
+            <property name="button-label" translatable="yes">_Refresh</property>
             <property name="action-name">diagram.refresh</property>
           </object>
         </child>
@@ -63,7 +63,8 @@
                         </child>
                         <child>
                           <object class="GtkButton" id="loading_stop_button">
-                            <property name="label" translatable="yes">Stop</property>
+                            <property name="label" translatable="yes">_Stop</property>
+                            <property name="use-underline">true</property>
                             <property name="action-name">diagram.stop</property>
                             <property name="halign">center</property>
                             <style>
@@ -113,7 +114,8 @@
                     <property name="description" translatable="yes">The diagram was not drawn, since not every table was read.</property>
                     <property name="child">
                       <object class="GtkButton">
-                        <property name="label" translatable="yes">Read Tables</property>
+                        <property name="label" translatable="yes">_Read Tables</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">diagram.refresh</property>
                         <property name="halign">center</property>
                         <style>
@@ -132,10 +134,11 @@
                 <property name="child">
                   <object class="AdwStatusPage" id="error_page">
                     <property name="icon-name">dialog-error-symbolic</property>
-                    <property name="title" translatable="yes">Couldn't Read the Tables</property>
+                    <property name="title" translatable="yes">Could Not Read the Tables</property>
                     <property name="child">
                       <object class="GtkButton">
-                        <property name="label" translatable="yes">Try Again</property>
+                        <property name="label" translatable="yes">_Try Again</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">diagram.refresh</property>
                         <property name="halign">center</property>
                         <style>

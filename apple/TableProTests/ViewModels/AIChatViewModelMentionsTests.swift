@@ -185,21 +185,6 @@ struct AIChatViewModelMentionsTests {
         #expect(AIImageCache.shared.read(filename: filename) != nil)
     }
 
-    @Test("Editing a message deletes the file of an image that was only in the draft")
-    func editMessageDropsDraftImages() {
-        let vm = AIChatViewModel()
-        let filename = AIImageCache.shared.store(data: Data([0x89]), mediaType: "image/png")
-        defer { AIImageCache.shared.delete(filename: filename) }
-        let turn = ChatTurn(role: .user, blocks: [.text("What is this?")])
-        vm.messages = [turn]
-        vm.attachImage(ChatImageInput(source: .cacheFile(filename: filename, mediaType: "image/png")))
-
-        vm.editMessage(turn)
-
-        #expect(vm.attachedImages.isEmpty)
-        #expect(AIImageCache.shared.read(filename: filename) == nil)
-    }
-
     @Test("A model that takes no images gets a note for an earlier picture, and keeps the one it is asked about")
     func earlierImagesAreWithheldFromATextOnlyModel() {
         let image = ChatImageInput(source: .cacheFile(filename: "sketch.png", mediaType: "image/png"))

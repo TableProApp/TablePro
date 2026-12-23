@@ -391,7 +391,7 @@ fn a_share_link_that_cannot_open_says_so_in_the_window_in_front() {
     wait_until(WAIT, || {
         test.window
             .toast_titles()
-            .contains(&"This shared link is no longer available.".to_owned())
+            .contains(&"This shared link is no longer available".to_owned())
     })
     .expect("the toast in the window in front");
     assert_eq!(test.app.windows().len(), 1, "a picker opened only to say it");

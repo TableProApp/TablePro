@@ -90,7 +90,7 @@ pub(crate) fn connection_menu_with(
     menu.append_section(None, &change);
     let file = gio::Menu::new();
     file.append_item(&favourite_item(id, outline.favourites().contains(&id)));
-    file.append_submenu(Some(&crate::i18n::gettext("Colou_r")), &color_menu());
+    file.append_submenu(Some(&crate::i18n::gettext("Colo_r")), &color_menu());
     file.append_submenu(Some(&crate::i18n::gettext("Tag_s")), &tag_menu(&target, tags));
     file.append_submenu(
         Some(&crate::i18n::gettext("_Move to Group")),
@@ -120,9 +120,9 @@ pub(super) fn item(label: &str, group: &str, action: &str, target: &glib::Varian
 // One item whose label says what it will do, as a check item would not.
 fn favourite_item(id: Uuid, favourite: bool) -> gio::MenuItem {
     let label = if favourite {
-        crate::i18n::gettext("Remove from F_avourites")
+        crate::i18n::gettext("Remove from F_avorites")
     } else {
-        crate::i18n::gettext("_Add to Favourites")
+        crate::i18n::gettext("_Add to Favorites")
     };
     item(
         &label,
@@ -150,7 +150,7 @@ pub(super) fn order_section() -> gio::Menu {
 fn color_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     menu.append_item(&item(
-        &crate::i18n::gettext("_No Colour"),
+        &crate::i18n::gettext("_No Color"),
         ROW,
         ROW_COLOR,
         &NONE.to_variant(),
@@ -374,8 +374,8 @@ pub(super) mod tests {
             shown("_Connect"),
             shown("_Edit…"),
             shown("D_uplicate"),
-            shown("_Add to Favourites"),
-            shown("Colou_r"),
+            shown("_Add to Favorites"),
+            shown("Colo_r"),
             shown("Tag_s"),
             shown("_Move to Group"),
             shown("Move U_p"),
@@ -492,14 +492,11 @@ pub(super) mod tests {
 
         assert_eq!(
             favourite(&outline(vec![saved.clone()], Vec::new(), Vec::new())),
-            [("_Add to Favourites".to_owned(), Some((saved.id.to_string(), true)))]
+            [("_Add to Favorites".to_owned(), Some((saved.id.to_string(), true)))]
         );
         assert_eq!(
             favourite(&outline(vec![saved.clone()], Vec::new(), vec![saved.id])),
-            [(
-                "Remove from F_avourites".to_owned(),
-                Some((saved.id.to_string(), false))
-            )]
+            [("Remove from F_avorites".to_owned(), Some((saved.id.to_string(), false)))]
         );
     }
 

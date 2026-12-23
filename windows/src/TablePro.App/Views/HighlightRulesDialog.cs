@@ -38,7 +38,7 @@ internal sealed class HighlightRulesDialog
         var add = new Button { Content = Strings.Get("HighlightRulesAdd"), IsEnabled = columns.Count > 0 };
         AutomationProperties.SetAutomationId(add, "HighlightRulesAdd");
         add.Click += (_, _) => editor.Add();
-        var content = new StackPanel { Spacing = 12, MinWidth = 480 };
+        var content = new StackPanel { Spacing = 12 };
         content.Children.Add(new TextBlock
         {
             Text = Strings.Get("HighlightRulesDescription"),
@@ -51,7 +51,7 @@ internal sealed class HighlightRulesDialog
         var dialog = new ContentDialog
         {
             Title = Strings.Get("HighlightRulesTitle"),
-            Content = new ScrollViewer { Content = content, MaxHeight = 560 },
+            Content = new ScrollViewer { Content = new FieldGrid { Children = { content } }, MaxHeight = 560 },
             CloseButtonText = Strings.Get("HighlightRulesDone"),
             DefaultButton = ContentDialogButton.Close,
             RequestedTheme = owner.ActualTheme,
@@ -353,7 +353,7 @@ internal sealed class HighlightRulesDialog
 
     private static ComboBox Combo(string header, string automationId)
     {
-        var combo = new ComboBox { Header = Strings.Get(header), MinWidth = 240 };
+        var combo = new ComboBox { Header = Strings.Get(header), MinWidth = 240, MaxWidth = 400 };
         AutomationProperties.SetAutomationId(combo, automationId);
         return combo;
     }

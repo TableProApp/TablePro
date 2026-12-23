@@ -58,7 +58,10 @@ internal enum ConnectionCloseAction {
         func restore() {
             WindowManager.shared.show(wasShowing, inWindowHosting: connectionId)
         }
-        let work = registry.items(in: .connection(connectionId))
+        let work = registry.items(in: .closingConnection(
+            connectionId,
+            windowIds: Set(hostedCoordinators().compactMap(\.windowId))
+        ))
         var namedWork = false
         var decision = decision(hasSession: hasSession, hasRunningWork: !work.isEmpty, hasUnsavedWork: hasUnsavedWork())
 

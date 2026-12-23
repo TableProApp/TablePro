@@ -134,7 +134,11 @@ struct ConnectedView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarTitleMenu { titleMenu(coordinator) }
             .toolbar { navigatorToolbar(coordinator) }
-            .connectionStatusToolbar(for: coordinator, isEnabled: isCollapsed)
+            .connectionStatusToolbar(
+                for: coordinator,
+                isEnabled: isCollapsed,
+                location: coordinator.location.underConnection
+            )
             .transactionBar(for: coordinator, isEnabled: isCollapsed)
             .confirmationDialog(
                 String(localized: "Switch Database?"),
@@ -169,7 +173,9 @@ struct ConnectedView: View {
     private func navigatorList(_ coordinator: ConnectionCoordinator) -> some View {
         switch coordinator.navigator {
         case .objects:
-            TableListView(connectionId: connection.id)
+            TableListView(connectionId: connection.id) { database in
+                requestDatabaseSwitch(to: database, on: coordinator)
+            }
         case .queries:
             savedQueries(coordinator)
         case .history:
@@ -204,12 +210,7 @@ struct ConnectedView: View {
 
     @ToolbarContentBuilder
     private func navigatorToolbar(_ coordinator: ConnectionCoordinator) -> some ToolbarContent {
-        if let badge = SafeModeBadge(level: connection.safeModeLevel, proof: .current) {
-            ToolbarItem(placement: .topBarTrailing) {
-                Label(badge.title, systemImage: badge.symbolName)
-                    .foregroundStyle(badge.tint == .blocked ? Color.red : Color.orange)
-            }
-        }
+        SafeModeToolbarItem(level: connection.safeModeLevel)
         ToolbarItem(placement: .topBarTrailing) {
             Button {
                 coordinator.openQueryEditor()
@@ -225,33 +226,15 @@ struct ConnectedView: View {
 
     @ViewBuilder
     private func titleMenu(_ coordinator: ConnectionCoordinator) -> some View {
-        if coordinator.supportsDatabaseSwitching && coordinator.databases.count > 1 {
-            Picker(selection: Binding(
-                get: { coordinator.activeDatabase },
-                set: { requestDatabaseSwitch(to: $0, on: coordinator) }
-            )) {
-                ForEach(coordinator.databases, id: \.self) { database in
-                    Text(verbatim: database).tag(database)
-                }
-            } label: {
-                Label("Database", systemImage: "cylinder.split.1x2")
-            }
-            .pickerStyle(.menu)
-            .disabled(coordinator.isSwitching || presenter.isHeldByEditor || coordinator.anotherWindowHoldsEditor)
+        if coordinator.offersOtherDatabases {
+            DatabasePicker(coordinator: coordinator) { requestDatabaseSwitch(to: $0, on: coordinator) }
+                .pickerStyle(.menu)
+                .disabled(presenter.isHeldByEditor)
         }
-        if coordinator.supportsSchemas && coordinator.schemas.count > 1 {
-            Picker(selection: Binding(
-                get: { coordinator.activeSchema },
-                set: { schema in Task { await coordinator.switchSchema(to: schema) } }
-            )) {
-                ForEach(coordinator.schemas, id: \.self) { schema in
-                    Text(verbatim: schema).tag(schema)
-                }
-            } label: {
-                Label("Schema", systemImage: "square.3.layers.3d")
-            }
-            .pickerStyle(.menu)
-            .disabled(coordinator.isSwitching || presenter.isHeldByEditor)
+        if coordinator.offersOtherSchemas {
+            SchemaPicker(coordinator: coordinator)
+                .pickerStyle(.menu)
+                .disabled(presenter.isHeldByEditor)
         }
         Section {
             Button {

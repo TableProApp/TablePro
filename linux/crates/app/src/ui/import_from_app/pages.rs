@@ -177,7 +177,7 @@ fn sources_page() -> SourcesPage {
     let apps_group = adw::PreferencesGroup::builder()
         .title(gettext("Apps"))
         .description(gettext(
-            "Connections are read from the app's own files and nothing is changed there.",
+            "Connections are read from the app’s own files and nothing is changed there.",
         ))
         .build();
     let passwords_row = adw::SwitchRow::builder()
@@ -198,7 +198,7 @@ fn sources_page() -> SourcesPage {
     list.add(&options);
     let scan_failed = adw::StatusPage::builder()
         .icon_name("dialog-warning-symbolic")
-        .title(gettext("Other Apps Could Not Be Looked For"))
+        .title(gettext("Could Not Look for Other Apps"))
         .description(gettext(
             "The search stopped before it finished. Close this and try again.",
         ))
@@ -269,8 +269,8 @@ impl Widgets {
 
         let reading_status = adw::StatusPage::builder().title(gettext("Reading Connections")).build();
         reading_status.set_paintable(Some(&adw::SpinnerPaintable::new(Some(&reading_status))));
-        // The guide has no close button to stop a slow read, so its read gets Cancel; a write never does.
-        let reading_cancel = gtk::Button::with_mnemonic(&gettext("_Cancel"));
+        // The guide has no close button to stop a slow read, so its read gets Stop; a write never does.
+        let reading_cancel = gtk::Button::with_mnemonic(&gettext("_Stop"));
         reading_cancel.set_visible(false);
         let reading_header = adw::HeaderBar::new();
         reading_header.pack_start(&reading_cancel);
@@ -801,9 +801,9 @@ impl ImportPages {
         let resolution = row.duplicate.as_ref().map(|_| {
             let drop_down = gtk::DropDown::builder().model(&resolution_list(&offered)).build();
             drop_down.set_valign(gtk::Align::Center);
-            drop_down.set_tooltip_text(Some(&gettext("If the connection is already there")));
+            drop_down.set_tooltip_text(Some(&gettext("If the Connection Is Already There")));
             drop_down.update_property(&[gtk::accessible::Property::Label(&gettext(
-                "If the connection is already there",
+                "If the Connection Is Already There",
             ))]);
             let chosen = selection
                 .resolution(&row.reference)

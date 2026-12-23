@@ -370,7 +370,7 @@ fn editor_all_rows_multiple_result_sets_presents_alert() {
     );
     wait_until(WAIT, || visible_alert(&harness.window).is_some()).expect("the alert");
     let alert = visible_alert(&harness.window).expect("the alert");
-    assert_eq!(alert.heading().as_deref(), Some("Couldn't Export"));
+    assert_eq!(alert.heading().as_deref(), Some("Could Not Export"));
     assert!(alert.body().contains("more than one result"), "{}", alert.body());
     assert!(!path.exists(), "the failed export left its file");
 }
@@ -666,7 +666,7 @@ fn failed_export_presents_alert() {
     );
     wait_until(WAIT, || visible_alert(&harness.window).is_some()).expect("the alert");
     let alert = visible_alert(&harness.window).expect("the alert");
-    assert_eq!(alert.heading().as_deref(), Some("Couldn't Export"));
+    assert_eq!(alert.heading().as_deref(), Some("Could Not Export"));
     assert!(alert.body().contains("rows.csv"), "{}", alert.body());
 }
 
@@ -838,7 +838,7 @@ fn an_image_that_could_not_be_drawn_leaves_no_file_and_says_why() {
     );
     assert!(!path.exists(), "a half-made image was left behind");
     let alert = visible_alert(&harness.window).expect("an alert");
-    assert!(alert.body().contains("couldn't be drawn"), "{}", alert.body());
+    assert!(alert.body().contains("couldn’t be drawn"), "{}", alert.body());
 }
 
 #[gtk4::test]

@@ -26,8 +26,8 @@ impl DeleteConnectionDialog {
                 "The connection, its stored passwords and its saved queries will be removed. This cannot be undone.",
             )),
         );
-        dialog.add_response(CANCEL, &crate::i18n::gettext("Cancel"));
-        dialog.add_response(DELETE, &crate::i18n::gettext("Delete"));
+        dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
+        dialog.add_response(DELETE, &crate::i18n::gettext("_Delete"));
         dialog.set_response_appearance(DELETE, adw::ResponseAppearance::Destructive);
         dialog.set_default_response(Some(CANCEL));
         dialog.set_close_response(CANCEL);
@@ -87,8 +87,8 @@ pub(crate) fn is_open_dialog(name: &str) -> adw::AlertDialog {
             "Disconnect it or close its window, then delete it.",
         )),
     );
-    dialog.add_response(CANCEL, &crate::i18n::gettext("Cancel"));
-    dialog.add_response(SHOW, &crate::i18n::gettext("Show Window"));
+    dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
+    dialog.add_response(SHOW, &crate::i18n::gettext("_Show Window"));
     dialog.set_response_appearance(SHOW, adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some(SHOW));
     dialog.set_close_response(CANCEL);

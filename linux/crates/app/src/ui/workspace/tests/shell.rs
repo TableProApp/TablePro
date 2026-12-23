@@ -905,7 +905,7 @@ fn the_sidebar_add_menu_makes_objects_in_the_session_in_front() {
     );
 
     imp.scope_toggle.set_active_name(Some("favorites"));
-    assert!(!bar.is_revealed(), "the bar makes tables under Favorites");
+    assert!(!bar.is_revealed(), "the bar makes tables under Saved Queries");
     imp.scope_toggle.set_active_name(Some("tables"));
     assert!(bar.is_revealed());
 
@@ -1000,7 +1000,7 @@ fn the_schemas_button_chooses_what_the_sidebar_lists_and_keeps_it() {
         .catalog()
         .commit(vec![schema("public"), schema("sales")], Vec::new());
     wait_until(WAIT, || button.is_visible()).expect("the Schemas button");
-    assert_eq!(button.label().as_deref(), Some("Schemas"));
+    assert_eq!(button.label().as_deref(), Some("Sc_hemas"));
     assert!(bar.is_revealed());
     assert!(!banner.is_revealed());
 

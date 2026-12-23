@@ -118,7 +118,6 @@
                             <child type="top">
                               <object class="AdwToggleGroup" id="scope_toggle">
                                 <property name="active-name">tables</property>
-                                <property name="homogeneous">true</property>
                                 <property name="margin-start">12</property>
                                 <property name="margin-end">12</property>
                                 <property name="margin-top">6</property>
@@ -132,7 +131,7 @@
                                 <child>
                                   <object class="AdwToggle">
                                     <property name="name">favorites</property>
-                                    <property name="label" translatable="yes">Favorites</property>
+                                    <property name="label" translatable="yes">Saved Queries</property>
                                   </object>
                                 </child>
                               </object>
@@ -158,7 +157,8 @@
                                 <child type="end">
                                   <object class="GtkMenuButton" id="schema_filter_button">
                                     <!-- The front's own word replaces it; a template button needs a name before then. -->
-                                    <property name="label" translatable="yes">Schemas</property>
+                                    <property name="label" translatable="yes">Sc_hemas</property>
+                                    <property name="use-underline">true</property>
                                     <property name="always-show-arrow">true</property>
                                     <property name="direction">up</property>
                                     <property name="visible">false</property>
@@ -302,7 +302,8 @@
                                         <property name="description" translatable="yes">Choose a table in the sidebar or open the SQL editor.</property>
                                         <property name="child">
                                           <object class="GtkButton" id="empty_editor_button">
-                                            <property name="label" translatable="yes">Open SQL Editor</property>
+                                            <property name="label" translatable="yes">_Open SQL Editor</property>
+                                            <property name="use-underline">true</property>
                                             <property name="action-name">win.new-editor-tab</property>
                                             <property name="halign">center</property>
                                             <style>

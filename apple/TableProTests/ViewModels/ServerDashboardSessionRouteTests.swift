@@ -7,6 +7,7 @@ import Foundation
 @testable import TablePro
 import TableProPluginKit
 import TableProTestSupport
+import TableProUIModels
 import Testing
 
 @MainActor
@@ -171,7 +172,7 @@ struct ServerDashboardSessionRouteTests {
         }
 
         #expect(!fixture.sessionDriver.executedQueries.contains("KILL 42"))
-        #expect(viewModel.actionError != nil)
+        #expect(viewModel.actionError?.title == String(localized: "Couldn't Terminate the Session"))
     }
 
     private static let runningSession = DashboardSession(
@@ -179,7 +180,7 @@ struct ServerDashboardSessionRouteTests {
         query: "SELECT SLEEP(3)"
     )
 
-    @Test("At Read-Only Terminate and Cancel Query send nothing and say why, and both are unavailable")
+    @Test("At Read-Only Terminate and Stop Query send nothing and say why, and both are unavailable")
     func readOnlyStopsSessionActions() async throws {
         // Read-Only refuses before the gate would ask anything.
         let fixture = makeServerScopedFixture(gate: ExecutionGateProvider.shared)
@@ -200,11 +201,11 @@ struct ServerDashboardSessionRouteTests {
 
         viewModel.confirmKillSession(Self.runningSession)
         await viewModel.executeKillSession()
-        #expect(viewModel.actionError == DefaultExecutionGate.readOnlyWriteRefusal)
+        #expect(viewModel.actionError?.message == DefaultExecutionGate.readOnlyWriteRefusal)
         viewModel.actionError = nil
         viewModel.confirmCancelQuery(Self.runningSession)
         await viewModel.executeCancelQuery()
-        #expect(viewModel.actionError == DefaultExecutionGate.readOnlyWriteRefusal)
+        #expect(viewModel.actionError?.message == DefaultExecutionGate.readOnlyWriteRefusal)
         #expect(!fixture.driver.executedQueries.contains { $0.hasPrefix("KILL") })
     }
 
@@ -232,7 +233,7 @@ struct ServerDashboardSessionRouteTests {
         #expect(driver.executedQueries.contains("KILL 42"))
     }
 
-    @Test("Cancel Query stops nothing once the session runs another query than the one confirmed")
+    @Test("Stop Query stops nothing once the session runs another query than the one confirmed")
     func cancelLeavesAnotherQueryAlone() async throws {
         let fixture = makeServerScopedFixture()
         defer { DatabaseManager.shared.removeSession(for: fixture.connection.id) }
@@ -247,7 +248,8 @@ struct ServerDashboardSessionRouteTests {
         await viewModel.executeCancelQuery()
 
         #expect(!fixture.driver.executedQueries.contains("KILL QUERY 42"))
-        #expect(viewModel.actionError?.contains("42") == true)
+        #expect(viewModel.actionError?.message.contains("42") == true)
+        #expect(viewModel.actionError?.title == String(localized: "Couldn't Stop the Query"))
     }
 
     @Test("A PostgreSQL session that ended before Terminate reached it is reported, not counted as stopped")
@@ -275,7 +277,7 @@ struct ServerDashboardSessionRouteTests {
         await viewModel.executeKillSession()
 
         #expect(driver.executedQueries.first == "SELECT pg_catalog.pg_terminate_backend(42)")
-        #expect(viewModel.actionError?.contains("42") == true)
+        #expect(viewModel.actionError?.message.contains("42") == true)
     }
 
     @Test("Cancel on a server-scoped connection runs while a tab's statement holds the session's turn")

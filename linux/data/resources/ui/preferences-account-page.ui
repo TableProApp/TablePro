@@ -29,10 +29,11 @@
     <child>
       <object class="AdwPreferencesGroup" id="devices_group">
         <property name="title" translatable="yes">Devices</property>
-        <property name="description" translatable="yes">A license covers 3 devices at a time, Mac or Linux.</property>
+        <property name="description" translatable="yes">A license covers 3 devices at a time.</property>
         <property name="header-suffix">
           <object class="GtkButton" id="manage_devices_button">
-            <property name="label" translatable="yes">Manage…</property>
+            <property name="label" translatable="yes">_Manage…</property>
+            <property name="use-underline">true</property>
             <property name="tooltip-text" translatable="yes">Manage Devices in Your Account</property>
             <property name="valign">center</property>
             <style>

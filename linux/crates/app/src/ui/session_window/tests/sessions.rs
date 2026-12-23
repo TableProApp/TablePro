@@ -479,7 +479,7 @@ fn a_failed_connect_beside_the_sessions_opens_no_window_and_toasts() {
         "the failed connect kept its claim"
     );
     assert!(!toast.uses_markup());
-    assert_eq!(toast.button_label().as_deref(), Some("Details"));
+    assert_eq!(toast.button_label().as_deref(), Some("_Details"));
     assert_eq!(toast.action_name().as_deref(), Some("win.show-connect-failure"));
     assert_eq!(
         toast.action_target_value(),
@@ -508,7 +508,7 @@ fn the_details_of_a_failure_beside_offer_its_remedy() {
     assert_eq!(details.heading().as_deref(), Some("Could Not Connect to “Other”"));
     assert!(!details.body().is_empty(), "the Details gave no reason");
     assert!(!details.is_body_use_markup());
-    assert_eq!(details.response_label("remedy").as_str(), "Enter Password…");
+    assert_eq!(details.response_label("remedy").as_str(), "_Enter Password…");
     assert_eq!(
         details.response_appearance("remedy"),
         adw::ResponseAppearance::Suggested
@@ -537,7 +537,7 @@ fn try_again_in_the_details_connects_beside_the_sessions() {
         visible_alert(&test.window)
             .map(|details| details.response_label("remedy").to_string())
             .as_deref(),
-        Some("Try Again")
+        Some("_Try Again")
     );
     assert!(answer(&test.window, "remedy"));
 
@@ -614,7 +614,7 @@ fn a_safe_mode_reopen_keeps_a_dialog_connect_running() {
     assert!(test.connector.calls()[2].request.workspace_settings.read_only);
     assert!(test.window.keeps_session(&key), "the dialog's connect stopped");
     assert_eq!(test.services.sessions.window_for(&key), Some(test.window.id()));
-    assert!(toast_titled(&test.window, "The connection was deleted.").is_none());
+    assert!(toast_titled(&test.window, "The connection was deleted").is_none());
 }
 
 /// Three editor tabs in `test`'s session, and the middle one.

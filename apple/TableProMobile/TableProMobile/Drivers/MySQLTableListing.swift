@@ -25,7 +25,7 @@ nonisolated internal enum MySQLTableListing {
     /// `BASE TABLE`, and `TableInfo.id` is the bare name here, so the list drew one id twice.
     ///
     /// An external table keeps its own kind rather than joining the system tables. `.systemTable`
-    /// is row-editable here, so folding OceanBase's `EXTERNAL TABLE` into it offered Insert Row
+    /// is row-editable here, so folding OceanBase's `EXTERNAL TABLE` into it offered Add Row
     /// over a table the server refuses INSERT on, which the Mac app withholds.
     static func kind(forRawType rawType: String) -> TableInfo.TableKind? {
         switch rawType {

@@ -398,7 +398,7 @@
         </child>
         <child>
           <object class="AdwShortcutsItem" id="editor-cancel">
-            <property name="title" translatable="yes">Cancel the Running Query</property>
+            <property name="title" translatable="yes">Stop the Running Query</property>
             <property name="accelerator">Escape</property>
           </object>
         </child>

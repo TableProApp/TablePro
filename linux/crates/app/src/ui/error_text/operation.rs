@@ -34,7 +34,7 @@ pub fn connect_error_message(error: &ConnectError) -> String {
         ConnectError::UnknownDriver(driver) => {
             crate::i18n::gettext_f("This build of TablePro has no {driver} driver.", &[("driver", driver)])
         }
-        ConnectError::Cancelled => crate::i18n::gettext("The connection was cancelled."),
+        ConnectError::Cancelled => crate::i18n::gettext("Connecting was stopped."),
         ConnectError::Panicked(panic) => panic_message(panic),
     }
 }
@@ -86,7 +86,7 @@ fn build_message(error: &BuildSqlError) -> String {
         ),
         BuildSqlError::NothingToUpdate | BuildSqlError::NoInsertValues => crate::i18n::gettext("No changes to save."),
         BuildSqlError::UndecodableKey => crate::i18n::gettext(
-            "Part of this row's key could not be read from the server, so the row cannot be changed.",
+            "Part of this row’s key could not be read from the server, so the row cannot be changed.",
         ),
         other => crate::i18n::gettext_f(
             "This change cannot be saved: {reason}",

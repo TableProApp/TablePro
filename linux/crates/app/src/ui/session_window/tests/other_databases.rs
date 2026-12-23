@@ -181,7 +181,7 @@ fn read_only_reopens_the_other_databases_at_the_new_level() {
 }
 
 /// A reconnect for Read-Only that fails keeps the connection's other
-/// databases with its failure, and Retry opens them beside it again.
+/// databases with its failure, and Try Again opens them beside it again.
 #[gtk4::test]
 fn a_failed_reconnect_reopens_the_other_databases_on_retry() {
     let test = network_window("OtherDatabaseRetry", vec![answering(), answering(), refused()]);

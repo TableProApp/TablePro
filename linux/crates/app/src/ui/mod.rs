@@ -46,6 +46,7 @@ mod quick_open;
 mod result_pane;
 pub(crate) mod safe_mode;
 mod saved_queries_dialog;
+mod saved_query_commands;
 mod session_target;
 mod session_window;
 mod setup_guide;

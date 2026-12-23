@@ -24,7 +24,7 @@ impl QuickOpen {
         if let Some(widgets) = self.imp().widgets.get() {
             widgets
                 .entry
-                .set_placeholder_text(Some(&gettext("Search tables, views and queries")));
+                .set_placeholder_text(Some(&gettext("Search tables, views and queries…")));
             widgets
                 .entry
                 .update_property(&[gtk::accessible::Property::Label(&gettext(

@@ -990,7 +990,8 @@ struct MainEditorContentView: View {
             togglePin: { coordinator.togglePinResultSet(id: $0) },
             compare: { coordinator.compareResultSet(id: $0) },
             close: { coordinator.closeResultSet(id: $0) },
-            closeOthers: { coordinator.closeOtherResultSets(keeping: $0) }
+            closeOthers: { coordinator.closeOtherResultSets(keeping: $0) },
+            closeAll: { coordinator.clearActiveQueryResults() }
         )
     }
 

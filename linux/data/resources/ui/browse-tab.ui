@@ -66,7 +66,7 @@
                     <property name="top-bar-style">flat</property>
                     <child type="top">
                       <object class="AdwBanner" id="stale_banner">
-                        <property name="title" translatable="yes">Couldn't refresh rows. Showing the last loaded page.</property>
+                        <property name="title" translatable="yes">Couldn’t refresh rows. Showing the last loaded page.</property>
                         <property name="use-markup">false</property>
                       </object>
                     </child>
@@ -120,14 +120,15 @@
                             <property name="child">
                               <object class="AdwStatusPage" id="error_page">
                                 <property name="icon-name">dialog-error-symbolic</property>
-                                <property name="title" translatable="yes">Couldn't Load Rows</property>
+                                <property name="title" translatable="yes">Could Not Load Rows</property>
                                 <property name="child">
                                   <object class="GtkBox">
                                     <property name="spacing">12</property>
                                     <property name="halign">center</property>
                                     <child>
                                       <object class="GtkButton" id="retry_button">
-                                        <property name="label" translatable="yes">Try Again</property>
+                                        <property name="label" translatable="yes">_Try Again</property>
+                                        <property name="use-underline">true</property>
                                         <property name="halign">center</property>
                                         <style>
                                           <class name="pill" />
@@ -138,7 +139,8 @@
                                     <child>
                                       <!-- Shown only when the connection kept the read from a file outside the database. -->
                                       <object class="GtkButton" id="file_access_button">
-                                        <property name="label" translatable="yes">Allow File Access…</property>
+                                        <property name="label" translatable="yes">_Allow File Access…</property>
+                                        <property name="use-underline">true</property>
                                         <property name="action-name">win.allow-file-access</property>
                                         <property name="visible">false</property>
                                         <style>
@@ -326,8 +328,9 @@
                 </child>
                 <child>
                   <object class="GtkButton" id="columns_button">
-                    <property name="label" translatable="yes">Columns</property>
-                    <property name="tooltip-text" translatable="yes">Choose which columns the grid shows</property>
+                    <property name="label" translatable="yes">_Columns</property>
+                    <property name="use-underline">true</property>
+                    <property name="tooltip-text" translatable="yes">Choose Columns</property>
                     <property name="action-name">grid.columns</property>
                     <style>
                       <class name="flat" />
@@ -359,7 +362,8 @@
                         <property name="spacing">6</property>
                         <child>
                           <object class="GtkLabel">
-                            <property name="label" translatable="yes">Filter</property>
+                            <property name="label" translatable="yes">_Filter</property>
+                            <property name="use-underline">true</property>
                           </object>
                         </child>
                         <child>
