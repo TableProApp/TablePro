@@ -245,18 +245,25 @@ public sealed class WorkspaceTabs<TItem>
     private async Task CloseEachAsync(List<TItem> items)
     {
         _closed.KeepRoomFor(items.Count);
-        foreach (var item in items)
+        try
         {
-            if (_closing.Contains(item) || IndexOf(item) < 0)
+            foreach (var item in items)
             {
-                continue;
-            }
+                if (_closing.Contains(item) || IndexOf(item) < 0)
+                {
+                    continue;
+                }
 
-            await CloseAsync(item).ConfigureAwait(true);
-            if (IndexOf(item) >= 0)
-            {
-                return;
+                await CloseAsync(item).ConfigureAwait(true);
+                if (IndexOf(item) >= 0)
+                {
+                    return;
+                }
             }
+        }
+        finally
+        {
+            _closed.KeepUsualRoom();
         }
     }
 

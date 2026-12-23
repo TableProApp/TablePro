@@ -379,11 +379,14 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     private void FollowWait()
     {
         _waitTimer.Stop();
-        RunProgress.IsIndeterminate = _wait.Shows;
-        RunProgress.Visibility = _wait.Shows ? Visibility.Visible : Visibility.Collapsed;
-        if (IsLoaded && _wait.Left is { } left && left > TimeSpan.Zero)
+        // Read once: a second look could pass the delay, with the bar still hidden and no timer to show it.
+        var left = _wait.Left;
+        var shows = left == TimeSpan.Zero;
+        RunProgress.IsIndeterminate = shows;
+        RunProgress.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
+        if (IsLoaded && !shows && left is { } wait)
         {
-            _waitTimer.Interval = left;
+            _waitTimer.Interval = wait;
             _waitTimer.Start();
         }
     }

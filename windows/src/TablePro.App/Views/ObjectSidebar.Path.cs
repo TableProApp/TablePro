@@ -67,11 +67,15 @@ public sealed partial class ObjectSidebar
     private void SelectFollowedSoon(ObjectNode opened) =>
         DispatcherQueue.TryEnqueueUi(() => SelectFollowedIn(opened));
 
+    // The engine can list the default schema's objects with no schema, so the schema row they sit under decides.
+    private IEnumerable<ObjectNode> SchemasOf(ShownObject shown) =>
+        Objects.Where(schema => shown.Schema is null || schema.Schema == shown.Schema);
+
     private ObjectNode? RowOf(ShownObject shown)
     {
         var folders = SingleSchema
             ? Objects
-            : Objects.Where(schema => _openRows.Contains(RowKey(schema))).SelectMany(schema => schema.Children);
+            : SchemasOf(shown).Where(schema => _openRows.Contains(RowKey(schema))).SelectMany(schema => schema.Children);
         return folders
             .Where(folder => _openRows.Contains(RowKey(folder)))
             .SelectMany(folder => folder.Children)
@@ -80,7 +84,7 @@ public sealed partial class ObjectSidebar
 
     // A closed folder knows its objects without its rows, as does one longer than the rows it shows.
     private ObjectNode? FolderOf(ShownObject shown) =>
-        (SingleSchema ? Objects : Objects.SelectMany(schema => schema.Children))
+        (SingleSchema ? Objects : SchemasOf(shown).SelectMany(schema => schema.Children))
             .FirstOrDefault(folder => folder.Folder?.Objects.Any(shown.Is) == true);
 
     private void Select(ObjectNode node)

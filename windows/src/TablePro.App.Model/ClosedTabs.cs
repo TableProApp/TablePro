@@ -17,12 +17,14 @@ public sealed class ClosedTabs
         _closed.Insert(0, new ClosedTab(tab, Math.Max(0, index)));
         if (_closed.Count > _room)
         {
-            _closed.RemoveAt(_room);
+            _closed.RemoveRange(_room, _closed.Count - _room);
         }
     }
 
-    // One command that closes more tabs than are kept can bring each of them back.
+    // One command that closes more tabs than are kept can bring each of them back, until another tab closes.
     public void KeepRoomFor(int tabs) => _room = Math.Max(Limit, tabs);
+
+    public void KeepUsualRoom() => _room = Limit;
 
     public ClosedTab? Pop()
     {

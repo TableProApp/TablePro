@@ -290,6 +290,12 @@ public sealed class WorkspaceTabsTests
         await _tabs.CloseOthersAsync(kept);
 
         Assert.Equal(ClosedTabs.Limit + 5, _tabs.ClosedCount);
+
+        await _tabs.CloseAsync(kept);
+
+        Assert.Equal(ClosedTabs.Limit, _tabs.ClosedCount);
+        Assert.Equal("Query 0", _tabs.TakeClosed()?.Tab.Title);
+        Assert.Equal($"Query {ClosedTabs.Limit + 5}", _tabs.TakeClosed()?.Tab.Title);
     }
 
     [Fact]
