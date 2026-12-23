@@ -430,16 +430,18 @@ public sealed partial class AssistantPane : UserControl
         }
 
         // The agent may write on another connection than the pane's, or in another of its databases.
-        var written = request.Database is { Length: > 0 } database
-            ? request.Connection with { Database = database }
-            : request.Connection;
+        // Its name is shown whole: an address drops what follows a # or a ?, where a URL can hold a password.
+        var (target, address) = request.Database is { Length: > 0 } database
+            ? (Strings.Format("ConnectionInDatabase", request.Connection.Name, database),
+                AddressOf(request.Connection with { Database = string.Empty }))
+            : (request.Connection.Name, AddressOf(request.Connection));
         var body = new StackPanel { Spacing = 8 };
         body.Children.Add(new TextBlock
         {
             Text = Strings.Format(
                 request.Destructive ? "AssistantWriteDestructive" : "AssistantWriteMessage",
-                request.Connection.Name,
-                AddressOf(written)),
+                target,
+                address),
             TextWrapping = TextWrapping.Wrap,
         });
         body.Children.Add(CodeBlock(request.Sql, actions: false));
