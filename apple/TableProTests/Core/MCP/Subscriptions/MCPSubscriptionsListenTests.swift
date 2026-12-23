@@ -1,8 +1,9 @@
 import Foundation
+@testable import TablePro
 import TableProMCP
 import TableProMCPTestSupport
 import TableProPluginKit
-@testable import TablePro
+import TableProTestSupport
 import Testing
 
 struct MCPSubscriptionsListenTests {
@@ -15,7 +16,7 @@ struct MCPSubscriptionsListenTests {
 
     @Test("A subscription needs an id to correlate its notifications with")
     func nullRequestIdIsRefused() async throws {
-        let registry = MCPSubscriptionRegistry(connectedConnections: { [] })
+        let registry = SubscriptionFixtures.registry({ [] })
         let handler = SubscriptionsListenHandler(subscriptions: registry)
         let context = await MCPProtocolHandlerTestSupport.makeContext(
             method: SubscriptionsListenHandler.method,
@@ -33,7 +34,7 @@ struct MCPSubscriptionsListenTests {
 
     @Test("Params without a notifications filter are invalid")
     func missingFilterIsRefused() async throws {
-        let registry = MCPSubscriptionRegistry(connectedConnections: { [] })
+        let registry = SubscriptionFixtures.registry({ [] })
         let handler = SubscriptionsListenHandler(subscriptions: registry)
         let context = await MCPProtocolHandlerTestSupport.makeContext(
             method: SubscriptionsListenHandler.method,
@@ -222,6 +223,62 @@ struct MCPSubscriptionsListenTests {
     }
 }
 
+struct MCPSharedRequestIdTests {
+    private let principal = SubscriptionFixtures.principal()
+
+    @Test("Two clients that share a token and a request id each get the updates, and one leaving spares the other")
+    func oneClientLeavingSparesTheOther() async throws {
+        let registry = SubscriptionFixtures.registry({ SubscriptionFixtures.bothConnections })
+        let dispatcher = MCPProtocolTestSupport.makeDispatcher(
+            handlers: [SubscriptionsListenHandler(subscriptions: registry)],
+            disconnectPollInterval: .milliseconds(10)
+        )
+        let (first, firstSink) = MCPProtocolTestSupport.makeExchange(message: Self.listen, principal: principal)
+        let (second, secondSink) = MCPProtocolTestSupport.makeExchange(message: Self.listen, principal: principal)
+        let firstRun = Task { await dispatcher.dispatch(first) }
+        let secondRun = Task { await dispatcher.dispatch(second) }
+        try await waitUntil { await registry.count == 2 }
+
+        await secondSink.disconnectClient()
+        try await waitUntil { await registry.count == 1 }
+        await secondRun.value
+
+        await registry.publish(.resourceUpdated(uri: SubscriptionFixtures.grantedUri))
+        let delivered = try await firstSink.sseMessages()
+        #expect(delivered.count == 2)
+
+        await registry.closeAll()
+        await firstRun.value
+    }
+
+    @Test("Revoking a token ends every subscription it holds, also two with the same request id")
+    func revokingTheTokenEndsBoth() async throws {
+        let registry = SubscriptionFixtures.registry({ SubscriptionFixtures.bothConnections })
+        let dispatcher = MCPProtocolTestSupport.makeDispatcher(
+            handlers: [SubscriptionsListenHandler(subscriptions: registry)]
+        )
+        let (first, _) = MCPProtocolTestSupport.makeExchange(message: Self.listen, principal: principal)
+        let (second, _) = MCPProtocolTestSupport.makeExchange(message: Self.listen, principal: principal)
+        let firstRun = Task { await dispatcher.dispatch(first) }
+        let secondRun = Task { await dispatcher.dispatch(second) }
+        try await waitUntil { await registry.count == 2 }
+
+        let tokenId = try #require(principal.tokenId)
+        #expect(await dispatcher.cancelInflight(matchingTokenId: tokenId) == 2)
+        try await waitUntil { await registry.count < 1 }
+        await firstRun.value
+        await secondRun.value
+    }
+
+    private static let listen = MCPProtocolTestSupport.makeModernRequest(
+        id: .number(2),
+        method: SubscriptionsListenHandler.method,
+        payload: [
+            "notifications": .object(["resourceSubscriptions": .array([.string(SubscriptionFixtures.grantedUri)])])
+        ]
+    )
+}
+
 struct ListenSession: Sendable {
     let registry: MCPSubscriptionRegistry
     let sink: RecordingResponderSink
@@ -234,7 +291,7 @@ struct ListenSession: Sendable {
         principal: MCPPrincipal = SubscriptionFixtures.principal(),
         connectedConnections: Set<UUID> = SubscriptionFixtures.bothConnections
     ) async throws -> ListenSession {
-        let registry = MCPSubscriptionRegistry(connectedConnections: { connectedConnections })
+        let registry = SubscriptionFixtures.registry({ connectedConnections })
         let handler = SubscriptionsListenHandler(subscriptions: registry)
         let params = JsonValue.object(["notifications": notifications])
         let (context, sink) = await MCPProtocolHandlerTestSupport.makeContextAndSink(
@@ -261,7 +318,7 @@ struct ListenSession: Sendable {
     }
 
     func finish() async throws -> MCPResult {
-        await registry.close(id: context.requestId)
+        await registry.closeAll()
         return try await task.value
     }
 

@@ -1,8 +1,8 @@
 import Foundation
+@testable import TablePro
 import TableProMCP
 import TableProMCPTestSupport
 import TableProPluginKit
-@testable import TablePro
 import Testing
 
 struct MCPSubscriptionFilterTests {
@@ -133,10 +133,10 @@ struct MCPSubscriptionFilterTests {
 struct MCPSubscriptionRegistryTests {
     @Test("Opening a subscription answers with the subset the server honours")
     func openReturnsHonouredFilter() async {
-        let registry = MCPSubscriptionRegistry(connectedConnections: { [] })
+        let registry = SubscriptionFixtures.registry({ [] })
         let sink = RecordingResponderSink()
         let honoured = await registry.open(
-            id: .number(1),
+            SubscriptionFixtures.stream(.number(1)),
             filter: MCPSubscriptionFilter(toolsListChanged: true, resourcesListChanged: true),
             responder: MCPResponder(sink: sink, requestId: .number(1)),
             principal: SubscriptionFixtures.principal()
@@ -149,28 +149,13 @@ struct MCPSubscriptionRegistryTests {
         await registry.closeAll()
     }
 
-    @Test("A null request id cannot open a subscription")
-    func nullRequestIdIsNotRegistrable() async {
-        let registry = MCPSubscriptionRegistry(connectedConnections: { [] })
-        let sink = RecordingResponderSink()
-        _ = await registry.open(
-            id: .null,
-            filter: MCPSubscriptionFilter(resourcesListChanged: true),
-            responder: MCPResponder(sink: sink, requestId: nil),
-            principal: SubscriptionFixtures.principal()
-        )
-
-        let count = await registry.count
-        #expect(count == 0)
-    }
-
     @Test("A list-changed notification the client never asked for is never sent")
     func unrequestedTypesAreNeverSent() async throws {
         let connections = MutableConnectionSet(SubscriptionFixtures.bothConnections)
-        let registry = MCPSubscriptionRegistry(connectedConnections: { await connections.value })
+        let registry = SubscriptionFixtures.registry({ await connections.value })
         let sink = RecordingResponderSink()
         await registry.open(
-            id: .number(1),
+            SubscriptionFixtures.stream(.number(1)),
             filter: MCPSubscriptionFilter(resourceSubscriptions: [SubscriptionFixtures.grantedUri]),
             responder: MCPResponder(sink: sink, requestId: .number(1)),
             principal: SubscriptionFixtures.principal()
@@ -188,10 +173,10 @@ struct MCPSubscriptionRegistryTests {
     @Test("Every notification carries the subscription id of the request that opened the stream")
     func notificationsCarryTheSubscriptionId() async throws {
         let connections = MutableConnectionSet([])
-        let registry = MCPSubscriptionRegistry(connectedConnections: { await connections.value })
+        let registry = SubscriptionFixtures.registry({ await connections.value })
         let sink = RecordingResponderSink()
         await registry.open(
-            id: .string("stream-a"),
+            SubscriptionFixtures.stream(.string("stream-a")),
             filter: MCPSubscriptionFilter(
                 resourcesListChanged: true,
                 resourceSubscriptions: [SubscriptionFixtures.grantedUri]
@@ -219,18 +204,18 @@ struct MCPSubscriptionRegistryTests {
 
     @Test("A resource update reaches only the streams that subscribed to that URI")
     func resourceUpdatesAreRouted() async throws {
-        let registry = MCPSubscriptionRegistry(connectedConnections: { SubscriptionFixtures.bothConnections })
+        let registry = SubscriptionFixtures.registry({ SubscriptionFixtures.bothConnections })
         let subscribed = RecordingResponderSink()
         let unsubscribed = RecordingResponderSink()
 
         await registry.open(
-            id: .number(1),
+            SubscriptionFixtures.stream(.number(1)),
             filter: MCPSubscriptionFilter(resourceSubscriptions: [SubscriptionFixtures.grantedUri]),
             responder: MCPResponder(sink: subscribed, requestId: .number(1)),
             principal: SubscriptionFixtures.principal()
         )
         await registry.open(
-            id: .number(2),
+            SubscriptionFixtures.stream(.number(2)),
             filter: MCPSubscriptionFilter(resourceSubscriptions: [SubscriptionFixtures.deniedUri]),
             responder: MCPResponder(sink: unsubscribed, requestId: .number(2)),
             principal: SubscriptionFixtures.principal()
@@ -254,11 +239,11 @@ struct MCPSubscriptionRegistryTests {
 
     @Test("A principal restricted to a subset is never told about a connection outside its grant")
     func restrictedPrincipalNeverHearsAboutForeignConnections() async {
-        let registry = MCPSubscriptionRegistry(connectedConnections: { SubscriptionFixtures.bothConnections })
+        let registry = SubscriptionFixtures.registry({ SubscriptionFixtures.bothConnections })
         let sink = RecordingResponderSink()
 
         let honoured = await registry.open(
-            id: .number(1),
+            SubscriptionFixtures.stream(.number(1)),
             filter: MCPSubscriptionFilter(resourceSubscriptions: [
                 SubscriptionFixtures.grantedUri,
                 SubscriptionFixtures.deniedUri
@@ -279,10 +264,10 @@ struct MCPSubscriptionRegistryTests {
 
     @Test("A schema update for a connection hidden from AI or blocked is never sent, even to a stream that names it")
     func hiddenConnectionUpdatesAreNotSent() async {
-        let registry = MCPSubscriptionRegistry(connectedConnections: { [SubscriptionFixtures.granted] })
+        let registry = SubscriptionFixtures.registry({ [SubscriptionFixtures.granted] })
         let sink = RecordingResponderSink()
         await registry.open(
-            id: .number(1),
+            SubscriptionFixtures.stream(.number(1)),
             filter: MCPSubscriptionFilter(resourceSubscriptions: [SubscriptionFixtures.deniedUri]),
             responder: MCPResponder(sink: sink, requestId: .number(1)),
             principal: SubscriptionFixtures.principal()
@@ -298,11 +283,11 @@ struct MCPSubscriptionRegistryTests {
     @Test("A resources list change only fires when the visible connection set actually changed")
     func resourcesListChangedIsDeduplicated() async {
         let connections = MutableConnectionSet([SubscriptionFixtures.granted])
-        let registry = MCPSubscriptionRegistry(connectedConnections: { await connections.value })
+        let registry = SubscriptionFixtures.registry({ await connections.value })
         let sink = RecordingResponderSink()
 
         await registry.open(
-            id: .number(1),
+            SubscriptionFixtures.stream(.number(1)),
             filter: MCPSubscriptionFilter(resourcesListChanged: true),
             responder: MCPResponder(sink: sink, requestId: .number(1)),
             principal: SubscriptionFixtures.principal()
@@ -322,11 +307,11 @@ struct MCPSubscriptionRegistryTests {
     @Test("A resources list change a restricted principal cannot see does not wake its stream")
     func resourcesListChangeOutsideTheGrantIsSilent() async {
         let connections = MutableConnectionSet([SubscriptionFixtures.granted])
-        let registry = MCPSubscriptionRegistry(connectedConnections: { await connections.value })
+        let registry = SubscriptionFixtures.registry({ await connections.value })
         let sink = RecordingResponderSink()
 
         await registry.open(
-            id: .number(1),
+            SubscriptionFixtures.stream(.number(1)),
             filter: MCPSubscriptionFilter(resourcesListChanged: true),
             responder: MCPResponder(sink: sink, requestId: .number(1)),
             principal: SubscriptionFixtures.principal(
@@ -344,11 +329,11 @@ struct MCPSubscriptionRegistryTests {
 
     @Test("A dropped connection removes the registry entry")
     func droppedConnectionEvictsTheEntry() async {
-        let registry = MCPSubscriptionRegistry(connectedConnections: { SubscriptionFixtures.bothConnections })
+        let registry = SubscriptionFixtures.registry({ SubscriptionFixtures.bothConnections })
         let sink = RecordingResponderSink()
 
         await registry.open(
-            id: .number(1),
+            SubscriptionFixtures.stream(.number(1)),
             filter: MCPSubscriptionFilter(resourceSubscriptions: [SubscriptionFixtures.grantedUri]),
             responder: MCPResponder(sink: sink, requestId: .number(1)),
             principal: SubscriptionFixtures.principal()
@@ -362,19 +347,100 @@ struct MCPSubscriptionRegistryTests {
         #expect(frames.isEmpty)
     }
 
-    @Test("Closing a subscription resumes whoever is waiting on it")
-    func closeResumesWaiters() async {
-        let registry = MCPSubscriptionRegistry(connectedConnections: { [] })
+    @Test("Two clients with the same token and request id keep a subscription each, and closing one leaves the other")
+    func clientsSharingARequestIdKeepTheirOwnSubscriptions() async throws {
+        let registry = SubscriptionFixtures.registry({ SubscriptionFixtures.bothConnections })
+        let sinks = [RecordingResponderSink(), RecordingResponderSink()]
+        let streams = sinks.map { _ in SubscriptionFixtures.stream(.number(2)) }
+        for (stream, sink) in zip(streams, sinks) {
+            await registry.open(
+                stream,
+                filter: MCPSubscriptionFilter(resourceSubscriptions: [SubscriptionFixtures.grantedUri]),
+                responder: MCPResponder(sink: sink, requestId: .number(2)),
+                principal: SubscriptionFixtures.principal()
+            )
+        }
+
+        await registry.publish(.resourceUpdated(uri: SubscriptionFixtures.grantedUri))
+        #expect(await sinks[0].sseFrames.count == 1)
+        #expect(await sinks[1].sseFrames.count == 1)
+
+        await registry.close(streams[1])
+        await registry.publish(.resourceUpdated(uri: SubscriptionFixtures.grantedUri))
+        #expect(await sinks[0].sseFrames.count == 2)
+        #expect(await sinks[1].sseFrames.count == 1)
+        await registry.closeAll()
+    }
+
+    @Test("Switching project tells the client, and a schema outside the project goes quiet")
+    func projectSwitchChangesWhatTheClientSees() async throws {
+        let project = MutableConnectionSet(SubscriptionFixtures.bothConnections)
+        let registry = SubscriptionFixtures.registry(
+            { SubscriptionFixtures.bothConnections },
+            activeProject: { await project.value }
+        )
         let sink = RecordingResponderSink()
         await registry.open(
-            id: .number(7),
+            SubscriptionFixtures.stream(.number(1)),
+            filter: MCPSubscriptionFilter(
+                resourcesListChanged: true,
+                resourceSubscriptions: [SubscriptionFixtures.deniedUri]
+            ),
+            responder: MCPResponder(sink: sink, requestId: .number(1)),
+            principal: SubscriptionFixtures.principal()
+        )
+
+        await project.set([SubscriptionFixtures.granted])
+        await registry.publish(.resourcesListChanged)
+        await registry.publish(.resourceUpdated(uri: SubscriptionFixtures.deniedUri))
+
+        let methods = try await sink.sseMessages().compactMap { message -> String? in
+            guard case .notification(let notification) = message else { return nil }
+            return notification.method
+        }
+        #expect(methods == [MCPSubscriptionNotification.resourcesListChanged])
+        await registry.closeAll()
+    }
+
+    @Test("A subscription ends with its token's expiry instead of sending more")
+    func expiredTokenEndsTheSubscription() async {
+        let registry = SubscriptionFixtures.registry({ SubscriptionFixtures.bothConnections })
+        let sink = RecordingResponderSink()
+        let expired = MCPPrincipal(
+            tokenFingerprint: "expired",
+            tokenId: UUID(),
+            scopes: MCPScope.readOnlySet,
+            connectionAccess: .all,
+            metadata: MCPPrincipalMetadata(label: nil, issuedAt: .distantPast, expiresAt: Date.now)
+        )
+        await registry.open(
+            SubscriptionFixtures.stream(.number(1)),
+            filter: MCPSubscriptionFilter(resourceSubscriptions: [SubscriptionFixtures.grantedUri]),
+            responder: MCPResponder(sink: sink, requestId: .number(1)),
+            principal: expired
+        )
+
+        await registry.publish(.resourceUpdated(uri: SubscriptionFixtures.grantedUri))
+
+        #expect(await sink.sseFrames.isEmpty)
+        let count = await registry.count
+        #expect(count == 0)
+    }
+
+    @Test("Closing a subscription resumes whoever is waiting on it")
+    func closeResumesWaiters() async {
+        let registry = SubscriptionFixtures.registry({ [] })
+        let sink = RecordingResponderSink()
+        let stream = SubscriptionFixtures.stream(.number(7))
+        await registry.open(
+            stream,
             filter: MCPSubscriptionFilter(resourcesListChanged: true),
             responder: MCPResponder(sink: sink, requestId: .number(7)),
             principal: SubscriptionFixtures.principal()
         )
 
-        let waiter = Task { await registry.awaitClosure(id: .number(7)) }
-        await registry.close(id: .number(7))
+        let waiter = Task { await registry.awaitClosure(stream) }
+        await registry.close(stream)
         await waiter.value
 
         let count = await registry.count
@@ -383,28 +449,28 @@ struct MCPSubscriptionRegistryTests {
 
     @Test("Waiting on a subscription that was never opened returns at once")
     func awaitingAnUnknownSubscriptionReturns() async {
-        let registry = MCPSubscriptionRegistry(connectedConnections: { [] })
-        await registry.awaitClosure(id: .number(99))
+        let registry = SubscriptionFixtures.registry({ [] })
+        await registry.awaitClosure(SubscriptionFixtures.stream(.number(99)))
         let count = await registry.count
         #expect(count == 0)
     }
 
     @Test("Closing everything resumes every waiter")
     func closeAllResumesEveryWaiter() async {
-        let registry = MCPSubscriptionRegistry(connectedConnections: { [] })
-        let identifiers: [JsonRpcId] = [.number(1), .number(2), .number(3)]
-        for identifier in identifiers {
+        let registry = SubscriptionFixtures.registry({ [] })
+        let streams = [JsonRpcId.number(1), .number(2), .number(3)].map { SubscriptionFixtures.stream($0) }
+        for stream in streams {
             let sink = RecordingResponderSink()
             await registry.open(
-                id: identifier,
+                stream,
                 filter: MCPSubscriptionFilter(resourcesListChanged: true),
-                responder: MCPResponder(sink: sink, requestId: identifier),
+                responder: MCPResponder(sink: sink, requestId: stream.subscriptionId.requestId),
                 principal: SubscriptionFixtures.principal()
             )
         }
 
-        let waiters = identifiers.map { identifier in
-            Task { await registry.awaitClosure(id: identifier) }
+        let waiters = streams.map { stream in
+            Task { await registry.awaitClosure(stream) }
         }
         await registry.closeAll()
         for waiter in waiters {
@@ -413,6 +479,43 @@ struct MCPSubscriptionRegistryTests {
 
         let count = await registry.count
         #expect(count == 0)
+    }
+}
+
+struct MCPSubscriptionVisibilityTests {
+    private let connectionId = SubscriptionFixtures.granted
+
+    private func listed(
+        name: String = "Shop",
+        externalAccess: ExternalAccessLevel = .readOnly,
+        aiPolicy: AIConnectionPolicy? = nil,
+        isConnected: Bool = true,
+        defaultPolicy: AIConnectionPolicy = .askEachTime
+    ) -> Set<MCPListedConnection> {
+        var connection = TestFixtures.makeConnection(id: connectionId, name: name)
+        connection.externalAccess = externalAccess
+        connection.aiPolicy = aiPolicy
+        return MCPSubscriptionVisibility.listed(ExternalConnectionDirectory.listings(
+            connections: [connection],
+            groups: [],
+            tags: [],
+            live: [connectionId: .init(database: "shop", schema: nil, isConnected: isConnected)],
+            defaultPolicy: defaultPolicy
+        ))
+    }
+
+    @Test("A blocked, AI-disabled or redialing connection leaves the list a client is told about")
+    func hiddenConnectionsLeaveTheList() {
+        #expect(listed() == [MCPListedConnection(id: connectionId, name: "Shop")])
+        #expect(listed(externalAccess: .blocked).isEmpty)
+        #expect(listed(aiPolicy: .never).isEmpty)
+        #expect(listed(defaultPolicy: .never).isEmpty)
+        #expect(listed(isConnected: false).isEmpty)
+    }
+
+    @Test("Renaming a connection counts as a change, since its resources are titled with its name")
+    func renamingChangesTheList() {
+        #expect(listed(name: "Shop") != listed(name: "Store"))
     }
 }
 
@@ -466,6 +569,23 @@ enum SubscriptionFixtures {
 
     static var deniedUri: String {
         ResourcesUriRoute.schemaUri(connectionId: denied)
+    }
+
+    static func stream(_ id: JsonRpcId) -> MCPSubscriptionStream {
+        guard let subscriptionId = MCPSubscriptionId(requestId: id) else {
+            preconditionFailure("A subscription needs a request id")
+        }
+        return MCPSubscriptionStream(subscriptionId: subscriptionId)
+    }
+
+    static func registry(
+        _ connected: @escaping @Sendable () async -> Set<UUID>,
+        activeProject: @escaping MCPActiveProjectScopeProvider = { nil }
+    ) -> MCPSubscriptionRegistry {
+        MCPSubscriptionRegistry(
+            listedConnections: { Set(await connected().map { MCPListedConnection(id: $0, name: $0.uuidString) }) },
+            activeProjectScope: activeProject
+        )
     }
 
     static func principal(connectionAccess: ConnectionAccess = .all) -> MCPPrincipal {

@@ -1054,7 +1054,7 @@ targets:
       principalClass: CloudflareR2SQLPlugin
     dependencies:
       - package: TableProCore
-        products: [TableProR2SQLCore, TableProSQLGrammar]
+        products: [TableProR2SQLCore, TableProSQLGrammar, TableProWireIO]
 
   DuckDBDriver:
     templates: [DriverPlugin]
@@ -1130,8 +1130,13 @@ targets:
       folder: ElasticsearchDriverPlugin
       principalClass: ElasticsearchPlugin
     sources:
+      - Plugins/SharedHTTP
       - Plugins/SharedTLS
     dependencies:
+      - package: TableProCore
+        product: TableProHTTP
+      - package: TableProCore
+        product: TableProWireIO
       - package: TableProCore
         product: TableProElasticsearchCore
       - package: TableProCore
@@ -1382,8 +1387,13 @@ targets:
       folder: TypesenseDriverPlugin
       principalClass: TypesensePlugin
     sources:
+      - Plugins/SharedHTTP
       - Plugins/SharedTLS
     dependencies:
+      - package: TableProCore
+        product: TableProHTTP
+      - package: TableProCore
+        product: TableProWireIO
       - package: TableProCore
         product: TableProNumberFormatting
       - package: TableProCore
@@ -1411,6 +1421,8 @@ targets:
       principalClass: FirebasePlugin
     dependencies:
       - package: TableProCore
+        product: TableProWireIO
+      - package: TableProCore
         product: TableProGoogleCloud
       - package: TableProCore
         product: TableProFirebaseCore
@@ -1427,6 +1439,8 @@ targets:
     sources:
       - Plugins/SharedHTTP
     dependencies:
+      - package: TableProCore
+        product: TableProWireIO
       - package: TableProCore
         product: TableProQdrantCore
       - package: TableProCore

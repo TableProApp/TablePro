@@ -14,9 +14,10 @@ public enum AssistantAvailability
 
 // What one workspace's assistant may send: the provider Settings names and the connection's policy, both read again
 // before every request, and the answer under Ask each time, which holds for the place it named until the workspace
-// disconnects.
+// disconnects. Agent mode's other connections are answered for one by one.
 public sealed class AssistantAccess(Func<AiSettings?> settings, Func<AiPolicy> policy)
 {
+    private readonly HashSet<(Guid Connection, string Server, Destination Destination)> _others = [];
     private Destination? _granted;
     private bool _asking;
 
@@ -74,7 +75,41 @@ public sealed class AssistantAccess(Func<AiSettings?> settings, Func<AiPolicy> p
             _granted = Destination.Of(askedFor);
         }
 
-        return IsGranted;
+        // A policy that opened up while it was asked does not turn a no into a yes.
+        return allowed && IsGranted;
+    }
+
+    // What was allowed to go to one of them may go to the other.
+    public static bool IsOnePlace(AiSettings first, AiSettings second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        return Destination.Of(first) == Destination.Of(second);
+    }
+
+    // Agent mode wants another connection that asks first. The answer is for that connection to that server and for
+    // the place the question named, so the grant of this one says nothing about it.
+    public async Task<bool> PermitOtherAsync(Guid connection, string server, Func<AiSettings, Task<bool>> ask)
+    {
+        ArgumentNullException.ThrowIfNull(ask);
+        if (!IsGranted || settings() is not { } askedFor)
+        {
+            return false;
+        }
+
+        var destination = Destination.Of(askedFor);
+        if (_others.Contains((connection, server, destination)))
+        {
+            return true;
+        }
+
+        if (!await ask(askedFor).ConfigureAwait(true) || !IsGranted || Current() != destination)
+        {
+            return false;
+        }
+
+        _others.Add((connection, server, destination));
+        return true;
     }
 
     private Destination? Current() => settings() is { } now ? Destination.Of(now) : null;

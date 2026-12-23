@@ -63,20 +63,27 @@ public sealed record AiConversationStart(string System, IReadOnlyList<string> De
 public sealed record AiFailure(string? Host, int? Status, AiProvider? Provider, string? Detail);
 
 // A write the agent wants to run. Database is null for the connection's own; Destructive drops, empties or rewrites
-// a whole table. The pane asks about it, apart from the MCP server's own window consent.
+// a whole table. Connection is as its session was dialed, which an edit saved since then does not change. The pane
+// asks about it, apart from the MCP server's own window consent.
 public sealed record AiWriteRequest(
     ulong Id,
-    Guid ConnectionId,
-    string ConnectionName,
+    SavedConnection Connection,
     string? Database,
     string Sql,
     bool Destructive);
+
+// The agent wants a connection the conversation is not about, whose AI policy asks first. Connection is as its open
+// session was dialed, or as it is saved when it is closed.
+public sealed record AiConnectionRequest(ulong Id, SavedConnection Connection);
 
 // The core calls each on a thread it lets block, so the pane may wait on its UI thread for the answer.
 public interface IAiApprover
 {
     // False when the user denies the write, and once Withdraw names the request.
     bool Approve(AiWriteRequest request);
+
+    // Asked at most once a reply for each connection, before anything of it is read.
+    bool ApproveConnection(AiConnectionRequest request);
 
     // The reply ended before the question was answered, so its card comes down.
     void Withdraw(ulong requestId);
@@ -180,7 +187,7 @@ public sealed class AiAssistant
     }
 
     // Agent mode: the model runs the MCP tools in rounds until a final answer. host opens connections as the picker
-    // does; approver answers writes in the pane. projectId scopes the connections the tools see, null for all.
+    // does; approver answers its questions in the pane. projectId scopes the connections the tools see, null for all.
     // Returns at once, like Reply; a refusal or failed request is the reply's Failed event.
     public AiReply ReplyAgentic(
         DatabaseSession session,
@@ -215,9 +222,20 @@ internal sealed class AiApproverAdapter(IAiApprover approver) : Native.AiApprove
     {
         try
         {
-            return Guid.TryParse(request.ConnectionId, out var id)
-                && approver.Approve(new AiWriteRequest(
-                    request.Id, id, request.ConnectionName, request.Database, request.Sql, request.Destructive));
+            return approver.Approve(new AiWriteRequest(
+                request.Id, Mapping.Connection(request.Connection), request.Database, request.Sql, request.Destructive));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
+    public bool ApproveConnection(Native.AiConnectionRequest request)
+    {
+        try
+        {
+            return approver.ApproveConnection(new AiConnectionRequest(request.Id, Mapping.Connection(request.Connection)));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

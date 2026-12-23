@@ -40,7 +40,7 @@ pub async fn execute_query(
     args: QueryArgs,
     cancel: CancellationToken,
 ) -> Result<String, ToolError> {
-    let connection = context.connection(&args.connection_id)?;
+    let connection = context.connection(&args.connection_id, &cancel).await?;
     let limit = row_limit(args.max_rows, "max_rows")?;
     let timeout = timeout(args.timeout_seconds)?;
     if args.query.len() > MAX_QUERY_BYTES {
@@ -96,7 +96,7 @@ pub async fn execute_query(
             }
             // A level the user changed while the question was open
             // applies to the answer.
-            let now = context.connection(&args.connection_id)?;
+            let now = context.connection(&args.connection_id, &cancel).await?;
             if let ExternalGate::Refuse(reason) = now.external_access.gate(session.safe_mode(), access) {
                 return Err(refusal(&now, reason));
             }
@@ -308,7 +308,7 @@ pub async fn browse_table(
     args: BrowseArgs,
     cancel: CancellationToken,
 ) -> Result<String, ToolError> {
-    let connection = context.connection(&args.connection_id)?;
+    let connection = context.connection(&args.connection_id, &cancel).await?;
     let limit = row_limit(args.limit, "limit")?;
     let filter = filter_set(&args.filters, args.logic)?;
     let session = context.session(&connection).await?;
@@ -377,7 +377,7 @@ pub async fn count_rows(
     args: CountArgs,
     cancel: CancellationToken,
 ) -> Result<String, ToolError> {
-    let connection = context.connection(&args.connection_id)?;
+    let connection = context.connection(&args.connection_id, &cancel).await?;
     let filter = filter_set(&args.filters, args.logic)?;
     let session = context.session(&connection).await?;
     let table = TableRef::new(args.schema, args.table);

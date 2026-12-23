@@ -9,7 +9,7 @@
     reason = "requests are written with json!, and a request's key order means nothing to the server"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,7 +21,7 @@ use serde_json::{Value as Json, json};
 use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::{
-    ConnectEnvironment, ExternalAccess, FileEndpoint, LivenessPolicy, ResultEvent, ResultSink, RunOptions,
+    AiPolicy, ConnectEnvironment, ExternalAccess, FileEndpoint, LivenessPolicy, ResultEvent, ResultSink, RunOptions,
     SafeModeLevel, SinkFlow, TableRef, TlsConfig, UserSql, WorkspaceSettings,
 };
 use tablepro_driver_sqlite::SqliteDriver;
@@ -65,6 +65,9 @@ struct TestHost {
     asked: Mutex<Vec<WriteApproval>>,
     recorded: Mutex<Vec<NewEntry>>,
     active_project: Mutex<Option<Uuid>>,
+    refuses: Mutex<HashSet<Uuid>>,
+    // The user answers yes, and sets the connection to Never before they do.
+    turns_never: Mutex<Option<(ConnectionStore, Uuid)>>,
 }
 
 #[async_trait]
@@ -87,6 +90,18 @@ impl McpHost for TestHost {
 
     fn active_project(&self) -> Option<Uuid> {
         *self.active_project.lock().expect("active project")
+    }
+
+    async fn may_use(&self, connection: &SavedConnection, _cancel: &CancellationToken) -> bool {
+        if let Some((store, id)) = self.turns_never.lock().expect("turns never").take() {
+            assert_eq!(connection.id, id);
+            let connection = SavedConnection {
+                ai_policy: AiPolicy::Never,
+                ..connection.clone()
+            };
+            store.upsert_blocking(connection).expect("the policy saved");
+        }
+        !self.refuses.lock().expect("refuses").contains(&connection.id)
     }
 
     async fn open(&self, _connection: SavedConnection) -> OpenOutcome {
@@ -131,7 +146,7 @@ fn saved(id: Uuid, name: &str, file: &Path, access: ExternalAccess) -> SavedConn
         tls: TlsConfig::disabled(),
         safe_mode: SafeModeLevel::Silent,
         external_access: access,
-        ai_policy: tablepro_core::AiPolicy::Ask,
+        ai_policy: AiPolicy::Ask,
         query_timeout_secs: None,
         auth_mode: tablepro_core::AuthMode::Password,
         ssh: None,
@@ -629,6 +644,116 @@ async fn a_blocked_connection_is_not_listed_and_does_not_exist() {
     assert_eq!(listed["connections"][1]["safe_mode"], "read_only");
     assert!(blocked_failed);
     assert!(blocked.starts_with("not_found:"), "{blocked}");
+}
+
+async fn save_with_policy(harness: &Harness, id: Uuid, policy: AiPolicy) {
+    let mut connection = harness
+        .store
+        .load_blocking()
+        .expect("the saved connections")
+        .iter()
+        .find(|connection| connection.id == id)
+        .cloned()
+        .expect("a saved connection");
+    connection.ai_policy = policy;
+    harness.store.upsert_blocking(connection).expect("the policy saved");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_connection_kept_from_ai_is_not_listed_and_no_tool_finds_it() {
+    let harness = harness().await;
+    harness.host.approves.store(true, Ordering::SeqCst);
+    save_with_policy(&harness, harness.ids.writable, AiPolicy::Never).await;
+    let id = harness.ids.writable.to_string();
+    let calls = [
+        ("connect", json!({ "connection_id": id })),
+        ("list_databases", json!({ "connection_id": id })),
+        ("list_schemas", json!({ "connection_id": id })),
+        ("list_tables", json!({ "connection_id": id })),
+        ("describe_table", json!({ "connection_id": id, "table": "orders" })),
+        ("get_table_ddl", json!({ "connection_id": id, "table": "orders" })),
+        ("browse_table", json!({ "connection_id": id, "table": "orders" })),
+        ("count_rows", json!({ "connection_id": id, "table": "orders" })),
+        (
+            "execute_query",
+            json!({ "connection_id": id, "query": "SELECT * FROM orders" }),
+        ),
+        (
+            "execute_query",
+            json!({ "connection_id": id, "query": "DELETE FROM orders" }),
+        ),
+        (
+            "export_data",
+            json!({ "connection_id": id, "format": "csv", "tables": ["orders"] }),
+        ),
+    ];
+
+    assert_eq!(listed_names(&harness).await, ["Closed", "Locked", "Readable"]);
+    let mut named: Vec<&str> = calls
+        .iter()
+        .map(|(tool, _)| *tool)
+        .chain(["list_connections"])
+        .collect();
+    named.sort_unstable();
+    named.dedup();
+    let mut offered: Vec<String> = tablepro_mcp::catalog()
+        .into_iter()
+        .map(|tool| tool.name.into())
+        .collect();
+    offered.sort_unstable();
+    assert_eq!(named, offered, "a tool the test does not call");
+    for (tool, arguments) in calls {
+        let (failed, text) = call(&harness, tool, arguments).await;
+
+        assert!(failed, "{tool}: {text}");
+        assert_eq!(text, format!("not_found: no connection has the id {id}"), "{tool}");
+    }
+    assert!(harness.host.asked.lock().expect("asked").is_empty());
+    assert_eq!(order_count(&harness).await, 3);
+
+    for policy in [AiPolicy::Ask, AiPolicy::AppDefault, AiPolicy::Allow] {
+        save_with_policy(&harness, harness.ids.writable, policy).await;
+        assert_eq!(
+            listed_names(&harness).await,
+            ["Closed", "Locked", "Readable", "Writable"],
+            "{policy:?}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_host_that_refuses_a_connection_stops_every_call_that_names_it() {
+    let harness = harness().await;
+    let readable = harness.ids.readable;
+    harness.host.refuses.lock().expect("refuses").insert(readable);
+
+    let (failed, text) = call(
+        &harness,
+        "browse_table",
+        json!({ "connection_id": readable.to_string(), "table": "orders" }),
+    )
+    .await;
+
+    assert!(failed);
+    assert!(text.starts_with("user_cancelled:"), "{text}");
+    assert!(listed_names(&harness).await.contains(&"Readable".to_owned()));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_policy_set_to_never_while_the_question_was_open_applies_to_the_answer() {
+    let harness = harness().await;
+    let readable = harness.ids.readable;
+    *harness.host.turns_never.lock().expect("turns never") = Some((harness.store.clone(), readable));
+
+    let (failed, text) = call(
+        &harness,
+        "browse_table",
+        json!({ "connection_id": readable.to_string(), "table": "orders" }),
+    )
+    .await;
+
+    assert!(failed);
+    assert!(text.starts_with("not_found:"), "{text}");
 }
 
 async fn listed_names(harness: &Harness) -> Vec<String> {

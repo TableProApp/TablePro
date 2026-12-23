@@ -9,28 +9,38 @@ public final class MCPSubscriptionEventSource {
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "MCP.Subscriptions")
 
     private weak var registry: MCPSubscriptionRegistry?
-    private var cancellables: Set<AnyCancellable> = []
-    private var connectedConnections: Set<UUID> = []
+    private let appEvents: AppEvents
+    private let projectScopeChanged: AnyPublisher<Void, Never>
+    private var listObservation: AnyCancellable?
     private var schemaGenerations: [UUID: Int] = [:]
     private var observationGeneration = 0
     private var isObserving = false
 
-    public init(registry: MCPSubscriptionRegistry) {
+    init(
+        registry: MCPSubscriptionRegistry,
+        appEvents: AppEvents = .shared,
+        projectScopeChanged: AnyPublisher<Void, Never> = ConnectionScope.shared.scopedSetChanged
+    ) {
         self.registry = registry
+        self.appEvents = appEvents
+        self.projectScopeChanged = projectScopeChanged
     }
 
     public func start() {
         guard !isObserving else { return }
         isObserving = true
-        connectedConnections = MCPSubscriptionVisibility.visibleConnectedConnectionIds()
         schemaGenerations = SchemaService.shared.generations
 
-        AppEvents.shared.connectionStatusChanged
+        // Everything that decides which connections `resources/list` names. The registry compares what each client
+        // was last told, so an event that changed nothing sends nothing.
+        listObservation = appEvents.connectionStatusChanged.map { _ in () }
+            .merge(
+                with: appEvents.connectionUpdated.map { _ in () },
+                appEvents.aiSettingsChanged,
+                projectScopeChanged
+            )
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.handleConnectionStatusChange()
-            }
-            .store(in: &cancellables)
+            .sink { [weak self] in self?.publish(.resourcesListChanged) }
 
         armSchemaObservation()
         Self.logger.debug("Subscription event source started")
@@ -40,18 +50,9 @@ public final class MCPSubscriptionEventSource {
         guard isObserving else { return }
         isObserving = false
         observationGeneration &+= 1
-        cancellables.removeAll()
-        connectedConnections = []
+        listObservation = nil
         schemaGenerations = [:]
         Self.logger.debug("Subscription event source stopped")
-    }
-
-    private func handleConnectionStatusChange() {
-        guard isObserving else { return }
-        let current = MCPSubscriptionVisibility.visibleConnectedConnectionIds()
-        guard current != connectedConnections else { return }
-        connectedConnections = current
-        publish(.resourcesListChanged)
     }
 
     private func armSchemaObservation() {

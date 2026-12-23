@@ -51,7 +51,8 @@ public actor MCPInflightRegistry {
         let startedAt: Date
     }
 
-    private var entries: [MCPInflightKey: Entry] = [:]
+    // Two clients that share one token can send the same request id, and both have to end with the token.
+    private var entries: [MCPInflightKey: [Entry]] = [:]
 
     public init() {}
 
@@ -64,19 +65,23 @@ public actor MCPInflightRegistry {
         method: String,
         startedAt: Date
     ) -> Bool {
-        let displaced = entries[key] != nil
-        entries[key] = Entry(token: token, tokenId: tokenId, clientId: clientId, method: method, startedAt: startedAt)
-        return !displaced
+        let isFirst = entries[key] == nil
+        entries[key, default: []].append(
+            Entry(token: token, tokenId: tokenId, clientId: clientId, method: method, startedAt: startedAt)
+        )
+        return isFirst
     }
 
     public func remove(key: MCPInflightKey, token: MCPCancellationToken) {
-        guard let entry = entries[key], entry.token === token else { return }
-        entries.removeValue(forKey: key)
+        _ = takeEntries(for: key) { $0.token === token }
     }
 
+    // When two clients that share a token have the same request id in flight, the key can't say whose request to stop.
+    // Neither stops: ending the other client's request is worse than leaving this one running.
     @discardableResult
     public func cancel(key: MCPInflightKey, reason: MCPCancellationReason) async -> Bool {
-        guard let entry = entries.removeValue(forKey: key) else { return false }
+        guard let matching = entries[key], matching.count == 1, let entry = matching.first else { return false }
+        entries.removeValue(forKey: key)
         await entry.token.cancel(reason: reason)
         return true
     }
@@ -106,18 +111,26 @@ public actor MCPInflightRegistry {
     }
 
     public func count() -> Int {
-        entries.count
+        entries.values.reduce(0) { $0 + $1.count }
     }
 
     private func cancelMatching(
         reason: MCPCancellationReason,
         where predicate: (MCPInflightKey, Entry) -> Bool
     ) async -> Int {
-        let matching = entries.filter { predicate($0.key, $0.value) }
-        for (key, entry) in matching {
-            entries.removeValue(forKey: key)
+        let matching = entries.keys.flatMap { key in
+            takeEntries(for: key) { predicate(key, $0) }
+        }
+        for entry in matching {
             await entry.token.cancel(reason: reason)
         }
         return matching.count
+    }
+
+    private func takeEntries(for key: MCPInflightKey, where predicate: (Entry) -> Bool) -> [Entry] {
+        guard let current = entries[key] else { return [] }
+        let kept = current.filter { !predicate($0) }
+        entries[key] = kept.isEmpty ? nil : kept
+        return current.filter(predicate)
     }
 }

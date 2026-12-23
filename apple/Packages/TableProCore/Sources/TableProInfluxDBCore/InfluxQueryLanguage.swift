@@ -152,4 +152,13 @@ enum InfluxQLText {
         }
         return !scalars.contains(";")
     }
+
+    // A plain SELECT from one name. A regex, a list, a subquery and a SHOW can each answer with several measurements.
+    static func readsOneMeasurement(_ text: String) -> Bool {
+        InfluxNeutralCode.code(of: text).range(
+            of: #"(?is)^SELECT\b(?:(?!\bFROM\b).)*\bFROM\s+[^,\s/();]+"#
+                + #"(?:\s+(?:WHERE|GROUP|ORDER|LIMIT|OFFSET|SLIMIT|SOFFSET|TZ)\b(?:(?!\bFROM\b).)*)?[\s;]*$"#,
+            options: .regularExpression
+        ) != nil
+    }
 }

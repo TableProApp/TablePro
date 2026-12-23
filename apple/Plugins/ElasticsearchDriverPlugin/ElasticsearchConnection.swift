@@ -8,7 +8,9 @@
 import Foundation
 import os
 import TableProElasticsearchCore
+import TableProHTTP
 import TableProPluginKit
+import TableProWireIO
 
 internal enum ElasticsearchError: Error, LocalizedError {
     case notConnected
@@ -40,6 +42,8 @@ internal struct ElasticsearchResponse {
     let statusCode: Int
     let json: Any?
     let rawText: String
+    // The read stopped at its row or byte limit, so the reply ends after the last hit kept.
+    var isCut = false
 }
 
 // A search can answer with a new point-in-time id, and the next request has to name the newest one.
@@ -263,10 +267,14 @@ internal final class ElasticsearchConnection: @unchecked Sendable {
         return (json["count"] as? Int) ?? 0
     }
 
-    func search(index: String?, body: [String: Any]) async throws -> ElasticsearchResponse {
+    func search(
+        index: String?,
+        body: [String: Any],
+        limit: JSONReplyLimit? = nil
+    ) async throws -> ElasticsearchResponse {
         let path = index.map { "/\(encode($0))/_search" } ?? "/_search"
         let bodyString = try serialize(body)
-        let response = try await request(method: "POST", path: path, body: bodyString, isRead: true)
+        let response = try await request(method: "POST", path: path, body: bodyString, isRead: true, limit: limit)
         guard response.statusCode == 200 else { throw mapError(response, fallback: "Search failed") }
         return response
     }
@@ -320,7 +328,8 @@ internal final class ElasticsearchConnection: @unchecked Sendable {
         method: String,
         path: String,
         body: String? = nil,
-        isRead: Bool? = nil
+        isRead: Bool? = nil,
+        limit: JSONReplyLimit? = nil
     ) async throws -> ElasticsearchResponse {
         let session: URLSession = try lock.withLock {
             guard let session = _session else { throw ElasticsearchError.notConnected }
@@ -340,7 +349,8 @@ internal final class ElasticsearchConnection: @unchecked Sendable {
                     to: nodes[index],
                     through: session,
                     timeoutInterval: queryTimeout.requestTimeoutInterval,
-                    taskBox: nil
+                    taskBox: nil,
+                    limit: limit
                 )
                 if isLastAttempt || !isRead
                     || !ElasticsearchFailover.nodeUnavailable(statusCode: response.statusCode) {
@@ -374,7 +384,8 @@ internal final class ElasticsearchConnection: @unchecked Sendable {
         to node: ElasticsearchNode,
         through session: URLSession,
         timeoutInterval: TimeInterval,
-        taskBox: PluginURLSessionTaskBox?
+        taskBox: PluginURLSessionTaskBox?,
+        limit: JSONReplyLimit? = nil
     ) async throws -> ElasticsearchResponse {
         // A console path such as `//other.example/x` resolves to another host, which would get the
         // Authorization header.
@@ -398,7 +409,12 @@ internal final class ElasticsearchConnection: @unchecked Sendable {
         urlRequest.timeoutInterval = timeoutInterval
 
         let dataAndResponse: (Data, URLResponse)
-        if let taskBox {
+        var isCut = false
+        if let limit {
+            let (reply, response) = try await performLimited(urlRequest, through: session, limit: limit)
+            dataAndResponse = (reply.body, response)
+            isCut = reply.isCut
+        } else if let taskBox {
             dataAndResponse = try await withTaskCancellationHandler {
                 try await perform(urlRequest, through: session, taskBox: taskBox)
             } onCancel: {
@@ -415,7 +431,25 @@ internal final class ElasticsearchConnection: @unchecked Sendable {
 
         let json = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
         let rawText = String(data: data, encoding: .utf8) ?? ""
-        return ElasticsearchResponse(statusCode: httpResponse.statusCode, json: json, rawText: rawText)
+        return ElasticsearchResponse(statusCode: httpResponse.statusCode, json: json, rawText: rawText, isCut: isCut)
+    }
+
+    // The task delegate leaves the certificate to the session's own, as a task without one does.
+    private func performLimited(
+        _ request: URLRequest,
+        through session: URLSession,
+        limit: JSONReplyLimit
+    ) async throws -> (LimitedJSONReply, URLResponse) {
+        let delegate = PluginTrackedTaskDelegate(registry: inFlight)
+        defer { delegate.finish() }
+        do {
+            return try await session.limitedJSONReply(
+                for: request, delegate: delegate, startGate: delegate.startGate, limit: limit
+            )
+        } catch let error as URLError where error.code == .cancelled {
+            let refusal: Error? = tlsDelegate.takeRefusal()
+            throw refusal ?? ElasticsearchError.requestCancelled
+        }
     }
 
     private func perform(

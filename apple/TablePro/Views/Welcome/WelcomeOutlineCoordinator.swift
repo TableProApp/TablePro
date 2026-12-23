@@ -266,14 +266,29 @@ internal final class WelcomeOutlineCoordinator: NSObject, NSOutlineViewDataSourc
         guard selectFirstRow else { return }
         // SwiftUI hands over a new revision on its next update pass, after this call has picked a row.
         update(revision: viewModel.outlineRevision)
-        guard outlineView.selectedRowIndexes.isEmpty else { return }
-        let firstSelectable = (0..<outlineView.numberOfRows).first { index in
-            guard let item = outlineView.item(atRow: index) as? WelcomeOutlineItem else { return false }
-            return !item.isSection
+        // A search asks for a connection: not the group above it, nor a row selected before the search that it still shows.
+        if viewModel.query.hasTextTerm {
+            // A group folded since the search ran hides its matches.
+            applyExpansion()
+            if let connection = firstRow(in: outlineView, where: \.isConnection) {
+                select(connection, in: outlineView)
+                return
+            }
         }
-        guard let firstSelectable else { return }
-        outlineView.selectRowIndexes(IndexSet(integer: firstSelectable), byExtendingSelection: false)
-        outlineView.scrollRowToVisible(firstSelectable)
+        guard outlineView.selectedRowIndexes.isEmpty,
+              let first = firstRow(in: outlineView, where: { !$0.isSection }) else { return }
+        select(first, in: outlineView)
+    }
+
+    private func firstRow(in outlineView: NSOutlineView, where matches: (WelcomeOutlineItem) -> Bool) -> Int? {
+        (0..<outlineView.numberOfRows).first { row in
+            (outlineView.item(atRow: row) as? WelcomeOutlineItem).map(matches) ?? false
+        }
+    }
+
+    private func select(_ row: Int, in outlineView: NSOutlineView) {
+        outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        outlineView.scrollRowToVisible(row)
     }
 
     // MARK: - Menu

@@ -123,9 +123,9 @@ internal final class InfluxDBConnection: @unchecked Sendable {
             throw InfluxError.notConnected
         }
         let chunks = InfluxDBHTTPChunks(task: task)
-        taskBox.set(task)
-        task.resume()
         try await withTaskCancellationHandler {
+            taskBox.set(task)
+            task.resume()
             do {
                 try await chunks.forEachChunk(body)
             } catch let error as URLError where error.code == .cancelled {

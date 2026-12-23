@@ -10,7 +10,7 @@ use tablepro_core::{
     APPLICATION_NAME, ConfigError, ConnectEnvironment, Credentials, DriverError, LivenessPolicy, LossPhase,
     NetworkTarget, TimeoutPhase, TlsFailure, Transport, TransportError, TransportStream,
 };
-use tablepro_net::tls::{TlsSetupError, build_client_config};
+use tablepro_net::tls::{CertificateRequests, TlsSetupError, build_client_config};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_rustls::TlsConnector;
 
@@ -34,6 +34,7 @@ pub(crate) struct RedisEndpoint {
 struct TlsSetup {
     connector: TlsConnector,
     server_name: ServerName<'static>,
+    certificate_requests: CertificateRequests,
 }
 
 impl RedisEndpoint {
@@ -48,7 +49,8 @@ impl RedisEndpoint {
             .set_db(i64::from(database))
             .set_lib_name(APPLICATION_NAME, &environment.client_version);
         let tls = match build_client_config(&target.tls).map_err(setup_error)? {
-            Some(config) => Some(TlsSetup {
+            Some(mut config) => Some(TlsSetup {
+                certificate_requests: CertificateRequests::watch(&mut config),
                 connector: TlsConnector::from(config),
                 server_name: ServerName::try_from(target.tls_server_name().to_owned())
                     .map_err(|_| ConfigError::InvalidServerName)?,
@@ -77,6 +79,7 @@ impl RedisEndpoint {
     /// server's client list, with its client id read.
     pub(crate) async fn open(&self) -> Result<Link, DriverError> {
         let slot = TlsFailureSlot::default();
+        let attempt = self.tls.as_ref().map(|tls| tls.certificate_requests.attempt());
         let opened = self.login(&slot).await;
         match (opened, slot.get()) {
             (Err(DriverError::ConnectionLost { .. }), Some((failure, detail))) => {
@@ -85,6 +88,10 @@ impl RedisEndpoint {
             (Err(lost @ DriverError::ConnectionLost { .. }), None) if self.tls.is_none() => {
                 Err(self.refused_in_the_clear(lost).await)
             }
+            (Err(error), None) => Err(match attempt {
+                Some(attempt) => attempt.explain(error),
+                None => error,
+            }),
             (opened, _) => opened,
         }
     }
@@ -312,6 +319,41 @@ mod tests {
                 }
             ),
             "{error:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_that_hangs_up_for_want_of_a_certificate_is_a_tls_failure() {
+        use tablepro_core::{NetworkEndpoint, TlsConfig};
+        use tablepro_net::DirectTcpTransport;
+        use tablepro_test_fixtures::{CertificateAsker, PkiFile, TestPki};
+
+        let pki = TestPki::generate().unwrap();
+        let server = CertificateAsker::start(&pki).await.unwrap();
+        let liveness = LivenessPolicy::DESKTOP;
+        let address = NetworkEndpoint::new("127.0.0.1", server.address().port()).unwrap();
+        let target = NetworkTarget {
+            transport: Arc::new(DirectTcpTransport::new(address, &liveness)),
+            credentials: password("", ""),
+            database: None,
+            tls: TlsConfig {
+                ca_file: Some(pki.path(PkiFile::Ca)),
+                server_name: Some(TestPki::SERVER_NAMES[0].to_owned()),
+                ..TlsConfig::verify_full()
+            },
+            options: Default::default(),
+        };
+        let endpoint = RedisEndpoint::new(&target, liveness, &ConnectEnvironment::new("test")).unwrap();
+
+        let refused = endpoint.open().await.err();
+
+        assert!(
+            matches!(
+                &refused,
+                Some(DriverError::Tls { failure: TlsFailure::HandshakeRejected, detail })
+                    if detail.contains("client certificate")
+            ),
+            "{refused:?}"
         );
     }
 }

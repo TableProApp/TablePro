@@ -10,6 +10,7 @@ import os
 import TableProDocumentPath
 import TableProElasticsearchCore
 import TableProPluginKit
+import TableProWireIO
 
 extension ElasticsearchPluginDriver {
     func execute(query: String) async throws -> PluginQueryResult {
@@ -49,8 +50,9 @@ extension ElasticsearchPluginDriver {
 
     // MARK: - Byte-Limited Reads
 
-    // A search past the result window under a byte limit walks a point in time a page at a time and keeps the hit that
-    // crosses the limit. Any other request is sent once as written, and its reply is read whole and cut.
+    // A search under a byte limit keeps the hit that crosses it. Past the result window it walks a point in time a page
+    // at a time; within it, and in the console, the reply to the one request is read only up to that hit. A reply that
+    // is not hits alone is read whole.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -72,13 +74,28 @@ extension ElasticsearchPluginDriver {
         byteLimit: Int
     ) async throws -> PluginQueryResult {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if parameters == nil, let conn = connection, ElasticsearchQueryBuilder.isTaggedQuery(trimmed) {
+        if parameters == nil, let conn = connection {
             let startTime = Date()
-            let parsed = try parsedSearch(trimmed)
-            if parsed.from + parsed.size > Self.maxResultWindow {
-                return try await executeBoundedDeepSearch(
-                    parsed, conn: conn, rowCap: rowCap, byteLimit: byteLimit, startTime: startTime
+            if ElasticsearchQueryBuilder.isTaggedQuery(trimmed) {
+                let parsed = try parsedSearch(trimmed)
+                if parsed.from + parsed.size > Self.maxResultWindow {
+                    return try await executeBoundedDeepSearch(
+                        parsed, conn: conn, rowCap: rowCap, byteLimit: byteLimit, startTime: startTime
+                    )
+                }
+                let result = try await executeSearch(trimmed, conn: conn, length: .display, startTime: startTime) { mapping in
+                    Self.hitLimit(rowCap: rowCap, byteLimit: byteLimit, mappingColumns: mapping)
+                }
+                return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+            }
+            if !ElasticsearchStatementGenerator.isTaggedStatement(trimmed),
+               let request = ElasticsearchConsoleParser.parse(trimmed),
+               ElasticsearchHitReply.isAllOf(method: request.method, path: request.path, body: request.body) {
+                let result = try await executeConsole(
+                    trimmed, conn: conn, length: .display, startTime: startTime,
+                    limit: Self.hitLimit(rowCap: rowCap, byteLimit: byteLimit, mappingColumns: [])
                 )
+                return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
             }
         }
         let whole = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
@@ -148,6 +165,17 @@ extension ElasticsearchPluginDriver {
         }
         await conn.closePointInTime(id: pit.id)
         return window
+    }
+
+    private static func hitLimit(
+        rowCap: Int?,
+        byteLimit: Int,
+        mappingColumns: [ElasticsearchColumn]
+    ) -> JSONReplyLimit {
+        let nestedParents = ElasticsearchMappingFlattener.nestedParents(from: mappingColumns)
+        return ElasticsearchHitReply.limit(rowCap: rowCap, byteLimit: byteLimit) { hit in
+            hitBytes(hit, mappingColumns: mappingColumns, nestedParents: nestedParents)
+        }
     }
 
     // The cells the grid shows for the hit, as `PluginReadBudget` counts them.
@@ -310,7 +338,8 @@ extension ElasticsearchPluginDriver {
         _ query: String,
         conn: ElasticsearchConnection,
         length: ElasticsearchMappingFlattener.CellLength,
-        startTime: Date
+        startTime: Date,
+        limitedTo limit: (_ mappingColumns: [ElasticsearchColumn]) -> JSONReplyLimit? = { _ in nil }
     ) async throws -> PluginQueryResult {
         let parsed = try parsedSearch(query)
 
@@ -326,10 +355,15 @@ extension ElasticsearchPluginDriver {
         fields=\(fields.map { "\($0.key):\($0.value.type)\($0.value.hasKeywordSubfield ? "+kw" : "")" }.sorted().joined(separator: ","), privacy: .private(mask: .hash))
         """)
 
-        let hits = try await fetchHits(index: parsed.index, parsed: parsed, fields: fields, conn: conn)
+        let (hits, isCut) = try await fetchHits(
+            index: parsed.index, parsed: parsed, fields: fields, conn: conn, limit: limit(mappingColumns)
+        )
         rememberArrayText(in: hits, index: parsed.index, mappingColumns: mappingColumns)
 
-        return renderHits(hits, mappingColumns: mappingColumns, fields: fields, length: length, startTime: startTime)
+        return renderHits(
+            hits, mappingColumns: mappingColumns, fields: fields, length: length, startTime: startTime,
+            isTruncated: isCut
+        )
     }
 
     private func parsedSearch(_ query: String) throws -> ElasticsearchParsedSearch {
@@ -347,20 +381,21 @@ extension ElasticsearchPluginDriver {
         index: String,
         parsed: ElasticsearchParsedSearch,
         fields: [String: ElasticsearchFieldInfo],
-        conn: ElasticsearchConnection
-    ) async throws -> [[String: Any]] {
+        conn: ElasticsearchConnection,
+        limit: JSONReplyLimit?
+    ) async throws -> (hits: [[String: Any]], isCut: Bool) {
         if parsed.from + parsed.size <= Self.maxResultWindow {
             var body = ElasticsearchQueryBuilder.searchBody(
                 for: parsed, fields: fields, size: parsed.size, supportsCaseInsensitive: supportsCaseInsensitiveSearch
             )
             body["from"] = parsed.from
             Self.logger.debug("POST /\(index, privacy: .private(mask: .hash))/_search body=\(Self.jsonString(body), privacy: .private)")
-            let response = try await conn.search(index: index, body: body)
+            let response = try await conn.search(index: index, body: body, limit: limit)
             let hits = extractHits(response)
             Self.logger.debug("_search returned \(hits.count) hit(s) for index=\(index, privacy: .private(mask: .hash))")
-            return hits
+            return (hits, response.isCut)
         }
-        return try await deepFetchHits(index: index, parsed: parsed, fields: fields, conn: conn)
+        return (try await deepFetchHits(index: index, parsed: parsed, fields: fields, conn: conn), false)
     }
 
     private func deepFetchHits(
@@ -481,7 +516,8 @@ extension ElasticsearchPluginDriver {
         _ input: String,
         conn: ElasticsearchConnection,
         length: ElasticsearchMappingFlattener.CellLength,
-        startTime: Date
+        startTime: Date,
+        limit: JSONReplyLimit? = nil
     ) async throws -> PluginQueryResult {
         guard let request = ElasticsearchConsoleParser.parse(input) else {
             throw ElasticsearchError.invalidResponse(
@@ -489,7 +525,9 @@ extension ElasticsearchPluginDriver {
             )
         }
 
-        let response = try await conn.request(method: request.method, path: request.path, body: request.body)
+        let response = try await conn.request(
+            method: request.method, path: request.path, body: request.body, limit: limit
+        )
         guard (200..<300).contains(response.statusCode) else {
             throw mapWriteError(response)
         }
@@ -502,7 +540,9 @@ extension ElasticsearchPluginDriver {
            json["aggregations"] == nil,
            json["suggest"] == nil {
             let hits = extractHits(response)
-            return renderHits(hits, mappingColumns: [], fields: [:], length: length, startTime: startTime)
+            return renderHits(
+                hits, mappingColumns: [], fields: [:], length: length, startTime: startTime, isTruncated: response.isCut
+            )
         }
         if let rows = response.json as? [[String: Any]] {
             return renderObjects(rows, length: length, startTime: startTime)

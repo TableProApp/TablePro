@@ -10,7 +10,7 @@ struct ImportFromAppSheet: View {
     let onCancel: () -> Void
     let onDone: (ImportOutcome, ImportOrigin) -> Void
 
-    @StateObject private var sources = ForeignSourcePickerModel()
+    @StateObject private var sources: ForeignSourcePickerModel
     @State private var step: Step = .sourcePicker
     @State private var pendingCollect: PendingCollect?
 
@@ -27,7 +27,12 @@ struct ImportFromAppSheet: View {
         let request: ForeignImportRequest
     }
 
-    init(onCancel: @escaping () -> Void, onDone: @escaping (ImportOutcome, ImportOrigin) -> Void) {
+    init(
+        sources: @autoclosure @escaping () -> ForeignSourcePickerModel = ForeignSourcePickerModel(),
+        onCancel: @escaping () -> Void,
+        onDone: @escaping (ImportOutcome, ImportOrigin) -> Void
+    ) {
+        _sources = StateObject(wrappedValue: sources())
         self.onCancel = onCancel
         self.onDone = onDone
     }

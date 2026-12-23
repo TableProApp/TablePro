@@ -633,6 +633,7 @@ nonisolated extension MSSQLColumnRow {
             defaultValue: defaultValue,
             extra: isIdentity ? "IDENTITY" : nil,
             collation: collation,
+            comment: comment,
             identityKind: isIdentity ? .always : nil,
             isGenerated: isGenerated,
             generationExpression: nil,

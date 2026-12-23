@@ -25,7 +25,7 @@ pub(super) fn tls_message(failure: TlsFailure, detail: &str) -> String {
         ),
         TlsFailure::HandshakeRejected => {
             log_library_text(failure, detail);
-            crate::i18n::gettext("The server ended the secure handshake.")
+            crate::i18n::gettext("The server ended the secure handshake. It may require a client certificate.")
         }
         TlsFailure::CaFileInvalid => crate::i18n::gettext("The chosen CA certificate file could not be read."),
         TlsFailure::ClientIdentityInvalid => crate::i18n::gettext("The client certificate or key could not be read."),
