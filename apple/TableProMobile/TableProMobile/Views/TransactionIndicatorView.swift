@@ -129,6 +129,8 @@ struct TransactionIndicatorView: View {
             }
             .buttonStyle(.bordered)
             .modifier(TransactionButtonLabels(isCompact: iconOnly))
+            // The row shares its width with the spacer, which wrapped Roll Back onto two lines although it fits.
+            .fixedSize()
             // The bar sits outside the content a database switch disables, and a switch can replace the session.
             .disabled(isBusy || coordinator.isSwitching)
         }
