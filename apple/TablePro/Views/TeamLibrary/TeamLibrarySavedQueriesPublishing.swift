@@ -42,7 +42,7 @@ internal enum TeamLibrarySavedQueriesPublishing {
 
     private static func confirm(count: Int) async -> Bool {
         await AlertHelper.confirm(
-            title: String(localized: "Publish saved queries to your team?"),
+            title: String(localized: "Publish Saved Queries to Your Team?"),
             message: String(
                 format: String(
                     localized: "Your team will see the names and SQL of %d saved queries. Queries you published from this Mac and deleted since are removed from the team library."

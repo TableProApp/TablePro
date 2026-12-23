@@ -1,4 +1,5 @@
 import SwiftUI
+import TableProUIModels
 
 struct MCPTokenCreateFailure: Error, Equatable, Sendable {
     let message: String
@@ -138,20 +139,16 @@ struct MCPTokenCreateSheet: View {
             connections = ConnectionStorage.shared.loadConnections()
                 .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
-        .alert(
-            String(localized: "Couldn't Create the Token"),
-            isPresented: failureBinding,
-            presenting: failure
-        ) { failure in
-            Button(String(localized: "OK")) {
-                self.failure = nil
-                if failure.endsSheet {
-                    dismiss()
-                }
+        .errorAlert(Binding(
+            get: {
+                failure.map { ErrorPresentation(title: String(localized: "Couldn't Create the Token"), message: $0.message) }
+            },
+            set: { presentation in
+                guard presentation == nil, let answered = failure else { return }
+                failure = nil
+                if answered.endsSheet { dismiss() }
             }
-        } message: { failure in
-            Text(verbatim: failure.message)
-        }
+        ))
     }
 
     private var trimmedName: String {
@@ -160,17 +157,6 @@ struct MCPTokenCreateSheet: View {
 
     private var canGenerate: Bool {
         !isGenerating && !trimmedName.isEmpty && !(access == .selected && selectedConnectionIds.isEmpty)
-    }
-
-    private var failureBinding: Binding<Bool> {
-        Binding(
-            get: { failure != nil },
-            set: { isPresented in
-                if !isPresented {
-                    failure = nil
-                }
-            }
-        )
     }
 
     private func generate() {

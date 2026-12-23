@@ -194,6 +194,15 @@ final class AlertHelper {
         }
     }
 
+    // Ends an alert whose question no longer stands. Its completion still runs, with a response no button gives.
+    static func withdraw(_ alert: NSAlert) {
+        if let parent = alert.window.sheetParent {
+            parent.endSheet(alert.window, returnCode: .abort)
+        } else if NSApp.modalWindow === alert.window {
+            NSApp.stopModal(withCode: .abort)
+        }
+    }
+
     // MARK: - The kinds
 
     // A command the person chose: the verb takes Return and stays plain (HIG Alerts, the Empty Trash rule).
@@ -243,7 +252,7 @@ final class AlertHelper {
     }
 
     static func infoAlert(title: String, message: String) -> NSAlert {
-        makeAlert(AlertContent(title: title, message: message, kind: .acknowledge, style: .informational))
+        makeAlert(AlertContent(title: title, message: message, kind: .acknowledge(), style: .informational))
     }
 
     // MARK: - Approvals

@@ -7,20 +7,23 @@ import Combine
 import Foundation
 import TableProConnectionLibrary
 
+// One question for Welcome's list and the editor.
 struct ConnectionDeleteConfirmation: Equatable {
-    let connectionName: String
+    let connectionNames: [String]
     let deletesLinkedSavedQueries: Bool
 
-    var title: String { String(localized: "Delete Connection") }
+    var title: String {
+        guard connectionNames.count == 1, let name = connectionNames.first else {
+            return String(format: String(localized: "Delete %lld Connections?"), connectionNames.count)
+        }
+        return String(format: String(localized: "Delete “%@”?"), name)
+    }
 
     var message: String {
-        if deletesLinkedSavedQueries {
-            return String(
-                format: String(localized: "Are you sure you want to delete “%@”? Saved queries linked to this connection will also be deleted."),
-                connectionName
-            )
-        }
-        return String(format: String(localized: "Are you sure you want to delete “%@”?"), connectionName)
+        guard deletesLinkedSavedQueries else { return String(localized: "This can’t be undone.") }
+        return connectionNames.count == 1
+            ? String(localized: "Saved queries linked to this connection are deleted too. This can’t be undone.")
+            : String(localized: "Saved queries linked to these connections are deleted too. This can’t be undone.")
     }
 }
 
@@ -47,11 +50,10 @@ enum ConnectionEditorDeleteError: Error, Equatable, LocalizedError {
 extension ConnectionEditorStore {
     var canDelete: Bool { !isNew && !isRecordMissing && teamCopy == nil }
 
-    // The same warning Welcome gives: linked saved queries go with the connection.
     func deleteConfirmation() async -> ConnectionDeleteConfirmation {
         let name = baseline.name.isEmpty ? windowTitle : baseline.name
         let hasQueries = isNew ? false : await services.sqlFavoriteManager.hasFavorites(for: [connectionId])
-        return ConnectionDeleteConfirmation(connectionName: name, deletesLinkedSavedQueries: hasQueries)
+        return ConnectionDeleteConfirmation(connectionNames: [name], deletesLinkedSavedQueries: hasQueries)
     }
 
     // Reports a failed write instead of closing over it, and cleans up what Welcome's delete cleans up.

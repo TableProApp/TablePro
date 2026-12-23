@@ -333,7 +333,7 @@ extension DataGridViewController {
             do {
                 self.setDisplayFormat(.avro(schemaID: try AvroSchemaStore.shared.add(text)), columnID: columnID)
             } catch {
-                NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil)
+                AlertHelper.showError(error, title: String(localized: "Couldn't Use the Avro Schema"), window: window)
             }
         }
     }
@@ -348,7 +348,7 @@ extension DataGridViewController {
                 let schemaID = try ProtobufSchemaStore.shared.add(choice.contents)
                 self.setDisplayFormat(.protobufSchema(schemaID: schemaID, message: choice.message), columnID: columnID)
             } catch {
-                NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil)
+                AlertHelper.showError(error, title: String(localized: "Couldn't Use the Protobuf Schema"), window: window)
             }
         }
     }

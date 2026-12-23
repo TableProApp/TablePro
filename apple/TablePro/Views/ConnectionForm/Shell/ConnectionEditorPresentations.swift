@@ -23,24 +23,11 @@ struct ConnectionEditorPresentations: ViewModifier {
                 store.exportRequest = nil
                 Task { await ConnectionExportFlow.run(request.connections, in: store.window) }
             }
-            .alert(
-                retypeTitle,
-                isPresented: Binding(
-                    // The buttons answer it; SwiftUI may clear the binding before it runs a button's action.
-                    get: { store.pendingRetype != nil },
-                    set: { _ in }
-                ),
-                presenting: store.pendingRetype
-            ) { _ in
-                Button(String(localized: "Change Type")) {
-                    store.confirmPendingRetype()
-                }
-                Button(String(localized: "Cancel"), role: .cancel) {
-                    store.cancelPendingRetype()
-                }
-            } message: { proposal in
-                Text(proposal.dropped.formatted(.list(type: .and)))
-            }
+            .messageAlert(Binding(
+                get: { store.pendingRetype.map(retypeQuestion) },
+                // The answer clears it, Cancel too: either one also settles the draft.
+                set: { _ in }
+            ))
             .errorAlert(Binding(
                 get: {
                     guard Self.alertsSaveError(store.saveError), let error = store.saveError else { return nil }
@@ -82,8 +69,18 @@ struct ConnectionEditorPresentations: ViewModifier {
         }
     }
 
-    private var retypeTitle: String {
-        guard let proposal = store.pendingRetype else { return "" }
-        return String(format: String(localized: "Changing to %@ removes:"), proposal.to.displayName)
+    private func retypeQuestion(_ proposal: RetypeProposal) -> MessageAlertRequest {
+        let content = AlertContent(
+            title: String(format: String(localized: "Change to %@?"), proposal.to.displayName),
+            message: String(format: String(localized: "This removes: %@."), proposal.dropped.formatted(.list(type: .and))),
+            kind: .command(String(localized: "Change Type"))
+        )
+        return .answered(content) { [store] result in
+            if result.answer == 0 {
+                store.confirmPendingRetype()
+            } else {
+                store.cancelPendingRetype()
+            }
+        }
     }
 }

@@ -54,6 +54,25 @@ struct AlertKindTests {
         #expect(returnTakers(alert).isEmpty)
     }
 
+    @Test("A command and a choice can word their own way out, which keeps Escape and reads as Cancel")
+    func ownWayOut() {
+        let command = AlertKind.command("Stop Reset", cancel: "Keep Waiting")
+        #expect(alert(command).buttons.map(\.title) == ["Stop Reset", "Keep Waiting"])
+        #expect(escapeTakers(alert(command)) == ["Keep Waiting"])
+        #expect(command.role(for: .alertSecondButtonReturn) == .cancel)
+
+        let choice = AlertKind.choice([AlertChoice("Buy", isDefault: true), AlertChoice("Sign In")], cancel: "Not Now")
+        #expect(alert(choice).buttons.map(\.title) == ["Buy", "Sign In", "Not Now"])
+        #expect(escapeTakers(alert(choice)) == ["Not Now"])
+    }
+
+    @Test("An acknowledgement is one button on Return, OK unless it says what it does")
+    func acknowledgement() {
+        #expect(alert(.acknowledge()).buttons.map(\.title) == ["OK"])
+        #expect(alert(.acknowledge("Close")).buttons.map(\.title) == ["Close"])
+        #expect(returnTakers(alert(.acknowledge("Close"))) == ["Close"])
+    }
+
     @Test("Unsaved edits: Save on Return, Cancel on Escape, Don't Save red on Command-D")
     func unsaved() throws {
         let alert = alert(.unsaved(canSave: true))

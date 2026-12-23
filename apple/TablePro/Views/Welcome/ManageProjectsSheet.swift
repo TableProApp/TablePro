@@ -45,21 +45,14 @@ internal struct ManageProjectsSheet: View {
                 endRename()
             }
         }
-        .alert(
-            String(format: String(localized: "Delete “%@”?"), model.projectPendingDeletion?.name ?? ""),
-            isPresented: Binding(
-                get: { model.projectPendingDeletion != nil },
-                set: { if !$0 { model.projectPendingDeletion = nil } }
-            )
-        ) {
-            Button(String(localized: "Delete"), role: .destructive) {
-                model.confirmDelete()
+        .messageAlert($model.projectPendingDeletion) { [model] project in
+            .command(
+                String(format: String(localized: "Delete “%@”?"), project.name),
+                message: String(localized: "Its connections are kept and move to All Connections."),
+                verb: String(localized: "Delete")
+            ) {
+                model.confirmDelete(project)
             }
-            Button(String(localized: "Cancel"), role: .cancel) {
-                model.projectPendingDeletion = nil
-            }
-        } message: {
-            Text("Its connections are kept and move to All Connections.")
         }
     }
 

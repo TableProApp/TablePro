@@ -103,26 +103,20 @@ private struct AccountPresentations: ViewModifier {
                     model.offlineFilePickerFailed(error)
                 }
             }
-            .alert(
-                model.actionFailure?.title ?? "",
-                isPresented: Binding(get: { model.actionFailure != nil }, set: { if !$0 { model.actionFailure = nil } }),
-                presenting: model.actionFailure
-            ) { _ in
-                Button(String(localized: "OK")) {}
-            } message: { failure in
-                Text(failure.message)
-            }
-            .alert(
-                model.pendingRemoval.map { String(format: String(localized: "Remove “%@”?"), $0.name) } ?? "",
-                isPresented: Binding(get: { model.pendingRemoval != nil }, set: { if !$0 { model.pendingRemoval = nil } }),
-                presenting: model.pendingRemoval
-            ) { device in
-                Button(String(localized: "Remove"), role: .destructive) {
+            .errorAlert($model.actionFailure) { $0.presentation }
+            .messageAlert($model.pendingRemoval) { [model] device in
+                .command(
+                    String(format: String(localized: "Remove “%@”?"), device.name),
+                    message: String(
+                        localized: """
+                            TablePro on that device signs out the next time it checks your account. Its paid features keep \
+                            working until its last check expires.
+                            """
+                    ),
+                    verb: String(localized: "Remove")
+                ) {
                     Task { await model.removeDevice(device) }
                 }
-                Button(String(localized: "Cancel"), role: .cancel) {}
-            } message: { _ in
-                Text("TablePro on that device signs out the next time it checks your account. Its paid features keep working until its last check expires.")
             }
     }
 

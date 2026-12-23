@@ -63,38 +63,29 @@ internal struct TeamKeysPage: View {
                 TeamOwnWordsSheet(model: model)
             }
         }
-        .alert(
-            model.failure?.title ?? "",
-            isPresented: Binding(get: { model.failure != nil }, set: { if !$0 { model.failure = nil } }),
-            presenting: model.failure
-        ) { _ in
-            Button(String(localized: "OK")) {}
-        } message: { failure in
-            Text(failure.message)
+        .errorAlert($model.failure) { $0.presentation }
+        .messageAlert(isPresented: $model.asksRotation) { [model] in
+            .command(
+                String(localized: "Rotate the Team Key?"),
+                message: String(
+                    localized: "Every confirmed member gets the new key. New passwords for this team can be saved again once it is done."
+                ),
+                verb: String(localized: "Rotate")
+            ) {
+                Task { await model.rotate() }
+            }
         }
-        .confirmationDialog(
-            String(localized: "Rotate the Team Key?"),
-            isPresented: $model.asksRotation,
-            titleVisibility: .visible
-        ) {
-            Button(String(localized: "Rotate")) { Task { await model.rotate() } }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: {
-            Text("Every confirmed member gets the new key. New passwords for this team can be saved again once it is done.")
-        }
-        .confirmationDialog(
-            String(localized: "Confirm This Device Again?"),
-            isPresented: Binding(
-                get: { model.pendingReconfirm != nil },
-                set: { if !$0 { model.pendingReconfirm = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: model.pendingReconfirm
-        ) { _ in
-            Button(String(localized: "Rotate Team Key")) { Task { await model.rotate() } }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { _ in
-            Text("Confirming it again rotates the team key. Every confirmed member, that device included, gets the new key.")
+        .messageAlert($model.pendingReconfirm) { [model] device in
+            .command(
+                device.deviceName.map { String(format: String(localized: "Confirm “%@” Again?"), $0) }
+                    ?? String(localized: "Confirm This Device Again?"),
+                message: String(
+                    localized: "Confirming it again rotates the team key. Every confirmed member, that device included, gets the new key."
+                ),
+                verb: String(localized: "Rotate Team Key")
+            ) {
+                Task { await model.rotate() }
+            }
         }
     }
 

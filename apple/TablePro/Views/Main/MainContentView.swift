@@ -95,31 +95,11 @@ struct MainContentView: View {
             }, content: { sheet in
                 sheetContent(for: sheet)
             })
-            .confirmationDialog(
-                coordinator.containerDropRequest?.title ?? "",
-                isPresented: dropConfirmationBinding,
-                titleVisibility: .visible,
-                presenting: coordinator.containerDropRequest
-            ) { request in
-                Button(request.confirmButtonTitle, role: .destructive) {
+            .messageAlert($coordinator.containerDropRequest) { [coordinator] request in
+                .command(request.title, message: request.message, verb: request.confirmButtonTitle, id: request.id) {
                     coordinator.stageContainerDrop(request)
-                    coordinator.containerDropRequest = nil
                 }
-                Button(String(localized: "Cancel"), role: .cancel) {
-                    coordinator.containerDropRequest = nil
-                }
-            } message: { request in
-                Text(request.message)
             }
-    }
-
-    private var dropConfirmationBinding: Binding<Bool> {
-        Binding(
-            get: { coordinator.containerDropRequest != nil },
-            set: { newValue in
-                if !newValue { coordinator.containerDropRequest = nil }
-            }
-        )
     }
 
     // MARK: - Sheet Content

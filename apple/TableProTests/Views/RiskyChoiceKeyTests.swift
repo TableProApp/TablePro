@@ -45,16 +45,28 @@ struct RiskyChoiceKeyTests {
     @Test("A Sign Out that discards something takes no Return; one that loses nothing keeps it")
     func signOut() throws {
         let discarding = AccountSignOutConfirmation(teamChanges: [], removesOfflineFile: true)
-        let (risky, riskyAnswers) = AccountSignOutPrompt.makeAlert(discarding)
+        let risky = AlertHelper.makeAlert(AccountSignOutPrompt.content(for: discarding))
         let signOut = try button("Sign Out", in: risky)
-        #expect(riskyAnswers == [.discard])
+        #expect(AccountSignOutPrompt.answer(to: discarding, choice: 0) == .discard)
         #expect(signOut.hasDestructiveAction)
         #expect(noButtonTakesReturn(risky))
         #expect(try button("Cancel", in: risky).keyEquivalent == "\u{1B}")
 
         let harmless = AccountSignOutConfirmation(teamChanges: [], removesOfflineFile: false)
-        let (plain, _) = AccountSignOutPrompt.makeAlert(harmless)
+        let plain = AlertHelper.makeAlert(AccountSignOutPrompt.content(for: harmless))
         #expect(try button("Sign Out", in: plain).keyEquivalent == "\r")
+    }
+
+    @Test("Sign Out with changes to upload: Upload takes Return, Discard is red and last, and each answers for itself")
+    func signOutWithTeamChanges() {
+        let confirmation = AccountSignOutConfirmation(teamChanges: ["Orders"], removesOfflineFile: false)
+        #expect(AccountSignOutPrompt.answer(to: confirmation, choice: 0) == .upload)
+        #expect(AccountSignOutPrompt.answer(to: confirmation, choice: 1) == .discard)
+        #expect(AccountSignOutPrompt.answer(to: confirmation, choice: nil) == .cancel)
+        let alert = AlertHelper.makeAlert(AccountSignOutPrompt.content(for: confirmation))
+        #expect(alert.buttons.map(\.title) == ["Upload and Sign Out", "Cancel", "Discard and Sign Out"])
+        #expect(alert.buttons.first?.keyEquivalent == "\r")
+        #expect(alert.buttons.last?.hasDestructiveAction == true)
     }
 
     @Test("Words Match and Confirm in the key checks take no Return, and Cancel takes Escape")

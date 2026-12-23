@@ -178,15 +178,16 @@ struct SyncSettingsView: View {
                 }
             }
         }
-        .alert(String(localized: "Delete TablePro's Data from iCloud?"), isPresented: $asksICloudDeletion) {
-            Button(String(localized: "Delete"), role: .destructive) {
+        .messageAlert(isPresented: $asksICloudDeletion) {
+            .command(
+                String(localized: "Delete TablePro's Data from iCloud?"),
+                message: String(
+                    localized: "Devices still syncing with iCloud stop syncing until one of them uploads again. What this Mac and TablePro Sync hold stays."
+                ),
+                verb: String(localized: "Delete")
+            ) {
                 Task { await deleteICloudData() }
             }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: {
-            Text(
-                "Devices still syncing with iCloud stop syncing until one of them uploads again. What this Mac and TablePro Sync hold stays."
-            )
         }
     }
 

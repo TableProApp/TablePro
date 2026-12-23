@@ -1,5 +1,6 @@
 import SwiftUI
 import TableProMCP
+import TableProUIModels
 
 enum MCPTokenAlert: Equatable {
     case serverNotRunning
@@ -21,6 +22,10 @@ enum MCPTokenAlert: Equatable {
         case .revocationNotSaved, .deletionNotSaved:
             String(localized: "TablePro could not save the change to the Keychain. The token works again after TablePro restarts.")
         }
+    }
+
+    var presentation: ErrorPresentation {
+        ErrorPresentation(title: title, message: message)
     }
 }
 
@@ -68,24 +73,17 @@ struct MCPTokenListView: View {
                 guard model.canManageTokens else { return }
                 requestDelete(tokens(in: selection))
             }
-            .alert(
-                confirmationTitle,
-                isPresented: confirmationBinding,
-                presenting: confirmation
-            ) { confirmation in
-                switch confirmation.kind {
-                case .revoke:
-                    Button(String(localized: "Revoke"), role: .destructive) {
-                        revoke(confirmation.tokens)
-                    }
-                case .delete:
-                    Button(String(localized: "Delete"), role: .destructive) {
-                        delete(confirmation.tokens)
+            .messageAlert($confirmation) { confirmation in
+                .command(
+                    Self.confirmationTitle(confirmation),
+                    message: Self.confirmationMessage(confirmation),
+                    verb: confirmation.kind == .revoke ? String(localized: "Revoke") : String(localized: "Delete")
+                ) {
+                    switch confirmation.kind {
+                    case .revoke: revoke(confirmation.tokens)
+                    case .delete: delete(confirmation.tokens)
                     }
                 }
-                Button(String(localized: "Cancel"), role: .cancel) {}
-            } message: { confirmation in
-                Text(verbatim: Self.confirmationMessage(confirmation))
             }
         } emptyState: {
             emptyState
@@ -117,11 +115,7 @@ struct MCPTokenListView: View {
                 await model.generate(request, configuredPort: configuredPort())
             }
         }
-        .alert(tokenAlert?.title ?? "", isPresented: tokenAlertBinding, presenting: tokenAlert) { _ in
-            Button(String(localized: "OK")) {}
-        } message: { alert in
-            Text(verbatim: alert.message)
-        }
+        .errorAlert($tokenAlert) { $0.presentation }
         .onChange(of: model.tokens.map(\.id)) { ids in
             selection.formIntersection(ids)
         }
@@ -226,8 +220,7 @@ struct MCPTokenListView: View {
         }
     }
 
-    private var confirmationTitle: String {
-        guard let confirmation else { return "" }
+    private static func confirmationTitle(_ confirmation: Confirmation) -> String {
         let count = confirmation.tokens.count
         let name = confirmation.tokens.first?.name ?? ""
         switch confirmation.kind {
@@ -254,28 +247,6 @@ struct MCPTokenListView: View {
                 ? String(localized: "Apps using it lose access now, and the token leaves this list.")
                 : String(localized: "Apps using them lose access now, and the tokens leave this list.")
         }
-    }
-
-    private var confirmationBinding: Binding<Bool> {
-        Binding(
-            get: { confirmation != nil },
-            set: { isPresented in
-                if !isPresented {
-                    confirmation = nil
-                }
-            }
-        )
-    }
-
-    private var tokenAlertBinding: Binding<Bool> {
-        Binding(
-            get: { tokenAlert != nil },
-            set: { isPresented in
-                if !isPresented {
-                    tokenAlert = nil
-                }
-            }
-        )
     }
 }
 

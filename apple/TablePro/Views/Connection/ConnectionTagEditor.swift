@@ -39,21 +39,13 @@ struct ConnectionTagEditor: View {
         .task { allTags = tagStorage.loadTags() }
         // A rename or delete in another window reaches these tokens, which resolve by id, before the next edit here.
         .onReceive(AppEvents.shared.connectionUpdated) { _ in allTags = tagStorage.loadTags() }
-        .alert(
-            pendingDeletion.map { String(format: String(localized: "Delete the tag “%@”?"), $0.tag.name) } ?? "",
-            isPresented: Binding(
-                get: { pendingDeletion != nil },
-                set: { if !$0 { pendingDeletion = nil } }
-            ),
-            presenting: pendingDeletion
-        ) { deletion in
-            Button(String(localized: "Delete"), role: .destructive) { deleteTag(deletion.tag) }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { deletion in
-            if deletion.connectionCount > 0 {
-                Text("It is removed from ^[\(deletion.connectionCount) connection](inflect: true). This cannot be undone.")
-            } else {
-                Text("No saved connection uses it. This cannot be undone.")
+        .messageAlert($pendingDeletion) { deletion in
+            .command(
+                String(format: String(localized: "Delete the Tag “%@”?"), deletion.tag.name),
+                message: deletion.consequence,
+                verb: String(localized: "Delete")
+            ) {
+                deleteTag(deletion.tag)
             }
         }
     }
@@ -156,6 +148,13 @@ struct ConnectionTagEditor: View {
 private struct TagDeletion {
     let tag: ConnectionTag
     let connectionCount: Int
+
+    var consequence: String {
+        guard connectionCount > 0 else { return String(localized: "No saved connection uses it. This cannot be undone.") }
+        return String(AttributedString(
+            localized: "It is removed from ^[\(connectionCount) connection](inflect: true). This cannot be undone."
+        ).characters)
+    }
 }
 
 // A pull-down whose items carry a checkmark for a tag on this connection and the tag's color, as Finder's Tags menu does.

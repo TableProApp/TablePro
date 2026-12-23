@@ -2,6 +2,7 @@ import AppKit
 import os
 import SwiftUI
 import TableProAutocomplete
+import TableProUIModels
 import UniformTypeIdentifiers
 
 struct SQLFormattingPage: View {
@@ -161,23 +162,11 @@ struct SQLFormattingPage: View {
         .formStyle(.grouped)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsPage.sqlFormatting.pageIdentifier)
-        .alert(
-            String(localized: "Couldn't Import Formatter Rules"),
-            isPresented: isShowingImportError,
-            presenting: importError
-        ) { _ in
-            Button(String(localized: "OK")) {}
-        } message: { message in
-            Text(verbatim: message)
+        .errorAlert($importError) { message in
+            ErrorPresentation(title: String(localized: "Couldn't Import Formatter Rules"), message: message)
         }
-        .alert(
-            String(localized: "Couldn't Export Formatter Rules"),
-            isPresented: isShowingExportError,
-            presenting: exportError
-        ) { _ in
-            Button(String(localized: "OK")) {}
-        } message: { message in
-            Text(verbatim: message)
+        .errorAlert($exportError) { message in
+            ErrorPresentation(title: String(localized: "Couldn't Export Formatter Rules"), message: message)
         }
     }
 
@@ -279,14 +268,6 @@ struct SQLFormattingPage: View {
 
     private var isExporting: Binding<Bool> {
         Binding(get: { exportDocument != nil }, set: { if !$0 { exportDocument = nil } })
-    }
-
-    private var isShowingImportError: Binding<Bool> {
-        Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })
-    }
-
-    private var isShowingExportError: Binding<Bool> {
-        Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })
     }
 
     private func importRules(_ result: Result<URL, Error>) {

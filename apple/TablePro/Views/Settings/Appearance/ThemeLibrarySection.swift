@@ -40,26 +40,13 @@ internal struct ThemeLibrarySection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsPage.manageThemes.pageIdentifier)
-        .alert(
-            model.alert?.title ?? "",
-            isPresented: isPresented($model.alert),
-            presenting: model.alert
-        ) { _ in
-            Button(String(localized: "OK")) {}
-        } message: { alert in
-            Text(alert.message)
+        .messageAlert($model.alert) { alert in
+            .acknowledgement(alert.title, message: alert.message)
         }
-        .alert(
-            pendingTrash?.title ?? "",
-            isPresented: isPresented($pendingTrash),
-            presenting: pendingTrash
-        ) { confirmation in
-            Button(String(localized: "Move to Trash"), role: .destructive) {
+        .messageAlert($pendingTrash) { confirmation in
+            .command(confirmation.title, message: confirmation.message, verb: String(localized: "Move to Trash")) {
                 trash(confirmation.item)
             }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { confirmation in
-            Text(confirmation.message)
         }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.json], allowsMultipleSelection: true) { result in
             guard case let .success(urls) = result else { return }

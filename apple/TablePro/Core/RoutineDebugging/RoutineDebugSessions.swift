@@ -162,12 +162,11 @@ internal final class RoutineDebugSessions {
               !AppModuleTermination.hasBegun,
               !MainContentCoordinator.isAppTerminating
         else { return }
-        let alert = NSAlert()
-        alert.messageText = String(format: String(localized: "%@ May Still Be Running"), controller.plan.target.name)
-        alert.informativeText = text
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: String(localized: "OK"))
-        AlertHelper.present(alert, in: window?.isVisible == true ? window : nil)
+        AlertHelper.showError(
+            title: String(format: String(localized: "“%@” May Still Be Running"), controller.plan.target.name),
+            message: text,
+            window: window?.isVisible == true ? window : nil
+        )
     }
 
     // Before the connection's transport goes, so every target is aborted while it can still be reached. Closes the

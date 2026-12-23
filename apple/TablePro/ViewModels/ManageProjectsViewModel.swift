@@ -88,8 +88,7 @@ internal final class ManageProjectsViewModel: ObservableObject {
         projectPendingDeletion = selectedProject
     }
 
-    internal func confirmDelete() {
-        guard let project = projectPendingDeletion else { return }
+    internal func confirmDelete(_ project: ConnectionProject) {
         projectPendingDeletion = nil
         do {
             try storage.deleteProject(id: project.id)

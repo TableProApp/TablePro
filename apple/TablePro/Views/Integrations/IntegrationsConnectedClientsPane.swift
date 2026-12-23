@@ -36,18 +36,11 @@ struct IntegrationsConnectedClientsPane: View {
             connectButton
             disconnectButton
         }
-        .alert(
-            disconnectTitle,
-            isPresented: disconnectAlertBinding,
-            presenting: disconnectCandidate,
-            actions: alertActions,
-            message: alertMessage
-        )
-        .alert(String(localized: "Couldn't Save the Revocation"), isPresented: $revocationNotSaved) {
-            Button(String(localized: "OK")) {}
-        } message: {
-            Text(String(localized: "TablePro could not save the change to the Keychain. The token works again after TablePro restarts."))
-        }
+        .messageAlert($disconnectCandidate, request: disconnectRequest)
+        .errorAlert(Binding(
+            get: { revocationNotSaved ? MCPTokenAlert.revocationNotSaved.presentation : nil },
+            set: { if $0 == nil { revocationNotSaved = false } }
+        ))
         .sheet(isPresented: $showSetupSheet) {
             MCPClientSetupSheet()
         }
@@ -163,55 +156,33 @@ struct IntegrationsConnectedClientsPane: View {
         .disabled(selection == nil)
     }
 
-    private var disconnectTitle: String {
-        guard let client = disconnectCandidate else { return "" }
-        return String(
-            format: String(localized: "Disconnect “%@”?"),
-            client.clientDisplayName(detected: detectedClientIDs)
-        )
-    }
-
-    @ViewBuilder
-    private func alertActions(client: MCPServerManager.SessionSnapshot) -> some View {
-        Button(String(localized: "Cancel"), role: .cancel) {
-            disconnectCandidate = nil
-        }
-        Button(String(localized: "Disconnect"), role: .destructive) {
+    private func disconnectRequest(_ client: MCPServerManager.SessionSnapshot) -> MessageAlertRequest {
+        .command(
+            String(format: String(localized: "Disconnect “%@”?"), client.clientDisplayName(detected: detectedClientIDs)),
+            message: Self.disconnectConsequence(client.transport),
+            verb: String(localized: "Disconnect")
+        ) {
             Task {
                 if !(await manager.disconnectClient(client.id)) {
                     revocationNotSaved = true
                 }
             }
-            disconnectCandidate = nil
         }
     }
 
-    private func alertMessage(client: MCPServerManager.SessionSnapshot) -> some View {
-        switch client.transport {
+    private static func disconnectConsequence(_ transport: MCPServerManager.SessionSnapshot.Transport) -> String {
+        switch transport {
         case .http:
-            Text(String(localized: "Its token stops working, and its running requests are cancelled."))
+            String(localized: "Its token is revoked, and its running requests are cancelled.")
         case .stdioBridge:
-            Text(String(
-                // swiftlint:disable:next line_length
-                localized: "Its running requests are cancelled, but it can send new ones right away. To stop it, remove TablePro from it in Connect a Client, or turn off the MCP server."
-            ))
+            // swiftlint:disable:next line_length
+            String(localized: "Its running requests are cancelled, but it can send new ones right away. To stop it, remove TablePro from it in Connect a Client, or turn off the MCP server.")
         }
     }
 
     private var subtitle: String {
         let count = manager.connectedClients.count
         return String(format: String(localized: "%d connected"), count)
-    }
-
-    private var disconnectAlertBinding: Binding<Bool> {
-        Binding(
-            get: { disconnectCandidate != nil },
-            set: { isPresented in
-                if !isPresented {
-                    disconnectCandidate = nil
-                }
-            }
-        )
     }
 }
 
