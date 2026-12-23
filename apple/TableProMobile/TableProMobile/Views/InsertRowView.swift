@@ -13,6 +13,7 @@ struct InsertRowView: View {
     var onInserted: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(ConnectionCoordinator.self) private var coordinator
 
     // A column absent from this dictionary is left out of the `INSERT` so the database applies
@@ -52,6 +53,10 @@ struct InsertRowView: View {
         return .null
     }
 
+    static func confirmationTitle(table: String) -> String {
+        String(format: String(localized: "Add a Row to “%@”?"), table)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -77,7 +82,7 @@ struct InsertRowView: View {
             .interactiveDismissDisabled(isSaving || hasChanges)
             .holdsScene(withUnsavedChanges: isSaving || hasChanges)
             .formStyle(.grouped)
-            .navigationTitle("Insert Row")
+            .navigationTitle("Add Row")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -107,13 +112,11 @@ struct InsertRowView: View {
                     Text(operationError?.message ?? "")
                 }
             }
-            .alert("Insert Row?", isPresented: $showInsertConfirmation) {
-                Button(String(localized: "Insert"), role: .destructive) {
+            .alert(Self.confirmationTitle(table: table.name), isPresented: $showInsertConfirmation) {
+                Button(String(localized: "Add Row")) {
                     Task { await executePendingInsert() }
                 }
                 Button(String(localized: "Cancel"), role: .cancel) { writeGate.cancel() }
-            } message: {
-                Text(String(format: String(localized: "This will insert a row into %@. Continue?"), table.name))
             }
             .sheet(item: $jsonEditorColumn) { field in
                 jsonEditor(for: field.values)
@@ -125,7 +128,10 @@ struct InsertRowView: View {
 
     @ViewBuilder
     private func columnRow(_ column: ColumnInfo) -> some View {
-        HStack {
+        // At the largest text sizes the menu takes the width the value needs.
+        let stacks = dynamicTypeSize.isAccessibilitySize
+        let layout = stacks ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        layout {
             if column.isGenerated {
                 Text("Computed by the database")
                     .font(.body)
@@ -153,7 +159,9 @@ struct InsertRowView: View {
                     .accessibilityLabel(Text(verbatim: column.name))
                 }
 
-                Spacer()
+                if !stacks {
+                    Spacer()
+                }
 
                 stateMenu(for: column)
             }
@@ -208,10 +216,10 @@ struct InsertRowView: View {
             }
         } label: {
             Text(stateBadge(for: column))
+                .touchTargetLabel()
         }
         .menuStyle(.button)
         .buttonStyle(.bordered)
-        .controlSize(.mini)
         .accessibilityLabel(Text(String(format: String(localized: "Value for %@"), column.name)))
     }
 

@@ -128,7 +128,6 @@ struct TransactionIndicatorView: View {
                 }
             }
             .buttonStyle(.bordered)
-            .controlSize(.small)
             .modifier(TransactionButtonLabels(isCompact: iconOnly))
             // The bar sits outside the content a database switch disables, and a switch can replace the session.
             .disabled(isBusy || coordinator.isSwitching)
@@ -165,6 +164,7 @@ struct TransactionIndicatorView: View {
             rollBackTarget = coordinator.transactionToken
         } label: {
             Label("Roll Back", systemImage: TransactionIndicatorContent.rollBackSymbolName)
+                .touchTargetLabel()
         }
     }
 
@@ -178,6 +178,7 @@ struct TransactionIndicatorView: View {
             }
         } label: {
             Label("Commit", systemImage: TransactionIndicatorContent.commitSymbolName)
+                .touchTargetLabel()
         }
     }
 

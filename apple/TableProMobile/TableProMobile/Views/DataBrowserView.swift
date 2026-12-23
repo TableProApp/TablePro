@@ -35,7 +35,6 @@ struct DataBrowserView: View {
     @State private var columnWidths: [String: CGFloat] = [:]
     @State private var showMatchedRow = false
     @State private var showGoToPage = false
-    @State private var goToPageInput = ""
     @State private var deleteTarget: PendingRowDelete?
     @State private var fkPreviewItem: FKPreviewItem?
     @State private var shareText = ""
@@ -360,21 +359,9 @@ struct DataBrowserView: View {
             .navigationDestination(isPresented: $showMatchedRow) {
                 rowDetail(index: 0)
             }
-            .alert("Go to Page", isPresented: $showGoToPage) {
-                TextField("Page number", text: $goToPageInput)
-                    .keyboardType(.numberPad)
-                Button("Go") {
-                    if let page = Int(goToPageInput) {
-                        Task { await viewModel.goToPage(page) }
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                if let total = viewModel.pagination.totalRows {
-                    let totalPages = (total + viewModel.pagination.pageSize - 1) / viewModel.pagination.pageSize
-                    Text("Enter a page number (1-\(totalPages))")
-                } else {
-                    Text("Enter a page number")
+            .sheet(isPresented: $showGoToPage) {
+                GoToPageSheet(range: viewModel.pageRange) { page in
+                    Task { await viewModel.goToPage(page) }
                 }
             }
     }
@@ -940,7 +927,6 @@ struct DataBrowserView: View {
             }
             Section {
                 Button {
-                    goToPageInput = ""
                     showGoToPage = true
                 } label: {
                     Label("Go to Page...", systemImage: "arrow.right.to.line")
