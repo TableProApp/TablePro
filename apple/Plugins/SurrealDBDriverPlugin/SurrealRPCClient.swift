@@ -46,9 +46,10 @@ public final class SurrealRPCClient: @unchecked Sendable {
     }
 
     public func start(connectTimeoutMilliseconds: Int = 60_000) throws {
-        let tlsDelegate = PluginServerTrustDelegate(
+        let tlsDelegate = try PluginServerTrustDelegate(
+            ssl: config.ssl,
             skipsVerification: config.skipTLSVerify,
-            serverTrust: try config.serverTrust()
+            serverName: config.tunneledServerName
         )
         let deadline = PluginConnectDeadline(milliseconds: connectTimeoutMilliseconds)
         let configuration = URLSessionConfiguration.ephemeral
