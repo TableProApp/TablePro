@@ -20,6 +20,12 @@ public sealed class AdaptiveLayoutTests
         Assert.Equal(oneLine, AdaptiveLayout.FilterRuleOnOneLine(width));
 
     [Theory]
+    [InlineData(120, 72)]
+    [InlineData(600, 200)]
+    public void TheFilterRulesKeepToAThirdOfTheTab(double height, double most) =>
+        Assert.Equal(most, AdaptiveLayout.FilterRulesHeight(height));
+
+    [Theory]
     [InlineData(544, false)]
     [InlineData(744, true)]
     public void TheFormStatusTakesItsOwnRowInANarrowForm(double width, bool beside) =>

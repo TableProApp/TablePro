@@ -98,11 +98,12 @@ public sealed partial class ShellTests
         using var app = AppSession.Launch(theme);
         app.OpenSampleFromHelp();
         var tree = app.Find("ObjectTree");
+        // Query 1 is the first tab.
         app.Click(app.FindByName("Album", tree), () => IsSelected(app, "Album"));
         app.Click(app.FindByName("Artist", tree), () => IsSelected(app, "Artist"));
         app.Screenshot("433-tree-follows-tab");
 
-        app.Chord(() => IsSelected(app, "Album"), VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_1);
+        app.Chord(() => IsSelected(app, "Album"), VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_2);
 
         app.FindByName("Album", app.Find("ObjectBreadcrumb"));
     }

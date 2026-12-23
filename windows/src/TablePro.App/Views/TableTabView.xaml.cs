@@ -559,6 +559,7 @@ public sealed partial class TableTabView
         var filters = new FilterBar(_model);
         filters.SetBusy(_model.IsRunning || _model.IsSaving);
         FilterHost.Child = filters;
+        filters.FitHeight(DataArea.ActualHeight);
         return filters;
     }
 
@@ -1182,7 +1183,11 @@ public sealed partial class TableTabView
         DetailsButton.IsChecked = show;
     }
 
-    private void OnDataAreaSizeChanged(object sender, SizeChangedEventArgs e) => PlaceDetails();
+    private void OnDataAreaSizeChanged(object sender, SizeChangedEventArgs e) 
+    {
+        _filters?.FitHeight(DataArea.ActualHeight);
+        PlaceDetails();
+    }
 
     // Moved within its grid and never out of the tree, so a field keeps the focus and the text typed in it.
     private void PlaceDetails()

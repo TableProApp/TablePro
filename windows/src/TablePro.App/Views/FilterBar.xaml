@@ -47,7 +47,9 @@
             IsActive="False"
             Visibility="Collapsed" />
 
-        <StackPanel x:Name="RulesPanel" Grid.Row="1" Spacing="4" />
+        <ScrollViewer x:Name="RulesScroller" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="RulesPanel" Spacing="4" />
+        </ScrollViewer>
 
         <!-- The same columns as a rule row, so the condition lines up with the values above it. -->
         <Grid x:Name="RawSqlRow" Grid.Row="2" ColumnSpacing="8" Visibility="Collapsed">

@@ -74,6 +74,15 @@ public sealed partial class ShellTests
             app.Find("RemoveFilter0"),
             app.Find("ClearFilterButton"),
             app.Find("ApplyFilterButton"));
+
+        for (var rule = 1; rule < 5; rule++)
+        {
+            app.Find("AddFilter0").AsButton().Invoke();
+            app.Find($"FilterColumn{rule}");
+        }
+
+        app.Screenshot("427-narrow-filter-rules");
+        AssertInside(app.Window, app.Find("ClearFilterButton"), app.Find("ApplyFilterButton"), app.Find("ResultsGrid"));
     }
 
     [Theory]
@@ -168,7 +177,10 @@ public sealed partial class ShellTests
     {
         window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal);
         window.Patterns.Transform.Pattern.Move(40, 20);
-        window.Patterns.Transform.Pattern.Resize(width, height);
+        // The sizes are effective pixels, and UI Automation takes physical ones.
+        var scale = TopWindows.ScaleOf(window.Properties.NativeWindowHandle.Value);
+        width = (int)Math.Round(width * scale);
+        window.Patterns.Transform.Pattern.Resize(width, Math.Round(height * scale));
         Assert.True(
             Retry.WhileFalse(
                 () => Math.Abs(window.BoundingRectangle.Width - width) <= 2, AppSession.Wait, throwOnTimeout: false).Success,

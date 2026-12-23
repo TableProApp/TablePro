@@ -151,9 +151,11 @@ public sealed partial class WorkspaceView
     // The session ended: what the pane has on its way stops, and a reconnect asks again.
     private void EndAssistant()
     {
-        if (AssistantVisible)
+        // Held also while a narrow window hides it, which a wider one would show again.
+        if (SidePane.HoldsAssistant)
         {
             HideSidePane();
+            SidePane.Content = null;
         }
 
         _workbench.SettingsChanged -= OnPaneSettingsChanged;

@@ -12,6 +12,7 @@ public static class AdaptiveLayout
     private const double DetailsBesideFrom = 680;
     private const double FilterRuleOnOneLineFrom = 640;
     private const double FormStatusBesideFrom = 680;
+    private const double TwoLineRuleHeight = 72;
     private const double PaletteWidth = 640;
     private const double PaletteHeight = 460;
     private const double PaletteMargin = 24;
@@ -19,6 +20,9 @@ public static class AdaptiveLayout
     public static bool DetailsBeside(double tabWidth) => tabWidth >= DetailsBesideFrom;
 
     public static bool FilterRuleOnOneLine(double barWidth) => barWidth >= FilterRuleOnOneLineFrom;
+
+    // A third of the tab, and never less than one rule on two lines.
+    public static double FilterRulesHeight(double tabHeight) => Math.Max(TwoLineRuleHeight, tabHeight / 3);
 
     public static bool FormStatusBeside(double footerWidth) => footerWidth >= FormStatusBesideFrom;
 

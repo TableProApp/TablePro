@@ -1,8 +1,9 @@
+using TablePro.App.Model;
 using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// What a table or definition tab shows; a table tab's kind is left open, since a table and a view read alike.
+// What a table or definition tab shows; a table tab's kind is left open, since everything that has rows reads alike.
 internal readonly record struct ShownObject(string? Schema, string Name, ObjectKind? Kind, string? ParentTable)
 {
     public static ShownObject? Of(object? content) => content switch
@@ -17,6 +18,6 @@ internal readonly record struct ShownObject(string? Schema, string Name, ObjectK
     // either side is the same object; a trigger is its table's.
     public bool Is(ObjectEntry entry) =>
         entry.Name == Name
-        && (Kind is null || (entry.Kind == Kind && entry.ParentTable == ParentTable))
+        && (Kind is null ? ObjectFolders.HasRows(entry.Kind) : (entry.Kind == Kind && entry.ParentTable == ParentTable))
         && (entry.Schema is null || Schema is null || entry.Schema == Schema);
 }

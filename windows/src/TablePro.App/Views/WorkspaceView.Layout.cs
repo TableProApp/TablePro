@@ -10,6 +10,7 @@ public sealed partial class WorkspaceView
 {
     private readonly WorkspaceLayout _layout = new();
     private bool _applyingLayout;
+    private bool _showingSide;
 
     // The pane takes the focus as it opens, so what asked for the filter gives it the focus once the pane has.
     private bool _filterWaitsForPane;
@@ -124,8 +125,8 @@ public sealed partial class WorkspaceView
             _applyingLayout = false;
         }
 
-        // What it lists may have changed while there was no room for it.
-        if (!side && SideSplit.IsPaneOpen)
+        // What it lists may have changed while there was no room for it; one shown by a command reads its list itself.
+        if (!side && SideSplit.IsPaneOpen && !_showingSide)
         {
             OnHistoryRecorded(this, EventArgs.Empty);
             OnSavedQueriesChanged(this, EventArgs.Empty);
@@ -170,7 +171,9 @@ public sealed partial class WorkspaceView
     private void OnSidePaneShown(object? sender, EventArgs e)
     {
         _layout.Side.Show();
+        _showingSide = true;
         ApplyLayout();
+        _showingSide = false;
         CommandsChanged?.Invoke(this, EventArgs.Empty);
     }
 

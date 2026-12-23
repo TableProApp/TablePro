@@ -22,7 +22,10 @@ public sealed partial class ObjectSidebar
         DatabaseButtonText.Text = current ?? Strings.Get("DatabaseNone");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
             DatabaseButton, Strings.Format("DatabaseButtonName", current ?? Strings.Get("DatabaseNone")));
-        SelectFollowed();
+        if (_followed is not null)
+        {
+            SelectFollowed();
+        }
         if (current is null)
         {
             _ = LearnOwnDatabaseAsync(session);

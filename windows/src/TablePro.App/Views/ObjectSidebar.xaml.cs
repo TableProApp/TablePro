@@ -330,7 +330,11 @@ public sealed partial class ObjectSidebar : UserControl
         }
 
         OpenRows(node.Children);
-        SelectFollowed();
+        // Only for a row that just came in, or opening one schema would jump to the shown tab's in another.
+        if (_followed is { } shown && node.Children.Any(folder => folder.Folder?.Objects.Any(shown.Is) == true))
+        {
+            SelectFollowed();
+        }
     }
 
     // A schema can hold tens of thousands of objects, and a culture-aware sort of them would stall the UI thread.
@@ -463,6 +467,8 @@ public sealed partial class ObjectSidebar : UserControl
                 FocusFilter();
                 break;
             default:
+                // The user went elsewhere in the tree, so a later read does not take them back.
+                _followed = null;
                 break;
         }
 

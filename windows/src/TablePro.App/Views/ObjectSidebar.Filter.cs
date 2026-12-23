@@ -150,6 +150,7 @@ public sealed partial class ObjectSidebar
             return;
         }
 
+        _followed = null;
         ObjectTree.SelectedItem = node;
         if (ObjectTree.ContainerFromItem(node) is TreeViewItem row)
         {

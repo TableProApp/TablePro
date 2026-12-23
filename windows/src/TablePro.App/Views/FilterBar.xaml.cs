@@ -163,6 +163,9 @@ public sealed partial class FilterBar : UserControl
         ShowRules(draft);
     }
 
+    // The rules scroll past their share of the tab, so Apply and the rows stay on screen.
+    internal void FitHeight(double tabHeight) => RulesScroller.MaxHeight = AdaptiveLayout.FilterRulesHeight(tabHeight);
+
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
         var oneLine = AdaptiveLayout.FilterRuleOnOneLine(e.NewSize.Width);

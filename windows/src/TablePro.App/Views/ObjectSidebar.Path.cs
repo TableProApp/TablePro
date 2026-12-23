@@ -38,6 +38,11 @@ public sealed partial class ObjectSidebar
             path.Add(new BreadcrumbItem(schema, BreadcrumbPlace.Schema, schema, null));
         }
 
+        if (FolderOf(shown) is { } folder)
+        {
+            path.Add(new BreadcrumbItem(folder.Title, BreadcrumbPlace.Row, shown.Schema, folder));
+        }
+
         path.Add(new BreadcrumbItem(shown.Name, BreadcrumbPlace.Object, shown.Schema, null));
         ShowPath(path);
     }
@@ -52,6 +57,11 @@ public sealed partial class ObjectSidebar
             .SelectMany(folder => folder.Children)
             .FirstOrDefault(node => node is { Kind: ObjectNodeKind.Item, Entry: { } entry } && shown.Is(entry));
     }
+
+    // A closed folder knows its objects without its rows, as does one longer than the rows it shows.
+    private ObjectNode? FolderOf(ShownObject shown) =>
+        (SingleSchema ? Objects : Objects.SelectMany(schema => schema.Children))
+            .FirstOrDefault(folder => folder.Folder?.Objects.Any(shown.Is) == true);
 
     private void Select(ObjectNode node)
     {
@@ -132,6 +142,7 @@ public sealed partial class ObjectSidebar
                 RevealSchema(schema);
                 break;
             case BreadcrumbItem { Row: { } row }:
+                ObjectFilter.Text = string.Empty;
                 ShowTree();
                 Select(row);
                 break;
