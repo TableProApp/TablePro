@@ -41,6 +41,11 @@ final class AppSettingsManager {
         set { appearanceModeSlice.value = newValue }
     }
 
+    var dockIcon: DockIcon {
+        get { dockIconSlice.value }
+        set { dockIconSlice.value = newValue }
+    }
+
     var editor: EditorSettings {
         get { editorSlice.value }
         set { editorSlice.value = newValue }
@@ -114,6 +119,7 @@ final class AppSettingsManager {
     private let copilotService: CopilotService
     private let connectionListPreferences: ConnectionListPreferences
     private let passwordSyncDefaults: UserDefaults
+    private let applyDockIcon: @MainActor (DockIcon) -> Void
     private let switchSync: @MainActor (Bool) -> Void
     private let changeSyncCategories: @MainActor () -> Void
     private let applyHistoryRetention: @MainActor () -> Void
@@ -131,7 +137,7 @@ final class AppSettingsManager {
         connectionListPreferences: ConnectionListPreferences = .shared,
         passwordSyncDefaults: UserDefaults = AppStorageEnvironment.shared.defaults,
         applyDockIcon: @escaping @MainActor (DockIcon) -> Void = { icon in
-            NSApp.applicationIconImage = icon.overrideImage(in: .main)
+            NSApp?.applicationIconImage = icon.overrideImage(in: .main)
             // A sandbox or device profile must never change the real user's pinned tile.
             guard AppStorageEnvironment.shared.isProductionStore else { return }
             DistributedNotificationCenter.default().postNotificationName(
@@ -170,6 +176,7 @@ final class AppSettingsManager {
         self.copilotService = copilotService
         self.connectionListPreferences = connectionListPreferences
         self.passwordSyncDefaults = passwordSyncDefaults
+        self.applyDockIcon = applyDockIcon
         self.switchSync = switchSync
         self.changeSyncCategories = changeSyncCategories
         self.applyHistoryRetention = applyHistoryRetention
@@ -210,10 +217,6 @@ final class AppSettingsManager {
         if dockIconSlice.value != .system {
             applyDockIcon(dockIconSlice.value)
         }
-        dockIconSlice.attach { _, icon in
-            storage.saveDockIcon(icon)
-            applyDockIcon(icon)
-        }
     }
 
     // Settings saved before there was an active provider would otherwise read as AI turned off.
@@ -235,7 +238,7 @@ final class AppSettingsManager {
         general = resetGeneral
         appearance = .default
         appearanceMode = .auto
-        dockIconSlice.value = .system
+        dockIcon = .system
         editor = .default
         formatter = .default
         notifications = .default
@@ -261,6 +264,7 @@ final class AppSettingsManager {
         generalSlice.attach { [weak self] old, new in self?.commitGeneral(from: old, to: new) }
         appearanceSlice.attach { [weak self] _, new in self?.commitAppearance(new) }
         appearanceModeSlice.attach { [weak self] _, new in self?.commitAppearanceMode(new) }
+        dockIconSlice.attach { [weak self] _, new in self?.commitDockIcon(new) }
         editorSlice.attach { [weak self] _, new in self?.commitEditor(new) }
         formatterSlice.attach { [weak self] _, new in self?.commitFormatter(new) }
         typographySlice.attach { [weak self] _, new in self?.commitTypography(new) }
@@ -313,6 +317,11 @@ final class AppSettingsManager {
     private func commitAppearanceMode(_ new: AppAppearanceMode) {
         storage.saveAppearanceMode(new)
         themeEngine.apply(mode: new)
+    }
+
+    private func commitDockIcon(_ new: DockIcon) {
+        storage.saveDockIcon(new)
+        applyDockIcon(new)
     }
 
     private func commitEditor(_ new: EditorSettings) {

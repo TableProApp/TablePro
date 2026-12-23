@@ -534,11 +534,19 @@ targets:
       base:
         DEVELOPMENT_TEAM: $(TABLEPRO_DEVELOPMENT_TEAM)
         ENABLE_HARDENED_RUNTIME: YES
+        EXPORTED_SYMBOLS_FILE: $(SRCROOT)/Configs/NoExportedSymbols.exp
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_NSPrincipalClass: $(PRODUCT_MODULE_NAME).TableProDockTile
+        # DockIcon.swift strings already export from TablePro; avoid duplicate catalog entries.
+        LOCALIZATION_EXPORT_SUPPORTED: NO
         PRODUCT_BUNDLE_IDENTIFIER: $(TABLEPRO_APP_BUNDLE_IDENTIFIER).DockTile
         SKIP_INSTALL: YES
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY: YES
         WRAPPER_EXTENSION: docktileplugin
+      configs:
+        Release:
+          DEPLOYMENT_POSTPROCESSING: YES
 
   # ─── Plugin ABI ───────────────────────────────────────────────────────────────
 

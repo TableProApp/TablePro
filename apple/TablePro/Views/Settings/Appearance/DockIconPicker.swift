@@ -1,5 +1,21 @@
 import SwiftUI
 
+// Cache resolved preview images so hovering a tile doesn't query IconServices or the bundle again.
+@MainActor
+private enum DockIconPreviewCache {
+    private static let systemImage = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    private static let images: [DockIcon: NSImage] = Dictionary(
+        uniqueKeysWithValues: DockIcon.allCases.map { icon in
+            // NSApp.applicationIconImage already reflects the selection. Finder still knows the original.
+            (icon, icon.overrideImage(in: .main) ?? systemImage)
+        }
+    )
+
+    static func image(for icon: DockIcon) -> NSImage {
+        images[icon] ?? systemImage
+    }
+}
+
 struct DockIconPicker: View {
     @Binding var selection: DockIcon
     @State private var hovered: DockIcon?
@@ -11,8 +27,7 @@ struct DockIconPicker: View {
                 Button {
                     selection = icon
                 } label: {
-                    // NSApp.applicationIconImage already reflects the selection. Finder still knows the original.
-                    Image(nsImage: icon.overrideImage(in: .main) ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                    Image(nsImage: DockIconPreviewCache.image(for: icon))
                         .resizable()
                         .frame(width: 68, height: 68)
                         .background {
@@ -32,7 +47,13 @@ struct DockIconPicker: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .onHover { inside in hovered = inside ? icon : nil }
+                .onHover { inside in
+                    if inside {
+                        hovered = icon
+                    } else if hovered == icon {
+                        hovered = nil
+                    }
+                }
                 .help(icon.title)
                 .accessibilityLabel(icon.title)
                 .accessibilityAddTraits(selected ? .isSelected : [])
