@@ -3139,6 +3139,34 @@
         }
       }
     },
+    "Add a Row to “%@”?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”에 행을 추가하시겠습니까?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thêm một dòng vào “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向“%@”添加一行？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要向「%@」新增一列嗎？"
+          }
+        }
+      }
+    },
     "Add a service account key for this device in the connection's Authentication section. The connection on the Mac does not change." : {
 
     },
@@ -13009,6 +13037,34 @@
         }
       }
     },
+    "Enter a page number, 1 or higher" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 이상의 페이지 번호를 입력하십시오"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhập số trang, từ 1 trở lên"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入页码（1 或更大）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入頁碼（1 或更大）"
+          }
+        }
+      }
+    },
     "Enter at least one host." : {
 
     },
@@ -21143,6 +21199,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "NULL"
+          }
+        }
+      }
+    },
+    "NULL for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 NULL"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NULL cho %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的 NULL"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的 NULL"
           }
         }
       }
