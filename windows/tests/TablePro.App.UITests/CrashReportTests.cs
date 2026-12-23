@@ -20,8 +20,8 @@ public sealed partial class ShellTests
         {
             app.Find("CrashBar");
             app.FindByName("TablePro quit unexpectedly last time");
-            app.FindByName("A report of the crash is saved on this PC.");
-            Assert.Equal("Show Report", app.Find("CrashBarShowReport").Name);
+            app.FindByName("A report of the crash is saved on this computer.");
+            Assert.Equal("Show report", app.Find("CrashBarShowReport").Name);
             app.Screenshot("65-crash-report");
 
             var close = app.Find("CrashBar").FindFirstDescendant(

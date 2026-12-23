@@ -4,7 +4,7 @@ use gtk4::{gio, glib};
 use libadwaita as adw;
 
 use crate::test_support::{
-    ButtonFace, button_face, descendants, has_accessible_label, test_backend_records_properties,
+    ButtonFace, access_keys, button_face, descendants, has_accessible_label, test_backend_records_properties,
 };
 use crate::ui::{
     PreferencesDialog, SessionWindow, assistant, browse_tab, connect_dialog, data_grid, diagram, editor, export,
@@ -38,7 +38,7 @@ fn template_classes() -> Vec<glib::Type> {
         session_window::ConnectingPage::static_type(),
         session_window::PickerPage::static_type(),
         PreferencesDialog::static_type(),
-        preferences_dialog::DataBrowserGroup::static_type(),
+        preferences_dialog::AiPage::static_type(),
         preferences_dialog::EditorPage::static_type(),
         preferences_dialog::GeneralPage::static_type(),
         preferences_dialog::GridPage::static_type(),
@@ -276,6 +276,131 @@ fn the_walk_reports_an_unlabelled_icon_button() {
         [
             "probe.ui: an icon-only GtkButton with no id has no accessible label in the template",
             "probe.ui: named_in_code has no accessible label and is not in the built widget",
+        ]
+    );
+}
+
+/// The words a button or a banner's button shows, and whether an
+/// underscore in them marks a key. `None` for one with an icon or a
+/// number, and for one in a preferences row, which a list repeats on
+/// every row.
+fn button_words(object: &glib::Object) -> Option<(String, bool)> {
+    if let Some(banner) = object.downcast_ref::<adw::Banner>() {
+        return banner.button_label().map(|label| (label.to_string(), true));
+    }
+    let widget = object.downcast_ref::<gtk::Widget>()?;
+    if widget.ancestor(adw::PreferencesRow::static_type()).is_some() {
+        return None;
+    }
+    let words = if let Some(button) = widget.downcast_ref::<gtk::MenuButton>() {
+        button.label().map(|label| (label.to_string(), button.uses_underline()))
+    } else {
+        let button = widget.downcast_ref::<gtk::Button>()?;
+        button
+            .label()
+            .map(|label| (label.to_string(), button.uses_underline()))
+            .or_else(|| {
+                descendants(button)
+                    .into_iter()
+                    .find_map(|child| child.downcast::<gtk::Label>().ok())
+                    .map(|label| (label.label().to_string(), label.uses_underline()))
+            })
+    };
+    words.filter(|(label, _)| label.chars().any(char::is_alphabetic))
+}
+
+fn unkeyed_in_template(name: &str, markup: &str) -> Vec<String> {
+    let builder = gtk::Builder::new();
+    if let Err(error) = builder.add_from_string(markup) {
+        return vec![format!("{name}: {error}")];
+    }
+    let objects = builder.objects();
+    let mut problems: Vec<String> = objects
+        .iter()
+        .filter_map(button_words)
+        .filter(|(label, underlined)| !underlined || access_keys(label).len() != 1)
+        .map(|(label, _)| format!("{name}: {label:?} has no access key"))
+        .collect();
+    for window in objects.iter().filter_map(|object| object.downcast_ref::<gtk::Window>()) {
+        window.destroy();
+    }
+    problems.sort();
+    problems
+}
+
+#[gtk4::test]
+fn every_text_button_in_a_template_has_an_access_key() {
+    adw::init().expect("libadwaita initialises under the test backend");
+    crate::register_test_resources();
+    let _classes: Vec<_> = template_classes()
+        .into_iter()
+        .filter_map(glib::Class::<glib::Object>::from_type)
+        .collect();
+
+    let templates = app_templates();
+    let problems: Vec<String> = templates
+        .iter()
+        .filter_map(|(name, markup)| plain_template(markup).map(|(_, plain)| (name, plain)))
+        .flat_map(|(name, plain)| unkeyed_in_template(name, &plain))
+        .collect();
+
+    assert!(!templates.is_empty(), "the walk found no templates");
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
+#[gtk4::test]
+fn the_walk_reports_a_text_button_with_no_access_key() {
+    adw::init().expect("libadwaita initialises under the test backend");
+    let markup = r#"<interface>
+      <object class="GtkBox">
+        <child>
+          <object class="GtkButton">
+            <property name="label">_Save</property>
+            <property name="use-underline">true</property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkButton">
+            <property name="label">_Discard</property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkButton">
+            <property name="child">
+              <object class="GtkLabel">
+                <property name="label">Filter</property>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkButton">
+            <property name="label">100%</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwBanner">
+            <property name="button-label">Refresh</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwActionRow">
+            <child>
+              <object class="GtkButton">
+                <property name="label">Choose…</property>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </interface>"#;
+
+    assert_eq!(
+        unkeyed_in_template("probe.ui", markup),
+        [
+            "probe.ui: \"Filter\" has no access key",
+            "probe.ui: \"Refresh\" has no access key",
+            "probe.ui: \"_Discard\" has no access key",
         ]
     );
 }

@@ -55,6 +55,9 @@ internal static partial class TopWindows
         }
     }
 
+    // Physical pixels per effective one on the window's display.
+    public static double ScaleOf(IntPtr window) => GetDpiForWindow(window) / 96.0;
+
     private static unsafe string Title(IntPtr window)
     {
         var buffer = stackalloc char[256];
@@ -70,6 +73,9 @@ internal static partial class TopWindows
 
     [LibraryImport("user32.dll")]
     private static partial IntPtr GetAncestor(IntPtr window, uint flags);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetDpiForWindow(IntPtr window);
 
     [LibraryImport("user32.dll")]
     private static partial IntPtr GetForegroundWindow();

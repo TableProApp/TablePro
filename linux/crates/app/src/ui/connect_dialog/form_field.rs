@@ -20,6 +20,7 @@ pub enum FormField {
     DnsSeedList,
     MoreHosts,
     AuthDatabase,
+    AiPolicy,
 }
 
 impl FormField {

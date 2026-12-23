@@ -7,11 +7,8 @@ use crate::ui::discard_alert::confirm_discard;
 impl BrowseModel {
     pub(super) fn on_save(&mut self, input: SaveInput, fx: &mut Effects) {
         match input {
-            // What is typed in an open editor is part of the save.
-            SaveInput::CommitSave => {
-                self.grid.commit_edit();
-                fx.output(BrowseTabOutput::SaveRequested);
-            }
+            SaveInput::CommitSave => self.request_save(false, fx),
+            SaveInput::SaveAndRefresh => self.request_save(true, fx),
             SaveInput::SaveStarted => {
                 self.show_saving(true);
                 self.stop_total_reads();
@@ -31,12 +28,19 @@ impl BrowseModel {
                 self.reload(fx);
             }
             SaveInput::SaveCommitted(origins) => self.save_committed(&origins, fx),
-            SaveInput::SaveFailed(message) => self.save_failed(gettext("Save Failed"), message, fx),
+            SaveInput::SaveFailed(message) => self.save_failed(gettext("Could Not Save"), message, fx),
             SaveInput::SaveOutcomeUnknown(message) => {
                 self.save_failed(gettext("Save Result Unknown"), message, fx);
             }
             SaveInput::MarkErrorRow(source) => self.mark_error_row(&source),
         }
+    }
+
+    /// What is typed in an open editor is part of the save.
+    fn request_save(&self, refresh: bool, fx: &mut Effects) {
+        self.grid.commit_edit();
+        self.refresh_after_save.set(refresh);
+        fx.output(BrowseTabOutput::SaveRequested);
     }
 
     /// The window's close prompt discards through the tracker and keeps
@@ -83,12 +87,18 @@ impl BrowseModel {
             .adjust_after_save(origins.inserts, origins.deletes, !self.current_filter.is_empty());
         self.clamp_to_total(fx);
         self.sync_total_chrome();
-        self.fetch(BrowseRequestKind::Page, fx);
+        // Edits made while the save ran are pending on these columns.
+        if self.refresh_after_save.take() && self.tracker.pending_count() == 0 {
+            self.reload(fx);
+        } else {
+            self.fetch(BrowseRequestKind::Page, fx);
+        }
     }
 
     /// The changes stay pending, rebased by the tracker on what was
     /// read, so every row draws again.
     fn save_failed(&self, title: String, body: String, fx: &mut Effects) {
+        self.refresh_after_save.set(false);
         self.show_saving(false);
         self.grid.redraw();
         fx.output(BrowseTabOutput::ShowAlert { title, body });

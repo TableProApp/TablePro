@@ -86,6 +86,9 @@ final class DataBrowserViewModel {
 
     var hasActiveSearch: Bool { !activeSearchText.isEmpty }
     var hasActiveFilters: Bool { filters.contains { $0.isEnabled && $0.isValid } }
+    var emptyRowsState: EmptyRowsState {
+        .resolve(searchText: activeSearchText, hasActiveFilters: hasActiveFilters)
+    }
     var activeFilterCount: Int { filters.filter { $0.isEnabled && $0.isValid }.count }
     var hasPrimaryKeys: Bool { columnDetails.contains(where: \.isPrimaryKey) }
 
@@ -107,10 +110,16 @@ final class DataBrowserViewModel {
     // An empty page after the first: Next or Go to Page went past the last row before the count said where it was.
     var isPastTheEnd: Bool { buffer.isEmpty && pagination.currentPage > 0 }
 
+    var pageRange: PageNumberRange {
+        PageNumberRange(totalRows: pagination.totalRows, pageSize: pagination.pageSize)
+    }
+
+    // A memory trim drops rows from the head of the page, so this is the first row still held.
+    var firstRowNumber: Int { pagination.currentOffset + window.firstAbsoluteIndex + 1 }
+
     var paginationLabel: String {
         guard !buffer.isEmpty else { return "" }
-        // A memory trim drops rows from the head of the page, so the range starts at the first row still held.
-        let start = pagination.currentOffset + window.firstAbsoluteIndex + 1
+        let start = firstRowNumber
         let end = start + buffer.count - 1
         guard let total = pagination.totalRows else { return "\(start)-\(end)" }
         return Self.pageRangeLabel(start: start, end: end, total: total)
@@ -482,13 +491,7 @@ final class DataBrowserViewModel {
     }
 
     func goToPage(_ page: Int) async {
-        guard page >= 1 else { return }
-        if let total = pagination.totalRows {
-            let maxPage = max(1, (total + pagination.pageSize - 1) / pagination.pageSize)
-            pagination.currentPage = min(page - 1, maxPage - 1)
-        } else {
-            pagination.currentPage = page - 1
-        }
+        pagination.currentPage = pageRange.clamped(page) - 1
         await navigatePage()
     }
 

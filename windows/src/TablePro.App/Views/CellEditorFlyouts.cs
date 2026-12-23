@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.DataGrid;
@@ -26,6 +27,8 @@ internal static class CellEditorFlyouts
     // A WinRT date starts in 1601 and the calendar lays out whole weeks around a date, so it stays well inside that.
     private const int FirstCalendarYear = 1800;
     private const int LastCalendarYear = 9000;
+
+    private const double MaxChoicesHeight = 320;
 
     // As macOS opens them: a boolean toggles at once; an enum, a set, a date or a time opens its own editor.
     public static void Open(CellEditor editor, CellEditRequest request)
@@ -80,23 +83,44 @@ internal static class CellEditorFlyouts
         ShowMenu(menu, request.Grid);
     }
 
+    // Stays open while labels are ticked; Done writes them all as one edit.
     public static void ShowChoices(CellEditRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var menu = new MenuFlyout();
         var labels = request.Column.Labels;
         var members = CellEditors.Members(request.Text, labels);
+        var boxes = new List<CheckBox>(labels.Count);
+        var choices = new StackPanel { Padding = new Thickness(0, 0, 16, 0) };
         for (var index = 0; index < labels.Count; index++)
         {
-            var label = labels[index];
-            var item = new ToggleMenuFlyoutItem { Text = label, IsChecked = members.Contains(label) };
-            AutomationProperties.SetAutomationId(item, ChoiceId(index));
-            item.Click += (_, _) => Commit(request, CellEditors.ToggledMember(request.Text, labels, label));
-            menu.Items.Add(item);
+            var box = new CheckBox { Content = labels[index], IsChecked = members.Contains(labels[index]) };
+            AutomationProperties.SetAutomationId(box, ChoiceId(index));
+            boxes.Add(box);
+            choices.Children.Add(box);
         }
 
-        AddEditAsText(menu, request);
-        ShowMenu(menu, request.Grid);
+        // The labels scroll, so Done stays on screen under a long list.
+        var list = new ScrollViewer
+        {
+            Content = choices,
+            MaxHeight = MaxChoicesHeight,
+            XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled,
+        };
+        AutomationProperties.SetAutomationId(list, "CellChoices");
+        AutomationProperties.SetName(list, request.Column.Name);
+        var flyout = new Flyout();
+        var done = AccentButton("CellChoicesDone", () =>
+        {
+            var chosen = labels.Where((_, index) => boxes[index].IsChecked == true).ToHashSet(StringComparer.Ordinal);
+            flyout.Hide();
+            if (CellEditors.WithMembers(request.Text, labels, chosen) is { } text)
+            {
+                Commit(request, text);
+            }
+        });
+        flyout.Content = Stacked(list, Buttons(EditAsTextButton(flyout, request), done));
+        flyout.Opened += (_, _) => boxes[0].Focus(FocusState.Programmatic);
+        ShowFlyout(flyout, request.Grid);
     }
 
     // Picking a day writes it; the value's own day, already selected, changes nothing.
@@ -253,15 +277,17 @@ internal static class CellEditorFlyouts
         return row;
     }
 
-    private static Button SetButton(Action set)
+    private static Button SetButton(Action set) => AccentButton("CellSetValue", set);
+
+    private static Button AccentButton(string text, Action act)
     {
         var button = new Button
         {
-            Content = Strings.Get("CellSetValue"),
+            Content = Strings.Get(text),
             Style = (Style)Application.Current.Resources["AccentButtonStyle"],
         };
-        AutomationProperties.SetAutomationId(button, "CellSetValue");
-        button.Click += (_, _) => set();
+        AutomationProperties.SetAutomationId(button, text);
+        button.Click += (_, _) => act();
         return button;
     }
 

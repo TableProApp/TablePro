@@ -192,7 +192,7 @@ async fn click_save(window: &gtk4::Widget) -> Result<(), String> {
             .into_iter()
             .flat_map(|bar| descendants(&bar))
             .filter_map(|widget| widget.downcast::<gtk4::Button>().ok())
-            .find(|button| button.label().as_deref() == Some("Save") && button.is_sensitive())
+            .find(|button| button.label().as_deref() == Some("_Save") && button.is_sensitive())
     })
     .await?;
     save.emit_clicked();

@@ -19,7 +19,7 @@ impl SavedQueryObject {
         object
     }
 
-    fn saved(&self) -> Option<&SavedQuery> {
+    pub(super) fn saved(&self) -> Option<&SavedQuery> {
         self.imp().saved.get()
     }
 

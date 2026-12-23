@@ -11,16 +11,16 @@ pub fn connection_url_message(error: &ConnectionUrlError) -> String {
         ConnectionUrlError::SeveralHosts => {
             crate::i18n::gettext("The URL lists several hosts, which only a MongoDB connection takes.")
         }
-        ConnectionUrlError::InvalidPort => crate::i18n::gettext("The URL's port is not a number from 1 to 65535."),
+        ConnectionUrlError::InvalidPort => crate::i18n::gettext("The URL’s port is not a number from 1 to 65535."),
         ConnectionUrlError::SeedListHost => crate::i18n::gettext("A mongodb+srv URL names one host and no port."),
         ConnectionUrlError::DatabaseNumber => {
-            crate::i18n::gettext("A Redis URL ends with the database's number, such as /0.")
+            crate::i18n::gettext("A Redis URL ends with the database’s number, such as /0.")
         }
         ConnectionUrlError::RelativePath => {
             crate::i18n::gettext("A path in the URL must be a full path, starting with /.")
         }
         ConnectionUrlError::InstanceName => crate::i18n::gettext(
-            "SQL Server instance names are not supported. Put the instance's port in the URL instead.",
+            "SQL Server instance names are not supported. Put the instance’s port in the URL instead.",
         ),
         ConnectionUrlError::DirectConnection => crate::i18n::gettext(
             "directConnection=true takes one host and no DNS seed list, and false takes a replicaSet or several hosts.",

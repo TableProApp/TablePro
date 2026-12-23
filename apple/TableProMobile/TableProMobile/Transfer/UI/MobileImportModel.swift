@@ -175,7 +175,7 @@ final class ImportRunController {
             }
         case .awaitConfirmation:
             confirmationMessage = extraConfirmation
-                ?? String(localized: "This import will modify data. Are you sure you want to continue?")
+                ?? String(localized: "This import will modify data.")
         case .blocked:
             blockedMessage = refusal
                 ?? String(localized: "This connection is in read-only mode. Write queries are not allowed.")

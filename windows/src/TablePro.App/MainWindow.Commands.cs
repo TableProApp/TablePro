@@ -24,6 +24,9 @@ public sealed partial class MainWindow
         MenuMoveTab.IsEnabled = workspace?.CanMoveActiveTab ?? false;
         MenuShowObjects.IsEnabled = workspace is not null;
         MenuShowObjects.IsChecked = workspace?.ObjectsVisible ?? true;
+        SidebarToggleButton.IsEnabled = MenuShowObjects.IsEnabled;
+        SidebarToggleButton.IsChecked = MenuShowObjects.IsChecked;
+        SidebarToggleIcon.Glyph = MenuShowObjects.IsChecked ? "\uE89F" : "\uE8A0";
         MenuFilterObjects.IsEnabled = workspace is not null;
         MenuShowHistory.IsEnabled = workspace is not null;
         MenuShowHistory.IsChecked = workspace?.HistoryVisible ?? false;

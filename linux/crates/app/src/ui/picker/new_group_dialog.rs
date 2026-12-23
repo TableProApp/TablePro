@@ -1,13 +1,9 @@
 use gtk4 as gtk;
-use libadwaita as adw;
-use libadwaita::prelude::*;
-use tablepro_storage::ConnectionGroupName;
+use tablepro_storage::{ConnectionGroupName, GroupNameError};
 use uuid::Uuid;
 
 use crate::services::library_outline::LibraryOutline;
-
-const CANCEL: &str = "cancel";
-const CREATE: &str = "create";
+use crate::ui::name_prompt::{NameCheck, NamePrompt};
 
 // `under` is the parent group, `None` for the top level. A parent the outline lacks asks nothing.
 pub(crate) async fn ask_group_name(
@@ -19,50 +15,50 @@ pub(crate) async fn ask_group_name(
         Some(group) => Some(outline.label(group)?),
         None => None,
     };
-    let (dialog, entry) = new_group_dialog(path.as_deref(), outline.sibling_names(under, None));
-    if crate::workspace::respond(&dialog, parent).await != CREATE {
+    let prompt = new_group_prompt(path.as_deref(), outline.sibling_names(under, None));
+    if !prompt.submitted(parent).await {
         return None;
     }
-    ConnectionGroupName::new(&entry.text()).ok()
+    ConnectionGroupName::new(&prompt.typed()).ok()
 }
 
-// Create stays off for a name the store would refuse, so the dialog never closes on one.
-pub(super) fn new_group_dialog(
-    under: Option<&str>,
-    taken: Vec<ConnectionGroupName>,
-) -> (adw::AlertDialog, adw::EntryRow) {
-    let (heading, body) = match under {
-        Some(path) => (
-            crate::i18n::gettext("New Subgroup"),
-            Some(crate::i18n::gettext_f("In “{path}”", &[("path", path)])),
-        ),
-        None => (crate::i18n::gettext("New Group"), None),
+fn new_group_prompt(under: Option<&str>, taken: Vec<ConnectionGroupName>) -> NamePrompt {
+    let title = match under {
+        Some(_) => crate::i18n::gettext("New Subgroup"),
+        None => crate::i18n::gettext("New Group"),
     };
-    let dialog = adw::AlertDialog::new(Some(&heading), body.as_deref());
-    let entry = adw::EntryRow::builder()
-        .title(crate::i18n::gettext("Name"))
-        .activates_default(true)
-        .build();
-    let rows = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
-    rows.add_css_class("boxed-list");
-    rows.append(&entry);
-    dialog.set_extra_child(Some(&rows));
-    dialog.add_response(CANCEL, &crate::i18n::gettext("Cancel"));
-    dialog.add_response(CREATE, &crate::i18n::gettext("Create"));
-    dialog.set_response_appearance(CREATE, adw::ResponseAppearance::Suggested);
-    dialog.set_default_response(Some(CREATE));
-    dialog.set_close_response(CANCEL);
-    dialog.set_response_enabled(CREATE, false);
-    dialog.set_focus(Some(&entry));
-    let answering = dialog.downgrade();
-    entry.connect_changed(move |entry| {
-        let usable =
-            ConnectionGroupName::new(&entry.text()).is_ok_and(|name| !taken.iter().any(|other| other.same_name(&name)));
-        if let Some(dialog) = answering.upgrade() {
-            dialog.set_response_enabled(CREATE, usable);
-        }
+    let prompt = NamePrompt::new(&title, &crate::i18n::gettext("C_reate"), "", move |typed| {
+        group_name_check(typed, &taken, None)
     });
-    (dialog, entry)
+    if let Some(path) = under {
+        prompt.describe(&crate::i18n::gettext_f("In “{path}”", &[("path", path)]));
+    }
+    prompt
+}
+
+// Refuses what the store would, so the prompt never closes on such a name. `taken` holds the groups beside this one.
+pub(super) fn group_name_check(
+    typed: &str,
+    taken: &[ConnectionGroupName],
+    current: Option<&ConnectionGroupName>,
+) -> NameCheck {
+    let name = match ConnectionGroupName::new(typed) {
+        Ok(name) => name,
+        Err(GroupNameError::Empty) => return NameCheck::Waiting,
+        Err(GroupNameError::ControlCharacter) => {
+            return NameCheck::Refused(crate::i18n::gettext("A group name cannot contain control characters."));
+        }
+    };
+    if current == Some(&name) {
+        return NameCheck::Waiting;
+    }
+    match taken.iter().any(|other| other.same_name(&name)) {
+        true => NameCheck::Refused(crate::i18n::gettext_f(
+            "A group named “{name}” already exists here.",
+            &[("name", typed.trim())],
+        )),
+        false => NameCheck::Usable,
+    }
 }
 
 #[cfg(test)]
@@ -71,9 +67,13 @@ mod tests {
     use std::rc::Rc;
 
     use gtk4::glib;
+    use gtk4::prelude::*;
+    use libadwaita as adw;
+    use libadwaita::prelude::*;
 
     use super::*;
     use crate::test_support::{OwnedWindow, wait_until};
+    use crate::ui::name_prompt::tests::ShownPrompt;
     use crate::ui::picker::connection_menu::tests::{group, outline};
 
     const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -83,46 +83,48 @@ mod tests {
     }
 
     #[gtk4::test]
-    fn new_group_create_response_disabled_until_valid_unique_name() {
+    fn a_new_group_waits_for_a_name_no_group_beside_it_has_and_says_why() {
         let _ = adw::init();
-        let (dialog, entry) = new_group_dialog(None, vec![name("Work"), name("Archive")]);
+        let prompt = new_group_prompt(None, vec![name("Work"), name("Archive")]);
 
-        assert_eq!(dialog.heading().as_deref(), Some("New Group"));
-        assert_eq!(dialog.body().as_str(), "");
-        assert!(!dialog.is_response_enabled(CREATE), "an empty name can be created");
-        for (typed, usable) in [
-            ("   ", false),
-            ("Work", false),
-            (" Work ", false),
-            ("work", false),
-            ("WORK", false),
-            ("archive", false),
-            ("Staging", true),
-            (&"x".repeat(200), true),
-            ("Work / Staging", true),
+        assert_eq!(prompt.dialog().title(), "New Group");
+        assert_eq!(prompt.description(), None);
+        assert!(!prompt.can_submit(), "an empty name can be created");
+        for (typed, usable, problem) in [
+            ("   ", false, None),
+            ("Work", false, Some("A group named “Work” already exists here.")),
+            (" work ", false, Some("A group named “work” already exists here.")),
+            ("ARCHIVE", false, Some("A group named “ARCHIVE” already exists here.")),
+            (
+                "Wo\u{7}rk",
+                false,
+                Some("A group name cannot contain control characters."),
+            ),
+            ("Staging", true, None),
+            (&"x".repeat(200), true, None),
+            ("Work / Staging", true, None),
         ] {
-            entry.set_text(typed);
-            assert_eq!(dialog.is_response_enabled(CREATE), usable, "{typed:?}");
+            prompt.entry().set_text(typed);
+            assert_eq!(prompt.can_submit(), usable, "{typed:?}");
+            assert_eq!(prompt.problem().as_deref(), problem, "{typed:?}");
         }
-        assert_eq!(dialog.default_response().as_deref(), Some(CREATE));
-        assert_eq!(dialog.close_response(), CANCEL);
-        assert_eq!(dialog.response_appearance(CREATE), adw::ResponseAppearance::Suggested);
     }
 
     #[gtk4::test]
     fn a_subgroup_names_where_it_goes() {
         let _ = adw::init();
-        let (dialog, entry) = new_group_dialog(Some("Work / Staging"), vec![name("Eu")]);
+        let prompt = new_group_prompt(Some("Work & Home / Staging"), vec![name("Eu")]);
 
-        assert_eq!(dialog.heading().as_deref(), Some("New Subgroup"));
-        assert_eq!(dialog.body().as_str(), "In “Work / Staging”");
-        entry.set_text("eu");
-        assert!(!dialog.is_response_enabled(CREATE), "a sibling's name can be taken");
-        entry.set_text("Work");
-        assert!(
-            dialog.is_response_enabled(CREATE),
-            "a name elsewhere in the tree is refused"
+        assert_eq!(prompt.dialog().title(), "New Subgroup");
+        assert_eq!(
+            prompt.description().as_deref(),
+            Some("In “Work &amp; Home / Staging”"),
+            "a path is not read as markup"
         );
+        prompt.entry().set_text("eu");
+        assert!(!prompt.can_submit(), "a sibling's name can be taken");
+        prompt.entry().set_text("Work");
+        assert!(prompt.can_submit(), "a name elsewhere in the tree is refused");
     }
 
     #[gtk4::test]
@@ -138,23 +140,13 @@ mod tests {
         glib::spawn_future_local(async move {
             sink.replace(Some(ask_group_name(&parent, &asked, Some(work.id)).await));
         });
-        let mut dialog = None;
-        wait_until(WAIT, || {
-            dialog = crate::workspace::visible_alert(&*window);
-            dialog.is_some()
-        })
-        .expect("the dialog");
-        let dialog = dialog.expect("the dialog");
-        let entry = crate::test_support::descendants(&dialog)
-            .into_iter()
-            .find_map(|widget| widget.downcast::<adw::EntryRow>().ok())
-            .expect("the name row");
+        let prompt = ShownPrompt::wait(&*window);
 
-        assert_eq!(dialog.body().as_str(), "In “Work”");
-        entry.set_text("staging");
-        assert!(!dialog.is_response_enabled(CREATE));
-        entry.set_text("Production");
-        crate::test_support::respond(&dialog, CREATE);
+        assert_eq!(prompt.title(), "New Subgroup");
+        prompt.entry.set_text("staging");
+        assert!(!prompt.can_submit());
+        prompt.entry.set_text("Production");
+        prompt.submit();
 
         wait_until(WAIT, || answer.borrow().is_some()).expect("an answer");
         assert_eq!(answer.borrow().clone(), Some(Some(name("Production"))));
@@ -171,9 +163,8 @@ mod tests {
         glib::spawn_future_local(async move {
             sink.replace(Some(ask_group_name(&parent, &shown, None).await));
         });
-        wait_until(WAIT, || crate::workspace::visible_alert(&*window).is_some()).expect("the dialog");
 
-        assert!(crate::workspace::answer(&*window, CANCEL));
+        ShownPrompt::wait(&*window).cancel();
 
         wait_until(WAIT, || answer.borrow().is_some()).expect("an answer");
         assert_eq!(answer.borrow().clone(), Some(None));

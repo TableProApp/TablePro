@@ -61,7 +61,7 @@ impl IndexDialog {
         dialog.set_focus(Some(&name_row));
         let unique_row = adw::SwitchRow::builder()
             .title(crate::i18n::gettext("Unique"))
-            .subtitle(crate::i18n::gettext("Refuse rows that repeat the key columns' values"))
+            .subtitle(crate::i18n::gettext("Refuse rows that repeat the key columns’ values"))
             .build();
         details.add(&name_row);
         details.add(&unique_row);

@@ -94,6 +94,12 @@ impl ImportCsvDialog {
     fn connect_inputs(&self) {
         let imp = self.imp();
         let dialog = self.downgrade();
+        imp.cancel_button.connect_clicked(move |_| {
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.close();
+            }
+        });
+        let dialog = self.downgrade();
         imp.import_button.connect_clicked(move |_| {
             if let Some(dialog) = dialog.upgrade() {
                 dialog.import();
@@ -262,7 +268,7 @@ impl ImportCsvDialog {
             row.set_subtitle(&match field {
                 _ if column.server_filled => gettext("The database fills this column"),
                 Some(index) => sample_text(&sheet, index, &options),
-                None => gettext("Uses the column's own default"),
+                None => gettext("Uses the column’s own default"),
             });
         }
     }

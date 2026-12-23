@@ -45,6 +45,10 @@ struct AIChatPanelView: View {
                 AIChatTranscriptView(viewModel: viewModel)
             }
 
+            // Shown without a provider too: with no composer, its Cancel is the only way out of an edit.
+            if viewModel.messageEdit != nil {
+                messageEditNotice
+            }
             if hasConfiguredProvider {
                 inputArea
             } else if !viewModel.messages.isEmpty {
@@ -144,13 +148,14 @@ struct AIChatPanelView: View {
     private static let setUpDetail = String(localized: "Choose a provider in Settings to start.")
 
     private var setUpState: some View {
-        StatePane(.unavailable(PaneState.Unavailable(
+        // Not prominent: the pane sits beside a query tab, whose Run is the window's one prominent button.
+        StatePane(.empty(PaneState.Empty(
             title: Self.setUpTitle,
             message: Self.setUpDetail,
             systemImage: "sparkles",
-            action: PaneAction(String(localized: "Open Settings")) {
+            secondary: [PaneAction(String(localized: "Open Settings")) {
                 WindowOpener.shared.openSettings(tab: .ai)
-            }
+            }]
         )))
     }
 
@@ -163,6 +168,17 @@ struct AIChatPanelView: View {
             actions: (viewModel.isStreaming
                 ? [PaneAction(String(localized: "Stop Generating")) { viewModel.cancelStream() }]
                 : []) + [PaneAction(String(localized: "Open Settings")) { WindowOpener.shared.openSettings(tab: .ai) }]
+        )
+        .frame(maxWidth: .infinity)
+    }
+
+    private var messageEditNotice: some View {
+        NoticeBar(
+            severity: .info,
+            message: String(localized: "Editing a Sent Message"),
+            detail: String(localized: "Sending it replaces the message and the replies after it."),
+            actions: [PaneAction(String(localized: "Cancel")) { viewModel.cancelMessageEdit() }],
+            systemImage: "pencil"
         )
         .frame(maxWidth: .infinity)
     }
@@ -222,6 +238,7 @@ struct AIChatPanelView: View {
                 updateContext()
                 viewModel.sendMessage()
             },
+            onCancel: { viewModel.cancelMessageEdit() },
             onAttach: { item in
                 viewModel.attach(item)
             },

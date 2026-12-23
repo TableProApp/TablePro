@@ -9,6 +9,12 @@ import Foundation
 import TableProPluginKit
 import TableProSQLGrammar
 
+// What the editor is asked to show: a picked result moves the caret alone, Show in Editor selects the whole statement.
+struct StatementJump: Equatable {
+    let anchor: StatementAnchor
+    var selectsStatement = false
+}
+
 /// The statement a result set was produced by, as something that can be found again.
 ///
 /// A bare offset is not enough. The reader can edit the query after running it, and every edit above a statement
@@ -108,6 +114,21 @@ struct StatementAnchor: Equatable {
                 abs(lhs.range.location - range.location) < abs(rhs.range.location - range.location)
             }?
             .range
+    }
+
+    // A run of selected text is no whole statement of the query, so it is found only where it ran, while it still reads
+    // the same there.
+    func locate(
+        in query: String,
+        model: QueryStatementModel = .sql,
+        grammar: SQLLexicalGrammar = .ansi
+    ) -> NSRange? {
+        if let statement = resolve(in: query, model: model, grammar: grammar) { return statement }
+        let text = query as NSString
+        let opening = NSRange(location: range.location, length: (preview as NSString).length)
+        guard opening.length > 0, NSMaxRange(range) <= text.length, NSMaxRange(opening) <= text.length,
+              text.substring(with: opening) == preview else { return nil }
+        return range
     }
 
     private func matches(_ statement: SQLStatementScanner.ExecutableStatement) -> Bool {

@@ -86,7 +86,8 @@ internal struct TableFilterBar: View {
             offersMatchAny: PluginManager.shared.supportsMatchAnyFilters(for: databaseType),
             sqlPreview: coordinator.filterCoordinator,
             presetStore: FilterPresetStorage.shared,
-            pattern: descriptor.map { FilterBarPattern(descriptor: $0, search: coordinator.filterCoordinator) }
+            pattern: descriptor.map { FilterBarPattern(descriptor: $0, search: coordinator.filterCoordinator) },
+            focusRequests: coordinator.filterFocusRequests
         )
     }
 

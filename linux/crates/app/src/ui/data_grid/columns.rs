@@ -718,10 +718,10 @@ impl DataGrid {
         let (Some(moved), Some(passed)) = (columns.get(index), columns.get(passed)) else {
             return;
         };
-        let names = [("column", moved.name.as_str()), ("neighbour", passed.name.as_str())];
+        let names = [("column", moved.name.as_str()), ("neighbor", passed.name.as_str())];
         let text = match toward_start {
-            true => crate::i18n::gettext_f("Moved {column} before {neighbour}", &names),
-            false => crate::i18n::gettext_f("Moved {column} after {neighbour}", &names),
+            true => crate::i18n::gettext_f("Moved {column} before {neighbor}", &names),
+            false => crate::i18n::gettext_f("Moved {column} after {neighbor}", &names),
         };
         crate::ui::a11y::announce(&self.column_view(), &text, gtk::AccessibleAnnouncementPriority::Medium);
     }

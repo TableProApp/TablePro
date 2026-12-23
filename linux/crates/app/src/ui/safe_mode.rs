@@ -3,7 +3,7 @@ use tablepro_core::{DataModel, DriverCapabilities, ReadOnlyEnforcement, SafeMode
 pub(crate) fn label(level: SafeModeLevel) -> String {
     match level {
         SafeModeLevel::Silent => crate::i18n::gettext("Off"),
-        SafeModeLevel::Alert => crate::i18n::gettext("Confirm Writes"),
+        SafeModeLevel::Alert => crate::i18n::gettext("Ask First"),
         SafeModeLevel::AlertFull => crate::i18n::gettext("Confirm Everything"),
         SafeModeLevel::SafeMode => crate::i18n::gettext("Safe Mode"),
         SafeModeLevel::SafeModeFull => crate::i18n::gettext("Safe Mode (Full)"),
@@ -15,7 +15,7 @@ pub(crate) fn label(level: SafeModeLevel) -> String {
 pub(crate) fn menu_label(level: SafeModeLevel) -> String {
     match level {
         SafeModeLevel::Silent => crate::i18n::gettext("_Off"),
-        SafeModeLevel::Alert => crate::i18n::gettext("_Confirm Writes"),
+        SafeModeLevel::Alert => crate::i18n::gettext("_Ask First"),
         SafeModeLevel::AlertFull => crate::i18n::gettext("Confirm _Everything"),
         SafeModeLevel::SafeMode => crate::i18n::gettext("_Safe Mode"),
         SafeModeLevel::SafeModeFull => crate::i18n::gettext("Safe Mode (_Full)"),

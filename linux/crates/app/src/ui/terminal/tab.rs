@@ -247,7 +247,7 @@ impl TerminalTab {
         let entry = &imp.search_entry;
         entry.set_placeholder_text(Some(&crate::i18n::gettext("Find in Terminal")));
         entry.update_property(&[gtk::accessible::Property::Label(&crate::i18n::gettext(
-            "Find in terminal",
+            "Find in Terminal",
         ))]);
         entry.set_hexpand(true);
         let button = |icon: &str, tooltip: String, label: String, direction: SearchDirection| {
@@ -265,13 +265,13 @@ impl TerminalTab {
         let previous = button(
             "go-up-symbolic",
             crate::i18n::gettext("Previous Match"),
-            crate::i18n::gettext("Previous match"),
+            crate::i18n::gettext("Previous Match"),
             SearchDirection::Older,
         );
         let next = button(
             "go-down-symbolic",
             crate::i18n::gettext("Next Match"),
-            crate::i18n::gettext("Next match"),
+            crate::i18n::gettext("Next Match"),
             SearchDirection::Newer,
         );
         imp.matches.add_css_class("dim-label");
@@ -1049,7 +1049,7 @@ fn match_label(state: SearchState, searched: bool) -> String {
         return String::new();
     }
     match (state.total, state.selected) {
-        (0, _) => crate::i18n::gettext("No matches"),
+        (0, _) => crate::i18n::gettext("No Matches"),
         (total, Some(index)) => crate::i18n::gettext_f(
             "{index} of {total}",
             &[("index", &(index + 1).to_string()), ("total", &total.to_string())],
@@ -1070,7 +1070,7 @@ mod tests {
     #[test]
     fn the_match_label_counts_from_one() {
         assert_eq!(match_label(SearchState::default(), false), "");
-        assert_eq!(match_label(SearchState::default(), true), "No matches");
+        assert_eq!(match_label(SearchState::default(), true), "No Matches");
         assert_eq!(
             match_label(
                 SearchState {

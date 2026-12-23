@@ -334,14 +334,8 @@ struct MainContentView: View {
         }
     }
 
-    // A structure session's preview offers its Save; a grid preview only shows what Save would write.
     private func sqlPreviewSheet(dismiss: Binding<Bool>) -> SQLReviewSheet {
-        SQLReviewSheet(
-            isPresented: dismiss,
-            statements: coordinator.toolbarState.previewStatements,
-            databaseType: coordinator.toolbarState.databaseType,
-            primaryAction: sqlPreviewPrimaryAction
-        )
+        .changeReview(isPresented: dismiss, state: coordinator.toolbarState, save: sqlPreviewPrimaryAction)
     }
 
     // The sheet saves what it shows: the staged structure, or else the grid's edits and the sidebar's table operations.

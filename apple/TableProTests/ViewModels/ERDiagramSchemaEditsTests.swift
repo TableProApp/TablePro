@@ -13,6 +13,7 @@ private final class DiagramEditDriver: PluginDriverStub, @unchecked Sendable {
     private var schema: String?
     var executionGate: AsyncGate?
     var baselineGate: AsyncGate?
+    var newColumnRefusal: String?
 
     var supportsSchemas: Bool { true }
     var supportsTransactions: Bool { false }
@@ -94,6 +95,11 @@ private final class DiagramEditDriver: PluginDriverStub, @unchecked Sendable {
 
     func generateDropForeignKeySQL(table: String, constraintName: String) -> String? {
         "ALTER TABLE \(qualified(table)) DROP CONSTRAINT \"\(constraintName)\""
+    }
+
+    func schemaOperationRefusal(_ operation: PluginSchemaOperation) -> String? {
+        guard case .addColumn = operation else { return nil }
+        return newColumnRefusal
     }
 
     private func qualified(_ table: String) -> String {
@@ -222,7 +228,7 @@ struct ERDiagramSchemaEditsTests {
         let tab = try await Self.structureTabSession(fixture, table: "orders")
         tab.changeManager.addForeignKey(Self.customerKey())
 
-        let diagram = await fixture.edits.previewStatements()
+        let diagram = await fixture.edits.reviewStatements().statements
         #expect(diagram == [
             "ALTER TABLE \"public\".\"orders\" ADD CONSTRAINT \"fk_orders_customer_id\" FOREIGN KEY (\"customer_id\") "
                 + "REFERENCES \"customers\" (\"id\") ON DELETE CASCADE;"
@@ -250,7 +256,7 @@ struct ERDiagramSchemaEditsTests {
         let tab = try await Self.structureTabSession(fixture, table: "orders")
         tab.changeManager.addForeignKey(draft.foreignKey)
 
-        let diagram = await fixture.edits.previewStatements()
+        let diagram = await fixture.edits.reviewStatements().statements
         #expect(diagram == [
             "ALTER TABLE \"public\".\"orders\" ADD CONSTRAINT \"fk_orders_customer\" FOREIGN KEY (\"customer_id\", \"shipper_id\") "
                 + "REFERENCES \"customers\" (\"id\", \"email\") ON DELETE CASCADE;"
@@ -272,7 +278,7 @@ struct ERDiagramSchemaEditsTests {
         let drawn = try #require(tab.changeManager.workingForeignKeys.first { $0.name == "orders_shipper_fk" })
         tab.changeManager.deleteForeignKey(id: drawn.id)
 
-        let diagram = await fixture.edits.previewStatements()
+        let diagram = await fixture.edits.reviewStatements().statements
         #expect(diagram == ["ALTER TABLE \"public\".\"orders\" DROP CONSTRAINT \"orders_shipper_fk\";"])
         let structureTab = try await Self.statements(of: tab)
         #expect(diagram == structureTab)
@@ -288,7 +294,7 @@ struct ERDiagramSchemaEditsTests {
             tables: ["customers", "orders", "Shippers"]
         )
 
-        let diagram = await fixture.edits.previewStatements()
+        let diagram = await fixture.edits.reviewStatements().statements
         #expect(diagram == ["ALTER TABLE \"public\".\"orders\" DROP CONSTRAINT \"orders_shipper_fk\";"])
     }
 
@@ -303,7 +309,7 @@ struct ERDiagramSchemaEditsTests {
                 tables: Self.catalog
             )
         }
-        #expect(await fixture.edits.previewStatements().isEmpty)
+        #expect(await fixture.edits.reviewStatements() == ERDiagramSchemaEdits.Review())
     }
 
     @Test("A key drawn into one of two tables whose names differ only in case is not taken for a key into the other")
@@ -353,10 +359,32 @@ struct ERDiagramSchemaEditsTests {
         let tab = try await Self.structureTabSession(fixture, table: "customers")
         tab.changeManager.addColumn(column)
 
-        let diagram = await fixture.edits.previewStatements()
+        let diagram = await fixture.edits.reviewStatements().statements
         #expect(diagram == ["ALTER TABLE \"public\".\"customers\" ADD COLUMN \"notes\" text;"])
         let structureTab = try await Self.statements(of: tab)
         #expect(diagram == structureTab)
+    }
+
+    @Test("A table whose statements can't be built is named in the failure, never listed as a statement")
+    func failedTableIsNotListedAsAStatement() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { fixture.tearDown() }
+        var column = EditableColumnDefinition.placeholder()
+        column.name = "notes"
+        column.dataType = "text"
+        try await fixture.edits.addColumn(column, to: "customers")
+        try await fixture.edits.dropForeignKey(
+            named: "orders_shipper_fk", columns: ["shipper_id"], referencing: "shippers", on: "orders",
+            tables: Self.catalog
+        )
+        fixture.pooled.newColumnRefusal = "Columns are fixed here."
+
+        let review = await fixture.edits.reviewStatements()
+
+        #expect(review.statements == ["ALTER TABLE \"public\".\"orders\" DROP CONSTRAINT \"orders_shipper_fk\";"])
+        let failure = try #require(review.failure)
+        #expect(failure.contains("“customers”"))
+        #expect(failure.contains("Columns are fixed here."))
     }
 
     @Test("Renaming and dropping a column stage on the working copy the Structure tab edits")
@@ -397,7 +425,7 @@ struct ERDiagramSchemaEditsTests {
 
         try await fixture.edits.addColumn(column, to: "customers")
         try await fixture.edits.addForeignKey(Self.customerKey(), to: "orders")
-        let planned = await fixture.edits.previewStatements()
+        let planned = await fixture.edits.reviewStatements().statements
         let result = await fixture.edits.apply(coordinator: nil)
 
         #expect(result.outcome == .applied)
@@ -698,7 +726,7 @@ struct ERDiagramSchemaEditsTests {
 
         #expect(!fixture.edits.hasChanges)
         #expect(fixture.edits.sessions.isEmpty)
-        let remaining = await fixture.edits.previewStatements()
-        #expect(remaining.isEmpty)
+        let remaining = await fixture.edits.reviewStatements()
+        #expect(remaining == ERDiagramSchemaEdits.Review())
     }
 }

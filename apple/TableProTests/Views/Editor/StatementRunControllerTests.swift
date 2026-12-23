@@ -373,6 +373,25 @@ struct StatementRunControllerTests {
         }
     }
 
+    @Test("Show in Editor selects the whole failed statement, a run selection included, and nothing once it is edited away")
+    func showInEditorSelectsTheStatement() throws {
+        let controller = makeController(text: threeStatements)
+        let coordinator = SQLEditorCoordinator()
+        coordinator.controller = controller
+        let statements = SQLStatementScanner.executableStatements(in: threeStatements, grammar: .ansi)
+        try #require(statements.count == 3)
+
+        #expect(coordinator.selectStatement(StatementAnchor(statements[1])))
+        #expect(controller.textView.selectionManager.textSelections.first?.range == statements[1].range)
+
+        let partial = StatementAnchor(range: NSRange(location: 0, length: 6), preview: "SELECT")
+        #expect(coordinator.selectStatement(partial))
+        #expect(controller.textView.selectionManager.textSelections.first?.range == partial.range)
+
+        #expect(!coordinator.selectStatement(StatementAnchor(range: NSRange(location: 0, length: 6), preview: "DELETE")))
+        #expect(controller.textView.string == threeStatements)
+    }
+
     // MARK: - Completion's statement
 
     private static let mixedScript = """

@@ -18,6 +18,23 @@ nonisolated enum SampleDatabaseError: LocalizedError, Equatable {
     }
 }
 
+nonisolated struct SampleDatabaseFailure: Equatable, Sendable {
+    nonisolated enum Action: Sendable {
+        case open
+        case reset
+    }
+
+    let action: Action
+    let message: String
+
+    var title: String {
+        switch action {
+        case .open: String(localized: "Sample Database Unavailable")
+        case .reset: String(localized: "Couldn't Reset the Sample Database")
+        }
+    }
+}
+
 nonisolated struct SampleDatabaseInstaller: Sendable {
     static let fileName = "Chinook.sqlite"
     static let startingTable = "Track"

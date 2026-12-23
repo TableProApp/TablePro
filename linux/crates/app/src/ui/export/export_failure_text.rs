@@ -16,6 +16,9 @@ use crate::ui::error_text::operation_error_message;
 use crate::ui::file_reveal::{FileRevealer, reveal_failure_toast};
 use crate::ui::format::format_thousands;
 
+const CLOSE: &str = "close";
+const SHOW: &str = "show";
+
 pub(crate) fn exported_text(rows: u64, name: &str) -> String {
     ngettext_f(
         "Exported {rows} row to {name}",
@@ -57,6 +60,16 @@ pub(crate) fn dumped_text(report: &DumpReport, name: &str) -> String {
     )
 }
 
+/// The same toast when `dump_warnings` has something to say.
+fn dumped_with_warnings_text(report: &DumpReport, name: &str) -> String {
+    ngettext_f(
+        "Exported {tables} table to {name}, with warnings",
+        "Exported {tables} tables to {name}, with warnings",
+        report.tables as u64,
+        &[("tables", &format_thousands(report.tables as u64)), ("name", name)],
+    )
+}
+
 /// What a database export could not carry, one line each, or `None`
 /// when it carried everything.
 pub(crate) fn dump_warnings(report: &DumpReport) -> Option<String> {
@@ -88,11 +101,11 @@ pub(crate) fn dump_warnings(report: &DumpReport) -> Option<String> {
                 &[("name", &skipped.name)],
             )),
             DumpSkipReason::ExpressionNotCarried => Some(gettext_f(
-                "{name} loads with its parent's expression for a generated column whose own expression differs.",
+                "{name} loads with its parent’s expression for a generated column whose own expression differs.",
                 &[("name", &skipped.name)],
             )),
             DumpSkipReason::VersioningNotCarried => Some(gettext_f(
-                "{name} loads as an ordinary table with its rows' period times: the file has no system versioning.",
+                "{name} loads as an ordinary table with its rows’ period times: the file has no system versioning.",
                 &[("name", &skipped.name)],
             )),
             DumpSkipReason::NotReadable if skipped.kind == DumpObjectKind::SequenceValue => Some(gettext_f(
@@ -159,7 +172,7 @@ pub(crate) fn failure_text(failure: &ExportFailure, file: Option<AbortOutcome>, 
     let reason = match failure {
         ExportFailure::Stream(ExportStreamFailure::Encode(error)) => encode_text(error),
         ExportFailure::Stream(ExportStreamFailure::MultipleResultSets) => {
-            gettext("This statement returned more than one result, so it can't be exported as one file.")
+            gettext("This statement returned more than one result, so it can’t be exported as one file.")
         }
         ExportFailure::Stream(ExportStreamFailure::NoResultSet) => {
             gettext("This statement returned no rows to export.")
@@ -179,7 +192,7 @@ pub(crate) fn failure_text(failure: &ExportFailure, file: Option<AbortOutcome>, 
             "An export to {name} is already running. Wait for it to finish, or export to another file.",
             &[("name", name)],
         ),
-        ExportFailure::Image(_) => gettext("The image couldn't be drawn."),
+        ExportFailure::Image(_) => gettext("The image couldn’t be drawn."),
         ExportFailure::Dump(error) => crate::ui::error_text::dump_error_message(error),
         ExportFailure::DumpSession(error) => operation_error_message(error),
         ExportFailure::Task(TaskFailure::Panicked(_) | TaskFailure::Aborted)
@@ -204,7 +217,7 @@ fn rerun_text(error: &OperationError) -> String {
         Some(ErrorCategory::Server) => format!(
             "{}\n\n{}",
             gettext(
-                "Export All runs the statement again on a separate connection, so temporary tables, session settings and uncommitted changes from this editor aren't available."
+                "Export All runs the statement again on a separate connection, so temporary tables, session settings and uncommitted changes from this editor aren’t available."
             ),
             operation_error_message(error)
         ),
@@ -216,11 +229,11 @@ fn rerun_text(error: &OperationError) -> String {
 fn encode_text(error: &EncodeError) -> String {
     match error {
         EncodeError::Undecodable { column } => gettext_f(
-            "The column “{column}” holds a value TablePro couldn't read, so it can't be written to the file.",
+            "The column “{column}” holds a value TablePro couldn’t read, so it can’t be written to the file.",
             &[("column", column)],
         ),
         EncodeError::NotXmlText { column } => gettext_f(
-            "The column “{column}” holds a control character XML can't carry. Export it as CSV or JSON instead.",
+            "The column “{column}” holds a control character XML can’t carry. Export it as CSV or JSON instead.",
             &[("column", column)],
         ),
     }
@@ -249,13 +262,14 @@ fn document_text(error: &RenderError) -> String {
         ),
         // The encoder libraries' text is English only; the reporter logs it.
         RenderError::Xlsx(_) | RenderError::Csv(_) | RenderError::Flush(_) | RenderError::Utf8(_) => {
-            gettext("The file couldn't be built.")
+            gettext("The file couldn’t be built.")
         }
     }
 }
 
-/// Where an export's outcome is told: a toast on the workspace, or an
-/// alert over its window for a failure.
+/// Where an export's outcome is told: a toast on the workspace. An
+/// export ends while its user does something else, so the reason for a
+/// failure waits behind the toast's Details.
 #[derive(Clone)]
 pub(crate) struct ExportReporter {
     parent: glib::WeakRef<gtk::Widget>,
@@ -284,53 +298,77 @@ impl ExportReporter {
 
     pub(crate) fn report(&self, file: &gio::File, name: &str, outcome: &ExportOutcome) {
         match outcome {
-            ExportOutcome::Dumped(report) => {
-                let toast = crate::ui::plain_toast(&dumped_text(report, name));
-                toast.set_button_label(Some(&gettext("Show in Files")));
-                let (shown, reporter) = (file.clone(), self.clone());
-                toast.connect_button_clicked(move |_| reporter.show_in_files(&shown));
-                self.toast(toast);
-                if let Some(warnings) = dump_warnings(report)
-                    && let Some(parent) = self.parent.upgrade()
-                {
-                    let alert = adw::AlertDialog::new(Some(&gettext("Exported with Warnings")), Some(&warnings));
-                    alert.set_body_use_markup(false);
-                    alert.add_response("close", &gettext("_Close"));
-                    alert.set_default_response(Some("close"));
-                    alert.set_close_response("close");
-                    alert.present(Some(&parent));
-                }
-            }
+            ExportOutcome::Dumped(report) => match dump_warnings(report) {
+                Some(warnings) => self.toast_with_details(
+                    &dumped_with_warnings_text(report, name),
+                    gettext("Exported with Warnings"),
+                    warnings,
+                    Some(file.clone()),
+                ),
+                None => self.toast_written(&dumped_text(report, name), file),
+            },
             ExportOutcome::Exported { .. } | ExportOutcome::Saved => {
                 let text = match outcome {
                     ExportOutcome::Exported { rows } => exported_text(*rows, name),
                     _ => gettext_f("Exported {name}", &[("name", name)]),
                 };
-                let toast = crate::ui::plain_toast(&text);
-                toast.set_button_label(Some(&gettext("Show in Files")));
-                let (file, reporter) = (file.clone(), self.clone());
-                toast.connect_button_clicked(move |_| reporter.show_in_files(&file));
-                self.toast(toast);
+                self.toast_written(&text, file);
             }
             ExportOutcome::Stopped(left) => self.toast(crate::ui::plain_toast(&stopped_text(*left, name))),
             ExportOutcome::Failed { failure, file: left } => {
                 tracing::warn!(%failure, "an export failed");
-                let Some(parent) = self.parent.upgrade() else {
-                    return;
-                };
-                let alert = adw::AlertDialog::new(
-                    Some(&gettext("Couldn't Export")),
-                    Some(&failure_text(failure, *left, name)),
+                self.toast_with_details(
+                    &gettext_f("Could not export {name}", &[("name", name)]),
+                    gettext("Could Not Export"),
+                    failure_text(failure, *left, name),
+                    None,
                 );
-                alert.add_response("close", &gettext("_Close"));
-                alert.set_default_response(Some("close"));
-                alert.set_close_response("close");
-                alert.present(Some(&parent));
             }
         }
     }
 
+    fn toast_written(&self, text: &str, file: &gio::File) {
+        let toast = crate::ui::plain_toast(text);
+        toast.set_button_label(Some(&gettext("_Show in Files")));
+        let (file, reporter) = (file.clone(), self.clone());
+        toast.connect_button_clicked(move |_| reporter.show_in_files(&file));
+        self.toast(toast);
+    }
+
+    /// A toast has one button, so Details offers Show in Files for
+    /// `written`, the file the export left behind.
+    fn toast_with_details(&self, text: &str, heading: String, body: String, written: Option<gio::File>) {
+        let toast = crate::ui::plain_toast(text);
+        // Nothing else keeps the reason, and a 5 s toast runs out while
+        // the user is in another window.
+        toast.set_timeout(0);
+        toast.set_button_label(Some(&gettext("_Details")));
+        let reporter = self.clone();
+        toast.connect_button_clicked(move |_| reporter.show_details(&heading, &body, written.as_ref()));
+        self.toast(toast);
+    }
+
+    fn show_details(&self, heading: &str, body: &str, written: Option<&gio::File>) {
+        let Some(parent) = self.parent.upgrade() else {
+            return;
+        };
+        let alert = adw::AlertDialog::new(Some(heading), Some(body));
+        alert.set_body_use_markup(false);
+        alert.add_response(CLOSE, &gettext("_Close"));
+        if let Some(file) = written {
+            alert.add_response(SHOW, &gettext("_Show in Files"));
+            let (file, reporter) = (file.clone(), self.clone());
+            alert.connect_response(Some(SHOW), move |_, _| reporter.show_in_files(&file));
+        }
+        alert.set_default_response(Some(CLOSE));
+        alert.set_close_response(CLOSE);
+        alert.present(Some(&parent));
+    }
+
     fn toast(&self, toast: adw::Toast) {
+        // One with Details stays until dismissed, and would hold back the
+        // outcome of every export after it.
+        toast.set_priority(adw::ToastPriority::High);
         if let Some(toasts) = self.toasts.upgrade() {
             crate::ui::add_page_toast(&toasts, toast);
         }
@@ -355,10 +393,26 @@ impl ExportReporter {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use tablepro_core::{DriverError, LossPhase, ReadOnlyRefusal};
 
     use super::*;
+
+    const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// The Details button of the toast `toasts` shows, once it does.
+    pub(crate) fn details_button(toasts: &impl IsA<gtk::Widget>) -> gtk::Button {
+        let mut shown = None;
+        crate::test_support::wait_until(WAIT, || {
+            shown = crate::test_support::descendants(toasts)
+                .into_iter()
+                .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
+                .find(|button| button.label().as_deref() == Some("_Details"));
+            shown.is_some()
+        })
+        .expect("a toast with Details");
+        shown.expect("a toast with Details")
+    }
 
     fn statement(error: DriverError) -> ExportFailure {
         ExportFailure::Statement(OperationError::Driver(error))
@@ -400,15 +454,64 @@ mod tests {
             .expect("a blank line before the server's words");
         assert_eq!(
             why,
-            "Export All runs the statement again on a separate connection, so temporary tables, session settings and uncommitted changes from this editor aren't available."
+            "Export All runs the statement again on a separate connection, so temporary tables, session settings and uncommitted changes from this editor aren’t available."
         );
         assert_eq!(said, "Query failed: relation \"scratch\" does not exist");
         assert_eq!(lost, "The connection was closed. Try reconnecting.");
         assert_eq!(table, said, "a table read has no statement to explain");
         assert_eq!(
             multiple,
-            "This statement returned more than one result, so it can't be exported as one file."
+            "This statement returned more than one result, so it can’t be exported as one file."
         );
+    }
+
+    #[gtk4::test]
+    fn a_database_export_with_warnings_says_so_once_and_keeps_show_in_files() {
+        adw::init().expect("libadwaita initialises under the test backend");
+        let toasts = adw::ToastOverlay::new();
+        let window = adw::Window::new();
+        window.set_content(Some(&toasts));
+        let window = crate::test_support::OwnedWindow::presented(window);
+        let revealer = Rc::new(crate::ui::file_reveal::RecordingRevealer::succeeding());
+        let reporter = ExportReporter::new(&*window, &toasts, revealer.clone());
+        let report = DumpReport {
+            tables: 2,
+            omitted: vec![tablepro_core::dump::OmittedValues {
+                table: tablepro_core::meta::TableRef::new(None, "orders"),
+                column: "shape".to_owned(),
+                count: 3,
+            }],
+            ..DumpReport::default()
+        };
+
+        reporter.report(
+            &gio::File::for_path("/tmp/shop.sql"),
+            "shop.sql",
+            &ExportOutcome::Dumped(Box::new(report)),
+        );
+
+        let details = details_button(&toasts);
+        let labels: Vec<String> = crate::test_support::descendants(&toasts)
+            .iter()
+            .filter_map(|widget| widget.downcast_ref::<gtk::Label>())
+            .map(|label| label.label().to_string())
+            .filter(|text| text.starts_with("Exported"))
+            .collect();
+        assert_eq!(labels, ["Exported 2 tables to shop.sql, with warnings"]);
+        crate::test_support::drain_main_context();
+        assert!(
+            crate::workspace::visible_alert(&*window).is_none(),
+            "an alert came up over the user's work"
+        );
+
+        details.emit_clicked();
+        crate::test_support::wait_until(WAIT, || crate::workspace::visible_alert(&*window).is_some())
+            .expect("the Details");
+        let alert = crate::workspace::visible_alert(&*window).expect("the Details");
+        assert_eq!(alert.heading().as_deref(), Some("Exported with Warnings"));
+        assert!(alert.body().contains("orders.shape"), "{}", alert.body());
+        assert!(crate::workspace::answer(&*window, SHOW));
+        crate::test_support::wait_until(WAIT, || !revealer.revealed().is_empty()).expect("the file shown in Files");
     }
 
     #[gtk4::test]
@@ -479,7 +582,7 @@ mod tests {
 
         assert_eq!(
             unreadable,
-            "The column “body” holds a value TablePro couldn't read, so it can't be written to the file."
+            "The column “body” holds a value TablePro couldn’t read, so it can’t be written to the file."
         );
         assert_eq!(
             long,
@@ -498,7 +601,7 @@ mod tests {
         ];
 
         for error in errors {
-            assert_eq!(document(error), "The file couldn't be built.");
+            assert_eq!(document(error), "The file couldn’t be built.");
         }
     }
 
@@ -514,7 +617,7 @@ mod tests {
 
         assert_eq!(
             text,
-            "The column “note” holds a control character XML can't carry. Export it as CSV or JSON instead."
+            "The column “note” holds a control character XML can’t carry. Export it as CSV or JSON instead."
         );
     }
 }

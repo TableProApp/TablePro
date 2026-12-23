@@ -73,7 +73,7 @@ internal struct TeamKeysPage: View {
             Text(failure.message)
         }
         .confirmationDialog(
-            String(localized: "Rotate the team key?"),
+            String(localized: "Rotate the Team Key?"),
             isPresented: $model.asksRotation,
             titleVisibility: .visible
         ) {
@@ -83,7 +83,7 @@ internal struct TeamKeysPage: View {
             Text("Every confirmed member gets the new key. New passwords for this team can be saved again once it is done.")
         }
         .confirmationDialog(
-            String(localized: "Confirm this device again?"),
+            String(localized: "Confirm This Device Again?"),
             isPresented: Binding(
                 get: { model.pendingReconfirm != nil },
                 set: { if !$0 { model.pendingReconfirm = nil } }

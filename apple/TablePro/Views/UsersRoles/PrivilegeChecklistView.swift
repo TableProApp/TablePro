@@ -98,7 +98,7 @@ struct PrivilegeChecklistView: View {
                 systemImage: "hand.tap",
                 description: Text("Select an object on the left to edit its privileges.")
             )
-        } else if let error = viewModel.grantsError {
+        } else if let error = viewModel.selection.flatMap({ viewModel.grantsError(for: $0) }) {
             StatePane(.failed(PaneState.Failure(
                 title: String(localized: "Couldn't Load Privileges"),
                 message: error,

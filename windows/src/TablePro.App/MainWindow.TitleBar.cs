@@ -13,6 +13,9 @@ public sealed partial class MainWindow
     private void ShowName(OpenConnection open)
     {
         Title = IsPrimary || _isSpare ? Strings.Get("AppDisplayName") : Strings.Format("TabWindowTitle", open.Title);
+        TitleBarConnectionName.Text = open.Title;
+        ToolTipService.SetToolTip(TitleBarConnectionName, open.Title);
+        ToolTipService.SetToolTip(TitleBarIcon, open.Title);
         ShowCue(open);
     }
 
@@ -37,11 +40,28 @@ public sealed partial class MainWindow
 
     private void ShowTitleBarEnd()
     {
+        // The name and the tags each take a sixth of the title bar at most; the tabs take what is left.
+        var share = Math.Clamp(TitleBarGrid.ActualWidth / 6, 72, 240);
+        TitleBarConnectionName.MaxWidth = share;
+        // Beside the caption buttons a narrow title bar has room for the name or for a tab. A tab window has no rail to
+        // mark the connection, so it keeps the name.
+        TitleBarConnectionName.Visibility = !IsPrimary || AdaptiveLayout.TitleBarNames(TitleBarGrid.ActualWidth)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        EnvironmentHost.MaxWidth = share;
         SupportButton.Visibility = _cue is not null
             && TitleBarGrid.ActualWidth >= SupportButtonMinimumWidth
             && SupportPrompt.Shows(_workbench.HasPaid)
             ? Visibility.Visible
             : Visibility.Collapsed;
+    }
+
+    // TabView shares its width between its tabs only when that width changes, so it misses a name or a tag beside them
+    // that comes or goes. Setting the width mode shares it again.
+    private void OnTitleBarPartSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        TitleBarTabs.TabWidthMode = TabViewWidthMode.SizeToContent;
+        TitleBarTabs.TabWidthMode = TabViewWidthMode.Equal;
     }
 
     private void OnTitleBarAddTab(TabView sender, object args)
@@ -69,10 +89,51 @@ public sealed partial class MainWindow
         }
     }
 
+    bool IWorkspaceHost.Shows(WorkspaceView workspace) => ReferenceEquals(_front?.View, workspace);
+
+    void IWorkspaceHost.RemoveTabs(IReadOnlyList<TabViewItem> tabs)
+    {
+        var next = TitleBarTabs.SelectedItem as TabViewItem;
+        if (next is not null && tabs.Contains(next))
+        {
+            var holder = TabManager.HolderOf(next);
+            var own = TitleBarTabs.TabItems.OfType<TabViewItem>()
+                .Where(item => ReferenceEquals(TabManager.HolderOf(item), holder))
+                .ToList();
+            next = TabStrip.Neighbour(own, next, tabs);
+            TitleBarTabs.SelectedItem = next;
+        }
+
+        _removingTabs = true;
+        try
+        {
+            foreach (var tab in tabs)
+            {
+                TitleBarTabs.TabItems.Remove(tab);
+            }
+
+            if (!ReferenceEquals(TitleBarTabs.SelectedItem, next))
+            {
+                TitleBarTabs.SelectedItem = next;
+            }
+        }
+        finally
+        {
+            _removingTabs = false;
+        }
+    }
+
     private void OnTitleBarTabSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
+        if (_removingTabs)
+        {
+            return;
+        }
+
+        var next = args.AddedItems.OfType<TabViewItem>().Select(TabManager.HolderOf).FirstOrDefault();
+        // The one that has the next tab too shows it below.
         foreach (var removed in args.RemovedItems.OfType<TabViewItem>()
-            .Select(WorkspaceView.HolderOf).OfType<WorkspaceView>().Distinct())
+            .Select(WorkspaceView.HolderOf).OfType<WorkspaceView>().Distinct().Where(each => !ReferenceEquals(each, next)))
         {
             removed.ShowActiveTabContent();
         }
@@ -120,7 +181,19 @@ public sealed partial class MainWindow
     {
         var dragged = args.Tabs.OfType<TabViewItem>().ToList();
         var (target, index) = DropTarget(sender, args.DropIndex, dragged);
-        target?.ReceiveTornTabs(dragged, index);
+        if (target is null)
+        {
+            return;
+        }
+
+        // The dropped tab shows at once, so its connection comes to the front first.
+        if (_open.FirstOrDefault(open => ReferenceEquals(open.View, target)) is { } connection
+            && !ReferenceEquals(connection, _front))
+        {
+            Select(connection);
+        }
+
+        target.ReceiveTornTabs(dragged, index);
     }
 
     private (WorkspaceView? Target, int Index) DropTarget(

@@ -1,6 +1,5 @@
 use gtk4 as gtk;
 use gtk4::prelude::*;
-use libadwaita::prelude::*;
 use tablepro_core::ddl::TableDraft;
 
 use super::save_gate::SaveGate;
@@ -9,7 +8,7 @@ use super::{
     ColumnsInput, SaveInput, StructureEffects, StructureMode, StructureModel, StructureTabInput, StructureTabOutput,
     StructureTabSender,
 };
-use crate::ui::discard_alert::confirm_discard;
+use crate::ui::discard_alert::{RefreshChoice, confirm_discard, confirm_refresh};
 use crate::ui::error_text::{build_error_text, save_blocker_text};
 
 impl StructureModel {
@@ -85,7 +84,7 @@ impl StructureModel {
                 self.show_saving(false);
                 self.recompute_dirty_state(fx);
                 fx.output(StructureTabOutput::ShowAlert {
-                    title: crate::i18n::gettext("Save Failed"),
+                    title: crate::i18n::gettext("Could Not Save"),
                     body: message,
                 });
             }
@@ -94,7 +93,7 @@ impl StructureModel {
                 self.show_saving(false);
                 self.recompute_dirty_state(fx);
                 fx.output(StructureTabOutput::ShowAlert {
-                    title: crate::i18n::gettext("Save Failed"),
+                    title: crate::i18n::gettext("Could Not Save"),
                     body: crate::i18n::gettext(
                         "The table changed after this tab read it, so nothing was saved. Discard the changes to read the table again, then make them again.",
                     ),
@@ -133,25 +132,32 @@ impl StructureModel {
             )
         } else {
             crate::i18n::gettext(
-                "Refreshing reloads the table structure from the database and discards its unsaved changes.",
+                "Refreshing reads the table structure from the database again. Changes you do not save are lost, and Undo cannot bring them back.",
             )
         };
-        let dialog =
-            libadwaita::AlertDialog::new(Some(&crate::i18n::gettext("Discard Structure Changes?")), Some(&body));
-        dialog.add_response("cancel", &crate::i18n::gettext("Cancel"));
-        dialog.add_response("discard", &crate::i18n::gettext("Discard and Refresh"));
-        dialog.set_response_appearance("discard", libadwaita::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
-        dialog.set_close_response("cancel");
         let sender = StructureTabSender { tab: self.this.clone() };
-        dialog.connect_response(None, move |_, response| {
-            if response == "discard" {
-                sender.input(SaveInput::DiscardAndReload {
+        let tracker = self.tracker.clone();
+        confirm_refresh(
+            Some(&self.widgets.inner_stack),
+            &body,
+            unknown,
+            move |choice| match choice {
+                RefreshChoice::Discard => sender.input(SaveInput::DiscardAndReload {
                     acknowledged_unknown: unknown,
-                });
-            }
-        });
-        dialog.present(Some(&self.widgets.inner_stack));
+                }),
+                // A save that settled while the prompt was open can leave its outcome unknown.
+                RefreshChoice::Save
+                    if matches!(
+                        tracker.pending_state(),
+                        crate::workspace::PendingState::OutcomeUnknown(_)
+                    ) =>
+                {
+                    sender.input(SaveInput::RequestRefresh);
+                }
+                // A save that lands reads the definition again.
+                RefreshChoice::Save => sender.input(SaveInput::Save),
+            },
+        );
     }
 
     fn save(&self, fx: &mut StructureEffects) {
@@ -186,7 +192,7 @@ impl StructureModel {
                 fx.output(StructureTabOutput::SaveRequested);
             }
             Err(error) => fx.output(StructureTabOutput::ShowAlert {
-                title: crate::i18n::gettext("Cannot Save"),
+                title: crate::i18n::gettext("Could Not Save"),
                 body: build_error_text(&error),
             }),
         }
@@ -230,15 +236,15 @@ impl StructureModel {
         self.show_table_name();
         self.show_table_options();
         if let StructureTabInput::Columns(ColumnsInput::ColumnEdited { column, .. }) = msg
-            && let Some(position) = self.columns.find(column)
+            && self.columns.find(column).is_some()
         {
-            self.columns.splice(position, 1, std::slice::from_ref(column));
+            column.restore();
         }
-        // The save landed and the read after it failed, so only Retry
+        // The save landed and the read after it failed, so only Try Again
         // unlocks the draft.
         let read_failed = self.refetching && !self.saving && !self.tracker.is_saving() && !self.load.is_running();
         let text = if read_failed {
-            crate::i18n::gettext("The table couldn't be read after the save. Retry, then make the change again.")
+            crate::i18n::gettext("The table couldn’t be read after the save. Try again, then make the change again.")
         } else if self.load.is_running() {
             crate::i18n::gettext("Wait for the table structure to load, then make the change again.")
         } else {
@@ -253,7 +259,9 @@ impl StructureModel {
             self.context.borrow_mut().mode = StructureMode::Edit;
             self.table.name = name;
             self.show_table_name();
-            self.widgets.drop_button.set_visible(!self.read_only);
+            if let Some(tab) = self.this.upgrade() {
+                tab.offer_drop(!self.read_only);
+            }
             self.widgets.name_row.set_visible(false);
         }
         if self.mode() != StructureMode::Edit {

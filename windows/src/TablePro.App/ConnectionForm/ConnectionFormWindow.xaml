@@ -4,7 +4,8 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:TablePro.App.ConnectionForm"
-    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+    xmlns:views="using:TablePro.App.Views">
 
     <local:FormRoot x:Name="Root" AutomationProperties.AutomationId="ConnectionForm">
         <local:FormRoot.Resources>
@@ -22,6 +23,7 @@
         <local:FormRoot.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </local:FormRoot.RowDefinitions>
         <local:FormRoot.KeyboardAccelerators>
@@ -52,11 +54,15 @@
                     TextChanged="OnEngineSearchChanged" />
                 <Button x:Uid="FromUrlButton" x:Name="FromUrlButton" Grid.Column="1" AutomationProperties.AutomationId="FromUrlButton">
                     <Button.Flyout>
-                        <Flyout x:Name="UrlFlyout" Placement="BottomEdgeAlignedRight" Opened="OnUrlFlyoutOpened">
-                            <StackPanel Width="440" Spacing="12">
+                        <Flyout x:Name="UrlFlyout" Placement="BottomEdgeAlignedRight" Opened="OnUrlFlyoutOpened" FlyoutPresenterStyle="{StaticResource FieldFlyoutPresenterStyle}">
+                            <views:FieldGrid RowSpacing="12">
+                                <views:FieldGrid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </views:FieldGrid.RowDefinitions>
                                 <TextBox x:Uid="UrlBox" x:Name="UrlBox" AutomationProperties.AutomationId="UrlBox" KeyDown="OnUrlKeyDown" />
-                                <Button x:Uid="UrlContinueButton" x:Name="UrlContinueButton" HorizontalAlignment="Right" Click="OnUrlContinue" Style="{StaticResource AccentButtonStyle}" />
-                            </StackPanel>
+                                <Button x:Uid="UrlContinueButton" x:Name="UrlContinueButton" Grid.Row="1" HorizontalAlignment="Right" Click="OnUrlContinue" Style="{StaticResource AccentButtonStyle}" />
+                            </views:FieldGrid>
                         </Flyout>
                     </Button.Flyout>
                 </Button>
@@ -111,7 +117,7 @@
                     <Viewbox Width="24" Height="24">
                         <ContentPresenter x:Name="EngineIcon" />
                     </Viewbox>
-                    <TextBlock x:Name="EngineText" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Name="EngineText" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
                     <HyperlinkButton x:Uid="ChangeEngineButton" x:Name="ChangeEngineButton" Grid.Column="2" Click="OnChangeEngine" />
                 </Grid>
 
@@ -152,61 +158,93 @@
                         <ToggleSwitch x:Uid="SshSwitch" x:Name="SshSwitch" AutomationProperties.AutomationId="SshSwitch" Toggled="OnSshToggled" />
                         <toolkit:SettingsExpander.Items>
                             <toolkit:SettingsCard x:Uid="SshHostCard">
-                                <TextBox x:Name="SshHostBox" AutomationProperties.AutomationId="SshHostBox" x:Uid="SshHostBox" MinWidth="240" />
+                                <views:FieldGrid>
+                                    <TextBox x:Name="SshHostBox" AutomationProperties.AutomationId="SshHostBox" x:Uid="SshHostBox" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="SshPortCard">
-                                <TextBox x:Name="SshPortBox" AutomationProperties.AutomationId="SshPortBox" x:Uid="SshPortBox" MinWidth="120" InputScope="Number" />
+                                <views:FieldGrid Beside="120">
+                                    <TextBox x:Name="SshPortBox" AutomationProperties.AutomationId="SshPortBox" x:Uid="SshPortBox" InputScope="Number" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="SshUserCard">
-                                <TextBox x:Name="SshUserBox" AutomationProperties.AutomationId="SshUserBox" x:Uid="SshUserBox" MinWidth="240" />
+                                <views:FieldGrid>
+                                    <TextBox x:Name="SshUserBox" AutomationProperties.AutomationId="SshUserBox" x:Uid="SshUserBox" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="SshAuthCard">
-                                <ComboBox x:Name="SshAuthBox" AutomationProperties.AutomationId="SshAuthBox" x:Uid="SshAuthBox" MinWidth="240" SelectionChanged="OnSshAuthChanged">
-                                    <ComboBoxItem x:Uid="SshAuthAgent" Tag="Agent" />
-                                    <ComboBoxItem x:Uid="SshAuthKey" Tag="PrivateKey" />
-                                    <ComboBoxItem x:Uid="SshAuthPassword" Tag="Password" />
-                                    <ComboBoxItem x:Uid="SshAuthKeyboard" Tag="KeyboardInteractive" />
-                                </ComboBox>
+                                <views:FieldGrid>
+                                    <ComboBox HorizontalAlignment="Stretch" x:Name="SshAuthBox" AutomationProperties.AutomationId="SshAuthBox" x:Uid="SshAuthBox" SelectionChanged="OnSshAuthChanged">
+                                        <ComboBoxItem x:Uid="SshAuthAgent" Tag="Agent" />
+                                        <ComboBoxItem x:Uid="SshAuthKey" Tag="PrivateKey" />
+                                        <ComboBoxItem x:Uid="SshAuthPassword" Tag="Password" />
+                                        <ComboBoxItem x:Uid="SshAuthKeyboard" Tag="KeyboardInteractive" />
+                                    </ComboBox>
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="SshKeyCard" x:Name="SshKeyCard">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBox x:Name="SshKeyBox" AutomationProperties.AutomationId="SshKeyBox" x:Uid="SshKeyBox" MinWidth="240" />
-                                    <Button x:Uid="BrowseButton" Click="OnBrowseKey" />
-                                </StackPanel>
+                                <views:FieldGrid Beside="340" ColumnSpacing="8">
+                                    <views:FieldGrid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </views:FieldGrid.ColumnDefinitions>
+                                    <TextBox x:Name="SshKeyBox" AutomationProperties.AutomationId="SshKeyBox" x:Uid="SshKeyBox" />
+                                    <Button x:Uid="BrowseButton" Grid.Column="1" Click="OnBrowseKey" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="SshPasswordCard" x:Name="SshPasswordCard">
-                                <PasswordBox x:Name="SshPasswordInput" AutomationProperties.AutomationId="SshPasswordInput" x:Uid="SshPasswordInput" MinWidth="240" />
+                                <views:FieldGrid>
+                                    <PasswordBox x:Name="SshPasswordInput" AutomationProperties.AutomationId="SshPasswordInput" x:Uid="SshPasswordInput" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="SshJumpHostsCard">
-                                <TextBox x:Name="SshJumpHostsBox" AutomationProperties.AutomationId="SshJumpHostsBox" x:Uid="SshJumpHostsBox" MinWidth="240" TextChanged="OnSshSummaryChanged" />
+                                <views:FieldGrid>
+                                    <TextBox x:Name="SshJumpHostsBox" AutomationProperties.AutomationId="SshJumpHostsBox" x:Uid="SshJumpHostsBox" TextChanged="OnSshSummaryChanged" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                         </toolkit:SettingsExpander.Items>
                     </toolkit:SettingsExpander>
 
                     <toolkit:SettingsExpander x:Uid="TlsExpander" x:Name="TlsExpander" AutomationProperties.AutomationId="TlsExpander">
                         <toolkit:SettingsExpander.HeaderIcon><SymbolIcon Symbol="ProtectedDocument" /></toolkit:SettingsExpander.HeaderIcon>
-                        <ComboBox x:Name="TlsModeBox" x:Uid="TlsModeBox" MinWidth="240" MaxWidth="400" AutomationProperties.AutomationId="TlsModeBox" SelectionChanged="OnTlsChanged" />
+                        <views:FieldGrid Beside="360">
+                            <ComboBox HorizontalAlignment="Stretch" x:Name="TlsModeBox" x:Uid="TlsModeBox" AutomationProperties.AutomationId="TlsModeBox" SelectionChanged="OnTlsChanged" />
+                        </views:FieldGrid>
                         <toolkit:SettingsExpander.Items>
                             <toolkit:SettingsCard x:Uid="CaFileCard" x:Name="CaFileCard">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBox x:Name="CaFileBox" x:Uid="CaFileBox" AutomationProperties.AutomationId="CaFileBox" MinWidth="240" />
-                                    <Button x:Uid="BrowseButton" Tag="CaFileBox" Click="OnBrowseCertificate" />
-                                </StackPanel>
+                                <views:FieldGrid Beside="340" ColumnSpacing="8">
+                                    <views:FieldGrid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </views:FieldGrid.ColumnDefinitions>
+                                    <TextBox x:Name="CaFileBox" x:Uid="CaFileBox" AutomationProperties.AutomationId="CaFileBox" />
+                                    <Button x:Uid="BrowseButton" Grid.Column="1" Tag="CaFileBox" Click="OnBrowseCertificate" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="ServerNameCard" x:Name="ServerNameCard">
-                                <TextBox x:Name="ServerNameBox" x:Uid="ServerNameBox" MinWidth="240" AutomationProperties.AutomationId="ServerNameBox" />
+                                <views:FieldGrid>
+                                    <TextBox x:Name="ServerNameBox" x:Uid="ServerNameBox" AutomationProperties.AutomationId="ServerNameBox" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="ClientCertificateCard" x:Name="ClientCertificateCard">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBox x:Name="ClientCertificateBox" x:Uid="ClientCertificateBox" AutomationProperties.AutomationId="ClientCertificateBox" MinWidth="240" />
-                                    <Button x:Uid="BrowseButton" Tag="ClientCertificateBox" Click="OnBrowseCertificate" />
-                                </StackPanel>
+                                <views:FieldGrid Beside="340" ColumnSpacing="8">
+                                    <views:FieldGrid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </views:FieldGrid.ColumnDefinitions>
+                                    <TextBox x:Name="ClientCertificateBox" x:Uid="ClientCertificateBox" AutomationProperties.AutomationId="ClientCertificateBox" />
+                                    <Button x:Uid="BrowseButton" Grid.Column="1" Tag="ClientCertificateBox" Click="OnBrowseCertificate" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="ClientKeyCard" x:Name="ClientKeyCard">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBox x:Name="ClientKeyBox" x:Uid="ClientKeyBox" MinWidth="240" />
-                                    <Button x:Uid="BrowseButton" Tag="ClientKeyBox" Click="OnBrowseCertificate" />
-                                </StackPanel>
+                                <views:FieldGrid Beside="340" ColumnSpacing="8">
+                                    <views:FieldGrid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </views:FieldGrid.ColumnDefinitions>
+                                    <TextBox x:Name="ClientKeyBox" AutomationProperties.AutomationId="ClientKeyBox" x:Uid="ClientKeyBox" />
+                                    <Button x:Uid="BrowseButton" Grid.Column="1" Tag="ClientKeyBox" Click="OnBrowseCertificate" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                         </toolkit:SettingsExpander.Items>
                     </toolkit:SettingsExpander>
@@ -215,33 +253,43 @@
                         <toolkit:SettingsExpander.HeaderIcon><SymbolIcon Symbol="Setting" /></toolkit:SettingsExpander.HeaderIcon>
                         <toolkit:SettingsExpander.Items>
                             <toolkit:SettingsCard x:Uid="SafeModeCard">
-                                <ComboBox x:Name="SafeModeBox" x:Uid="SafeModeBox" MinWidth="240" SelectionChanged="OnSummaryChanged">
-                                    <ComboBoxItem x:Uid="SafeModeOff" Tag="Off" />
-                                    <ComboBoxItem x:Uid="SafeModeConfirm" Tag="ConfirmWrites" />
-                                    <ComboBoxItem x:Uid="SafeModeReadOnly" Tag="ReadOnly" />
-                                </ComboBox>
+                                <views:FieldGrid>
+                                    <ComboBox HorizontalAlignment="Stretch" x:Name="SafeModeBox" AutomationProperties.AutomationId="SafeModeBox" x:Uid="SafeModeBox" SelectionChanged="OnSummaryChanged">
+                                        <ComboBoxItem x:Uid="SafeModeOff" Tag="Off" />
+                                        <ComboBoxItem x:Uid="SafeModeConfirm" Tag="ConfirmWrites" />
+                                        <ComboBoxItem x:Uid="SafeModeReadOnly" Tag="ReadOnly" />
+                                    </ComboBox>
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <!-- In AiPolicy's order: Ask, Allow, Never. -->
                             <toolkit:SettingsCard x:Uid="AiPolicyCard" x:Name="AiPolicyCard">
-                                <ComboBox x:Name="AiPolicyBox" x:Uid="AiPolicyBox" MinWidth="240" AutomationProperties.AutomationId="AiPolicyBox" SelectionChanged="OnAiPolicyChanged">
-                                    <ComboBoxItem x:Uid="AiPolicyAsk" />
-                                    <ComboBoxItem x:Uid="AiPolicyAllow" />
-                                    <ComboBoxItem x:Uid="AiPolicyNever" />
-                                </ComboBox>
+                                <views:FieldGrid>
+                                    <ComboBox HorizontalAlignment="Stretch" x:Name="AiPolicyBox" x:Uid="AiPolicyBox" AutomationProperties.AutomationId="AiPolicyBox" SelectionChanged="OnAiPolicyChanged">
+                                        <ComboBoxItem x:Uid="AiPolicyAsk" />
+                                        <ComboBoxItem x:Uid="AiPolicyAllow" />
+                                        <ComboBoxItem x:Uid="AiPolicyNever" />
+                                    </ComboBox>
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <!-- In ExternalAccess's order: Blocked, ReadOnly, ReadWrite. -->
                             <toolkit:SettingsCard x:Uid="ExternalAccessCard" x:Name="ExternalAccessCard">
-                                <ComboBox x:Name="ExternalAccessBox" x:Uid="ExternalAccessBox" MinWidth="240" AutomationProperties.AutomationId="ExternalAccessBox" SelectionChanged="OnExternalAccessChanged">
-                                    <ComboBoxItem x:Uid="ExternalAccessBlocked" />
-                                    <ComboBoxItem x:Uid="ExternalAccessReadOnly" />
-                                    <ComboBoxItem x:Uid="ExternalAccessReadWrite" />
-                                </ComboBox>
+                                <views:FieldGrid>
+                                    <ComboBox HorizontalAlignment="Stretch" x:Name="ExternalAccessBox" x:Uid="ExternalAccessBox" AutomationProperties.AutomationId="ExternalAccessBox" SelectionChanged="OnExternalAccessChanged">
+                                        <ComboBoxItem x:Uid="ExternalAccessBlocked" />
+                                        <ComboBoxItem x:Uid="ExternalAccessReadOnly" />
+                                        <ComboBoxItem x:Uid="ExternalAccessReadWrite" />
+                                    </ComboBox>
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="ConnectTimeoutCard">
-                                <TextBox x:Name="ConnectTimeoutBox" x:Uid="ConnectTimeoutBox" MinWidth="120" InputScope="Number" AutomationProperties.AutomationId="ConnectTimeoutBox" TextChanged="OnTimeoutChanged" />
+                                <views:FieldGrid Beside="120">
+                                    <TextBox x:Name="ConnectTimeoutBox" x:Uid="ConnectTimeoutBox" InputScope="Number" AutomationProperties.AutomationId="ConnectTimeoutBox" TextChanged="OnTimeoutChanged" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="ConnectionTimeoutCard">
-                                <TextBox x:Name="TimeoutBox" x:Uid="ConnectionTimeoutBox" MinWidth="120" InputScope="Number" TextChanged="OnTimeoutChanged" />
+                                <views:FieldGrid Beside="120">
+                                    <TextBox x:Name="TimeoutBox" AutomationProperties.AutomationId="TimeoutBox" x:Uid="ConnectionTimeoutBox" InputScope="Number" TextChanged="OnTimeoutChanged" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="FileAccessCard" x:Name="FileAccessCard" Visibility="Collapsed">
                                 <ToggleSwitch x:Uid="FileAccessSwitch" x:Name="FileAccessSwitch" AutomationProperties.AutomationId="FileAccessSwitch" Toggled="OnFileAccessToggled" />
@@ -256,10 +304,14 @@
                         <toolkit:SettingsExpander.HeaderIcon><SymbolIcon Symbol="FontColor" /></toolkit:SettingsExpander.HeaderIcon>
                         <toolkit:SettingsExpander.Items>
                             <toolkit:SettingsCard x:Uid="ColorCard">
-                                <ComboBox x:Name="ColorBox" x:Uid="ColorBox" MinWidth="240" AutomationProperties.AutomationId="ColorBox" SelectionChanged="OnSummaryChanged" />
+                                <views:FieldGrid>
+                                    <ComboBox HorizontalAlignment="Stretch" x:Name="ColorBox" x:Uid="ColorBox" AutomationProperties.AutomationId="ColorBox" SelectionChanged="OnSummaryChanged" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="GroupCard" x:Name="GroupCard">
-                                <ComboBox x:Name="GroupBox" x:Uid="GroupBox" MinWidth="240" SelectionChanged="OnSummaryChanged" />
+                                <views:FieldGrid>
+                                    <ComboBox HorizontalAlignment="Stretch" x:Name="GroupBox" AutomationProperties.AutomationId="GroupBox" x:Uid="GroupBox" SelectionChanged="OnSummaryChanged" />
+                                </views:FieldGrid>
                             </toolkit:SettingsCard>
                         </toolkit:SettingsExpander.Items>
                     </toolkit:SettingsExpander>
@@ -267,33 +319,54 @@
             </StackPanel>
         </ScrollViewer>
 
+        <!-- A server can answer with a page of text, which scrolls so the buttons stay on screen. -->
+        <ScrollViewer x:Name="FailurePanel" Grid.Row="2" MaxHeight="200" Visibility="Collapsed">
+            <InfoBar
+                x:Name="FailureBar"
+                Margin="24,0,24,8"
+                AutomationProperties.AutomationId="FormFailureBar"
+                IsClosable="False"
+                IsOpen="False"
+                Severity="Error">
+                <InfoBar.ActionButton>
+                    <Button x:Name="TlsRemedyButton" AutomationProperties.AutomationId="TlsRemedyButton" Click="OnTlsRemedy" Visibility="Collapsed" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+        </ScrollViewer>
+
         <Grid
             x:Name="Footer"
-            Grid.Row="2"
+            Grid.Row="3"
             Padding="24,16"
             BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
             BorderThickness="0,1,0,0"
             ColumnSpacing="8"
+            SizeChanged="OnFooterSizeChanged"
             Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Button x:Uid="TestButton" x:Name="TestButton" AutomationProperties.AutomationId="TestButton" Click="OnTest" />
-            <ProgressRing x:Name="TestRing" Grid.Column="1" Width="16" Height="16" IsActive="False" />
-            <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                <TextBlock
-                    x:Name="StatusText"
-                    VerticalAlignment="Center"
-                    AutomationProperties.AutomationId="FormStatus"
-                    AutomationProperties.LiveSetting="Assertive"
-                    TextTrimming="CharacterEllipsis"
-                    TextWrapping="NoWrap" />
-                <HyperlinkButton x:Name="TlsRemedyButton" AutomationProperties.AutomationId="TlsRemedyButton" Visibility="Collapsed" Click="OnTlsRemedy" />
-            </StackPanel>
-            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8">
+            <Button x:Name="TestButton" Grid.Row="1" AutomationProperties.AutomationId="TestButton" Click="OnTest" />
+            <ProgressRing x:Name="TestRing" Grid.Row="1" Grid.Column="1" Width="16" Height="16" IsActive="False" />
+            <!-- Beside the buttons, or on a row of its own over them where the window is narrow. -->
+            <TextBlock
+                x:Name="StatusText"
+                Grid.Row="1"
+                Grid.Column="2"
+                VerticalAlignment="Center"
+                AutomationProperties.AutomationId="FormStatus"
+                AutomationProperties.LiveSetting="Assertive"
+                MaxLines="3"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="NoWrap" />
+            <StackPanel Grid.Row="1" Grid.Column="3" Orientation="Horizontal" Spacing="8">
                 <Button x:Uid="ConnectButton" x:Name="ConnectButton" AutomationProperties.AutomationId="ConnectButton" Click="OnConnect" />
                 <Button x:Uid="SaveButton" x:Name="SaveButton" AutomationProperties.AutomationId="SaveButton" Click="OnSave" />
                 <Button x:Uid="CancelButton" x:Name="CancelButton" AutomationProperties.AutomationId="CancelButton" Click="OnCancel" />

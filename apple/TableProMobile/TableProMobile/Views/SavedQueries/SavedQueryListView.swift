@@ -71,7 +71,7 @@ struct SavedQueryListView: View {
             }
         }
         .confirmationDialog(
-            String(localized: "Delete Saved Query?"),
+            ConfirmationText.deleteTitle(queryPendingDeletion?.name ?? ""),
             isPresented: queryDeletionPresented,
             titleVisibility: .visible,
             presenting: queryPendingDeletion
@@ -79,11 +79,11 @@ struct SavedQueryListView: View {
             Button(String(localized: "Delete"), role: .destructive) {
                 delete(query)
             }
-        } message: { query in
-            Text(String(format: String(localized: "\"%@\" will be permanently deleted."), query.name))
+        } message: { _ in
+            Text(ConfirmationText.cannotBeUndone)
         }
         .confirmationDialog(
-            String(localized: "Delete Folder?"),
+            ConfirmationText.deleteTitle(folderPendingDeletion?.name ?? ""),
             isPresented: folderDeletionPresented,
             titleVisibility: .visible,
             presenting: folderPendingDeletion
@@ -91,11 +91,8 @@ struct SavedQueryListView: View {
             Button(String(localized: "Delete"), role: .destructive) {
                 delete(folder)
             }
-        } message: { folder in
-            Text(String(
-                format: String(localized: "The folder \"%@\" will be deleted. Items inside will be moved to the parent level."),
-                folder.name
-            ))
+        } message: { _ in
+            Text("Items in this folder move to the parent level.")
         }
         .savedQueryWriteFailureAlert($failure)
     }

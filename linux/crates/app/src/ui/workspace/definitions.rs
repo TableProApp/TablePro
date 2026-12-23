@@ -87,7 +87,7 @@ impl WorkspaceModel {
                 self.show_error_alert(
                     &crate::i18n::gettext("Could Not Show Definition"),
                     &crate::i18n::gettext_f(
-                        "Couldn't read the definition: {error}",
+                        "Couldn’t read the definition: {error}",
                         &[("error", &error_text::operation_error_message(&error))],
                     ),
                 );

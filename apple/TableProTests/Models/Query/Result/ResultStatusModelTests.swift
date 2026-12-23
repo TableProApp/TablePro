@@ -105,6 +105,34 @@ struct ResultStatusModelTests {
         }
     }
 
+    // The toolbar's Stop is hidden on a table tab, so its bar keeps the one button.
+    @Test("The bar has a Stop on a table tab and none on a query tab, whose toolbar has it")
+    func stopShowsOnlyWhereTheToolbarHasNone() {
+        #expect(!model(queryTabSnapshot(hasResult: true, isFetching: true)).controls.showsStop)
+        #expect(!model(queryTabSnapshot(hasResult: false, isFetching: true)).controls.showsStop)
+
+        let tab = QueryTab(title: "users", query: "", tabType: .table, tableName: "users")
+        let snapshot = StatusBarSnapshot(tab: tab, tableRows: Self.resultRows, isFetching: true)
+        #expect(model(snapshot).controls.showsStop)
+        #expect(!model(snapshot, viewMode: .structure).controls.showsStop)
+    }
+
+    @Test("A view that shows none of the table's rows offers no count and no pager, and keeps the execution slot")
+    func withheldContentOffersNoReadout() {
+        let tab = QueryTab(title: "users", query: "", tabType: .table, tableName: "users")
+        let shown = model(StatusBarSnapshot(tab: tab, tableRows: Self.resultRows), viewMode: .chart)
+        #expect(shown.controls.showsReadout)
+        #expect(shown.controls.showsPagination)
+
+        let withheld = model(
+            StatusBarSnapshot(tab: tab, tableRows: Self.resultRows, isContentWithheld: true), viewMode: .chart
+        )
+        #expect(!withheld.controls.showsReadout)
+        #expect(!withheld.controls.showsPagination)
+        #expect(!withheld.controls.showsPageNavigation)
+        #expect(withheld.controls.showsExecution)
+    }
+
     @Test("Structure mode never offers the execution slot, running or idle")
     func structureModeNeverOffersTheExecutionSlot() {
         let tab = QueryTab(title: "users", query: "", tabType: .table, tableName: "users")

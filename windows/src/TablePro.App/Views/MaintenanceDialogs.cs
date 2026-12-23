@@ -67,8 +67,7 @@ internal static class MaintenanceDialogs
                         Text = Strings.Get(detail),
                         TextWrapping = TextWrapping.Wrap,
                         Margin = new Thickness(28, 0, 0, 0),
-                        Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                        Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
                     });
                 }
 
@@ -82,24 +81,18 @@ internal static class MaintenanceDialogs
             }
         }
 
-        var statements = new TextBlock
-        {
-            FontFamily = new FontFamily(MonoFont),
-            TextWrapping = TextWrapping.Wrap,
-            IsTextSelectionEnabled = true,
-        };
-        AutomationProperties.SetAutomationId(statements, "MaintenanceStatements");
+        var preview = new PlanPreview("Maintenance");
         var dialog = new ContentDialog
         {
             RequestedTheme = owner.ActualTheme,
-            Title = Strings.Format(TitleKey(operation), subject),
+            Title = Title(operation, subject),
             Content = new ScrollViewer { Content = content, MaxHeight = 480 },
             PrimaryButtonText = Strings.Get("MaintenanceAction"),
             CloseButtonText = Strings.Get("Cancel"),
             DefaultButton = ContentDialogButton.Primary,
         };
         content.Children.Add(new TextBlock { Text = Strings.Get("MaintenanceMessage"), TextWrapping = TextWrapping.Wrap });
-        content.Children.Add(statements);
+        content.Children.Add(preview.Root);
         MaintenancePlan? planned = null;
         void Refresh()
         {
@@ -110,18 +103,18 @@ internal static class MaintenanceDialogs
             {
                 var next = session.PlanMaintenance(operation, asked, target);
                 planned = next;
-                statements.Text = string.Join("\n\n", next.Statements.Select(statement => statement + ";"));
+                preview.Show(next.Statements);
                 dialog.IsPrimaryButtonEnabled = next.Gate != SaveGate.Refuse;
             }
             catch (TableProException exception)
             {
-                statements.Text = Strings.Error(exception.Error);
+                preview.Fail(Strings.Error(exception.Error));
                 dialog.IsPrimaryButtonEnabled = false;
             }
             catch (ObjectDisposedException)
             {
                 // The window let go of its session while the question was open.
-                statements.Text = string.Empty;
+                preview.Clear();
                 dialog.IsPrimaryButtonEnabled = false;
             }
         }
@@ -196,6 +189,9 @@ internal static class MaintenanceDialogs
         };
         await WindowDialogs.ShowWhenFreeAsync(dialog, owner).ConfigureAwait(true);
     }
+
+    public static string Title(MaintenanceOperation operation, string subject) =>
+        Strings.Format(TitleKey(operation), subject);
 
     private static string TitleKey(MaintenanceOperation operation) => operation switch
     {

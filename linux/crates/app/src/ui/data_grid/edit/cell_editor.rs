@@ -261,7 +261,7 @@ impl EditController {
             // A GTK editor holds text only up to a NUL, and committing it
             // would cut the value there.
             EditText::Editable(editable) if editable.contains('\0') => {
-                Some(gettext("Values with a NUL character can't be edited here"))
+                Some(gettext("Values with a NUL character can’t be edited here"))
             }
             EditText::Editable(editable) if editable.len() > EDIT_MAX_BYTES => Some(too_large_to_edit()),
             EditText::Editable(_) => None,
@@ -636,7 +636,7 @@ fn input_purpose(purpose: TextPurpose) -> gtk::InputPurpose {
 
 fn too_large_to_edit() -> String {
     let size = glib::format_size(EDIT_MAX_BYTES as u64);
-    gettext_f("Values over {size} can't be edited here", &[("size", size.as_str())])
+    gettext_f("Values over {size} can’t be edited here", &[("size", size.as_str())])
 }
 
 /// A field that closed from its focus-leave leaves the cell once the

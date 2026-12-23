@@ -1,6 +1,6 @@
 # 0040: Truncate and Drop wait for Save, the structure under a table, and the connect timeout
 
-- **Status**: Accepted; supersedes 0012's running a truncate or drop once answered
+- **Status**: Accepted; supersedes 0012's running a truncate or drop once answered; extended by 0059
 - **Date**: 2026-12-11
 
 ## Context

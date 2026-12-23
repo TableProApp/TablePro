@@ -26,7 +26,7 @@ pub struct Places {
 
 impl Places {
     pub const PREFERENCES: Self = Self {
-        mcp_settings: "Preferences > MCP",
+        mcp_settings: "Preferences > AI",
         token_store: "the keyring",
     };
 }

@@ -41999,7 +41999,8 @@ internal record DriverInfo (
     ServerNameOverrideTag ServerNameOverride, 
     bool SupportsIntegratedAuth, 
     bool SupportsClientIdentity, 
-    bool OffersFileAccess
+    bool OffersFileAccess, 
+    bool DatabaseRequired
 ) {
 }
 
@@ -42019,7 +42020,8 @@ class FfiConverterTypeDriverInfo: FfiConverterRustBuffer<DriverInfo> {
             ServerNameOverride: FfiConverterTypeServerNameOverrideTag.INSTANCE.Read(stream),
             SupportsIntegratedAuth: FfiConverterBoolean.INSTANCE.Read(stream),
             SupportsClientIdentity: FfiConverterBoolean.INSTANCE.Read(stream),
-            OffersFileAccess: FfiConverterBoolean.INSTANCE.Read(stream)
+            OffersFileAccess: FfiConverterBoolean.INSTANCE.Read(stream),
+            DatabaseRequired: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -42036,7 +42038,8 @@ class FfiConverterTypeDriverInfo: FfiConverterRustBuffer<DriverInfo> {
             + FfiConverterTypeServerNameOverrideTag.INSTANCE.AllocationSize(value.ServerNameOverride)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.SupportsIntegratedAuth)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.SupportsClientIdentity)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.OffersFileAccess);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.OffersFileAccess)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.DatabaseRequired);
     }
 
     public override void Write(DriverInfo value, BigEndianStream stream) {
@@ -42052,6 +42055,7 @@ class FfiConverterTypeDriverInfo: FfiConverterRustBuffer<DriverInfo> {
             FfiConverterBoolean.INSTANCE.Write(value.SupportsIntegratedAuth, stream);
             FfiConverterBoolean.INSTANCE.Write(value.SupportsClientIdentity, stream);
             FfiConverterBoolean.INSTANCE.Write(value.OffersFileAccess, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.DatabaseRequired, stream);
     }
 }
 

@@ -1,5 +1,8 @@
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
+use libadwaita as adw;
+
+use crate::test_support::descendants;
 
 /// The items one level of a menu shows at once. GtkPopoverMenu runs the
 /// sections together and slides a submenu in as a page of its own, headed
@@ -82,9 +85,41 @@ pub(crate) fn assert_access_keys(menu: &impl IsA<gio::MenuModel>) {
     assert!(problems.is_empty(), "{problems:#?}");
 }
 
+/// What is wrong with the access keys of the text buttons `root` holds,
+/// by the rules a menu page follows. A button in a preferences row is
+/// left out: a list repeats it on every row, and the row takes the focus.
+pub(crate) fn button_access_key_problems(root: &impl IsA<gtk4::Widget>) -> Vec<String> {
+    let mut page = MenuPage::default();
+    let mut problems = Vec::new();
+    for button in descendants(root)
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk4::Button>().ok())
+        .filter(|button| button.ancestor(adw::PreferencesRow::static_type()).is_none())
+    {
+        let Some(label) = button.label().filter(|label| !label.is_empty()) else {
+            continue;
+        };
+        if page.labels.iter().any(|known| known == label.as_str()) {
+            continue;
+        }
+        if !button.uses_underline() {
+            problems.push(format!("{label:?} does not use an underscore"));
+        }
+        page.labels.push(label.to_string());
+    }
+    problems.extend(access_key_problems(&[page]));
+    problems
+}
+
+pub(crate) fn assert_button_access_keys(root: &impl IsA<gtk4::Widget>) {
+    let problems = button_access_key_problems(root);
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::rust_sources;
 
     fn menu(labels: &[&str]) -> gio::Menu {
         let menu = gio::Menu::new();
@@ -138,5 +173,75 @@ mod tests {
                 "\"_Mode\" has the access key of \"_More\"",
             ]
         );
+    }
+
+    #[gtk4::test]
+    fn a_dialog_reports_its_buttons_and_leaves_a_rows_own_alone() {
+        adw::init().expect("libadwaita initialises under the test backend");
+        let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        for button in [
+            gtk4::Button::with_mnemonic("_Cancel"),
+            gtk4::Button::with_mnemonic("_Create"),
+            gtk4::Button::with_label("Save"),
+            gtk4::Button::from_icon_name("list-add-symbolic"),
+        ] {
+            bar.append(&button);
+        }
+        let row = adw::ActionRow::new();
+        adw::prelude::ActionRowExt::add_suffix(&row, &gtk4::Button::with_label("Remove"));
+        bar.append(&row);
+
+        assert_eq!(
+            button_access_key_problems(&bar),
+            [
+                "\"Save\" does not use an underscore",
+                "\"_Create\" has the access key of \"_Cancel\"",
+                "\"Save\" has 0 access keys",
+            ]
+        );
+    }
+
+    /// The labels `text` gives to `call`, as written in the source.
+    fn labels_given_to(text: &str, call: &str, end: &str) -> Vec<String> {
+        text.match_indices(call)
+            .flat_map(|(start, _)| {
+                let arguments = &text[start + call.len()..];
+                let arguments = &arguments[..arguments.find(end).unwrap_or(arguments.len())];
+                arguments
+                    .match_indices("gettext(\"")
+                    .filter_map(|(at, open)| {
+                        let label = &arguments[at + open.len()..];
+                        label.find('"').map(|end| label[..end].to_owned())
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    // A test that answers an alert checks every key in it. This covers the labels no test shows.
+    #[test]
+    fn every_response_toast_and_banner_button_in_the_source_has_an_access_key() {
+        let mut checked = 0;
+        let mut offenders = Vec::new();
+        for (path, text) in rust_sources() {
+            if path.ends_with("test_support/access_keys.rs") {
+                continue;
+            }
+            let labels = [
+                labels_given_to(&text, ".add_response(", ");"),
+                labels_given_to(&text, ".add_responses(", "]);"),
+                labels_given_to(&text, ".set_button_label(", ");"),
+                labels_given_to(&text, ".button_label(", "\n"),
+            ];
+            for label in labels.into_iter().flatten() {
+                checked += 1;
+                if access_keys(&label).len() != 1 {
+                    offenders.push(format!("{path}: {label:?}"));
+                }
+            }
+        }
+
+        assert!(checked > 100, "read only {checked} labels");
+        assert!(offenders.is_empty(), "{offenders:#?}");
     }
 }

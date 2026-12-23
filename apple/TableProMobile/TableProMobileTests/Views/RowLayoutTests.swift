@@ -62,4 +62,20 @@ struct RowKeyTests {
         #expect(RowKey.columnIndex(columns: Self.columns, primaryKeys: []) == 0)
         #expect(RowKey.columnIndex(columns: [], primaryKeys: ["id"]) == nil)
     }
+
+    @Test("A card shows its key first, then the other columns in table order, up to the limit")
+    func cardColumnsStartWithTheKey() {
+        #expect(RowKey.cardColumns(columnCount: 6, keyColumn: 2, limit: 4) == [2, 0, 1, 3])
+        #expect(RowKey.cardColumns(columnCount: 3, keyColumn: 0, limit: 4) == [0, 1, 2])
+        #expect(RowKey.cardColumns(columnCount: 0, keyColumn: nil, limit: 4).isEmpty)
+    }
+
+    @Test("A grid row is read as its key and its number, and a long key as its first line")
+    func rowLabelIsShort() {
+        let label = RowKey.accessibilityLabel(column: "id", value: "42\nsecond line", rowNumber: 103)
+        #expect(label.contains("id 42…"))
+        #expect(label.contains("103"))
+        #expect(!label.contains("second line"))
+        #expect(RowKey.accessibilityLabel(column: "id", value: nil, rowNumber: 1).contains("id NULL"))
+    }
 }

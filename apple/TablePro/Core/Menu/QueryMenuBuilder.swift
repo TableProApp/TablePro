@@ -35,14 +35,10 @@ enum QueryMenuBuilder {
                 keyboard: keyboard
             ),
             MenuItemFactory.separator,
-            // Two commands for two effects, both unbound: destructive and infrequent.
+            // Unbound: destructive and infrequent.
             MenuItemFactory.item(
                 String(localized: "Clear Query"),
                 action: #selector(MainSplitViewController.clearQuery(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Clear Results"),
-                action: #selector(MainSplitViewController.clearResults(_:))
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(.explainQuery, action: #selector(MainSplitViewController.explainQuery(_:)), keyboard: keyboard),
@@ -53,7 +49,6 @@ enum QueryMenuBuilder {
                 action: #selector(MainSplitViewController.removeInvisibleCharacters(_:)),
                 keyboard: keyboard
             ),
-            MenuItemFactory.item(.previewSQL, action: #selector(MainSplitViewController.previewSQL(_:)), keyboard: keyboard),
             MenuItemFactory.separator,
             MenuItemFactory.item(
                 .previousStatement,
@@ -147,6 +142,11 @@ enum QueryMenuBuilder {
                 .closeResultTab,
                 action: #selector(MainSplitViewController.closeResultTab(_:)),
                 keyboard: keyboard
+            ),
+            // Unbound: destructive and infrequent.
+            MenuItemFactory.item(
+                String(localized: "Close All Results"),
+                action: #selector(MainSplitViewController.clearResults(_:))
             )
         ])
     }

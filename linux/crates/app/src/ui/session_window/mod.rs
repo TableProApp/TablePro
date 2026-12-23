@@ -527,7 +527,8 @@ impl SessionWindow {
             SessionWindowInput::Remedy { key, remedy } => self.on_remedy(key, remedy),
             SessionWindowInput::ShowConnectFailure(key) => self.on_show_connect_failure(key),
             SessionWindowInput::ForgetConnectFailure(key) => self.forget_failure(&key),
-            SessionWindowInput::EditSavedConnection(id) => self.on_edit_saved_connection(id),
+            SessionWindowInput::EditSavedConnection(id) => self.on_edit_saved_connection(id, None),
+            SessionWindowInput::EditAssistantSetting(key) => self.on_edit_assistant_setting(key),
             SessionWindowInput::ConnectionSaved(id) => self.on_connection_saved(id),
             SessionWindowInput::Disconnect => self.on_disconnect_front(),
             SessionWindowInput::DisconnectSession(key) => self.on_disconnect(key),
@@ -603,7 +604,7 @@ impl SessionWindow {
         }
     }
 
-    /// The health banner's Retry, for the session in front.
+    /// The health banner's Try Again, for the session in front.
     fn on_reconnect(&self) {
         if let Some((_, session)) = self.front_session() {
             session.signal(MonitorSignal::RetryNow);
@@ -742,7 +743,7 @@ impl SessionWindow {
         }
         imp.page_toasts.replace(toasts);
         self.show_launch_notices();
-        // A Cancel or Retry left as the default would take Enter on a
+        // A Stop or Try Again left as the default would take Enter on a
         // page that no longer shows it.
         self.set_default_widget(None::<&gtk::Widget>);
         // Unparented with the focus inside, GTK 4.22 keeps the focus on the detached widget and never frees the page.
@@ -851,7 +852,7 @@ impl SessionWindow {
     /// claim for its ways on. Beside a session or another connect, a
     /// toast says so and its Details say why. A session restored at
     /// launch that no longer opens is not tried again at the next one; a
-    /// Retry that works records it again.
+    /// Try Again that works records it again.
     /// The connection's other databases wait with the failure for the
     /// connect that brings it back.
     fn on_connect_failed(
@@ -1320,7 +1321,7 @@ fn file_display_name(uri: &str) -> String {
 fn edit_label(failure: &ConnectFailure) -> String {
     failure
         .remedy
-        .map_or_else(|| crate::i18n::gettext("Edit Connection…"), |remedy| remedy.label())
+        .map_or_else(|| crate::i18n::gettext("E_dit Connection…"), |remedy| remedy.label())
 }
 
 /// A page that says what it shows once it is in the window.

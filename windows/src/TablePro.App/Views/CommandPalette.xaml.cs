@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
+using TablePro.App.Model;
 using TablePro.App.Model.QuickSwitcher;
 using TablePro.App.Services;
 using TablePro.Graphics;
@@ -47,7 +48,15 @@ public sealed partial class CommandPalette : UserControl
             IsLightDismissEnabled = true,
             ShouldConstrainToRootBounds = false,
         };
-        _popup.Closed += (_, _) => Dismissed?.Invoke(this, EventArgs.Empty);
+        _popup.Closed += (_, _) =>
+        {
+            if (_popup.XamlRoot is { } root)
+            {
+                root.Changed -= OnRootChanged;
+            }
+
+            Dismissed?.Invoke(this, EventArgs.Empty);
+        };
 
         Search.KeyDown += OnSearchKeyDown;
         _model.GroupsChanged += (_, _) => DispatcherQueue.TryEnqueueUi(ShowGroups);
@@ -66,13 +75,15 @@ public sealed partial class CommandPalette : UserControl
         // A popup is outside the window's tree, so it takes the app's theme unless given the window's.
         RequestedTheme = _owner.ActualTheme;
         Place();
-        _owner.XamlRoot.Changed += (_, _) => Place();
+        _popup.XamlRoot.Changed += OnRootChanged;
         _popup.IsOpen = true;
         ShowGroups();
         DispatcherQueue.TryEnqueueUi(() => Search.Focus(FocusState.Programmatic));
     }
 
     public void Dismiss() => _popup.IsOpen = false;
+
+    private void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => Place();
 
     private void Place()
     {
@@ -81,8 +92,11 @@ public sealed partial class CommandPalette : UserControl
             return;
         }
 
-        _popup.HorizontalOffset = Math.Max(0, (root.Size.Width - Panel.Width) / 2);
-        _popup.VerticalOffset = Math.Max(24, root.Size.Height * 0.18);
+        var place = AdaptiveLayout.Palette(root.Size.Width, root.Size.Height);
+        Panel.Width = place.Width;
+        Panel.MaxHeight = place.MaxHeight;
+        _popup.HorizontalOffset = place.Left;
+        _popup.VerticalOffset = place.Top;
     }
 
     private void OnSearchChanged(object sender, TextChangedEventArgs e) => _model.SetSearchText(Search.Text);
@@ -93,6 +107,7 @@ public sealed partial class CommandPalette : UserControl
         if (index >= 0 && index < PaletteScopes.All.Count)
         {
             _model.SetScope(PaletteScopes.All[index]);
+            sender.SelectedItem.StartBringIntoView();
         }
     }
 
@@ -199,7 +214,7 @@ public sealed partial class CommandPalette : UserControl
     {
         PaletteGroupHeader.RecentHeader => Strings.Get("PaletteRecent"),
         PaletteGroupHeader.SectionHeader section => Strings.Get("PaletteSection_" + section.Kind),
-        _ => string.Empty,
+        _ => Strings.Get("PaletteResultsHeader"),
     };
 }
 
@@ -207,8 +222,6 @@ public sealed partial class CommandPalette : UserControl
 internal sealed partial class PaletteSection(string title, IReadOnlyList<PaletteRowView> rows) : List<PaletteRowView>(rows)
 {
     public string Title { get; } = title;
-
-    public Visibility HeaderVisibility => Title.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 }
 
 // One row's display, bound by the item template.

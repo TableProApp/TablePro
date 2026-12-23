@@ -477,15 +477,40 @@ struct MainEditorContentView: View {
         return failure.isStatementError && availability.isVisible && availability.isEnabled
     }
 
+    private func failureSteps(_ failure: QueryFailure, error: QueryTabError?, in tab: QueryTab) -> QueryFailureSteps {
+        var steps = QueryFailureSteps(showDetails: { showFailureDetails(failure) })
+        switch tab.tabType {
+        case .table:
+            // Structure reads the definition, not the rows, so there is no load for it to try again.
+            guard tab.execution.errorOrigin == .tableLoad, tab.display.resultsViewMode != .structure else { break }
+            steps.tryAgain = { coordinator.commandActions?.retryTableLoad() }
+            if tab.filterState.isFiltering {
+                steps.editFilter = { coordinator.commandActions?.editTableFilter() }
+            }
+        case .query:
+            if let error, offersFixWithAI(failure, in: tab) {
+                steps.fixWithAI = { fixWithAI(error, inTab: tab) }
+            }
+            if let anchor = error?.anchor {
+                steps.showInEditor = {
+                    coordinator.requestStatementJump(StatementJump(anchor: anchor, selectsStatement: true), in: tab.id)
+                }
+            }
+        default:
+            break
+        }
+        return steps
+    }
+
     @ViewBuilder
-    private func executionErrorBanner(tab: QueryTab) -> some View {
+    private func executionErrorBanner(tab: QueryTab, keepsPreviousResult: Bool) -> some View {
         if let error = tab.shownError {
             let failure = QueryFailure(message: error.message)
             InlineErrorBanner(
                 message: failure.primary,
                 title: failure.title,
-                onFixWithAI: offersFixWithAI(failure, in: tab) ? { @MainActor in fixWithAI(error, inTab: tab) } : nil,
-                onShowDetails: { showFailureDetails(failure) },
+                steps: failureSteps(failure, error: error, in: tab),
+                keepsPreviousResult: keepsPreviousResult,
                 onDismiss: error.isDismissible
                     ? {
                         tabManager.mutate(tabId: tab.id) {
@@ -523,23 +548,7 @@ struct MainEditorContentView: View {
     // With nothing loaded the failure is the pane: its kind as the title, the server's first line, and its fixes.
     private func failedResultPane(_ message: String, tab: QueryTab) -> some View {
         let failure = QueryFailure(message: message)
-        let fix = tab.latestError.flatMap { error in
-            offersFixWithAI(failure, in: tab)
-                ? PaneAction(String(localized: "Fix with AI"), systemImage: "sparkles", identifier: "query-error-fix-with-ai") {
-                    fixWithAI(error, inTab: tab)
-                }
-                : nil
-        }
-        return StatePane(.failed(PaneState.Failure(
-            title: failure.title,
-            message: failure.primary,
-            systemImage: failure.symbolName,
-            primary: fix,
-            secondary: [PaneAction(String(localized: "Show Details"), identifier: "query-error-show-details") {
-                showFailureDetails(failure)
-            }],
-            messageIdentifier: "query-error-message"
-        )))
+        return StatePane(QueryResultStates.failed(failure, steps: failureSteps(failure, error: tab.latestError, in: tab)))
     }
 
     private func showFailureDetails(_ failure: QueryFailure) {
@@ -642,8 +651,17 @@ struct MainEditorContentView: View {
                 )
             }
 
+            // Nothing until the run outlasts the reveal grace, so a quick rerun moves no rows. Gone with the run, never
+            // kept for a dwell: by then the result under it is the new one.
+            if presentation.showsPreviousResultWhileRunning {
+                LoadingReveal(isActive: true) {
+                    NoticeBar(severity: .info, message: QueryResultStates.previousResult, showsProgress: true)
+                }
+                .id(tab.id)
+            }
+
             if presentation.showsErrorBanner {
-                executionErrorBanner(tab: tab)
+                executionErrorBanner(tab: tab, keepsPreviousResult: presentation.errorKeepsPreviousResult)
             }
 
             if let refusal = tab.execution.readOnlyRefusal {
@@ -720,6 +738,13 @@ struct MainEditorContentView: View {
             }
         case .executing:
             ExecutingResultPane()
+        case .notLoaded:
+            StatePane(QueryResultStates.notLoaded(
+                tableName: tab.tableContext.tableName,
+                load: PaneAction(String(localized: "Load Table"), identifier: "table-load") {
+                    coordinator.loadDeclinedTable(tabId: tab.id)
+                }
+            ))
         case let .structure(tableName):
             structureContent(tab: tab, tableName: tableName)
         case .queryPlan:
@@ -786,7 +811,7 @@ struct MainEditorContentView: View {
         case .grid:
             dataGridView(tab: tab)
         case let .noRows(executionTime):
-            emptyResultView(executionTime: executionTime)
+            StatePane(QueryResultStates.noRows(executionTime: executionTime))
         case let .statementSucceeded(rowsAffected, executionTime, statusMessage, serverOutput):
             ResultSuccessView(
                 rowsAffected: rowsAffected,
@@ -842,6 +867,8 @@ struct MainEditorContentView: View {
         inputs.loadedColumnCount = rows.columns.count
         inputs.loadedRowCount = rows.rows.count
         inputs.executionErrorMessage = shownExecutionError(of: tab)
+        inputs.executionErrorIsFromRun = tab.execution.errorOrigin != nil
+        inputs.isLoadDeclined = tab.execution.isLoadDeclined
         inputs.executionRowsAffected = tab.execution.rowsAffected
         inputs.executionTime = tab.execution.executionTime
         inputs.executionStatusMessage = tab.execution.statusMessage
@@ -894,18 +921,6 @@ struct MainEditorContentView: View {
             )
         )
         .id(resultSet.id)
-    }
-
-    private func emptyResultView(executionTime: TimeInterval?) -> some View {
-        let description: String? = executionTime.map { String(format: "%.3fs", $0) }
-        return UnavailableStateView {
-            Label(String(localized: "No rows returned"), systemImage: "tray")
-        } description: {
-            if let description {
-                Text(description)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func dataGridView(tab: QueryTab) -> some View {
@@ -990,7 +1005,8 @@ struct MainEditorContentView: View {
             togglePin: { coordinator.togglePinResultSet(id: $0) },
             compare: { coordinator.compareResultSet(id: $0) },
             close: { coordinator.closeResultSet(id: $0) },
-            closeOthers: { coordinator.closeOtherResultSets(keeping: $0) }
+            closeOthers: { coordinator.closeOtherResultSets(keeping: $0) },
+            closeAll: { coordinator.clearActiveQueryResults() }
         )
     }
 
@@ -1181,7 +1197,9 @@ extension MainEditorContentView {
 
         var errorBanner: AnyView?
         if presentation.showsErrorBanner {
-            errorBanner = AnyView(VStack(spacing: 0) { executionErrorBanner(tab: tab) })
+            errorBanner = AnyView(VStack(spacing: 0) {
+                executionErrorBanner(tab: tab, keepsPreviousResult: presentation.errorKeepsPreviousResult)
+            })
         }
 
         var outdatedNotice: AnyView?

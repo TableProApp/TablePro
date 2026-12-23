@@ -974,6 +974,7 @@ struct ConnectionCoordinatorReconnectTests {
         #expect(coordinator.session?.driver === first)
         #expect(monitor.hold(for: connection.id) == .aborted)
         #expect(coordinator.tables.isEmpty)
+        #expect(coordinator.tablesUnread)
 
         first.fetchTablesError = nil
         first.scriptedTables = [TableInfo(name: "orders")]
@@ -983,5 +984,6 @@ struct ConnectionCoordinatorReconnectTests {
         #expect(first.didRollbackTransaction)
         #expect(monitor.hold(for: connection.id) == nil)
         #expect(tableNames(coordinator) == ["orders"])
+        #expect(!coordinator.tablesUnread)
     }
 }

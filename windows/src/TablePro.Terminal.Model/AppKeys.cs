@@ -25,7 +25,7 @@ public enum KeyRoute
     NextPrompt,
 }
 
-// The app keeps only keys a terminal program has no use for, so Ctrl+C, Ctrl+W, Ctrl+T, F5, F10 and Alt+letter reach
+// The app keeps only keys a terminal program has no use for, so Ctrl+C, Ctrl+W, Ctrl+T, F5, F6, F10 and Alt+letter reach
 // the shell (docs/decisions/0048-terminal-tabs.md, Keys).
 public static class AppKeys
 {

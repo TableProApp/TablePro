@@ -49,7 +49,11 @@ public sealed partial class ShellTests
         Assert.True(File.Exists(file));
         Assert.False(app.Find($"Rail_{name}").IsOffscreen);
         app.Find("ObjectTree");
+        // Nothing is in it yet, so the pane says so and offers the first table.
+        Assert.Equal("This database is empty", AppSession.TextOf(app.Find("ObjectsEmptyText")));
+        Assert.Null(app.TryFind("ObjectsErrorBar"));
         app.Screenshot($"110-new-{engine}-file-connected");
+        app.Click(app.Find("ObjectsNewTableButton"), () => app.TryFind("NewTableSections") is not null);
     }
 
     [Theory]

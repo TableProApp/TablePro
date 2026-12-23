@@ -34,6 +34,12 @@
           </object>
         </child>
         <child>
+          <object class="AdwShortcutsItem" id="quick-open-structure">
+            <property name="title" translatable="yes">Open the Structure of a Table in Open Quickly</property>
+            <property name="accelerator">&lt;Primary&gt;Return</property>
+          </object>
+        </child>
+        <child>
           <object class="AdwShortcutsItem" id="win-show-history">
             <property name="title" translatable="yes">Query History</property>
             <property name="action-name">win.show-history</property>
@@ -185,13 +191,13 @@
         <child>
           <object class="AdwShortcutsItem" id="browse-previous-page">
             <property name="title" translatable="yes">Previous Page</property>
-            <property name="accelerator">&lt;Alt&gt;Page_Up</property>
+            <property name="accelerator">&lt;Primary&gt;&lt;Shift&gt;b</property>
           </object>
         </child>
         <child>
           <object class="AdwShortcutsItem" id="browse-next-page">
             <property name="title" translatable="yes">Next Page</property>
-            <property name="accelerator">&lt;Alt&gt;Page_Down</property>
+            <property name="accelerator">&lt;Primary&gt;&lt;Shift&gt;m</property>
           </object>
         </child>
         <child>
@@ -286,13 +292,13 @@
         <child>
           <object class="AdwShortcutsItem" id="grid-move-column-left">
             <property name="title" translatable="yes">Move Column Left</property>
-            <property name="accelerator">&lt;Alt&gt;Left</property>
+            <property name="accelerator">&lt;Primary&gt;&lt;Shift&gt;Left</property>
           </object>
         </child>
         <child>
           <object class="AdwShortcutsItem" id="grid-move-column-right">
             <property name="title" translatable="yes">Move Column Right</property>
-            <property name="accelerator">&lt;Alt&gt;Right</property>
+            <property name="accelerator">&lt;Primary&gt;&lt;Shift&gt;Right</property>
           </object>
         </child>
         <child>
@@ -398,7 +404,7 @@
         </child>
         <child>
           <object class="AdwShortcutsItem" id="editor-cancel">
-            <property name="title" translatable="yes">Cancel the Running Query</property>
+            <property name="title" translatable="yes">Stop the Running Query</property>
             <property name="accelerator">Escape</property>
           </object>
         </child>

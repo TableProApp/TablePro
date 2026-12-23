@@ -9,7 +9,7 @@ use tablepro_session::fakes::{FakeConnector, FakeEstablish};
 use tablepro_test_support::ConnectionScript;
 
 use super::*;
-use crate::test_support::{SignalLog, assert_labelled, wait_until};
+use crate::test_support::{SignalLog, assert_labelled, descendants, wait_until};
 use crate::ui::ssh_inputs::SshAuthChoice;
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -31,6 +31,7 @@ struct Options {
     prefill: Option<ConnectPrefill>,
     mode: ConnectDialogMode,
     tags: Vec<tablepro_storage::ConnectionTag>,
+    groups: Vec<(uuid::Uuid, String)>,
     ai_assistant: bool,
     new_project: Option<uuid::Uuid>,
 }
@@ -45,6 +46,7 @@ impl Default for Options {
             prefill: None,
             mode: ConnectDialogMode::Create,
             tags: Vec::new(),
+            groups: Vec::new(),
             ai_assistant: false,
             new_project: None,
         }
@@ -76,16 +78,28 @@ fn open(options: Options) -> Harness {
         "tablepro",
         crate::config::APP_ID,
     ));
-    // Written as a file so the entries keep the tags' ids.
+    // Written as a file so the entries keep the tags' and groups' ids.
+    #[derive(serde::Serialize)]
+    struct SeededGroup<'a> {
+        id: uuid::Uuid,
+        name: &'a str,
+    }
     #[derive(serde::Serialize)]
     struct Seeded<'a> {
         version: u32,
         connections: &'a [SavedConnection],
+        groups: Vec<SeededGroup<'a>>,
         tags: &'a [tablepro_storage::ConnectionTag],
     }
     let seeded = Seeded {
         version: 1,
         connections: &options.saved,
+        // A save drops a group its list lacks.
+        groups: options
+            .groups
+            .iter()
+            .map(|(id, name)| SeededGroup { id: *id, name })
+            .collect(),
         tags: &options.tags,
     };
     let file = store.path().to_owned();
@@ -100,6 +114,7 @@ fn open(options: Options) -> Harness {
         saved_connections: Arc::from(options.saved),
         new_project: options.new_project,
         tags: Arc::from(options.tags),
+        groups: options.groups,
         remembered_driver: options.remembered.to_owned(),
         ai_assistant: options.ai_assistant,
         ssh_environment: options.environment,
@@ -125,6 +140,33 @@ fn open(options: Options) -> Harness {
 
 fn dialog() -> Harness {
     open(Options::default())
+}
+
+fn press_test(dialog: &ConnectDialog) {
+    dialog.imp().test_row.emit_by_name::<()>("activated", &[]);
+}
+
+/// The message a failed Test left in the form, or `None` while the form
+/// shows none.
+fn test_problem(dialog: &ConnectDialog) -> Option<String> {
+    let row = &dialog.imp().test_result_row;
+    row.is_visible()
+        .then(|| row.subtitle().map(|text| text.to_string()))
+        .flatten()
+}
+
+/// Press the engine page's row for `driver_id`.
+fn pick_engine(dialog: &ConnectDialog, driver_id: &str) {
+    let engine = registry()
+        .get(driver_id)
+        .map(|driver| driver.display_name().to_owned())
+        .unwrap_or_else(|| panic!("{driver_id} is registered"));
+    descendants(&*dialog.imp().engine_group)
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<adw::ActionRow>().ok())
+        .find(|row| row.title() == engine)
+        .unwrap_or_else(|| panic!("no row for {engine}"))
+        .emit_by_name::<()>("activated", &[]);
 }
 
 fn select(dialog: &ConnectDialog, driver_id: &str) {
@@ -307,7 +349,7 @@ fn connect_stays_insensitive_until_the_form_is_valid() {
         imp.connect_button.is_sensitive(),
         "Connect stayed insensitive on a valid form"
     );
-    assert!(imp.test_button.is_sensitive());
+    assert!(imp.test_row.is_sensitive());
 }
 
 #[gtk4::test]
@@ -388,6 +430,7 @@ fn the_encryption_row_follows_the_default_until_a_mode_is_picked() {
 fn a_described_choice_shows_its_whole_value() {
     let harness = dialog();
     let window = present(&harness.dialog);
+    harness.dialog.show_page(Page::Network);
     let ssh = harness.dialog.imp().ssh_section.get();
     ssh.enable();
     let rows = [
@@ -564,11 +607,11 @@ fn duckdb_in_motherduck_is_never_tested_as_its_old_file() {
     });
     let imp = harness.dialog.imp();
 
-    imp.test_button.emit_clicked();
+    press_test(&harness.dialog);
 
     assert_eq!(
-        imp.toasts.borrow().as_slice(),
-        [crate::ui::error_text::config_message(&ConfigError::DuckDbNotAFile)]
+        test_problem(&harness.dialog),
+        Some(crate::ui::error_text::config_message(&ConfigError::DuckDbNotAFile))
     );
     assert!(!imp.testing.get());
 }
@@ -599,11 +642,11 @@ fn duckdb_on_the_ssh_host_is_never_tested_as_a_local_file() {
         })
         .expect("a sync");
 
-    imp.test_button.emit_clicked();
+    press_test(&harness.dialog);
 
     assert_eq!(
-        imp.toasts.borrow().as_slice(),
-        [crate::ui::error_text::config_message(&ConfigError::RemoteFileOverSsh)]
+        test_problem(&harness.dialog),
+        Some(crate::ui::error_text::config_message(&ConfigError::RemoteFileOverSsh))
     );
     assert!(!imp.testing.get());
 }
@@ -631,9 +674,9 @@ fn a_form_left_on_a_file_a_sync_moved_the_entry_off_is_not_tested() {
         })
         .expect("a sync");
 
-    imp.test_button.emit_clicked();
+    press_test(&harness.dialog);
 
-    assert_eq!(imp.toasts.borrow().as_slice(), [FILE_MOVED]);
+    assert_eq!(test_problem(&harness.dialog).as_deref(), Some(FILE_MOVED));
     assert!(!imp.testing.get());
 }
 
@@ -666,12 +709,12 @@ fn a_form_left_on_a_file_a_sync_gave_another_engine_is_neither_tested_nor_saved(
         let synced = harness.store.load_blocking().expect("the list")[0].clone();
         let log = SignalLog::connect(&harness.dialog, "saved", |_| ());
 
-        imp.test_button.emit_clicked();
-        let tested = imp.toasts.take();
+        press_test(&harness.dialog);
+        let tested = test_problem(&harness.dialog);
         imp.connect_button.emit_clicked();
         wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the reason");
 
-        assert_eq!(tested, [FILE_MOVED], "{shown:?}");
+        assert_eq!(tested.as_deref(), Some(FILE_MOVED), "{shown:?}");
         assert!(!imp.testing.get(), "{shown:?}");
         assert_eq!(imp.toasts.borrow().as_slice(), [FILE_MOVED], "{shown:?}");
         assert_eq!(log.count(), 0, "{shown:?}");
@@ -713,7 +756,7 @@ fn a_local_file_is_tested_once_a_sync_took_away_the_tunnel_to_the_file_on_the_ss
         harness.store.update_blocking(saved.id, sync).expect("a sync");
         imp.file_row.adopt_choice(local.clone(), FileOpenMode::OpenExisting);
 
-        imp.test_button.emit_clicked();
+        press_test(&harness.dialog);
         wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the test result");
 
         assert_eq!(imp.toasts.borrow().as_slice(), ["Connection works"]);
@@ -737,14 +780,13 @@ fn a_test_keeps_file_access_off_once_a_sync_took_it_away() {
         mode: ConnectDialogMode::Edit(Box::new(saved.clone())),
         ..Options::default()
     });
-    let imp = harness.dialog.imp();
     assert!(harness.dialog.form().allows_file_access);
     harness
         .store
         .update_blocking(saved.id, |stored| stored.set_allows_file_access(false))
         .expect("a sync");
 
-    imp.test_button.emit_clicked();
+    press_test(&harness.dialog);
     wait_until(WAIT, || harness.connector.calls().len() == 1).expect("the test connect");
 
     match &harness.connector.calls()[0].request.target {
@@ -790,7 +832,7 @@ fn a_tested_new_file_is_opened_by_connect() {
     imp.file_row.adopt_choice(path.clone(), FileOpenMode::CreateNew);
     imp.file_access_row.set_active(true);
 
-    imp.test_button.emit_clicked();
+    press_test(&harness.dialog);
     wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the test result");
 
     assert_eq!(imp.toasts.borrow().as_slice(), ["Connection works"]);
@@ -997,7 +1039,7 @@ fn a_test_connect_runs_under_the_connection_query_timeout() {
     imp.query_timeout_row.set_enable_expansion(true);
     imp.query_timeout_seconds_row.set_value(90.0);
 
-    imp.test_button.emit_clicked();
+    press_test(&harness.dialog);
     wait_until(WAIT, || harness.connector.calls().len() == 1).expect("the test connect");
 
     assert_eq!(
@@ -1203,7 +1245,7 @@ fn a_connect_from_new_connection_never_writes_over_a_saved_entry() {
 }
 
 #[gtk4::test]
-fn test_button_stop_cancels_establish() {
+fn stopping_a_test_cancels_establish() {
     let harness = open(Options {
         connector: FakeConnector::new([]).always(FakeEstablish::UntilCancelled),
         ..Options::default()
@@ -1211,15 +1253,32 @@ fn test_button_stop_cancels_establish() {
     fill_network(&harness.dialog);
     let imp = harness.dialog.imp();
 
-    imp.test_button.emit_clicked();
-    assert_eq!(imp.test_button.label().as_deref(), Some("Stop"));
+    press_test(&harness.dialog);
+    assert_eq!(imp.test_row.title(), "Sto_p Test");
+    crate::test_support::assert_button_access_keys(&harness.dialog);
     wait_until(WAIT, || harness.connector.calls().len() == 1).expect("the test connect");
 
-    imp.test_button.emit_clicked();
+    press_test(&harness.dialog);
 
-    assert_eq!(imp.test_button.label().as_deref(), Some("Test"));
+    assert_eq!(imp.test_row.title(), "_Test Connection");
     crate::test_support::drain_main_context();
     assert!(imp.toasts.borrow().is_empty(), "a stopped test reported something");
+    assert_eq!(test_problem(&harness.dialog), None, "a stopped test reported something");
+}
+
+#[gtk4::test]
+fn cancel_closes_the_dialog_and_submits_nothing() {
+    let harness = dialog();
+    let window = present(&harness.dialog);
+    pick_engine(&harness.dialog, "postgres");
+    fill_network(&harness.dialog);
+    let shown = || window.visible_dialog().is_some();
+    wait_until(WAIT, shown).expect("the dialog");
+
+    harness.dialog.imp().cancel_button.emit_clicked();
+
+    wait_until(WAIT, || !shown()).expect("the dialog to close");
+    assert!(harness.connector.calls().is_empty(), "Cancel connected");
 }
 
 #[gtk4::test]
@@ -1231,33 +1290,408 @@ fn test_success_toast_has_no_count() {
     fill_network(&harness.dialog);
     let imp = harness.dialog.imp();
 
-    imp.test_button.emit_clicked();
+    press_test(&harness.dialog);
     wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the test result");
 
     assert_eq!(imp.toasts.borrow().as_slice(), ["Connection works"]);
-    assert_eq!(imp.test_button.label().as_deref(), Some("Test"));
+    assert_eq!(imp.test_row.title(), "_Test Connection");
     let connections = harness.connector.connections();
     assert_eq!(connections.len(), 1);
     assert_eq!(harness.connector.calls()[0].request.metadata.driver_id, "postgres");
 }
 
+fn failing_tls(failure: TlsFailure) -> FakeEstablish {
+    FakeEstablish::Fail(ConnectError::Driver(DriverError::Tls {
+        failure,
+        detail: "the server's words".to_owned(),
+    }))
+}
+
 #[gtk4::test]
-fn a_failed_test_names_the_problem() {
+fn a_failed_test_stays_in_the_form_with_the_button_that_fixes_it() {
     let harness = open(Options {
-        connector: FakeConnector::new([FakeEstablish::Fail(ConnectError::Driver(DriverError::Tls {
-            failure: TlsFailure::UnknownIssuer,
-            detail: "unknown issuer".to_owned(),
-        }))]),
+        connector: FakeConnector::new([failing_tls(TlsFailure::UnknownIssuer)]),
+        ..Options::default()
+    });
+    let imp = harness.dialog.imp();
+    let _window = present(&harness.dialog);
+    pick_engine(&harness.dialog, "postgres");
+    fill_network(&harness.dialog);
+    assert_eq!(test_problem(&harness.dialog), None);
+
+    press_test(&harness.dialog);
+    wait_until(WAIT, || test_problem(&harness.dialog).is_some()).expect("the test result");
+
+    let problem = test_problem(&harness.dialog).expect("the problem");
+    assert!(problem.contains("CA certificate"), "{problem}");
+    assert_eq!(imp.test_result_row.title(), "Could Not Connect");
+    assert_eq!(imp.test_result_row.subtitle_lines(), 0, "a long message is cut");
+    assert!(imp.test_result_row.is_subtitle_selectable());
+    assert!(imp.toasts.borrow().is_empty(), "the failure shows twice");
+    let said = crate::ui::a11y::announced_in(&harness.dialog);
+    assert!(said.iter().any(|(message, _)| message.contains(&problem)), "{said:?}");
+
+    imp.host_row.set_text("db2.example.com");
+    assert_eq!(
+        test_problem(&harness.dialog),
+        Some(problem),
+        "typing took the message away"
+    );
+
+    assert!(imp.test_fix_row.is_visible());
+    assert_eq!(imp.test_fix_row.title(), TlsRemedy::ChooseCaCertificate.label());
+    imp.test_fix_row.emit_by_name::<()>("activated", &[]);
+
+    assert!(harness.dialog.is_showing(Page::Network));
+    assert!(imp.tls_section.imp().certificates_row.is_expanded());
+}
+
+#[gtk4::test]
+fn a_test_with_no_setting_to_change_offers_no_fix_and_the_next_one_clears_it() {
+    let harness = open(Options {
+        connector: FakeConnector::new([
+            failing_tls(TlsFailure::Expired),
+            FakeEstablish::Connect(ConnectionScript::default()),
+        ]),
         ..Options::default()
     });
     fill_network(&harness.dialog);
     let imp = harness.dialog.imp();
+    press_test(&harness.dialog);
+    wait_until(WAIT, || test_problem(&harness.dialog).is_some()).expect("the test result");
+    assert!(!imp.test_fix_row.is_visible());
 
-    imp.test_button.emit_clicked();
+    press_test(&harness.dialog);
+
+    assert_eq!(
+        test_problem(&harness.dialog),
+        None,
+        "the old result stands beside a new test"
+    );
     wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the test result");
+    assert_eq!(imp.toasts.borrow().as_slice(), ["Connection works"]);
+    assert_eq!(test_problem(&harness.dialog), None);
+}
 
-    let toast = imp.toasts.borrow()[0].clone();
-    assert!(toast.contains("CA certificate"), "{toast}");
+#[gtk4::test]
+fn another_engine_or_url_drops_the_failed_test_of_the_one_before() {
+    let harness = open(Options {
+        connector: FakeConnector::new([failing_tls(TlsFailure::Expired), failing_tls(TlsFailure::Expired)]),
+        ..Options::default()
+    });
+    let fail = || {
+        fill_network(&harness.dialog);
+        press_test(&harness.dialog);
+        wait_until(WAIT, || test_problem(&harness.dialog).is_some()).expect("the test result");
+    };
+
+    fail();
+    select(&harness.dialog, "mysql");
+    assert_eq!(test_problem(&harness.dialog), None, "the engine changed");
+
+    fail();
+    paste_url(&harness.dialog, "mysql://ada@db2.example.com/shop");
+    assert_eq!(test_problem(&harness.dialog), None, "the URL names another server");
+}
+
+#[gtk4::test]
+fn another_engine_or_url_stops_a_running_test() {
+    let changes: [fn(&ConnectDialog); 2] = [
+        |dialog| {
+            assert!(dialog.imp().navigation.pop());
+            pick_engine(dialog, "mysql");
+        },
+        |dialog| paste_url(dialog, "mysql://ada@db2.example.com/shop"),
+    ];
+    for change in changes {
+        let release = tokio_util::sync::CancellationToken::new();
+        let harness = open(Options {
+            connector: FakeConnector::new([FakeEstablish::FailAfterRelease {
+                release: release.clone(),
+                error: ConnectError::Driver(DriverError::Tls {
+                    failure: TlsFailure::UnknownIssuer,
+                    detail: "unknown issuer".to_owned(),
+                }),
+            }]),
+            ..Options::default()
+        });
+        pick_engine(&harness.dialog, "postgres");
+        fill_network(&harness.dialog);
+        let imp = harness.dialog.imp();
+        press_test(&harness.dialog);
+        wait_until(WAIT, || harness.connector.calls().len() == 1).expect("the test connect");
+
+        change(&harness.dialog);
+
+        assert!(!imp.testing.get(), "the test of PostgreSQL went on under MySQL");
+        assert_eq!(imp.test_row.title(), "_Test Connection");
+        release.cancel();
+        crate::test_support::drain_main_context();
+        assert_eq!(harness.dialog.form().driver_id, "mysql");
+        assert_eq!(
+            test_problem(&harness.dialog),
+            None,
+            "PostgreSQL's failure shows under MySQL"
+        );
+    }
+}
+
+#[gtk4::test]
+fn a_new_connection_picks_its_engine_first_and_can_go_back_to_it() {
+    let harness = open(Options {
+        remembered: "clickhouse",
+        ..Options::default()
+    });
+    let dialog = &harness.dialog;
+    let imp = dialog.imp();
+    let _window = present(dialog);
+    assert!(dialog.is_showing(Page::Engine));
+    wait_until(WAIT, || {
+        dialog
+            .focus()
+            .and_downcast::<adw::ActionRow>()
+            .is_some_and(|row| row.title() == "ClickHouse")
+    })
+    .expect("the focus on the engine used last");
+    let engines = descendants(&*imp.engine_group)
+        .into_iter()
+        .filter(|widget| widget.is::<adw::ActionRow>())
+        .count();
+    assert_eq!(engines, registry().iter().count());
+
+    pick_engine(dialog, "mysql");
+
+    assert!(dialog.is_showing(Page::Form));
+    assert!(
+        dialog.focus().is_some_and(|focus| focus.is_ancestor(&*imp.name_row)),
+        "the focus stayed on the page behind"
+    );
+    assert_eq!(dialog.form().driver_id, "mysql");
+    assert_eq!(imp.form_page.title(), "Connect to MySQL");
+    assert!(!imp.driver_row.is_visible(), "the engine is asked for twice");
+    fill_network(dialog);
+
+    assert!(imp.navigation.pop());
+    pick_engine(dialog, "postgres");
+
+    assert!(dialog.is_showing(Page::Form));
+    assert_eq!(dialog.form().driver_id, "postgres");
+    assert_eq!(dialog.form().host, "db.example.com", "going back lost what was typed");
+    // A second press on a row while its page slides in.
+    pick_engine(dialog, "postgres");
+    assert_eq!(imp.navigation.navigation_stack().n_items(), 2);
+}
+
+#[gtk4::test]
+fn an_edit_a_reopened_connect_and_a_url_open_on_the_form() {
+    let saved = shop();
+    let editing = open(Options {
+        saved: vec![saved.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(saved.clone())),
+        ..Options::default()
+    });
+    assert!(editing.dialog.is_showing(Page::Form));
+    assert_eq!(editing.dialog.imp().form_page.title(), "Edit Connection");
+    assert!(
+        editing.dialog.imp().driver_row.is_visible(),
+        "an edit cannot change the engine"
+    );
+    assert_eq!(
+        editing.dialog.imp().navigation.navigation_stack().n_items(),
+        1,
+        "an edit goes back to a page it skipped"
+    );
+
+    let reopened = open(Options {
+        saved: vec![saved.clone()],
+        prefill: Some(ConnectPrefill {
+            connection: saved,
+            password: None,
+        }),
+        ..Options::default()
+    });
+    assert!(reopened.dialog.is_showing(Page::Form));
+    assert_eq!(reopened.dialog.imp().navigation.navigation_stack().n_items(), 2);
+
+    let pasted = dialog();
+    paste_url(&pasted.dialog, "ftp://ada@example.com");
+    assert!(
+        pasted.dialog.is_showing(Page::Engine),
+        "a refused URL left its row behind"
+    );
+    paste_url(&pasted.dialog, "mysql://ada@db.example.com/shop");
+    assert!(pasted.dialog.is_showing(Page::Form));
+
+    let linked = dialog();
+    let url = tablepro_core::connection_url::parse("postgresql://ada@db.example.com/shop").expect("a URL");
+    linked.dialog.fill_from_link(url);
+    assert!(linked.dialog.is_showing(Page::Form));
+}
+
+#[gtk4::test]
+fn the_form_opens_each_page_that_has_something_on_it() {
+    let harness = dialog();
+    let imp = harness.dialog.imp();
+    for (row, page) in [
+        (&imp.network_row, Page::Network),
+        (&imp.safety_row, Page::Safety),
+        (&imp.advanced_row, Page::Advanced),
+    ] {
+        harness.dialog.show_page(Page::Form);
+        row.emit_by_name::<()>("activated", &[]);
+        assert!(harness.dialog.is_showing(page), "{page:?}");
+    }
+
+    harness.dialog.show_page(Page::Network);
+    select(&harness.dialog, "sqlite");
+    assert!(!imp.network_row.is_visible(), "a file has no network");
+    assert!(
+        harness.dialog.is_showing(Page::Form),
+        "a page with nothing on it stayed open"
+    );
+    select(&harness.dialog, "postgres");
+    assert!(imp.network_row.is_visible());
+}
+
+#[gtk4::test]
+fn a_field_is_revealed_on_the_page_that_holds_it() {
+    let harness = open(Options {
+        ai_assistant: true,
+        ..Options::default()
+    });
+    let _window = present(&harness.dialog);
+
+    harness.dialog.reveal_field(FormField::SshHost);
+    assert!(harness.dialog.is_showing(Page::Network));
+
+    harness.dialog.reveal_field(FormField::AiPolicy);
+    assert!(harness.dialog.is_showing(Page::Safety));
+
+    harness.dialog.reveal_field(FormField::Username);
+    assert!(harness.dialog.is_showing(Page::Form));
+    assert_eq!(harness.dialog.imp().navigation.navigation_stack().n_items(), 2);
+}
+
+#[gtk4::test]
+fn a_problem_on_the_network_page_shows_on_the_row_that_opens_it() {
+    let harness = open(Options {
+        environment: SshEnvironment {
+            agent: true,
+            default_key: None,
+        },
+        ..Options::default()
+    });
+    fill_network(&harness.dialog);
+    let imp = harness.dialog.imp();
+    let shown = || imp.network_row.subtitle().map(|text| text.to_string());
+    assert!(!imp.network_row.has_css_class("error"));
+
+    imp.ssh_section.enable();
+
+    assert!(!imp.connect_button.is_sensitive());
+    assert!(
+        imp.network_row.has_css_class("error"),
+        "nothing on the form says why Connect is off"
+    );
+    assert_eq!(shown(), imp.connect_button.tooltip_text().map(|text| text.to_string()));
+
+    imp.ssh_section.set_host("prod-bastion");
+
+    assert!(!imp.network_row.has_css_class("error"));
+    assert!(
+        shown().is_some_and(|text| text.ends_with("SSH tunnel on")),
+        "{:?}",
+        shown()
+    );
+}
+
+/// What the row that opens `page` says the page is set to.
+fn summary(dialog: &ConnectDialog, page: Page) -> String {
+    let imp = dialog.imp();
+    let row = match page {
+        Page::Network => imp.network_row.get(),
+        Page::Safety => imp.safety_row.get(),
+        Page::Advanced => imp.advanced_row.get(),
+        Page::Engine | Page::Form => panic!("no row opens {page:?}"),
+    };
+    row.subtitle().map(|text| text.to_string()).unwrap_or_default()
+}
+
+#[gtk4::test]
+fn the_network_row_names_each_setting_its_page_holds() {
+    let harness = dialog();
+    fill_network(&harness.dialog);
+    let imp = harness.dialog.imp();
+    let shown = || summary(&harness.dialog, Page::Network);
+    assert_eq!(shown(), "Encryption: Prefer · Channel binding off · SSH tunnel off");
+
+    select_mode(&harness.dialog, TlsMode::Require);
+    imp.binding_row.set_active(true);
+    assert_eq!(shown(), "Encryption: Require · Channel binding on · SSH tunnel off");
+
+    imp.host_row.set_text("/var/run/postgresql");
+    assert_eq!(shown(), "Channel binding on", "a socket takes no TLS and no tunnel");
+
+    select(&harness.dialog, "mongodb");
+    imp.host_row.set_text("mongo1.example.com");
+    select_mode(&harness.dialog, TlsMode::VerifyFull);
+    assert_eq!(shown(), "Replica set off · Encryption: Verify full · SSH tunnel off");
+    imp.more_hosts_row.set_text("mongo2.example.com");
+    assert!(shown().starts_with("Replica set on · "), "{}", shown());
+    imp.replica_set_row.set_text("rs0 <eu>");
+    assert!(shown().starts_with("Replica set: rs0 <eu> · "), "{}", shown());
+    assert!(!imp.network_row.uses_markup());
+}
+
+#[gtk4::test]
+fn the_safety_and_advanced_rows_follow_their_pages() {
+    let harness = open(Options {
+        ai_assistant: true,
+        ..Options::default()
+    });
+    let imp = harness.dialog.imp();
+    let safety = || summary(&harness.dialog, Page::Safety);
+    let advanced = || summary(&harness.dialog, Page::Advanced);
+    assert_eq!(
+        safety(),
+        "Safe Mode: Off · MCP clients: Read Only · AI assistant: Ask Each Time"
+    );
+    assert_eq!(advanced(), "Query timeout from Preferences");
+
+    imp.safe_mode_row.set_selected(1);
+    imp.external_access_row.set_selected(0);
+    imp.ai_policy_row.set_selected(2);
+    assert_eq!(
+        safety(),
+        "Safe Mode: Ask First · MCP clients: Blocked · AI assistant: Never"
+    );
+
+    imp.query_timeout_row.set_enable_expansion(true);
+    imp.query_timeout_seconds_row.set_value(90.0);
+    assert_eq!(advanced(), "Query timeout: 90 seconds");
+    imp.query_timeout_seconds_row.set_value(0.0);
+    assert_eq!(advanced(), "No query timeout");
+}
+
+#[gtk4::test]
+fn the_safety_row_says_whether_a_file_may_reach_others() {
+    let harness = dialog();
+    select(&harness.dialog, "duckdb");
+    let imp = harness.dialog.imp();
+    let root = tempfile::tempdir().expect("tempdir");
+    imp.file_row
+        .adopt_choice(root.path().join("sales.duckdb"), FileOpenMode::OpenExisting);
+    assert_eq!(
+        summary(&harness.dialog, Page::Safety),
+        "Safe Mode: Off · File access off · MCP clients: Read Only"
+    );
+
+    imp.file_access_row.set_active(true);
+
+    assert_eq!(
+        summary(&harness.dialog, Page::Safety),
+        "Safe Mode: Off · File access on · MCP clients: Read Only"
+    );
 }
 
 #[gtk4::test]
@@ -1349,7 +1783,7 @@ fn the_encryption_remedy_focuses_the_mode_even_with_tls_off() {
         .expect("SQL Server can turn TLS off") as u32;
     section.imp().encryption_row.set_selected(disable);
     let row = section.imp().encryption_row.get();
-    wait_until(WAIT, || row.is_mapped()).expect("the dialog never showed the encryption row");
+    wait_until(WAIT, || harness.dialog.imp().engine_group.is_mapped()).expect("the dialog never showed");
 
     harness.dialog.reveal_field(remedy_field(TlsRemedy::ChangeEncryption));
 
@@ -1440,6 +1874,15 @@ fn every_row_has_an_accessible_name() {
         imp.ai_policy_row.get().upcast(),
         imp.query_timeout_row.get().upcast(),
         imp.query_timeout_seconds_row.get().upcast(),
+        imp.color_row.get().upcast(),
+        imp.group_row.get().upcast(),
+        imp.icon_row.get().upcast(),
+        imp.tags_row.get().upcast(),
+        imp.network_row.get().upcast(),
+        imp.safety_row.get().upcast(),
+        imp.advanced_row.get().upcast(),
+        imp.test_result_row.get().upcast(),
+        imp.test_row.get().upcast(),
         tls.encryption_row.get().upcast(),
         tls.certificates_row.get().upcast(),
         tls.ca_row.get().upcast(),
@@ -1505,7 +1948,8 @@ fn edit_dialog_prefills_and_saves_same_id() {
     let _window = present(&harness.dialog);
     let imp = harness.dialog.imp();
     assert_eq!(harness.dialog.title(), "Edit Connection");
-    assert_eq!(imp.connect_button.label().as_deref(), Some("Save"));
+    assert_eq!(imp.connect_button.label().as_deref(), Some("_Save"));
+    crate::test_support::assert_button_access_keys(&harness.dialog);
     assert_eq!(imp.name_row.text(), "Shop");
     assert_eq!(imp.host_row.text(), "db.example.com");
     assert_eq!(imp.password_row.text(), "", "a secret reached the form");
@@ -1599,7 +2043,7 @@ fn an_edit_test_logs_in_with_the_kept_password() {
     );
     let imp = harness.dialog.imp();
 
-    imp.test_button.emit_clicked();
+    press_test(&harness.dialog);
     wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the test result");
 
     assert_eq!(imp.toasts.borrow().as_slice(), ["Connection works"]);
@@ -1617,7 +2061,7 @@ fn an_edit_test_logs_in_with_a_typed_password_it_will_not_keep() {
     imp.password_row.set_text("n3w");
     imp.remember_row.set_active(false);
 
-    imp.test_button.emit_clicked();
+    press_test(&harness.dialog);
     wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the test result");
 
     assert_eq!(tested_password(&harness), "n3w", "Test used the stored password");
@@ -1765,6 +2209,179 @@ fn an_edit_opens_on_its_tags_and_icon_and_saves_what_changed() {
     let stored = harness.store.load_blocking().expect("the list");
     assert_eq!(stored[0].tags, [production.id]);
     assert_eq!(stored[0].icon, None);
+}
+
+fn pick_color(dialog: &ConnectDialog, color: Option<tablepro_storage::ConnectionColor>) {
+    let position = color
+        .and_then(|color| {
+            tablepro_storage::ConnectionColor::ALL
+                .iter()
+                .position(|candidate| *candidate == color)
+        })
+        .map_or(0, |at| at + 1);
+    dialog
+        .imp()
+        .color_row
+        .set_selected(u32::try_from(position).expect("a position"));
+}
+
+fn two_groups() -> [(Uuid, String); 2] {
+    [
+        (Uuid::new_v4(), "Work".to_owned()),
+        (Uuid::new_v4(), "Work / EU".to_owned()),
+    ]
+}
+
+#[gtk4::test]
+fn a_new_connection_takes_the_color_and_group_picked_and_a_url_keeps_them() {
+    let groups = two_groups();
+    let harness = open(Options {
+        groups: groups.to_vec(),
+        ..Options::default()
+    });
+    let _window = present(&harness.dialog);
+    let imp = harness.dialog.imp();
+    assert!(imp.group_row.is_visible());
+    assert_eq!((harness.dialog.form().color, harness.dialog.form().group), (None, None));
+
+    pick_color(&harness.dialog, Some(tablepro_storage::ConnectionColor::Teal));
+    imp.group_row.set_selected(2);
+    paste_url(&harness.dialog, "postgresql://ada:pw@db.example.com/shop");
+    let submissions = SignalLog::connect(&harness.dialog, "submitted", |values| {
+        values[1].get::<ConnectSubmission>().expect("a submission")
+    });
+    without_criticals(|| imp.connect_button.emit_clicked());
+
+    let saved = submissions.take().remove(0).pending_save.connection;
+    assert_eq!(saved.color, Some(tablepro_storage::ConnectionColor::Teal));
+    assert_eq!(saved.group_id, Some(groups[1].0));
+}
+
+#[gtk4::test]
+fn an_edit_opens_on_its_color_and_group_and_saves_what_changed() {
+    let work = crate::test_support::group_id("Work");
+    let saved = SavedConnection {
+        color: Some(tablepro_storage::ConnectionColor::Red),
+        group_id: Some(work),
+        ..shop()
+    };
+    let harness = open(Options {
+        groups: vec![(work, "Work".to_owned())],
+        saved: vec![saved.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(saved)),
+        ..Options::default()
+    });
+    let _window = present(&harness.dialog);
+    let imp = harness.dialog.imp();
+    let form = harness.dialog.form();
+    assert_eq!(form.color, Some(tablepro_storage::ConnectionColor::Red));
+    assert_eq!((form.group, imp.group_row.selected()), (Some(work), 1));
+    pick_color(&harness.dialog, Some(tablepro_storage::ConnectionColor::Slate));
+    imp.group_row.set_selected(0);
+    let log = SignalLog::connect(&harness.dialog, "saved", |_| ());
+
+    without_criticals(|| {
+        imp.connect_button.emit_clicked();
+        wait_until(WAIT, || log.count() == 1).expect("the save");
+    });
+
+    let stored = harness.store.load_blocking().expect("the list");
+    assert_eq!(stored[0].color, Some(tablepro_storage::ConnectionColor::Slate));
+    assert_eq!(stored[0].group_id, None);
+}
+
+#[gtk4::test]
+fn the_color_and_group_of_a_new_connection_come_back_in_its_edit() {
+    let groups = [
+        (crate::test_support::group_id("Work"), "Work".to_owned()),
+        (crate::test_support::group_id("Archive"), "Archive".to_owned()),
+    ];
+    let create = open(Options {
+        groups: groups.to_vec(),
+        ..Options::default()
+    });
+    let _window = present(&create.dialog);
+    pick_engine(&create.dialog, "postgres");
+    fill_network(&create.dialog);
+    pick_color(&create.dialog, Some(tablepro_storage::ConnectionColor::Blue));
+    create.dialog.imp().group_row.set_selected(1);
+    let submissions = SignalLog::connect(&create.dialog, "submitted", |values| {
+        values[1].get::<ConnectSubmission>().expect("a submission")
+    });
+    without_criticals(|| create.dialog.imp().connect_button.emit_clicked());
+    let created = submissions.take().remove(0).pending_save.connection;
+
+    let edit = open(Options {
+        groups: groups.to_vec(),
+        saved: vec![created.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(created)),
+        ..Options::default()
+    });
+    let _edit_window = present(&edit.dialog);
+    let imp = edit.dialog.imp();
+    let form = edit.dialog.form();
+    assert_eq!(form.color, Some(tablepro_storage::ConnectionColor::Blue));
+    assert_eq!(form.group, Some(groups[0].0));
+    pick_color(&edit.dialog, Some(tablepro_storage::ConnectionColor::Teal));
+    imp.group_row.set_selected(2);
+    let log = SignalLog::connect(&edit.dialog, "saved", |_| ());
+
+    without_criticals(|| {
+        imp.connect_button.emit_clicked();
+        wait_until(WAIT, || log.count() == 1).expect("the save");
+    });
+
+    let stored = edit.store.load_blocking().expect("the list");
+    assert_eq!(stored[0].color, Some(tablepro_storage::ConnectionColor::Teal));
+    assert_eq!(stored[0].group_id, Some(groups[1].0));
+}
+
+#[gtk4::test]
+fn a_long_group_path_shows_whole_and_leaves_the_form_its_width() {
+    let path = "Customers & partners / ".repeat(12);
+    let harness = open(Options {
+        groups: vec![(Uuid::new_v4(), path.clone())],
+        ..Options::default()
+    });
+    let _window = present(&harness.dialog);
+    harness.dialog.show_page(Page::Form);
+    let imp = harness.dialog.imp();
+    assert_eq!(imp.group_row.subtitle().as_deref(), Some("None"));
+
+    imp.group_row.set_selected(1);
+
+    assert_eq!(imp.group_row.subtitle().as_deref(), Some(path.as_str()));
+    let (width, ..) = imp.form_page.measure(gtk4::Orientation::Horizontal, -1);
+    assert!(width <= 360, "the path widened the form to {width}");
+}
+
+// A sync can bring a connection before its group.
+#[gtk4::test]
+fn a_group_the_list_does_not_have_yet_stays_until_another_is_picked() {
+    let groups = two_groups();
+    let missing = Uuid::new_v4();
+    let saved = SavedConnection {
+        group_id: Some(missing),
+        ..shop()
+    };
+    let harness = open(Options {
+        groups: groups.to_vec(),
+        saved: vec![saved.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(saved)),
+        ..Options::default()
+    });
+    let imp = harness.dialog.imp();
+
+    assert_eq!(harness.dialog.form().group, Some(missing));
+    imp.group_row.set_selected(1);
+    assert_eq!(harness.dialog.form().group, Some(groups[0].0));
+    imp.group_row.set_selected(0);
+    assert_eq!(harness.dialog.form().group, None);
+}
+
+#[gtk4::test]
+fn with_no_group_to_pick_the_group_row_is_gone() {
+    assert!(!dialog().dialog.imp().group_row.is_visible());
 }
 
 #[gtk4::test]
@@ -1934,7 +2551,7 @@ fn the_socket_switch_trades_the_host_for_the_socket_and_back() {
     imp.socket_row.set_active(true);
 
     assert!(imp.host_row.text().starts_with('/'), "{}", imp.host_row.text());
-    assert_eq!(imp.host_row.title(), "Socket File");
+    assert_eq!(imp.host_row.title(), "Socket file");
     assert!(!imp.port_row.is_visible(), "a socket file takes no port");
     assert!(!imp.ssh_section.is_visible());
     assert!(imp.tls_section.is_visible(), "MySQL speaks TLS over its socket");
@@ -1965,7 +2582,7 @@ fn a_path_typed_as_the_host_is_a_socket_folder() {
     imp.host_row.set_text("/var/run/postgresql");
 
     assert!(imp.socket_row.is_active());
-    assert_eq!(imp.host_row.title(), "Socket Folder");
+    assert_eq!(imp.host_row.title(), "Socket folder");
     assert!(imp.port_row.is_visible(), "the port names the socket in the folder");
     assert!(!imp.tls_section.is_visible(), "PostgreSQL takes no TLS on a socket");
 

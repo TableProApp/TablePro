@@ -978,6 +978,35 @@ struct DataBrowserViewModelTests {
         #expect(vm.showsPaginationBar)
     }
 
+    @Test("A table with no rows on screen says whether a search, a filter, both or nothing hides them")
+    func emptyRowsSayWhy() async {
+        let driver = MockDatabaseDriver()
+        driver.scriptedColumns = makeColumns()
+        let vm = DataBrowserViewModel()
+        vm.attach(session: makeSession(driver: driver), table: TableInfo(name: "users"), databaseType: .mysql, host: "localhost")
+        await vm.load(isInitial: true)
+        #expect(vm.emptyRowsState == .emptyTable)
+
+        var unused = TableFilter(columnName: "name", value: "nobody")
+        unused.isEnabled = false
+        vm.filters = [unused]
+        await vm.applyFilters()
+        #expect(vm.emptyRowsState == .emptyTable)
+
+        vm.filters = [TableFilter(columnName: "name", value: "nobody")]
+        await vm.applyFilters()
+        #expect(vm.emptyRowsState == .noFilterMatch)
+
+        await vm.applySearch("ada")
+        #expect(vm.emptyRowsState == .noFilterOrSearchMatch("ada"))
+
+        await vm.clearFilters()
+        #expect(vm.emptyRowsState == .noSearchMatch("ada"))
+
+        await vm.clearSearch()
+        #expect(vm.emptyRowsState == .emptyTable)
+    }
+
     @Test("Page steps are offered only where a page exists")
     func pageStepsFollowPosition() async {
         let driver = MockDatabaseDriver()
@@ -1256,12 +1285,14 @@ struct DataBrowserViewModelTests {
         driver.scriptedExecuteResults = [.success(numberedPage(from: 501, count: 500))]
         await vm.goToNextPage()
         #expect(vm.paginationLabel == DataBrowserViewModel.pageRangeLabel(start: 501, end: 1_000, total: 3_503))
+        #expect(vm.firstRowNumber == 501)
 
         await vm.handlePressure(.warning)
 
         #expect(vm.window.shownValues.count == 100)
         #expect(vm.window.shownValues.first?.first == "901")
         #expect(vm.paginationLabel == DataBrowserViewModel.pageRangeLabel(start: 901, end: 1_000, total: 3_503))
+        #expect(vm.firstRowNumber == 901)
     }
 
     @Test("A memory notice from a trimmed page does not cover the result of a later load")

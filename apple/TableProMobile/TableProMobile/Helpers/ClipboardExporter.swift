@@ -14,6 +14,10 @@ nonisolated enum ExportFormat: String, CaseIterable, Identifiable {
     case sqlInsert = "SQL INSERT"
     var id: String { rawValue }
 
+    // For a flat list of commands, where the format has no submenu to sit in.
+    var copyRowTitle: String { String(format: String(localized: "Copy Row as %@"), rawValue) }
+    var shareRowTitle: String { String(format: String(localized: "Share Row as %@"), rawValue) }
+
     // An INSERT statement means nothing to a key or a collection.
     static func offered(for type: DatabaseType) -> [ExportFormat] {
         type.speaksSQL ? allCases : [.json, .csv]

@@ -139,7 +139,7 @@ impl WriteConfirmation {
             heading,
             body: asks_before_writes(connection),
             sql,
-            proceed: crate::i18n::gettext("_Create"),
+            proceed: crate::i18n::gettext("C_reate"),
             destructive: false,
         }
     }
@@ -421,7 +421,7 @@ mod tests {
             "Safe Mode on “Prod” asks before every change to the database."
         );
         assert_eq!(shown_sql(&dialog), "CREATE DATABASE \"shop\";");
-        assert_eq!(dialog.response_label(PROCEED).as_str(), "_Create");
+        assert_eq!(dialog.response_label(PROCEED).as_str(), "C_reate");
         assert_eq!(dialog.default_response().as_deref(), Some(CANCEL));
     }
 
