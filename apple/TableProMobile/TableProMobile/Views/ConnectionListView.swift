@@ -97,6 +97,11 @@ struct ConnectionListView: View {
         editMode == .active
     }
 
+    // The title menu takes the room of one bar item on a phone. Edit and "+" are used more, so they stay on the bar.
+    private var foldsSettingsIntoMore: Bool {
+        !appState.projects.isEmpty
+    }
+
     private var hasLibraryItems: Bool {
         !appState.connections.isEmpty || !appState.groups.isEmpty
     }
@@ -695,18 +700,21 @@ struct ConnectionListView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button {
-                presenter.present(.settings)
-            } label: {
-                Label("Settings", systemImage: "gear")
+        if !foldsSettingsIntoMore {
+            ToolbarItem(placement: .topBarLeading) {
+                settingsButton
             }
         }
-        ToolbarItemGroup(placement: .topBarTrailing) {
+        ToolbarItem(placement: .topBarTrailing) {
             moreMenu
-            if hasLibraryItems {
+        }
+        if hasLibraryItems {
+            ToolbarItem(placement: .topBarTrailing) {
                 editButton
             }
+            .keptOnBar()
+        }
+        ToolbarItem(placement: .topBarTrailing) {
             Button {
                 presenter.present(.addConnection)
             } label: {
@@ -715,6 +723,7 @@ struct ConnectionListView: View {
             .keyboardShortcut("n", modifiers: .command)
             .disabled(!appState.isLibraryWritable)
         }
+        .keptOnBar()
         if isEditing {
             ToolbarItemGroup(placement: .bottomBar) {
                 let ids = selectedConnectionIds
@@ -808,6 +817,14 @@ struct ConnectionListView: View {
         )
     }
 
+    private var settingsButton: some View {
+        Button {
+            presenter.present(.settings)
+        } label: {
+            Label("Settings", systemImage: "gear")
+        }
+    }
+
     private var editButton: some View {
         Button {
             withMotion {
@@ -875,6 +892,12 @@ struct ConnectionListView: View {
                     Label("Export Connections", systemImage: "square.and.arrow.up")
                 }
                 .disabled(!appState.scopedConnections.contains(where: \.participatesInSync))
+            }
+
+            if foldsSettingsIntoMore {
+                Section {
+                    settingsButton
+                }
             }
         } label: {
             Label("More", systemImage: ToolbarSymbols.more())
@@ -1297,6 +1320,18 @@ struct ConnectionListView: View {
               let id = selectedConnectionUUID,
               presentableRecord(for: id) == nil else { return }
         closeConnection()
+    }
+}
+
+private extension ToolbarContent {
+    // A long project name pushes items into the system's overflow menu, and Done must not be the one that goes.
+    @ToolbarContentBuilder
+    func keptOnBar() -> some ToolbarContent {
+        if #available(iOS 27.0, *) {
+            visibilityPriority(.high)
+        } else {
+            self
+        }
     }
 }
 

@@ -30,6 +30,7 @@ struct ProjectManagementView: View {
                                 .font(.subheadline)
                         }
                     }
+                    .tint(.primary)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button {
                             projectPendingDeletion = project

@@ -72,6 +72,7 @@ struct TagManagementView: View {
         } label: {
             row
         }
+        .tint(.primary)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button {
                 requestDeletion(of: tag)
