@@ -230,14 +230,9 @@ impl StructureModel {
         self.show_table_name();
         self.show_table_options();
         if let StructureTabInput::Columns(ColumnsInput::ColumnEdited { column, .. }) = msg
-            && let Some(position) = self.columns.find(column)
+            && self.columns.find(column).is_some()
         {
-            let previous = self.selected_column_position();
-            let list = &self.widgets.columns_list;
-            list.block_signal(&self.widgets.column_selection_changed);
-            self.columns.splice(position, 1, std::slice::from_ref(column));
-            self.apply_column_selection(previous, previous == Some(position));
-            list.unblock_signal(&self.widgets.column_selection_changed);
+            column.restore();
         }
         // The save landed and the read after it failed, so only Try Again
         // unlocks the draft.
@@ -259,7 +254,7 @@ impl StructureModel {
             self.table.name = name;
             self.show_table_name();
             if let Some(tab) = self.this.upgrade() {
-                tab.set_drop_enabled(!self.read_only);
+                tab.offer_drop(!self.read_only);
             }
             self.widgets.name_row.set_visible(false);
         }

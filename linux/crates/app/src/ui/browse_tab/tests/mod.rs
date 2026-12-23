@@ -1872,7 +1872,6 @@ fn the_compact_structure_bar_fits_while_dirty_and_saving() {
     .expect("the wide Structure controls return");
     assert!(imp.structure_details.is_mapped());
     assert!(structure.imp().discard_button.is_mapped());
-    assert!(imp.structure_more.is_mapped());
     imp.view_stack.set_visible_child_name("data");
     assert!(imp.structure_more.activate_action("structure.discard", None).is_err());
     structure.shutdown();

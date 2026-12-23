@@ -17,10 +17,6 @@ use super::{StructureModel, StructureTabInput};
 #[template(resource = "/app/tablepro/TablePro/ui/structure-tab.ui")]
 pub struct StructureTab {
     #[template_child]
-    pub toolbar_view: TemplateChild<adw::ToolbarView>,
-    #[template_child]
-    pub section_switcher: TemplateChild<adw::InlineViewSwitcher>,
-    #[template_child]
     pub stale_banner: TemplateChild<adw::Banner>,
     #[template_child]
     pub inner_stack: TemplateChild<gtk::Stack>,
@@ -31,11 +27,15 @@ pub struct StructureTab {
     #[template_child]
     pub columns_box: TemplateChild<gtk::Box>,
     #[template_child]
-    pub columns_split: TemplateChild<adw::OverlaySplitView>,
+    pub columns_scroller: TemplateChild<gtk::ScrolledWindow>,
     #[template_child]
-    pub columns_list: TemplateChild<gtk::ListBox>,
+    pub column_view: TemplateChild<gtk::ColumnView>,
     #[template_child]
-    pub column_detail: TemplateChild<adw::Bin>,
+    pub column_detail: TemplateChild<gtk::ScrolledWindow>,
+    #[template_child]
+    pub column_detail_title: TemplateChild<gtk::Label>,
+    #[template_child]
+    pub column_detail_list: TemplateChild<gtk::ListBox>,
     #[template_child]
     pub add_column_list: TemplateChild<gtk::ListBox>,
     #[template_child]
@@ -82,6 +82,8 @@ pub struct StructureTab {
     pub retry_button: TemplateChild<gtk::Button>,
     #[template_child]
     pub pending_label: TemplateChild<gtk::Label>,
+    #[template_child]
+    pub more_button: TemplateChild<gtk::MenuButton>,
     #[template_child]
     pub discard_button: TemplateChild<gtk::Button>,
     #[template_child]

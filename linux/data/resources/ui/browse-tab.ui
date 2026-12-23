@@ -283,6 +283,7 @@
                   </object>
                 </child>
                 <child>
+                  <!-- Drop Table is only in this menu, away from Save. -->
                   <object class="GtkMenuButton" id="structure_more">
                     <property name="icon-name">view-more-symbolic</property>
                     <property name="tooltip-text" translatable="yes">More Structure Actions</property>

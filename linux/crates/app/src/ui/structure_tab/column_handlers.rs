@@ -1,6 +1,7 @@
-use gtk4::prelude::ObjectExt;
+use gtk4::gio::prelude::*;
 use tablepro_core::ddl::{DraftColumn, DraftType};
 
+use super::column_table::select_column;
 use super::draft_column_object::{DraftColumnObject, UnparsedDefault};
 use super::{ColumnField, ColumnsInput, StructureEffects, StructureModel, items};
 
@@ -17,29 +18,12 @@ impl StructureModel {
                     .to_owned();
                 let column = DraftColumn::new(self.placeholder_column_name(), DraftType::Typed(column_type));
                 self.columns.append(&DraftColumnObject::new(column));
-                let last = self.columns.n_items().saturating_sub(1);
-                self.select_column_at(Some(last), true);
-                self.widgets.columns_split.set_show_sidebar(true);
+                select_column(&self.widgets.column_view, self.columns.n_items().saturating_sub(1));
                 self.recompute_dirty_state(fx);
             }
             ColumnsInput::RemoveColumn(column) => {
                 if let Some(position) = self.columns.find(&column) {
-                    let previous = self.selected_column_position();
-                    let list = &self.widgets.columns_list;
-                    list.block_signal(&self.widgets.column_selection_changed);
                     self.columns.remove(position);
-                    let remaining = self.columns.n_items();
-                    let (next, refresh_detail) = if remaining == 0 {
-                        (None, true)
-                    } else {
-                        match previous {
-                            Some(sel) if sel < position => (Some(sel), false),
-                            Some(sel) if sel > position => (Some(sel - 1), false),
-                            _ => (Some(position.min(remaining - 1)), true),
-                        }
-                    };
-                    self.apply_column_selection(next, refresh_detail);
-                    list.unblock_signal(&self.widgets.column_selection_changed);
                     self.recompute_dirty_state(fx);
                 }
             }
@@ -47,7 +31,7 @@ impl StructureModel {
     }
 
     fn edit_column(&mut self, column: &DraftColumnObject, field: ColumnField, fx: &mut StructureEffects) {
-        // A row of a column the draft no longer holds.
+        // A control of a column the draft no longer holds.
         if self.columns.find(column).is_none() {
             return;
         }
@@ -64,9 +48,7 @@ impl StructureModel {
                 };
             }),
             ColumnField::Nullable(nullable) => column.update(|draft| draft.nullable = nullable),
-            // The row's Nullable and Auto Increment switches follow the
-            // key and send their own edits.
-            ColumnField::PrimaryKey(primary_key) => column.update(|draft| draft.primary_key = primary_key),
+            ColumnField::PrimaryKey(primary_key) => self.edit_key(column, primary_key),
             ColumnField::AutoIncrement(auto_increment) => column.update(|draft| draft.auto_increment = auto_increment),
             ColumnField::Default(text) => {
                 let parsed = self.context.borrow().parse_default(&column.column(), &text);
@@ -91,6 +73,34 @@ impl StructureModel {
             ColumnField::Collation(collation) => column.update(|draft| draft.collation = collation),
         }
         self.recompute_dirty_state(fx);
+    }
+
+    /// Nullable and Auto Increment follow the key as the engine has them:
+    /// a key column takes no NULL, and most engines number only a key
+    /// column.
+    fn edit_key(&self, column: &DraftColumnObject, key: bool) {
+        let draft = column.column();
+        let (holds_not_null, nullable_follows_key, numbering_follows_key) = {
+            let context = self.context.borrow();
+            let capabilities = context.capabilities();
+            let holds_not_null = context.column_permissions(&draft).alter_nullability.is_allowed();
+            (
+                holds_not_null,
+                // Where only a key column refuses NULL, as in CQL, the
+                // field the user cannot touch follows the key.
+                !holds_not_null && !capabilities.required_columns && draft.original.is_none(),
+                !capabilities.auto_increment_outside_primary_key,
+            )
+        };
+        column.set_key(key, holds_not_null);
+        column.update(|draft| {
+            if nullable_follows_key {
+                draft.nullable = !key;
+            }
+            if !key && numbering_follows_key {
+                draft.auto_increment = false;
+            }
+        });
     }
 
     /// `column_N` with the first N that no column of the draft is named.

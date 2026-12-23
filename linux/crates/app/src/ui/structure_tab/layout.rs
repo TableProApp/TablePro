@@ -7,11 +7,10 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{gio, glib};
 use libadwaita as adw;
-use libadwaita::prelude::BinExt;
 use tablepro_session::Session;
 use tablepro_session::runtime::Tasks;
 
-use super::columns::{ColumnSizeGroups, build_column_detail, build_column_row, build_empty_column_detail};
+use super::column_detail::ColumnDetail;
 use super::context::StructureContext;
 use super::draft_column_object::DraftColumnObject;
 use super::fks::build_fk_row;
@@ -23,7 +22,7 @@ use super::indexes::build_index_row;
 use super::structure_tab_widgets::StructureTabWidgets;
 use super::{
     ColumnsInput, ForeignKeysInput, IndexesInput, LoadInput, SaveInput, StructureMode, StructureTab, StructureTabInput,
-    StructureTabOutput, TableInput, apply_sql_scheme, items,
+    StructureTabOutput, TableInput, apply_sql_scheme, column_table, items,
 };
 use crate::ui::handler_guard::HandlerGuard;
 use crate::ui::tab_load::StaleBanner;
@@ -59,14 +58,12 @@ pub(super) fn build(
     let name_changed = name_row(tab, init.table, init.mode);
     toolbar(tab);
     let stale_banner = load_pages(tab, init.mode);
-    collapse_top_bars(tab);
-    let (show_column_detail, column_selection_changed) = columns_page(tab, context, stores.columns);
+    columns_page(tab, context, stores.columns);
     indexes_page(tab, context, stores);
     foreign_keys_page(tab, context, stores, init.schema, init.session, init.tasks);
     let options = super::table_options::build(tab);
     StructureTabWidgets {
         inner_stack: imp.inner_stack.get(),
-        section_switcher: imp.section_switcher.get(),
         error_status: imp.error_status.get(),
         retry_button: imp.retry_button.get(),
         stale_banner,
@@ -74,10 +71,7 @@ pub(super) fn build(
         name_row: imp.name_row.get(),
         name_changed,
         columns_box: imp.columns_box.get(),
-        columns_split: imp.columns_split.get(),
-        columns_list: imp.columns_list.get(),
-        column_selection_changed,
-        show_column_detail,
+        column_view: imp.column_view.get(),
         indexes_box: imp.indexes_box.get(),
         fks_box: imp.fks_box.get(),
         add_column_row: imp.add_column_row.get(),
@@ -143,8 +137,6 @@ fn name_row(tab: &StructureTab, table: &str, mode: StructureMode) -> glib::Signa
     })
 }
 
-/// Connects the action bar's buttons; Drop Table lives in the More menu
-/// and runs through `structure.drop`.
 fn toolbar(tab: &StructureTab) {
     let imp = tab.imp();
     let on_click = |button: &gtk::Button, msg: fn() -> StructureTabInput| {
@@ -164,7 +156,6 @@ fn load_pages(tab: &StructureTab, mode: StructureMode) -> StaleBanner {
         StructureMode::New => "editor",
         StructureMode::Edit => "loading",
     });
-    imp.section_switcher.set_visible(matches!(mode, StructureMode::New));
     let sender = tab.sender();
     imp.retry_button
         .connect_clicked(move |_| sender.input(LoadInput::Retry));
@@ -175,88 +166,24 @@ fn load_pages(tab: &StructureTab, mode: StructureMode) -> StaleBanner {
     StaleBanner::new(imp.stale_banner.get(), move || sender.input(LoadInput::Retry))
 }
 
-/// A collapsed banner or hidden switcher still leaves a strip in the top
-/// bar, so the bar reveals only while one of them is shown.
-fn collapse_top_bars(tab: &StructureTab) {
+/// The table and the pane under it show a column from the column and
+/// the context alone, since the store changes while the tab's model is
+/// borrowed. An empty table would still draw its frame, so it hides.
+fn columns_page(tab: &StructureTab, context: &Rc<RefCell<StructureContext>>, columns: &gio::ListStore) {
     let imp = tab.imp();
-    let sync: Rc<dyn Fn()> = {
-        let toolbar = imp.toolbar_view.downgrade();
-        let switcher = imp.section_switcher.downgrade();
-        let banner = imp.stale_banner.downgrade();
-        Rc::new(move || {
-            let (Some(toolbar), Some(switcher), Some(banner)) =
-                (toolbar.upgrade(), switcher.upgrade(), banner.upgrade())
-            else {
-                return;
-            };
-            toolbar.set_reveal_top_bars(switcher.is_visible() || banner.is_revealed());
-        })
-    };
-    sync();
-    let sync_switcher = sync.clone();
-    imp.section_switcher.connect_visible_notify(move |_| sync_switcher());
-    imp.stale_banner.connect_revealed_notify(move |_| sync());
-}
-
-/// Each list builds a row for an item from the item and the context
-/// alone, since the stores change while the tab's model is borrowed.
-fn columns_page(
-    tab: &StructureTab,
-    context: &Rc<RefCell<StructureContext>>,
-    columns: &gio::ListStore,
-) -> (Rc<dyn Fn(Option<&DraftColumnObject>)>, glib::SignalHandlerId) {
-    let imp = tab.imp();
-    let groups = ColumnSizeGroups::new();
-    let list_context = context.clone();
-    bind_list(&imp.columns_list, columns, move |column: &DraftColumnObject| {
-        build_column_row(column, &list_context, &groups)
-    });
-    let show_column_detail: Rc<dyn Fn(Option<&DraftColumnObject>)> = {
-        let detail = imp.column_detail.downgrade();
-        let split = imp.columns_split.downgrade();
-        let context = context.clone();
-        let sender = tab.sender();
-        Rc::new(move |column| {
-            let (Some(detail), Some(split)) = (detail.upgrade(), split.upgrade()) else {
-                return;
-            };
-            match column {
-                Some(column) => {
-                    let pane = build_column_detail(column, &context.borrow(), &sender, &split);
-                    detail.set_child(Some(&pane));
-                }
-                None => {
-                    detail.set_child(Some(&build_empty_column_detail()));
-                }
-            }
-        })
-    };
-    show_column_detail(None);
-    let (columns_weak, show_detail) = (columns.downgrade(), show_column_detail.clone());
-    let selection_changed = imp.columns_list.connect_row_selected(move |_, row| {
-        let selected = row
-            .and_then(|row| u32::try_from(row.index()).ok())
-            .and_then(|position| columns_weak.upgrade()?.item(position))
-            .and_downcast::<DraftColumnObject>();
-        show_detail(selected.as_ref());
-    });
-    let split = imp.columns_split.downgrade();
-    imp.columns_list.connect_row_activated(move |_, _| {
-        if let Some(split) = split.upgrade()
-            && split.is_collapsed()
-        {
-            split.set_show_sidebar(true);
-        }
-    });
     let sender = tab.sender();
+    hide_while_empty(&imp.columns_scroller.get(), columns);
+    let selection = column_table::build(&imp.column_view, columns, context, &sender);
+    ColumnDetail::follow(&selection, tab, context, &sender);
     imp.add_column_row
         .connect_activated(move |_| sender.input(ColumnsInput::AddColumn));
     hide_with_add_row(&imp.add_column_row, &imp.add_column_list);
-    (show_column_detail, selection_changed)
 }
 
-/// The dialog takes the draft as it is when it opens: its columns, and
-/// the names its indexes already take.
+/// The list builds a row from the index and the context alone, since the
+/// store changes while the tab's model is borrowed. The dialog takes the
+/// draft as it is when it opens: its columns, and the names its indexes
+/// already take.
 fn indexes_page(tab: &StructureTab, context: &Rc<RefCell<StructureContext>>, stores: &DraftStores<'_>) {
     let imp = tab.imp();
     let (listed, sender) = (context.clone(), tab.sender());
@@ -352,16 +279,20 @@ where
     T: IsA<glib::Object>,
     W: IsA<gtk::Widget>,
 {
-    store
-        .bind_property("n-items", list, "visible")
-        .transform_to(|_, items: u32| Some(items > 0))
-        .sync_create()
-        .build();
+    hide_while_empty(list, store);
     list.bind_model(Some(store), move |item| match item.downcast_ref::<T>() {
         Some(item) => build(item).upcast(),
         // The store takes only `T`.
         None => gtk::ListBoxRow::new().upcast(),
     });
+}
+
+fn hide_while_empty(list: &impl IsA<gtk::Widget>, store: &gio::ListStore) {
+    store
+        .bind_property("n-items", list, "visible")
+        .transform_to(|_, items: u32| Some(items > 0))
+        .sync_create()
+        .build();
 }
 
 fn column_names(store: &gio::ListStore) -> Vec<String> {

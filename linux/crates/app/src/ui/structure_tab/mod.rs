@@ -4,38 +4,37 @@
 //! Layout (adw::ToolbarView, no internal HeaderBar):
 //!
 //!   ┌─ Top bar ────────────────────────────────────────────────┐
-//!   │   Centred AdwInlineViewSwitcher: Columns | Indexes |     │
-//!   │     Foreign Keys | Options | SQL Preview                 │
-//!   │   (when stale) AdwBanner                                 │
-//!   ├─ Content ────────────────────────────────────────────────┤
 //!   │   (New mode) AdwPreferencesGroup { name entry }          │
+//!   │   AdwInlineViewSwitcher: Columns | Indexes | FKs |       │
+//!   │                          Options | Changes               │
+//!   ├─ Content ────────────────────────────────────────────────┤
 //!   │ ┌─ ViewStack ─────────────────────────────────────────┐  │
-//!   │ │ Columns: AdwOverlaySplitView with a one-line boxed  │  │
-//!   │ │   list (name, type, nullable, default, key) + Add   │  │
-//!   │ │   Column row beside the selected column's detail    │  │
-//!   │ │   pane (Name, Type, Charset, Collation, Null,       │  │
-//!   │ │   Default, PK, AutoInc, Comment, Remove)            │  │
+//!   │ │ Columns: GtkColumnView with a line per column (Name,│  │
+//!   │ │   Type, Null, Default, PK, trash), an Add Column    │  │
+//!   │ │   row, then the selected column's Charset,          │  │
+//!   │ │   Collation, AutoInc and Comment                    │  │
 //!   │ │ Indexes: boxed-list (Name, Cols, Unique, trash)     │  │
 //!   │ │ FKs: boxed-list (Name, Cols, Refs, RefCols, trash)  │  │
 //!   │ │ Options (where the engine has them): Character Set, │  │
 //!   │ │   Collation, Convert, Next Auto Increment           │  │
 //!   │ │ Changes: SourceView5 (read-only, sql highlight)     │  │
 //!   │ └─────────────────────────────────────────────────────┘  │
-//!   ├─ ActionBar { pending count | Stop | Discard | More |     │
-//!   │              Save }                                      │
+//!   ├─ ActionBar { pending count | Discard | More | Save } ────┤
 //!   └──────────────────────────────────────────────────────────┘
 //!
 //! The tab edits a draft started from the table's definition as one
 //! read returned it. The draft's columns, indexes and foreign keys are
 //! the items of three list stores, each shown by a list bound to it, so
-//! an edit changes one item and its row, and every other row stays as
-//! it is. Every edit diffs the draft against the definition, plans the
-//! change through the connection's `DdlDialect` for the preview, and
-//! hands the pending structure to the tab's tracker, where the window's
-//! close and save paths read it. Each control is on only where the
-//! dialect allows its change, with the reason in its tooltip where it
-//! does not. Discard puts the definition's items back in the stores;
-//! there is no per-change undo.
+//! an edit changes one item and its line, and every other line stays as
+//! it is. A key column's Nullable and Auto Increment follow the key in
+//! the draft, and the controls follow the draft. Every edit diffs the
+//! draft against the definition, plans the change through the
+//! connection's `DdlDialect` for the preview, and hands the pending
+//! structure to the tab's tracker, where the window's close and save
+//! paths read it. Each control is on only where the dialect allows its
+//! change, with the reason in its tooltip where it does not. Discard
+//! puts the definition's items back in the stores; there is no
+//! per-change undo.
 //!
 //! The tab reads the table's definition itself, one request at a time,
 //! and reads it again once the session reconnects if the last read
@@ -52,8 +51,9 @@
 
 mod character_set_choices;
 mod character_set_fetch;
+mod column_detail;
 mod column_handlers;
-mod columns;
+mod column_table;
 mod columns_input;
 mod context;
 mod draft_column_object;
@@ -206,7 +206,8 @@ impl StructureTab {
                 foreign_keys: &foreign_keys,
             },
         );
-        tab.install_actions(matches!(init.mode, StructureMode::Edit) && !read_only);
+        tab.install_actions();
+        tab.offer_drop(init.mode == StructureMode::Edit && !read_only);
 
         let link_changes = init.session.link_changes();
         let model = StructureModel {
@@ -590,7 +591,7 @@ impl StructureModel {
     /// builds its rows once.
     fn show_draft(&mut self, draft: TableDraft) {
         self.table = draft.table;
-        self.replace_columns(draft.columns.into_iter().map(DraftColumnObject::new).collect());
+        replace_items(&self.columns, draft.columns.into_iter().map(DraftColumnObject::new));
         replace_items(&self.indexes, draft.indexes.into_iter().map(IndexObject::new));
         replace_items(
             &self.foreign_keys,
@@ -601,53 +602,19 @@ impl StructureModel {
         self.show_table_options();
     }
 
-    /// The lists build every row again, keeping the items, for rows
-    /// whose controls depend on a context that changed.
+    /// The columns show again and the other lists build every row again,
+    /// keeping the items, where a control depends on a context that
+    /// changed.
     fn rebuild_rows(&self) {
-        self.replace_columns(items::<DraftColumnObject>(&self.columns));
+        self.restore_columns();
         replace_items(&self.indexes, items::<IndexObject>(&self.indexes));
         replace_items(&self.foreign_keys, items::<ForeignKeyObject>(&self.foreign_keys));
     }
 
-    fn selected_column_position(&self) -> Option<u32> {
-        self.widgets
-            .columns_list
-            .selected_row()
-            .and_then(|row| u32::try_from(row.index()).ok())
-    }
-
-    fn apply_column_selection(&self, target: Option<u32>, refresh_detail: bool) {
-        let list = &self.widgets.columns_list;
-        match target.and_then(|pos| i32::try_from(pos).ok().and_then(|index| list.row_at_index(index))) {
-            Some(row) => list.select_row(Some(&row)),
-            None => list.unselect_all(),
+    fn restore_columns(&self) {
+        for column in items::<DraftColumnObject>(&self.columns) {
+            column.restore();
         }
-        if refresh_detail {
-            let selected = target
-                .and_then(|pos| self.columns.item(pos))
-                .and_downcast::<DraftColumnObject>();
-            (self.widgets.show_column_detail)(selected.as_ref());
-        }
-    }
-
-    fn select_column_at(&self, target: Option<u32>, refresh_detail: bool) {
-        let list = &self.widgets.columns_list;
-        list.block_signal(&self.widgets.column_selection_changed);
-        self.apply_column_selection(target, refresh_detail);
-        list.unblock_signal(&self.widgets.column_selection_changed);
-    }
-
-    /// Replace the columns store while keeping a valid row selected and
-    /// rebuilding the detail pane once.
-    fn replace_columns(&self, columns: Vec<DraftColumnObject>) {
-        let previous = self.selected_column_position();
-        let list = &self.widgets.columns_list;
-        list.block_signal(&self.widgets.column_selection_changed);
-        replace_items(&self.columns, columns);
-        let count = self.columns.n_items();
-        let target = (count > 0).then(|| previous.map_or(0, |pos| pos.min(count - 1)));
-        self.apply_column_selection(target, true);
-        list.unblock_signal(&self.widgets.column_selection_changed);
     }
 
     fn update(&mut self, msg: StructureTabInput, fx: &mut StructureEffects) {
