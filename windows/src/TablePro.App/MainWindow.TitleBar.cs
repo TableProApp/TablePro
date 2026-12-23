@@ -15,6 +15,7 @@ public sealed partial class MainWindow
         Title = IsPrimary || _isSpare ? Strings.Get("AppDisplayName") : Strings.Format("TabWindowTitle", open.Title);
         TitleBarConnectionName.Text = open.Title;
         ToolTipService.SetToolTip(TitleBarConnectionName, open.Title);
+        ToolTipService.SetToolTip(TitleBarIcon, open.Title);
         ShowCue(open);
     }
 
@@ -42,6 +43,10 @@ public sealed partial class MainWindow
         // The name and the tags each take a sixth of the title bar at most; the tabs take what is left.
         var share = Math.Clamp(TitleBarGrid.ActualWidth / 6, 72, 240);
         TitleBarConnectionName.MaxWidth = share;
+        // Beside the caption buttons a narrow title bar has room for the name or for a tab, and the rail marks the connection.
+        TitleBarConnectionName.Visibility = AdaptiveLayout.TitleBarNames(TitleBarGrid.ActualWidth)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         EnvironmentHost.MaxWidth = share;
         SupportButton.Visibility = _cue is not null
             && TitleBarGrid.ActualWidth >= SupportButtonMinimumWidth

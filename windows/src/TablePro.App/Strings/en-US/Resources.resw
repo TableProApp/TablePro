@@ -1696,8 +1696,14 @@
   <data name="ObjectsSplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Object pane width</value>
   </data>
+  <data name="ObjectsSplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.LocalizedControlType" xml:space="preserve">
+    <value>splitter</value>
+  </data>
   <data name="QuerySplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Editor and results split</value>
+  </data>
+  <data name="QuerySplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.LocalizedControlType" xml:space="preserve">
+    <value>splitter</value>
   </data>
   <data name="FirstPageButton.Label" xml:space="preserve">
     <value>First page</value>

@@ -59,15 +59,15 @@ internal static class PaletteSettings
         var items = new List<PaletteItem>();
         foreach (var (cardKey, sectionKey) in Entries)
         {
-            // The account card words its header as it signs in and out.
-            var header = Strings.Get(cardKey == "AccountCard" ? "AccountTitle" : cardKey + ".Header");
+            // A string for x:Uid, whose property the resource map keeps after a slash. The account card words its header as it signs in and out.
+            var header = Strings.Get(cardKey == "AccountCard" ? "AccountTitle" : cardKey + "/Header");
             if (header.Length == 0 || !IsShown(cardKey, settings.AiProvider))
             {
                 continue;
             }
 
-            var section = Strings.Get(sectionKey + ".Text");
-            var description = Strings.Get(cardKey + ".Description");
+            var section = Strings.Get(sectionKey + "/Text");
+            var description = Strings.Get(cardKey + "/Description");
             items.Add(new PaletteItem
             {
                 FrecencyKey = "setting:" + cardKey,

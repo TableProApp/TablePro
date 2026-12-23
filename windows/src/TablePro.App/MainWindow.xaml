@@ -74,7 +74,7 @@
                                 </ToggleButton.Resources>
                                 <FontIcon x:Name="SidebarToggleIcon" FontSize="16" Glyph="&#xE89F;" />
                             </ToggleButton>
-                            <Image Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" />
+                            <Image x:Name="TitleBarIcon" Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" />
                             <TextBlock
                                 x:Name="TitleBarConnectionName"
                                 TextTrimming="CharacterEllipsis"

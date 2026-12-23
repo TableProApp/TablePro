@@ -21,6 +21,8 @@ public static class AdaptiveLayout
 
     public static bool FilterRuleOnOneLine(double barWidth) => barWidth >= FilterRuleOnOneLineFrom;
 
+    public static bool TitleBarNames(double windowWidth) => windowWidth >= WorkspaceLayout.MediumWidth;
+
     // A third of the tab, and never less than one rule on two lines.
     public static double FilterRulesHeight(double tabHeight) => Math.Max(TwoLineRuleHeight, tabHeight / 3);
 

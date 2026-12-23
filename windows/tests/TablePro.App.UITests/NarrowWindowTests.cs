@@ -36,15 +36,20 @@ public sealed partial class ShellTests
         Resize(app.Window, NarrowWidth, 760);
 
         var below = Retry.WhileFalse(
-            () => app.Find("DetailsViews").BoundingRectangle.Top >= grid.BoundingRectangle.Bottom
+            () => app.Find("DetailsRowView").BoundingRectangle.Top >= grid.BoundingRectangle.Bottom
                 && !field.IsOffscreen,
             AppSession.Wait,
             throwOnTimeout: false).Success;
         app.Screenshot("420-narrow-row-details");
-        Assert.True(below, $"Details at {app.Find("DetailsViews").BoundingRectangle}, rows at {grid.BoundingRectangle}.");
+        Assert.True(below, $"Details at {app.Find("DetailsRowView").BoundingRectangle}, rows at {grid.BoundingRectangle}.");
         Assert.Equal(draft, field.AsTextBox().Text);
         Assert.True(field.Properties.HasKeyboardFocus.ValueOrDefault);
         AssertInside(app.Window, grid, field, app.Find("DetailsFieldMenu_1"));
+        // The strip keeps the whole of the tab in front.
+        var front = app.Find("Tabs").FindFirstDescendant(
+            condition => condition.ByControlType(ControlType.TabItem).And(condition.ByName("Artist")));
+        Assert.NotNull(front);
+        Assert.True(front.BoundingRectangle.Width >= 90, $"The tab is {front.BoundingRectangle.Width} wide.");
     }
 
     [Theory]
@@ -99,6 +104,7 @@ public sealed partial class ShellTests
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.SHIFT,
             VirtualKeyShort.KEY_O);
+        app.Find("PaletteSearch").AsTextBox().Text = "Album";
         app.FindByName("Album", app.Find("PaletteResults"));
 
         app.Screenshot("422-narrow-palette", screen: true);
@@ -146,8 +152,10 @@ public sealed partial class ShellTests
         AssertInside(
             form, status, app.Find("TestButton", form), app.Find("ConnectButton", form), save, app.Find("CancelButton", form));
 
+        app.Find("AppearanceExpander", form).Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView();
         app.Click(
-            app.Find("AppearanceExpander", form), () => app.TryFind("ColorBox", form) is { IsOffscreen: false }, form);
+            app.Find("AppearanceExpander", form), () => app.TryFind("ColorBox", form) is not null, form);
+        app.Find("GroupBox", form).Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView();
         var color = app.Find("ColorBox", form);
         app.Screenshot("425-narrow-form-card", form);
         // Under its header, the field takes the card's whole width.

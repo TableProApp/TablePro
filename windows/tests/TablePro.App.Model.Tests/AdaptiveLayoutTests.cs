@@ -3,6 +3,12 @@ namespace TablePro.App.Model.Tests;
 public sealed class AdaptiveLayoutTests
 {
     [Theory]
+    [InlineData(500, false)]
+    [InlineData(641, true)]
+    public void ANarrowTitleBarLeavesItsRoomToTheTabs(double width, bool named) =>
+        Assert.Equal(named, AdaptiveLayout.TitleBarNames(width));
+
+    [Theory]
     [InlineData(452, false)]
     [InlineData(679, false)]
     [InlineData(680, true)]
