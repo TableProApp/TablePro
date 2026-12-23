@@ -40,8 +40,9 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
     func fetchGrantableChildren(of scope: PluginPrivilegeScope) async throws -> [PluginPrivilegeScope] {
         // The tree lists the databases itself and never asks for the server's children.
         guard case .database = scope else { return [] }
-        return try await fetchTables(schema: nil).map {
-            .table(database: TypesensePlugin.defaultGroupName, schema: nil, table: $0.name)
+        let listed = try await fetchTables(schema: nil).map(\.name)
+        return TypesenseApiKeys.collectionNames(listed: listed, in: try await apiKeys()).map {
+            .table(database: TypesensePlugin.defaultGroupName, schema: nil, table: $0)
         }
     }
 

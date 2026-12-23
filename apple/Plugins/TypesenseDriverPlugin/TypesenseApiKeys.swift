@@ -110,15 +110,34 @@ enum TypesenseApiKeys {
         return parts.isEmpty ? nil : parts.joined(separator: "; ")
     }
 
+    // Requests outside `/collections/<name>`, which the server answers whatever collections a key names.
+    static func ignoresCollections(_ action: String) -> Bool {
+        action == "collections:list"
+            || ["aliases:", "keys:", "metrics.json:", "stats.json:", "debug:"].contains(where: action.hasPrefix)
+    }
+
     /// A Typesense key carries actions and a collection list, and the pair is the grant: every
-    /// action applies to every collection the key names. `*` means the whole server.
+    /// action applies to every collection the key names, but for those that ignore collections. A key for all
+    /// collections holds its actions on the whole server.
     static func grants(for key: TypesenseApiKey, database: String) -> [PluginGrantInfo] {
         let scopes: [PluginPrivilegeScope] = key.collections.isEmpty || key.collections == [allCollections]
             ? [.server]
             : key.collections.map { .table(database: database, schema: nil, table: $0) }
-        return key.actions.flatMap { action in
-            scopes.map { PluginGrantInfo(privilege: action, scope: $0, isGrantable: false) }
+        var grants: [PluginGrantInfo] = []
+        for action in key.actions {
+            let held = ignoresCollections(action) ? [.server] : scopes
+            grants += held.map { PluginGrantInfo(privilege: action, scope: $0, isGrantable: false) }
         }
+        guard scopes != [.server], key.actions.contains("*") else { return grants }
+        // `*` in one collection still reaches every request that ignores collections.
+        let everywhere = actionCatalog.map(\.name).filter { ignoresCollections($0) && !key.actions.contains($0) }
+        return grants + everywhere.map { PluginGrantInfo(privilege: $0, scope: .server, isGrantable: false) }
+    }
+
+    // A key can name collections by pattern, or ones that are gone, and each gets a row to show its grants in.
+    static func collectionNames(listed: [String], in keys: [TypesenseApiKey]) -> [String] {
+        let named = Set(keys.flatMap(\.collections)).subtracting(listed).subtracting([allCollections])
+        return listed + named.sorted()
     }
 
     static var catalog: PluginPrivilegeCatalog {
