@@ -49,9 +49,7 @@ internal struct BackupPlanForm: View {
             StatePane(.failed(.init(
                 title: String(localized: "Couldn't Load the Databases"),
                 message: failure,
-                primary: PaneAction(
-                    String(localized: "Try Again"), identifier: "backup-databases-retry", perform: onReload
-                ),
+                primary: PaneAction(String(localized: "Try Again"), identifier: "backup-databases-retry") { onReload() },
                 secondary: currentDatabase.map { database in
                     [PaneAction(
                         String(format: String(localized: "Use Only \u{201C}%@\u{201D}"), database),

@@ -956,7 +956,7 @@ struct TableListErrorNotice: View {
             severity: .error,
             message: String(localized: "Couldn't Load Tables"),
             detail: reason,
-            actions: [PaneAction(String(localized: "Try Again"), identifier: "import-tables-retry", perform: onRetry)],
+            actions: [PaneAction(String(localized: "Try Again"), identifier: "import-tables-retry") { onRetry() }],
             detailIdentifier: "import-tables-error"
         )
     }
