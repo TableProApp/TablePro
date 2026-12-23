@@ -198,6 +198,18 @@ internal struct SyncSafetyClassifier {
             ))
         }
 
+        // MySQL recomputes every row at once, and ClickHouse on the next merge or never.
+        if old.isStored, new.generationKind != nil, old.generationKind != new.generationKind {
+            hazards.append(SyncHazard(
+                kind: .dataLoss,
+                severity: .refusedByDefault,
+                explanation: String(
+                    format: String(localized: "%@ no longer keeps its own values, so the ones it holds can be lost."),
+                    old.name
+                )
+            ))
+        }
+
         if old.isNullable, !new.isNullable {
             hazards.append(SyncHazard(
                 kind: .dataLoss,

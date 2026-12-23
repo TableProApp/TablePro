@@ -379,4 +379,15 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
         copy.id = UUID()
         return copy
     }
+
+    /// A paste into another kind of database makes an ephemeral column an ordinary one, since no other engine has one.
+    func pasted(from source: DatabaseType?, into target: DatabaseType) -> EditableColumnDefinition {
+        var copy = withNewIdentity()
+        if let source, source != target, !isReadable {
+            copy.generationKind = nil
+            copy.generationExpression = nil
+            copy.extra = nil
+        }
+        return copy
+    }
 }

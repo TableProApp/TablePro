@@ -33,6 +33,10 @@ public struct PluginIdentityOptions: Codable, Hashable, Sendable {
 public enum GenerationKind: String, Codable, Sendable, CaseIterable {
     case stored = "STORED"
     case virtual = "VIRTUAL"
+    /// ClickHouse's `EPHEMERAL`: an `INSERT` can write the column so other defaults can read it, but it is never stored
+    /// and no `SELECT` can name it. `generationExpression` is the value it takes when the `INSERT` leaves it out, and
+    /// `isGenerated` is false, since a written value is accepted.
+    case ephemeral = "EPHEMERAL"
 }
 
 public struct PluginColumnInfo: Codable, Sendable {

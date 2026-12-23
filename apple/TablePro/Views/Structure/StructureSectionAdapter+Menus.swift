@@ -241,7 +241,7 @@ extension StructureSectionAdapter {
         case .columns:
             guard let columns = try? decoder.decode([EditableColumnDefinition].self, from: data) else { return }
             for column in columns {
-                manager.addColumn(column.withNewIdentity())
+                manager.addColumn(column.pasted(from: source, into: context.databaseType))
             }
         case .indexes:
             guard let indexes = try? decoder.decode([EditableIndexDefinition].self, from: data) else { return }
