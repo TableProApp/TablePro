@@ -1,4 +1,5 @@
 import AppKit
+import TableProFFI
 
 extension MainSplitViewController {
     @objc func newTerminalTab(_ sender: Any?) {

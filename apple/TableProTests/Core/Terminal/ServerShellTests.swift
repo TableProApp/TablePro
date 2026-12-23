@@ -69,4 +69,59 @@ struct ServerShellTests {
         #expect(!shell.isShown)
         #expect(channel.isClosed)
     }
+
+    @Test("Close Shell asks while the shell runs, and a No keeps it; a shell that ended closes with no question")
+    func closeAsksWhileTheShellRuns() async throws {
+        let channel = FakeSSHShellChannel()
+        let shell = makeShell(on: channel)
+        #expect(shell.runningWork == nil)
+        shell.open(on: Self.connection, in: nil, again: {}, onOpen: {})
+        try await waitUntil { shell.session != nil }
+        defer { shell.close() }
+        let work = try #require(shell.runningWork)
+        #expect(work.kind == .sshShell)
+        #expect(work.connectionIds == [Self.connection.id])
+        #expect(work.connectionName == Self.connection.name)
+
+        var questions = 0
+        await shell.closeByUser { _, _ in
+            questions += 1
+            return false
+        }
+        #expect(questions == 1)
+        #expect(shell.session?.isRunning == true)
+
+        channel.end(SSHShellEnd(code: 0, signal: nil, connectionLost: false))
+        try await waitUntil { shell.session?.isRunning == false }
+        #expect(shell.runningWork == nil)
+        await shell.closeByUser { _, _ in
+            questions += 1
+            return false
+        }
+        #expect(questions == 1)
+        #expect(!shell.isShown)
+    }
+
+    @Test("Yes to the question ends the shell, unless it moved to a tab meanwhile")
+    func closeEndsOnlyTheShellAskedAbout() async throws {
+        let channel = FakeSSHShellChannel()
+        let shell = makeShell(on: channel)
+        shell.open(on: Self.connection, in: nil, again: {}, onOpen: {})
+        try await waitUntil { shell.session != nil }
+        var taken: TerminalTabSession?
+        await shell.closeByUser { _, _ in
+            taken = shell.takeForTab()
+            return true
+        }
+        #expect(!channel.isClosed)
+        if let taken { TerminalSessions.shared.end(tabId: taken.tabId) }
+
+        let next = FakeSSHShellChannel()
+        let other = makeShell(on: next)
+        other.open(on: Self.connection, in: nil, again: {}, onOpen: {})
+        try await waitUntil { other.session != nil }
+        await other.closeByUser { _, _ in true }
+        #expect(next.isClosed)
+        #expect(!other.isShown)
+    }
 }

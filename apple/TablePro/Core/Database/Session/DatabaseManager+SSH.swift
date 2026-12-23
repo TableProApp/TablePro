@@ -136,7 +136,8 @@ extension DatabaseManager {
             return try await DialedSecrets.$source.withValue(connection) {
                 let approved = try await localCredentialConsent.check(connection, trigger: .request)
                 let resolved = try await envVarReferenceConsent.resolve(connection, trigger: .request)
-                let routed = try routedThroughLinkedProfile(resolved, pinnedSSHRoute: nil)
+                // A profile that moved while a question was up is refused, never followed.
+                let routed = try routedThroughLinkedProfile(resolved, pinnedSSHRoute: connection.destinationTunnel)
                 let credentials = await sshCredentials(for: routed, passwordOverride: nil)
                 let chain = try await sshChain(for: routed, approved: approved)
                 try Task.checkCancellation()

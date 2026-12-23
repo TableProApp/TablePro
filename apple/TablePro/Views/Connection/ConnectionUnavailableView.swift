@@ -28,16 +28,26 @@ internal struct ConnectionUnavailableView: View {
                 shell: shell,
                 headline: headline,
                 severity: Self.offersSSHShell(for: reason) ? .error : .info,
-                recovery: PaneAction(
-                    Self.primaryActionTitle(for: reason, canEditConnection: canEditConnection),
-                    identifier: "connection-unavailable-primary",
-                    perform: onPrimaryAction
-                )
+                recovery: recoveryActions
             )
         } else {
             reasonPane
                 .task(id: reason) { loadDownloadSizeIfNeeded() }
         }
+    }
+
+    // The pane's own buttons, over the shell. What was wrong may be fixed on the server, so Try Again stays.
+    private var recoveryActions: [PaneAction] {
+        var actions = [PaneAction(
+            Self.primaryActionTitle(for: reason, canEditConnection: canEditConnection),
+            identifier: "connection-unavailable-primary"
+        ) { onPrimaryAction() }]
+        if Self.offersRetry(for: reason, canEditConnection: canEditConnection) {
+            actions.append(PaneAction(
+                Self.retryTitle(for: reason), identifier: "connection-unavailable-retry"
+            ) { onRetry() })
+        }
+        return actions
     }
 
     private func loadDownloadSizeIfNeeded() {

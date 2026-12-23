@@ -14,6 +14,9 @@ final class ServerShell: ObservableObject {
     private var launch: Task<Void, Never>?
     private var openingTabId: UUID?
     private var openAgain: (@MainActor () -> Void)?
+    private var connectionName = ""
+    private var isAskingToClose = false
+    private weak var window: NSWindow?
     private let dependencies: @MainActor (DatabaseConnection) -> TerminalSSHShellLauncher.Dependencies
     private let isTerminalAvailable: @MainActor () -> Bool
 
@@ -62,6 +65,8 @@ final class ServerShell: ObservableObject {
         openingTabId = tabId
         isOpening = true
         openAgain = again
+        connectionName = connection.name
+        self.window = window
         session?.opening = opening
 
         let (size, appearance) = TerminalLaunch.geometry(in: window)
@@ -99,6 +104,33 @@ final class ServerShell: ObservableObject {
     func cancelOpening() {
         guard let openingTabId else { return }
         TerminalSessions.shared.cancelLaunch(tabId: openingTabId)
+    }
+
+    // What closing it, its connection or its window, or quitting, would cut short, as a tab's shell is.
+    var runningWork: RunningWork? {
+        guard let session, session.isAtWork else { return nil }
+        return RunningWork(
+            kind: .sshShell,
+            subject: session.title,
+            connectionName: connectionName,
+            connectionIds: Set([session.kind.connectionId].compactMap { $0 }),
+            cancel: { [weak self] in self?.close() }
+        )
+    }
+
+    // Close Shell. A running shell asks first, as closing its tab does.
+    func closeByUser(
+        confirm: @MainActor (RunningWorkPrompt, NSWindow?) async -> Bool = { await RunningWorkApproval.confirm($0, window: $1) }
+    ) async {
+        let asked = session
+        if let prompt = RunningWorkPrompt.make(action: .close, work: [runningWork].compactMap { $0 }) {
+            guard !isAskingToClose else { return }
+            isAskingToClose = true
+            defer { isAskingToClose = false }
+            // The database may connect while the question is up, and the shell is a tab's by then.
+            guard await confirm(prompt, window), session === asked else { return }
+        }
+        close()
     }
 
     func close() {

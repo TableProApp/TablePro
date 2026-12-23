@@ -338,7 +338,8 @@ final class TerminalTabSession {
     // The account's login shell, which is what the core starts.
     nonisolated static func shellName() -> String {
         guard let account = getpwuid(getuid()), let shell = account.pointee.pw_shell else { return "zsh" }
-        return (String(cString: shell) as NSString).lastPathComponent.nilIfEmpty ?? "zsh"
+        let name = (String(cString: shell) as NSString).lastPathComponent
+        return name.isEmpty ? "zsh" : name
     }
 
     // The shell marks its prompts (OSC 133) and its primary screen shows. An ended program takes no command, so its

@@ -7,16 +7,17 @@ struct ServerShellPane: View {
     @ObservedObject var shell: ServerShell
     let headline: String
     let severity: NoticeSeverity
-    let recovery: PaneAction
+    let recovery: [PaneAction]
 
     var body: some View {
         VStack(spacing: 0) {
             NoticeBar(
                 severity: severity,
                 message: headline,
-                actions: [
-                    recovery,
-                    PaneAction(String(localized: "Close Shell"), identifier: "server-shell-close") { shell.close() },
+                actions: recovery + [
+                    PaneAction(String(localized: "Close Shell"), identifier: "server-shell-close") {
+                        Task { await shell.closeByUser() }
+                    },
                 ]
             )
             if let session = shell.session {
