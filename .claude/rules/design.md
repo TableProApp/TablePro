@@ -32,11 +32,15 @@ Use the control AppKit or SwiftUI already has, the way Apple documents it, in th
 ## Controls
 
 - **One main action per view**, on the trailing side, and it's the default button. A sheet's buttons go in `DialogFooter`.
-- **A choice between a few options** is `ChoiceTiles`. A mode is a segmented picker, on or off is a switch, and many options are a menu.
+- **A choice between two to five options** is radio buttons, or `ChoiceTiles` when each one needs a picture or a sentence. More options are a pop-up button.
+- **On or off** is a small switch in a grouped form and a checkbox everywhere else. A setting that depends on another is indented under it. Don't turn a checkbox into a switch for its looks.
+- **Switching what a pane shows** is a segmented control in a toolbar or an inspector, with at most seven segments, all text or all images. In the main area it's a tab view.
 - **A sheet with up to about four fields** is a columns form with labels like "Name:". A longer one is a grouped form. Every text field shows a prompt.
 - **A command that needs a value** opens a small sheet, not an alert with a text field.
 - **A change to a table's definition waits for Save** in the tab's `PendingChangesBar`.
 - **Use macOS text styles**, not point sizes, and color only where it means something.
+- **Sizes and contrast**: text is 13 pt and never under 10, a control is at least 20 by 20 pt, and text has a contrast of 4.5:1 in light and dark (3:1 from 18 pt or in bold). For touch, a custom control takes taps in 36 pt without looking bigger.
+- **Nothing is told by color alone.** Add a shape, an icon or a word.
 - **Animate through `withMotion` or `.motionAnimation`**, which respect Reduce Motion.
 
 Use these before you build your own:
@@ -51,11 +55,29 @@ Use these before you build your own:
 | A message about something on screen | `NoticeBar` |
 | An alert | `AlertHelper`, or `.messageAlert` and `.errorAlert` in SwiftUI |
 
+## Menus
+
+- The menu bar always lists the same commands and dims the ones that can't run. A context menu leaves those out, except Cut, Copy and Paste.
+- Every command in a context menu, on a hover button or on a swipe can also be reached from the menu bar or the window.
+- A command keeps one name everywhere, in title case, starting with a verb. It ends with an ellipsis when it needs more input.
+- Every toolbar command is in the menu bar too.
+
 ## Messages
 
 - Show a message next to what it's about. Use an alert for a failed command or a decision that can't be undone, never just to inform and never at launch.
 - A failure title reads "Couldn't Save “orders”". A confirmation reads "Delete “orders”?". Put names in curly quotes, and don't explain the buttons.
-- Return confirms something the person chose. When they'd lose something they didn't choose to lose, the button is red and there's no default.
+- Return confirms something the person chose. When they'd lose something they didn't choose to lose, the button is red and there's no default. Cancel is never the default.
+- An error says what happened and what to do next. An empty state never stands in for an error, a cancelled load or a filter that matches nothing.
+- Say what's loading, not only "Loading…". A spinner doesn't turn into a bar halfway.
+
+## Where we differ from Apple's guidelines
+
+The maintainer chose these. Don't "fix" them.
+
+- The app has its own appearance setting and themes.
+- The grid has its own find bar, because the system's can't pick a column, use a pattern or search rows that aren't loaded.
+- A single result shows no tab row, to leave more height for the grid.
+- The setup guide's page about usage data has **Share** selected.
 
 ## Older macOS
 
