@@ -133,6 +133,7 @@ public sealed partial class ObjectSidebar
 
         ObjectTree.Visibility = Visibility.Collapsed;
         ObjectList.ItemsSource = nodes;
+        SelectFollowedInList();
         ObjectList.Visibility = nodes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         NoMatchesText.Text = Strings.Get("NoMatches");
         NoMatchesText.Visibility = nodes.Count > 0 ? Visibility.Collapsed : Visibility.Visible;

@@ -25,8 +25,16 @@ public sealed partial class ObjectSidebar
     private string? SchemaOf(string? schema, ObjectKind? kind) =>
         schema ?? (SingleSchema || kind == ObjectKind.Function ? null : _defaultSchema);
 
+    // The filter's list, or a whole folder's, stands in for the tree.
+    private void SelectFollowedInList() =>
+        ObjectList.SelectedItem = Followed is { } shown && ObjectList.ItemsSource is IEnumerable<ObjectNode> listed
+            ? listed.FirstOrDefault(node => node.Entry is { } entry && shown.Is(entry)
+                && (SingleSchema || SchemaOf(entry.Schema, entry.Kind) == shown.Schema))
+            : null;
+
     private void SelectFollowed()
     {
+        SelectFollowedInList();
         if (Followed is not { } shown)
         {
             ObjectTree.SelectedItem = null;

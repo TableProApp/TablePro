@@ -1523,6 +1523,8 @@ public sealed partial class WorkspaceView : UserControl
         ShowActiveTabContent();
         if (!_restoringTab)
         {
+            // The focus goes to the tab, which a pane over it would leave out of sight.
+            UncoverTabs();
             FocusActiveTab();
         }
 

@@ -69,17 +69,19 @@ public sealed partial class WorkspaceView : IObjectCommands
     // Rows open a table tab, code a definition tab; an unknown kind has nothing to open.
     void IObjectCommands.Open(ObjectEntry entry)
     {
-        UncoverTabs();
         if (ObjectFolders.HasRows(entry.Kind))
         {
+            UncoverTabs();
             OpenTable(entry);
         }
         else if (ObjectFolders.HasDefinition(entry.Kind))
         {
+            UncoverTabs();
             OpenDefinition(entry);
         }
         else if (entry.Kind == ObjectKind.Key)
         {
+            UncoverTabs();
             OpenKey(entry);
         }
     }
