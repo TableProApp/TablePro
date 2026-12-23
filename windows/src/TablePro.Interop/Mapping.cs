@@ -84,6 +84,7 @@ internal static partial class Mapping
         SupportsIntegratedAuth = driver.SupportsIntegratedAuth,
         SupportsClientIdentity = driver.SupportsClientIdentity,
         OffersFileAccess = driver.OffersFileAccess,
+        DatabaseRequired = driver.DatabaseRequired,
     };
 
     public static SchemaEntry Schema(Native.SchemaEntry schema) =>

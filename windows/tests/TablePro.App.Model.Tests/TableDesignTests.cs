@@ -198,6 +198,44 @@ public sealed class TableDesignTests
     }
 
     [Fact]
+    public async Task ARefreshSavesOrDropsTheDraftFirstAndGoesOnOnlyThen()
+    {
+        var (design, designer, view) = await OpenAsync();
+
+        // Nothing to lose, so nothing to ask.
+        Assert.True(await design.RefreshAsync());
+        Assert.Empty(view.RefreshesAsked);
+        Assert.Equal(2, designer.Opens);
+        design.SetColumnName(design.Columns[1], "title");
+
+        Assert.False(await design.RefreshAsync());
+        view.RefreshAnswer = SaveBeforeClose.Save;
+        designer.Outcome = new TableSaveOutcome.Failed(Error("driver.syntax"));
+        Assert.False(await design.RefreshAsync());
+
+        Assert.Equal(1, designer.Runs);
+        Assert.Equal(2, designer.Opens);
+        Assert.True(design.HasChanges);
+        Assert.Equal("title", design.Columns[1].Current.Name);
+
+        designer.Outcome = TableSaveOutcome.Done.Instance;
+        Assert.True(await design.RefreshAsync());
+
+        Assert.Equal(2, designer.Runs);
+        Assert.False(design.HasChanges);
+        Assert.Equal("title", design.Columns[1].Current.Name);
+
+        design.SetColumnName(design.Columns[1], "label");
+        view.RefreshAnswer = SaveBeforeClose.DontSave;
+        Assert.True(await design.RefreshAsync());
+
+        Assert.Equal(2, designer.Runs);
+        Assert.False(design.HasChanges);
+        Assert.Equal("title", design.Columns[1].Current.Name);
+        Assert.Equal<bool>([true, true, true, true], view.RefreshesAsked);
+    }
+
+    [Fact]
     public async Task AnUnknownOutcomeHoldsTheNextSaveUntilDiscardReadsTheTableAgain()
     {
         var designer = new FakeTableDesigner(People())
@@ -598,4 +636,15 @@ internal sealed class FakeDesignView : ITableDesignView
     }
 
     public Task<bool> ConfirmDiscardAsync() => Task.FromResult(true);
+
+    public SaveBeforeClose RefreshAnswer { get; set; } = SaveBeforeClose.Cancel;
+
+    // Whether each question before a Refresh offered Save.
+    public List<bool> RefreshesAsked { get; } = [];
+
+    public Task<SaveBeforeClose> AskSaveBeforeRefreshAsync(bool offerSave)
+    {
+        RefreshesAsked.Add(offerSave);
+        return Task.FromResult(RefreshAnswer);
+    }
 }

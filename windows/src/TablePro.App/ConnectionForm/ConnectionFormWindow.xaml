@@ -24,6 +24,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </local:FormRoot.RowDefinitions>
         <local:FormRoot.KeyboardAccelerators>
             <KeyboardAccelerator Key="Escape" Invoked="OnEscape" />
@@ -318,9 +319,24 @@
             </StackPanel>
         </ScrollViewer>
 
+        <!-- A server can answer with a page of text, which scrolls so the buttons stay on screen. -->
+        <ScrollViewer x:Name="FailurePanel" Grid.Row="2" MaxHeight="200" Visibility="Collapsed">
+            <InfoBar
+                x:Name="FailureBar"
+                Margin="24,0,24,8"
+                AutomationProperties.AutomationId="FormFailureBar"
+                IsClosable="False"
+                IsOpen="False"
+                Severity="Error">
+                <InfoBar.ActionButton>
+                    <Button x:Name="TlsRemedyButton" AutomationProperties.AutomationId="TlsRemedyButton" Click="OnTlsRemedy" Visibility="Collapsed" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+        </ScrollViewer>
+
         <Grid
             x:Name="Footer"
-            Grid.Row="2"
+            Grid.Row="3"
             Padding="24,16"
             BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
             BorderThickness="0,1,0,0"
@@ -337,20 +353,19 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Button x:Uid="TestButton" x:Name="TestButton" Grid.Row="1" AutomationProperties.AutomationId="TestButton" Click="OnTest" />
+            <Button x:Name="TestButton" Grid.Row="1" AutomationProperties.AutomationId="TestButton" Click="OnTest" />
             <ProgressRing x:Name="TestRing" Grid.Row="1" Grid.Column="1" Width="16" Height="16" IsActive="False" />
             <!-- Beside the buttons, or on a row of its own over them where the window is narrow. -->
-            <StackPanel x:Name="StatusPanel" Grid.Row="1" Grid.Column="2" VerticalAlignment="Center">
-                <TextBlock
-                    x:Name="StatusText"
-                    VerticalAlignment="Center"
-                    AutomationProperties.AutomationId="FormStatus"
-                    AutomationProperties.LiveSetting="Assertive"
-                    MaxLines="3"
-                    TextTrimming="CharacterEllipsis"
-                    TextWrapping="NoWrap" />
-                <HyperlinkButton x:Name="TlsRemedyButton" AutomationProperties.AutomationId="TlsRemedyButton" Visibility="Collapsed" Click="OnTlsRemedy" />
-            </StackPanel>
+            <TextBlock
+                x:Name="StatusText"
+                Grid.Row="1"
+                Grid.Column="2"
+                VerticalAlignment="Center"
+                AutomationProperties.AutomationId="FormStatus"
+                AutomationProperties.LiveSetting="Assertive"
+                MaxLines="3"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="NoWrap" />
             <StackPanel Grid.Row="1" Grid.Column="3" Orientation="Horizontal" Spacing="8">
                 <Button x:Uid="ConnectButton" x:Name="ConnectButton" AutomationProperties.AutomationId="ConnectButton" Click="OnConnect" />
                 <Button x:Uid="SaveButton" x:Name="SaveButton" AutomationProperties.AutomationId="SaveButton" Click="OnSave" />

@@ -162,7 +162,7 @@ public sealed class QueryTabEditingTests
         _session.Sorted = (sql, columns, column, _) => $"{sql} order by {columns[column]}";
         await _tab.RunAsync();
         _tab.CommitEdit(0, 1, "changed");
-        _edits.DiscardsForReplace = false;
+        _edits.ReplaceAnswer = SaveBeforeClose.Cancel;
 
         await _tab.RunAsync();
         await _tab.SortAsync(new GridSort(1, SortDirection.Ascending));
@@ -178,12 +178,100 @@ public sealed class QueryTabEditingTests
         Assert.True(_tab.HasUnsavedChanges);
         Assert.True(_tab.CanSaveRows);
 
-        _edits.DiscardsForReplace = true;
+        _edits.ReplaceAnswer = SaveBeforeClose.DontSave;
         await _tab.RunAsync();
 
         Assert.Equal(2, editor.Runs.Count);
         Assert.False(_tab.HasUnsavedChanges);
         Assert.True(_tab.CanEditResult);
+    }
+
+    [Fact]
+    public async Task SaveBeforeARunWritesFirstAndTheStatementBeforeItDoesNotRunAgain()
+    {
+        await _tab.RunAsync();
+        _tab.CommitEdit(0, 1, "changed");
+        _edits.ReplaceAnswer = SaveBeforeClose.Save;
+        _view.WholeText = "select * from Album";
+        var saving = new Gate();
+        Editor.Saving = saving;
+
+        var running = _tab.RunAsync();
+        await saving.Reached;
+        var editor = Assert.Single(_session.Editors);
+        Assert.Single(editor.Runs);
+        saving.Open();
+        await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Equal(("Artist", true), Assert.Single(_edits.ReplacesNamed));
+        Assert.Single(Editor.Saves);
+        Assert.Equal<string>(["select * from Artist", "select * from Album"], editor.Runs);
+        Assert.False(_tab.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public async Task SaveBeforeASortReadsTheRowsAgainOnlyWhereTheSortDoesNot()
+    {
+        await _tab.RunAsync();
+        _tab.CommitEdit(0, 1, "changed");
+        _edits.ReplaceAnswer = SaveBeforeClose.Save;
+
+        await _tab.SortAsync(new GridSort(1, SortDirection.Ascending));
+
+        // The rows held were read before the save, so they are read again and then sorted.
+        var editor = Assert.Single(_session.Editors);
+        Assert.Equal<string>(["select * from Artist", "select * from Artist"], editor.Runs);
+        Assert.Equal("sort held", Assert.Single(_results.Shown, shown => shown == "sort held"));
+
+        _session.Sorted = (sql, columns, column, _) => $"{sql} order by {columns[column]}";
+        _tab.CommitEdit(0, 1, "again");
+        await _tab.SortAsync(new GridSort(0, SortDirection.Ascending));
+
+        Assert.Equal(3, editor.Runs.Count);
+        Assert.Equal("select * from Artist order by id", editor.Runs[^1]);
+        Assert.Equal(2, Editor.Saves.Count);
+        Assert.False(_tab.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public async Task SaveBeforeADatabaseSwitchReadsTheRowsThatStayShownThenMoves()
+    {
+        await _tab.RunAsync();
+        _tab.CommitEdit(0, 1, "changed");
+        _edits.ReplaceAnswer = SaveBeforeClose.Save;
+
+        await _tab.PickDatabaseAsync("shop");
+
+        var editor = Assert.Single(_session.Editors);
+        Assert.Single(Editor.Saves);
+        Assert.Equal(2, editor.Runs.Count);
+        Assert.Equal<string>(["shop"], editor.Databases);
+        Assert.False(_tab.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public async Task ASaveBeforeARunASortOrADatabaseSwitchThatFailsHoldsItBackAndKeepsTheEdits()
+    {
+        await _tab.RunAsync();
+        _tab.CommitEdit(0, 1, "changed");
+        _edits.ReplaceAnswer = SaveBeforeClose.Save;
+        Editor.Outcome = () => new RowSaveOutcome.RolledBack(Errors.Of("driver.row_guard_failed"), 0);
+
+        await _tab.RunAsync();
+        await _tab.SortAsync(new GridSort(1, SortDirection.Ascending));
+        await _tab.PickDatabaseAsync("shop");
+        Editor.Outcome = () => new RowSaveOutcome.Unknown(Errors.Of("driver.commit_outcome_unknown"), 0);
+        await _tab.RunAsync();
+        await _tab.RunAsync();
+
+        // Once a save may have landed, Save is no longer offered.
+        Assert.Equal<bool>([true, true, true, true, false], _edits.ReplacesNamed.Select(asked => asked.OffersSave));
+        Assert.Equal(4, Editor.Saves.Count);
+        var editor = Assert.Single(_session.Editors);
+        Assert.Single(editor.Runs);
+        Assert.Empty(editor.Databases);
+        Assert.Equal(GridSort.None, _results.Sort);
+        Assert.True(_tab.HasUnsavedChanges);
     }
 
     [Fact]
