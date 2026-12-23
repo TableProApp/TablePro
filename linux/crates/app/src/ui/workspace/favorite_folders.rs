@@ -15,7 +15,7 @@ impl WorkspaceShell {
         self.change_favorites_with(
             async move |saved| saved.saved_queries().set_folder(id, folder).await,
             gettext("Could not move that saved query."),
-            move_failure_text,
+            crate::ui::saved_queries_dialog::move_failure_text,
         );
     }
 
@@ -134,69 +134,20 @@ impl WorkspaceShell {
         let Some(pane) = self.imp().favorites.get() else {
             return;
         };
-        let folders = pane.folder_destinations();
-        let top = gettext("No Folder");
-        let names: Vec<&str> = std::iter::once(top.as_str())
-            .chain(folders.iter().map(|(_, path)| path.as_str()))
-            .collect();
-        let choice = gtk::DropDown::from_strings(&names);
-        choice.set_enable_search(true);
-        choice.update_property(&[gtk::accessible::Property::Label(&gettext("Folder"))]);
-        let at = match favorite.folder_id {
-            None => 0,
-            Some(id) => folders
-                .iter()
-                .position(|(held, _)| *held == id)
-                .and_then(|position| u32::try_from(position + 1).ok())
-                .unwrap_or(gtk::INVALID_LIST_POSITION),
-        };
-        choice.set_selected(at);
-        choice.set_tooltip_text(names.get(at as usize).copied());
-        let dialog = adw::AlertDialog::new(Some(&gettext_f("Move “{name}”", &[("name", &favorite.name)])), None);
-        dialog.set_extra_child(Some(&choice));
-        dialog.add_response("cancel", &gettext("Cancel"));
-        dialog.add_response("move", &gettext("Move"));
-        dialog.set_response_appearance("move", adw::ResponseAppearance::Suggested);
-        dialog.set_default_response(Some("move"));
-        dialog.set_close_response("cancel");
-        dialog.set_response_enabled("move", false);
-        choice.connect_selected_notify(gtk::glib::clone!(
-            #[weak]
-            dialog,
-            move |choice| {
-                dialog.set_response_enabled(
-                    "move",
-                    choice.selected() != gtk::INVALID_LIST_POSITION && choice.selected() != at,
-                );
-                let label = choice
-                    .selected_item()
-                    .and_downcast::<gtk::StringObject>()
-                    .map(|item| item.string());
-                choice.set_tooltip_text(label.as_deref());
-            }
-        ));
-        dialog.set_focus(Some(&choice));
+        let folders = pane.folder_destinations_for(favorite.connection_id);
         let shell = self.downgrade();
-        dialog.connect_response(None, move |_, response| {
-            let Some(shell) = shell.upgrade().filter(|_| response == "move") else {
-                return;
-            };
-            let Some(folder) = destination(&folders, choice.selected()) else {
-                return;
-            };
-            if folder != favorite.folder_id {
-                shell.move_favorite(favorite.id, folder);
-            }
-        });
-        dialog.present(self.imp().window.upgrade().as_ref());
-    }
-}
-
-fn destination(folders: &[(Uuid, String)], selected: u32) -> Option<Option<Uuid>> {
-    if selected == 0 {
-        Some(None)
-    } else {
-        folders.get(selected as usize - 1).map(|(id, _)| Some(*id))
+        let id = favorite.id;
+        crate::ui::saved_queries_dialog::prompt_move_saved_query(
+            self.imp().window.upgrade().as_ref(),
+            &favorite.name,
+            favorite.folder_id,
+            folders,
+            move |folder| {
+                if let Some(shell) = shell.upgrade() {
+                    shell.move_favorite(id, folder);
+                }
+            },
+        );
     }
 }
 
@@ -208,15 +159,7 @@ fn folder_failure_text(error: &StorageError, fallback: &str) -> String {
         StorageError::EmptyName => gettext("Enter a name for the folder."),
         StorageError::FolderCycle { .. } => gettext("A folder cannot be moved inside itself or one of its subfolders."),
         StorageError::NotFound => gettext("That folder was deleted elsewhere."),
-        StorageError::NotInitialised => gettext("Favorites are unavailable. Restart TablePro to try again."),
-        _ => fallback.to_owned(),
-    }
-}
-
-fn move_failure_text(error: &StorageError, fallback: &str) -> String {
-    match error {
-        StorageError::NotFound => gettext("The saved query or destination folder was deleted elsewhere."),
-        StorageError::NotInitialised => gettext("Favorites are unavailable. Restart TablePro to try again."),
+        StorageError::NotInitialised => gettext("Saved queries are unavailable. Restart TablePro to try again."),
         _ => fallback.to_owned(),
     }
 }
@@ -416,20 +359,22 @@ mod tests {
 
     #[test]
     fn a_destination_never_converts_an_invalid_selection_into_the_root() {
+        use crate::ui::saved_queries_dialog::folder_destination;
         let (first, second) = (Uuid::from_u128(42), Uuid::from_u128(7));
         let choices = vec![
             (first, "/No Folder".to_owned()),
             (second, "/Reports/Monthly".to_owned()),
         ];
-        assert_eq!(destination(&choices, 0), Some(None));
-        assert_eq!(destination(&choices, 1), Some(Some(first)));
-        assert_eq!(destination(&choices, 2), Some(Some(second)));
-        assert_eq!(destination(&choices, 3), None);
-        assert_eq!(destination(&choices, gtk::INVALID_LIST_POSITION), None);
+        assert_eq!(folder_destination(&choices, 0), Some(None));
+        assert_eq!(folder_destination(&choices, 1), Some(Some(first)));
+        assert_eq!(folder_destination(&choices, 2), Some(Some(second)));
+        assert_eq!(folder_destination(&choices, 3), None);
+        assert_eq!(folder_destination(&choices, gtk::INVALID_LIST_POSITION), None);
     }
 
     #[test]
     fn folder_and_move_failures_name_the_missing_record() {
+        use crate::ui::saved_queries_dialog::move_failure_text;
         assert_eq!(
             folder_failure_text(&StorageError::NotFound, "fallback"),
             "That folder was deleted elsewhere."
@@ -437,6 +382,14 @@ mod tests {
         assert_eq!(
             move_failure_text(&StorageError::NotFound, "fallback"),
             "The saved query or destination folder was deleted elsewhere."
+        );
+        assert_eq!(
+            move_failure_text(&StorageError::NotInitialised, "fallback"),
+            "Saved queries are unavailable. Restart TablePro to try again."
+        );
+        assert_eq!(
+            folder_failure_text(&StorageError::NotInitialised, "fallback"),
+            "Saved queries are unavailable. Restart TablePro to try again."
         );
         assert_eq!(
             folder_failure_text(&StorageError::FolderNameTaken, "fallback"),

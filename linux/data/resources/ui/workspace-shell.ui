@@ -132,7 +132,7 @@
                                 <child>
                                   <object class="AdwToggle">
                                     <property name="name">favorites</property>
-                                    <property name="label" translatable="yes">Favorites</property>
+                                    <property name="label" translatable="yes">Saved Queries</property>
                                   </object>
                                 </child>
                               </object>

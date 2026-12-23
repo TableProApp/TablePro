@@ -23,6 +23,10 @@ impl SavedQueryObject {
         self.imp().saved.get()
     }
 
+    pub(super) fn saved_query(&self) -> Option<SavedQuery> {
+        self.saved().cloned()
+    }
+
     pub(super) fn id(&self) -> Option<Uuid> {
         self.saved().map(|saved| saved.id)
     }

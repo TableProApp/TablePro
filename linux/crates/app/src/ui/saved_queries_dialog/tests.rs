@@ -28,6 +28,7 @@ struct Harness {
     runtime: AppRuntime,
     hold: Rc<tablepro_session::runtime::CountingHold>,
     store: SavedQueries,
+    folders: SavedQueryFolders,
     // The list whose scope the dialog follows; All Connections until a test shows a project.
     saved: Rc<SavedConnectionList>,
     root: tempfile::TempDir,
@@ -39,12 +40,13 @@ impl Harness {
         init();
         let root = tempfile::tempdir().expect("tempdir");
         let paths = StoragePaths::under(root.path(), "tablepro", "app.tablepro.TablePro");
-        let store = tokio::runtime::Builder::new_current_thread()
+        let (store, folders) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("runtime")
             .block_on(async {
-                let store = SavedQueryDatabase::open(&paths).await.expect("open").saved_queries();
+                let database = SavedQueryDatabase::open(&paths).await.expect("open");
+                let store = database.saved_queries();
                 for &(name, sql, connection_id, connection_name) in queries {
                     store
                         .save(NewSavedQuery {
@@ -56,12 +58,13 @@ impl Harness {
                         .await
                         .expect("save");
                 }
-                store
+                (store, database.saved_query_folders())
             });
         Self {
             runtime: test_runtime(),
             hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
             store,
+            folders,
             saved: detached_list(root.path()),
             root,
         }
@@ -76,6 +79,7 @@ impl Harness {
     fn dialog(&self, active_connection: Option<Uuid>) -> SavedQueriesDialog {
         SavedQueriesDialog::new(SavedQueriesDialogInit {
             store: Some(self.store.clone()),
+            folders: Some(self.folders.clone()),
             active_connection,
             saved: self.saved.clone(),
             tasks: self.runtime.tasks(),
@@ -768,6 +772,7 @@ fn a_dialog_with_no_database_shows_an_error() {
     let root = tempfile::tempdir().expect("tempdir");
     let dialog = SavedQueriesDialog::new(SavedQueriesDialogInit {
         store: None,
+        folders: None,
         active_connection: None,
         saved: detached_list(root.path()),
         tasks: runtime.tasks(),
@@ -787,18 +792,140 @@ fn a_rename_failure_says_what_went_wrong() {
         "That name is already used by another saved query."
     );
     assert_eq!(
+        rename_failure_text(&StorageError::EmptyName),
+        "Enter a name for the saved query."
+    );
+    assert_eq!(
+        rename_failure_text(&StorageError::TooLarge { got: 300, limit: 200 }),
+        "That name is too long."
+    );
+    assert_eq!(
         rename_failure_text(&StorageError::NotFound),
         "That saved query was deleted elsewhere."
     );
     assert_eq!(
         rename_failure_text(&StorageError::NotInitialised),
+        "Saved queries are unavailable. Restart TablePro to try again."
+    );
+    assert_eq!(
+        rename_failure_text(&StorageError::Schema("broken".to_owned())),
         "The saved query could not be renamed."
     );
 }
 
 #[test]
 fn every_row_menu_item_has_an_access_key_of_its_own() {
-    assert_access_keys(&row_menu());
+    fn collect_actions(menu: &impl IsA<gio::MenuModel>, actions: &mut Vec<String>) {
+        let menu = menu.as_ref();
+        for position in 0..menu.n_items() {
+            if let Some(section) = menu.item_link(position, gio::MENU_LINK_SECTION) {
+                collect_actions(&section, actions);
+                continue;
+            }
+            if let Some(action) = menu
+                .item_attribute_value(position, "action", None)
+                .and_then(|value| value.get::<String>())
+            {
+                actions.push(action);
+            }
+        }
+    }
+    let menu = query_menu("saved", None);
+    assert_access_keys(&menu);
+    let mut actions = Vec::new();
+    collect_actions(&menu, &mut actions);
+    assert_eq!(
+        actions,
+        [
+            "saved.open",
+            "saved.replace",
+            "saved.copy",
+            "saved.rename",
+            "saved.keyword",
+            "saved.move",
+            "saved.share",
+            "saved.delete",
+        ]
+    );
+}
+
+#[gtk4::test]
+fn sharing_a_row_emits_its_query_subject() {
+    let (harness, local, _staging) = seeded();
+    let window = window();
+    let dialog = harness.dialog(Some(local));
+    dialog.present(Some(&*window));
+    let shared: Rc<RefCell<Vec<ShareSubject>>> = Rc::default();
+    let sink = shared.clone();
+    dialog.connect_share_requested(move |_, subject| sink.borrow_mut().push(subject));
+    wait_until(WAIT, || row_named(&dialog, "stale carts").is_some()).expect("the rows");
+
+    row_named(&dialog, "stale carts")
+        .expect("the row")
+        .activate_action("saved.share", None)
+        .expect("the action");
+
+    let subjects = shared.borrow();
+    assert_eq!(subjects.len(), 1);
+    assert_eq!(subjects[0].title, "stale carts");
+    assert_eq!(subjects[0].sql, "SELECT * FROM carts");
+    assert_eq!(subjects[0].dialect, None);
+}
+
+#[gtk4::test]
+fn moving_a_query_updates_its_folder() {
+    let (harness, local, _staging) = seeded();
+    let folders = harness.folders.clone();
+    let create = harness
+        .runtime
+        .tasks()
+        .spawn_task(async move { folders.create(Some(local), "Reports", None).await });
+    let folder = crate::test_support::finish_on_main(WAIT, create)
+        .expect("create finished")
+        .expect("task")
+        .expect("folder");
+    let dialog = harness.dialog(Some(local));
+    wait_until(WAIT, || row_titles(&dialog).len() == 2).expect("the saved queries never listed");
+    let id = named(&dialog, "daily orders").id().expect("an id");
+
+    dialog.move_query(id, Some(folder));
+    assert_eq!(harness.hold.live(), 1, "move holds the process");
+
+    wait_until(WAIT, || {
+        named(&dialog, "daily orders")
+            .saved_query()
+            .and_then(|query| query.folder_id)
+            == Some(folder)
+    })
+    .expect("the moved query keeps its new folder");
+}
+
+#[test]
+fn folder_destinations_build_sorted_escaped_paths() {
+    let folder = |number: u128, name: &str, parent: Option<u128>| SavedQueryFolder {
+        id: Uuid::from_u128(number),
+        connection_id: Some(Uuid::nil()),
+        name: name.to_owned(),
+        parent_id: parent.map(Uuid::from_u128),
+        order: 0,
+        created_at: SystemTime::UNIX_EPOCH,
+        updated_at: SystemTime::UNIX_EPOCH,
+    };
+    let destinations = folder_destinations(&[
+        folder(1, "Reports", None),
+        folder(2, "Monthly", Some(1)),
+        folder(3, "a\\/b", None),
+        folder(4, "Orphan", Some(99)),
+    ]);
+    assert_eq!(
+        destinations,
+        [
+            (Uuid::from_u128(3), "/a\\\\\\/b".to_owned()),
+            (Uuid::from_u128(4), "/Orphan".to_owned()),
+            (Uuid::from_u128(1), "/Reports".to_owned()),
+            (Uuid::from_u128(2), "/Reports/Monthly".to_owned()),
+        ]
+    );
 }
 
 #[gtk4::test]

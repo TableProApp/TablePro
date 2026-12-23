@@ -40,7 +40,7 @@ pub(super) fn asks_availability(trimmed: &str) -> bool {
     matches!(keyword_form(trimmed), Ok(Some(_)))
 }
 
-pub(super) fn keyword_failure_text(error: &StorageError) -> String {
+pub(crate) fn keyword_failure_text(error: &StorageError) -> String {
     match error {
         StorageError::KeywordTaken => gettext("This keyword is already in use"),
         StorageError::KeywordInvalid { max } => invalid_text(*max),
@@ -61,16 +61,16 @@ fn invalid_text(max: usize) -> String {
 
 // The handlers hold the widgets weakly, so the alert goes once it closes.
 #[derive(Clone)]
-pub(super) struct KeywordPrompt {
-    pub(super) alert: adw::AlertDialog,
-    pub(super) entry: adw::EntryRow,
-    pub(super) message: gtk::Label,
+pub(crate) struct KeywordPrompt {
+    pub(crate) alert: adw::AlertDialog,
+    pub(crate) entry: adw::EntryRow,
+    pub(crate) message: gtk::Label,
 }
 
-pub(super) const SET: &str = "set";
+pub(crate) const SET: &str = "set";
 
 impl KeywordPrompt {
-    pub(super) fn new(current: &str) -> Self {
+    pub(crate) fn new(current: &str) -> Self {
         let alert = adw::AlertDialog::new(
             Some(&gettext("Set Keyword")),
             Some(&gettext_f(
@@ -99,7 +99,7 @@ impl KeywordPrompt {
         Self { alert, entry, message }
     }
 
-    pub(super) fn follow(&self, store: SavedQueries, tasks: Tasks, connection: Option<Uuid>, id: Uuid) {
+    pub(crate) fn follow(&self, store: SavedQueries, tasks: Tasks, connection: Option<Uuid>, id: Uuid) {
         let checks = Rc::new(Cell::new(0_u64));
         let (alert, message) = (self.alert.downgrade(), self.message.downgrade());
         let check = move |entry: &adw::EntryRow| {
@@ -143,7 +143,7 @@ impl KeywordPrompt {
     }
 }
 
-pub(super) fn keyword_in(entry: &adw::EntryRow) -> String {
+pub(crate) fn keyword_in(entry: &adw::EntryRow) -> String {
     entry.text().trim().to_owned()
 }
 

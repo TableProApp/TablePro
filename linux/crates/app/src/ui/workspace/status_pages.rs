@@ -88,8 +88,14 @@ impl WorkspaceModel {
         if self.alert_history_unavailable(&crate::i18n::gettext("Saved Queries Unavailable")) {
             return;
         }
+        let saved_db = self.history.saved();
         let dialog = SavedQueriesDialog::new(SavedQueriesDialogInit {
-            store: self.history.saved().map(|saved| saved.saved_queries()),
+            store: saved_db
+                .as_ref()
+                .map(tablepro_storage::SavedQueryDatabase::saved_queries),
+            folders: saved_db
+                .as_ref()
+                .map(tablepro_storage::SavedQueryDatabase::saved_query_folders),
             active_connection: self.context.active.metadata().map(|metadata| metadata.id),
             saved: self.saved_connections.clone(),
             tasks: self.tasks.clone(),
@@ -100,6 +106,13 @@ impl WorkspaceModel {
             input.deliver(match destination {
                 QueryDestination::NewTab => WorkspaceInput::OpenHistoryQuery(text),
                 QueryDestination::CurrentTab => WorkspaceInput::ReplaceActiveTabQuery(text),
+            });
+        });
+        let input = self.input.clone();
+        dialog.connect_share_requested(move |_, subject| {
+            input.deliver(WorkspaceInput::Share {
+                tab: None,
+                subject: Box::new(subject),
             });
         });
         dialog.present(self.dialog_parent().as_ref());

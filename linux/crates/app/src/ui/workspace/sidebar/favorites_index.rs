@@ -126,8 +126,27 @@ impl Index {
         self.paths.get(&id).map(String::as_str)
     }
 
+    #[cfg(test)]
     pub(super) fn destinations(&self) -> Vec<(Uuid, String)> {
         let mut folders: Vec<_> = self.paths.iter().map(|(id, path)| (*id, path.clone())).collect();
+        folders.sort_by_cached_key(|(id, path)| (path.to_lowercase(), path.clone(), *id));
+        folders
+    }
+
+    pub(super) fn destinations_for(&self, connection: Option<Uuid>) -> Vec<(Uuid, String)> {
+        // A global query only fits in a folder with no connection.
+        let mut folders: Vec<_> = self
+            .paths
+            .iter()
+            .filter(|(id, _)| {
+                connection.is_some()
+                    || matches!(
+                        self.nodes.get(&Key::Folder(**id)),
+                        Some(Node::Folder(folder)) if folder.connection_id.is_none()
+                    )
+            })
+            .map(|(id, path)| (*id, path.clone()))
+            .collect();
         folders.sort_by_cached_key(|(id, path)| (path.to_lowercase(), path.clone(), *id));
         folders
     }

@@ -80,6 +80,9 @@ impl ObjectImpl for SavedQueriesDialog {
                 Signal::builder("replace-current-tab")
                     .param_types([String::static_type()])
                     .build(),
+                Signal::builder("share-requested")
+                    .param_types([glib::BoxedAnyObject::static_type()])
+                    .build(),
             ]
         })
     }
