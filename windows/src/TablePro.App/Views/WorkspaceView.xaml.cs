@@ -714,8 +714,13 @@ public sealed partial class WorkspaceView : UserControl
             return;
         }
 
-        // A page is the same rows only in the same order.
-        var tab = SessionTabs.Copy(SnapshotOf(content)) with { Sort = (content as TableTabView)?.Model.ShownSort };
+        // A page is the same rows only in the same order and at the same size.
+        var tab = SessionTabs.Copy(SnapshotOf(content));
+        if (content is TableTabView table)
+        {
+            tab = tab with { Sort = table.Model.ShownSort, PageSize = table.Model.Page.Size };
+        }
+
         if (tab.Kind == TabKind.Query)
         {
             tab = QueryTitles.Reopened(tab, TakenQueryTitles(), Strings.Get("QueryTabTitle"));

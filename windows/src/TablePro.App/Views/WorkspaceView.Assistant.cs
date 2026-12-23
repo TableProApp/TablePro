@@ -154,7 +154,8 @@ public sealed partial class WorkspaceView
         // Held also while a narrow window hides it, which a wider one would show again.
         if (SidePane.HoldsAssistant)
         {
-            HideSidePane();
+            _layout.Side.Drop();
+            ApplyLayout();
             SidePane.Content = null;
         }
 

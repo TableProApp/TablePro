@@ -58,13 +58,8 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
     internal TabViewItem? SelectedItem
     {
         get => _strip.SelectedItem is TabViewItem item && IsOwn(item) ? item : null;
-        set
-        {
-            if (value is not null)
-            {
-                Choose(value);
-            }
-        }
+        // Asked for by name, so its connection comes to the front with it.
+        set => _strip.SelectedItem = value;
     }
 
     internal int SelectedIndex
@@ -505,7 +500,7 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
             IsEnabled = _tabs.HasToTheRight(item),
         };
         closeRight.Click += async (_, _) => await _tabs.CloseToTheRightAsync(item).ConfigureAwait(true);
-        // A close that starts or ends while the menu is open changes what the tab and its neighbours can do.
+        // A read that ends, or a close, while the menu is open changes what the tab and its neighbours can do.
         void Refresh(object? sender, EventArgs e)
         {
             move.IsEnabled = canMove(item);
@@ -514,10 +509,21 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
             closeRight.IsEnabled = _tabs.HasToTheRight(item);
         }
 
+        var content = ContentOf(item);
         ClosingChanged += Refresh;
+        if (content is not null)
+        {
+            content.StateChanged += Refresh;
+        }
+
         menu.Closed += (_, _) =>
         {
             ClosingChanged -= Refresh;
+            if (content is not null)
+            {
+                content.StateChanged -= Refresh;
+            }
+
             if (ReferenceEquals(OpenMenu, menu))
             {
                 OpenMenu = null;

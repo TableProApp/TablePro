@@ -38,9 +38,10 @@ public sealed partial class ObjectSidebar
             while (catalog is null)
             {
                 var reading = _catalogGeneration;
-                var objects = await session
-                    .GetObjectsAsync(SingleSchema ? ObjectScope.DefaultSchema : ObjectScope.AllSchemas)
-                    .ConfigureAwait(true);
+                var scope = SingleSchema ? ObjectScope.DefaultSchema : ObjectScope.AllSchemas;
+                var objects = _staleCatalog
+                    ? await session.RefreshObjectsAsync(scope).ConfigureAwait(true)
+                    : await session.GetObjectsAsync(scope).ConfigureAwait(true);
                 var culture = CultureInfo.CurrentCulture;
                 var read = await Task.Run(() => new ObjectCatalog(objects, culture)).ConfigureAwait(true);
                 if (filtering.IsCancellationRequested || !ReferenceEquals(_session, session))
@@ -52,6 +53,7 @@ public sealed partial class ObjectSidebar
                 if (reading == _catalogGeneration)
                 {
                     catalog = _everyObject ??= read;
+                    _staleCatalog = false;
                 }
             }
 

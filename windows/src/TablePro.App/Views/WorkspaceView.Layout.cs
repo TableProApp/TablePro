@@ -179,7 +179,7 @@ public sealed partial class WorkspaceView
 
     private void HideSidePane()
     {
-        _layout.Side.Drop();
+        _layout.Side.Hide();
         ApplyLayout();
     }
 }

@@ -28,6 +28,9 @@ public sealed partial class ObjectSidebar : UserControl
     private DatabaseSession? _session;
     private ObjectCatalog? _everyObject;
     private int _catalogGeneration;
+
+    // The core keeps every schema's list apart from those a refresh reads, so the next filter reads it again.
+    private bool _staleCatalog;
     private int _filterGeneration;
     private CancellationTokenSource? _filtering;
     private CancellationTokenSource? _loadingTree;
@@ -90,6 +93,7 @@ public sealed partial class ObjectSidebar : UserControl
     internal async Task RefreshAsync()
     {
         ForgetCatalog();
+        _staleCatalog = true;
         await LoadTreeAsync(refresh: true).ConfigureAwait(true);
         // The list was read from the catalog the refresh dropped.
         if (_session is not null && ObjectFilter.Text.Length > 0)
