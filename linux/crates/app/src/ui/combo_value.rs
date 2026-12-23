@@ -174,6 +174,7 @@ mod tests {
         let group = adw::PreferencesGroup::new();
         group.add(&row);
         let _window = crate::test_support::OwnedWindow::presented(adw::Window::builder().content(&group).build());
+        wait_until(WAIT, || row.is_mapped()).expect("the row is shown");
         ActionRowExt::activate(&row);
         let marked = || -> Vec<String> {
             crate::test_support::descendants(&row)
