@@ -371,7 +371,7 @@ struct CopyPrivilegesSheet: View {
     @State private var source: PluginPrincipalRef?
 
     private var candidates: [PrincipalRow] {
-        let rows = viewModel.principalRows.filter { $0.ref != target }
+        let rows = viewModel.allPrincipalRows.filter { $0.ref != target }
         guard !filter.isEmpty else { return rows }
         return rows.filter { $0.displayName.localizedCaseInsensitiveContains(filter) }
     }
@@ -392,11 +392,15 @@ struct CopyPrivilegesSheet: View {
         ) {
             VStack(spacing: 8) {
                 NativeSearchField(text: $filter, placeholder: String(localized: "Filter"))
-                List(candidates, selection: $source) { row in
-                    Label(row.displayName, systemImage: row.symbolName)
-                        .tag(row.ref)
+                if candidates.isEmpty, !filter.isEmpty {
+                    UnavailableStateView.search(text: filter)
+                } else {
+                    List(candidates, selection: $source) { row in
+                        Label(row.displayName, systemImage: row.symbolName)
+                            .tag(row.ref)
+                    }
+                    .listStyle(.bordered)
                 }
-                .listStyle(.bordered)
                 if let sourceError {
                     NoticeBar(
                         severity: .error,

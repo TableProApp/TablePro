@@ -146,6 +146,12 @@ final class UsersRolesViewModel: ObservableObject {
     // MARK: - Derived
 
     var principalRows: [PrincipalRow] {
+        guard !principalFilter.isEmpty else { return allPrincipalRows }
+        return SidebarNameFilter.ranked(allPrincipalRows, query: principalFilter, name: \.displayName)
+    }
+
+    // Whatever the list's filter hides, for a sheet with a filter of its own.
+    var allPrincipalRows: [PrincipalRow] {
         let existing = changeManager.principals.map {
             PrincipalRow(info: $0, stage: changeManager.stage(of: $0.ref))
         }
@@ -162,10 +168,7 @@ final class UsersRolesViewModel: ObservableObject {
                 stage: .created
             )
         }
-        let rows = existing + created
-        guard !principalFilter.isEmpty else { return rows }
-
-        return SidebarNameFilter.ranked(rows, query: principalFilter, name: \.displayName)
+        return existing + created
     }
 
     var listState: ListState {
@@ -304,6 +307,8 @@ final class UsersRolesViewModel: ObservableObject {
             scopeSearchTask?.cancel()
         }
         grantsErrors = [:]
+        // Review Changes reads the list again too, and a refresh that failed before it no longer matters.
+        loadError = nil
         loader = next
         hasLoadedSnapshot = true
         lastLoadedAt = Date()

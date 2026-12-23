@@ -226,12 +226,30 @@ struct UsersRolesViewModelReappearanceTests {
 
         viewModel.principalFilter = "zzz"
         #expect(viewModel.listState == .noMatches)
+        #expect(viewModel.allPrincipalRows.map(\.ref) == [alice], "Copy Privileges From offers the accounts this filter hides")
         viewModel.principalFilter = ""
 
         await viewModel.load(forceReload: true)
 
         #expect(viewModel.refreshError == nil)
         #expect(viewModel.listState == .loaded)
+    }
+
+    @Test("A list read by Review Changes takes away the notice of a refresh that failed before it")
+    func reviewReadClearsTheRefreshError() async throws {
+        let server = PrincipalServerStub(principals: [PluginPrincipalInfo(ref: alice)])
+        let (viewModel, connection) = makeViewModel(server: server)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
+        await viewModel.load()
+        server.refuseNextPrincipalFetch()
+        await viewModel.load(forceReload: true)
+        #expect(viewModel.refreshError != nil)
+
+        let loader = try #require(viewModel.loader)
+        let snapshot = try await PrincipalListLoader.load(connectionId: connection.id, databaseManager: .shared)
+        await viewModel.commit(snapshot, loader: loader, databases: [], connectedPrincipal: nil)
+
+        #expect(viewModel.refreshError == nil)
     }
 
     @Test("Privileges that can't be read are an error of their own account, until a retry reads them")
