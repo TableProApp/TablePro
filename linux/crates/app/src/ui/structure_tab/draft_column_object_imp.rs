@@ -1,7 +1,9 @@
 use std::cell::RefCell;
 use std::marker::PhantomData;
+use std::sync::OnceLock;
 
 use gtk4::glib;
+use gtk4::glib::subclass::Signal;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use tablepro_core::ddl::{DraftColumn, DraftType};
@@ -44,7 +46,12 @@ impl ObjectSubclass for DraftColumnObject {
 }
 
 #[glib::derived_properties]
-impl ObjectImpl for DraftColumnObject {}
+impl ObjectImpl for DraftColumnObject {
+    fn signals() -> &'static [Signal] {
+        static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
+        SIGNALS.get_or_init(|| vec![Signal::builder("changed").build()])
+    }
+}
 
 impl DraftColumnObject {
     fn name(&self) -> String {

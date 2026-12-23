@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use gtk4::glib;
+use gtk4::prelude::WidgetExt;
 use tablepro_core::ddl::{CharacterSet, TableDraft};
 use tablepro_session::{LinkGeneration, OperationError};
 
@@ -10,7 +11,7 @@ use super::draft_column_object::DraftColumnObject;
 use super::structure_fetch::fetch_structure;
 use super::{
     LoadInput, LoadedStructure, SaveInput, StructureCommand, StructureEffects, StructureMode, StructureModel,
-    StructureRequestKind, StructureTabOutput, items, replace_items,
+    StructureRequestKind, StructureTabOutput, items,
 };
 use crate::runtime::{RequestTicket, Stamped};
 use crate::ui::tab_load::{ContentPage, LoadFailure, LoadPresentation};
@@ -67,6 +68,9 @@ impl StructureModel {
                 self.widgets.inner_stack.set_visible_child_name("error");
             }
         }
+        self.widgets
+            .section_switcher
+            .set_visible(matches!(&presentation.page, ContentPage::Content));
         self.widgets.stale_banner.show(presentation.stale.as_ref());
         self.sync_editable();
         let pending = self.pending();
@@ -156,7 +160,7 @@ impl StructureModel {
         };
         self.show_table_options();
         if lists_columns {
-            replace_items(&self.columns, items::<DraftColumnObject>(&self.columns));
+            self.replace_columns(items::<DraftColumnObject>(&self.columns));
         }
     }
 

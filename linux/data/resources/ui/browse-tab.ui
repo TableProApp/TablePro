@@ -50,7 +50,6 @@
         <setter object="view_toggle" property="display-mode">icons</setter>
         <setter object="structure_details" property="visible">false</setter>
         <setter object="structure_secondary" property="visible">false</setter>
-        <setter object="structure_more" property="visible">true</setter>
       </object>
     </child>
     <property name="child">
@@ -287,7 +286,6 @@
                 </child>
                 <child>
                   <object class="GtkMenuButton" id="structure_more">
-                    <property name="visible">false</property>
                     <property name="icon-name">view-more-symbolic</property>
                     <property name="tooltip-text" translatable="yes">More Structure Actions</property>
                     <property name="menu-model">structure_menu</property>

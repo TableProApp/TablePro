@@ -1,6 +1,7 @@
-//! The column rows of the Structure tab's Columns page.
+//! The column rows and detail pane of the Structure tab's Columns page.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use gtk4 as gtk;
 use gtk4::gio;
@@ -101,38 +102,274 @@ fn follow_default_error(column: &DraftColumnObject, row: &adw::EntryRow) {
     row.connect_destroy(move |_| drop(guard.take()));
 }
 
-/// The row of one column. Each control takes its value from the column
-/// before its handler is connected, so building a row sends no edit.
+/// Keeps the non-expanding summary cells lined up across column rows.
+#[derive(Clone)]
+pub(super) struct ColumnSizeGroups {
+    column_type: gtk::SizeGroup,
+    nullable: gtk::SizeGroup,
+    default: gtk::SizeGroup,
+    key: gtk::SizeGroup,
+}
+
+impl ColumnSizeGroups {
+    pub(super) fn new() -> Self {
+        Self {
+            column_type: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
+            nullable: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
+            default: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
+            key: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
+        }
+    }
+}
+
+struct ColumnRowLabels {
+    row: gtk::ListBoxRow,
+    name: gtk::Label,
+    column_type: gtk::Label,
+    nullable: gtk::Label,
+    default: gtk::Label,
+    key: gtk::Label,
+}
+
+fn column_key_badge(draft: &DraftColumn) -> String {
+    match (draft.primary_key, draft.auto_increment) {
+        (true, true) => crate::i18n::gettext("PK · AI"),
+        (true, false) => crate::i18n::gettext("PK"),
+        (false, true) => crate::i18n::gettext("AI"),
+        (false, false) => String::new(),
+    }
+}
+
+fn sync_row_labels(labels: &ColumnRowLabels, column: &DraftColumnObject, context: &StructureContext) {
+    let draft = column.column();
+    let type_text = draft.column_type.text();
+    let nullable_text = if draft.nullable {
+        crate::i18n::gettext("nullable")
+    } else {
+        crate::i18n::gettext("NOT NULL")
+    };
+    let default_text = context.default_text(&draft);
+    let key_text = column_key_badge(&draft);
+
+    labels.name.set_text(&draft.name);
+    labels.column_type.set_text(type_text);
+    labels
+        .column_type
+        .set_tooltip_text((!type_text.is_empty()).then_some(type_text));
+    labels.nullable.set_text(&nullable_text);
+    labels.default.set_text(&default_text);
+    labels
+        .default
+        .set_tooltip_text((!default_text.is_empty()).then_some(default_text.as_str()));
+    labels.key.set_text(&key_text);
+
+    let mut spoken = Vec::new();
+    if !draft.name.is_empty() {
+        spoken.push(draft.name);
+    }
+    if !type_text.is_empty() {
+        spoken.push(type_text.to_owned());
+    }
+    spoken.push(nullable_text);
+    if !default_text.is_empty() {
+        spoken.push(crate::i18n::gettext_f("default {value}", &[("value", &default_text)]));
+    }
+    if !key_text.is_empty() {
+        spoken.push(key_text);
+    }
+    let accessible_label = spoken.join(", ");
+    labels
+        .row
+        .update_property(&[gtk::accessible::Property::Label(&accessible_label)]);
+}
+
+fn summary_label(
+    name: &str,
+    classes: &[&str],
+    xalign: f32,
+    max_width_chars: Option<i32>,
+    ellipsize: bool,
+) -> gtk::Label {
+    let label = gtk::Label::builder().xalign(xalign).single_line_mode(true).build();
+    if let Some(max_width) = max_width_chars {
+        label.set_max_width_chars(max_width);
+    }
+    if ellipsize {
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    }
+    label.set_widget_name(name);
+    for class in classes {
+        label.add_css_class(class);
+    }
+    label
+}
+
+/// One compact line per column showing name, type, nullability, default,
+/// and key. Editing happens in the detail pane beside the list.
 pub(super) fn build_column_row(
+    column: &DraftColumnObject,
+    context: &Rc<RefCell<StructureContext>>,
+    groups: &ColumnSizeGroups,
+) -> gtk::ListBoxRow {
+    let name_label = summary_label("col-summary-name", &["heading"], 0.0, None, true);
+    name_label.set_hexpand(true);
+    name_label.set_width_chars(8);
+    let type_label = summary_label(
+        "col-summary-type",
+        &["monospace", "caption", "dim-label"],
+        0.0,
+        Some(16),
+        true,
+    );
+    let nullable_label = summary_label("col-summary-nullable", &["caption", "dim-label"], 0.0, None, false);
+    let default_label = summary_label(
+        "col-summary-default",
+        &["monospace", "caption", "dim-label"],
+        0.0,
+        Some(14),
+        true,
+    );
+    let key_label = summary_label("col-summary-key", &["caption-heading", "accent"], 1.0, None, false);
+
+    groups.column_type.add_widget(&type_label);
+    groups.nullable.add_widget(&nullable_label);
+    groups.default.add_widget(&default_label);
+    groups.key.add_widget(&key_label);
+
+    let line = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(8)
+        .margin_top(8)
+        .margin_bottom(8)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    for label in [&name_label, &type_label, &nullable_label, &default_label, &key_label] {
+        line.append(label);
+    }
+
+    let row = gtk::ListBoxRow::builder()
+        .activatable(true)
+        .selectable(true)
+        .child(&line)
+        .build();
+    let labels = ColumnRowLabels {
+        row: row.clone(),
+        name: name_label.clone(),
+        column_type: type_label.clone(),
+        nullable: nullable_label.clone(),
+        default: default_label.clone(),
+        key: key_label.clone(),
+    };
+    sync_row_labels(&labels, column, &context.borrow());
+
+    let weak_row = row.downgrade();
+    let weak_name = name_label.downgrade();
+    let weak_type = type_label.downgrade();
+    let weak_nullable = nullable_label.downgrade();
+    let weak_default = default_label.downgrade();
+    let weak_key = key_label.downgrade();
+    let context_for_change = context.clone();
+    let handler = column.connect_changed(move |column| {
+        if let (Some(row), Some(name), Some(column_type), Some(nullable), Some(default), Some(key)) = (
+            weak_row.upgrade(),
+            weak_name.upgrade(),
+            weak_type.upgrade(),
+            weak_nullable.upgrade(),
+            weak_default.upgrade(),
+            weak_key.upgrade(),
+        ) {
+            let labels = ColumnRowLabels {
+                row,
+                name,
+                column_type,
+                nullable,
+                default,
+                key,
+            };
+            sync_row_labels(&labels, column, &context_for_change.borrow());
+        }
+    });
+    let guard = RefCell::new(Some(HandlerGuard::new(column, handler)));
+    row.connect_destroy(move |_| drop(guard.take()));
+    row
+}
+
+pub(super) fn build_empty_column_detail() -> adw::StatusPage {
+    let page = adw::StatusPage::builder()
+        .icon_name("view-list-symbolic")
+        .title(crate::i18n::gettext("No Column Selected"))
+        .description(crate::i18n::gettext("Select a column or add one to edit its details."))
+        .build();
+    page.add_css_class("compact");
+    page
+}
+
+/// The detail pane for the selected column. Each control takes its value
+/// from the column before its handler is connected, so building the pane
+/// sends no edit.
+pub(super) fn build_column_detail(
     column: &DraftColumnObject,
     context: &StructureContext,
     sender: &StructureTabSender,
-) -> adw::ExpanderRow {
+    split: &adw::OverlaySplitView,
+) -> gtk::Box {
     let draft = column.column();
     let permissions = context.column_permissions(&draft);
     let edits = ColumnEdits {
         column: column.downgrade(),
         sender: sender.clone(),
     };
-    let row = adw::ExpanderRow::builder().use_markup(false).build();
-    column.bind_property("name", &row, "title").sync_create().build();
-    column.bind_property("summary", &row, "subtitle").sync_create().build();
+    let pane = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(12)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
 
-    // On the header, so it shows whether or not the row is expanded.
-    row.add_suffix(&remove_button(column, sender, &permissions.drop));
-    row.add_row(&name_row(&draft, &permissions.rename, edits.clone()));
+    let header = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(6)
+        .build();
+    let title = gtk::Label::builder()
+        .xalign(0.0)
+        .hexpand(true)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .single_line_mode(true)
+        .build();
+    title.add_css_class("heading");
+    column
+        .bind_property("name", &title, "label")
+        .transform_to(|_, name: String| {
+            Some(if name.is_empty() {
+                crate::i18n::gettext("Column")
+            } else {
+                name
+            })
+        })
+        .sync_create()
+        .build();
+    header.append(&title);
+    header.append(&remove_button(column, sender, &permissions.drop));
+    header.append(&close_detail_button(split));
+    pane.append(&header);
+
+    let group = adw::PreferencesGroup::new();
+    group.add(&name_row(&draft, &permissions.rename, edits.clone()));
     let type_row = type_row(&draft, context, &permissions.alter_type, edits.clone());
-    row.add_row(&type_row);
+    group.add(&type_row);
     if context.capabilities().column_collations {
         let (character_set_row, collation_row) =
             character_set_rows(&draft, context, &permissions.alter_collation, &edits);
         show_while_text(&type_row, &draft, context, &edits, [&character_set_row, &collation_row]);
-        row.add_row(&character_set_row);
-        row.add_row(&collation_row);
+        group.add(&character_set_row);
+        group.add(&collation_row);
     }
     let nullable_row = nullable_row(&draft, &permissions.alter_nullability, edits.clone());
-    row.add_row(&nullable_row);
-    row.add_row(&default_row(
+    group.add(&nullable_row);
+    group.add(&default_row(
         column,
         &draft,
         context,
@@ -140,10 +377,32 @@ pub(super) fn build_column_row(
         edits.clone(),
     ));
     let (pk_row, auto_row) = key_rows(&draft, context, &permissions, &nullable_row, &edits);
-    row.add_row(&pk_row);
-    row.add_row(&auto_row);
-    row.add_row(&comment_row(&draft, &permissions.alter_comment, edits));
-    row
+    group.add(&pk_row);
+    group.add(&auto_row);
+    group.add(&comment_row(&draft, &permissions.alter_comment, edits));
+    pane.append(&group);
+    pane
+}
+
+fn close_detail_button(split: &adw::OverlaySplitView) -> gtk::Button {
+    let button = gtk::Button::builder()
+        .icon_name("window-close-symbolic")
+        .valign(gtk::Align::Center)
+        .build();
+    button.add_css_class("flat");
+    button.add_css_class("circular");
+    describe_icon_button(&button, &crate::i18n::gettext("Close Column Details"), None);
+    split
+        .bind_property("collapsed", &button, "visible")
+        .sync_create()
+        .build();
+    let split = split.downgrade();
+    button.connect_clicked(move |_| {
+        if let Some(split) = split.upgrade() {
+            split.set_show_sidebar(false);
+        }
+    });
+    button
 }
 
 fn remove_button(column: &DraftColumnObject, sender: &StructureTabSender, permission: &Permission) -> gtk::Button {

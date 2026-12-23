@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gtk4::subclass::prelude::ObjectSubclassIsExt;
 use libadwaita::prelude::{
-    ActionRowExt, AdwDialogExt, AdwWindowExt, AlertDialogExt, ComboRowExt, ExpanderRowExt, PreferencesRowExt,
+    ActionRowExt, AdwDialogExt, AdwWindowExt, AlertDialogExt, BinExt, ComboRowExt, PreferencesRowExt,
 };
 use tablepro_core::column::{ColumnDefault, ColumnType};
 use tablepro_core::ddl::{
@@ -20,9 +20,7 @@ use tablepro_session::fakes::FakeEstablish;
 use tablepro_test_support::{CallCounters, ConnectionScript, FakeReply};
 
 use super::*;
-use crate::test_support::{
-    FakeSession, OwnedWindow, after_next_frame, descendants, drain_main_context, first_descendant_of_type, wait_until,
-};
+use crate::test_support::{FakeSession, OwnedWindow, after_next_frame, descendants, drain_main_context, wait_until};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -242,8 +240,13 @@ fn structure_tab_freed_after_drop() {
     let mut harness = Harness::open(StructureMode::New, ConnectionScript::default(), []);
     harness.tab().send(ColumnsInput::AddColumn);
     drain_main_context();
-    let row = first_descendant_of_type::<adw::ExpanderRow>(harness.tab())
-        .expect("the added column's row")
+    let row = column_row(harness.tab(), 0).downgrade();
+    let detail = harness
+        .tab()
+        .imp()
+        .column_detail
+        .child()
+        .expect("the column detail pane")
         .downgrade();
     let widgets: Vec<glib::WeakRef<gtk::Widget>> = {
         let imp = harness.tab().imp();
@@ -262,6 +265,7 @@ fn structure_tab_freed_after_drop() {
     drain_main_context();
 
     assert!(row.upgrade().is_none(), "a column row outlived its tab");
+    assert!(detail.upgrade().is_none(), "a column detail pane outlived its tab");
     let alive = widgets.iter().filter(|widget| widget.upgrade().is_some()).count();
     assert_eq!(alive, 0, "parts of the structure tab outlived it");
 }
@@ -352,9 +356,81 @@ fn drop_asks_the_window_with_the_table_it_shows() {
         .tab()
         .connect_drop_table_requested(move |_, schema, table| sink.borrow_mut().push((schema, table)));
 
-    harness.tab().imp().drop_button.emit_clicked();
+    let actions = harness.tab().command_actions().expect("Structure commands");
+    assert!(actions.is_action_enabled("drop"));
+    WidgetExt::activate_action(harness.tab(), "structure.drop", None).expect("structure.drop");
 
     assert_eq!(*asked.borrow(), [(None, "users".to_owned())]);
+}
+
+#[gtk4::test]
+fn new_table_enables_drop_after_first_save() {
+    let mut script = postgres_script();
+    script.fetch_table_definition.always(FakeReply::ok(definition("id")));
+    let harness = Harness::open(StructureMode::New, script, []);
+    let actions = harness.tab().command_actions().expect("Structure commands");
+    assert!(!actions.is_action_enabled("drop"));
+
+    harness.tab().send(SaveInput::SaveCompleted {
+        new_table_name: Some("users".to_owned()),
+    });
+
+    assert!(actions.is_action_enabled("drop"));
+    wait_until(WAIT, || !harness.tab().is_loading()).expect("the refetch after creation");
+}
+
+#[gtk4::test]
+fn read_only_new_table_keeps_drop_disabled_after_save() {
+    let mut script = ConnectionScript {
+        read_only: true,
+        ..postgres_script()
+    };
+    script.fetch_table_definition.always(FakeReply::ok(definition("id")));
+    let harness = Harness::open(StructureMode::New, script, []);
+    let actions = harness.tab().command_actions().expect("Structure commands");
+    assert!(!actions.is_action_enabled("drop"));
+
+    harness.tab().send(SaveInput::SaveCompleted {
+        new_table_name: Some("users".to_owned()),
+    });
+
+    assert!(!actions.is_action_enabled("drop"));
+    wait_until(WAIT, || !harness.tab().is_loading()).expect("the refetch after creation");
+}
+
+#[gtk4::test]
+fn section_switcher_follows_editor_page_and_lists_all_sections() {
+    let mut script = ConnectionScript::default();
+    script.fetch_table_definition.always(FakeReply::UntilStopped);
+    let loading = Harness::open(StructureMode::Edit, script, []);
+    let loading_imp = loading.tab().imp();
+    assert!(!loading_imp.section_switcher.is_visible());
+    assert!(!loading_imp.toolbar_view.property::<bool>("reveal-top-bars"));
+
+    let mut failing = ConnectionScript::default();
+    failing
+        .fetch_table_definition
+        .always(FakeReply::err(DriverError::server("missing")));
+    let error = Harness::open(StructureMode::Edit, failing, []);
+    wait_until(WAIT, || error.page().as_deref() == Some("error")).expect("the error page");
+    assert!(!error.tab().imp().section_switcher.is_visible());
+    assert!(!error.tab().imp().toolbar_view.property::<bool>("reveal-top-bars"));
+
+    let harness = open_edit(postgres(), keyed_users());
+    let imp = harness.tab().imp();
+    assert!(imp.section_switcher.is_visible());
+    assert!(imp.toolbar_view.property::<bool>("reveal-top-bars"));
+    let stack = imp.section_switcher.stack().expect("the section stack");
+    let pages = stack.pages();
+    let names: Vec<String> = (0..pages.n_items())
+        .filter_map(|index| pages.item(index).and_downcast::<adw::ViewStackPage>())
+        .filter_map(|page| page.name().map(|name| name.to_string()))
+        .collect();
+    assert_eq!(names, ["columns", "indexes", "fks", "options", "sql"]);
+    for name in ["columns", "indexes", "fks", "sql"] {
+        stack.set_visible_child_name(name);
+        assert_eq!(stack.visible_child_name().as_deref(), Some(name));
+    }
 }
 
 /// The driver refuses the DROP on a read-only connection, so the tab
@@ -375,7 +451,8 @@ fn a_read_only_connection_offers_no_drop() {
         .tab()
         .connect_drop_table_requested(move |_, _, _| sink.set(sink.get() + 1));
 
-    assert!(!harness.tab().imp().drop_button.is_visible());
+    let actions = harness.tab().command_actions().expect("Structure commands");
+    assert!(!actions.is_action_enabled("drop"));
     harness.tab().send(TableInput::DropTableRequested);
     assert_eq!(asked.get(), 0, "the tab asked to drop the table");
 }
@@ -757,18 +834,35 @@ fn schema_save_shows_new_column_list() {
     assert_eq!(*loading.borrow(), [true, false]);
 }
 
-/// The control named `name` in the row the Columns list shows at
+/// Select the column at `position` so its fields populate the detail pane.
+fn select_column(tab: &StructureTab, position: i32) {
+    let row = column_row(tab, position);
+    let list = &tab.imp().columns_list;
+    if list.selected_row().as_ref() != Some(&row) {
+        list.select_row(Some(&row));
+        drain_main_context();
+    }
+}
+
+/// The control named `name` in the detail pane for the column at
 /// `position`.
 fn column_widget(tab: &StructureTab, position: i32, name: &str) -> gtk::Widget {
-    let row = tab
-        .imp()
-        .columns_list
-        .row_at_index(position)
-        .unwrap_or_else(|| panic!("no column row at {position}"));
-    descendants(&row)
+    select_column(tab, position);
+    let detail = tab.imp().column_detail.child().expect("the column detail pane");
+    descendants(&detail)
         .into_iter()
         .find(|widget| widget.widget_name() == name)
-        .unwrap_or_else(|| panic!("no widget named {name} in row {position}"))
+        .unwrap_or_else(|| panic!("no widget named {name} in column {position}"))
+}
+
+fn summary_text(tab: &StructureTab, position: i32, name: &str) -> String {
+    let row = column_row(tab, position);
+    descendants(&row)
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Label>().ok())
+        .find(|label| label.widget_name() == name)
+        .map(|label| label.text().to_string())
+        .unwrap_or_else(|| panic!("no label named {name} in row {position}"))
 }
 
 fn integer_column(name: &str, primary_key: bool) -> ColumnDefinition {
@@ -1152,11 +1246,11 @@ fn open_edit(dialect: Arc<dyn SqlDialect>, table: TableDefinition) -> Harness {
 fn the_primary_key_holds_a_column_not_null_until_it_leaves() {
     let harness = open_edit(postgres(), keyed_users());
     let tab = harness.tab();
-    let (key, nullable) = (switch_row(tab, 1, "col-pk"), switch_row(tab, 1, "col-nullable"));
     assert!(
         !switch_row(tab, 0, "col-nullable").is_sensitive(),
         "a key column could take NULL"
     );
+    let (key, nullable) = (switch_row(tab, 1, "col-pk"), switch_row(tab, 1, "col-nullable"));
     assert!(nullable.is_sensitive() && nullable.is_active());
 
     key.set_active(true);
@@ -1212,11 +1306,11 @@ fn a_postgres_identity_keeps_numbering_outside_the_key() {
     table.columns[0].attributes.identity = IdentityStyle::GeneratedAlways;
     let harness = open_edit(postgres(), table);
     let tab = harness.tab();
-    let auto = switch_row(tab, 0, "col-auto");
     assert!(
         switch_row(tab, 1, "col-auto").is_sensitive(),
         "a column outside the key could not number itself"
     );
+    let auto = switch_row(tab, 0, "col-auto");
 
     switch_row(tab, 0, "col-pk").set_active(false);
     drain_main_context();
@@ -1239,9 +1333,9 @@ fn a_mysql_column_stops_numbering_as_it_leaves_the_key() {
     table.columns[0].info.is_auto_increment = true;
     let harness = open_edit(mysql, table);
     let tab = harness.tab();
+    assert!(!switch_row(tab, 1, "col-auto").is_sensitive());
     let auto = switch_row(tab, 0, "col-auto");
     assert!(auto.is_active());
-    assert!(!switch_row(tab, 1, "col-auto").is_sensitive());
 
     switch_row(tab, 0, "col-pk").set_active(false);
     drain_main_context();
@@ -1343,11 +1437,10 @@ fn a_readable_sqlite_table_offers_a_foreign_key() {
     assert_eq!(sqlite_users("CREATE TABLE users (body text)"), ["Add Foreign Key…"]);
 }
 
-fn column_row(tab: &StructureTab, position: i32) -> adw::ExpanderRow {
+fn column_row(tab: &StructureTab, position: i32) -> gtk::ListBoxRow {
     tab.imp()
         .columns_list
         .row_at_index(position)
-        .and_downcast()
         .unwrap_or_else(|| panic!("no column row at {position}"))
 }
 
@@ -1388,20 +1481,67 @@ fn table_name_edit_is_not_dropped() {
 }
 
 #[gtk4::test]
-fn expanded_row_stays_expanded_after_editing_another_column() {
+fn unselected_row_stays_untouched_after_editing_another_column() {
     let harness = open_edit(postgres(), keyed_users());
     let tab = harness.tab();
     let first = column_row(tab, 0);
-    first.set_expanded(true);
+    assert_eq!(tab.imp().columns_list.selected_row().as_ref(), Some(&first));
 
     tab.send(ColumnsInput::AddColumn);
     entry(tab, 2, "col-name").set_text("points");
     entry(tab, 1, "col-type").set_text("bigint");
     drain_main_context();
 
-    assert_eq!(column_row(tab, 0), first, "the expanded row was built again");
-    assert!(first.is_expanded());
+    assert_eq!(column_row(tab, 0), first, "an untouched row was built again");
+    assert_eq!(
+        tab.imp().columns_list.selected_row().as_ref(),
+        Some(&column_row(tab, 1))
+    );
     assert_eq!(harness.column_names(), ["id", "score", "points"]);
+}
+
+#[gtk4::test]
+fn removing_the_last_column_shows_the_empty_detail_page() {
+    let harness = open_edit(postgres(), definition("id"));
+    let tab = harness.tab();
+    assert!(
+        tab.imp()
+            .column_detail
+            .child()
+            .is_some_and(|child| !child.is::<adw::StatusPage>())
+    );
+
+    column_widget(tab, 0, "col-remove")
+        .downcast::<gtk::Button>()
+        .expect("the remove button")
+        .emit_clicked();
+
+    assert!(column_rows(tab).is_empty());
+    assert!(tab.imp().columns_list.selected_row().is_none());
+    assert!(
+        tab.imp()
+            .column_detail
+            .child()
+            .is_some_and(|child| child.is::<adw::StatusPage>())
+    );
+}
+
+#[gtk4::test]
+fn refuse_edit_restores_the_selected_columns_detail_pane() {
+    let harness = open_edit(postgres(), keyed_users());
+    let tab = harness.tab();
+    let name = entry(tab, 1, "col-name");
+    tab.send(SaveInput::SaveStarted);
+
+    name.set_text("blocked");
+
+    assert_eq!(harness.column_names(), ["id", "score"]);
+    assert_eq!(
+        tab.imp().columns_list.selected_row().as_ref(),
+        Some(&column_row(tab, 1))
+    );
+    let restored = entry(tab, 1, "col-name");
+    assert_eq!(restored.text(), "score");
 }
 
 #[gtk4::test]
@@ -1442,7 +1582,11 @@ fn add_column_changes_one_item() {
     let after = column_rows(tab);
     assert_eq!(after.len(), 3);
     assert_eq!(after[..2], rows[..], "the rows already there were built again");
-    assert_eq!(column_row(tab, 2).title(), "column_1");
+    assert_eq!(summary_text(tab, 2, "col-summary-name"), "column_1");
+    assert_eq!(
+        tab.imp().columns_list.selected_row().as_ref(),
+        Some(&column_row(tab, 2))
+    );
 }
 
 /// Building the restored rows sets every control, which is no edit, and
@@ -1723,12 +1867,16 @@ fn answer_discard(window: &adw::Window, response: &str) {
 fn subtitle_updates_on_type_edit() {
     let harness = open_edit(postgres(), keyed_users());
     let tab = harness.tab();
-    let row = column_row(tab, 1);
-    let before = row.subtitle();
+    assert_eq!(summary_text(tab, 0, "col-summary-key"), "PK");
+    assert_eq!(summary_text(tab, 1, "col-summary-key"), "");
+    assert_eq!(summary_text(tab, 1, "col-summary-nullable"), "nullable");
 
     entry(tab, 1, "col-type").set_text("bigint");
+    entry(tab, 1, "col-default").set_text("7");
 
-    assert_eq!(row.subtitle(), "bigint · nullable", "was {before}");
+    assert_eq!(summary_text(tab, 1, "col-summary-type"), "bigint");
+    assert_eq!(summary_text(tab, 1, "col-summary-default"), "7");
+    assert_eq!(summary_text(tab, 1, "col-summary-nullable"), "nullable");
     assert!(harness.column(1).summary().starts_with("bigint"));
 }
 
@@ -1974,12 +2122,8 @@ fn icon_buttons_are_labelled_without_accelerator_hints() {
     wait_until(WAIT, || harness.page().as_deref() == Some("editor")).expect("the structure");
     drain_main_context();
     let tab = harness.tab();
-    for row in descendants(tab)
-        .into_iter()
-        .filter_map(|widget| widget.downcast::<adw::ExpanderRow>().ok())
-    {
-        row.set_expanded(true);
-    }
+    // Only the selected column's detail pane is mounted alongside the
+    // index and foreign key rows.
     let removes = descendants(tab)
         .into_iter()
         .filter(|widget| ["col-remove", "index-remove", "fk-remove"].contains(&widget.widget_name().as_str()))
@@ -1989,8 +2133,11 @@ fn icon_buttons_are_labelled_without_accelerator_hints() {
         .filter(|widget| widget.is::<gtk::MenuButton>())
         .count();
 
-    assert_eq!(removes, 4, "a column, index or foreign key row is missing");
+    assert_eq!(removes, 3, "a column, index or foreign key row is missing");
     assert!(suggestions > 0, "no column offers its suggested types");
+    assert_eq!(crate::test_support::unlabelled_icon_buttons(tab), Vec::<String>::new());
+    assert_eq!(crate::test_support::tooltips_with_keys(tab), Vec::<String>::new());
+    select_column(tab, 1);
     assert_eq!(crate::test_support::unlabelled_icon_buttons(tab), Vec::<String>::new());
     assert_eq!(crate::test_support::tooltips_with_keys(tab), Vec::<String>::new());
 }

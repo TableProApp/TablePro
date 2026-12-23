@@ -7,10 +7,11 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{gio, glib};
 use libadwaita as adw;
+use libadwaita::prelude::BinExt;
 use tablepro_session::Session;
 use tablepro_session::runtime::Tasks;
 
-use super::columns::build_column_row;
+use super::columns::{ColumnSizeGroups, build_column_detail, build_column_row, build_empty_column_detail};
 use super::context::StructureContext;
 use super::draft_column_object::DraftColumnObject;
 use super::fks::build_fk_row;
@@ -33,8 +34,6 @@ pub(super) struct LayoutInit<'a> {
     /// within.
     pub(super) schema: Option<String>,
     pub(super) mode: StructureMode,
-    /// The connection refuses writes, so Drop is not offered.
-    pub(super) read_only: bool,
     pub(super) session: &'a Arc<Session>,
     pub(super) tasks: &'a Tasks,
 }
@@ -58,20 +57,26 @@ pub(super) fn build(
     let imp = tab.imp();
     let (sql_buffer, theme_handler) = sql_preview_page(tab);
     let name_changed = name_row(tab, init.table, init.mode);
-    toolbar(tab, init.mode, init.read_only);
+    toolbar(tab);
     let stale_banner = load_pages(tab, init.mode);
-    columns_page(tab, context, stores.columns);
+    collapse_top_bars(tab);
+    let (show_column_detail, column_selection_changed) = columns_page(tab, context, stores.columns);
     indexes_page(tab, context, stores);
     foreign_keys_page(tab, context, stores, init.schema, init.session, init.tasks);
     let options = super::table_options::build(tab);
     StructureTabWidgets {
         inner_stack: imp.inner_stack.get(),
+        section_switcher: imp.section_switcher.get(),
         error_status: imp.error_status.get(),
         stale_banner,
         name_entry: imp.name_entry.get(),
         name_row: imp.name_row.get(),
         name_changed,
         columns_box: imp.columns_box.get(),
+        columns_split: imp.columns_split.get(),
+        columns_list: imp.columns_list.get(),
+        column_selection_changed,
+        show_column_detail,
         indexes_box: imp.indexes_box.get(),
         fks_box: imp.fks_box.get(),
         add_column_row: imp.add_column_row.get(),
@@ -82,7 +87,6 @@ pub(super) fn build(
         pending_label: imp.pending_label.get(),
         save_button: imp.save_button.get(),
         discard_button: imp.discard_button.get(),
-        drop_button: imp.drop_button.get(),
         saving_spinner: imp.saving_spinner.get(),
         stop_button: imp.stop_button.get(),
         _theme_handler: theme_handler,
@@ -138,19 +142,16 @@ fn name_row(tab: &StructureTab, table: &str, mode: StructureMode) -> glib::Signa
     })
 }
 
-/// A read-only connection is offered nothing that writes, as the
-/// sidebar's table menu offers no Drop Table on one.
-fn toolbar(tab: &StructureTab, mode: StructureMode, read_only: bool) {
+/// Connects the action bar's buttons; Drop Table lives in the More menu
+/// and runs through `structure.drop`.
+fn toolbar(tab: &StructureTab) {
     let imp = tab.imp();
-    imp.drop_button
-        .set_visible(matches!(mode, StructureMode::Edit) && !read_only);
     let on_click = |button: &gtk::Button, msg: fn() -> StructureTabInput| {
         let sender = tab.sender();
         button.connect_clicked(move |_| sender.input(msg()));
     };
     on_click(&imp.save_button, || SaveInput::Save.into());
     on_click(&imp.discard_button, || SaveInput::ConfirmDiscard.into());
-    on_click(&imp.drop_button, || TableInput::DropTableRequested.into());
     on_click(&imp.stop_button, || SaveInput::StopSaving.into());
 }
 
@@ -162,6 +163,7 @@ fn load_pages(tab: &StructureTab, mode: StructureMode) -> StaleBanner {
         StructureMode::New => "editor",
         StructureMode::Edit => "loading",
     });
+    imp.section_switcher.set_visible(matches!(mode, StructureMode::New));
     let sender = tab.sender();
     imp.retry_button
         .connect_clicked(move |_| sender.input(LoadInput::Retry));
@@ -169,18 +171,84 @@ fn load_pages(tab: &StructureTab, mode: StructureMode) -> StaleBanner {
     StaleBanner::new(imp.stale_banner.get(), move || sender.input(LoadInput::Retry))
 }
 
+/// A collapsed banner or hidden switcher still leaves a strip in the top
+/// bar, so the bar reveals only while one of them is shown.
+fn collapse_top_bars(tab: &StructureTab) {
+    let imp = tab.imp();
+    let sync: Rc<dyn Fn()> = {
+        let toolbar = imp.toolbar_view.downgrade();
+        let switcher = imp.section_switcher.downgrade();
+        let banner = imp.stale_banner.downgrade();
+        Rc::new(move || {
+            let (Some(toolbar), Some(switcher), Some(banner)) =
+                (toolbar.upgrade(), switcher.upgrade(), banner.upgrade())
+            else {
+                return;
+            };
+            toolbar.set_reveal_top_bars(switcher.is_visible() || banner.is_revealed());
+        })
+    };
+    sync();
+    let sync_switcher = sync.clone();
+    imp.section_switcher.connect_visible_notify(move |_| sync_switcher());
+    imp.stale_banner.connect_revealed_notify(move |_| sync());
+}
+
 /// Each list builds a row for an item from the item and the context
 /// alone, since the stores change while the tab's model is borrowed.
-fn columns_page(tab: &StructureTab, context: &Rc<RefCell<StructureContext>>, columns: &gio::ListStore) {
+fn columns_page(
+    tab: &StructureTab,
+    context: &Rc<RefCell<StructureContext>>,
+    columns: &gio::ListStore,
+) -> (Rc<dyn Fn(Option<&DraftColumnObject>)>, glib::SignalHandlerId) {
     let imp = tab.imp();
-    let (context, sender) = (context.clone(), tab.sender());
+    let groups = ColumnSizeGroups::new();
+    let list_context = context.clone();
     bind_list(&imp.columns_list, columns, move |column: &DraftColumnObject| {
-        build_column_row(column, &context.borrow(), &sender)
+        build_column_row(column, &list_context, &groups)
+    });
+    let show_column_detail: Rc<dyn Fn(Option<&DraftColumnObject>)> = {
+        let detail = imp.column_detail.downgrade();
+        let split = imp.columns_split.downgrade();
+        let context = context.clone();
+        let sender = tab.sender();
+        Rc::new(move |column| {
+            let (Some(detail), Some(split)) = (detail.upgrade(), split.upgrade()) else {
+                return;
+            };
+            match column {
+                Some(column) => {
+                    let pane = build_column_detail(column, &context.borrow(), &sender, &split);
+                    detail.set_child(Some(&pane));
+                }
+                None => {
+                    detail.set_child(Some(&build_empty_column_detail()));
+                }
+            }
+        })
+    };
+    show_column_detail(None);
+    let (columns_weak, show_detail) = (columns.downgrade(), show_column_detail.clone());
+    let selection_changed = imp.columns_list.connect_row_selected(move |_, row| {
+        let selected = row
+            .and_then(|row| u32::try_from(row.index()).ok())
+            .and_then(|position| columns_weak.upgrade()?.item(position))
+            .and_downcast::<DraftColumnObject>();
+        show_detail(selected.as_ref());
+    });
+    let split = imp.columns_split.downgrade();
+    imp.columns_list.connect_row_activated(move |_, _| {
+        if let Some(split) = split.upgrade()
+            && split.is_collapsed()
+        {
+            split.set_show_sidebar(true);
+        }
     });
     let sender = tab.sender();
     imp.add_column_row
         .connect_activated(move |_| sender.input(ColumnsInput::AddColumn));
     hide_with_add_row(&imp.add_column_row, &imp.add_column_list);
+    (show_column_detail, selection_changed)
 }
 
 /// The dialog takes the draft as it is when it opens: its columns, and

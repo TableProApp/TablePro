@@ -1,3 +1,4 @@
+use gtk4::prelude::ObjectExt;
 use tablepro_core::ddl::{DraftColumn, DraftType};
 
 use super::draft_column_object::{DraftColumnObject, UnparsedDefault};
@@ -16,11 +17,29 @@ impl StructureModel {
                     .to_owned();
                 let column = DraftColumn::new(self.placeholder_column_name(), DraftType::Typed(column_type));
                 self.columns.append(&DraftColumnObject::new(column));
+                let last = self.columns.n_items().saturating_sub(1);
+                self.select_column_at(Some(last), true);
+                self.widgets.columns_split.set_show_sidebar(true);
                 self.recompute_dirty_state(fx);
             }
             ColumnsInput::RemoveColumn(column) => {
                 if let Some(position) = self.columns.find(&column) {
+                    let previous = self.selected_column_position();
+                    let list = &self.widgets.columns_list;
+                    list.block_signal(&self.widgets.column_selection_changed);
                     self.columns.remove(position);
+                    let remaining = self.columns.n_items();
+                    let (next, refresh_detail) = if remaining == 0 {
+                        (None, true)
+                    } else {
+                        match previous {
+                            Some(sel) if sel < position => (Some(sel), false),
+                            Some(sel) if sel > position => (Some(sel - 1), false),
+                            _ => (Some(position.min(remaining - 1)), true),
+                        }
+                    };
+                    self.apply_column_selection(next, refresh_detail);
+                    list.unblock_signal(&self.widgets.column_selection_changed);
                     self.recompute_dirty_state(fx);
                 }
             }

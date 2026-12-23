@@ -3,22 +3,26 @@
 //!
 //! Layout (adw::ToolbarView, no internal HeaderBar):
 //!
-//!   ┌─ Content ────────────────────────────────────────────────┐
+//!   ┌─ Top bar ────────────────────────────────────────────────┐
+//!   │   Centred AdwInlineViewSwitcher: Columns | Indexes |     │
+//!   │     Foreign Keys | Options | SQL Preview                 │
+//!   │   (when stale) AdwBanner                                 │
+//!   ├─ Content ────────────────────────────────────────────────┤
 //!   │   (New mode) AdwPreferencesGroup { name entry }          │
-//!   │   Centred AdwViewSwitcher: Columns | Indexes | FKs |     │
-//!   │                            Options | SQL                 │
 //!   │ ┌─ ViewStack ─────────────────────────────────────────┐  │
-//!   │ │ Columns: boxed-list of AdwExpanderRow (per column,  │  │
-//!   │ │   header = Name + summary, body = Name/Type/Charset/│  │
-//!   │ │   Collation/Null/Default/PK/AutoInc rows), then an  │  │
-//!   │ │   Add Column row                                    │  │
+//!   │ │ Columns: AdwOverlaySplitView with a one-line boxed  │  │
+//!   │ │   list (name, type, nullable, default, key) + Add   │  │
+//!   │ │   Column row beside the selected column's detail    │  │
+//!   │ │   pane (Name, Type, Charset, Collation, Null,       │  │
+//!   │ │   Default, PK, AutoInc, Comment, Remove)            │  │
 //!   │ │ Indexes: boxed-list (Name, Cols, Unique, trash)     │  │
 //!   │ │ FKs: boxed-list (Name, Cols, Refs, RefCols, trash)  │  │
 //!   │ │ Options (where the engine has them): Character Set, │  │
 //!   │ │   Collation, Convert, Next Auto Increment           │  │
 //!   │ │ SQL Preview: SourceView5 (read-only, sql highlight) │  │
 //!   │ └─────────────────────────────────────────────────────┘  │
-//!   ├─ ActionBar { pending count | Discard | Save | Drop } ────┤
+//!   ├─ ActionBar { pending count | Stop | Discard | More |     │
+//!   │              Save }                                      │
 //!   └──────────────────────────────────────────────────────────┘
 //!
 //! The tab edits a draft started from the table's definition as one
@@ -192,7 +196,6 @@ impl StructureTab {
                 table: &init.table,
                 schema: init.schema.clone(),
                 mode: init.mode,
-                read_only,
                 session: &init.session,
                 tasks: &init.tasks,
             },
@@ -203,7 +206,7 @@ impl StructureTab {
                 foreign_keys: &foreign_keys,
             },
         );
-        tab.install_actions();
+        tab.install_actions(matches!(init.mode, StructureMode::Edit) && !read_only);
 
         let link_changes = init.session.link_changes();
         let model = StructureModel {
@@ -381,7 +384,6 @@ impl StructureTab {
         imp.action_bar.set_visible(false);
         for (control, target) in [
             (imp.pending_label.get().upcast::<gtk::Widget>(), details),
-            (imp.drop_button.get().upcast(), details),
             (imp.stop_button.get().upcast(), secondary),
             (imp.discard_button.get().upcast(), secondary),
             (imp.saving_spinner.get().upcast(), primary),
@@ -588,7 +590,7 @@ impl StructureModel {
     /// builds its rows once.
     fn show_draft(&mut self, draft: TableDraft) {
         self.table = draft.table;
-        replace_items(&self.columns, draft.columns.into_iter().map(DraftColumnObject::new));
+        self.replace_columns(draft.columns.into_iter().map(DraftColumnObject::new).collect());
         replace_items(&self.indexes, draft.indexes.into_iter().map(IndexObject::new));
         replace_items(
             &self.foreign_keys,
@@ -602,9 +604,50 @@ impl StructureModel {
     /// The lists build every row again, keeping the items, for rows
     /// whose controls depend on a context that changed.
     fn rebuild_rows(&self) {
-        replace_items(&self.columns, items::<DraftColumnObject>(&self.columns));
+        self.replace_columns(items::<DraftColumnObject>(&self.columns));
         replace_items(&self.indexes, items::<IndexObject>(&self.indexes));
         replace_items(&self.foreign_keys, items::<ForeignKeyObject>(&self.foreign_keys));
+    }
+
+    fn selected_column_position(&self) -> Option<u32> {
+        self.widgets
+            .columns_list
+            .selected_row()
+            .and_then(|row| u32::try_from(row.index()).ok())
+    }
+
+    fn apply_column_selection(&self, target: Option<u32>, refresh_detail: bool) {
+        let list = &self.widgets.columns_list;
+        match target.and_then(|pos| i32::try_from(pos).ok().and_then(|index| list.row_at_index(index))) {
+            Some(row) => list.select_row(Some(&row)),
+            None => list.unselect_all(),
+        }
+        if refresh_detail {
+            let selected = target
+                .and_then(|pos| self.columns.item(pos))
+                .and_downcast::<DraftColumnObject>();
+            (self.widgets.show_column_detail)(selected.as_ref());
+        }
+    }
+
+    fn select_column_at(&self, target: Option<u32>, refresh_detail: bool) {
+        let list = &self.widgets.columns_list;
+        list.block_signal(&self.widgets.column_selection_changed);
+        self.apply_column_selection(target, refresh_detail);
+        list.unblock_signal(&self.widgets.column_selection_changed);
+    }
+
+    /// Replace the columns store while keeping a valid row selected and
+    /// rebuilding the detail pane once.
+    fn replace_columns(&self, columns: Vec<DraftColumnObject>) {
+        let previous = self.selected_column_position();
+        let list = &self.widgets.columns_list;
+        list.block_signal(&self.widgets.column_selection_changed);
+        replace_items(&self.columns, columns);
+        let count = self.columns.n_items();
+        let target = (count > 0).then(|| previous.map_or(0, |pos| pos.min(count - 1)));
+        self.apply_column_selection(target, true);
+        list.unblock_signal(&self.widgets.column_selection_changed);
     }
 
     fn update(&mut self, msg: StructureTabInput, fx: &mut StructureEffects) {

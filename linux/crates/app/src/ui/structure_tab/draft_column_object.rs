@@ -1,6 +1,7 @@
 //! A column of the draft, as the Columns list holds it.
 
 use gtk4::glib;
+use gtk4::prelude::ObjectExt;
 use gtk4::subclass::prelude::*;
 use tablepro_core::ddl::DraftColumn;
 
@@ -31,19 +32,37 @@ impl DraftColumnObject {
         self.imp().column.borrow().clone()
     }
 
-    /// Change the column, and tell the rows bound to it when its name or
-    /// summary changed.
+    /// Change the column, and tell the rows bound to it when its name,
+    /// summary, or default changed.
     pub(crate) fn update(&self, change: impl FnOnce(&mut DraftColumn)) {
-        let (name, summary) = (self.name(), self.summary());
+        let (name, summary, default) = {
+            let draft = self.imp().column.borrow();
+            (draft.name.clone(), column_summary(&draft), draft.default.clone())
+        };
         change(&mut self.imp().column.borrow_mut());
         // The borrow has ended by now, since a bound row reads the
         // column back as it hears of the change.
-        if self.name() != name {
+        let (name_changed, summary_changed, default_changed) = {
+            let draft = self.imp().column.borrow();
+            (
+                draft.name != name,
+                column_summary(&draft) != summary,
+                draft.default != default,
+            )
+        };
+        if name_changed {
             self.notify_name();
         }
-        if self.summary() != summary {
+        if summary_changed {
             self.notify_summary();
         }
+        if name_changed || summary_changed || default_changed {
+            self.emit_by_name::<()>("changed", &[]);
+        }
+    }
+
+    pub(crate) fn connect_changed<F: Fn(&Self) + 'static>(&self, f: F) -> glib::SignalHandlerId {
+        self.connect_closure("changed", false, glib::closure_local!(move |column: &Self| f(column)))
     }
 
     pub(crate) fn unparsed_default(&self) -> Option<UnparsedDefault> {
