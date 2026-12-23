@@ -71,30 +71,35 @@ public sealed partial class WorkspaceView : IObjectCommands
     {
         if (ObjectFolders.HasRows(entry.Kind))
         {
-            UncoverTabs();
-            OpenTable(entry);
+            OpenAndFollow(() => OpenTable(entry));
         }
         else if (ObjectFolders.HasDefinition(entry.Kind))
         {
-            UncoverTabs();
-            OpenDefinition(entry);
+            OpenAndFollow(() => OpenDefinition(entry));
         }
         else if (entry.Kind == ObjectKind.Key)
         {
-            UncoverTabs();
-            OpenKey(entry);
+            OpenAndFollow(() => OpenKey(entry));
         }
         else
         {
             return false;
         }
 
-        FollowOpened();
         return true;
     }
 
-    // The tab can be in front already, so nothing says it was selected, while the tree shows a row picked since.
-    private void FollowOpened() => FollowActiveTab();
+    // A tab already in front is not selected again, while the tree can show a row picked since.
+    private void OpenAndFollow(Action open)
+    {
+        var front = _tabManager.SelectedItem;
+        UncoverTabs();
+        open();
+        if (ReferenceEquals(front, _tabManager.SelectedItem))
+        {
+            FollowActiveTab();
+        }
+    }
 
     void IObjectCommands.OpenInNewTab(ObjectEntry entry)
     {
@@ -102,26 +107,11 @@ public sealed partial class WorkspaceView : IObjectCommands
         AddTable(entry.Schema, entry.Name, entry.Kind, null, null);
     }
 
-    void IObjectCommands.ShowStructure(ObjectEntry entry)
-    {
-        UncoverTabs();
-        OpenTable(entry)?.ShowStructure();
-        FollowOpened();
-    }
+    void IObjectCommands.ShowStructure(ObjectEntry entry) => OpenAndFollow(() => OpenTable(entry)?.ShowStructure());
 
-    void IObjectCommands.ShowDdl(ObjectEntry entry)
-    {
-        UncoverTabs();
-        OpenTable(entry)?.ShowDdl();
-        FollowOpened();
-    }
+    void IObjectCommands.ShowDdl(ObjectEntry entry) => OpenAndFollow(() => OpenTable(entry)?.ShowDdl());
 
-    void IObjectCommands.OpenDiagram(string? schema)
-    {
-        UncoverTabs();
-        OpenDiagram(schema);
-        FollowOpened();
-    }
+    void IObjectCommands.OpenDiagram(string? schema) => OpenAndFollow(() => OpenDiagram(schema));
 
     void IObjectCommands.NewTable(string? schema)
     {

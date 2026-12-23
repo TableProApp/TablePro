@@ -130,8 +130,10 @@ public sealed partial class MainWindow
             return;
         }
 
+        var next = args.AddedItems.OfType<TabViewItem>().Select(TabManager.HolderOf).FirstOrDefault();
+        // The one that has the next tab too shows it below.
         foreach (var removed in args.RemovedItems.OfType<TabViewItem>()
-            .Select(WorkspaceView.HolderOf).OfType<WorkspaceView>().Distinct())
+            .Select(WorkspaceView.HolderOf).OfType<WorkspaceView>().Distinct().Where(each => !ReferenceEquals(each, next)))
         {
             removed.ShowActiveTabContent();
         }

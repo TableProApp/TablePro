@@ -321,6 +321,20 @@ public sealed class TableTabTests
     }
 
     [Fact]
+    public async Task ASortStoppedBeforeItsFirstRowKeepsTheNextPageOfOneCutForSize()
+    {
+        _session.CutAfter = 60;
+        await _tab.RunAsync();
+        _session.CutAfter = null;
+        _session.StopsAfter = 0;
+
+        await _tab.SortAsync(new GridSort(1, SortDirection.Descending));
+
+        Assert.True(_tab.Page.HasNext);
+        Assert.Equal(60, _tab.Page.NextOffset);
+    }
+
+    [Fact]
     public async Task ASortStoppedBeforeItsFirstRowStaysOnThePageShown()
     {
         await _tab.RunAsync();
