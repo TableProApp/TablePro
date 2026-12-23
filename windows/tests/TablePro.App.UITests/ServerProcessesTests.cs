@@ -74,7 +74,7 @@ public sealed partial class ShellTests
             () => app.TryFind("ProcessesQuestionStatement") is not null, AppSession.Wait, throwOnTimeout: false).Success);
 
         app.Find("ProcessesCancelButton").AsButton().Invoke();
-        app.FindByNamePrefix("Cancelled the query of session", app.Find("ProcessesNotice"));
+        app.FindByNamePrefix("Canceled the query of session", app.Find("ProcessesNotice"));
         Assert.True(Retry.WhileFalse(
             () => app.TryFind("ProcessesCancelButton") is { IsEnabled: false }
                 && app.TryFind("ProcessesTerminateButton") is { IsEnabled: true },

@@ -62,7 +62,7 @@ public sealed class AssistantTests
     }
 
     [Fact]
-    public void AConversationInAgentModeStaysWithItsProvider()
+    public void AConversationWithFullAccessStaysWithItsProvider()
     {
         var conversation = new AssistantConversation("system", []);
         Assert.True(conversation.MayGoTo(Anthropic));

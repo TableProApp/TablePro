@@ -8,7 +8,7 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// The designer on an empty draft, opened from New Table... Once the table is created the workspace opens it in this
+// The designer on an empty draft, opened from New table... Once the table is created the workspace opens it in this
 // tab's place (docs/decisions/0034-table-designer.md).
 public sealed partial class NewTableTabView : UserControl, IPaneContent, INewTableTabView
 {

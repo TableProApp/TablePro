@@ -63,7 +63,7 @@ public sealed partial class ShellTests
         app.Click(showAll, () => WholeFolderListed(app));
         Assert.Equal($"Tables: {LargeTableCount}", TextOfId(app, "ListHeaderText"));
         var back = app.Find("BackToTreeButton");
-        Assert.Equal("Back to the object tree", back.Name);
+        Assert.Equal("Back to all objects", back.Name);
         Assert.False(back.IsOffscreen);
         app.Screenshot("394-large-catalog-list");
 

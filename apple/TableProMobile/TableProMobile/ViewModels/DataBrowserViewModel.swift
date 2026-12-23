@@ -114,10 +114,12 @@ final class DataBrowserViewModel {
         PageNumberRange(totalRows: pagination.totalRows, pageSize: pagination.pageSize)
     }
 
+    // A memory trim drops rows from the head of the page, so this is the first row still held.
+    var firstRowNumber: Int { pagination.currentOffset + window.firstAbsoluteIndex + 1 }
+
     var paginationLabel: String {
         guard !buffer.isEmpty else { return "" }
-        // A memory trim drops rows from the head of the page, so the range starts at the first row still held.
-        let start = pagination.currentOffset + window.firstAbsoluteIndex + 1
+        let start = firstRowNumber
         let end = start + buffer.count - 1
         guard let total = pagination.totalRows else { return "\(start)-\(end)" }
         return Self.pageRangeLabel(start: start, end: end, total: total)

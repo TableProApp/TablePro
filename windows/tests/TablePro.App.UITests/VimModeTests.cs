@@ -18,7 +18,7 @@ public sealed partial class ShellTests
         using var app = AppSession.Launch(theme);
 
         app.Find("SettingsButton").AsButton().Invoke();
-        app.Find("SettingsPage");
+        app.ShowSettingsPage("Editor");
         var vim = app.Find("VimSwitch");
         Assert.Equal(ToggleState.Off, vim.Patterns.Toggle.Pattern.ToggleState.Value);
 

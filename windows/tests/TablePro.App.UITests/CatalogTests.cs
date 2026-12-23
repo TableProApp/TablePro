@@ -54,7 +54,7 @@ public sealed partial class ShellTests
         app.RightClick(app.FindByName("Genre", tree), () => app.TryFindMenuItem("Truncate...") is not null);
         app.Click(
             app.FindMenuItem("Truncate..."),
-            () => app.Window.FindFirstDescendant(condition => condition.ByName("Cannot truncate table")) is not null);
+            () => app.Window.FindFirstDescendant(condition => condition.ByName("Can't truncate table")) is not null);
         Assert.NotNull(app.Window.FindFirstDescendant(condition =>
             condition.ByAutomationId("CloseButton").And(condition.ByName("Close"))));
         app.Screenshot("101-truncate-refused");
@@ -129,14 +129,13 @@ public sealed partial class ShellTests
         app.FindByName("Track", tree).Patterns.ExpandCollapse.Pattern.Expand();
         var columns = app.FindByNamePrefix("Columns,", tree);
         columns.Patterns.ExpandCollapse.Pattern.Expand();
-        app.FindByName("TrackId", tree);
+        app.FindByNamePrefix("TrackId, INTEGER", tree);
         app.FindByNamePrefix("Indexes,", tree).Patterns.ExpandCollapse.Pattern.Expand();
         app.FindByNamePrefix("Foreign keys,", tree).Patterns.ExpandCollapse.Pattern.Expand();
-        Assert.NotNull(app.FindByNamePrefix("TrackId, INTEGER", tree));
         app.Screenshot("265-table-structure-in-tree");
 
         // A column opens its table on Structure.
-        app.Click(app.FindByName("TrackId", tree), () => app.TryFind("StructureSections") is { IsOffscreen: false });
+        app.Click(app.FindByNamePrefix("TrackId, INTEGER", tree), () => app.TryFind("StructureSections") is { IsOffscreen: false });
     }
 
     [Theory]

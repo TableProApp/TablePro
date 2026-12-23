@@ -47,6 +47,7 @@ public sealed partial class ShellTests
             AppSession.Wait,
             throwOnTimeout: false).Success;
         Assert.True(saved);
+        app.ShowSettingsPage("Updates");
         app.Find("AboutExpander");
     }
 
@@ -173,7 +174,7 @@ public sealed partial class ShellTests
         app.OpenSampleFromHelp();
         app.FindByName("Track", app.Find("ObjectTree"));
         var toggle = app.Find("SidebarToggleButton");
-        Assert.Equal("Object pane", toggle.Name);
+        Assert.Equal("Objects", toggle.Name);
         Assert.Equal(ToggleState.On, toggle.Patterns.Toggle.Pattern.ToggleState.Value);
 
         // A real click, since the title bar keeps a click for itself outside the areas it lets through.
@@ -195,12 +196,15 @@ public sealed partial class ShellTests
         app.FindByName("Track", app.Find("ObjectTree"));
         app.Click(app.Find("FileMenu"), () => app.TryFind("MenuSettings") is not null);
         app.Click(app.Find("MenuSettings"), () => app.TryFind("SettingsPage") is not null);
+        app.ShowSettingsPage("Editor");
         app.Find("ShortcutsCard").Patterns.Invoke.Pattern.Invoke();
         Assert.True(Retry.WhileFalse(
             () => app.TryFind("SettingsPage") is null, AppSession.Wait, throwOnTimeout: false).Success);
 
         app.Click(app.Find("FileMenu"), () => app.TryFind("MenuSettings") is not null);
         app.Click(app.Find("MenuSettings"), () => app.TryFind("SettingsPage") is not null);
+        // It comes back on the page the sub-page opened from.
+        app.Find("ShortcutsCard");
     }
 
     [Theory]

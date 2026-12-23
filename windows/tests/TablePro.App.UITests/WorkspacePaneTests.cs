@@ -84,8 +84,8 @@ public sealed partial class ShellTests
         app.FindByName("Album", app.Find("ObjectTree"));
         Resize(app.Window, NarrowWidth, 760);
 
-        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Show query history") is not null);
-        app.Click(app.FindMenuItem("Show query history"), () => app.TryFind("HistorySearch") is { IsOffscreen: false });
+        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Query history") is not null);
+        app.Click(app.FindMenuItem("Query history"), () => app.TryFind("HistorySearch") is { IsOffscreen: false });
 
         app.Screenshot("432-history-over");
         AssertInside(app.Window, app.Find("HistorySearch"));
