@@ -130,9 +130,7 @@ impl JsonView {
         state.pending.take();
         state.stale.show(presentation.stale.as_ref());
         // The page also stands while the JSON is made, which has no Stop.
-        state
-            .stop
-            .set_visible(presentation.tab_loading && matches!(presentation.page, ContentPage::Spinner));
+        let can_stop = presentation.tab_loading && matches!(presentation.page, ContentPage::Spinner);
         match presentation.page {
             ContentPage::Spinner => {
                 state.clear();
@@ -146,6 +144,8 @@ impl JsonView {
                 state.start_next();
             }
         }
+        // Last, so the error page takes the focus from Stop while Stop still has it.
+        state.stop.set_visible(can_stop);
     }
 
     pub(super) fn shutdown(&self) {
