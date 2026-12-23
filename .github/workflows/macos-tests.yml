@@ -7,6 +7,10 @@ on:
         description: Also compile every plugin and check the PluginKit ABI.
         type: boolean
         required: true
+      ui:
+        description: Also run the UI test plan.
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -117,7 +121,7 @@ jobs:
 
       # Runs even after a unit failure, so one round trip reports both plans.
       - name: Run the UI test plan
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.ui && steps.build.outcome == 'success' }}
         run: |
           set -o pipefail
           xcodebuild test-without-building \

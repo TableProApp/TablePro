@@ -39,6 +39,7 @@ jobs:
     uses: ./.github/workflows/macos-tests.yml
     with:
       plugins: true
+      ui: true
 
   ios:
     uses: ./.github/workflows/ios-tests.yml

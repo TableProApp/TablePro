@@ -28,6 +28,7 @@ Each workflow file says what it runs and when. Read it before you change it.
 - `scripts/ci/detect-changed-paths.sh <suite>` decides which jobs a change needs. When a job starts reading a new path, add it there.
 - On a push, a change is compared with the last push to that branch that passed. A run you start by hand never counts as one.
 - Linux, core and Windows jobs don't run for `release/**`.
+- A pull request that changes only the core skips the macOS UI plan (`macos-ui`). The push to `main` runs it.
 - Three suite names say less than they do: `linux-deps` also checks the oldest Rust version and the Arm Flatpak, `release` is what the nightly release build reads, and `shipped` is `release` without `.github/`.
 
 ## Writing a workflow
