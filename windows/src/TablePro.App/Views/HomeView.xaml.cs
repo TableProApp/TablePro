@@ -408,10 +408,12 @@ public sealed partial class HomeView : UserControl
         _workbench.EngineName(connection.EngineId),
         ConnectionSearch.Describe(connection, _workbench.IsFileEngine(connection.EngineId)));
 
-    // An import's clear of the search was built before the box raised this.
-    private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => ShowSearch();
+
+    // An import's clear of the search was built before the box raised its change.
+    private void ShowSearch()
     {
-        if (sender.Text != _shownQuery)
+        if (LibrarySearch.Text != _shownQuery)
         {
             Rebuild();
         }
@@ -420,6 +422,8 @@ public sealed partial class HomeView : UserControl
     // Enter in the search box connects to the first match, as on Linux and macOS.
     private void OnSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
+        // The box reports a change 150 ms after the last key and Enter at once, so the rows can be an earlier search's.
+        ShowSearch();
         var first = Flatten(Items)
             .Select(item => item.Node)
             .FirstOrDefault(node => node.Connection is not null || node.TeamConnection is not null);
