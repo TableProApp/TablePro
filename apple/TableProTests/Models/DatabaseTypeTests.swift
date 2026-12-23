@@ -161,6 +161,20 @@ struct DatabaseTypeTests {
         #expect(DatabaseType.trino.requiresCACertificate(for: .required) == false)
     }
 
+    @Test("The form offers a client certificate only where the driver sends it", arguments: [
+        (DatabaseType.elasticsearch, true), (.influxdb, true), (.surrealdb, true), (.typesense, true), (.weaviate, true),
+        (.teradata, false), (.mssql, false)
+    ])
+    func testClientCertificateSupport(type: DatabaseType, isSupported: Bool) {
+        #expect(type.supportsClientCertificates == isSupported)
+    }
+
+    @Test("InfluxDB checks a public certificate with Verify Identity and no CA file")
+    func testInfluxDBSystemTrust() {
+        #expect(DatabaseType.influxdb.requiresCACertificate(for: .verifyIdentity) == false)
+        #expect(DatabaseType.influxdb.requiresCACertificate(for: .verifyCa) == true)
+    }
+
     @Test("Unknown type round-trips via rawValue")
     func testUnknownTypeRoundTrip() {
         #expect(DatabaseType(rawValue: "FutureDB").rawValue == "FutureDB")

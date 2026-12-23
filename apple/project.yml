@@ -896,6 +896,7 @@ targets:
       folder: ClickHouseDriverPlugin
     sources:
       - Plugins/SharedHTTP
+      - Plugins/SharedTLS
     dependencies:
       - package: TableProCore
         product: TableProTestSupport
@@ -1128,6 +1129,8 @@ targets:
     templateAttributes:
       folder: ElasticsearchDriverPlugin
       principalClass: ElasticsearchPlugin
+    sources:
+      - Plugins/SharedTLS
     dependencies:
       - package: TableProCore
         product: TableProElasticsearchCore
@@ -1135,6 +1138,8 @@ targets:
         product: TableProNumberFormatting
       - package: TableProCore
         product: TableProDocumentPath
+      - package: TableProCore
+        product: TableProTLSClientIdentity
 
   EtcdDriverPlugin:
     templates: [DriverPlugin]
@@ -1343,9 +1348,13 @@ targets:
     templateAttributes:
       folder: SurrealDBDriverPlugin
       principalClass: SurrealDBPlugin
+    sources:
+      - Plugins/SharedTLS
     dependencies:
       - package: TableProCore
         product: TableProNumberFormatting
+      - package: TableProCore
+        product: TableProTLSClientIdentity
 
   TeradataDriver:
     templates: [DriverPlugin]
@@ -1372,11 +1381,15 @@ targets:
     templateAttributes:
       folder: TypesenseDriverPlugin
       principalClass: TypesensePlugin
+    sources:
+      - Plugins/SharedTLS
     dependencies:
       - package: TableProCore
         product: TableProNumberFormatting
       - package: TableProCore
         product: TableProDocumentPath
+      - package: TableProCore
+        product: TableProTLSClientIdentity
 
   BigtableDriverPlugin:
     templates: [DriverPlugin]
@@ -1428,20 +1441,28 @@ targets:
     templateAttributes:
       folder: WeaviateDriverPlugin
       principalClass: WeaviatePlugin
+    sources:
+      - Plugins/SharedTLS
     dependencies:
       - package: TableProCore
         product: TableProWeaviateCore
       - package: TableProCore
         product: TableProWeaviateClient
+      - package: TableProCore
+        product: TableProTLSClientIdentity
 
   InfluxDBDriverPlugin:
     templates: [DriverPlugin]
     templateAttributes:
       folder: InfluxDBDriverPlugin
       principalClass: InfluxDBPlugin
+    sources:
+      - Plugins/SharedTLS
     dependencies:
       - package: TableProCore
         product: TableProInfluxDBCore
+      - package: TableProCore
+        product: TableProTLSClientIdentity
 
 # Every plugin is in exactly one of BundledPlugins (embedded in the app) and RegistryPlugins (each
 # release publishes it); scripts/ci/check-plugin-manifest.py enforces it. AllPlugins compiles both.

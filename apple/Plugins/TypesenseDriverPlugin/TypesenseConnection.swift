@@ -75,11 +75,10 @@ internal final class TypesenseConnection: @unchecked Sendable {
         }
         self.baseURL = url
         self.apiKey = config.additionalFields[TypesensePlugin.apiKeyFieldId] ?? config.password
-        let skipTLSVerify = (config.additionalFields[TypesensePlugin.skipTLSVerifyFieldId] == "true")
-            || (config.ssl.isEnabled && !config.ssl.verifiesCertificate)
-        self.tlsDelegate = PluginServerTrustDelegate(
-            skipsVerification: skipTLSVerify,
-            serverTrust: try skipTLSVerify ? nil : PluginServerTrust.make(for: config.ssl, serverName: config.tunneledServerName)
+        self.tlsDelegate = try PluginServerTrustDelegate(
+            ssl: config.ssl,
+            skipsVerification: config.additionalFields[TypesensePlugin.skipTLSVerifyFieldId] == "true",
+            serverName: config.tunneledServerName
         )
         self.connectTimeoutMilliseconds = PluginConnectTimeout.milliseconds(
             in: config.additionalFields,

@@ -109,6 +109,89 @@ struct PluginServerTrustDelegateTests {
         #expect(delegate.takeRefusal() == nil)
     }
 
+    private func withFiles<Result>(_ pems: [String], _ body: ([String]) throws -> Result) throws -> Result {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tls-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let paths = try pems.enumerated().map { index, pem in
+            let file = folder.appendingPathComponent("\(index).pem")
+            try TLSTestFixtures.data(pem).write(to: file)
+            return file.path
+        }
+        return try body(paths)
+    }
+
+    @Test("The CA file from the SSL settings is the only authority, and the certificate has to name the server")
+    func checksAgainstTheChosenCA() throws {
+        try withFiles([TLSTestFixtures.serverNameCACertificate, TLSTestFixtures.caCertificate]) { paths in
+            func disposition(_ mode: SSLMode, ca: String, serverName: String) throws -> URLSession.AuthChallengeDisposition {
+                let delegate = try PluginServerTrustDelegate(
+                    ssl: SSLConfiguration(mode: mode, caCertificatePath: ca),
+                    skipsVerification: false,
+                    serverName: serverName
+                )
+                return answer(delegate, trust: try trust(TLSTestFixtures.databaseServerCertificate)).disposition
+            }
+            #expect(try disposition(.verifyIdentity, ca: paths[0], serverName: "db.example.com") == .useCredential)
+            #expect(try disposition(.verifyCa, ca: paths[0], serverName: "other.example.com") == .useCredential)
+            #expect(try disposition(.verifyIdentity, ca: paths[0], serverName: "other.example.com") == .cancelAuthenticationChallenge)
+            #expect(try disposition(.verifyCa, ca: paths[1], serverName: "db.example.com") == .cancelAuthenticationChallenge)
+        }
+    }
+
+    @Test("Verify CA without a CA file is refused, unless the driver's own toggle skips the check")
+    func verifyCANeedsItsFile() throws {
+        let ssl = SSLConfiguration(mode: .verifyCa)
+
+        #expect(throws: PluginServerTrustError.verifyCANeedsCertificate) {
+            try PluginServerTrustDelegate(ssl: ssl, skipsVerification: false, serverName: nil)
+        }
+        #expect(throws: Never.self) {
+            try PluginServerTrustDelegate(ssl: ssl, skipsVerification: true, serverName: nil)
+        }
+    }
+
+    @Test("The client certificate is sent when the server asks, in every mode that encrypts", arguments: SSLMode.allCases)
+    func sendsTheClientCertificate(mode: SSLMode) throws {
+        let files = [
+            TLSTestFixtures.serverNameCACertificate, TLSTestFixtures.clientCertificate, TLSTestFixtures.clientKeyPKCS8
+        ]
+        let delegate = try withFiles(files) { paths in
+            try PluginServerTrustDelegate(
+                ssl: SSLConfiguration(
+                    mode: mode,
+                    caCertificatePath: paths[0],
+                    clientCertificatePath: paths[1],
+                    clientKeyPath: paths[2]
+                ),
+                skipsVerification: false,
+                serverName: nil
+            )
+        }
+        let answered = answer(delegate, method: NSURLAuthenticationMethodClientCertificate, trust: nil)
+
+        #expect(answered.disposition == (mode == .disabled ? .performDefaultHandling : .useCredential))
+        #expect((answered.credential?.identity != nil) == (mode != .disabled))
+    }
+
+    @Test("A client certificate without its key, or with one that is not a key, is refused before any request")
+    func refusesAnUnusableClientCertificate() throws {
+        try withFiles([TLSTestFixtures.clientCertificate]) { paths in
+            func refusal(key: String) -> String? {
+                do {
+                    _ = try PluginClientCertificate.credential(
+                        for: SSLConfiguration(mode: .required, clientCertificatePath: paths[0], clientKeyPath: key)
+                    )
+                    return nil
+                } catch {
+                    return error.localizedDescription
+                }
+            }
+            #expect(refusal(key: " ") == PluginClientCertificateError.needsKey.message)
+            #expect(refusal(key: paths[0])?.contains(paths[0]) == true)
+        }
+    }
+
     @Test("A challenge for anything but the server's certificate gets no answer of its own", arguments: [
         NSURLAuthenticationMethodClientCertificate, NSURLAuthenticationMethodHTTPBasic
     ])

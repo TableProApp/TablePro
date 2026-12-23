@@ -57,7 +57,8 @@ internal final class WeaviatePluginDriver: PluginDatabaseDriver, @unchecked Send
         let transport = URLSessionWeaviateTransport(
             resourceTimeout: HttpQueryTimeout.sessionResourceTimeout,
             skipTLSVerify: skipTLS,
-            serverTrustCheck: serverTrustCheck
+            serverTrustCheck: serverTrustCheck,
+            clientCredential: try PluginClientCertificate.credential(for: config.ssl)
         )
         let client = WeaviateClient(
             settings: settings,
