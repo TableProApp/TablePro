@@ -28,6 +28,9 @@ public sealed partial class LocalizationTests
 
     private static readonly Lazy<Dictionary<string, string>> s_strings = new(ReadStrings);
 
+    private static readonly Lazy<string> s_wordList =
+        new(() => File.ReadAllText(Path.Combine(Sources, "..", "docs", "wording.md")));
+
     [Fact]
     public void XamlTypesNoWordsOfItsOwn()
     {
@@ -225,6 +228,73 @@ public sealed partial class LocalizationTests
         Assert.Empty(missing);
     }
 
+    // docs/wording.md holds both lists, so a form is refused, or a name let through, by writing it there.
+    [Fact]
+    public void NoStringUsesAFormTheWordListReplaces()
+    {
+        var forms = WordListRow().Matches(s_wordList.Value)
+            .SelectMany(row => InBackticks().Matches(row.Groups["not"].Value))
+            .Select(match => match.Groups["text"].Value)
+            .ToList();
+        var found = forms
+            .Select(form => (Form: form, Pattern: WholeWords(form)))
+            .SelectMany(banned => s_strings.Value
+                .Where(entry => banned.Pattern.IsMatch(entry.Value))
+                .Select(entry => $"{entry.Key} says \"{banned.Form}\": {entry.Value}"))
+            .ToList();
+
+        Assert.Contains("retry", forms);
+        Assert.Empty(found);
+    }
+
+    // A label is a string of up to four words; a longer one can name a command or a setting in passing.
+    [Fact]
+    public void ALabelIsInSentenceCase()
+    {
+        var names = KeptName().Matches(s_wordList.Value).Select(match => match.Groups["text"].Value).ToList();
+        var found = s_strings.Value
+            // A key is named as it's printed, and a palette hint is a key and what it does.
+            .Where(entry => !entry.Key.StartsWith("Key_", StringComparison.Ordinal)
+                && !entry.Key.StartsWith("PaletteHint", StringComparison.Ordinal))
+            .Where(entry =>
+            {
+                var label = names.Aggregate(
+                    entry.Value,
+                    (text, name) => text.Replace(name, "name", StringComparison.Ordinal));
+                return label.Split(' ').Length <= 4 && CapitalInside().IsMatch(label);
+            })
+            .Select(entry => $"{entry.Key}: {entry.Value}")
+            .ToList();
+
+        Assert.Contains("Team Library", names);
+        Assert.Empty(found);
+    }
+
+    [Fact]
+    public void EveryLevelOfTheAssistantHasItsNameAndDescription()
+    {
+        var missing = Enum.GetNames<AssistantLevel>()
+            .SelectMany(level => new[] { "AssistantPermission_" + level, "AssistantPermissionDescription_" + level })
+            .Where(name => !s_strings.Value.ContainsKey(name))
+            .ToList();
+
+        Assert.Empty(missing);
+    }
+
+    [Fact]
+    public void APaneHasOneNameInTheMenuAndInTheShortcuts()
+    {
+        var strings = s_strings.Value;
+
+        Assert.Equal(strings["MenuShowObjects.Text"], strings["ShortcutName_toggleTableBrowser"]);
+        Assert.Equal(strings["MenuShowHistory.Text"], strings["ShortcutName_toggleHistory"]);
+        Assert.Equal(strings["HistoryHeader.Text"], strings["MenuShowHistory.Text"]);
+        Assert.Equal(strings["SavedQueriesHeader.Text"], strings["MenuShowSavedQueries.Text"]);
+        Assert.Equal(strings["AssistantHeader.Text"], strings["MenuShowAssistant.Text"]);
+        Assert.Equal(strings["AssistantHeader.Text"], strings["AssistantPage.Content"]);
+        Assert.Equal(strings["AssistantHeader.Text"], strings["AiPolicyCard.Header"]);
+    }
+
     [Fact]
     public void ThePackageNamesItselfFromTheStrings()
     {
@@ -264,6 +334,13 @@ public sealed partial class LocalizationTests
             data => data.Attribute("name")!.Value,
             data => data.Element("value")?.Value ?? string.Empty,
             StringComparer.OrdinalIgnoreCase);
+
+    // As the list writes it or with a capital first letter. SQL keeps its own words, as in "is not NULL".
+    private static Regex WholeWords(string form)
+    {
+        var words = $"(?:{Regex.Escape(form)}|{Regex.Escape(char.ToUpperInvariant(form[0]) + form[1..])})";
+        return new Regex(char.IsLetter(form[0]) ? $@"\b{words}\b(?! NULL)" : words, RegexOptions.CultureInvariant);
+    }
 
     private static bool HasWords(string text) => text.Any(char.IsLetter);
 
@@ -310,4 +387,17 @@ public sealed partial class LocalizationTests
 
     [GeneratedRegex(@"\{[^{}]*\}")]
     private static partial Regex Hole();
+
+    [GeneratedRegex(@"^\|[^|\n]*\|(?<not>[^|\n]*)\|\s*$", RegexOptions.Multiline)]
+    private static partial Regex WordListRow();
+
+    [GeneratedRegex("`(?<text>[^`]+)`")]
+    private static partial Regex InBackticks();
+
+    [GeneratedRegex("^- `(?<text>[^`]+)`", RegexOptions.Multiline)]
+    private static partial Regex KeptName();
+
+    // A capital after a full stop or a colon starts a sentence of its own.
+    [GeneratedRegex(@"(?<=[^\s.?!:] )[A-Z][a-z]")]
+    private static partial Regex CapitalInside();
 }

@@ -22,8 +22,8 @@ public sealed partial class ShellTests
             VirtualKeyShort.ENTER);
 
         // The history keeps a run once its tab is idle, so the pane showing it means the palette can read it.
-        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Show query history") is not null);
-        app.Click(app.FindMenuItem("Show query history"), () => app.TryFind("HistoryList") is { IsOffscreen: false });
+        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Query history") is not null);
+        app.Click(app.FindMenuItem("Query history"), () => app.TryFind("HistoryList") is { IsOffscreen: false });
         app.FindByNamePrefix(Past, app.Find("HistoryList"));
 
         app.Click(app.Find("FileMenu"), () => app.TryFind("MenuCommandPalette") is not null);

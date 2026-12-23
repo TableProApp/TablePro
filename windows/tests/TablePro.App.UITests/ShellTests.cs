@@ -174,7 +174,7 @@ public sealed partial class ShellTests
         app.OpenSampleFromHelp();
         app.FindByName("Track", app.Find("ObjectTree"));
         var toggle = app.Find("SidebarToggleButton");
-        Assert.Equal("Object pane", toggle.Name);
+        Assert.Equal("Objects", toggle.Name);
         Assert.Equal(ToggleState.On, toggle.Patterns.Toggle.Pattern.ToggleState.Value);
 
         // A real click, since the title bar keeps a click for itself outside the areas it lets through.

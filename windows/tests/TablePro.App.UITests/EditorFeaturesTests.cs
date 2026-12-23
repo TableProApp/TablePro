@@ -86,13 +86,13 @@ public sealed partial class ShellTests
         var editor = app.FindEditor("Query 1");
         Assert.Equal(1, VisibleRuns(editor));
 
-        app.RightClick(editor, () => app.TryFindMenuItem("Fold All") is not null);
-        app.FindMenuItem("Fold All").Patterns.Invoke.Pattern.Invoke();
+        app.RightClick(editor, () => app.TryFindMenuItem("Fold all") is not null);
+        app.FindMenuItem("Fold all").Patterns.Invoke.Pattern.Invoke();
         Assert.True(Retry.WhileFalse(() => VisibleRuns(editor) == 2, AppSession.Wait, throwOnTimeout: false).Success);
         app.Screenshot("135-folded");
 
-        app.RightClick(editor, () => app.TryFindMenuItem("Unfold All") is not null);
-        app.FindMenuItem("Unfold All").Patterns.Invoke.Pattern.Invoke();
+        app.RightClick(editor, () => app.TryFindMenuItem("Unfold all") is not null);
+        app.FindMenuItem("Unfold all").Patterns.Invoke.Pattern.Invoke();
         Assert.True(Retry.WhileFalse(() => VisibleRuns(editor) == 1, AppSession.Wait, throwOnTimeout: false).Success);
     }
 

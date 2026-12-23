@@ -1,6 +1,5 @@
 using System.Text.Json;
 using FlaUI.Core.AutomationElements;
-using FlaUI.Core.Definitions;
 using FlaUI.Core.Tools;
 using TablePro.Testing;
 
@@ -32,9 +31,15 @@ public sealed partial class ShellTests
 
     private static void ShowAssistant(AppSession app)
     {
-        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Show AI assistant") is { IsEnabled: true });
+        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Assistant") is { IsEnabled: true });
         // The pane is a UserControl, which UI Automation does not list, so its Close button stands for it.
-        app.Click(app.FindMenuItem("Show AI assistant"), () => app.TryFind("AssistantCloseButton") is { IsOffscreen: false });
+        app.Click(app.FindMenuItem("Assistant"), () => app.TryFind("AssistantCloseButton") is { IsOffscreen: false });
+    }
+
+    private static bool OffersTools(string request)
+    {
+        using var body = JsonDocument.Parse(request);
+        return body.RootElement.TryGetProperty("tools", out _);
     }
 
     private static string WaitForCode(AppSession app) =>
@@ -90,6 +95,7 @@ public sealed partial class ShellTests
         app.OpenSampleFromHelp();
         app.FindByName("Track", app.Find("ObjectTree"));
         ShowAssistant(app);
+        Assert.Equal("Permission: Schema only", app.Find("AssistantPermissionButton").Name);
         Assert.StartsWith("Questions go to the server at 127.0.0.1", AppSession.TextOf(app.Find("AssistantEmptyText")), StringComparison.Ordinal);
         app.Screenshot("141-assistant-empty");
 
@@ -97,7 +103,7 @@ public sealed partial class ShellTests
         app.Click(app.Find("AssistantSendButton"), () => app.TryFind("AssistantConsentText") is not null);
         var consent = AppSession.TextOf(app.Find("AssistantConsentText"));
         Assert.Contains("“Chinook (Sample)” to the server at 127.0.0.1", consent, StringComparison.Ordinal);
-        Assert.Contains("If you turn on Agent mode, it also sends the rows it reads", consent, StringComparison.Ordinal);
+        Assert.Contains("With Full access, it also sends the rows it reads", consent, StringComparison.Ordinal);
         Assert.Empty(server.Seen);
         app.Screenshot("142-assistant-consent");
         app.PressDialogButton("Allow");
@@ -112,6 +118,7 @@ public sealed partial class ShellTests
         var system = messages[0].GetProperty("content").GetString() ?? string.Empty;
         Assert.Contains("\"Track\" (\"TrackId\" INTEGER primary key", system, StringComparison.Ordinal);
         Assert.DoesNotContain("For Those About To Rock", request.Body, StringComparison.Ordinal);
+        Assert.False(OffersTools(request.Body));
 
         app.Click(app.Find("AssistantInsertCode"), () => AppSession.EditorText(app.FindEditor("Query 1")).Contains("GROUP BY", StringComparison.Ordinal));
     }
@@ -147,7 +154,7 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
-    public void AgentModeAsksBeforeItUsesAnotherConnectionAndNamesItInAWritesQuestion(string theme)
+    public void FullAccessAsksBeforeItUsesAnotherConnectionAndNamesItInAWritesQuestion(string theme)
     {
         const string rename = "UPDATE Genre SET Name = 'Rock music' WHERE GenreId = 1";
         using var server = new FakeAiServer(AssistantReply);
@@ -172,9 +179,10 @@ public sealed partial class ShellTests
         app.OpenSampleFromHelp();
         app.FindByName("Track", app.Find("ObjectTree"));
         ShowAssistant(app);
+        app.Click(app.Find("AssistantPermissionButton"), () => app.TryFindMenuItem("Full access") is not null);
         app.Click(
-            app.Find("AssistantAgentToggle"),
-            () => app.Find("AssistantAgentToggle").Patterns.Toggle.Pattern.ToggleState.Value == ToggleState.On);
+            app.FindMenuItem("Full access"),
+            () => app.Find("AssistantPermissionButton").Name == "Permission: Full access");
         server.ToolCalls.Enqueue(new("execute_query", new { connection_id = payroll, query = rename }));
 
         app.Find("AssistantComposer").AsTextBox().Text = "Rename the Rock genre in Payroll.";
@@ -194,6 +202,7 @@ public sealed partial class ShellTests
 
         WaitForCode(app);
         Assert.Equal(2, server.Seen.Count);
+        Assert.True(OffersTools(server.Seen[0].Body));
         Assert.DoesNotContain("user_cancelled", server.Seen[1].Body, StringComparison.Ordinal);
     }
 
