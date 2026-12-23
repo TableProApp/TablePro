@@ -119,7 +119,11 @@ extension MainContentCommandActions {
     func runMaintenanceOperation(_ operation: PluginMaintenanceOperation) {
         guard coordinator?.admitsSheetCommand() == true, let ref = selectedObjectRef else { return }
         coordinator?.showMaintenanceSheet(
-            operation: operation, tableName: ref.table.name, database: ref.database, schema: ref.qualifyingSchema
+            operation: operation,
+            tableName: ref.table.name,
+            database: ref.database,
+            schema: ref.qualifyingSchema,
+            isTemporary: ref.table.isTemporary
         )
     }
 

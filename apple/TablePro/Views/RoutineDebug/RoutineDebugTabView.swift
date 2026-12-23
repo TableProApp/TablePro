@@ -125,6 +125,7 @@ internal struct RoutineDebugBar: View {
             Text(controller.statusText)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .help(controller.statusText)
                 .accessibilityIdentifier("routine-debug-status")
             if let error = controller.inspectionError {
                 Text(error)

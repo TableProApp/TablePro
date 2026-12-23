@@ -73,7 +73,7 @@ struct TableHealthView: View {
     private var notices: some View {
         ForEach(viewModel.notices) { notice in
             NoticeBar(
-                severity: .warning,
+                severity: .error,
                 message: notice.title,
                 detail: notice.detail,
                 actions: [

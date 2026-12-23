@@ -71,7 +71,8 @@ extension DatabaseTreeOutlineCoordinator {
                     operation: operation,
                     tableName: tableName,
                     database: ref.database,
-                    schema: ref.qualifyingSchema
+                    schema: ref.qualifyingSchema,
+                    isTemporary: ref.table.isTemporary
                 )
             }
         case .truncateTables(let targets, let ref):

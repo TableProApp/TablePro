@@ -458,10 +458,11 @@ extension MainContentCoordinator {
         operation: PluginMaintenanceOperation,
         tableName: String,
         database: String? = nil,
-        schema: String? = nil
+        schema: String? = nil,
+        isTemporary: Bool = false
     ) {
         activeSheet = .maintenance(
-            operation: operation, tableName: tableName, database: database, schema: schema
+            operation: operation, tableName: tableName, database: database, schema: schema, isTemporary: isTemporary
         )
     }
 
@@ -485,13 +486,21 @@ extension MainContentCoordinator {
         ) ?? []
     }
 
+    // On a connection of its own where one reaches the database, as a structure change is: a long run would hold every
+    // query on the session behind it. A temporary table, like SQLite's temp schema, exists only on the session's.
+    nonisolated static func maintenanceScope(_ scope: DatabaseScope, isTemporary: Bool) -> DatabaseScope {
+        let isInTemporarySchema = scope.schema?.caseInsensitiveCompare("temp") == .orderedSame
+        return isTemporary || isInTemporarySchema ? scope.sessionBound : scope
+    }
+
     // A scoped lease on the object's own database: a cross-database tab can pin the shared handle elsewhere.
     func runMaintenance(
         operation: PluginMaintenanceOperation,
         tableName: String?,
         options: [String: String],
         database: String? = nil,
-        schema: String? = nil
+        schema: String? = nil,
+        isTemporary: Bool = false
     ) async -> MaintenanceOutcome {
         let statements = maintenancePreview(
             operation: operation, tableName: tableName, schema: schema, options: options
@@ -524,10 +533,7 @@ extension MainContentCoordinator {
         let started = ContinuousClock.now
         do {
             var results: [QueryResult] = []
-            // On a connection of its own where one reaches the database, as a structure change is: a long run would
-            // hold every query on the session behind it. SQLite's temp schema exists only on the session's.
-            let isTemporary = scope.schema?.caseInsensitiveCompare("temp") == .orderedSame
-            let runScope = isTemporary ? scope.sessionBound : scope
+            let runScope = Self.maintenanceScope(scope, isTemporary: isTemporary)
             let route = DatabaseManager.shared.schemaChangeRoute(for: runScope)
             for sql in statements {
                 try Task.checkCancellation()

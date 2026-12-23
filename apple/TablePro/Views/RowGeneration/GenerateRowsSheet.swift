@@ -56,7 +56,7 @@ internal struct GenerateRowsSheet: View {
                 outcome: outcome,
                 tableName: session.tableName,
                 seed: session.lastRunSeed,
-                tryAgain: session.canRunAgain ? { session.runAgain() } : nil
+                tryAgain: session.canRunAgain ? { @MainActor in session.runAgain() } : nil
             )
         }
     }

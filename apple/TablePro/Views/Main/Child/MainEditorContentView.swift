@@ -208,7 +208,7 @@ struct MainEditorContentView: View {
             tabId: tabId,
             databaseType: connection.type,
             onDebugAgain: { owner.debugAgain(inTab: tabId) },
-            onChooseRoutine: owner.canChooseRoutineToDebug() ? { owner.chooseRoutineToDebug() } : nil
+            onChooseRoutine: owner.canChooseRoutineToDebug() ? { @MainActor in owner.chooseRoutineToDebug() } : nil
         )
         .id(tabId)
     }

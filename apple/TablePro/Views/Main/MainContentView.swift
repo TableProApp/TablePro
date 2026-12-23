@@ -273,8 +273,10 @@ struct MainContentView: View {
         case .exportDialog, .exportQueryResults, .exportDataSource, .importDialog, .rowImport, .rowImportBatch,
              .transferTables, .backupDatabase, .restoreDatabase:
             transferSheetContent(for: sheet, dismiss: dismissBinding)
-        case .maintenance(let operation, let tableName, let database, let schema):
-            maintenanceSheet(operation, tableName: tableName, database: database, schema: schema)
+        case .maintenance(let operation, let tableName, let database, let schema, let isTemporary):
+            maintenanceSheet(
+                operation, tableName: tableName, database: database, schema: schema, isTemporary: isTemporary
+            )
         case .sqlPreview:
             sqlPreviewSheet(dismiss: dismissBinding)
         case .rewind:
@@ -316,7 +318,8 @@ struct MainContentView: View {
         _ operation: PluginMaintenanceOperation,
         tableName: String?,
         database: String?,
-        schema: String?
+        schema: String?,
+        isTemporary: Bool
     ) -> some View {
         MaintenanceSheet(
             operation: operation,
@@ -337,7 +340,8 @@ struct MainContentView: View {
                     tableName: tableName,
                     options: options,
                     database: database,
-                    schema: schema
+                    schema: schema,
+                    isTemporary: isTemporary
                 )
             },
             beginJob: { run, stop in
