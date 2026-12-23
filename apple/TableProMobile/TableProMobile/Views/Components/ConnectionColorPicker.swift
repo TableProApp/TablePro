@@ -2,6 +2,7 @@ import SwiftUI
 import TableProModels
 
 struct ConnectionColorPicker: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var selection: ConnectionColor
 
     var body: some View {
@@ -11,25 +12,56 @@ struct ConnectionColorPicker: View {
                     Button {
                         selection = color
                     } label: {
-                        ZStack {
-                            Circle()
-                                .fill(Self.swiftUIColor(for: color))
-                                .frame(width: 28, height: 28)
-
-                            if selection == color {
-                                Image(systemName: "checkmark")
-                                    .font(.caption.bold())
-                                    .foregroundStyle(.white)
+                        swatch(for: color)
+                            .overlay {
+                                if selection == color {
+                                    Circle()
+                                        .strokeBorder(Color.primary, lineWidth: 2)
+                                        .padding(-5)
+                                }
                             }
-                        }
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Circle())
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text(Self.accessibilityName(for: color)))
+                    .accessibilityAddTraits(selection == color ? .isSelected : [])
                 }
             }
             .padding(.vertical, 4)
+        }
+    }
+
+    // None is the absence of a color, and a filled gray circle reads as Gray. The slash takes the checkmark's place, so
+    // the ring says it is chosen.
+    @ViewBuilder
+    private func swatch(for color: ConnectionColor) -> some View {
+        if color == .none {
+            Image(systemName: "circle.slash")
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
+        } else {
+            Circle()
+                .fill(Self.swiftUIColor(for: color))
+                .frame(width: 28, height: 28)
+                .overlay {
+                    if selection == color {
+                        Image(systemName: "checkmark")
+                            .font(.caption.bold())
+                            .foregroundStyle(Self.needsDarkCheckmark(on: color, in: colorScheme) ? Color.black : Color.white)
+                    }
+                }
+        }
+    }
+
+    // White stays under 3:1 on these. Gray is light only in light mode.
+    static func needsDarkCheckmark(on color: ConnectionColor, in colorScheme: ColorScheme) -> Bool {
+        switch color {
+        case .yellow, .orange, .green: true
+        case .gray: colorScheme == .light
+        case .none, .red, .blue, .purple, .pink: false
         }
     }
 

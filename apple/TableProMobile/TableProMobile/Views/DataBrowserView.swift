@@ -331,7 +331,7 @@ struct DataBrowserView: View {
                 Text(ConfirmationText.deleteRowMessage(key: target.locator.keyValues))
             }
             .alert(
-                viewModel.operationError?.title ?? "Error",
+                viewModel.operationError?.title ?? "",
                 isPresented: Binding(
                     get: { viewModel.operationError != nil },
                     set: { if !$0 { viewModel.operationError = nil } }

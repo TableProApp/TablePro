@@ -26,13 +26,6 @@ struct JumpHostEditorView: View {
         )
     }
 
-    private var showKeyFileError: Binding<Bool> {
-        Binding(
-            get: { viewModel.jumpHostKeyFileError != nil },
-            set: { if !$0 { viewModel.dismissJumpHostKeyFileError() } }
-        )
-    }
-
     private var title: String {
         guard let hop, hop.hasHost else { return String(localized: "New Jump Host") }
         return hop.host
@@ -54,16 +47,19 @@ struct JumpHostEditorView: View {
                 }
             } else {
                 Section {
-                    TextField("Host", text: draft.host)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                    TextField("Port", text: draft.port, prompt: Text(verbatim: "22"))
-                        .keyboardType(.numberPad)
-                    TextField("Username", text: draft.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.asciiCapable)
+                    LabeledFormField(
+                        "Host",
+                        text: draft.host,
+                        prompt: Text(verbatim: "bastion.example.com"),
+                        input: .identifier(.URL)
+                    )
+                    LabeledFormField("Port", text: draft.port, prompt: Text(verbatim: "22"), input: .number)
+                    LabeledFormField(
+                        "Username",
+                        text: draft.username,
+                        prompt: Text("Required"),
+                        input: .identifier(.asciiCapable)
+                    )
                 }
             }
 
@@ -75,11 +71,6 @@ struct JumpHostEditorView: View {
             if viewModel.importJumpHostKey(result, for: hopId) {
                 keyInputMode = .paste
             }
-        }
-        .alert("Private Key", isPresented: showKeyFileError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(viewModel.jumpHostKeyFileError ?? "")
         }
     }
 
@@ -112,15 +103,21 @@ struct JumpHostEditorView: View {
                     keyEditor
                 }
 
-                SecureField("Passphrase (optional)", text: draft.keyPassphrase)
+                LabeledFormField("Passphrase", text: draft.keyPassphrase, prompt: Text("Optional"), input: .secret)
             }
         } header: {
             Text("Private Key")
         } footer: {
             if viewModel.jumpHostCredentialsUnreadable {
-                Text(ConnectionFormViewModel.jumpHostKeysUnreadableMessage)
-            } else if !viewModel.serverSignsInWithKey {
-                Text("The SSH server does not sign in with a private key, so this jump host needs its own key.")
+                FormSectionFooter(failure: ConnectionFormViewModel.jumpHostKeysUnreadableMessage)
+            } else {
+                FormSectionFooter(
+                    // A failed file pick says nothing about a key pasted after it.
+                    failure: usesServerKey || keyInputMode == .paste ? nil : viewModel.jumpHostKeyFileErrors[hopId],
+                    note: viewModel.serverSignsInWithKey
+                        ? nil
+                        : Text("The SSH server does not sign in with a private key, so this jump host needs its own key.")
+                )
             }
         }
         .disabled(viewModel.jumpHostCredentialsUnreadable)

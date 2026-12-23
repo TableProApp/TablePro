@@ -23,7 +23,10 @@ struct ConnectionAuthenticationSection: View {
         } footer: {
             switch viewModel.iam.method {
             case .awsAccessKey, .googleServiceAccount:
-                Text("Keys sync to your other devices when Sync Passwords is on.")
+                FormSectionFooter(
+                    failure: viewModel.iam.serviceAccountKeyFileError,
+                    note: Text("Keys sync to your other devices when Sync Passwords is on.")
+                )
             default:
                 EmptyView()
             }
@@ -44,20 +47,26 @@ struct ConnectionAuthenticationSection: View {
     @ViewBuilder
     private func methodRows(_ method: IAMSignIn) -> some View {
         if method.isAWS {
-            TextField("AWS Region", text: $viewModel.iam.region)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.asciiCapable)
+            LabeledFormField(
+                "AWS Region",
+                text: $viewModel.iam.region,
+                prompt: Text(verbatim: "us-east-1"),
+                input: .identifier(.asciiCapable)
+            )
             if viewModel.iamAWSService == .elastiCache {
-                TextField("Cache Name / Replication Group ID", text: $viewModel.iam.replicationGroupId)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.asciiCapable)
+                LabeledFormField(
+                    "Cache Name / Replication Group ID",
+                    text: $viewModel.iam.replicationGroupId,
+                    prompt: Text("Required"),
+                    input: .identifier(.asciiCapable)
+                )
             } else {
-                TextField("RDS Endpoint (optional)", text: $viewModel.iam.rdsEndpoint)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
+                LabeledFormField(
+                    "RDS Endpoint",
+                    text: $viewModel.iam.rdsEndpoint,
+                    prompt: Text("Optional"),
+                    input: .identifier(.URL)
+                )
             }
         }
 
@@ -69,10 +78,12 @@ struct ConnectionAuthenticationSection: View {
                 sessionToken: $viewModel.iam.secrets.sessionToken
             )
         case .awsProfile, .awsSSO:
-            TextField("Profile Name", text: $viewModel.iam.profileName)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.asciiCapable)
+            LabeledFormField(
+                "Profile Name",
+                text: $viewModel.iam.profileName,
+                prompt: Text(verbatim: "default"),
+                input: .identifier(.asciiCapable)
+            )
         case .googleServiceAccount:
             serviceAccountKeyRow(removable: false)
         case .googleApplicationDefault:
@@ -86,12 +97,14 @@ struct ConnectionAuthenticationSection: View {
         secretAccessKey: Binding<String>,
         sessionToken: Binding<String>
     ) -> some View {
-        TextField("Access Key ID", text: accessKeyId)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .keyboardType(.asciiCapable)
-        SecureField("Secret Access Key", text: secretAccessKey)
-        SecureField("Session Token (optional)", text: sessionToken)
+        LabeledFormField(
+            "Access Key ID",
+            text: accessKeyId,
+            prompt: Text("Required"),
+            input: .identifier(.asciiCapable)
+        )
+        LabeledFormField("Secret Access Key", text: secretAccessKey, prompt: Text("Required"), input: .secret)
+        LabeledFormField("Session Token", text: sessionToken, prompt: Text("Optional"), input: .secret)
     }
 
     private func serviceAccountKeyRow(removable: Bool) -> some View {
@@ -135,20 +148,27 @@ struct ConnectionAuthenticationSection: View {
         } header: {
             Text("Key for This Device")
         } footer: {
-            Text("Application Default credentials are files on the Mac. A key added here signs in on this device only. The Mac's connection does not change.")
+            FormSectionFooter(
+                failure: viewModel.iam.serviceAccountKeyFileError,
+                note: Text("Application Default credentials are files on the Mac. A key added here signs in on this device only. The Mac's connection does not change.")
+            )
         }
     }
 
     private var identityCenterSection: some View {
         Section {
-            TextField("Start URL", text: $viewModel.iam.secrets.device.ssoStartUrl)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-            TextField("SSO Region", text: $viewModel.iam.secrets.device.ssoRegion)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.asciiCapable)
+            LabeledFormField(
+                "Start URL",
+                text: $viewModel.iam.secrets.device.ssoStartUrl,
+                prompt: Text(verbatim: "https://example.awsapps.com/start"),
+                input: .identifier(.URL)
+            )
+            LabeledFormField(
+                "SSO Region",
+                text: $viewModel.iam.secrets.device.ssoRegion,
+                prompt: Text(verbatim: "us-east-1"),
+                input: .identifier(.asciiCapable)
+            )
 
             Button {
                 viewModel.requestIdentityCenterSignIn()

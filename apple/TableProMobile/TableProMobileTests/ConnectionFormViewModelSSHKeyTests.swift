@@ -298,6 +298,7 @@ struct ConnectionFormViewModelSSHKeyTests {
 
         #expect(form.sshKeyPath.isEmpty)
         #expect(form.sshKeyFileError != nil)
+        #expect(form.sectionFailures == [form.sshKeyFileError].compactMap(\.self))
     }
 
     @Test("A key file picked from the app's own documents is used where it is")

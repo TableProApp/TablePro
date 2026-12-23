@@ -20,6 +20,28 @@ struct ConnectionErrorClassifierTests {
         #expect(error.recovery == String(localized: "Try again in a moment."))
     }
 
+    @Test(
+        "An error no rule names says what was being done",
+        arguments: [
+            ("testConnection", String(localized: "Couldn't Connect")),
+            ("insertRow", String(localized: "Couldn't Add the Row")),
+            ("saveChanges", String(localized: "Couldn't Save the Row")),
+            ("deleteRow", String(localized: "Couldn't Delete the Row")),
+            ("somethingNew", String(localized: "Couldn't Complete the Action"))
+        ]
+    )
+    func unnamedErrorSaysWhatFailed(operation: String, title: String) {
+        let error = ErrorClassifier.classify(UnnamedFailure(), context: ErrorContext(operation: operation))
+
+        #expect(error.category == .system)
+        #expect(error.title == title)
+        #expect(error.message == "Out of memory")
+    }
+
+    private struct UnnamedFailure: LocalizedError {
+        var errorDescription: String? { "Out of memory" }
+    }
+
     @Test("SSH being unavailable is a configuration problem, not a tunnel that failed")
     func sshNotSupportedIsConfiguration() {
         let error = ErrorClassifier.classify(

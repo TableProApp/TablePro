@@ -119,7 +119,7 @@ private struct OpenConnectionHost: ViewModifier {
                 Text("This connection no longer exists. It may have been removed from another device.")
             }
             .alert(
-                coordinator?.failureAlertTitle ?? String(localized: "Error"),
+                coordinator?.failureAlertTitle ?? "",
                 isPresented: failureAlertPresented
             ) {
                 Button("OK", role: .cancel) {}

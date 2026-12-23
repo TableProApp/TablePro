@@ -103,7 +103,7 @@ struct InsertRowView: View {
             }
             .sensoryFeedback(.success, trigger: hapticSuccess)
             .sensoryFeedback(.error, trigger: hapticError)
-            .alert(operationError?.title ?? "Error", isPresented: $showOperationError) {
+            .alert(operationError?.title ?? "", isPresented: $showOperationError) {
                 Button("OK", role: .cancel) {}
             } message: {
                 if let recovery = operationError?.recovery {

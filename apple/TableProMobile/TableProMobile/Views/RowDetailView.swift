@@ -108,7 +108,7 @@ struct RowDetailView: View {
         .sensoryFeedback(.error, trigger: hapticError)
         .sensoryFeedback(.selection, trigger: hapticSelection)
         .alert(
-            viewModel.operationError?.title ?? "Error",
+            viewModel.operationError?.title ?? "",
             isPresented: Binding(
                 get: { viewModel.operationError != nil },
                 set: { if !$0 { viewModel.operationError = nil } }
