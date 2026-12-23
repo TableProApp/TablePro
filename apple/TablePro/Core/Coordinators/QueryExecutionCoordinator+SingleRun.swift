@@ -284,7 +284,8 @@ extension QueryExecutionCoordinator {
                     isAutoLoad: isAutoLoad,
                     trigger: trigger,
                     traceToken: traceToken,
-                    serverOutput: failureOutput.output
+                    serverOutput: failureOutput.output,
+                    origin: isTableTab ? .tableLoad : .statement(request.anchor)
                 )
                 if isShown, judgesFailure {
                     parent.settleCatalogPage(catalogCheck, confirmed: confirmedColumns, installed: false)

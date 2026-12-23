@@ -11,6 +11,8 @@ enum QueryResultContent: Equatable {
     case idle
     // In flight with no loaded buffer to draw under it.
     case executing
+    // The user canceled the table's first load, so nothing failed and nothing was read.
+    case notLoaded
     case structure(tableName: String)
     case queryPlan
     case chart
@@ -69,6 +71,9 @@ struct QueryResultInputs: Equatable {
     var loadedColumnCount = 0
     var loadedRowCount = 0
     var executionErrorMessage: String?
+    // Whether the tab's message is about the run that would have replaced what is on screen.
+    var executionErrorIsFromRun = false
+    var isLoadDeclined = false
     var executionRowsAffected = 0
     var executionTime: TimeInterval?
     var executionStatusMessage: String?
@@ -84,6 +89,10 @@ struct QueryResultPresentation: Equatable {
     // Always: a plan without the bar can't be switched away from or pinned. Its row readout hides via `StatusBarSnapshot.isQueryPlan`.
     let showsStatusBar: Bool
     let showsErrorBanner: Bool
+    // A query rerun is going over the last run's result.
+    let showsPreviousResultWhileRunning: Bool
+    // The banner is about the run that failed to replace what is under it.
+    let errorKeepsPreviousResult: Bool
 
     var showsResultSetSelector: Bool { resultSetChooser != .hidden }
 
@@ -93,6 +102,9 @@ struct QueryResultPresentation: Equatable {
         showsFilterChrome = Self.resolvesFilterChrome(inputs)
         showsStatusBar = true
         showsErrorBanner = Self.resolvedError(inputs) != nil && !content.isFailure
+        let hasResult = inputs.viewMode != .structure && (inputs.loadedColumnCount > 0 || inputs.isExplainResult)
+        showsPreviousResultWhileRunning = hasResult && inputs.tabType == .query && inputs.isExecuting
+        errorKeepsPreviousResult = hasResult && inputs.executionErrorMessage != nil && inputs.executionErrorIsFromRun
     }
 
     // Same order as `QueryTab.shownError`: the tab's message is the newer failure.
@@ -107,6 +119,11 @@ struct QueryResultPresentation: Equatable {
         }
 
         if inputs.isExplainResult { return .queryPlan }
+
+        if inputs.isLoadDeclined, inputs.tabType == .table, !inputs.isExecuting, !inputs.hasExecuted,
+           inputs.loadedRowCount == 0, resolvedError(inputs) == nil {
+            return .notLoaded
+        }
 
         // A table's grid stays mounted while its first page loads: dropping it on a retarget blanked the pane and took first responder.
         if inputs.isExecuting, inputs.loadedColumnCount == 0, !Self.keepsGridWhileLoading(inputs) {

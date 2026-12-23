@@ -452,6 +452,23 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
         return true
     }
 
+    // The reader asked to go there, so the editor takes the keyboard even when the statement has been edited away.
+    @discardableResult
+    func selectStatement(_ anchor: StatementAnchor) -> Bool {
+        guard let controller, let textView = controller.textView else { return false }
+        defer { scheduleEditorFocusClaim() }
+        guard let range = anchor.locate(
+            in: textView.string,
+            model: statementRunController.statementModel,
+            grammar: statementRunController.grammar
+        ) else {
+            return false
+        }
+        controller.revealFold(containing: range.location)
+        controller.setCursorPositions([CursorPosition(range: range)], scrollToVisible: true)
+        return true
+    }
+
     // Reading and running through this one editor keeps one connection's statement out of another connection's database.
     func runStatementAtCursorAndAdvance() {
         guard let statement = statementRunController.statementAtCursor(in: controller),

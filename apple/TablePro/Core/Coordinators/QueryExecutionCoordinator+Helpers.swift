@@ -954,7 +954,8 @@ extension QueryExecutionCoordinator {
         connection conn: DatabaseConnection,
         serverOutput: PluginServerOutput = .none,
         trigger: TableLoadTrigger = .userInitiated,
-        historySource: QueryHistorySource? = nil
+        historySource: QueryHistorySource? = nil,
+        origin: TabErrorOrigin = .statement(nil)
     ) {
         let diagnosis = DatabaseWriteRejectionDiagnosis.formatted(error)
         let message = ServerOutputCapture.failureMessage(diagnosis, output: serverOutput)
@@ -964,6 +965,7 @@ extension QueryExecutionCoordinator {
         let offer = ConnectionSettingOffer(error)
         presentTabFailure(message, announcing: diagnosis, onTab: tabId) { tab in
             tab.execution.errorQuery = sql
+            tab.execution.errorOrigin = origin
             tab.execution.lastExecutedAt = Date()
             tab.execution.executionTime = nil
             tab.execution.settingOffer = offer
