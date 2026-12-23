@@ -311,9 +311,27 @@ public sealed class TableTabTests
 
         Assert.Equal(0, _tab.Page.Offset);
         Assert.Equal(40, _tab.Page.Rows);
-        Assert.Equal(40, _tab.Page.NextOffset);
-        Assert.True(_tab.Page.HasNext);
         Assert.Equal(sort, _tab.ShownSort);
+
+        _session.StopsAfter = null;
+        await _tab.NextPageAsync();
+
+        Assert.Equal(2, _tab.Page.Number);
+        Assert.Equal(_tab.Page.Size, _tab.Page.Offset);
+    }
+
+    [Fact]
+    public async Task ASortStoppedBeforeItsFirstRowStaysOnThePageShown()
+    {
+        await _tab.RunAsync();
+        await _tab.NextPageAsync();
+        var shown = _tab.Page.Offset;
+        _session.StopsAfter = 0;
+
+        await _tab.SortAsync(new GridSort(1, SortDirection.Descending));
+
+        Assert.Equal(shown, _tab.Page.Offset);
+        Assert.Equal(GridSort.None, _tab.ShownSort);
     }
 
     [Fact]

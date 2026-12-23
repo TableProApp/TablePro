@@ -1197,7 +1197,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
             }
 
             // A read that brought no page back (refused, timed out or stopped) leaves the tab on what last read.
-            if (_results.Outcome is not QueryOutcome.Completed && _results.ResultSetCount == 0)
+            if (_results.Outcome is not QueryOutcome.Completed && _results.RowCount == 0)
             {
                 _sort = _shownSort;
                 Filter = _shownFilter;
@@ -1210,10 +1210,10 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
 
             _shownSort = _sort;
             _shownFilter = filter;
-            // Rows came before the read stopped, and the grid shows them, so the tab is on their page. More can follow.
+            // Rows came before the read stopped, and the grid shows them, so the tab is on their page.
             if (_results.Outcome is not QueryOutcome.Completed)
             {
-                _page = _page with { Rows = _results.RowCount, CutForSize = _results.RowCount > 0 };
+                _page = _page with { Rows = _results.RowCount };
                 BindEdits();
                 _view.UpdatePager();
                 return;
