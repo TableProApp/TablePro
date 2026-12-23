@@ -20,6 +20,7 @@ pub(super) struct StructureTabWidgets {
     /// which is no edit.
     pub(super) name_changed: glib::SignalHandlerId,
     pub(super) columns_box: gtk::Box,
+    pub(super) column_view: gtk::ColumnView,
     pub(super) indexes_box: gtk::Box,
     pub(super) fks_box: gtk::Box,
     pub(super) add_column_row: adw::ButtonRow,
@@ -30,7 +31,6 @@ pub(super) struct StructureTabWidgets {
     pub(super) pending_label: gtk::Label,
     pub(super) save_button: gtk::Button,
     pub(super) discard_button: gtk::Button,
-    pub(super) drop_button: gtk::Button,
     pub(super) saving_spinner: adw::Spinner,
     pub(super) stop_button: gtk::Button,
     /// The SQL preview follows the desktop theme through the app-wide

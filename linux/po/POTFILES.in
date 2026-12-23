@@ -627,8 +627,9 @@ crates/app/src/ui/ssh_section.rs
 crates/app/src/ui/store_sync.rs
 crates/app/src/ui/structure_tab/character_set_choices.rs
 crates/app/src/ui/structure_tab/character_set_fetch.rs
+crates/app/src/ui/structure_tab/column_detail.rs
 crates/app/src/ui/structure_tab/column_handlers.rs
-crates/app/src/ui/structure_tab/columns.rs
+crates/app/src/ui/structure_tab/column_table.rs
 crates/app/src/ui/structure_tab/columns_input.rs
 crates/app/src/ui/structure_tab/context.rs
 crates/app/src/ui/structure_tab/draft_column_object.rs

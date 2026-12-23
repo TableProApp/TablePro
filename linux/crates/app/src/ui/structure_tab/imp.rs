@@ -27,7 +27,15 @@ pub struct StructureTab {
     #[template_child]
     pub columns_box: TemplateChild<gtk::Box>,
     #[template_child]
-    pub columns_list: TemplateChild<gtk::ListBox>,
+    pub columns_scroller: TemplateChild<gtk::ScrolledWindow>,
+    #[template_child]
+    pub column_view: TemplateChild<gtk::ColumnView>,
+    #[template_child]
+    pub column_detail: TemplateChild<gtk::ScrolledWindow>,
+    #[template_child]
+    pub column_detail_title: TemplateChild<gtk::Label>,
+    #[template_child]
+    pub column_detail_list: TemplateChild<gtk::ListBox>,
     #[template_child]
     pub add_column_list: TemplateChild<gtk::ListBox>,
     #[template_child]
@@ -75,7 +83,7 @@ pub struct StructureTab {
     #[template_child]
     pub pending_label: TemplateChild<gtk::Label>,
     #[template_child]
-    pub drop_button: TemplateChild<gtk::Button>,
+    pub more_button: TemplateChild<gtk::MenuButton>,
     #[template_child]
     pub discard_button: TemplateChild<gtk::Button>,
     #[template_child]

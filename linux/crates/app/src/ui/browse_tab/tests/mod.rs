@@ -1867,7 +1867,7 @@ fn the_compact_structure_bar_fits_while_dirty_and_saving() {
     assert!(!actions.is_action_enabled("save") && !actions.is_action_enabled("discard"));
     window.set_size_request(1_000, 400);
     wait_until(WAIT, || {
-        imp.structure_secondary.is_mapped() && !imp.structure_more.is_mapped()
+        imp.structure_secondary.is_mapped() && imp.structure_more.is_mapped()
     })
     .expect("the wide Structure controls return");
     assert!(imp.structure_details.is_mapped());
