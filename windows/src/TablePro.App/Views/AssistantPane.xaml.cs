@@ -479,7 +479,7 @@ public sealed partial class AssistantPane : UserControl
         var address = AddressOf(request.Connection);
         try
         {
-            return await _access.PermitOtherAsync(id, address, settings => AskConsentAsync(
+            return await _access.PermitOtherAsync(id, DestinationText.Key(request.Connection), settings => AskConsentAsync(
                 Strings.Format("AssistantOtherConsentTitle", request.Connection.Name),
                 Strings.Format(
                     "AssistantOtherConsentMessage",

@@ -25,7 +25,7 @@ use tablepro_core::{
     NetworkTarget, ServerCode, ServerInfo, TimeoutPhase, TlsFailure, Transport,
 };
 use tablepro_net::tls::{
-    CertificateRequest, TlsSetupError, build_client_config_checking, serves_tls, set_up_off_runtime,
+    CertificateRequests, TlsSetupError, build_client_config_checking, serves_tls, set_up_off_runtime,
 };
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -55,6 +55,7 @@ pub(crate) struct CqlEndpoint {
     transport: Arc<dyn Transport>,
     login: Option<(String, SecretString)>,
     tls: Option<Arc<rustls::ClientConfig>>,
+    certificate_requests: CertificateRequests,
     tls_server_name: String,
     keyspace: Option<String>,
     liveness: LivenessPolicy,
@@ -75,12 +76,14 @@ impl CqlEndpoint {
         let tls_server_name = target.tls_server_name().to_owned();
         let name = rustls_pki_types::ServerName::try_from(tls_server_name.clone())
             .map_err(|_| DriverError::Config(ConfigError::InvalidServerName))?;
-        let tls =
+        let mut tls =
             set_up_off_runtime(move || build_client_config_checking(&tls_config, name).map_err(setup_error)).await?;
+        let certificate_requests = tls.as_mut().map(CertificateRequests::watch).unwrap_or_default();
         Ok(Self {
             transport: target.transport.clone(),
             login,
             tls,
+            certificate_requests,
             tls_server_name,
             keyspace: target.database.clone().filter(|keyspace| !keyspace.is_empty()),
             liveness,
@@ -115,7 +118,6 @@ impl CqlEndpoint {
         let identity = SelfIdentity::new()
             .with_application_name(APPLICATION_NAME)
             .with_application_version(self.client_version.clone());
-        let (tls, certificate_request) = self.tls.as_ref().map(CertificateRequest::watch).unzip();
         let mut builder = SessionBuilder::new()
             .known_node_addr(relay.address())
             .host_filter(pin.clone())
@@ -128,13 +130,14 @@ impl CqlEndpoint {
             .fetch_schema_metadata(false)
             .default_execution_profile_handle(profile)
             .custom_identity(identity)
-            .tls_context(tls);
+            .tls_context(self.tls.clone());
         if let Some((username, password)) = &self.login {
             builder = builder.user(username.as_str(), password.expose_secret());
         }
         if let Some(keyspace) = keyspace {
             builder = builder.use_keyspace(keyspace, true);
         }
+        let attempt = self.certificate_requests.attempt();
         let built = tokio::select! {
             () = cancel.cancelled() => return Err(DriverError::Cancelled),
             built = tokio::time::timeout_at(until, builder.build()) => built,
@@ -158,7 +161,7 @@ impl CqlEndpoint {
                     });
                 }
                 let failed = self.explain(&relay, new_session_error(error)).await;
-                let failed = certificate_request.unwrap_or_default().explain(failed);
+                let failed = attempt.explain(failed);
                 return Err(tokio::select! {
                     () = cancel.cancelled() => DriverError::Cancelled,
                     refused = self.refused_in_the_clear(failed, until) => refused,

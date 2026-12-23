@@ -37,7 +37,9 @@ impl Manager for MysqlManager {
             .endpoint
             .connect_physical(SessionKind::Workspace, &self.limits, &CancellationToken::new())
             .await;
-        report_login(started);
+        if opened.is_ok() {
+            report_login(started);
+        }
         opened
     }
 

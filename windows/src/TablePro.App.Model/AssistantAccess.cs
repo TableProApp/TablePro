@@ -17,7 +17,7 @@ public enum AssistantAvailability
 // disconnects. Agent mode's other connections are answered for one by one.
 public sealed class AssistantAccess(Func<AiSettings?> settings, Func<AiPolicy> policy)
 {
-    private readonly HashSet<(Guid Connection, string Address, Destination Destination)> _others = [];
+    private readonly HashSet<(Guid Connection, string Server, Destination Destination)> _others = [];
     private Destination? _granted;
     private bool _asking;
 
@@ -87,9 +87,9 @@ public sealed class AssistantAccess(Func<AiSettings?> settings, Func<AiPolicy> p
         return Destination.Of(first) == Destination.Of(second);
     }
 
-    // Agent mode wants another connection that asks first. The answer is for that connection at that address and for
+    // Agent mode wants another connection that asks first. The answer is for that connection to that server and for
     // the place the question named, so the grant of this one says nothing about it.
-    public async Task<bool> PermitOtherAsync(Guid connection, string address, Func<AiSettings, Task<bool>> ask)
+    public async Task<bool> PermitOtherAsync(Guid connection, string server, Func<AiSettings, Task<bool>> ask)
     {
         ArgumentNullException.ThrowIfNull(ask);
         if (!IsGranted || settings() is not { } askedFor)
@@ -98,7 +98,7 @@ public sealed class AssistantAccess(Func<AiSettings?> settings, Func<AiPolicy> p
         }
 
         var destination = Destination.Of(askedFor);
-        if (_others.Contains((connection, address, destination)))
+        if (_others.Contains((connection, server, destination)))
         {
             return true;
         }
@@ -108,7 +108,7 @@ public sealed class AssistantAccess(Func<AiSettings?> settings, Func<AiPolicy> p
             return false;
         }
 
-        _others.Add((connection, address, destination));
+        _others.Add((connection, server, destination));
         return true;
     }
 
