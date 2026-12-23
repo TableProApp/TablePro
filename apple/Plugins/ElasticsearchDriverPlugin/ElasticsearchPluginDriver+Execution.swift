@@ -558,7 +558,10 @@ extension ElasticsearchPluginDriver {
 
     private static func message(for failure: ElasticsearchBulkFailure) -> String {
         guard let operationCount = failure.operationCount else {
-            return ([String(localized: "Some bulk operations failed.")] + failure.reasons).joined(separator: "\n")
+            let summary = failure.failedCount == 0
+                ? String(localized: "Some bulk operations failed.")
+                : String(format: String(localized: "Bulk operations that failed: %lld"), Int64(failure.failedCount))
+            return ([summary] + failure.reasons).joined(separator: "\n")
         }
         let summary = String(
             format: String(localized: "%1$lld of %2$lld bulk operations failed: %3$@"),

@@ -47898,6 +47898,10 @@
         }
       }
     },
+    "Bulk operations that failed: %lld" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "bulkWrite does not know this operation: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
