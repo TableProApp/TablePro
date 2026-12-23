@@ -727,6 +727,14 @@ struct ConnectionEditorStoreTests {
         #expect(!url.contains("secret-"))
     }
 
+    @Test("The editor offers Copy URL only for a database with a URL TablePro can import")
+    func copyURLNeedsAURLScheme() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        #expect(fixture.makeStore(.new(type: .postgresql, parsedURL: nil)).canCopyURL)
+        #expect(!fixture.makeStore(.new(type: .dynamodb, parsedURL: nil)).canCopyURL)
+        #expect(!fixture.makeStore(.new(type: .databend, parsedURL: nil)).canCopyURL)
+    }
+
     @Test("A paste on a saved connection keeps Safe Mode and the name, and Undo restores the whole draft")
     func pasteOnSavedConnection() throws {
         let fixture = try ConnectionEditorStoreFixture()

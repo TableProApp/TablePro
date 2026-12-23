@@ -52,6 +52,19 @@ struct LoadingRevealTests {
         #expect(held.fittingSize.width == bare.fittingSize.width)
     }
 
+    // A pane with no view in it hosts no `.task`, so a read hung on it was cancelled, or began only at the reveal.
+    @Test("A loading pane fills its place before its spinner is due")
+    func loadingPaneFillsBeforeTheReveal() {
+        let (window, view) = host(HStack(spacing: 8) {
+            Square()
+            StatePane(.loading(PaneState.Loading(title: "Loading…"))).frame(width: 30, height: 20)
+            Square()
+        })
+        defer { window.orderOut(nil) }
+
+        #expect(view.fittingSize == NSSize(width: 66, height: 20))
+    }
+
     @Test("The readout's loading spinner reveals too")
     func readoutLoadingReveals() async throws {
         let (window, view) = host(ResultStatusReadoutView(readout: .loading))
