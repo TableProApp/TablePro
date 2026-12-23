@@ -580,6 +580,7 @@ mod tests {
 
     use super::*;
     use crate::test_support::{OwnedWindow, drain_main_context, wait_until};
+    use crate::ui::name_prompt::tests::ShownPrompt;
     use crate::ui::picker::connection_menu::tests::{group, saved};
 
     const WAIT: Duration = Duration::from_secs(10);
@@ -646,17 +647,14 @@ mod tests {
             shown.expect("a dialog")
         }
 
+        fn prompt(&self) -> ShownPrompt {
+            ShownPrompt::wait(&*self.window)
+        }
+
         fn outline(&self) -> Outline {
             let list = self.list.clone();
             Rc::new(move || list.outline())
         }
-    }
-
-    fn name_row(dialog: &adw::AlertDialog) -> adw::EntryRow {
-        crate::test_support::descendants(dialog)
-            .into_iter()
-            .find_map(|widget| widget.downcast::<adw::EntryRow>().ok())
-            .expect("the name row")
     }
 
     fn id_target(id: Uuid) -> glib::Variant {
@@ -847,10 +845,10 @@ mod tests {
         let mut picker = Picker::new(library(Vec::new(), vec![work.clone()]));
 
         picker.run("picker.rename-group", Some(&id_target(work.id)));
-        let dialog = picker.dialog();
-        assert_eq!(dialog.heading().as_deref(), Some("Rename Group"));
-        name_row(&dialog).set_text("Office");
-        crate::test_support::respond(&dialog, "rename");
+        let prompt = picker.prompt();
+        assert_eq!(prompt.title(), "Rename Group");
+        prompt.entry.set_text("Office");
+        prompt.submit();
 
         assert!(matches!(
             picker.wait_sent(),
@@ -885,10 +883,10 @@ mod tests {
         let mut picker = Picker::new(library(Vec::new(), vec![work.clone()]));
 
         picker.run("picker.new-group", Some(&id_target(work.id)));
-        let dialog = picker.dialog();
-        assert_eq!(dialog.heading().as_deref(), Some("New Subgroup"));
-        name_row(&dialog).set_text("Staging");
-        crate::test_support::respond(&dialog, "create");
+        let prompt = picker.prompt();
+        assert_eq!(prompt.title(), "New Subgroup");
+        prompt.entry.set_text("Staging");
+        prompt.submit();
 
         assert!(matches!(
             picker.wait_sent(),
@@ -902,10 +900,10 @@ mod tests {
         let mut picker = Picker::new(library(Vec::new(), Vec::new()));
 
         picker.run("picker.new-group", Some(&NONE.to_variant()));
-        let dialog = picker.dialog();
-        assert_eq!(dialog.heading().as_deref(), Some("New Group"));
-        name_row(&dialog).set_text("Archive");
-        crate::test_support::respond(&dialog, "create");
+        let prompt = picker.prompt();
+        assert_eq!(prompt.title(), "New Group");
+        prompt.entry.set_text("Archive");
+        prompt.submit();
 
         assert!(matches!(
             picker.wait_sent(),
@@ -920,10 +918,10 @@ mod tests {
         let mut picker = Picker::new(library(vec![saved.clone()], vec![work]));
 
         picker.run("picker.new-group-for", Some(&id_target(saved.id)));
-        let dialog = picker.dialog();
-        assert_eq!(dialog.heading().as_deref(), Some("New Group"));
-        name_row(&dialog).set_text("Archive");
-        crate::test_support::respond(&dialog, "create");
+        let prompt = picker.prompt();
+        assert_eq!(prompt.title(), "New Group");
+        prompt.entry.set_text("Archive");
+        prompt.submit();
 
         assert!(matches!(
             picker.wait_sent(),
@@ -943,7 +941,7 @@ mod tests {
 
         assert!(picker.sent().is_none());
         assert!(
-            crate::workspace::visible_alert(&*picker.window).is_none(),
+            crate::workspace::visible_dialog(&*picker.window).is_none(),
             "a dialog asked"
         );
     }

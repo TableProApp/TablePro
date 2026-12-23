@@ -7,32 +7,21 @@ use tablepro_storage::saved_queries::SavedQuery;
 use uuid::Uuid;
 
 use crate::i18n::{gettext, gettext_f};
+use crate::ui::name_prompt::{NameCheck, NamePrompt};
 
 pub(crate) fn ask_name(parent: Option<&impl IsA<gtk::Widget>>, query: &SavedQuery, rename: impl Fn(String) + 'static) {
-    let dialog = adw::AlertDialog::new(Some(&gettext("Rename Saved Query")), None);
-    let entry = adw::EntryRow::builder()
-        .title(gettext("Name"))
-        .activates_default(true)
-        .build();
-    entry.set_text(&query.name);
-    let group = adw::PreferencesGroup::new();
-    group.add(&entry);
-    dialog.set_extra_child(Some(&group));
-    dialog.add_response("cancel", &gettext("_Cancel"));
-    dialog.add_response("rename", &gettext("_Rename"));
-    dialog.set_response_appearance("rename", adw::ResponseAppearance::Suggested);
-    dialog.set_default_response(Some("rename"));
-    dialog.set_close_response("cancel");
-    crate::ui::name_entry::require_name(&dialog, "rename", &entry);
-    dialog.set_focus(Some(&entry));
+    let prompt = NamePrompt::new(
+        &gettext("Rename Saved Query"),
+        &gettext("_Rename"),
+        &query.name,
+        NameCheck::not_blank,
+    );
     let current = query.name.clone();
-    dialog.connect_response(None, move |_, response| {
-        let name = entry.text().trim().to_owned();
-        if response == "rename" && !name.is_empty() && name != current {
+    prompt.present(parent, move |name| {
+        if name != current {
             rename(name);
         }
     });
-    dialog.present(parent);
 }
 
 pub(crate) fn ask_deletion(parent: Option<&impl IsA<gtk::Widget>>, query: &SavedQuery, delete: impl Fn() + 'static) {

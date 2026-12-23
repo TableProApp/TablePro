@@ -600,6 +600,43 @@ fn refreshing_cannot_discard_rows_while_their_save_is_running() {
 }
 
 #[gtk4::test]
+fn saving_from_the_refresh_prompt_writes_the_rows_and_then_reads_the_table_again() {
+    use tablepro_core::WriteReport;
+    use tablepro_test_support::CallCounters;
+
+    let test = TestWindow::connected_with("RefreshSaves", |script| {
+        serving_tables(script);
+        script
+            .write_batch
+            .always(FakeReply::ok(WriteReport::new(vec![Some(1)])));
+    });
+    let workspace = test.workspace();
+    let (id, tab) = open_table(&test, "users");
+    type_a_name(&tab);
+    tab.commit_cell_edit();
+    let tracker = super::row_tracker(&workspace, id).expect("row changes");
+    let connection = test.connection();
+    let columns_read = CallCounters::get(&connection.counters().fetch_columns);
+
+    workspace.with_model(|model| model.on_refresh_tab(id));
+    wait_until(WAIT, || visible_alert(&test.window).is_some()).expect("the refresh question");
+    let alert = visible_alert(&test.window).expect("the refresh question");
+    assert_eq!(alert.heading().as_deref(), Some("Discard Changes?"));
+    assert_eq!(alert.default_response().as_deref(), Some("cancel"));
+    assert!(answer(&test.window, "save"));
+
+    wait_until(WAIT, || {
+        tracker.pending_state() == crate::workspace::PendingState::Clean
+    })
+    .expect("the save to land");
+    assert_eq!(CallCounters::get(&connection.counters().write_batch), 1);
+    wait_until(WAIT, || {
+        CallCounters::get(&connection.counters().fetch_columns) > columns_read
+    })
+    .expect("the refresh after the save");
+}
+
+#[gtk4::test]
 fn refreshing_unknown_rows_warns_that_the_save_may_have_changed_the_database() {
     let test = TestWindow::connected_with("RefreshUnknownSave", serving_tables);
     let workspace = test.workspace();
@@ -618,6 +655,8 @@ fn refreshing_unknown_rows_warns_that_the_save_may_have_changed_the_database() {
         dialog.body(),
         "The last save may have changed the database. Reload to read its current rows and discard these changes."
     );
+    assert_eq!(dialog.heading().as_deref(), Some("Discard Changes?"));
+    assert!(!dialog.has_response("save"), "an unknown save can run again");
     assert_eq!(dialog.default_response().as_deref(), Some("cancel"));
     assert!(answer(&test.window, "cancel"));
     assert!(matches!(

@@ -20,6 +20,7 @@ use tablepro_test_support::{ConnectionScript, FakeReply, StreamEnd};
 use super::*;
 use crate::services::grid::RowSnapshot;
 use crate::test_support::{FakeSession, descendants, finish_on_main, first_descendant_of_type, wait_until};
+use crate::ui::export::export_failure_text::tests::details_button;
 use crate::ui::export::{AbortOutcome, ExpectedRows, ExportFormat, ExportOperationsButton, RowFormat, TableExport};
 use crate::workspace::{InhibitTarget, WorkOutcome, answer, visible_alert};
 
@@ -113,6 +114,20 @@ impl Harness {
         finish_on_main(WAIT, handle.outcome())
             .expect("the export to end")
             .expect("an outcome")
+    }
+
+    /// The alert behind the failure toast's Details, which nothing opens
+    /// but the user.
+    fn failure_details(&self) -> adw::AlertDialog {
+        let details = details_button(&self.window);
+        crate::test_support::drain_main_context();
+        assert!(
+            visible_alert(&self.window).is_none(),
+            "a failed export put an alert over the user's work"
+        );
+        details.emit_clicked();
+        wait_until(WAIT, || visible_alert(&self.window).is_some()).expect("the Details");
+        visible_alert(&self.window).expect("the Details")
     }
 }
 
@@ -346,7 +361,7 @@ fn editor_all_rows_export_uses_user_sql_read() {
 }
 
 #[gtk4::test]
-fn editor_all_rows_multiple_result_sets_presents_alert() {
+fn editor_all_rows_multiple_result_sets_says_why_in_its_details() {
     let harness = Harness::new();
     let path = harness.path("rows.csv");
     let mut events = streamed(1, 3);
@@ -368,8 +383,7 @@ fn editor_all_rows_multiple_result_sets_presents_alert() {
         ),
         "{outcome:?}"
     );
-    wait_until(WAIT, || visible_alert(&harness.window).is_some()).expect("the alert");
-    let alert = visible_alert(&harness.window).expect("the alert");
+    let alert = harness.failure_details();
     assert_eq!(alert.heading().as_deref(), Some("Could Not Export"));
     assert!(alert.body().contains("more than one result"), "{}", alert.body());
     assert!(!path.exists(), "the failed export left its file");
@@ -451,8 +465,7 @@ fn a_statement_with_no_result_set_says_it_returned_no_rows() {
         ),
         "{outcome:?}"
     );
-    wait_until(WAIT, || visible_alert(&harness.window).is_some()).expect("the alert");
-    let body = visible_alert(&harness.window).expect("the alert").body();
+    let body = harness.failure_details().body();
     assert!(body.contains("returned no rows to export"), "{body}");
     assert!(!path.exists(), "the empty export left its file");
 }
@@ -480,8 +493,7 @@ fn a_rerun_refused_as_a_write_says_export_all_only_reads() {
         panic!("{outcome:?}");
     };
     assert_eq!(error.category(), Some(ErrorCategory::ReadOnly));
-    wait_until(WAIT, || visible_alert(&harness.window).is_some()).expect("the alert");
-    let body = visible_alert(&harness.window).expect("the alert").body();
+    let body = harness.failure_details().body();
     assert!(
         body.starts_with("Export All only runs statements that read data."),
         "{body}"
@@ -648,7 +660,7 @@ fn a_tab_hears_how_its_export_ended_once_it_settled() {
 }
 
 #[gtk4::test]
-fn failed_export_presents_alert() {
+fn a_failed_export_says_so_in_a_toast_and_why_in_its_details() {
     let harness = Harness::new();
     let path = harness.path("missing").join("rows.csv");
 
@@ -664,8 +676,7 @@ fn failed_export_presents_alert() {
         ),
         "{outcome:?}"
     );
-    wait_until(WAIT, || visible_alert(&harness.window).is_some()).expect("the alert");
-    let alert = visible_alert(&harness.window).expect("the alert");
+    let alert = harness.failure_details();
     assert_eq!(alert.heading().as_deref(), Some("Could Not Export"));
     assert!(alert.body().contains("rows.csv"), "{}", alert.body());
 }
@@ -752,7 +763,7 @@ fn a_second_export_to_a_file_being_written_is_refused() {
     );
     let text = std::fs::read_to_string(&path).expect("the export");
     assert_eq!(text.lines().count(), 10_001);
-    let alert = visible_alert(&harness.window).expect("the alert");
+    let alert = harness.failure_details();
     assert_eq!(
         alert.body(),
         "An export to rows.csv is already running. Wait for it to finish, or export to another file."
@@ -837,7 +848,7 @@ fn an_image_that_could_not_be_drawn_leaves_no_file_and_says_why() {
         "{outcome:?}"
     );
     assert!(!path.exists(), "a half-made image was left behind");
-    let alert = visible_alert(&harness.window).expect("an alert");
+    let alert = harness.failure_details();
     assert!(alert.body().contains("couldn’t be drawn"), "{}", alert.body());
 }
 

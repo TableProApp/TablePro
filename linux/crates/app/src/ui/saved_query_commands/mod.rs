@@ -11,8 +11,6 @@ use gtk4::glib;
 use crate::i18n::gettext;
 
 pub(crate) use keyword_prompt::KeywordPrompt;
-#[cfg(test)]
-pub(crate) use keyword_prompt::SET;
 pub(crate) use prompts::{ask_deletion, ask_folder, ask_name};
 pub(crate) use query_change::{QueryChange, unavailable_text};
 
