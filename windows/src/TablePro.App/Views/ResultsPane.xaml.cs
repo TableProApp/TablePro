@@ -458,7 +458,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         Outcome = null;
         RowsAffected = null;
         _milliseconds = null;
-        using var waiting = _picked is null ? _wait.Begin() : null;
+        using var waiting = _wait.Begin();
         if (_picked is null)
         {
             Placeholder.Text = Strings.Get("StatusRunning");

@@ -97,6 +97,25 @@ public sealed class WorkspaceLayoutTests
     }
 
     [Fact]
+    public void OneOverlayTakesThePlaceOfTheOther()
+    {
+        var layout = At(1200);
+        layout.ShowSide();
+        layout.Resize(500);
+
+        layout.ShowSide();
+        layout.ShowObjects();
+        Assert.True(layout.Objects.IsOpen);
+        Assert.False(layout.Side.IsOpen);
+
+        layout.ShowSide();
+        Assert.False(layout.Objects.IsOpen);
+
+        layout.Resize(1200);
+        Assert.True(layout.Objects.IsOpen && layout.Side.IsOpen);
+    }
+
+    [Fact]
     public void ADroppedSidePaneDoesNotComeBackInAWiderWindow()
     {
         var layout = At(1200);

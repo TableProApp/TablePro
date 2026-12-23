@@ -46,18 +46,6 @@ public sealed class SidePaneState(bool wanted)
         }
     }
 
-    public void Toggle()
-    {
-        if (IsOpen)
-        {
-            Hide();
-        }
-        else
-        {
-            Show();
-        }
-    }
-
     // What it showed is gone, so a wider window does not bring it back either.
     public void Drop()
     {

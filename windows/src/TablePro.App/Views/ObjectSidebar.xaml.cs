@@ -33,6 +33,7 @@ public sealed partial class ObjectSidebar : UserControl
     private CancellationTokenSource? _loadingTree;
     private CancellationTokenSource? _listingDatabases;
     private ShownObject? _followed;
+    private string? _defaultSchema;
 
     // Above zero while the tree clears or opens rebuilt rows, whose collapses are not the user's.
     private int _treeRebuilds;
@@ -150,6 +151,7 @@ public sealed partial class ObjectSidebar : UserControl
                 _openRows.Clear();
             }
 
+            _defaultSchema = shown.FirstOrDefault(schema => schema.IsDefault)?.Name;
             var wasSingleSchema = SingleSchema;
             var listedSchema = Objects.FirstOrDefault()?.Schema;
             ClearRows(Objects);
@@ -331,7 +333,7 @@ public sealed partial class ObjectSidebar : UserControl
 
         OpenRows(node.Children);
         // Only for a row that just came in, or opening one schema would jump to the shown tab's in another.
-        if (_followed is { } shown && node.Children.Any(folder => folder.Folder?.Objects.Any(shown.Is) == true))
+        if (Followed is { } shown && node.Children.Any(folder => folder.Folder?.Objects.Any(shown.Is) == true))
         {
             SelectFollowed();
         }

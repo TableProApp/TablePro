@@ -286,6 +286,18 @@ public sealed class TableTabTests
     }
 
     [Fact]
+    public async Task ACopiedTabReadsItsPageInTheOrderOfTheFirst()
+    {
+        var sort = new GridSort(1, SortDirection.Descending);
+        var copy = New(new SessionTab { Kind = TabKind.Table, Title = "Artist", Table = "Artist", Sort = sort });
+
+        await copy.ShowAsync();
+
+        Assert.Equal(new ColumnSort(1, false), _session.Queries[^1].Sort);
+        Assert.Equal(sort, copy.ShownSort);
+    }
+
+    [Fact]
     public async Task EveryReloadMayGoWhileTheTabHasNothingOfItsOwnToLose()
     {
         Assert.False(_tab.HasUnsavedChanges);

@@ -14,6 +14,11 @@ internal readonly record struct ShownObject(string? Schema, string Name, ObjectK
         _ => null,
     };
 
+    // A key too, which the tree lists; the cleanup of gone objects leaves keys alone, since only some are listed.
+    public static ShownObject? InTree(object? content) => content is KeyTabView key
+        ? new ShownObject(null, key.Key, ObjectKind.Key, null)
+        : Of(content);
+
     // A tab opened from the tree and one restored can spell the default schema apart, so a name with no schema on
     // either side is the same object; a trigger is its table's.
     public bool Is(ObjectEntry entry) =>

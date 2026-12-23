@@ -1748,6 +1748,12 @@
   <data name="MenuCloseTabsToTheRight" xml:space="preserve">
     <value>Close tabs to the right</value>
   </data>
+  <data name="MenuCloseOtherTabsIn" xml:space="preserve">
+    <value>Close other tabs in {0}</value>
+  </data>
+  <data name="MenuCloseTabsToTheRightIn" xml:space="preserve">
+    <value>Close tabs to the right in {0}</value>
+  </data>
   <data name="MenuDuplicateTab" xml:space="preserve">
     <value>Duplicate tab</value>
   </data>

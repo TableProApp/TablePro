@@ -15,9 +15,14 @@ public sealed partial class ObjectSidebar
         SelectFollowed();
     }
 
+    // A tab that names no schema is in the default one, and another schema can hold the same name.
+    private ShownObject? Followed => _followed is { Schema: null } shown && !SingleSchema
+        ? shown with { Schema = _defaultSchema }
+        : _followed;
+
     private void SelectFollowed()
     {
-        if (_followed is not { } shown)
+        if (Followed is not { } shown)
         {
             ObjectTree.SelectedItem = null;
             ShowPath([]);

@@ -224,6 +224,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
         WrapsText = restore?.WrapText ?? settings().GridWrapText;
         var first = TablePage.First(PageSize);
         _page = first.At((restore?.Offset ?? 0) / first.Size * first.Size);
+        _sort = restore?.Sort ?? GridSort.None;
         _filters = filters;
         // A restored filter stays until the user changes it, even when the first read refuses it. A table opened again
         // reads with the filter it last had, as macOS restores and applies it.
@@ -244,6 +245,9 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
             _view.ShowTableInfoFailed);
         _results.ShownSetChanged += OnShownSetChanged;
     }
+
+    // The order of the rows shown.
+    public GridSort ShownSort => _shownSort;
 
     public event EventHandler? StateChanged;
 

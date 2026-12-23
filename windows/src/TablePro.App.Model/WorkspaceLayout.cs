@@ -39,14 +39,35 @@ public sealed class WorkspaceLayout
 
     public void ToggleObjects()
     {
-        Objects.Toggle();
-        Fit();
+        if (Objects.IsOpen)
+        {
+            Objects.Hide();
+            Fit();
+        }
+        else
+        {
+            ShowObjects();
+        }
     }
 
+    // Two overlays do not fit over each other, so the newer one takes the place.
     public void ShowObjects()
     {
         Objects.Show();
         Fit();
+        if (Objects.IsOverlay && Side.IsOverlay)
+        {
+            Side.Hide();
+        }
+    }
+
+    public void ShowSide()
+    {
+        Side.Show();
+        if (Objects.IsOverlay && Side.IsOverlay)
+        {
+            Objects.Hide();
+        }
     }
 
     private void Fit()

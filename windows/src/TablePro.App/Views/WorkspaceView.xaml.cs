@@ -143,6 +143,8 @@ public sealed partial class WorkspaceView : UserControl
 
     internal IWorkspaceHost? Host { get; set; }
 
+    internal string ConnectionTitle => _connection.Title;
+
     public int TabCount => _tabManager.Count;
 
     public bool CanMoveActiveTab => _tabManager.SelectedItem is { } item && CanMove(item);
@@ -166,7 +168,7 @@ public sealed partial class WorkspaceView : UserControl
             TabContentHost.Child = null;
         }
 
-        Sidebar.Follow(ShownObject.Of(ActiveTab));
+        Sidebar.Follow(ShownObject.InTree(ActiveTab));
     }
 
     // The tab this connection shows when it next comes to the front.
@@ -709,7 +711,8 @@ public sealed partial class WorkspaceView : UserControl
             return;
         }
 
-        var tab = SessionTabs.Copy(SnapshotOf(content));
+        // A page is the same rows only in the same order.
+        var tab = SessionTabs.Copy(SnapshotOf(content)) with { Sort = (content as TableTabView)?.Model.ShownSort };
         if (tab.Kind == TabKind.Query)
         {
             tab = QueryTitles.Reopened(tab, TakenQueryTitles(), Strings.Get("QueryTabTitle"));
@@ -1251,7 +1254,7 @@ public sealed partial class WorkspaceView : UserControl
         }
 
         // TabManager raises this before the tab leaves the strip; native tear-out cannot drop back into an empty primary strip.
-        if (!closed && _tabManager.Count == 1 && Host is { IsPrimary: true })
+        if (_session is not null && _tabManager.Count == 1 && Host is { IsPrimary: true })
         {
             NewQueryTab(title: NextQueryTitle(view as QueryTabView));
         }

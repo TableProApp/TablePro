@@ -228,6 +228,12 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         }
     }
 
+    // The strip shows every connection's tabs, and a close keeps to this one's, so the menu names it among others.
+    private string BulkCloseText(string key) =>
+        _strip.TabItems.OfType<TabViewItem>().All(IsOwn)
+            ? Strings.Get(key)
+            : Strings.Format(key + "In", _owner.ConnectionTitle);
+
     private bool IsOwn(TabViewItem item) => ReferenceEquals(item.Tag, _owner);
 
     private IEnumerable<TabViewItem> OwnItems() =>
@@ -489,13 +495,13 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         };
         var closeOthers = new MenuFlyoutItem
         {
-            Text = Strings.Get("MenuCloseOtherTabs"),
+            Text = BulkCloseText("MenuCloseOtherTabs"),
             IsEnabled = _tabs.HasOthers(item),
         };
         closeOthers.Click += async (_, _) => await _tabs.CloseOthersAsync(item).ConfigureAwait(true);
         var closeRight = new MenuFlyoutItem
         {
-            Text = Strings.Get("MenuCloseTabsToTheRight"),
+            Text = BulkCloseText("MenuCloseTabsToTheRight"),
             IsEnabled = _tabs.HasToTheRight(item),
         };
         closeRight.Click += async (_, _) => await _tabs.CloseToTheRightAsync(item).ConfigureAwait(true);

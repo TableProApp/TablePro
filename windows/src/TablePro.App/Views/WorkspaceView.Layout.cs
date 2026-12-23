@@ -170,7 +170,7 @@ public sealed partial class WorkspaceView
 
     private void OnSidePaneShown(object? sender, EventArgs e)
     {
-        _layout.Side.Show();
+        _layout.ShowSide();
         _showingSide = true;
         ApplyLayout();
         _showingSide = false;

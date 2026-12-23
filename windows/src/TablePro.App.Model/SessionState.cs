@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using TablePro.DataGrid.Model;
 using TablePro.Interop;
 
 namespace TablePro.App.Model;
@@ -94,6 +95,10 @@ public sealed record SessionTab
     // A terminal tab whose program goes on across a reconnect: a shell, which never used the connection.
     [JsonIgnore]
     public bool KeepsRunning { get; set; }
+
+    // A copied table tab's order, which its page counts from; a session never keeps one.
+    [JsonIgnore]
+    public GridSort? Sort { get; set; }
 
     // Where the user put a diagram's tables, which Reopen closed tab brings back; a diagram tab is never written.
     [JsonIgnore]
