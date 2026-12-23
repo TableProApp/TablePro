@@ -127,6 +127,8 @@ pub(super) struct Parts {
     open: RefCell<HashSet<Uuid>>,
     known: RefCell<HashSet<Uuid>>,
     search: RefCell<ConnectionSearch>,
+    // Whether the search is read as an abbreviation, since no connection contains its words.
+    abbreviated: Cell<bool>,
     focus: Cell<Option<Uuid>>,
     // Connections an import wrote, whose groups open once their rows arrive.
     reveal: RefCell<Vec<Uuid>>,
@@ -174,6 +176,7 @@ impl Parts {
             open: RefCell::new(HashSet::new()),
             known: RefCell::new(HashSet::new()),
             search: RefCell::default(),
+            abbreviated: Cell::new(false),
             focus: Cell::new(None),
             reveal: RefCell::new(Vec::new()),
             menu,
@@ -290,7 +293,7 @@ impl<'a> Pass<'a> {
                     .or_insert_with(|| LibraryNode::connection(LibrarySection::Recent, saved.id))
                     .clone();
                 let path = self.path(saved);
-                node.set_source(saved, path.as_deref());
+                node.set_source(saved, &self.parts.list.engine_name(&saved.driver_id), path.as_deref());
                 node.show(self.look(saved, LibrarySection::Recent, path.as_deref()));
                 node
             })
@@ -384,7 +387,7 @@ impl WelcomeView {
             return;
         }
         parts.search.replace(search);
-        parts.found_filter.changed(gtk::FilterChange::Different);
+        self.refilter(parts);
         self.refresh_page();
     }
 
@@ -609,9 +612,26 @@ impl WelcomeView {
         };
         let search = parts.search.borrow();
         search.is_empty()
-            || item
-                .downcast_ref::<LibraryNode>()
-                .is_some_and(|node| node.matches(&search, &parts.list.tags()))
+            || item.downcast_ref::<LibraryNode>().is_some_and(|node| {
+                let tags = parts.list.tags();
+                if parts.abbreviated.get() {
+                    node.matches_abbreviated(&search, &tags)
+                } else {
+                    node.matches(&search, &tags)
+                }
+            })
+    }
+
+    // Enter opens the first match, so a looser one never stands beside a connection that contains the words.
+    fn refilter(&self, parts: &Parts) {
+        let abbreviated = parts.searching() && {
+            let (search, tags) = (parts.search.borrow(), parts.list.tags());
+            !(0..parts.found.n_items())
+                .filter_map(|at| parts.found.item(at).and_downcast::<LibraryNode>())
+                .any(|node| node.matches(&search, &tags))
+        };
+        parts.abbreviated.set(abbreviated);
+        parts.found_filter.changed(gtk::FilterChange::Different);
     }
 
     fn rebuild(&self) {
@@ -643,7 +663,7 @@ impl WelcomeView {
         let kept = pass.kept;
         parts.nodes.borrow_mut().retain(|key, _| kept.contains(key));
         self.reopen();
-        parts.found_filter.changed(gtk::FilterChange::Different);
+        self.refilter(parts);
         self.refresh_page();
         self.restore_focus(held);
         self.reveal_imported();

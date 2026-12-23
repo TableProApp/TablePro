@@ -266,29 +266,29 @@ internal final class WelcomeOutlineCoordinator: NSObject, NSOutlineViewDataSourc
         guard selectFirstRow else { return }
         // SwiftUI hands over a new revision on its next update pass, after this call has picked a row.
         update(revision: viewModel.outlineRevision)
-        guard outlineView.selectedRowIndexes.isEmpty else { return }
-        // Filtering expands parent groups above matched connections, so Return lands on the first
-        // connection row rather than a group header, falling back to an empty group if none matched.
-        guard let firstSelectable = firstSelectableRow(
-            in: outlineView,
-            preferringConnections: viewModel.isFiltering
-        ) else { return }
-        outlineView.selectRowIndexes(IndexSet(integer: firstSelectable), byExtendingSelection: false)
-        outlineView.scrollRowToVisible(firstSelectable)
-    }
-
-    private func firstSelectableRow(in outlineView: NSOutlineView, preferringConnections: Bool) -> Int? {
-        if preferringConnections {
-            if let connectionRow = (0..<outlineView.numberOfRows).first(where: { index in
-                (outlineView.item(atRow: index) as? WelcomeOutlineItem)?.isConnection == true
-            }) {
-                return connectionRow
+        // A search asks for a connection: not the group above it, nor a row selected before the search that it still shows.
+        if viewModel.query.hasTextTerm {
+            // A group folded since the search ran hides its matches.
+            applyExpansion()
+            if let connection = firstRow(in: outlineView, where: \.isConnection) {
+                select(connection, in: outlineView)
+                return
             }
         }
-        return (0..<outlineView.numberOfRows).first { index in
-            guard let item = outlineView.item(atRow: index) as? WelcomeOutlineItem else { return false }
-            return !item.isSection
+        guard outlineView.selectedRowIndexes.isEmpty,
+              let first = firstRow(in: outlineView, where: { !$0.isSection }) else { return }
+        select(first, in: outlineView)
+    }
+
+    private func firstRow(in outlineView: NSOutlineView, where matches: (WelcomeOutlineItem) -> Bool) -> Int? {
+        (0..<outlineView.numberOfRows).first { row in
+            (outlineView.item(atRow: row) as? WelcomeOutlineItem).map(matches) ?? false
         }
+    }
+
+    private func select(_ row: Int, in outlineView: NSOutlineView) {
+        outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        outlineView.scrollRowToVisible(row)
     }
 
     // MARK: - Menu

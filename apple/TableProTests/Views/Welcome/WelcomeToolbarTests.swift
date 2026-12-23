@@ -213,33 +213,39 @@ struct WelcomeOutlineFocusTests {
         #expect(window.firstResponder === outlineView)
     }
 
-    @Test("Submitting a search selects the first matching connection instead of its parent group")
-    func submitSearchPrefersConnectionOverGroup() throws {
+    @Test("Return in a search picks the matching connection, not its group or a row selected before the search")
+    func submittedSearchPicksTheConnection() throws {
         let viewModel = fixture.viewModel
         let group = ConnectionGroup(name: "Production")
         try viewModel.groupStorage.addGroup(group)
         viewModel.loadConnections()
         let beta = try #require(viewModel.connections.first { $0.name == "Beta" })
         viewModel.moveConnections([beta.id], toGroup: group.id, before: nil, undoManager: nil)
-
         let outlineView = WelcomeNSOutlineView()
         let window = makeWindow(hosting: outlineView)
         defer { window.orderOut(nil) }
         let coordinator = attach(outlineView: outlineView, to: viewModel)
+        outlineView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        #expect(coordinator.selectedRows() == [.group(group.id)])
 
         viewModel.searchText = "beta"
         viewModel.submitSearch()
 
         #expect(coordinator.selectedRows() == [.connection(beta.id, section: .connections)])
+
+        outlineView.collapseItem(outlineView.item(atRow: 0))
+        #expect(coordinator.selectedRows() != [.connection(beta.id, section: .connections)])
+        viewModel.submitSearch()
+
+        #expect(coordinator.selectedRows() == [.connection(beta.id, section: .connections)])
     }
 
-    @Test("Submitting a search falls back to selecting an empty group when no connection matches")
-    func submitSearchFallsBackToEmptyGroup() throws {
+    @Test("Return in a search that finds only an empty group picks the group")
+    func submittedSearchPicksAnEmptyGroup() throws {
         let viewModel = fixture.viewModel
         let empty = ConnectionGroup(name: "Sandbox")
         try viewModel.groupStorage.addGroup(empty)
         viewModel.loadConnections()
-
         let outlineView = WelcomeNSOutlineView()
         let window = makeWindow(hosting: outlineView)
         defer { window.orderOut(nil) }

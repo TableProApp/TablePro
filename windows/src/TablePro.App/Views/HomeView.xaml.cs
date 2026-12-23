@@ -186,7 +186,8 @@ public sealed partial class HomeView : UserControl
         }
 
         _select = null;
-        var reveal = LibraryTree.Reveal(_snapshot, LibrarySearch.Text, _collapsed, ids, _workbench.EngineName);
+        var reveal = LibraryTree.Reveal(
+            _snapshot, LibrarySearch.Text, _collapsed, ids, _workbench.EngineName, TeamConnectionRows());
         _collapsed.IntersectWith(reveal.Collapsed);
         _showRow = reveal.First;
         if (reveal.Query != LibrarySearch.Text)

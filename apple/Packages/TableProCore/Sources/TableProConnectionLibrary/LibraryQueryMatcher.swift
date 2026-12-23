@@ -1,24 +1,28 @@
 import Foundation
 
 public struct LibraryQueryMatcher: Sendable {
-    private struct QueryWord: Sendable {
-        let raw: String
-        let foldedCharacters: [Character]
-
-        init(_ raw: String) {
-            self.raw = raw
-            foldedCharacters = Array(raw.lowercased())
-        }
+    /// How a typed word is read. An abbreviation is looked for only in short labels: the connection's name, its engine
+    /// and its tags. In a host or a path, a few letters in order turn up by accident.
+    public enum Reading: Sendable {
+        case contained
+        case abbreviated
     }
 
     public let query: LibraryQuery
-    private let words: [QueryWord]
+    private let reading: Reading
+    private let words: [String]
     private let tagNamesById: [UUID: String]
     private let graph: LibraryGroupGraph?
 
-    public init<Tag: LibraryTagRepresentable>(query: LibraryQuery, tags: [Tag], groups graph: LibraryGroupGraph? = nil) {
+    public init<Tag: LibraryTagRepresentable>(
+        query: LibraryQuery,
+        tags: [Tag],
+        groups graph: LibraryGroupGraph? = nil,
+        reading: Reading = .contained
+    ) {
         self.query = query
-        words = query.words.map(QueryWord.init)
+        self.reading = reading
+        words = query.words
         self.graph = graph
         var names: [UUID: String] = [:]
         for tag in tags where names[tag.id] == nil {
@@ -29,19 +33,10 @@ public struct LibraryQueryMatcher: Sendable {
 
     public func matchesText<Connection: LibraryConnectionRepresentable>(_ connection: Connection) -> Bool {
         guard !words.isEmpty else { return true }
-        // Names, engine names, and tags are short labels where abbreviations like "fw" or "pdb" help.
-        // Hosts, file-backed database paths, usernames, and group paths stay substring-only so short
-        // queries do not match incidental letters or expand an entire group through its children.
-        let fuzzyFields = [
-            connection.name,
-            connection.libraryTypeName
-        ] + connection.tagIds.compactMap { tagNamesById[$0] }
-        let substringFields = [
-            connection.host,
-            connection.database,
-            connection.username
-        ] + groupPath(connection.groupId)
-        return everyWord(fuzzyFields: fuzzyFields, substringFields: substringFields)
+        return everyWord(
+            inLabels: [connection.name, connection.libraryTypeName] + connection.tagIds.compactMap { tagNamesById[$0] },
+            inPlaces: [connection.host, connection.database, connection.username] + groupPath(connection.groupId)
+        )
     }
 
     public func matchesTags<Connection: LibraryConnectionRepresentable>(_ connection: Connection) -> Bool {
@@ -60,20 +55,17 @@ public struct LibraryQueryMatcher: Sendable {
     }
 
     public func matchesText(groupName: String) -> Bool {
-        !words.isEmpty && everyWord(inSubstringFields: [groupName])
+        !words.isEmpty && everyWord(inPlaces: [groupName])
     }
 
     public func matchesText(groupId: UUID) -> Bool {
-        !words.isEmpty && everyWord(inSubstringFields: groupPath(groupId))
+        !words.isEmpty && everyWord(inPlaces: groupPath(groupId))
     }
 
     public func matches(_ entry: LibraryExternalEntry) -> Bool {
         guard query.tagIds.isEmpty else { return false }
         guard !words.isEmpty else { return true }
-        return everyWord(
-            fuzzyFields: [entry.name, entry.typeName],
-            substringFields: [entry.host, entry.database, entry.username]
-        )
+        return everyWord(inLabels: [entry.name, entry.typeName], inPlaces: [entry.host, entry.database, entry.username])
     }
 
     private func groupPath(_ groupId: UUID?) -> [String] {
@@ -81,30 +73,10 @@ public struct LibraryQueryMatcher: Sendable {
         return graph.pathNames(to: groupId)
     }
 
-    private func everyWord(inSubstringFields fields: [String]) -> Bool {
-        everyWord(fuzzyFields: [], substringFields: fields)
-    }
-
-    private func everyWord(fuzzyFields: [String], substringFields: [String]) -> Bool {
+    private func everyWord(inLabels labels: [String] = [], inPlaces places: [String]) -> Bool {
         words.allSatisfy { word in
-            fuzzyFields.contains { matchesFuzzy(word, in: $0) }
-                || substringFields.contains { $0.localizedCaseInsensitiveContains(word.raw) }
+            (labels + places).contains { $0.localizedCaseInsensitiveContains(word) }
+                || (reading == .abbreviated && labels.contains { AbbreviationMatch.matches(word, in: $0) })
         }
-    }
-
-    private func matchesFuzzy(_ word: QueryWord, in candidate: String) -> Bool {
-        if candidate.localizedCaseInsensitiveContains(word.raw) {
-            return true
-        }
-        let needle = word.foldedCharacters
-        guard !needle.isEmpty, !candidate.isEmpty else { return false }
-        var needleIndex = 0
-        for character in candidate.lowercased() where character == needle[needleIndex] {
-            needleIndex += 1
-            if needleIndex == needle.count {
-                return true
-            }
-        }
-        return false
     }
 }

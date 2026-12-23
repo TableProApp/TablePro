@@ -288,6 +288,59 @@ struct LibraryOutlineBuilderTests {
         #expect(!matches("prod acme.io x"))
     }
 
+    @Test("Words nothing contains are read as abbreviations of names, engines and tags", arguments: [
+        ("fw", ["firewall"]),
+        ("pdb", ["Production DB"]),
+        ("prdn", ["Production DB"]),
+        ("pg", ["Production DB"]),
+        ("ch", ["analytics"]),
+        ("clients pdb", ["Production DB"]),
+        ("rw", []),
+        ("bdp", []),
+        ("cts", []),
+        ("dbx", []),
+        ("rpt", [])
+    ])
+    func abbreviations(text: String, expected: [String]) {
+        let clients = FixtureGroup(name: "Clients")
+        let connections = [
+            FixtureConnection(name: "firewall", libraryTypeName: "SQLite"),
+            FixtureConnection(
+                name: "Production DB", host: "db.example.com", username: "reporting", libraryTypeName: "PostgreSQL",
+                groupId: clients.id
+            ),
+            FixtureConnection(name: "analytics", libraryTypeName: "ClickHouse")
+        ]
+        let names = Dictionary(uniqueKeysWithValues: connections.map { ($0.id, $0.name) })
+
+        let outline = LibraryOutlineBuilder.build(request(
+            connections: connections, groups: [clients], query: LibraryQuery(text: text)
+        ))
+
+        #expect(outline.connectionIdsInDisplayOrder.compactMap { names[$0] } == expected)
+    }
+
+    @Test("An abbreviation gives way to a row that contains the text, whichever section holds it")
+    func containedTextWins() {
+        let analytics = FixtureConnection(name: "Prod Analytics")
+        let payments = FixtureConnection(name: "payments-dev")
+        let shared = LibraryExternalEntry(
+            id: UUID(), name: "Shared payroll", host: "", database: "", username: "", typeName: "MySQL"
+        )
+        func ids(_ connections: [FixtureConnection], external: [LibraryExternalEntry] = []) -> [UUID] {
+            let outline = LibraryOutlineBuilder.build(request(
+                connections: connections,
+                query: LibraryQuery(text: "pay"),
+                externalSections: [LibraryExternalSection(kind: .teamLibrary, entries: external)]
+            ))
+            return outline.sections.flatMap { outline.connectionIds(in: $0.kind) }
+        }
+
+        #expect(ids([analytics, payments]) == [payments.id])
+        #expect(ids([analytics], external: [shared]) == [shared.id])
+        #expect(ids([analytics]) == [analytics.id])
+    }
+
     @Test("Tag tokens match any or all and combine with text")
     func tagTokens() {
         let prod = FixtureTag(name: "prod")
@@ -364,106 +417,5 @@ struct LibraryOutlineBuilderTests {
             externalSections: [LibraryExternalSection(kind: .teamLibrary, entries: [entry])]
         ))
         #expect(outline.sections.map(\.kind) == [.favorites, .recent, .connections, .teamLibrary])
-    }
-
-    @Test("Fuzzy subsequence matches connection names, engine names, and tag names")
-    func fuzzyHighSignalFields() {
-        let tag = FixtureTag(name: "production")
-        let firewall = FixtureConnection(name: "firewall", libraryTypeName: "SQLite")
-        let prodDB = FixtureConnection(name: "Production DB", libraryTypeName: "PostgreSQL", tagIds: [tag.id])
-        let analytics = FixtureConnection(name: "analytics", libraryTypeName: "ClickHouse")
-        let all = [firewall, prodDB, analytics]
-
-        func matchIds(_ text: String) -> [UUID] {
-            LibraryOutlineBuilder.build(request(
-                connections: all,
-                tags: [tag],
-                query: LibraryQuery(text: text)
-            )).connectionIdsInDisplayOrder
-        }
-
-        #expect(matchIds("fw") == [firewall.id])
-        #expect(matchIds("pdb") == [prodDB.id])
-        #expect(matchIds("pg") == [prodDB.id])
-        #expect(matchIds("ch") == [analytics.id])
-        #expect(matchIds("prdn") == [prodDB.id])
-        #expect(matchIds("bp").isEmpty)
-    }
-
-    @Test("Multi-word search combines a substring group path with a fuzzy connection name")
-    func crossFieldSubstringAndFuzzy() {
-        let clients = FixtureGroup(name: "Clients")
-        let acme = FixtureGroup(name: "Acme", parentId: clients.id)
-        let prodDB = FixtureConnection(name: "Production DB", groupId: acme.id)
-        let staging = FixtureConnection(name: "Staging", groupId: acme.id)
-        let other = FixtureConnection(name: "Production DB", host: "db.example.com")
-
-        let outline = LibraryOutlineBuilder.build(request(
-            connections: [prodDB, staging, other],
-            groups: [clients, acme],
-            query: LibraryQuery(text: "acme pdb")
-        ))
-
-        #expect(outline.connectionIdsInDisplayOrder == [prodDB.id])
-    }
-
-    @Test("External entries match name and engine fuzzily while host, database, and username stay substring-only")
-    func externalTieredMatching() {
-        let entry = LibraryExternalEntry(
-            id: UUID(),
-            name: "Production DB",
-            host: "db.internal.example.com",
-            database: "/var/folders/5n/5t77mfb93jd70000gn/T/TableProUITests/c6da0d7486/seeded-0.sqlite",
-            username: "reporting_admin",
-            typeName: "PostgreSQL"
-        )
-        func matches(_ text: String) -> Bool {
-            LibraryQueryMatcher(query: LibraryQuery(text: text), tags: [FixtureTag]()).matches(entry)
-        }
-
-        #expect(matches("pdb"))
-        #expect(matches("pg"))
-        #expect(matches("internal"))
-        #expect(matches("seeded-0"))
-        #expect(matches("report"))
-        #expect(!matches("Ledger"))
-        #expect(!matches("dix"))
-        #expect(!matches("rta"))
-    }
-
-    @Test("A group subsequence does not match or expand the group or its children")
-    func groupSubsequenceDoesNotExpand() {
-        let production = FixtureGroup(name: "Production")
-        let orders = FixtureConnection(name: "orders", groupId: production.id)
-
-        let outline = LibraryOutlineBuilder.build(request(
-            connections: [orders],
-            groups: [production],
-            query: LibraryQuery(text: "pn")
-        ))
-
-        #expect(outline.connectionIdsInDisplayOrder.isEmpty)
-        #expect(outline.groupIdsExpandedByQuery.isEmpty)
-        #expect(outline.section(.connections) == nil)
-    }
-
-    @Test("Subsequences of database paths, hosts, and usernames do not match")
-    func lowSignalFieldsStaySubstringOnly() {
-        let fileConnection = FixtureConnection(
-            name: "Fixture",
-            host: "db.acme.example.com",
-            database: "/var/folders/5n/5t77mfb93jd70000gn/T/TableProUITests/c6da0d7486/seeded-0.sqlite",
-            username: "reporting_admin",
-            libraryTypeName: "SQLite"
-        )
-        let matcher = LibraryQueryMatcher(query: LibraryQuery(text: "Ledger"), tags: [FixtureTag]())
-        let hostSubsequence = LibraryQueryMatcher(query: LibraryQuery(text: "dae"), tags: [FixtureTag]())
-        let userSubsequence = LibraryQueryMatcher(query: LibraryQuery(text: "rpa"), tags: [FixtureTag]())
-        let substringMatch = LibraryQueryMatcher(query: LibraryQuery(text: "acme"), tags: [FixtureTag]())
-
-        #expect(!matcher.matches(fileConnection))
-        #expect(!hostSubsequence.matches(fileConnection))
-        #expect(!userSubsequence.matches(fileConnection))
-        #expect(substringMatch.matches(fileConnection))
     }
 }

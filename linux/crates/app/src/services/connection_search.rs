@@ -20,68 +20,87 @@ impl ConnectionSearch {
         self.terms.is_empty()
     }
 
-    /// Whether every word matches `name` as an ordered subsequence in any
-    /// case: a connection the window opened that no saved connection describes
-    /// has only that.
+    /// Whether every word is in `name`, in any case: a connection the
+    /// window opened that no saved connection describes has only that.
     pub(crate) fn matches_name(&self, name: &str) -> bool {
         let name = name.to_lowercase();
-        self.terms.iter().all(|term| matches_fuzzy(term, &name))
+        self.terms.iter().all(|term| name.contains(term.as_str()))
     }
 
-    /// Whether every word matches the connection's name, driver, or one of its
-    /// tags' names by ordered subsequence, or where it connects or its group's
-    /// path by contiguous substring, in any case. `tags` is the list's, to read
-    /// the names of `saved`'s from.
+    /// Whether every word is in the connection's name, where it
+    /// connects, its driver, its group's label or one of its tags' names,
+    /// in any case. `tags` is the list's, to read the names of `saved`'s
+    /// from.
     pub(crate) fn matches(&self, saved: &SavedConnection, group: Option<&str>, tags: &[ConnectionTag]) -> bool {
-        if self.terms.is_empty() {
-            return true;
-        }
-        // Names, drivers, and tags are short labels where abbreviations like "fw" or "pdb" help.
-        // Hosts, file-backed database paths, usernames, and group paths stay substring-only so short
-        // queries do not match incidental letters or open whole groups.
-        let mut fuzzy_fields: Vec<String> = [saved.name.as_str(), saved.driver_id.as_str()]
-            .into_iter()
-            .map(str::to_lowercase)
-            .collect();
-        fuzzy_fields.extend(
-            tags.iter()
-                .filter(|tag| saved.tags.contains(&tag.id))
-                .map(|tag| tag.name.as_str().to_lowercase()),
-        );
-        let substring_fields: Vec<String> = [
-            Some(saved.host.as_str()),
-            Some(saved.database.as_str()),
-            Some(saved.username.as_str()),
-            group,
-        ]
-        .into_iter()
-        .flatten()
-        .map(str::to_lowercase)
-        .collect();
+        let fields = fields(saved, group, tags);
+        self.terms.iter().all(|term| contained(term, &fields))
+    }
+
+    /// `matches`, with a word also found where it abbreviates the name, the
+    /// `engine`'s name or a tag, as "pdb" does "Production DB". A host or a
+    /// path is not read this way: a few letters in order turn up there by
+    /// accident.
+    pub(crate) fn matches_abbreviated(
+        &self,
+        saved: &SavedConnection,
+        engine: &str,
+        group: Option<&str>,
+        tags: &[ConnectionTag],
+    ) -> bool {
+        let fields = fields(saved, group, tags);
         self.terms.iter().all(|term| {
-            fuzzy_fields.iter().any(|field| matches_fuzzy(term, field))
-                || substring_fields.iter().any(|field| field.contains(term.as_str()))
+            contained(term, &fields)
+                || abbreviates(term, &saved.name)
+                || abbreviates(term, engine)
+                || tags_of(saved, tags).any(|tag| abbreviates(term, tag))
         })
     }
 }
 
-fn matches_fuzzy(term: &str, candidate: &str) -> bool {
-    if candidate.contains(term) {
-        return true;
-    }
-    let mut needle = term.chars();
-    let Some(mut wanted) = needle.next() else {
-        return true;
-    };
-    for ch in candidate.chars() {
-        if ch == wanted {
-            match needle.next() {
-                Some(next) => wanted = next,
-                None => return true,
-            }
+fn tags_of<'a>(saved: &'a SavedConnection, tags: &'a [ConnectionTag]) -> impl Iterator<Item = &'a str> {
+    tags.iter()
+        .filter(|tag| saved.tags.contains(&tag.id))
+        .map(|tag| tag.name.as_str())
+}
+
+fn fields(saved: &SavedConnection, group: Option<&str>, tags: &[ConnectionTag]) -> Vec<String> {
+    [
+        Some(saved.name.as_str()),
+        Some(saved.host.as_str()),
+        Some(saved.database.as_str()),
+        Some(saved.username.as_str()),
+        Some(saved.driver_id.as_str()),
+        group,
+    ]
+    .into_iter()
+    .flatten()
+    .chain(tags_of(saved, tags))
+    .map(str::to_lowercase)
+    .collect()
+}
+
+fn contained(term: &str, fields: &[String]) -> bool {
+    fields.iter().any(|field| field.contains(term))
+}
+
+/// Whether `term`, in lower case, starts at the start of a word of `name`
+/// and its other letters follow in order, anywhere after.
+fn abbreviates(term: &str, name: &str) -> bool {
+    let mut wanted = term.chars().peekable();
+    let mut started = false;
+    let mut previous: Option<char> = None;
+    for letter in name.chars() {
+        let starts_word = letter.is_alphanumeric()
+            && previous.is_none_or(|previous| {
+                !previous.is_alphanumeric() || (previous.is_lowercase() && letter.is_uppercase())
+            });
+        previous = Some(letter);
+        if (started || starts_word) && wanted.peek().is_some_and(|next| letter.to_lowercase().eq([*next])) {
+            started = true;
+            wanted.next();
         }
     }
-    false
+    started && wanted.peek().is_none()
 }
 
 #[cfg(test)]
@@ -188,41 +207,40 @@ mod tests {
     }
 
     #[test]
-    fn names_drivers_and_tags_match_as_subsequences() {
+    fn a_word_abbreviates_a_name_an_engine_or_a_tag() {
         let production = tag("production");
         let tags = [production.clone()];
-        let firewall = saved("firewall", &[]);
-        let prod_db = saved("Production DB", &[&production]);
-
-        assert!(ConnectionSearch::new("fw").matches(&firewall, None, &tags));
-        assert!(ConnectionSearch::new("pdb").matches(&prod_db, None, &tags));
-        assert!(ConnectionSearch::new("pdb").matches_name("Production DB"));
-        assert!(!ConnectionSearch::new("bp").matches_name("Production DB"));
-        assert!(ConnectionSearch::new("pg").matches(&prod_db, None, &tags));
-        assert!(ConnectionSearch::new("prdn").matches(&prod_db, None, &tags));
-        assert!(!ConnectionSearch::new("bp").matches(&prod_db, None, &tags));
-    }
-
-    #[test]
-    fn group_path_substring_combines_with_fuzzy_name() {
-        let prod_db = saved("Production DB", &[]);
+        let database = saved("Orders DB", &[&production]);
         let path = Some("Clients / Acme");
 
-        assert!(ConnectionSearch::new("clients pdb").matches(&prod_db, path, &[]));
-        assert!(!ConnectionSearch::new("clt").matches(&prod_db, path, &[]));
-        assert!(!ConnectionSearch::new("pn").matches(&saved("orders", &[]), Some("Production"), &[]));
+        for (text, shown) in [
+            ("odb", true),
+            ("pg", true),
+            ("psql", true),
+            ("prdn", true),
+            ("clients odb", true),
+            ("orders", true),
+            ("rdb", false),
+            ("bdo", false),
+            ("clt", false),
+            ("dae", false),
+            ("dpy", false),
+            ("odb staging", false),
+        ] {
+            assert_eq!(
+                ConnectionSearch::new(text).matches_abbreviated(&database, "PostgreSQL", path, &tags),
+                shown,
+                "{text:?}"
+            );
+        }
+        assert!(!ConnectionSearch::new("odb").matches(&database, path, &tags));
+        assert!(!ConnectionSearch::new("odb").matches_name("Orders DB"));
     }
 
     #[test]
-    fn hosts_database_paths_and_usernames_stay_substring_only() {
-        let mut file = saved("Fixture", &[]);
-        file.database = "/var/folders/5n/5t77mfb93jd70000gn/T/TableProUITests/c6da0d7486/seeded-0.sqlite".to_owned();
-
-        assert!(!ConnectionSearch::new("Ledger").matches(&file, None, &[]));
-        assert!(!ConnectionSearch::new("dae").matches(&file, None, &[]));
-        assert!(!ConnectionSearch::new("dpy").matches(&file, None, &[]));
-        assert!(ConnectionSearch::new("seeded-0").matches(&file, None, &[]));
-        assert!(ConnectionSearch::new("db.acme").matches(&file, None, &[]));
-        assert!(ConnectionSearch::new("deploy").matches(&file, None, &[]));
+    fn a_capital_after_a_small_letter_starts_a_word() {
+        assert!(abbreviates("hs", "ClickHouse"));
+        assert!(!abbreviates("hs", "clickhouse"));
+        assert!(!abbreviates("", "ClickHouse"));
     }
 }
