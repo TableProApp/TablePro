@@ -3,20 +3,19 @@ import SwiftUI
 import TableProModels
 @testable import TableProMobile
 import Testing
-import UIKit
 
 struct RowLayoutTests {
-    @Test("With no choice made, iPhone keeps the cards and every other device opens the grid")
-    func defaultFollowsIdiom() {
-        #expect(RowLayout.resolved(preferred: nil, idiom: .phone) == .cards)
-        #expect(RowLayout.resolved(preferred: nil, idiom: .pad) == .grid)
-        #expect(RowLayout.resolved(preferred: nil, idiom: .mac) == .grid)
+    @Test("With no choice made, a narrow window shows cards and a wide one the grid")
+    func defaultFollowsWidth() {
+        #expect(RowLayout.resolved(preferred: nil, widthClass: .compact) == .cards)
+        #expect(RowLayout.resolved(preferred: nil, widthClass: .regular) == .grid)
+        #expect(RowLayout.resolved(preferred: nil, widthClass: nil) == .cards)
     }
 
-    @Test("A choice the user made wins on every device", arguments: RowLayout.allCases)
-    func choiceWinsOnEveryDevice(layout: RowLayout) {
-        for idiom in [UIUserInterfaceIdiom.phone, .pad, .mac] {
-            #expect(RowLayout.resolved(preferred: layout, idiom: idiom) == layout)
+    @Test("A choice the user made wins at every width", arguments: RowLayout.allCases)
+    func choiceWinsAtEveryWidth(layout: RowLayout) {
+        for widthClass in [UserInterfaceSizeClass.compact, .regular] {
+            #expect(RowLayout.resolved(preferred: layout, widthClass: widthClass) == layout)
         }
     }
 
@@ -35,7 +34,7 @@ struct RowLayoutTests {
         #expect(defaults.string(forKey: AppPreferences.rowLayoutKey) == "grid")
     }
 
-    @Test("An unknown stored value falls back to the device default")
+    @Test("An unknown stored value falls back to the default")
     func unknownStoredValueIsIgnored() throws {
         let suite = "RowLayoutTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -44,7 +43,7 @@ struct RowLayoutTests {
 
         let stored = AppStorage<RowLayout?>(AppPreferences.rowLayoutKey, store: defaults).wrappedValue
         #expect(stored == nil)
-        #expect(RowLayout.resolved(preferred: stored, idiom: .phone) == .cards)
+        #expect(RowLayout.resolved(preferred: stored, widthClass: .compact) == .cards)
     }
 }
 

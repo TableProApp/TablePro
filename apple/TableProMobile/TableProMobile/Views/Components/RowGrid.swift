@@ -165,6 +165,8 @@ struct RowGrid<Line: View, CellMenu: View, RowPreview: View>: View {
     let keyColumn: Int?
     // Nil outside Select mode; then no selection column is drawn.
     var selectedRows: Set<Int>?
+    // The row shown beside the grid.
+    var openRow: Int?
     // Nil where the rows cannot be sorted again, as a query's result.
     var sort: RowGridSort?
     // Counted from the first row of the table or the result, so the second page does not start at row 1 again.
@@ -271,6 +273,7 @@ struct RowGrid<Line: View, CellMenu: View, RowPreview: View>: View {
                         columns: columns, values: values, rowNumber: firstRowNumber + index,
                         layout: layout, width: width, style: style,
                         isSelected: selectedRows.map { $0.contains(index) },
+                        isOpen: index == openRow,
                         menu: { column in cellMenu(index, column) },
                         preview: { rowPreview(index) }
                     ))
@@ -448,7 +451,7 @@ struct RowGridLineStyle {
 
 // Mixed rather than see-through: a pinned cell in it covers the columns scrolled under it.
 // In the device space, as the perceptual one leaves a selected row almost black in Dark Mode.
-private let selectedRowFill = Color(.systemBackground).mix(with: .accentColor, by: 0.3, in: .device)
+let selectedRowFill = Color(.systemBackground).mix(with: .accentColor, by: 0.3, in: .device)
 
 // A cell's own commands, the same in its menu and in its accessibility actions.
 enum RowGridCellCommands {
@@ -517,13 +520,17 @@ struct RowGridLine<CellMenu: View, RowPreview: View>: View {
     let style: RowGridLineStyle
     // Nil outside Select mode.
     let isSelected: Bool?
+    // Shown beside the grid, and drawn as a picked row is.
+    let isOpen: Bool
     // The cell's own menu, so Copy Value names the value under the finger or the pointer.
     let menu: (_ column: Int) -> CellMenu
     let preview: () -> RowPreview
 
+    private var isHighlighted: Bool { isSelected == true || isOpen }
+
     // Opaque, so the pinned cells still cover the columns scrolled under them.
     private var background: Color {
-        isSelected == true ? selectedRowFill : Color(.systemBackground)
+        isHighlighted ? selectedRowFill : Color(.systemBackground)
     }
 
     var body: some View {
@@ -545,7 +552,7 @@ struct RowGridLine<CellMenu: View, RowPreview: View>: View {
             }
         }
         .frame(width: width, alignment: .leading)
-        .background(isSelected == true ? selectedRowFill : Color.clear)
+        .background(isHighlighted ? selectedRowFill : Color.clear)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Color(.separator)).frame(height: style.hairline)
         }

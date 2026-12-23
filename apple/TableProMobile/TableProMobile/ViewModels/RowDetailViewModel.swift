@@ -102,7 +102,7 @@ final class RowDetailViewModel {
 
     private var rowIdentity: RowIdentity { RowLocator.identity(of: openedSession?.driver) }
 
-    private var currentLocator: RowLocator? {
+    var currentLocator: RowLocator? {
         RowLocator.locate(
             cells: cells(at: currentIndex), columns: columns, columnDetails: columnDetails, identity: rowIdentity,
             databaseType: databaseType, documentLocator: documentLocator(at: currentIndex)

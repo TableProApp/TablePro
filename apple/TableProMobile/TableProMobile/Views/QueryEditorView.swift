@@ -85,6 +85,7 @@ struct QueryEditorView: View {
     @State private var showsResults = false
     @State private var hasHardwareKeyboard = GCKeyboard.coalesced != nil
     @State private var resultColumnWidths: [String: CGFloat] = [:]
+    @State private var rowInspector = RowInspectorModel()
     // A row opened from the results sheet covers the editor without taking it off screen.
     @State private var coversEditorWithRow = false
     @AppStorage(AppPreferences.rowLayoutKey) private var preferredLayout: RowLayout?
@@ -190,7 +191,7 @@ struct QueryEditorView: View {
     }
 
     var body: some View {
-        editorPresentations(editorScreen, inResultsSheet: false)
+        openingRows(editorPresentations(editorScreen, inResultsSheet: false))
     }
 
     private var editorScreen: some View {
@@ -887,7 +888,7 @@ struct QueryEditorView: View {
     }
 
     private var rowLayout: RowLayout {
-        RowLayout.resolved(preferred: preferredLayout, idiom: UIDevice.current.userInterfaceIdiom)
+        RowLayout.resolved(preferred: preferredLayout, widthClass: horizontalSizeClass)
     }
 
     @ViewBuilder
@@ -901,11 +902,13 @@ struct QueryEditorView: View {
     private var resultGrid: some View {
         let columns = viewModel.columns
         let window = viewModel.window
+        let highlightedRow = highlightedRow
         return RowGrid(
             columns: columns,
             window: window,
             keyColumn: RowKey.columnIndex(columns: columns, primaryKeys: []),
             selectedRows: isSelecting ? viewModel.selection.rows : nil,
+            openRow: highlightedRow,
             firstRowNumber: window.firstAbsoluteIndex + 1,
             columnWidths: $resultColumnWidths
         ) { index, column in
@@ -924,13 +927,9 @@ struct QueryEditorView: View {
                 }
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             } else {
-                NavigationLink {
-                    resultRowDetail(columns: columns, initialIndex: index)
-                } label: {
-                    line
-                }
-                .hoverEffect()
-                .accessibilityActions { copyShareRowActions(columns: columns, rowIndex: index) }
+                resultRowOpener(index: index, isOpen: index == highlightedRow) { line }
+                    .hoverEffect()
+                    .accessibilityActions { copyShareRowActions(columns: columns, rowIndex: index) }
             }
         }
     }
@@ -938,6 +937,7 @@ struct QueryEditorView: View {
     private var resultList: some View {
         let columns = viewModel.columns
         let rows = viewModel.window.rows
+        let highlightedRow = highlightedRow
         @Bindable var viewModel = viewModel
         return List(selection: RowSelectionBinding.rows($viewModel.selection)) {
             ForEach(rows.indices, id: \.self) { rowIndex in
@@ -945,15 +945,12 @@ struct QueryEditorView: View {
                 // In Select mode the row is the card alone, which edit mode picks; a disabled link would draw it dimmed.
                 Group {
                     if viewModel.selection.opensRowDetail {
-                        NavigationLink {
-                            resultRowDetail(columns: columns, initialIndex: rowIndex)
-                        } label: {
-                            card
-                        }
+                        resultRowOpener(index: rowIndex, isOpen: rowIndex == highlightedRow) { card }
                     } else {
                         card
                     }
                 }
+                .listRowBackground(rowIndex == highlightedRow ? selectedRowFill : nil)
                 .contextMenu {
                     resultRowContextMenu(columns: columns, rowIndex: rowIndex)
                 }
@@ -1007,14 +1004,13 @@ struct QueryEditorView: View {
     }
 
     // No table, so nothing to edit; the engine's type and session decide how a copied row quotes and escapes.
-    private func resultRowDetail(columns: [ColumnInfo], initialIndex: Int) -> some View {
-        RowDetailView(
-            columns: columns,
+    private func resultRowDetail(index: Int) -> RowDetailViewModel {
+        RowDetailViewModel(
+            columns: viewModel.columns,
             rows: viewModel.window.rows,
-            initialIndex: initialIndex,
+            initialIndex: index,
             session: session,
-            databaseType: databaseType,
-            coordinator: coordinator
+            databaseType: databaseType
         )
     }
 
@@ -1138,7 +1134,7 @@ struct QueryEditorView: View {
             Label("Select Rows", systemImage: "checklist")
         }
         .disabled(isExecuting)
-        RowLayoutPicker()
+        RowLayoutPicker(widthClass: horizontalSizeClass)
         if canExport {
             Button {
                 presentResultsExport()
@@ -1537,6 +1533,43 @@ struct QueryEditorView: View {
 
 // Outside the struct's body, which is long enough already.
 fileprivate extension QueryEditorView {
+    // MARK: - Open Row
+
+    // In Select mode the highlight is for the picked rows.
+    var highlightedRow: Int? {
+        isSelecting ? nil : rowInspector.openIndex(in: viewModel.window)
+    }
+
+    func openRow(_ index: Int) {
+        // The column may already show another row, so its appearing does not say this.
+        presenter?.noteUse(of: .detail)
+        rowInspector.open(index, of: viewModel.window, makeDetail: resultRowDetail(index:))
+    }
+
+    // The results sheet of a compact window pushes the row on its own stack; below the editor it opens beside both.
+    func resultRowOpener(index: Int, isOpen: Bool, label: @escaping () -> some View) -> some View {
+        RowOpener(
+            isOpen: isOpen,
+            openBeside: placesResultsInSheet ? nil : { openRow(index) },
+            destination: { PushedRowDetail(viewModel: resultRowDetail(index: index), coordinator: coordinator) },
+            label: label
+        )
+    }
+
+    // A result's row takes no edits, so a new result or a narrower window, which shows results in a sheet, closes it.
+    func openingRows(_ content: some View) -> some View {
+        content
+            .modifier(RowInspector(
+                model: rowInspector, coordinator: coordinator, pushesWhenNarrow: false
+            ) {
+                rowInspector.discardAndOpenRequested(in: viewModel.window, makeDetail: resultRowDetail(index:))
+            })
+            .onChange(of: viewModel.window.clears) { rowInspector.close() }
+            .onChange(of: placesResultsInSheet) { _, inSheet in
+                if inSheet { rowInspector.close() }
+            }
+    }
+
     // Every statement sent counts as run, a failed one's too: a missed reload leaves the lists naming what is gone.
     // They are read as sent, since a run splits the rest of its text again after a statement that changes how the
     // session reads literals.

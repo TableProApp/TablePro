@@ -21,21 +21,23 @@ final class SceneEditorHold {
 }
 
 extension View {
-    func holdsScene(withUnsavedChanges isHolding: Bool) -> some View {
-        modifier(SceneEditorHoldModifier(isHolding: isHolding))
+    // A screen that hands its unsaved changes to another one passes the hold on with them.
+    func holdsScene(withUnsavedChanges isHolding: Bool, using hold: SceneEditorHold? = nil) -> some View {
+        modifier(SceneEditorHoldModifier(isHolding: isHolding, sharedHold: hold))
     }
 }
 
 private struct SceneEditorHoldModifier: ViewModifier {
     let isHolding: Bool
+    let sharedHold: SceneEditorHold?
 
     @Environment(ScenePresenter.self) private var presenter: ScenePresenter?
-    @State private var hold = SceneEditorHold()
+    @State private var ownHold = SceneEditorHold()
 
     func body(content: Content) -> some View {
         content.onChange(of: isHolding, initial: true) { _, holding in
             guard let presenter else { return }
-            hold.update(isHolding: holding, in: presenter)
+            (sharedHold ?? ownHold).update(isHolding: holding, in: presenter)
         }
     }
 }

@@ -37,14 +37,14 @@ struct SceneObjectsTests {
     func rowRendersOnItsOwn(table: TableInfo?) throws {
         let absent = DatabaseConnection(name: "Absent", type: .sqlite, host: "", port: 0, database: "absent.sqlite")
         let coordinator = objects.coordinatorStore.coordinator(for: absent, appState: objects.appState)
-        let detail = RowDetailView(
+        let row = RowDetailViewModel(
             columns: [ColumnInfo(name: "id", typeName: "INTEGER", ordinalPosition: 0)],
             rows: [Row(cells: [.text("1")])],
             initialIndex: 0,
-            table: table,
-            coordinator: coordinator
+            table: table
         )
-        try expectRenders(NavigationStack { detail }.sceneObjects(objects))
+        let pushed = PushedRowDetail(viewModel: row, coordinator: coordinator)
+        try expectRenders(NavigationStack { pushed }.sceneObjects(objects))
     }
 
     private func expectRenders(_ root: some View) throws {
