@@ -11,7 +11,7 @@ pub enum TlsRemedy {
 }
 
 impl TlsRemedy {
-    /// The toast button that takes the user to the setting.
+    /// The button that takes the user to the setting.
     pub fn label(self) -> String {
         match self {
             Self::ChooseCaCertificate => crate::i18n::gettext("C_hoose CA Certificate…"),
