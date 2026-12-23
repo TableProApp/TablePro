@@ -6,7 +6,6 @@
 import Foundation
 import TableProConnectionLibrary
 import TableProPluginKit
-import TableProRedisCore
 import TableProSSHConfig
 
 @MainActor
@@ -15,7 +14,7 @@ struct ConnectionURLFormatter {
     // server, is no use.
     static func canFormat(_ connection: DatabaseConnection) -> Bool {
         ConnectionURLParser.resolveDBType(from: urlScheme(for: connection.type)) == connection.type
-            && !reachesItsServerAnotherWay(connection)
+            && !connection.reachesItsServerAnotherWay
             && addressed(connection) != nil
     }
 
@@ -54,17 +53,6 @@ struct ConnectionURLFormatter {
     }
 
     // MARK: - Private
-
-    // No URL can say these, so one would lead somewhere else: a file or a socket on an SSH server, jump hosts, a tunnel
-    // that names the server itself, and the node lists of Redis Sentinel and Cluster.
-    private static func reachesItsServerAnotherWay(_ connection: DatabaseConnection) -> Bool {
-        let ssh = connection.resolvedSSHConfig
-        return ssh.forwardsRemoteFile
-            || (ssh.enabled && (connection.sshForwardUnixSocketPath != nil || !ssh.jumpHosts.isEmpty))
-            || connection.enabledTunnelKinds.contains { [.cloudflare, .cloudSQLProxy, .tunnelCommand].contains($0) }
-            || (connection.type == .redis
-                && RedisConnectionMode.resolve(additionalFields: connection.additionalFields) != .standalone)
-    }
 
     // libSQL and Cloudflare D1 keep their server in a field of their own and leave Host at its default. Importing a URL
     // fills the same fields with an HTTPS address and no path, so a libSQL file or any other address has no URL.
