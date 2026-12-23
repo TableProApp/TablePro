@@ -34,7 +34,7 @@ internal struct CompareRunner {
         guard session.canCompare else { return }
         session.cancelRunningWork()
         session.errorMessage = nil
-        session.informationalMessage = nil
+        session.notice = nil
 
         let claim = session.currentClaim
         let startedAt = ContinuousClock.now
@@ -57,7 +57,8 @@ internal struct CompareRunner {
                     try await runDataCompare(context, claim: claim)
                 }
                 guard session.ownsAnswer(claim) else { return }
-                session.informationalMessage = session.crossEngineNotice
+                // A data comparison with no table ticked has already said so.
+                session.notice = session.notice ?? session.engineNotice
                 report(.compareRun, startedAt: startedAt, outcome: .succeeded(OperationSummary()))
             } catch is CancellationError {
                 report(.compareRun, startedAt: startedAt, outcome: .cancelled)

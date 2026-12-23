@@ -10,16 +10,21 @@
 //  DROP COLUMN and the target.
 //
 
+import os
 import SwiftUI
+import TableProUIModels
 import UniformTypeIdentifiers
 
 internal struct CompareScriptPane: View {
+    private static let logger = Logger(subsystem: "com.TablePro", category: "CompareScriptPane")
+
     @ObservedObject internal var session: CompareSyncSession
     internal let onGenerateScript: () -> Void
 
     @AppStorage("structureCodeFontSize", store: AppStorageEnvironment.shared.defaults) private var fontSize = 13.0
 
     @State private var isExporting = false
+    @State private var saveError: ErrorPresentation?
 
     internal var body: some View {
         if session.statements.isEmpty {
@@ -60,7 +65,20 @@ internal struct CompareScriptPane: View {
             document: SyncScriptDocument(text: script),
             contentType: SyncScriptDocument.sqlType,
             defaultFilename: exportFileName
-        ) { _ in }
+        ) { result in
+            guard case .failure(let error) = result, let failure = Self.saveFailure(error) else { return }
+            Self.logger.error("Script save failed: \(error.publicLogShape, privacy: .public)")
+            saveError = failure
+        }
+        .errorAlert($saveError)
+    }
+
+    internal static func saveFailure(_ error: any Error) -> ErrorPresentation? {
+        guard (error as? CocoaError)?.code != .userCancelled else { return nil }
+        return ErrorPresentation(
+            title: String(localized: "Couldn't Save the Script"),
+            message: error.localizedDescription
+        )
     }
 
     private func header(script: String) -> some View {

@@ -13,7 +13,7 @@ import SwiftUI
 
 internal struct CompareResultsView: View {
     @ObservedObject internal var session: CompareSyncSession
-    internal let onCompare: () -> Void
+    internal let actions: CompareResultsActions
 
     @State private var sortOrder = [KeyPathComparator(\CompareResultRow.objectName)]
 
@@ -21,7 +21,7 @@ internal struct CompareResultsView: View {
 
     internal var body: some View {
         VStack(spacing: 0) {
-            CompareMessageBanner(session: session)
+            CompareMessageBanner(session: session, actions: actions)
             filterBar
             Divider()
             content
@@ -281,7 +281,7 @@ internal struct CompareResultsView: View {
         } description: {
             Text(noReportDescription)
         } actions: {
-            Button("Compare", action: onCompare)
+            Button("Compare", action: actions.compare)
                 .disabled(!session.canCompare)
                 .accessibilityIdentifier("compare.results.compare")
         }
@@ -306,7 +306,10 @@ internal struct CompareResultsView: View {
             UnavailableStateView {
                 Label("Nothing to Show", systemImage: "line.3.horizontal.decrease.circle")
             } description: {
-                Text("The object types taking part in the comparison are set in Options.")
+                Text("The object types taking part in the comparison are set in Comparison Options.")
+            } actions: {
+                Button("Comparison Options…", action: actions.showOptions)
+                    .accessibilityIdentifier("compare.results.options")
             }
         }
     }
