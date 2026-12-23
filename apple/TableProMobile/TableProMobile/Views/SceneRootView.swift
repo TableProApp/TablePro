@@ -63,6 +63,7 @@ struct SceneRootView: View {
                 }
                 updateLockCover()
             }
+            .onChange(of: sceneTitle, initial: true) { _, title in sceneDelegate.setTitle(title) }
             .onChange(of: lockState.isLocked) { _, _ in
                 updateLockCover()
             }
@@ -81,6 +82,11 @@ struct SceneRootView: View {
     private func updateLockCover() {
         guard !TestRuntime.isActive else { return }
         sceneDelegate.showCover(lockCoverMode, lockState: lockState)
+    }
+
+    // The app switcher shows it, so it goes where the content goes when the lock covers the window.
+    private var sceneTitle: String {
+        lockCoverMode == nil ? presenter.windowTitle ?? "" : ""
     }
 
     private var lockCoverMode: LockCoverMode? {

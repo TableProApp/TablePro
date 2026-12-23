@@ -11,7 +11,7 @@ public sealed partial class WorkspaceView
     // Read-only, by the connection or its Safe Mode, offers none of them, nor does a window whose bar is busy with an
     // export, an import or another change.
     private CatalogAbilities Abilities =>
-        _session is { IsReadOnly: false } session && _exporting is null && !EditingHeld
+        _session is { IsReadOnly: false } session && !_activity.IsBusy && !EditingHeld
             ? session.CatalogAbilities
             : CatalogAbilities.None;
 
@@ -27,7 +27,7 @@ public sealed partial class WorkspaceView
         if (CanCreateTable)
         {
             // Where databases are schemas, the one picked in the window is where the table goes, as a query runs there.
-            AddNewTable(schema ?? (_session is { Layout: DatabaseLayout.AsSchemas } ? _defaultDatabase : null), null);
+            AddNewTable(schema ?? (_session is { Layout: DatabaseLayout.AsSchemas } ? _database.Default : null), null);
         }
     }
 
@@ -60,7 +60,7 @@ public sealed partial class WorkspaceView
         await RefreshAsync().ConfigureAwait(true);
         if (CreatedName(change) is { } name)
         {
-            RevealSchema(name);
+            Sidebar.RevealSchema(name);
         }
     }
 
@@ -106,43 +106,6 @@ public sealed partial class WorkspaceView
         CatalogOperation.CreateDatabase database => database.Draft.Name,
         _ => null,
     };
-
-    // What the menu offers to change on the object, and to take back once it waits for Save.
-    private void AddChangeItems(MenuFlyout menu, ObjectEntry entry)
-    {
-        if (_savingPending)
-        {
-            return;
-        }
-
-        var target = PendingObject.Of(entry);
-        var state = _pending.StateOf(target);
-        var truncate = CanTruncate(entry);
-        var drop = CanDrop(entry);
-        if (!truncate && !drop && state == PendingObjectChange.None)
-        {
-            return;
-        }
-
-        menu.Items.Add(new MenuFlyoutSeparator());
-        if (state == PendingObjectChange.Truncate)
-        {
-            menu.Items.Add(ObjectMenuItem("ObjectMenuCancelTruncate", Symbol.Undo, () => _pending.Unstage(target)));
-        }
-        else if (truncate)
-        {
-            menu.Items.Add(ObjectMenuItem("ObjectMenuTruncate", Symbol.Clear, async () => await TruncateAsync(entry).ConfigureAwait(true)));
-        }
-
-        if (state == PendingObjectChange.Drop)
-        {
-            menu.Items.Add(ObjectMenuItem("ObjectMenuCancelDrop", Symbol.Undo, () => _pending.Unstage(target)));
-        }
-        else if (drop)
-        {
-            menu.Items.Add(ObjectMenuItem("ObjectMenuDrop", Symbol.Delete, async () => await DropAsync(entry).ConfigureAwait(true)));
-        }
-    }
 
     private async Task TruncateAsync(ObjectEntry entry)
     {
@@ -284,14 +247,13 @@ public sealed partial class WorkspaceView
             _workbench.ColumnLayouts.ForgetSchema(FilterConnection, session.Database, database);
             _workbench.HighlightRules.ForgetSchema(FilterConnection, session.Database, database);
             await DiscardGoneTabsAsync(session, null).ConfigureAwait(true);
-            if (string.Equals(_defaultDatabase, database, StringComparison.Ordinal))
+            if (_database.Dropped(database))
             {
-                _defaultDatabase = null;
                 SessionChanged?.Invoke(this, EventArgs.Empty);
             }
 
             await RefreshAsync().ConfigureAwait(true);
-            ShowDatabase();
+            Sidebar.ShowDatabase();
         }
         else
         {
@@ -333,16 +295,14 @@ public sealed partial class WorkspaceView
             }
         }
 
-        if (_exporting is not null)
+        if (_activity.TryBegin() is not { } run)
         {
             return (CatalogRun.NotRun, 0);
         }
 
         // The bar's Cancel stops a change waiting on a lock, and leaving the window stops it too.
-        using var running = new CancellationTokenSource();
-        _exporting = running;
-        ShowExport(InfoBarSeverity.Informational, Strings.Format("CatalogChangeRunning", session.Name), running: true);
-        CommandsChanged?.Invoke(this, EventArgs.Empty);
+        using var running = run;
+        Activity.ShowRunning(Strings.Format("CatalogChangeRunning", session.Name));
         CatalogChangeOutcome outcome;
         try
         {
@@ -359,7 +319,7 @@ public sealed partial class WorkspaceView
             // A statement stopped once sent may have run, so the tree is read again and nothing closes.
             if (Holds(session))
             {
-                ShowExport(InfoBarSeverity.Informational, Strings.Get("CatalogChangeStopped"), running: false);
+                Activity.ShowEnded(InfoBarSeverity.Informational, Strings.Get("CatalogChangeStopped"));
                 await RefreshAsync().ConfigureAwait(true);
             }
 
@@ -372,13 +332,8 @@ public sealed partial class WorkspaceView
         }
         finally
         {
-            _exporting = null;
-            if (ExportBar.Severity == InfoBarSeverity.Informational && !ExportBar.IsClosable)
-            {
-                ExportBar.IsOpen = false;
-            }
-
-            CommandsChanged?.Invoke(this, EventArgs.Empty);
+            Activity.CloseIfRunning();
+            running.Dispose();
         }
 
         switch (outcome)
@@ -491,13 +446,9 @@ public sealed partial class WorkspaceView
             _workbench.ColumnLayouts.ForgetMissing(FilterConnection, session.Database, schema, present);
             _workbench.HighlightRules.ForgetMissing(FilterConnection, session.Database, schema, present);
 
-            // A tab opened from the tree and one restored can spell the default schema apart, so a name with no
-            // schema on either side is the same object; a trigger is its table's.
             foreach (var shown in ObjectTabs().Where(shown => shown.Schema == schema))
             {
-                if (!objects.Any(entry => entry.Name == shown.Name
-                    && (shown.Kind is null || (entry.Kind == shown.Kind && entry.ParentTable == shown.ParentTable))
-                    && (entry.Schema is null || schema is null || entry.Schema == schema)))
+                if (!objects.Any(shown.Is))
                 {
                     gone.Add(shown);
                 }
@@ -513,25 +464,14 @@ public sealed partial class WorkspaceView
         }
     }
 
-    // What a table or definition tab shows; a table tab's kind is left open, since a table and a view read alike.
-    private readonly record struct ShownObject(string? Schema, string Name, ObjectKind? Kind, string? ParentTable);
-
-    private static ShownObject? ShownBy(object? content) => content switch
-    {
-        TableTabView table => new ShownObject(table.Model.Table.Schema, table.Model.Table.Name, null, null),
-        DefinitionTabView definition =>
-            new ShownObject(definition.Entry.Schema, definition.Entry.Name, definition.Entry.Kind, definition.Entry.ParentTable),
-        _ => null,
-    };
-
     private List<ShownObject> ObjectTabs() =>
-        [.. _tabManager.TabItems.Select(item => ShownBy(_tabManager.ContentOf(item))).OfType<ShownObject>()];
+        [.. _tabManager.TabItems.Select(item => ShownObject.Of(_tabManager.ContentOf(item))).OfType<ShownObject>()];
 
     // The object is gone, so its tabs close without asking, and none is kept to reopen.
     private async Task DiscardObjectTabsAsync(Func<ShownObject, bool> shows)
     {
         var items = _tabManager.TabItems
-            .Where(item => ShownBy(_tabManager.ContentOf(item)) is { } shown && shows(shown))
+            .Where(item => ShownObject.Of(_tabManager.ContentOf(item)) is { } shown && shows(shown))
             .ToList();
         foreach (var item in items)
         {

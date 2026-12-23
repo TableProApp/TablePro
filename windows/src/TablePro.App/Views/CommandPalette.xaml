@@ -7,8 +7,6 @@
 
     <Border
         x:Name="Panel"
-        Width="640"
-        MaxHeight="460"
         Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
         BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
         BorderThickness="1"
@@ -52,19 +50,27 @@
                 AutomationProperties.AutomationId="PaletteSearch"
                 TextChanged="OnSearchChanged" />
 
-            <SelectorBar
-                x:Name="ScopeBar"
+            <!-- The scopes do not wrap, so a narrow window scrolls them. -->
+            <ScrollViewer
                 Grid.Row="1"
-                AutomationProperties.AutomationId="PaletteScopes"
-                SelectionChanged="OnScopeChanged">
-                <SelectorBarItem x:Uid="PaletteScopeAll" x:Name="ScopeAll" AutomationProperties.AutomationId="PaletteScopeAll" IsSelected="True" />
-                <SelectorBarItem x:Uid="PaletteScopeTables" x:Name="ScopeTables" AutomationProperties.AutomationId="PaletteScopeTables" />
-                <SelectorBarItem x:Uid="PaletteScopeDatabases" x:Name="ScopeDatabases" AutomationProperties.AutomationId="PaletteScopeDatabases" />
-                <SelectorBarItem x:Uid="PaletteScopeQueries" x:Name="ScopeQueries" AutomationProperties.AutomationId="PaletteScopeQueries" />
-                <SelectorBarItem x:Uid="PaletteScopeConnections" x:Name="ScopeConnections" AutomationProperties.AutomationId="PaletteScopeConnections" />
-                <SelectorBarItem x:Uid="PaletteScopeCommands" x:Name="ScopeCommands" AutomationProperties.AutomationId="PaletteScopeCommands" />
-                <SelectorBarItem x:Uid="PaletteScopeSettings" x:Name="ScopeSettings" AutomationProperties.AutomationId="PaletteScopeSettings" />
-            </SelectorBar>
+                HorizontalScrollBarVisibility="Auto"
+                HorizontalScrollMode="Auto"
+                VerticalScrollBarVisibility="Disabled"
+                VerticalScrollMode="Disabled">
+                <SelectorBar
+                    x:Name="ScopeBar"
+                    x:Uid="PaletteScopes"
+                    AutomationProperties.AutomationId="PaletteScopes"
+                    SelectionChanged="OnScopeChanged">
+                    <SelectorBarItem x:Uid="PaletteScopeAll" x:Name="ScopeAll" AutomationProperties.AutomationId="PaletteScopeAll" IsSelected="True" />
+                    <SelectorBarItem x:Uid="PaletteScopeTables" x:Name="ScopeTables" AutomationProperties.AutomationId="PaletteScopeTables" />
+                    <SelectorBarItem x:Uid="PaletteScopeDatabases" x:Name="ScopeDatabases" AutomationProperties.AutomationId="PaletteScopeDatabases" />
+                    <SelectorBarItem x:Uid="PaletteScopeQueries" x:Name="ScopeQueries" AutomationProperties.AutomationId="PaletteScopeQueries" />
+                    <SelectorBarItem x:Uid="PaletteScopeConnections" x:Name="ScopeConnections" AutomationProperties.AutomationId="PaletteScopeConnections" />
+                    <SelectorBarItem x:Uid="PaletteScopeCommands" x:Name="ScopeCommands" AutomationProperties.AutomationId="PaletteScopeCommands" />
+                    <SelectorBarItem x:Uid="PaletteScopeSettings" x:Name="ScopeSettings" AutomationProperties.AutomationId="PaletteScopeSettings" />
+                </SelectorBar>
+            </ScrollViewer>
 
             <ListView
                 x:Name="Rows"
@@ -80,7 +86,6 @@
                             <DataTemplate x:DataType="views:PaletteSection">
                                 <TextBlock
                                     Text="{x:Bind Title}"
-                                    Visibility="{x:Bind HeaderVisibility}"
                                     AutomationProperties.HeadingLevel="Level2"
                                     Style="{ThemeResource BodyStrongTextBlockStyle}"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -95,6 +100,7 @@
                 Grid.Row="2"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
+                TextWrapping="Wrap"
                 Visibility="Collapsed"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 

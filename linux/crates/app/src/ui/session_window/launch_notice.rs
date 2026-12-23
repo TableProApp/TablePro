@@ -167,7 +167,7 @@ impl SessionWindow {
             LaunchNotice::Crash(report) => {
                 let toast = adw::Toast::builder()
                     .title(gettext("TablePro quit unexpectedly last time"))
-                    .button_label(gettext("Show Report"))
+                    .button_label(gettext("_Show Report"))
                     .use_markup(false)
                     .build();
                 let window = self.downgrade();
@@ -182,7 +182,7 @@ impl SessionWindow {
             LaunchNotice::Update(version) => adw::Toast::builder()
                 // Translators: {version} is the TablePro version this launch updated to, such as 0.2.0.
                 .title(gettext_f("TablePro was updated to {version}", &[("version", version)]))
-                .button_label(gettext("What’s New"))
+                .button_label(gettext("_What’s New"))
                 .action_name("app.about")
                 .use_markup(false)
                 .build(),
@@ -191,7 +191,7 @@ impl SessionWindow {
             LaunchNotice::LicenseAsk => {
                 let toast = adw::Toast::builder()
                     .title(gettext("If TablePro saves you time, please buy a license"))
-                    .button_label(gettext("Buy a License"))
+                    .button_label(gettext("_Buy a License"))
                     .action_name("app.buy-license")
                     .timeout(0)
                     .use_markup(false)
@@ -344,9 +344,9 @@ mod tests {
             .send(SessionWindowInput::OpenSaved(Box::new(test.saved.clone())));
         test.wait_for_page("workspace");
         assert!(said(&test.window, CRASHED) > 1, "the toast stayed on the picker");
-        wait_until(WAIT, || mapped_button(&test.window, "Show Report").is_some()).expect("the toast on the workspace");
+        wait_until(WAIT, || mapped_button(&test.window, "_Show Report").is_some()).expect("the toast on the workspace");
 
-        mapped_button(&test.window, "Show Report")
+        mapped_button(&test.window, "_Show Report")
             .expect("the button")
             .emit_clicked();
         drain_main_context();
@@ -405,9 +405,9 @@ mod tests {
     fn whats_new_opens_the_about_dialog_and_the_notice_stays_read() {
         let test = TestWindow::picker("UpdateWhatsNew");
         test.window.announce(LaunchNotice::Update("2.0".to_owned()));
-        wait_until(WAIT, || mapped_button(&test.window, "What’s New").is_some()).expect("the toast's button");
+        wait_until(WAIT, || mapped_button(&test.window, "_What’s New").is_some()).expect("the toast's button");
 
-        mapped_button(&test.window, "What’s New")
+        mapped_button(&test.window, "_What’s New")
             .expect("the button")
             .emit_clicked();
         drain_main_context();

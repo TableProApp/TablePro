@@ -68,7 +68,7 @@ impl WorkspaceModel {
                 None => reference.table.name.clone(),
             };
             self.show_toast(&crate::i18n::gettext_f(
-                "Can't find the table {table}",
+                "Can’t find the table {table}",
                 &[("table", &table)],
             ));
             return;

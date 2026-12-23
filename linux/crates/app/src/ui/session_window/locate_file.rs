@@ -83,7 +83,7 @@ fn not_found_dialog(missing: &Path) -> adw::AlertDialog {
 
 impl SessionWindow {
     /// Offer to find the file a saved connection lost. The failed page
-    /// stays behind the question, so Cancel leaves Retry and Edit
+    /// stays behind the question, so Cancel leaves Try Again and Edit
     /// Connection.
     pub(super) fn offer_locate(&self, id: Uuid, missing: PathBuf) {
         let dialog = not_found_dialog(&missing);
@@ -353,7 +353,7 @@ mod tests {
                 .toasts
                 .borrow()
                 .iter()
-                .any(|toast| toast.title().as_deref() == Some("The new location could not be saved."))
+                .any(|toast| toast.title().as_deref() == Some("The new location could not be saved"))
         })
         .expect("the failed save");
         crate::test_support::drain_main_context();

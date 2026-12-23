@@ -57,6 +57,10 @@ private struct ForeignKeyPreviewModifier: ViewModifier {
                         reference: reference
                     )
                     .environment(coordinator)
+                    .connectionStatusToolbar(
+                        for: coordinator,
+                        location: coordinator.location(database: reference.database, schema: reference.schema).underObject
+                    )
                     .transactionBar(for: coordinator)
                 }
             }

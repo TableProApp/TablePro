@@ -321,7 +321,7 @@ mod real_keys {
     use crate::ui::data_grid::test_grid::WAIT;
 
     #[gtk4::test]
-    fn alt_and_an_arrow_move_the_focused_column() {
+    fn ctrl_shift_and_an_arrow_move_the_focused_column() {
         let layouts = Layouts::new();
         let grid = open_users(&layouts, "users");
         KeyInjector::focus_only(&grid.window);
@@ -329,12 +329,11 @@ mod real_keys {
         let keys = KeyInjector::connect().expect("an X11 display");
         grid.focus(0, 1);
 
-        keys.press(gdk::Key::Left, gdk::ModifierType::ALT_MASK)
-            .expect("Alt+Left");
+        let ctrl_shift = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
+        keys.press(gdk::Key::Left, ctrl_shift).expect("Ctrl+Shift+Left");
         wait_until(WAIT, || grid.grid.shown_columns() == [1, 0, 2]).expect("the column to move left");
 
-        keys.press(gdk::Key::Right, gdk::ModifierType::ALT_MASK)
-            .expect("Alt+Right");
+        keys.press(gdk::Key::Right, ctrl_shift).expect("Ctrl+Shift+Right");
         wait_until(WAIT, || grid.grid.shown_columns() == [0, 1, 2]).expect("the column to move back");
     }
 }

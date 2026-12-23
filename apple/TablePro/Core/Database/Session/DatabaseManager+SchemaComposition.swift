@@ -21,7 +21,7 @@ extension DatabaseManager {
         }
     }
 
-    /// Composes a Structure save for SQL Preview and for Save. The per-operation refusals run first
+    /// Composes a Structure save for Review Changes and for Save. The per-operation refusals run first
     /// and cost nothing; the driver's save-level review follows, reading the server where the
     /// engine needs it, and can refuse the save or put statements ahead of it.
     func schemaChangeStatements(

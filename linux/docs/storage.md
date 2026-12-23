@@ -60,7 +60,7 @@ it cannot depends on whether someone is there to answer:
   reconnects use (`KeyringCredentials::keeping_session_secrets`). Otherwise a
   reconnect would log in with the stored copy the server refused.
 - Background reconnects run unattended and never ask. A missing secret parks
-  the session until the user presses Retry, which runs attended.
+  the session until the user presses Try Again, which runs attended.
 - A typed secret lives in a `SecretString`, and the prompt clears its rows
   as it hands the answer over.
 
@@ -138,6 +138,7 @@ The schema id is the application id and the path follows it: `app.tablepro.Table
 | `show-invisible-characters` | `b` | `true` | |
 | `grid-wrap-text` | `b` | `false` | What a new tab's grid opens with; an open tab keeps its own |
 | `auto-show-inspector` | `b` | `false` | |
+| `filter-mode` | `s` | `rules` | rules, typed; what a table tab's filter was last switched to |
 | `row-copy-format` | `s` | `rows` | rows, rows-headers, json, csv, csv-headers, markdown |
 | `default-sort` | `s` | `none` | `none`, `primary-key`, `first-column` |
 | `default-sort-direction` | `s` | `ascending` | `ascending`, `descending` |
@@ -204,6 +205,6 @@ High-churn keyed data stays in files: column layouts, per-table filters, highlig
 
 Column layouts, filters and highlight rules use the session identity from `WorkspaceFileName`: a saved connection UUID, that UUID plus a digest of the sibling database name, or a digest of the canonical file URI. Existing saved UUID keys keep their spelling. A schema and table name complete the key. Opening a file again uses the same key; tables with the same name in different databases stay separate. Deleting a saved connection also removes its sibling database keys.
 
-`StateFile` holds these small versioned documents in memory and writes the latest snapshot through the core's `LatestWinsWriter` and `write_document_blocking`. `flush` waits for a write attempt and returns its failure. A failed write keeps the latest state in memory. Each window shows a notice with Retry, which writes that latest state again. A successful write dismisses the notice. Closing the last window waits until every pending settings edit is saved. It checks again after workspace prompts, so concurrent window closes cannot skip the check. If local changes cannot be saved, it offers Retry, Keep Open or Close Without Saving. Consent to close without saving applies only to the settings revision shown. Newer or unreadable files stay protected and offer no write retry. An untouched protected file does not prevent closing.
+`StateFile` holds these small versioned documents in memory and writes the latest snapshot through the core's `LatestWinsWriter` and `write_document_blocking`. `flush` waits for a write attempt and returns its failure. A failed write keeps the latest state in memory. Each window shows a notice with Try Again, which writes that latest state again. A successful write dismisses the notice. Closing the last window waits until every pending settings edit is saved. It checks again after workspace prompts, so concurrent window closes cannot skip the check. If local changes cannot be saved, it offers Try Again, Keep Open or Close Without Saving. Consent to close without saving applies only to the settings revision shown. Newer or unreadable files stay protected and offer no write retry. An untouched protected file does not prevent closing.
 
 Highlight rules are restored before the table grid starts reporting edits. A query result has no table identity, so its rules live only until the next run. The grid behavior is in `../ARCHITECTURE.md`, Highlight rules.

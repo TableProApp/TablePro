@@ -49,15 +49,23 @@ impl HostKeyResponse {
     }
 
     fn cancel() -> Self {
-        Self::new(CANCEL, crate::i18n::gettext("Cancel"), adw::ResponseAppearance::Default)
+        Self::new(
+            CANCEL,
+            crate::i18n::gettext("_Cancel"),
+            adw::ResponseAppearance::Default,
+        )
     }
 
     fn close() -> Self {
-        Self::new(CLOSE, crate::i18n::gettext("Close"), adw::ResponseAppearance::Default)
+        Self::new(CLOSE, crate::i18n::gettext("_Close"), adw::ResponseAppearance::Default)
     }
 
     fn retry() -> Self {
-        Self::new(RETRY, crate::i18n::gettext("Retry"), adw::ResponseAppearance::Default)
+        Self::new(
+            RETRY,
+            crate::i18n::gettext("_Try Again"),
+            adw::ResponseAppearance::Default,
+        )
     }
 }
 
@@ -73,14 +81,14 @@ pub(crate) fn host_key_dialog_spec(failure: &HostKeyFailure) -> HostKeyDialogSpe
                         "TablePro has not connected to “{host}” before and cannot confirm its identity. Compare the fingerprint with the one from your server administrator.",
                         &[("host", host)],
                     ),
-                    crate::i18n::gettext("Trust and Connect"),
+                    crate::i18n::gettext("_Trust and Connect"),
                 ),
                 true => (
                     crate::i18n::gettext_f(
                         "TablePro has not connected to “{host}” before. Connect to see its key’s fingerprint and decide whether to trust it.",
                         &[("host", host)],
                     ),
-                    crate::i18n::gettext("Connect"),
+                    crate::i18n::gettext("C_onnect"),
                 ),
             };
             HostKeyDialogSpec {
@@ -97,7 +105,7 @@ pub(crate) fn host_key_dialog_spec(failure: &HostKeyFailure) -> HostKeyDialogSpe
         HostKeyFailureKind::Unknown { trust_allowed: false } => fixed_elsewhere(
             crate::i18n::gettext("Unknown SSH Host"),
             crate::i18n::gettext_f(
-                "The SSH configuration for “{host}” accepts only keys already in known_hosts. Add the server’s key there, then retry.",
+                "The SSH configuration for “{host}” accepts only keys already in known_hosts. Add the server’s key there, then try again.",
                 &[("host", host)],
             ),
         ),
@@ -111,11 +119,11 @@ pub(crate) fn host_key_dialog_spec(failure: &HostKeyFailure) -> HostKeyDialogSpe
             crate::i18n::gettext("SSH Host Key Changed"),
             match known_hosts.as_os_str().is_empty() {
                 true => crate::i18n::gettext_f(
-                    "The key “{host}” sent is not the one trusted in known_hosts. Someone may be intercepting the connection, or the server was reinstalled. The SSH configuration for this host accepts only keys already in known_hosts, so if your server administrator confirms the new fingerprint, replace the key there yourself, then retry.",
+                    "The key “{host}” sent is not the one trusted in known_hosts. Someone may be intercepting the connection, or the server was reinstalled. The SSH configuration for this host accepts only keys already in known_hosts, so if your server administrator confirms the new fingerprint, replace the key there yourself, then try again.",
                     &[("host", host)],
                 ),
                 false => crate::i18n::gettext_f(
-                    "The key “{host}” sent is not the one trusted in {file}, line {line}. Someone may be intercepting the connection, or the server was reinstalled. The SSH configuration for this host accepts only keys already in known_hosts, so if your server administrator confirms the new fingerprint, replace the key in that file yourself, then retry.",
+                    "The key “{host}” sent is not the one trusted in {file}, line {line}. Someone may be intercepting the connection, or the server was reinstalled. The SSH configuration for this host accepts only keys already in known_hosts, so if your server administrator confirms the new fingerprint, replace the key in that file yourself, then try again.",
                     &[
                         ("host", host),
                         ("file", &known_hosts.display().to_string()),
@@ -128,7 +136,7 @@ pub(crate) fn host_key_dialog_spec(failure: &HostKeyFailure) -> HostKeyDialogSpe
         HostKeyFailureKind::Changed { known_hosts, .. } if known_hosts.as_os_str().is_empty() => fixed_elsewhere(
             crate::i18n::gettext("SSH Host Key Changed"),
             crate::i18n::gettext_f(
-                "The key “{host}” sent is not the one trusted in known_hosts. Someone may be intercepting the connection, or the server was reinstalled. If your server administrator confirms the new fingerprint, remove the old key from known_hosts, then retry.",
+                "The key “{host}” sent is not the one trusted in known_hosts. Someone may be intercepting the connection, or the server was reinstalled. If your server administrator confirms the new fingerprint, remove the old key from known_hosts, then try again.",
                 &[("host", host)],
             ),
         ),
@@ -146,7 +154,7 @@ pub(crate) fn host_key_dialog_spec(failure: &HostKeyFailure) -> HostKeyDialogSpe
                 HostKeyResponse::cancel(),
                 HostKeyResponse::new(
                     REPLACE,
-                    crate::i18n::gettext("Replace Key and Connect"),
+                    crate::i18n::gettext("_Replace Key and Connect"),
                     adw::ResponseAppearance::Destructive,
                 ),
             ],

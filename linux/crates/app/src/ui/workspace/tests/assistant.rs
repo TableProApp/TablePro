@@ -1,6 +1,7 @@
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
+use libadwaita::prelude::*;
 use tablepro_core::{AiPolicy, AiProvider};
 use tablepro_storage::SavedConnection;
 
@@ -53,6 +54,50 @@ fn choosing_a_provider_brings_the_toggle_and_the_key_shows_the_pane() {
     test.services.settings.set_ai_provider(None).expect("off");
     wait_until(WAIT, || !imp.assistant_toggle.is_visible()).expect("the toggle gone");
     assert!(!imp.assistant_split.shows_sidebar(), "the pane stayed with no provider");
+}
+
+#[gtk4::test]
+fn a_connection_the_assistant_is_off_for_opens_at_that_setting() {
+    let test = TestWindow::connected("AssistantNever");
+    let workspace = test.workspace();
+    let services = &test.services;
+    services
+        .settings
+        .set_ai_provider(Some(AiProvider::Anthropic))
+        .expect("the provider");
+    services
+        .storage
+        .connections()
+        .upsert_blocking(SavedConnection {
+            ai_policy: AiPolicy::Never,
+            ..test.saved.clone()
+        })
+        .expect("keep the assistant off the connection");
+    let page = || {
+        workspace
+            .assistant_pane()
+            .and_then(|pane| pane.imp().stack.visible_child_name())
+    };
+    wait_until(WAIT, || page().as_deref() == Some("blocked")).expect("the blocked page");
+    WidgetExt::activate_action(&test.window, "win.show-assistant", None).expect("win.show-assistant");
+
+    let pane = workspace.assistant_pane().expect("the session's pane");
+    pane.imp().edit_connection_button.emit_clicked();
+
+    let mut shown = None;
+    wait_until(WAIT, || {
+        shown = test
+            .window
+            .visible_dialog()
+            .and_downcast::<crate::ui::connect_dialog::ConnectDialog>();
+        shown.is_some()
+    })
+    .expect("the connect dialog");
+    let dialog = shown.expect("the dialog");
+    assert_eq!(dialog.editing().map(|saved| saved.id), Some(test.saved.id));
+    assert!(dialog.imp().ai_policy_row.is_visible());
+    wait_until(WAIT, || crate::ui::a11y::holds_focus(&dialog.imp().ai_policy_row.get()))
+        .expect("the focus on the setting");
 }
 
 /// A window that narrows past a breakpoint and widens again leaves the

@@ -71,7 +71,7 @@ impl BrowseModel {
             None => Vec::new(),
         };
         let policy = self.edit_policy();
-        let hint = selection_hint(rows.len(), policy.delete);
+        let hint = selection_hint(rows.len());
         let label = &self.widgets.selection_label;
         label.set_label(hint.as_deref().unwrap_or_default());
         label.set_visible(hint.is_some());

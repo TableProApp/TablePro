@@ -27,6 +27,7 @@ final class ConnectionCoordinator {
     var phase: ConnectionPhase { isAttached ? shownState.phase : .notConnected }
     var isReconnecting: Bool { isAttached && shownState.isReconnecting }
     var tables: [TableInfo] { shownCatalog.tables }
+    var tablesUnread: Bool { shownCatalog.tablesUnread }
     var databases: [String] { shownCatalog.databases }
     var schemas: [String] { shownCatalog.schemas }
     var activeDatabase: String { shownCatalog.placement.database }
@@ -140,6 +141,8 @@ final class ConnectionCoordinator {
     var displayName: String { model.displayName }
     var supportsDatabaseSwitching: Bool { model.supportsDatabaseSwitching }
     var supportsSchemas: Bool { model.supportsSchemas }
+    var offersOtherDatabases: Bool { supportsDatabaseSwitching && databases.count > 1 }
+    var offersOtherSchemas: Bool { supportsSchemas && schemas.count > 1 }
 
     init(connection: DatabaseConnection, appState: AppState) {
         self.appState = appState
@@ -309,6 +312,22 @@ final class ConnectionCoordinator {
     var tableDatabase: String? {
         activeDatabase.isEmpty ? nil : activeDatabase
     }
+
+    // Where the window is, as its titles and confirmations name it.
+    var location: DatabaseLocation {
+        location(database: activeDatabase, schema: tableQualifier)
+    }
+
+    // `schema` is what qualifies a table: on MySQL that is its database.
+    func location(database: String?, schema: String?) -> DatabaseLocation {
+        DatabaseLocation(
+            connectionName: displayName,
+            database: model.qualifiesTablesWithDatabase ? schema ?? database : database,
+            schema: supportsSchemas ? schema : nil
+        )
+    }
+
+    var objectNoun: DatabaseObjectNoun { DatabaseObjectNoun(type: connection.type) }
 
     static var editorHeldElsewhereMessage: String {
         String(localized: "Another window has unsaved changes on this connection. Save or discard them before switching database.")

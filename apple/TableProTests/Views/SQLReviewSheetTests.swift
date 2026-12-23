@@ -181,7 +181,8 @@ struct SQLReviewSheetTests {
             showsStatementsVerbatim: true,
             primaryAction: SQLReviewSheet.PrimaryAction(
                 title: "Run", isDestructive: false, takesDefaultAction: false, work: .immediate {}
-            )
+            ),
+            fillsHeight: false
         )
         let host = NSHostingController(rootView: sheet)
         host.sizingOptions = []

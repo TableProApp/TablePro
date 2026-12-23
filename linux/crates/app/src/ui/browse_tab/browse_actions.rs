@@ -20,7 +20,7 @@ pub(super) struct BrowseActions {
     pub(super) redo: gio::SimpleAction,
     /// The More menu's Count Rows, on where the pager offers it.
     pub(super) count_rows: gio::SimpleAction,
-    /// The More menu's page sizes, its state the size the tab reads.
+    /// The menus' page sizes, its state the size the tab reads.
     pub(super) page_size: gio::SimpleAction,
 }
 
@@ -124,7 +124,6 @@ pub(super) fn describe_buttons(tab: &BrowseTab) {
             gettext("Delete Selected Rows"),
             Some("grid.delete-rows"),
         ),
-        (&imp.export_button, gettext("Export Rows…"), Some("win.export-results")),
     ] {
         describe_icon_button(&button.get(), &label, action);
     }

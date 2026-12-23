@@ -19,8 +19,6 @@ internal struct ToolbarContext: Equatable {
     internal let canToggleTrailingPane: Bool
 
     internal let pendingChange: PendingChangeKind?
-    // Dirty query files enable Save but have no data edits to preview.
-    internal let hasDataPendingChanges: Bool
     internal let blocksAllWrites: Bool
 
     internal let canAddRow: Bool
@@ -79,7 +77,6 @@ internal struct ToolbarContext: Equatable {
         hasSelectedWorkspace: Bool = false,
         canToggleTrailingPane: Bool = false,
         pendingChange: PendingChangeKind? = nil,
-        hasDataPendingChanges: Bool = false,
         blocksAllWrites: Bool = false,
         canAddRow: Bool = false,
         canRestorePreviousValues: Bool = false,
@@ -102,7 +99,6 @@ internal struct ToolbarContext: Equatable {
         self.hasSelectedWorkspace = hasSelectedWorkspace
         self.canToggleTrailingPane = canToggleTrailingPane
         self.pendingChange = pendingChange
-        self.hasDataPendingChanges = hasDataPendingChanges
         self.blocksAllWrites = blocksAllWrites
         self.canAddRow = canAddRow
         self.canRestorePreviousValues = canRestorePreviousValues
@@ -127,7 +123,6 @@ internal struct ToolbarContext: Equatable {
         hasSelectedWorkspace: Bool,
         canToggleTrailingPane: Bool,
         pendingChange: PendingChangeKind?,
-        hasDataPendingChanges: Bool,
         blocksAllWrites: Bool,
         canAddRow: Bool,
         canRestorePreviousValues: Bool,
@@ -147,7 +142,6 @@ internal struct ToolbarContext: Equatable {
             hasSelectedWorkspace: hasSelectedWorkspace,
             canToggleTrailingPane: canToggleTrailingPane,
             pendingChange: pendingChange,
-            hasDataPendingChanges: hasDataPendingChanges,
             blocksAllWrites: blocksAllWrites,
             canAddRow: canAddRow,
             canRestorePreviousValues: canRestorePreviousValues,

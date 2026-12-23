@@ -10,7 +10,7 @@ use libadwaita as adw;
 use tablepro_session::Session;
 use tablepro_session::runtime::Tasks;
 
-use super::columns::build_column_row;
+use super::column_detail::ColumnDetail;
 use super::context::StructureContext;
 use super::draft_column_object::DraftColumnObject;
 use super::fks::build_fk_row;
@@ -22,7 +22,7 @@ use super::indexes::build_index_row;
 use super::structure_tab_widgets::StructureTabWidgets;
 use super::{
     ColumnsInput, ForeignKeysInput, IndexesInput, LoadInput, SaveInput, StructureMode, StructureTab, StructureTabInput,
-    StructureTabOutput, TableInput, apply_sql_scheme, items,
+    StructureTabOutput, TableInput, apply_sql_scheme, column_table, items,
 };
 use crate::ui::handler_guard::HandlerGuard;
 use crate::ui::tab_load::StaleBanner;
@@ -33,8 +33,6 @@ pub(super) struct LayoutInit<'a> {
     /// within.
     pub(super) schema: Option<String>,
     pub(super) mode: StructureMode,
-    /// The connection refuses writes, so Drop is not offered.
-    pub(super) read_only: bool,
     pub(super) session: &'a Arc<Session>,
     pub(super) tasks: &'a Tasks,
 }
@@ -58,7 +56,7 @@ pub(super) fn build(
     let imp = tab.imp();
     let (sql_buffer, theme_handler) = sql_preview_page(tab);
     let name_changed = name_row(tab, init.table, init.mode);
-    toolbar(tab, init.mode, init.read_only);
+    toolbar(tab);
     let stale_banner = load_pages(tab, init.mode);
     columns_page(tab, context, stores.columns);
     indexes_page(tab, context, stores);
@@ -67,11 +65,13 @@ pub(super) fn build(
     StructureTabWidgets {
         inner_stack: imp.inner_stack.get(),
         error_status: imp.error_status.get(),
+        retry_button: imp.retry_button.get(),
         stale_banner,
         name_entry: imp.name_entry.get(),
         name_row: imp.name_row.get(),
         name_changed,
         columns_box: imp.columns_box.get(),
+        column_view: imp.column_view.get(),
         indexes_box: imp.indexes_box.get(),
         fks_box: imp.fks_box.get(),
         add_column_row: imp.add_column_row.get(),
@@ -82,7 +82,6 @@ pub(super) fn build(
         pending_label: imp.pending_label.get(),
         save_button: imp.save_button.get(),
         discard_button: imp.discard_button.get(),
-        drop_button: imp.drop_button.get(),
         saving_spinner: imp.saving_spinner.get(),
         stop_button: imp.stop_button.get(),
         _theme_handler: theme_handler,
@@ -138,19 +137,14 @@ fn name_row(tab: &StructureTab, table: &str, mode: StructureMode) -> glib::Signa
     })
 }
 
-/// A read-only connection is offered nothing that writes, as the
-/// sidebar's table menu offers no Drop Table on one.
-fn toolbar(tab: &StructureTab, mode: StructureMode, read_only: bool) {
+fn toolbar(tab: &StructureTab) {
     let imp = tab.imp();
-    imp.drop_button
-        .set_visible(matches!(mode, StructureMode::Edit) && !read_only);
     let on_click = |button: &gtk::Button, msg: fn() -> StructureTabInput| {
         let sender = tab.sender();
         button.connect_clicked(move |_| sender.input(msg()));
     };
     on_click(&imp.save_button, || SaveInput::Save.into());
     on_click(&imp.discard_button, || SaveInput::ConfirmDiscard.into());
-    on_click(&imp.drop_button, || TableInput::DropTableRequested.into());
     on_click(&imp.stop_button, || SaveInput::StopSaving.into());
 }
 
@@ -166,25 +160,30 @@ fn load_pages(tab: &StructureTab, mode: StructureMode) -> StaleBanner {
     imp.retry_button
         .connect_clicked(move |_| sender.input(LoadInput::Retry));
     let sender = tab.sender();
+    imp.stop_loading_button
+        .connect_clicked(move |_| sender.input(LoadInput::Stop));
+    let sender = tab.sender();
     StaleBanner::new(imp.stale_banner.get(), move || sender.input(LoadInput::Retry))
 }
 
-/// Each list builds a row for an item from the item and the context
-/// alone, since the stores change while the tab's model is borrowed.
+/// The table and the pane under it show a column from the column and
+/// the context alone, since the store changes while the tab's model is
+/// borrowed. An empty table would still draw its frame, so it hides.
 fn columns_page(tab: &StructureTab, context: &Rc<RefCell<StructureContext>>, columns: &gio::ListStore) {
     let imp = tab.imp();
-    let (context, sender) = (context.clone(), tab.sender());
-    bind_list(&imp.columns_list, columns, move |column: &DraftColumnObject| {
-        build_column_row(column, &context.borrow(), &sender)
-    });
     let sender = tab.sender();
+    hide_while_empty(&imp.columns_scroller.get(), columns);
+    let selection = column_table::build(&imp.column_view, columns, context, &sender);
+    ColumnDetail::follow(&selection, tab, context, &sender);
     imp.add_column_row
         .connect_activated(move |_| sender.input(ColumnsInput::AddColumn));
     hide_with_add_row(&imp.add_column_row, &imp.add_column_list);
 }
 
-/// The dialog takes the draft as it is when it opens: its columns, and
-/// the names its indexes already take.
+/// The list builds a row from the index and the context alone, since the
+/// store changes while the tab's model is borrowed. The dialog takes the
+/// draft as it is when it opens: its columns, and the names its indexes
+/// already take.
 fn indexes_page(tab: &StructureTab, context: &Rc<RefCell<StructureContext>>, stores: &DraftStores<'_>) {
     let imp = tab.imp();
     let (listed, sender) = (context.clone(), tab.sender());
@@ -280,16 +279,20 @@ where
     T: IsA<glib::Object>,
     W: IsA<gtk::Widget>,
 {
-    store
-        .bind_property("n-items", list, "visible")
-        .transform_to(|_, items: u32| Some(items > 0))
-        .sync_create()
-        .build();
+    hide_while_empty(list, store);
     list.bind_model(Some(store), move |item| match item.downcast_ref::<T>() {
         Some(item) => build(item).upcast(),
         // The store takes only `T`.
         None => gtk::ListBoxRow::new().upcast(),
     });
+}
+
+fn hide_while_empty(list: &impl IsA<gtk::Widget>, store: &gio::ListStore) {
+    store
+        .bind_property("n-items", list, "visible")
+        .transform_to(|_, items: u32| Some(items > 0))
+        .sync_create()
+        .build();
 }
 
 fn column_names(store: &gio::ListStore) -> Vec<String> {

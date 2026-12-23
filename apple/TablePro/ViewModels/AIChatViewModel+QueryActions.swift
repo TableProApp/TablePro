@@ -32,6 +32,7 @@ extension AIChatViewModel {
         }
 
         if let invocationText {
+            applyMessageEdit()
             messages.append(ChatTurn(role: .user, blocks: [.text(invocationText)]))
         } else {
             startNewConversation()

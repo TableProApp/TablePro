@@ -154,7 +154,7 @@ fn expressions_remain_available_with_a_locked_focused_row() {
     assert!(matches!(pending(&grid, 2, 1), Some(CellInput::Expression(expression)) if expression.sql == "now()"));
     assert_eq!(
         super::toasts(&grid),
-        ["1 row can't take this value and was left as it was"]
+        ["1 row can’t take this value and was left as it was"]
     );
 }
 

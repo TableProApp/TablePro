@@ -167,7 +167,7 @@ struct ConnectionInfoView: View {
     @ViewBuilder
     private var statsSection: some View {
         Section("Stats") {
-            LabeledContent("Tables", value: "\(coordinator.tables.count)")
+            LabeledContent(coordinator.objectNoun.plural, value: "\(coordinator.tables.count)")
             if coordinator.supportsDatabaseSwitching, !coordinator.databases.isEmpty {
                 LabeledContent("Databases", value: "\(coordinator.databases.count)")
             }

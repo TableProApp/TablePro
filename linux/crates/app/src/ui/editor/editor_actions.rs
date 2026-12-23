@@ -143,8 +143,8 @@ impl SqlEditor {
             Some(&crate::i18n::gettext("Roll Back the Transaction?")),
             Some(&crate::i18n::gettext("Its uncommitted changes are discarded.")),
         );
-        dialog.add_response("cancel", &crate::i18n::gettext("Cancel"));
-        dialog.add_response("roll-back", &crate::i18n::gettext("Roll Back"));
+        dialog.add_response("cancel", &crate::i18n::gettext("_Cancel"));
+        dialog.add_response("roll-back", &crate::i18n::gettext("_Roll Back"));
         dialog.set_response_appearance("roll-back", adw::ResponseAppearance::Destructive);
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");

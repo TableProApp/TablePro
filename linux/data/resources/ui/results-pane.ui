@@ -5,6 +5,16 @@
   <menu id="view_menu">
     <section>
       <item>
+        <attribute name="label" translatable="yes">Col_umns…</attribute>
+        <attribute name="action">grid.columns</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Highlight Rules…</attribute>
+        <attribute name="action">grid.highlight-rules</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
         <attribute name="label" translatable="yes">_Wrap Text</attribute>
         <attribute name="action">grid.wrap-text</attribute>
       </item>
@@ -70,7 +80,8 @@
                     </child>
                     <child>
                       <object class="GtkButton" id="roll_back_button">
-                        <property name="label" translatable="yes">Roll Back</property>
+                        <property name="label" translatable="yes">Roll _Back</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">editor.roll-back</property>
                         <style>
                           <class name="flat"/>
@@ -79,41 +90,14 @@
                     </child>
                     <child>
                       <object class="GtkButton" id="commit_button">
-                        <property name="label" translatable="yes">Commit</property>
+                        <property name="label" translatable="yes">Co_mmit</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">editor.commit</property>
                         <style>
                           <class name="flat"/>
                         </style>
                       </object>
                     </child>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkButton" id="highlight_button">
-                    <property name="action-name">grid.highlight-rules</property>
-                    <property name="icon-name">document-edit-symbolic</property>
-                    <property name="tooltip-text" translatable="yes">Highlight Rules</property>
-                    <property name="visible">false</property>
-                    <style>
-                      <class name="flat"/>
-                    </style>
-                    <accessibility>
-                      <property name="label" translatable="yes">Highlight Rules</property>
-                    </accessibility>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkButton" id="columns_button">
-                    <property name="icon-name">view-reveal-symbolic</property>
-                    <property name="tooltip-text" translatable="yes">Choose which columns the grid shows</property>
-                    <property name="action-name">grid.columns</property>
-                    <property name="visible">false</property>
-                    <style>
-                      <class name="flat"/>
-                    </style>
-                    <accessibility>
-                      <property name="label" translatable="yes">Columns</property>
-                    </accessibility>
                   </object>
                 </child>
                 <child>

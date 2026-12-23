@@ -937,7 +937,7 @@ fn selection_of(model: &impl IsA<gio::ListModel>) -> gtk::SingleSelection {
 
 fn section_title(section: LibrarySection) -> String {
     match section {
-        LibrarySection::Favourites => crate::i18n::gettext("Favourites"),
+        LibrarySection::Favourites => crate::i18n::gettext("Favorites"),
         LibrarySection::Recent => crate::i18n::gettext("Recent"),
         LibrarySection::Tree => crate::i18n::gettext("Connections"),
     }

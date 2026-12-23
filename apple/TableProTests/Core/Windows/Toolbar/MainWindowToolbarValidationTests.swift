@@ -29,7 +29,6 @@ struct MainWindowToolbarValidationTests {
         MainWindowToolbar.newTab,
         MainWindowToolbar.exportTables,
         MainWindowToolbar.saveChanges,
-        MainWindowToolbar.previewSQL,
         MainWindowToolbar.importTables,
         MainWindowToolbar.results,
     ]
@@ -38,7 +37,6 @@ struct MainWindowToolbarValidationTests {
         connected: Bool = true,
         tabKind: TabType? = .query,
         pendingChange: PendingChangeKind? = nil,
-        hasDataPendingChanges: Bool = false,
         blocksAllWrites: Bool = false,
         supportsImport: Bool = true
     ) -> ToolbarContext {
@@ -47,7 +45,6 @@ struct MainWindowToolbarValidationTests {
             isConnected: connected,
             hasSelectedWorkspace: true,
             pendingChange: pendingChange,
-            hasDataPendingChanges: hasDataPendingChanges,
             blocksAllWrites: blocksAllWrites,
             supportsImport: supportsImport
         )
@@ -123,23 +120,23 @@ struct MainWindowToolbarValidationTests {
         #expect(isEnabled(MainWindowToolbar.exportTables, makeContext(connected: false)) == false)
     }
 
-    @Test("Preview SQL requires data pending changes and connection")
-    func previewSQLRequirements() {
-        let neither = makeContext(connected: false, hasDataPendingChanges: false)
-        let onlyConnected = makeContext(connected: true, hasDataPendingChanges: false)
-        let onlyPending = makeContext(connected: false, hasDataPendingChanges: true)
-        let both = makeContext(connected: true, hasDataPendingChanges: true)
-        #expect(isEnabled(MainWindowToolbar.previewSQL, neither) == false)
-        #expect(isEnabled(MainWindowToolbar.previewSQL, onlyConnected) == false)
-        #expect(isEnabled(MainWindowToolbar.previewSQL, onlyPending) == false)
-        #expect(isEnabled(MainWindowToolbar.previewSQL, both))
+    // An arrangement saved before Review Changes was menu-only still names the item; built nil, AppKit prunes it.
+    @Test("The toolbar no longer offers the old Preview item")
+    func previewItemIsNotVended() {
+        let retired = NSToolbarItem.Identifier("com.TablePro.toolbar.previewSQL")
+        let owner = MainWindowToolbar()
+        defer { owner.invalidate() }
+        #expect(!MainWindowToolbar.allowedItemIdentifiers.contains(retired))
+        #expect(owner.toolbar(
+            owner.managedToolbar,
+            itemForItemIdentifier: retired,
+            willBeInsertedIntoToolbar: true
+        ) == nil)
     }
 
-    @Test("A dirty query file lights Save and leaves Preview SQL dim")
-    func dirtyFileIsNotPreviewable() {
-        let context = makeContext(pendingChange: .file, hasDataPendingChanges: false)
-        #expect(isEnabled(MainWindowToolbar.saveChanges, context))
-        #expect(isEnabled(MainWindowToolbar.previewSQL, context) == false)
+    @Test("A dirty query file lights Save")
+    func dirtyFileLightsSave() {
+        #expect(isEnabled(MainWindowToolbar.saveChanges, makeContext(pendingChange: .file)))
     }
 
     // The activity area reports a failed connection and offers its Safe Mode menu, so it answers with no session.
@@ -229,8 +226,7 @@ struct MainWindowToolbarValidationTests {
     func sessionScopedItemsStayEnabledWhileExecuting() {
         let context = makeContext(
             connected: MainWindowToolbar.hasLiveSession(.connected),
-            pendingChange: .data,
-            hasDataPendingChanges: true
+            pendingChange: .data
         )
         for identifier in sessionScopedIdentifiers {
             #expect(isEnabled(identifier, context), "\(identifier.rawValue)")
@@ -242,8 +238,7 @@ struct MainWindowToolbarValidationTests {
         for state: ToolbarConnectionState in [.disconnected, .error("boom")] {
             let context = makeContext(
                 connected: MainWindowToolbar.hasLiveSession(state),
-                pendingChange: .data,
-                hasDataPendingChanges: true
+                pendingChange: .data
             )
             for identifier in sessionScopedIdentifiers {
                 #expect(isEnabled(identifier, context) == false, "\(identifier.rawValue)")
@@ -323,8 +318,8 @@ struct MainWindowToolbarValidationTests {
         }
     }
 
-    @Test("Overflow Save and Preview use the pending-change predicates")
-    func overflowPendingActionsValidateAgainstCurrentState() throws {
+    @Test("Overflow Save uses the pending-change predicate")
+    func overflowSaveValidatesAgainstCurrentState() throws {
         let coordinatorFixture = makeFixture()
         let coordinator = coordinatorFixture.coordinator
         let owner = MainWindowToolbar()
@@ -340,24 +335,12 @@ struct MainWindowToolbarValidationTests {
             )
         )
         let saveMenuItem = try #require(saveItem.menuFormRepresentation)
-        let previewItem = try #require(
-            owner.toolbar(
-                owner.managedToolbar,
-                itemForItemIdentifier: MainWindowToolbar.previewSQL,
-                willBeInsertedIntoToolbar: true
-            )
-        )
-        let previewMenuItem = try #require(previewItem.menuFormRepresentation)
 
         coordinator.toolbarState.pendingChange = .data
-        coordinator.toolbarState.hasDataPendingChanges = true
         #expect(owner.validateMenuItem(saveMenuItem) == true)
-        #expect(owner.validateMenuItem(previewMenuItem) == true)
 
         coordinator.toolbarState.pendingChange = nil
-        coordinator.toolbarState.hasDataPendingChanges = false
         #expect(owner.validateMenuItem(saveMenuItem) == false)
-        #expect(owner.validateMenuItem(previewMenuItem) == false)
     }
 
     @Test("A queued validation cannot cross a toolbar repoint")

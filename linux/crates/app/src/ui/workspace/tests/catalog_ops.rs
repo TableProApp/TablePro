@@ -245,7 +245,7 @@ fn a_read_only_connection_empties_nothing() {
     test.workspace()
         .with_model(|model| model.on_truncate_table_prompt(users()));
 
-    wait_until(WAIT, || toast_shown(&test, "This connection is read-only.")).expect("the refusal");
+    wait_until(WAIT, || toast_shown(&test, "This connection is read-only")).expect("the refusal");
     drain_main_context();
     assert!(
         visible_alert(&test.window).is_none(),
@@ -299,7 +299,7 @@ fn a_table_other_tables_point_at_is_refused_where_the_server_refuses_it() {
     test.workspace()
         .with_model(|model| model.on_truncate_table_prompt(shop_users));
 
-    let alert = alert_titled(&test, "Cannot Truncate Table");
+    let alert = alert_titled(&test, "Could Not Truncate Table");
     let body = alert.body();
     assert!(body.contains("orders (user_id)"), "{body}");
     assert!(body.contains("Drop those foreign keys first"), "{body}");
@@ -389,9 +389,10 @@ fn a_new_database_waits_for_its_name_and_shows_only_its_engines_options() {
         .into_iter()
         .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
         // An entry row's own apply button is suggested-action too.
-        .find(|button| button.has_css_class("suggested-action") && button.label().as_deref() == Some("_Create"))
+        .find(|button| button.has_css_class("suggested-action") && button.label().as_deref() == Some("C_reate"))
         .expect("the Create button");
     assert!(!create.is_sensitive(), "Create was on with no name");
+    crate::test_support::assert_button_access_keys(&form);
 
     descendants(&form)
         .into_iter()

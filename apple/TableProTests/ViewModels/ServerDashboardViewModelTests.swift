@@ -214,13 +214,13 @@ struct ServerDashboardViewModelTests {
         #expect(vm.showCancelConfirmation)
     }
 
-    @Test("The Terminate and Cancel confirmations name the session's PID and user")
+    @Test("The Terminate and Stop Query confirmations name the session's PID and user")
     func confirmationsNameTheSession() {
         let session = listed("57", user: "sa")
         #expect(ServerDashboardViewModel.killConfirmationMessage(for: session)
             == "Terminate session 57 (user sa)? Any running queries will be aborted.")
         #expect(ServerDashboardViewModel.cancelConfirmationMessage(for: session)
-            == "Cancel the running query for session 57 (user sa)?")
+            == "Stop the running query for session 57 (user sa)?")
     }
 
     @Test("A session the server lists with no user is named by its PID alone")
@@ -229,7 +229,7 @@ struct ServerDashboardViewModelTests {
         #expect(ServerDashboardViewModel.killConfirmationMessage(for: session)
             == "Terminate session 1733? Any running queries will be aborted.")
         #expect(ServerDashboardViewModel.cancelConfirmationMessage(for: session)
-            == "Cancel the running query for session 1733?")
+            == "Stop the running query for session 1733?")
     }
 
     @Test("A selected session that ends leaves the selection, and a new session reusing its id starts unselected")

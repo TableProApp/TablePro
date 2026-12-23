@@ -107,6 +107,10 @@ extension MainContentCoordinator {
 
     var canClearActiveQueryResults: Bool {
         guard let tab = tabManager.selectedTab, tab.tabType == .query else { return false }
+        // With only pinned results left, a failed run's message over them is all there is to clear.
+        if !tab.display.resultSets.isEmpty, tab.display.resultSets.allSatisfy(\.isPinned) {
+            return tab.execution.errorMessage != nil
+        }
         return !tabSessionRegistry.tableRows(for: tab.id).rows.isEmpty || tab.execution.lastExecutedAt != nil
     }
 

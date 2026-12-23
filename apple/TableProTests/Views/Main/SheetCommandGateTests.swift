@@ -62,7 +62,6 @@ struct SheetCommandGateTests {
             isConnected: true,
             hasSelectedWorkspace: true,
             pendingChange: .data,
-            hasDataPendingChanges: true,
             canRestorePreviousValues: true,
             supportsImport: true,
             isPresentingSheet: isPresentingSheet
@@ -71,7 +70,6 @@ struct SheetCommandGateTests {
 
     private static let menuAndToolbarTwins: [(selector: Selector, item: NSToolbarItem.Identifier)] = [
         (#selector(MainSplitViewController.saveDocument(_:)), MainWindowToolbar.saveChanges),
-        (#selector(MainSplitViewController.previewSQL(_:)), MainWindowToolbar.previewSQL),
         (#selector(MainSplitViewController.exportTables(_:)), MainWindowToolbar.exportTables),
         (#selector(MainSplitViewController.importData(_:)), MainWindowToolbar.importTables),
         (#selector(MainSplitViewController.restorePreviousValues(_:)), MainWindowToolbar.restorePreviousValues),
@@ -231,6 +229,13 @@ struct SheetCommandGateTests {
                 #expect(toolbar == menu, "\(twin.item.rawValue) answered \(toolbar), its menu twin \(menu)")
             }
         }
+    }
+
+    @Test("Review Changes, which only the menu bar offers, dims under a sheet")
+    func reviewChangesDims() {
+        let selector = #selector(MainSplitViewController.previewSQL(_:))
+        #expect(MainSplitViewController.isEnabled(selector, context: Self.menuContext(isPresentingSheet: false)))
+        #expect(!MainSplitViewController.isEnabled(selector, context: Self.menuContext(isPresentingSheet: true)))
     }
 
     // MARK: - The command itself

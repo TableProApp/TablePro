@@ -957,6 +957,27 @@ fn a_connection_shows_its_colour() {
 }
 
 #[gtk4::test]
+fn high_contrast_moves_a_connections_color_to_a_dot() {
+    let mut red = connection("Production", None);
+    red.color = Some(ConnectionColor::Red);
+    let shown = Shown::new(&[red, connection("Staging", None)]);
+
+    let production = shown.row_widget("Production");
+    production.show_color("tp-tag-red", false);
+    assert!(!production.status().dot.is_visible());
+    production.show_color("tp-tag-red", true);
+    assert!(production.status().dot.is_visible());
+    assert!(production.status().dot.has_css_class("tp-tag-red"));
+
+    let staging = shown.row_widget("Staging");
+    staging.show_color("", true);
+    assert!(
+        !staging.status().dot.is_visible(),
+        "a connection with no color shows a dot"
+    );
+}
+
+#[gtk4::test]
 fn a_search_finds_connections_by_tag_host_and_group() {
     let shown = Shown::new(&[connection("Delta", None)]);
     let tag = shown
@@ -2037,7 +2058,7 @@ fn the_connection_menu_holds_the_pickers_items() {
     for (action, target) in closed.iter().filter(|(action, _)| action.starts_with("picker.")) {
         let named = if action == "picker.set-favourite" {
             let favourite = target.as_ref().and_then(|target| target.get::<(String, bool)>());
-            assert_eq!(favourite, Some((id.clone(), true)), "Add to Favourites");
+            assert_eq!(favourite, Some((id.clone(), true)), "Add to Favorites");
             favourite.map(|(named, _)| named)
         } else {
             target.as_ref().and_then(|target| target.get::<String>())

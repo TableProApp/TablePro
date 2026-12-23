@@ -57,6 +57,11 @@ enum DataMenuBuilder {
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(
+                .previewSQL,
+                action: #selector(MainSplitViewController.previewSQL(_:)),
+                keyboard: keyboard
+            ),
+            MenuItemFactory.item(
                 String(localized: "Discard Changes…"),
                 action: #selector(MainSplitViewController.discardChanges(_:))
             ),

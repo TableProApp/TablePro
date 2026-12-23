@@ -262,7 +262,7 @@ impl ImportCsvDialog {
             row.set_subtitle(&match field {
                 _ if column.server_filled => gettext("The database fills this column"),
                 Some(index) => sample_text(&sheet, index, &options),
-                None => gettext("Uses the column's own default"),
+                None => gettext("Uses the column’s own default"),
             });
         }
     }

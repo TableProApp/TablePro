@@ -324,8 +324,8 @@
   <data name="RefreshTableButton.Label" xml:space="preserve">
     <value>Refresh</value>
   </data>
-  <data name="ResultsShimmer.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Loading</value>
+  <data name="ResultsProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Waiting for the first results</value>
   </data>
   <data name="ResultsGrid.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Results</value>
@@ -1696,8 +1696,14 @@
   <data name="ObjectsSplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Object pane width</value>
   </data>
+  <data name="ObjectsSplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.LocalizedControlType" xml:space="preserve">
+    <value>splitter</value>
+  </data>
   <data name="QuerySplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Editor and results split</value>
+  </data>
+  <data name="QuerySplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.LocalizedControlType" xml:space="preserve">
+    <value>splitter</value>
   </data>
   <data name="FirstPageButton.Label" xml:space="preserve">
     <value>First page</value>
@@ -1741,6 +1747,21 @@
   </data>
   <data name="MenuCloseThisTab" xml:space="preserve">
     <value>Close tab</value>
+  </data>
+  <data name="MenuCloseOtherTabs" xml:space="preserve">
+    <value>Close other tabs</value>
+  </data>
+  <data name="MenuCloseTabsToTheRight" xml:space="preserve">
+    <value>Close tabs to the right</value>
+  </data>
+  <data name="MenuCloseOtherTabsIn" xml:space="preserve">
+    <value>Close other tabs in {0}</value>
+  </data>
+  <data name="MenuCloseTabsToTheRightIn" xml:space="preserve">
+    <value>Close tabs to the right in {0}</value>
+  </data>
+  <data name="MenuDuplicateTab" xml:space="preserve">
+    <value>Duplicate tab</value>
   </data>
   <data name="MenuRenameTab" xml:space="preserve">
     <value>Rename tab</value>
@@ -4243,8 +4264,11 @@ New fingerprint: {2}</value>
   <data name="SavedQueryUntitled" xml:space="preserve">
     <value>Untitled</value>
   </data>
+  <data name="ReplaceSavedQueryTitle" xml:space="preserve">
+    <value>Replace “{0}”?</value>
+  </data>
   <data name="ReplaceSavedQueryMessage" xml:space="preserve">
-    <value>A saved query named {0} already exists. Replace it?</value>
+    <value>A saved query with this name already exists. Replacing it overwrites its SQL.</value>
   </data>
   <data name="ReplaceButton" xml:space="preserve">
     <value>Replace</value>
@@ -5019,28 +5043,28 @@ New fingerprint: {2}</value>
     <value>Integrity check...</value>
   </data>
   <data name="MaintenanceVacuumTitle" xml:space="preserve">
-    <value>Vacuum '{0}'</value>
+    <value>Vacuum “{0}”?</value>
   </data>
   <data name="MaintenanceAnalyzeTitle" xml:space="preserve">
-    <value>Analyze '{0}'</value>
+    <value>Analyze “{0}”?</value>
   </data>
   <data name="MaintenanceReindexTitle" xml:space="preserve">
-    <value>Rebuild indexes on '{0}'</value>
+    <value>Rebuild indexes on “{0}”?</value>
   </data>
   <data name="MaintenanceClusterTitle" xml:space="preserve">
-    <value>Cluster '{0}'</value>
+    <value>Cluster “{0}”?</value>
   </data>
   <data name="MaintenanceOptimizeTitle" xml:space="preserve">
-    <value>Optimize '{0}'</value>
+    <value>Optimize “{0}”?</value>
   </data>
   <data name="MaintenanceCheckTitle" xml:space="preserve">
-    <value>Check '{0}'</value>
+    <value>Check “{0}”?</value>
   </data>
   <data name="MaintenanceRepairTitle" xml:space="preserve">
-    <value>Repair '{0}'</value>
+    <value>Repair “{0}”?</value>
   </data>
   <data name="MaintenanceIntegrityCheckTitle" xml:space="preserve">
-    <value>Integrity check on '{0}'</value>
+    <value>Run an integrity check on “{0}”?</value>
   </data>
   <data name="MaintenanceAction" xml:space="preserve">
     <value>Run</value>
@@ -5261,16 +5285,16 @@ New fingerprint: {2}</value>
     <value>Refresh the list to see whether it ran.</value>
   </data>
   <data name="DropViewTitle" xml:space="preserve">
-    <value>Drop view '{0}'</value>
+    <value>Drop view “{0}”?</value>
   </data>
   <data name="DropMaterializedViewTitle" xml:space="preserve">
-    <value>Drop materialized view '{0}'</value>
+    <value>Drop materialized view “{0}”?</value>
   </data>
   <data name="DropForeignTableTitle" xml:space="preserve">
-    <value>Drop foreign table '{0}'</value>
+    <value>Drop foreign table “{0}”?</value>
   </data>
   <data name="DropSequenceTitle" xml:space="preserve">
-    <value>Drop sequence '{0}'</value>
+    <value>Drop sequence “{0}”?</value>
   </data>
   <data name="DropObjectMessage" xml:space="preserve">
     <value>It is removed when you save. This can't be undone.</value>
@@ -5366,7 +5390,7 @@ New fingerprint: {2}</value>
     <value>Drop keyspace</value>
   </data>
   <data name="TruncateTitle" xml:space="preserve">
-    <value>Truncate table '{0}'</value>
+    <value>Truncate table “{0}”?</value>
   </data>
   <data name="TruncateMessage" xml:space="preserve">
     <value>Every row of the table is deleted when you save. This can't be undone.</value>
@@ -5396,7 +5420,7 @@ New fingerprint: {2}</value>
     <value>Truncate failed</value>
   </data>
   <data name="DropTableTitle" xml:space="preserve">
-    <value>Drop table '{0}'</value>
+    <value>Drop table “{0}”?</value>
   </data>
   <data name="DropTableMessage" xml:space="preserve">
     <value>All rows and the table definition are removed when you save. This can't be undone.</value>
@@ -7780,6 +7804,9 @@ New fingerprint: {2}</value>
   <data name="PaletteResultsName" xml:space="preserve">
     <value>Results</value>
   </data>
+  <data name="PaletteScopes.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>What to search</value>
+  </data>
   <data name="PaletteScopeAll.Text" xml:space="preserve">
     <value>All</value>
   </data>
@@ -7812,6 +7839,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="PaletteHintClose.Text" xml:space="preserve">
     <value>Esc Close</value>
+  </data>
+  <data name="PaletteResultsHeader" xml:space="preserve">
+    <value>Results</value>
   </data>
   <data name="PaletteRecent" xml:space="preserve">
     <value>Recent</value>
@@ -12221,11 +12251,11 @@ New fingerprint: {2}</value>
   <data name="DiagramBadgePrimaryForeign" xml:space="preserve">
     <value>PK FK</value>
   </data>
-  <data name="SidebarToggleButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Toggle sidebar</value>
+  <data name="ObjectPaneTip" xml:space="preserve">
+    <value>Show or hide the object pane</value>
   </data>
   <data name="SidebarToggleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Toggle sidebar</value>
+    <value>Object pane</value>
   </data>
   <data name="TitleBarTabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Tabs</value>

@@ -35,8 +35,8 @@ fn present(parent: &gtk::Widget, pending: usize, state: Rc<dyn Fn() -> PendingSt
         )
     };
     let dialog = adw::AlertDialog::new(Some(&crate::i18n::gettext("Discard Changes?")), Some(&body));
-    dialog.add_response("cancel", &crate::i18n::gettext("Cancel"));
-    dialog.add_response("discard", &crate::i18n::gettext("Discard"));
+    dialog.add_response("cancel", &crate::i18n::gettext("_Cancel"));
+    dialog.add_response("discard", &crate::i18n::gettext("_Discard"));
     dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
     dialog.set_default_response(Some("cancel"));
     dialog.set_close_response("cancel");

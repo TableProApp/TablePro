@@ -48,7 +48,7 @@ impl WorkspaceModel {
             return;
         };
         if !capabilities.create_schema {
-            self.refuse_catalog_change(&gettext("Cannot Create Schema"), DdlOperation::CreateSchema);
+            self.refuse_catalog_change(&gettext("Could Not Create Schema"), DdlOperation::CreateSchema);
             return;
         }
         self.read_choices_for(CatalogForm::Schema, session, capabilities.schema_owner);
@@ -60,7 +60,7 @@ impl WorkspaceModel {
             return;
         };
         if !capabilities.create_database {
-            self.refuse_catalog_change(&gettext("Cannot Create Database"), DdlOperation::CreateDatabase);
+            self.refuse_catalog_change(&gettext("Could Not Create Database"), DdlOperation::CreateDatabase);
             return;
         }
         let fields = capabilities.database_fields;
@@ -100,7 +100,7 @@ impl WorkspaceModel {
         let Some((session, dialect, capabilities)) = self.writable_catalog() else {
             return;
         };
-        let (form, dialog) = FormDialog::new(&gettext("New Schema"), &gettext("_Create"));
+        let (form, dialog) = FormDialog::new(&gettext("New Schema"), &gettext("C_reate"));
         let group = adw::PreferencesGroup::new();
         let name = FormDialog::entry_row(&gettext("Name"));
         group.add(&name);
@@ -151,7 +151,7 @@ impl WorkspaceModel {
             DatabaseNoun::Keyspace => gettext("New Keyspace"),
             DatabaseNoun::Database => gettext("New Database"),
         };
-        let (form, dialog) = FormDialog::new(&title, &gettext("_Create"));
+        let (form, dialog) = FormDialog::new(&title, &gettext("C_reate"));
         let state = Rc::new(database_form(form, choices, dialect, capabilities));
         state.follow_character_set();
         state.follow_strategy();
@@ -216,7 +216,7 @@ fn show_plan(form: &FormDialog, name: &str, planned: &Result<DdlPlan, BuildDdlEr
     form.show_state(planned.is_ok(), problem);
 }
 
-/// Under Confirm Writes the statements are asked about first.
+/// Under Ask First the statements are asked about first.
 fn confirm_then(
     parent: Option<gtk::Widget>,
     asks_first: Option<String>,
@@ -357,7 +357,7 @@ fn database_form(
     let tablets = fields.tablets.then(|| {
         let row = adw::SwitchRow::builder()
             .title(gettext("Tablets"))
-            .subtitle(gettext("Split each table's data into tablets the cluster balances"))
+            .subtitle(gettext("Split each table’s data into tablets the cluster balances"))
             .active(true)
             .build();
         group.add(&row);

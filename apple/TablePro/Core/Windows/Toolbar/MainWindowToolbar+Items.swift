@@ -10,14 +10,6 @@ import TableProPluginKit
 extension MainWindowToolbar {
     // MARK: - Item Builders
 
-    // The driver's own query language, so the tooltip says "Preview MQL" on MongoDB.
-    var previewDescription: String {
-        let language = coordinator.map {
-            PluginManager.shared.queryLanguageName(for: $0.toolbarState.databaseType)
-        } ?? String(localized: "SQL")
-        return String(format: String(localized: "Preview %@"), language)
-    }
-
     // A connection with no coordinator (never up, failed, lost) is still named by the pane, so the toolbar names it too.
     var workspaceConnection: DatabaseConnection? {
         guard coordinator == nil else { return nil }

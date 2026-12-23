@@ -67,8 +67,7 @@ internal extension StructureEditingSession {
         guard !changes.isEmpty else {
             let triggerStatements = await stagedTriggerStatements()
             guard !triggerStatements.isEmpty, mayPresentPreview(on: coordinator) else { return }
-            coordinator.toolbarState.previewStatements = triggerStatements
-            coordinator.activeSheet = .sqlPreview
+            coordinator.presentChangeReview(triggerStatements)
             return
         }
 
@@ -77,10 +76,7 @@ internal extension StructureEditingSession {
             plan = try await stagedSavePlan(for: changes)
         } catch {
             guard mayPresentPreview(on: coordinator) else { return }
-            coordinator.toolbarState.previewStatements = [
-                String(format: String(localized: "-- Error generating SQL: %@"), error.localizedDescription)
-            ]
-            coordinator.activeSheet = .sqlPreview
+            coordinator.presentChangeReview([], failure: error.localizedDescription)
             return
         }
 
@@ -89,8 +85,7 @@ internal extension StructureEditingSession {
         case .alter:
             let triggerStatements = await stagedTriggerStatements()
             guard mayPresentPreview(on: coordinator) else { return }
-            coordinator.toolbarState.previewStatements = plan.displayStatements + triggerStatements
-            coordinator.activeSheet = .sqlPreview
+            coordinator.presentChangeReview(plan.displayStatements + triggerStatements)
         case .rebuild(let prepared):
             coordinator.tableRebuildRequest = TableRebuildReviewRequest(
                 tableName: prepared.tableName,

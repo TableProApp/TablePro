@@ -358,7 +358,7 @@ fn presets_leave_deleted_and_unkeyed_rows_unchanged() {
     assert_eq!(grid.tracker.row_state(&key(2)), RowState::PendingDelete);
     assert_eq!(
         super::toasts(&grid),
-        ["2 rows can't take this value and were left as they were"]
+        ["2 rows can’t take this value and were left as they were"]
     );
     grid.grid.undo();
     assert_eq!(grid.tracker.pending_count(), 1);
@@ -420,7 +420,7 @@ fn default_is_checked_for_each_selected_row() {
     assert_eq!(pending(&grid, 1, 1), None);
     assert_eq!(
         super::toasts(&grid),
-        ["1 row can't take this value and was left as it was"]
+        ["1 row can’t take this value and was left as it was"]
     );
     grid.grid.undo();
     assert_eq!(grid.tracker.draft_input(draft, 1), Some(CellInput::Value(Value::Null)));
@@ -472,7 +472,7 @@ fn a_preset_skips_cells_in_a_running_save() {
     assert_eq!(pending(&grid, 2, 1), Some(CellInput::Value(Value::Null)));
     assert_eq!(
         super::toasts(&grid),
-        ["1 row can't take this value and was left as it was"]
+        ["1 row can’t take this value and was left as it was"]
     );
     let delta = grid.tracker.settle_save(
         &crate::workspace::SaveOutcome::RolledBack(crate::workspace::RollbackCause::Driver(
