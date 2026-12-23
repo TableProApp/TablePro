@@ -52065,6 +52065,9 @@
         }
       }
     },
+    "Change Target…" : {
+
+    },
     "Change the connection's TLS mode, or connect in the query editor." : {
 
     },
@@ -56268,6 +56271,9 @@
         }
       }
     },
+    "Choose Backup File" : {
+
+    },
     "Choose Backup Folder" : {
       "localizations" : {
         "fr" : {
@@ -56656,6 +56662,9 @@
       }
     },
     "Choose Tags" : {
+
+    },
+    "Choose Target…" : {
 
     },
     "Choose the .proto file or descriptor set the values in this column were written with." : {
@@ -71301,6 +71310,9 @@
         }
       }
     },
+    "Copies the rows of each table with SQL you can review first." : {
+
+    },
     "Copilot language server binary not found" : {
       "localizations" : {
         "fr" : {
@@ -73562,6 +73574,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "複製到剪貼簿"
+          }
+        }
+      }
+    },
+    "Copy to:" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier vers :"
           }
         }
       }
@@ -78650,6 +78672,9 @@
         }
       }
     },
+    "Couldn't Load the Databases" : {
+
+    },
     "Couldn't Load the Diagram" : {
       "localizations" : {
         "fr" : {
@@ -80001,6 +80026,46 @@
     "Couldn't Read the Document" : {
 
     },
+    "Couldn't read the file" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire le fichier"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일을 읽을 수 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosya Okunamadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể đọc tệp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取檔案"
+          }
+        }
+      }
+    },
     "Couldn't Read the File" : {
       "localizations" : {
         "fr" : {
@@ -80223,6 +80288,9 @@
     "Couldn't read the server's character sets." : {
 
     },
+    "Couldn't Read the Source" : {
+
+    },
     "Couldn't Read the Table" : {
       "localizations" : {
         "fr" : {
@@ -80313,6 +80381,9 @@
 
     },
     "Couldn't Read the Version History" : {
+
+    },
+    "Couldn't Read This Connection" : {
 
     },
     "Couldn't Read Tokens" : {
@@ -83517,6 +83588,12 @@
           }
         }
       }
+    },
+    "Creates each object, then copies its rows." : {
+
+    },
+    "Creates each object, with no rows." : {
+
     },
     "creating a database" : {
       "localizations" : {
@@ -121339,6 +121416,9 @@
         }
       }
     },
+    "From schema:" : {
+
+    },
     "Full" : {
       "localizations" : {
         "fr" : {
@@ -128270,6 +128350,9 @@
           }
         }
       }
+    },
+    "If it exists:" : {
+
     },
     "If macOS asks for your login password, click Always Allow on each prompt." : {
       "localizations" : {
@@ -159215,6 +159298,16 @@
         }
       }
     },
+    "New database:" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvelle base de données :"
+          }
+        }
+      }
+    },
     "New Database…" : {
       "localizations" : {
         "fr" : {
@@ -175920,6 +176013,46 @@
         }
       }
     },
+    "On error:" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En cas d’erreur :"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오류 발생 시:"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hata durumunda:"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khi có lỗi:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出错时："
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "發生錯誤時："
+          }
+        }
+      }
+    },
     "On existing rows" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -176986,6 +177119,9 @@
       "generatesSymbol" : false
     },
     "Only Right" : {
+
+    },
+    "Only rows can be copied to this target. Choose Rows only, into existing tables." : {
 
     },
     "Only the first %1$lld nodes were loaded, so this value was not searched in full. Switch to %2$@ to search all of it." : {
@@ -199070,6 +199206,9 @@
     "Reading the code" : {
 
     },
+    "Reading the columns…" : {
+
+    },
     "Reading the Definition…" : {
       "localizations" : {
         "fr" : {
@@ -213177,6 +213316,12 @@
     "Rows already transferred stay." : {
 
     },
+    "Rows are copied from one schema at a time." : {
+
+    },
+    "Rows are copied into another connection. Choose one other than %@." : {
+
+    },
     "Rows are copied into tables that already exist on the destination." : {
       "localizations" : {
         "fr" : {
@@ -213298,6 +213443,9 @@
       }
     },
     "Rows Inserted" : {
+
+    },
+    "Rows only, into existing tables" : {
 
     },
     "Rows per batch" : {
@@ -218533,6 +218681,16 @@
         }
       }
     },
+    "Save to:" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer dans :"
+          }
+        }
+      }
+    },
     "Save Type Changes" : {
 
     },
@@ -223325,6 +223483,12 @@
           }
         }
       }
+    },
+    "Select a backup this connection's engine wrote: %@." : {
+
+    },
+    "Select a backup this engine's own tool wrote." : {
+
     },
     "Select a client to see how TablePro connects to it." : {
 
@@ -244368,6 +244532,46 @@
         }
       }
     },
+    "Stop and Roll Back" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter et annuler"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중지하고 롤백"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durdur ve geri al"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dừng và khôi phục"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止并回滚"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止並復原"
+          }
+        }
+      }
+    },
     "Stop and Rollback" : {
 
     },
@@ -258239,6 +258443,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La sauvegarde n’a pas pu être importée, cette base de données n’a donc pas été modifiée. %@"
+          }
+        }
+      }
+    },
+    "The backup is copied into this database, and the change cannot be undone. If an object it holds already exists, the restore stops before copying anything." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sauvegarde est copiée dans cette base de données, et la modification est irréversible. Si un objet qu’elle contient existe déjà, la restauration s’arrête avant toute copie."
+          }
+        }
+      }
+    },
+    "The backup is imported into this database, and the change cannot be undone. The import needs an empty database and stops if this one already holds objects." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sauvegarde est importée dans cette base de données, et la modification est irréversible. L’importation nécessite une base de données vide et s’arrête si celle-ci contient déjà des objets."
+          }
+        }
+      }
+    },
+    "The backup is replayed into this database, and the change cannot be undone. Objects that already exist are kept, not replaced, and the backup's data is added to them. The restore carries on past errors, such as a key that already exists." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sauvegarde est rejouée dans cette base de données, et la modification est irréversible. Les objets existants sont conservés, et non remplacés, et les données de la sauvegarde y sont ajoutées. La restauration se poursuit malgré les erreurs, comme une clé qui existe déjà."
+          }
+        }
+      }
+    },
+    "The backup is replayed into this database, and the change cannot be undone. One TablePro wrote overwrites each object it names. The restore stops at the first error and keeps what ran before it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sauvegarde est rejouée dans cette base de données, et la modification est irréversible. Une sauvegarde écrite par TablePro écrase chaque objet qu’elle nomme. La restauration s’arrête à la première erreur et conserve ce qui s’est exécuté avant."
+          }
+        }
+      }
+    },
+    "The backup is replayed into this database, and the change cannot be undone. The restore stops at the first error, such as a key or object that already exists. If the backup is one transaction, as every one TablePro writes is, none of it is kept. Otherwise what ran before the error stays." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sauvegarde est rejouée dans cette base de données, et la modification est irréversible. La restauration s’arrête à la première erreur, comme une clé ou un objet qui existe déjà. Si la sauvegarde tient en une seule transaction, comme toutes celles que TablePro écrit, rien n’en est conservé. Sinon, ce qui s’est exécuté avant l’erreur reste en place."
           }
         }
       }
@@ -273523,6 +273777,9 @@
         }
       }
     },
+    "There is nothing here to export yet, or this user can't see it. Create a table, or check the user's privileges, then refresh." : {
+
+    },
     "There is nothing to format yet." : {
       "localizations" : {
         "fr" : {
@@ -276112,6 +276369,9 @@
 
     },
     "This database reports no tables to search." : {
+
+    },
+    "This database reports no tables." : {
 
     },
     "This database type has no dump TablePro can drive." : {
@@ -293153,6 +293413,9 @@
         }
       }
     },
+    "Use Only “%@”" : {
+
+    },
     "Use Option as Meta key" : {
 
     },
@@ -301974,6 +302237,9 @@
       }
     },
     "Working Copy" : {
+
+    },
+    "Works between different kinds of database. The tables must be there already." : {
 
     },
     "Wrap each table in a transaction" : {
