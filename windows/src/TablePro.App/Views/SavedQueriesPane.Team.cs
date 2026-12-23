@@ -184,7 +184,7 @@ public sealed partial class SavedQueriesPane
                 Text = Strings.Get("TeamNoQueries"),
                 Margin = new Thickness(12, 4, 12, 4),
                 TextWrapping = TextWrapping.Wrap,
-                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
             });
         }
         else
@@ -226,8 +226,7 @@ public sealed partial class SavedQueriesPane
             row.Children.Add(new TextBlock
             {
                 Text = detail,
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 TextWrapping = TextWrapping.NoWrap,
             });
