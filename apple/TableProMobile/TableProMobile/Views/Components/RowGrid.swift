@@ -261,6 +261,7 @@ struct RowGrid<Line: View, CellMenu: View, RowPreview: View>: View {
 
     private func grid(_ layout: RowGridLayout, width: CGFloat) -> some View {
         let style = style
+        let keyWidth = (layout.widths.first ?? width) + style.selectionWidth
         return LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
             Section {
                 // Indices of the same array the closure reads, so a result that shrank cannot put one out of range.
@@ -274,7 +275,9 @@ struct RowGrid<Line: View, CellMenu: View, RowPreview: View>: View {
                         preview: { rowPreview(index) }
                     ))
                     // The row is read first, then its cells.
-                    .accessibilitySortPriority(1)
+                    .accessibilitySortPriority(2)
+                    // A touch finds the first element read there, so the row covers its key alone and leaves the cells to touch.
+                    .contentShape(.accessibility, RowGridLeadingShape(width: offersCellElements ? keyWidth : width))
                     // Beside the row and not inside it: a button makes one element of everything in its label.
                     .overlay(alignment: .topLeading) {
                         if offersCellElements {
@@ -464,6 +467,14 @@ enum RowGridCellCommands {
     }
 }
 
+nonisolated private struct RowGridLeadingShape: Shape {
+    let width: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY, width: min(width, rect.width), height: rect.height))
+    }
+}
+
 // Draws nothing and takes no touch, so a tap still reaches the row under it.
 private struct RowGridCellElements: View {
     let columns: [ColumnInfo]
@@ -489,6 +500,8 @@ private struct RowGridCellElements: View {
                             RowGridCellCommands.buttons(columns: columns, cells: cells, column: column)
                         }
                     }
+                    // Ahead of the cells scrolled under it, so a touch on the key reads the key.
+                    .accessibilitySortPriority(isPinned ? 1 : 0)
                     .modifier(RowGridPin(isPinned: isPinned, inset: style.pinnedInset))
             }
         }
