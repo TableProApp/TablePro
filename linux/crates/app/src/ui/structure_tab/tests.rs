@@ -2413,7 +2413,7 @@ fn picked(row: &adw::ComboRow) -> Option<String> {
         .map(|item| item.string().to_string())
 }
 
-fn combo(tab: &StructureTab, position: i32, name: &str) -> adw::ComboRow {
+fn combo(tab: &StructureTab, position: u32, name: &str) -> adw::ComboRow {
     column_widget(tab, position, name)
         .downcast::<adw::ComboRow>()
         .expect("a combo row")
