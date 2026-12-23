@@ -160,6 +160,14 @@ internal final class CompareSyncSession: ObservableObject {
         self.connectionsProvider = connectionsProvider
     }
 
+    internal func reportScriptFailure(_ error: any Error) {
+        errorMessage = error.localizedDescription
+        switch error as? CompareSyncError {
+        case .rowsChangedSinceComparison, .objectsChangedSinceComparison: failedWork = .outdatedScript
+        default: return
+        }
+    }
+
     // MARK: - Direction
 
     internal var directionSentence: String? {

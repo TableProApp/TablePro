@@ -16,6 +16,8 @@ internal struct CompareNotice: Equatable {
 internal enum CompareFailedWork: Equatable {
     case comparison
     case script
+    // Refused because a side changed after the comparison, so building it again is refused again.
+    case outdatedScript
     case run
 
     internal init(_ activity: CompareSyncActivity) {
@@ -29,7 +31,7 @@ internal enum CompareFailedWork: Equatable {
     internal var title: String {
         switch self {
         case .comparison: String(localized: "Couldn't Compare the Databases")
-        case .script: String(localized: "Couldn't Generate the Script")
+        case .script, .outdatedScript: String(localized: "Couldn't Generate the Script")
         case .run: String(localized: "Couldn't Apply Every Change")
         }
     }
@@ -38,7 +40,7 @@ internal enum CompareFailedWork: Equatable {
     internal var nextStepTitle: String {
         switch self {
         case .comparison, .script: String(localized: "Try Again")
-        case .run: String(localized: "Compare")
+        case .outdatedScript, .run: String(localized: "Compare")
         }
     }
 }

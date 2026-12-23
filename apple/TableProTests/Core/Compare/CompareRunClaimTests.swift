@@ -195,6 +195,25 @@ final class CompareRunClaimTests: XCTestCase {
         }
     }
 
+    /// The script is refused until the two databases are compared again, so building it again cannot help.
+    func testAScriptRefusedForAChangedDatabaseOffersACompare() {
+        let refusals: [(CompareSyncError, CompareFailedWork)] = [
+            (.objectsChangedSinceComparison("orders changed."), .outdatedScript),
+            (.rowsChangedSinceComparison("Rows in orders changed."), .outdatedScript),
+            (.readFailed("Timed out."), .script)
+        ]
+        for (error, work) in refusals {
+            let session = makeSession()
+            session.activity = .buildingScript
+            session.reportScriptFailure(error)
+            session.activity = .idle
+
+            XCTAssertEqual(session.failedWork, work)
+            XCTAssertEqual(session.errorMessage, error.localizedDescription)
+        }
+        XCTAssertEqual(CompareFailedWork.outdatedScript.nextStepTitle, "Compare")
+    }
+
     func testAFailedRunOffersACompareRatherThanAnotherRun() {
         XCTAssertEqual(CompareFailedWork.run.nextStepTitle, "Compare")
         XCTAssertEqual(CompareFailedWork.comparison.nextStepTitle, "Try Again")

@@ -136,7 +136,7 @@ internal struct CompareRunner {
                 /// The full claim, not the answer alone: a build that failed for a selection the
                 /// user has since changed would blame an object they had just excluded.
                 guard session.owns(claim) else { return }
-                session.errorMessage = error.localizedDescription
+                session.reportScriptFailure(error)
             }
         }
     }
