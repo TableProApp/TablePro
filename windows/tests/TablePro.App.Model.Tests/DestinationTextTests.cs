@@ -111,6 +111,17 @@ public sealed class DestinationTextTests
     }
 
     [Fact]
+    public void TwoDestinationsShownAlikeHaveKeysOfTheirOwn()
+    {
+        var ssh = new SshSettings("gateway", null, null, ["first"], SshAuthMethod.Agent);
+        var test = Connection("pg.example.com", 5432, "orders#test") with { Ssh = ssh };
+
+        Assert.Equal(DestinationText.Key(test), DestinationText.Key(test with { Name = "Renamed" }));
+        Assert.NotEqual(DestinationText.Key(test), DestinationText.Key(test with { Database = "orders#prod" }));
+        Assert.NotEqual(DestinationText.Key(test), DestinationText.Key(test with { Ssh = ssh with { JumpHosts = ["second"] } }));
+    }
+
+    [Fact]
     public void ATunnelNamesItsServerAndThePortTheConnectionSets()
     {
         var ssh = new SshSettings("ops@gateway", 2222, "ops", [], SshAuthMethod.Agent);

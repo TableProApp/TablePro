@@ -10,10 +10,9 @@ use tablepro_core::{
     APPLICATION_NAME, ConfigError, ConnectEnvironment, Credentials, DriverError, LivenessPolicy, LossPhase,
     NetworkTarget, TimeoutPhase, TlsFailure, Transport, TransportError, TransportStream,
 };
-use tablepro_net::tls::{CertificateRequest, TlsSetupError, build_client_config};
+use tablepro_net::tls::{CertificateRequests, TlsSetupError, build_client_config};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_rustls::TlsConnector;
-use tokio_rustls::rustls::ClientConfig;
 
 use crate::errors::{map_error, server_error};
 use crate::link::{Link, command};
@@ -33,8 +32,9 @@ pub(crate) struct RedisEndpoint {
 }
 
 struct TlsSetup {
-    config: Arc<ClientConfig>,
+    connector: TlsConnector,
     server_name: ServerName<'static>,
+    certificate_requests: CertificateRequests,
 }
 
 impl RedisEndpoint {
@@ -49,8 +49,9 @@ impl RedisEndpoint {
             .set_db(i64::from(database))
             .set_lib_name(APPLICATION_NAME, &environment.client_version);
         let tls = match build_client_config(&target.tls).map_err(setup_error)? {
-            Some(config) => Some(TlsSetup {
-                config,
+            Some(mut config) => Some(TlsSetup {
+                certificate_requests: CertificateRequests::watch(&mut config),
+                connector: TlsConnector::from(config),
                 server_name: ServerName::try_from(target.tls_server_name().to_owned())
                     .map_err(|_| ConfigError::InvalidServerName)?,
             }),
@@ -78,12 +79,8 @@ impl RedisEndpoint {
     /// server's client list, with its client id read.
     pub(crate) async fn open(&self) -> Result<Link, DriverError> {
         let slot = TlsFailureSlot::default();
-        let (tls, asked) = self
-            .tls
-            .as_ref()
-            .map(|tls| CertificateRequest::watch(&tls.config))
-            .unzip();
-        let opened = self.login(&slot, tls).await;
+        let attempt = self.tls.as_ref().map(|tls| tls.certificate_requests.attempt());
+        let opened = self.login(&slot).await;
         match (opened, slot.get()) {
             (Err(DriverError::ConnectionLost { .. }), Some((failure, detail))) => {
                 Err(DriverError::Tls { failure, detail })
@@ -91,7 +88,10 @@ impl RedisEndpoint {
             (Err(lost @ DriverError::ConnectionLost { .. }), None) if self.tls.is_none() => {
                 Err(self.refused_in_the_clear(lost).await)
             }
-            (Err(error), None) => Err(asked.unwrap_or_default().explain(error)),
+            (Err(error), None) => Err(match attempt {
+                Some(attempt) => attempt.explain(error),
+                None => error,
+            }),
             (opened, _) => opened,
         }
     }
@@ -108,8 +108,8 @@ impl RedisEndpoint {
         }
     }
 
-    async fn login(&self, slot: &TlsFailureSlot, tls: Option<Arc<ClientConfig>>) -> Result<Link, DriverError> {
-        let stream = self.stream(slot, tls).await?;
+    async fn login(&self, slot: &TlsFailureSlot) -> Result<Link, DriverError> {
+        let stream = self.stream(slot).await?;
         let config = AsyncConnectionConfig::new()
             .set_connection_timeout(None)
             .set_response_timeout(None);
@@ -164,11 +164,7 @@ impl RedisEndpoint {
         }
     }
 
-    async fn stream(
-        &self,
-        slot: &TlsFailureSlot,
-        config: Option<Arc<ClientConfig>>,
-    ) -> Result<Box<dyn TransportStream>, DriverError> {
+    async fn stream(&self, slot: &TlsFailureSlot) -> Result<Box<dyn TransportStream>, DriverError> {
         let bound = self.liveness.connect_timeout;
         let stream = match tokio::time::timeout(bound, self.transport.open()).await {
             Err(_) => {
@@ -179,10 +175,10 @@ impl RedisEndpoint {
             }
             Ok(opened) => opened?,
         };
-        let (Some(tls), Some(config)) = (&self.tls, config) else {
+        let Some(tls) = &self.tls else {
             return Ok(stream);
         };
-        let handshake = TlsConnector::from(config).connect(tls.server_name.clone(), stream);
+        let handshake = tls.connector.connect(tls.server_name.clone(), stream);
         match tokio::time::timeout(bound, handshake).await {
             // A server without TLS reads the hello as a command and waits for its newline.
             Err(_) => Err(match answers_in_the_clear(self.transport.as_ref(), bound).await {

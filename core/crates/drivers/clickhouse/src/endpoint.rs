@@ -5,7 +5,7 @@ use tablepro_core::{
     ConnectEnvironment, DriverError, LivenessPolicy, NetworkTarget, ServerInfo, TimeoutPhase, TlsFailure, TlsMode,
     Transport,
 };
-use tablepro_net::tls::CertificateRequest;
+use tablepro_net::tls::CertificateRequests;
 use uuid::Uuid;
 
 use crate::call_client::whole_seconds;
@@ -33,7 +33,7 @@ pub(crate) struct ClickHouseEndpoint {
     transport: Arc<dyn Transport>,
     liveness: LivenessPolicy,
     tls_requested: bool,
-    certificate_request: CertificateRequest,
+    certificate_requests: CertificateRequests,
     tls_server_name: String,
     session_timeout: Duration,
     read_only: bool,
@@ -62,7 +62,7 @@ impl ClickHouseEndpoint {
         environment: &ConnectEnvironment,
         read_only: bool,
     ) -> Result<Self, DriverError> {
-        let (login, certificate_request) = base_client(target, &liveness, environment)?;
+        let (login, certificate_requests) = base_client(target, &liveness, environment)?;
         let mut endpoint = Self {
             workspace: login.clone(),
             control: login.clone(),
@@ -70,7 +70,7 @@ impl ClickHouseEndpoint {
             transport: target.transport.clone(),
             liveness,
             tls_requested: target.tls.mode != TlsMode::Disable,
-            certificate_request,
+            certificate_requests,
             tls_server_name: target.tls_server_name().to_owned(),
             session_timeout: SESSION_TIMEOUT,
             read_only,
@@ -199,6 +199,7 @@ impl ClickHouseEndpoint {
     /// refused password or a failed handshake shows up.
     pub(crate) async fn identify(&mut self) -> Result<(ServerInfo, String), DriverError> {
         let bound = self.liveness.connect_timeout + self.liveness.login_timeout;
+        let attempt = self.certificate_requests.attempt();
         let asking = read_identity(&self.login);
         let body = match tokio::time::timeout(bound, asking).await {
             Err(_) => {
@@ -212,7 +213,7 @@ impl ClickHouseEndpoint {
                     tls_requested: self.tls_requested,
                 };
                 let mapped = missing_at_login(map_error_in(&error, context), self.database.as_deref());
-                let failed = self.certificate_request.explain(self.explain(mapped).await);
+                let failed = attempt.explain(self.explain(mapped).await);
                 return Err(self.refused_in_the_clear(failed).await);
             }
             Ok(Ok(body)) => body,
