@@ -2,8 +2,12 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using TablePro.App.Services;
 using TablePro.Interop;
+using Windows.System;
 
 namespace TablePro.App.Views;
 
@@ -18,8 +22,14 @@ internal static class ServerSettingsDialogs
     // The dialog's padding and border on both sides, and a gutter to the window's edge.
     private const double FrameWidth = 2 * (24 + 1 + 24);
 
-    // The title, the section bar, a section's filter row, header and notice, and the button row, with their padding.
-    private const double FrameHeight = 360;
+    private const double SectionSpacing = 4;
+
+    // About three lines; a longer value scrolls.
+    private const double ValueHeight = 72;
+
+    // The title, the section bar, a section's filter row, header and notice, the selected value, and the button row,
+    // with their padding.
+    private const double FrameHeight = 360 + SectionSpacing + ValueHeight;
 
     // The columns' shares of a row, as they stand at the widest dialog.
     private static readonly double[] ColumnShares = [22, 26, 17, 26];
@@ -147,6 +157,7 @@ internal static class ServerSettingsDialogs
         private readonly bool _variables;
         private readonly CancellationToken _lifetime;
         private readonly ListView _list;
+        private readonly TextBox _value;
         private readonly TextBlock _empty;
         private readonly Grid _area;
         private readonly Button _refresh;
@@ -171,7 +182,7 @@ internal static class ServerSettingsDialogs
             _lifetime = lifetime;
             _list = new ListView
             {
-                SelectionMode = ListViewSelectionMode.None,
+                SelectionMode = ListViewSelectionMode.Single,
                 IsItemClickEnabled = false,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch,
@@ -182,9 +193,38 @@ internal static class ServerSettingsDialogs
             itemStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12, 6, 12, 6)));
             _list.ItemContainerStyle = itemStyle;
             _list.ContainerContentChanging += OnContainerContentChanging;
+            _list.ContextRequested += OnContextRequested;
+            // Scoped to the list, so Ctrl+C in the filter and in the value copies what is selected there.
+            var copy = new KeyboardAccelerator
+            {
+                Key = VirtualKey.C,
+                Modifiers = VirtualKeyModifiers.Control,
+                ScopeOwner = _list,
+            };
+            copy.Invoked += (_, args) =>
+            {
+                args.Handled = true;
+                CopyValue();
+            };
+            _list.KeyboardAccelerators.Add(copy);
+            _list.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
             AutomationProperties.SetAutomationId(_list, AutomationId("List"));
             AutomationProperties.SetName(
                 _list, Strings.Get(variables ? "ServerSettingsVariables" : "ServerSettingsStatus"));
+
+            // Multi-line before the text: a single-line TextBox keeps only a value's first line.
+            _value = new TextBox
+            {
+                AcceptsReturn = true,
+                Height = ValueHeight,
+                IsReadOnly = true,
+                IsSpellCheckEnabled = false,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            ScrollViewer.SetVerticalScrollBarVisibility(_value, ScrollBarVisibility.Auto);
+            AutomationProperties.SetAutomationId(_value, AutomationId("Value"));
+            _list.SelectionChanged += (_, _) => ShowValue();
+            ShowValue();
 
             _empty = new TextBlock
             {
@@ -241,16 +281,19 @@ internal static class ServerSettingsDialogs
             Grid.SetColumn(_refresh, 2);
             top.Children.Add(_refresh);
 
-            Section = new StackPanel { Spacing = 4 };
+            Section = new StackPanel { Spacing = SectionSpacing };
             Section.Children.Add(top);
             Section.Children.Add(_failure);
             Section.Children.Add(Header());
             Section.Children.Add(_area);
+            Section.Children.Add(_value);
         }
 
         public event EventHandler? RefreshRequested;
 
         public StackPanel Section { get; }
+
+        private SettingRow? Selected => _list.SelectedItem as SettingRow;
 
         public void FitList(double height) => _area.Height = height;
 
@@ -304,12 +347,18 @@ internal static class ServerSettingsDialogs
             _failure.IsOpen = true;
         }
 
+        // The same setting stays selected through a filter or a refresh that still lists it.
         private void Show()
         {
+            var selected = Selected?.Name;
             var shown = string.IsNullOrEmpty(_filter)
                 ? _rows
                 : [.. _rows.Where(row => row.Matches(_filter))];
             _list.ItemsSource = shown;
+            if (selected is not null)
+            {
+                _list.SelectedItem = shown.FirstOrDefault(row => string.Equals(row.Name, selected, StringComparison.Ordinal));
+            }
 
             var empty = _readAt is null ? null
                 : _rows.Count == 0 ? Strings.Get(_variables ? "ServerSettingsNoVariables" : "ServerSettingsNoStatus")
@@ -318,6 +367,64 @@ internal static class ServerSettingsDialogs
             _empty.Text = empty ?? string.Empty;
             _empty.Visibility = empty is null ? Visibility.Collapsed : Visibility.Visible;
             _list.Visibility = shown.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void ShowValue()
+        {
+            var row = Selected;
+            _value.Text = row?.ValueText ?? string.Empty;
+            // Only without a selection, since a selected setting can have an empty value.
+            _value.PlaceholderText = row is null ? Strings.Get("ServerSettingsValueHint") : string.Empty;
+            AutomationProperties.SetName(
+                _value,
+                row is null
+                    ? Strings.Get("ServerSettingsColumnValue")
+                    : Strings.Format("JoinLabelValue", Strings.Get("ServerSettingsColumnValue"), row.Name));
+        }
+
+        private void CopyValue()
+        {
+            if (Selected is { ValueText.Length: > 0 } row)
+            {
+                AppClipboard.Copy(row.ValueText, _list);
+            }
+        }
+
+        // The row under the pointer, or the focused one from the keyboard, is the one the menu copies.
+        private void OnContextRequested(UIElement sender, ContextRequestedEventArgs args)
+        {
+            var element = args.OriginalSource as DependencyObject;
+            while (element is not null and not ListViewItem)
+            {
+                element = VisualTreeHelper.GetParent(element);
+            }
+
+            if (element is not ListViewItem container || _list.ItemFromContainer(container) is not SettingRow row)
+            {
+                return;
+            }
+
+            args.Handled = true;
+            _list.SelectedItem = row;
+            var copy = new MenuFlyoutItem
+            {
+                Text = Strings.Get("ServerSettingsCopyValue"),
+                Icon = new SymbolIcon(Symbol.Copy),
+                IsEnabled = row.ValueText.Length > 0,
+                KeyboardAcceleratorTextOverride = Strings.Get("ServerSettingsCopyValueKeys"),
+            };
+            AutomationProperties.SetAutomationId(copy, AutomationId("CopyValue"));
+            copy.Click += (_, _) => CopyValue();
+            var menu = new MenuFlyout();
+            menu.Items.Add(copy);
+            if (args.TryGetPosition(container, out var point))
+            {
+                menu.ShowAt(container, new FlyoutShowOptions { Position = point });
+            }
+            else
+            {
+                menu.ShowAt(container);
+            }
         }
 
         private void OnContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)

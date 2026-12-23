@@ -18,7 +18,6 @@ use crate::services::saved_connection_list::SavedConnectionList;
 use crate::test_support::{
     OwnedWindow, descendants, detached_list, drain_main_context, project_named, show_projects, test_runtime, wait_until,
 };
-use crate::ui::saved_query_commands::SET;
 
 // Long enough that a loaded machine cannot decide the outcome; a passing
 // test returns as soon as its condition holds.
@@ -465,7 +464,7 @@ fn a_keyword_set_from_the_dialog_is_listed_with_its_query() {
 }
 
 fn message(prompt: &KeywordPrompt) -> Option<String> {
-    prompt.message.is_visible().then(|| prompt.message.label().to_string())
+    prompt.form.caption()
 }
 
 #[gtk4::test]
@@ -477,8 +476,8 @@ fn the_keyword_prompt_checks_the_keyword_as_it_is_typed() {
     wait_until(WAIT, || row_titles(&dialog).len() == 2).expect("the saved queries never listed");
     let orders = named(&dialog, "daily orders").id().expect("an id");
     let prompt = dialog.keyword_prompt(orders).expect("the prompt");
-    prompt.alert.present(Some(&dialog));
-    let allowed = || prompt.alert.is_response_enabled(SET);
+    prompt.dialog.present(Some(&dialog));
+    let allowed = || prompt.form.submit.is_sensitive();
 
     prompt.entry.set_text("two words");
     assert_eq!(message(&prompt).as_deref(), Some("Keyword cannot contain spaces"));
@@ -502,7 +501,7 @@ fn the_keyword_prompt_checks_the_keyword_as_it_is_typed() {
 
     prompt.entry.set_text("daily");
     wait_until(WAIT, || message(&prompt).is_none()).expect("a free keyword");
-    crate::test_support::respond(&prompt.alert, SET);
+    prompt.form.submit.emit_clicked();
     wait_until(WAIT, || named(&dialog, "daily orders").keyword() == Some("daily")).expect("the keyword set");
 }
 
@@ -537,7 +536,7 @@ fn a_keyword_another_query_shows_with_is_in_use() {
         message(&prompt).as_deref() == Some("This keyword is already in use")
     })
     .expect("the keyword in use");
-    assert!(!prompt.alert.is_response_enabled(SET));
+    assert!(!prompt.form.submit.is_sensitive());
 }
 
 // No scenario opens the dialog, so its one field is checked here.

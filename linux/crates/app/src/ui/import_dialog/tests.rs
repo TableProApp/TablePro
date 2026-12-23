@@ -263,6 +263,25 @@ fn a_dialog_closed_during_its_read_is_freed_and_fills_nothing() {
 }
 
 #[gtk4::test]
+fn cancel_closes_the_dialog_and_imports_nothing() {
+    let harness = Harness::new();
+    let window = OwnedWindow::presented(adw::Window::new());
+    let dialog = harness.loaded(people(), PEOPLE);
+    dialog.present(Some(&*window));
+    let imported = Rc::new(Cell::new(false));
+    let flag = imported.clone();
+    dialog.connect_import(move |_, _| flag.set(true));
+    let closed = Rc::new(Cell::new(false));
+    let flag = closed.clone();
+    dialog.connect_closed(move |_| flag.set(true));
+
+    dialog.imp().cancel_button.emit_clicked();
+
+    wait_until(WAIT, || closed.get()).expect("the dialog to close");
+    assert!(!imported.get());
+}
+
+#[gtk4::test]
 fn import_hands_over_the_mapping_and_options_and_closes() {
     let harness = Harness::new();
     let window = OwnedWindow::presented(adw::Window::new());

@@ -81,9 +81,9 @@ pub use close_scope::CloseScope;
 pub use close_step::{CloseStep, next_close_step};
 pub use completed_work::CompletedWork;
 pub use diagram_place::DiagramPlace;
-pub(crate) use dialog_response::respond;
+pub(crate) use dialog_response::{WindowWatch, respond};
 #[cfg(test)]
-pub(crate) use dialog_response::{answer, visible_alert};
+pub(crate) use dialog_response::{answer, visible_alert, visible_dialog};
 pub use dirty_kind::DirtyKind;
 pub use dirty_tab::DirtyTab;
 pub use draft_writer::DraftWriter;

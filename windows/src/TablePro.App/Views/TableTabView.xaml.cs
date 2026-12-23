@@ -253,6 +253,9 @@ public sealed partial class TableTabView
         Results.GridView.Focus(FocusState.Programmatic);
     }
 
+    IReadOnlyList<WindowPane> ITabContent.MorePanes =>
+        !_showsStructure && DetailsHost.Visibility == Visibility.Visible ? [new WindowPane(DetailsHost)] : [];
+
     // The workspace's Show structure opens a table here. A tab not shown yet takes it as it loads, since its view bar
     // starts on Data when it does.
     public void ShowStructure()
@@ -460,6 +463,24 @@ public sealed partial class TableTabView
 
     // Only the structure view asks for a read, so there is one to say it in.
     void ITableTabView.ShowStructureFailed(CoreError failure) => _structure?.ShowFailure(failure);
+
+    // A filter applied this time shows in the bar, as one from a cell's menu does.
+    void ITableTabView.OfferReadAgain(Func<Task> readAgain) => Results.OfferTryAgain(async () =>
+    {
+        var before = _model.Filter;
+        await readAgain().ConfigureAwait(true);
+        if (ReferenceEquals(_model.Filter, before))
+        {
+            return;
+        }
+
+        if (_model.Filter is not null)
+        {
+            ShowFilter(true, focus: false);
+        }
+
+        _filters?.ShowApplied();
+    });
 
     void ITableTabView.ShowTableInfoFailed(CoreError failure) => Results.ShowNotice(Strings.Error(failure));
 

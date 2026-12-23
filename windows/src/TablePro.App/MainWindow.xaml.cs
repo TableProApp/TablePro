@@ -67,7 +67,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     // TabView selects the nearest tab as one leaves, which can be another connection's.
     private bool _removingTabs;
     private EffectiveKeymap? _keysShown;
-    private readonly List<KeyboardAccelerator> _submenuKeys = [];
+    private readonly List<KeyboardAccelerator> _rootKeys = [];
 
     // The command palette while it is open, its per-connection frecency, and the commands and connections a committed
     // row routes to, filled each time it opens.

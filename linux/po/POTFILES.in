@@ -515,7 +515,7 @@ crates/app/src/ui/library_drag.rs
 crates/app/src/ui/loading_page.rs
 crates/app/src/ui/menu_label.rs
 crates/app/src/ui/mod.rs
-crates/app/src/ui/name_entry.rs
+crates/app/src/ui/name_prompt.rs
 crates/app/src/ui/picker/connection_menu.rs
 crates/app/src/ui/picker/connection_row.rs
 crates/app/src/ui/picker/delete_group_dialog.rs

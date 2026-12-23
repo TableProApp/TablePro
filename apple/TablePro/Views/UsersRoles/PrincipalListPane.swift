@@ -47,25 +47,25 @@ struct PrincipalListPane: View {
 
     @ViewBuilder
     private var content: some View {
-        if viewModel.isLoading, viewModel.principalRows.isEmpty {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let error = viewModel.loadError {
+        switch viewModel.listState {
+        case .loading:
+            StatePane(.loading(PaneState.Loading(title: String(localized: "Loading Users and Roles…"))))
+        case let .failed(error):
             StatePane(.failed(PaneState.Failure(
                 title: String(localized: "Couldn't Load Users and Roles"),
                 message: error,
-                primary: PaneAction(String(localized: "Retry")) { Task { await viewModel.load(forceReload: true) } }
+                primary: PaneAction(String(localized: "Try Again")) { Task { await viewModel.load(forceReload: true) } }
             )))
-        } else if rows.isEmpty, !viewModel.principalFilter.isEmpty {
+        case .noMatches:
             UnavailableStateView.search(text: viewModel.principalFilter)
-        } else if rows.isEmpty {
+        case .empty:
             StatePane(.empty(PaneState.Empty(
                 title: String(localized: "No Users or Roles"),
                 message: String(localized: "This server has no users or roles you can manage."),
                 systemImage: "person.2",
                 primary: PaneAction(String(localized: "New User or Role")) { viewModel.activeSheet = .create }
             )))
-        } else {
+        case .loaded:
             table
         }
     }
@@ -143,7 +143,13 @@ struct PrincipalListPane: View {
 
     @ViewBuilder
     private func rowMenu(_ refs: Set<PluginPrincipalRef>) -> some View {
-        if let ref = refs.first {
+        if refs.count > 1 {
+            Button(String(localized: "Copy Names")) {
+                ClipboardService.shared.writeText(Self.names(of: refs, in: rows))
+            }
+            Divider()
+            dropButton(refs)
+        } else if let ref = refs.first {
             if viewModel.capabilities.password {
                 Button(String(localized: "Change Password…")) {
                     viewModel.activeSheet = .changePassword(ref)
@@ -161,9 +167,20 @@ struct PrincipalListPane: View {
                     viewModel.undoStagedDrop(ref)
                 }
             }
-            Button(String(localized: "Drop…"), role: .destructive) {
-                onDrop(refs)
-            }
+            dropButton(refs)
         }
+    }
+
+    private func dropButton(_ refs: Set<PluginPrincipalRef>) -> some View {
+        Button(String(localized: "Drop…"), role: .destructive) {
+            onDrop(refs)
+        }
+    }
+
+    // One a line, in the order the list shows them.
+    static func names(of refs: Set<PluginPrincipalRef>, in rows: [PrincipalRow]) -> String {
+        rows.filter { refs.contains($0.ref) }
+            .map(\.displayName)
+            .joined(separator: "\n")
     }
 }

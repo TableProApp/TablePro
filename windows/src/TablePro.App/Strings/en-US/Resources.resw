@@ -2782,19 +2782,19 @@ New fingerprint: {2}</value>
     <value>Entire table</value>
   </data>
   <data name="ExportCsvHeader" xml:space="preserve">
-    <value>CSV Options</value>
+    <value>CSV options</value>
   </data>
   <data name="ExportCsvNullToEmpty" xml:space="preserve">
-    <value>Convert NULL to Empty</value>
+    <value>Convert NULL to empty</value>
   </data>
   <data name="ExportCsvLineBreakToSpace" xml:space="preserve">
-    <value>Convert Line Breaks to Spaces</value>
+    <value>Convert line breaks to spaces</value>
   </data>
   <data name="ExportCsvHeaderRow" xml:space="preserve">
-    <value>Put Field Names in the First Row</value>
+    <value>Put field names in the first row</value>
   </data>
   <data name="ExportCsvSanitizeFormulas" xml:space="preserve">
-    <value>Sanitize Formula-Like Values</value>
+    <value>Sanitize formula-like values</value>
   </data>
   <data name="ExportCsvSanitizeFormulasDescription" xml:space="preserve">
     <value>Prefix values starting with =, +, - or @ so spreadsheets do not run them</value>
@@ -2848,7 +2848,7 @@ New fingerprint: {2}</value>
     <value>Comma (,)</value>
   </data>
   <data name="ExportCsvReset" xml:space="preserve">
-    <value>Reset to Defaults</value>
+    <value>Reset to defaults</value>
   </data>
   <data name="ExportResultsName" xml:space="preserve">
     <value>Results</value>
@@ -4787,6 +4787,9 @@ New fingerprint: {2}</value>
   <data name="GoToError" xml:space="preserve">
     <value>Go to Error</value>
   </data>
+  <data name="ResultsTryAgain" xml:space="preserve">
+    <value>Try again</value>
+  </data>
   <data name="GridHeader.Text" xml:space="preserve">
     <value>Data grid</value>
   </data>
@@ -6276,6 +6279,9 @@ New fingerprint: {2}</value>
   <data name="CellSetValue" xml:space="preserve">
     <value>Set</value>
   </data>
+  <data name="CellChoicesDone" xml:space="preserve">
+    <value>Done</value>
+  </data>
   <data name="CellDateName" xml:space="preserve">
     <value>Date for {0}</value>
   </data>
@@ -6579,8 +6585,11 @@ New fingerprint: {2}</value>
   <data name="AssistantWaiting" xml:space="preserve">
     <value>Waiting for the reply</value>
   </data>
-  <data name="AssistantRetry" xml:space="preserve">
-    <value>Retry</value>
+  <data name="AssistantFailedTitle" xml:space="preserve">
+    <value>Couldn't get an answer</value>
+  </data>
+  <data name="AssistantTryAgain" xml:space="preserve">
+    <value>Try again</value>
   </data>
   <data name="AssistantCopyCode" xml:space="preserve">
     <value>Copy</value>
@@ -7585,6 +7594,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="ShortcutName_formatQuery" xml:space="preserve">
     <value>Format query</value>
+  </data>
+  <data name="ShortcutName_focusNextPane" xml:space="preserve">
+    <value>Next pane</value>
+  </data>
+  <data name="ShortcutName_focusPreviousPane" xml:space="preserve">
+    <value>Previous pane</value>
   </data>
   <data name="ShortcutName_copyWithHeaders" xml:space="preserve">
     <value>Copy with headers</value>
@@ -11407,6 +11422,99 @@ New fingerprint: {2}</value>
   <data name="MenuHighlightRules.Text" xml:space="preserve">
     <value>Highlight rules…</value>
   </data>
+  <data name="ImportAppMenu.AccessKey" xml:space="preserve">
+    <value>H</value>
+  </data>
+  <data name="MenuExportConnections.AccessKey" xml:space="preserve">
+    <value>K</value>
+  </data>
+  <data name="MenuCommandPalette.AccessKey" xml:space="preserve">
+    <value>L</value>
+  </data>
+  <data name="MenuNewTerminalTab.AccessKey" xml:space="preserve">
+    <value>W</value>
+  </data>
+  <data name="MenuSaveChanges.AccessKey" xml:space="preserve">
+    <value>V</value>
+  </data>
+  <data name="MenuDiscardChanges.AccessKey" xml:space="preserve">
+    <value>D</value>
+  </data>
+  <data name="MenuShareResult.AccessKey" xml:space="preserve">
+    <value>U</value>
+  </data>
+  <data name="MenuShareQuery.AccessKey" xml:space="preserve">
+    <value>Q</value>
+  </data>
+  <data name="MenuManageSharedLinks.AccessKey" xml:space="preserve">
+    <value>G</value>
+  </data>
+  <data name="MenuCopyAsCsv.AccessKey" xml:space="preserve">
+    <value>V</value>
+  </data>
+  <data name="MenuCopyAsCsvWithHeaders.AccessKey" xml:space="preserve">
+    <value>W</value>
+  </data>
+  <data name="MenuCopyAsJson.AccessKey" xml:space="preserve">
+    <value>J</value>
+  </data>
+  <data name="MenuCopyAsMarkdown.AccessKey" xml:space="preserve">
+    <value>M</value>
+  </data>
+  <data name="MenuCopyAsInsert.AccessKey" xml:space="preserve">
+    <value>I</value>
+  </data>
+  <data name="MenuCopyAsInClause.AccessKey" xml:space="preserve">
+    <value>N</value>
+  </data>
+  <data name="MenuAddRow.AccessKey" xml:space="preserve">
+    <value>O</value>
+  </data>
+  <data name="MenuDuplicateRow.AccessKey" xml:space="preserve">
+    <value>D</value>
+  </data>
+  <data name="MenuDeleteRows.AccessKey" xml:space="preserve">
+    <value>L</value>
+  </data>
+  <data name="MenuNewDatabase.AccessKey" xml:space="preserve">
+    <value>N</value>
+  </data>
+  <data name="MenuNewSchema.AccessKey" xml:space="preserve">
+    <value>M</value>
+  </data>
+  <data name="MenuNewTable.AccessKey" xml:space="preserve">
+    <value>T</value>
+  </data>
+  <data name="MenuExportDatabase.AccessKey" xml:space="preserve">
+    <value>X</value>
+  </data>
+  <data name="MenuImportSqlFile.AccessKey" xml:space="preserve">
+    <value>I</value>
+  </data>
+  <data name="MenuProcesses.AccessKey" xml:space="preserve">
+    <value>P</value>
+  </data>
+  <data name="MenuERDiagram.AccessKey" xml:space="preserve">
+    <value>G</value>
+  </data>
+  <data name="MenuServerSettings.AccessKey" xml:space="preserve">
+    <value>V</value>
+  </data>
+  <data name="MenuOpenClientItem.AccessKey" xml:space="preserve">
+    <value>O</value>
+  </data>
+  <data name="MenuOpenSshShellItem.AccessKey" xml:space="preserve">
+    <value>H</value>
+  </data>
+  <data name="MenuRunFileItem.AccessKey" xml:space="preserve">
+    <value>L</value>
+  </data>
+  <data name="MenuPreviewSql.AccessKey" xml:space="preserve">
+    <value>W</value>
+  </data>
+  <data name="MenuCheckForUpdatesItem.AccessKey" xml:space="preserve">
+    <value>U</value>
+  </data>
   <data name="MenuHighlightRules.AccessKey" xml:space="preserve">
     <value>H</value>
   </data>
@@ -11950,6 +12058,15 @@ New fingerprint: {2}</value>
   </data>
   <data name="ServerSettingsColumnDescription" xml:space="preserve">
     <value>Description</value>
+  </data>
+  <data name="ServerSettingsValueHint" xml:space="preserve">
+    <value>Select a setting to see its full value.</value>
+  </data>
+  <data name="ServerSettingsCopyValue" xml:space="preserve">
+    <value>Copy value</value>
+  </data>
+  <data name="ServerSettingsCopyValueKeys" xml:space="preserve">
+    <value>Ctrl+C</value>
   </data>
   <data name="ServerSettingsValueWithUnit" xml:space="preserve">
     <value>{0} {1}</value>

@@ -18,6 +18,9 @@ use crate::ui::connection_appearance::color_dot;
 const CANCEL: &str = "cancel";
 const DELETE: &str = "delete";
 
+/// What a command of a tag's menu does with the tag.
+type TagCommand = fn(&Rc<ManageTagsDialog>, uuid::Uuid);
+
 /// Every tag, to rename, recolour or delete, following the list as any
 /// window changes it.
 pub(crate) struct ManageTagsDialog {
@@ -154,7 +157,7 @@ impl ManageTagsDialog {
             menu.append_section(None, section);
         }
         let actions = gio::SimpleActionGroup::new();
-        let offered: [(&str, fn(&Rc<Self>, uuid::Uuid)); 2] = [("edit", Self::edit), ("delete", Self::delete)];
+        let offered: [(&str, TagCommand); 2] = [("edit", Self::edit), ("delete", Self::delete)];
         for (name, run) in offered {
             let action = gio::SimpleAction::new(name, None);
             let weak = Rc::downgrade(self);

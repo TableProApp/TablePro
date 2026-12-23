@@ -15,6 +15,7 @@ use tablepro_storage::{DraftId, DraftScope};
 use uuid::Uuid;
 
 use crate::ui::browse_tab::{BrowseTabInput, GridInput, PagingInput, SaveInput, TableFilter};
+use crate::ui::discard_alert::{RefreshChoice, confirm_refresh};
 use crate::ui::editor::SqlEditor;
 use crate::ui::structure_tab::StructureMode;
 use crate::workspace::{
@@ -538,23 +539,14 @@ impl WorkspaceModel {
             )
         } else {
             crate::i18n::gettext(
-                "Refreshing reloads the table from the database and drops every unsaved edit on this tab.",
+                "Refreshing reads the table from the database again. Changes you do not save are lost, and Undo cannot bring them back.",
             )
         };
-        let dialog = adw::AlertDialog::new(Some(&crate::i18n::gettext("Discard Pending Changes?")), Some(&body));
-        dialog.add_response("cancel", &crate::i18n::gettext("_Cancel"));
-        dialog.add_response("discard", &crate::i18n::gettext("_Discard and Refresh"));
-        dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
-        dialog.set_close_response("cancel");
         let workspace_tabs = self.workspace_tabs.clone();
         let trackers = self.change_trackers.clone();
         let handle = self.workspace_handle.clone();
         let input = self.input.clone();
-        dialog.connect_response(None, move |_, response| {
-            if response != "discard" {
-                return;
-            }
+        confirm_refresh(self.window().as_ref(), &body, unknown, move |choice| {
             let state = trackers
                 .get(id)
                 .map_or(PendingState::Clean, |tracker| tracker.pending_state());
@@ -570,11 +562,16 @@ impl WorkspaceModel {
                 .get(&id)
                 .and_then(|tab| tab.browse_tab())
                 .cloned();
-            if let Some(browse) = browse {
-                browse.send(SaveInput::DiscardAndRefresh);
+            let Some(browse) = browse else {
+                return;
+            };
+            match choice {
+                RefreshChoice::Discard => browse.send(SaveInput::DiscardAndRefresh),
+                // A save that settled while the prompt was open left nothing to write.
+                RefreshChoice::Save if state == PendingState::Clean => browse.send(PagingInput::Refresh),
+                RefreshChoice::Save => browse.send(SaveInput::SaveAndRefresh),
             }
         });
-        dialog.present(self.window().as_ref());
     }
 
     /// Write the tab list a moment after the last change.

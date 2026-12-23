@@ -19,6 +19,9 @@ use crate::ui::{LibraryEdit, SessionWindowInput};
 const CANCEL: &str = "cancel";
 const DELETE: &str = "delete";
 
+// What a command of a project's menu does with the project.
+type ProjectCommand = fn(&Rc<ManageProjectsDialog>, Uuid);
+
 // Every project, to rename, reorder or delete, following the list as any window changes it.
 pub(crate) struct ManageProjectsDialog {
     pub(crate) dialog: adw::Dialog,
@@ -189,7 +192,7 @@ impl ManageProjectsDialog {
             menu.append_section(None, section);
         }
         let actions = gio::SimpleActionGroup::new();
-        let offered: [(&str, bool, fn(&Rc<Self>, Uuid)); 4] = [
+        let offered: [(&str, bool, ProjectCommand); 4] = [
             ("rename", true, Self::rename),
             ("move-up", up, |this, id| this.step(id, Step::Up)),
             ("move-down", down, |this, id| this.step(id, Step::Down)),
