@@ -44,6 +44,12 @@ public sealed partial class ShellTests
         app.Click(app.FindMenuItem("Server processes"), () => app.TryFind("ProcessesGrid") is not null);
         var grid = app.Find("ProcessesGrid");
         Assert.False(app.Find("ProcessesTerminateButton").IsEnabled);
+
+        // Nor does the focus that a key moves to the grid pick a session.
+        var statement = app.Find("ProcessesQueryText");
+        statement.Focus();
+        app.Chord(() => !statement.Properties.HasKeyboardFocus.ValueOrDefault, VirtualKeyShort.SHIFT, VirtualKeyShort.TAB);
+        Assert.True(AppSession.Holds(() => !app.Find("ProcessesTerminateButton").IsEnabled));
         var row = -1;
         Assert.True(Retry.WhileFalse(
             () => (row = RowHolding(grid, "pg_sleep(120)")) >= 0, AppSession.Wait, throwOnTimeout: false).Success);
