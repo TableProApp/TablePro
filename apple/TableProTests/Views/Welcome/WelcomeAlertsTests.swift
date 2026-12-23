@@ -1,5 +1,6 @@
 import Foundation
 @testable import TablePro
+import TableProUIModels
 import Testing
 
 // Each question names what it acts on, says only the consequence below, and keeps its plain verb on Return.

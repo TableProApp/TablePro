@@ -27,8 +27,7 @@ struct DatabaseDropRequestTests {
     func singleTargetTitle() {
         let dropRequest = request([.database("sales")])
 
-        #expect(dropRequest.title.contains("sales"))
-        #expect(dropRequest.title.contains("database"))
+        #expect(dropRequest.title == "Drop Database “sales”?")
         #expect(!dropRequest.message.contains("sales"))
     }
 
@@ -36,8 +35,7 @@ struct DatabaseDropRequestTests {
     func multipleTargetTitleAndMessage() {
         let dropRequest = request([.database("sales"), .database("analytics"), .database("archive")])
 
-        #expect(dropRequest.title.contains("3"))
-        #expect(dropRequest.title.contains("databases"))
+        #expect(dropRequest.title == "Drop 3 Databases?")
         for name in ["sales", "analytics", "archive"] {
             #expect(dropRequest.message.contains(name))
         }
