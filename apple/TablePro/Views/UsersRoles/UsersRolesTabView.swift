@@ -118,13 +118,16 @@ struct UsersRolesTabView: View {
                     viewModel.activeSheet = nil
                 }
             )
+
+        case let .issuedSecrets(secrets, failure):
+            IssuedSecretsSheet(secrets: secrets, failure: failure) { viewModel.activeSheet = nil }
         }
     }
 
     private var reviewBinding: Binding<Bool> {
         Binding(
-            get: { viewModel.activeSheet?.id == "review" },
-            set: { if !$0 { viewModel.activeSheet = nil } }
+            get: { viewModel.isReviewOpen },
+            set: { if !$0, viewModel.isReviewOpen { viewModel.activeSheet = nil } }
         )
     }
 
@@ -148,7 +151,10 @@ struct UsersRolesTabView: View {
         actions.redoMenuTitle = { viewModel.redoMenuTitle }
         actions.undo = { viewModel.undo() }
         actions.redo = { viewModel.redo() }
-        actions.addPrincipal = { viewModel.activeSheet = .create }
+        actions.addPrincipal = {
+            guard !viewModel.showsIssuedSecrets else { return }
+            viewModel.activeSheet = .create
+        }
         actions.dropSelected = { confirmDrop(viewModel.selectedRefs) }
         actions.discard = { viewModel.discardChanges() }
         actions.reviewAndApply = { requestApply() }

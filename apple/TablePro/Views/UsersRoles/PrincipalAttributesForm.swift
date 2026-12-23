@@ -23,8 +23,10 @@ struct PrincipalAttributesForm: View {
                 Toggle(String(localized: "Can log in"), isOn: canLoginBinding)
                     .disabled(!viewModel.allowsLoginToggle(for: principal))
 
-                Button(String(localized: "Change Password…")) {
-                    viewModel.activeSheet = .changePassword(principal.ref)
+                if viewModel.capabilities.password {
+                    Button(String(localized: "Change Password…")) {
+                        viewModel.activeSheet = .changePassword(principal.ref)
+                    }
                 }
             } header: {
                 Text("Authentication")

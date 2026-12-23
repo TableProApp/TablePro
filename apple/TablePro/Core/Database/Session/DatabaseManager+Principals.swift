@@ -106,13 +106,15 @@ extension DatabaseManager {
         return state
     }
 
+    // Returns the secrets the server made for the new principals, which this is the one chance to read.
+    @discardableResult
     func executePrincipalChanges(
         _ review: PrincipalStatementGenerator.Review,
         databaseType: DatabaseType,
         connectionId: UUID,
         gate: any ExecutionGate = ExecutionGateProvider.shared
-    ) async throws {
-        guard !review.statements.isEmpty else { return }
+    ) async throws -> [IssuedPrincipalSecret] {
+        guard !review.statements.isEmpty else { return [] }
         // Refused before the confirmation too, so nobody confirms a save that cannot run.
         try await withPrincipalTurn(connectionId: connectionId) { session in
             _ = try await Self.refuseIfSessionCannotTake(session)
@@ -134,7 +136,7 @@ extension DatabaseManager {
         )
         if let denial = authorization.denialError { throw denial }
 
-        try await withPrincipalTurn(connectionId: connectionId, writes: true) { session in
+        return try await withPrincipalTurn(connectionId: connectionId, writes: true) { session in
             // Read again: another tab can open a transaction while the confirmation waits.
             let sessionState = try await Self.refuseIfSessionCannotTake(session)
             // The wait for a person has no limit, so the server must still hold what the review was generated from.
@@ -152,8 +154,9 @@ extension DatabaseManager {
                     CatalogEvent.statementsRan(connectionId: connectionId, statements: statements, databaseType: databaseType)
                 )
             }
+            let issued: [IssuedPrincipalSecret]
             do {
-                try await self.runPrincipalSteps(
+                issued = try await self.runPrincipalSteps(
                     review.steps, masked: review.statements, on: session, sessionState: sessionState, connectionId: connectionId
                 )
             } catch let error as PrincipalApplyError {
@@ -164,6 +167,7 @@ extension DatabaseManager {
                 throw error
             }
             ran(review.statements.map(\.sql))
+            return issued
         }
     }
 
@@ -173,7 +177,7 @@ extension DatabaseManager {
         on session: PrincipalSession,
         sessionState: PluginSessionTransactionState,
         connectionId: UUID
-    ) async throws {
+    ) async throws -> [IssuedPrincipalSecret] {
         let driver = session.driver
         let statements = steps.flatMap(\.statements)
         let shown = masked.map(\.sql)
@@ -188,9 +192,16 @@ extension DatabaseManager {
         )
 
         var appliedCount = 0
+        var issued: [IssuedPrincipalSecret] = []
         do {
             for statement in statements {
-                _ = try await driver.execute(query: statement.sql)
+                let result = try await driver.execute(query: statement.sql)
+                if let principal = Self.change(at: appliedCount, in: steps)?.principal,
+                   let secret = session.principals.issuedSecret(
+                       of: statement.sql, columns: result.columns, rows: result.rows
+                   ) {
+                    issued.append(IssuedPrincipalSecret(principal: principal, value: secret))
+                }
                 appliedCount += 1
             }
         } catch {
@@ -204,7 +215,8 @@ extension DatabaseManager {
                 ran: Array(shown.prefix(appliedCount)),
                 failed: shown[safe: appliedCount],
                 failedMayHaveRun: lostReply,
-                notRun: Array(shown.dropFirst(appliedCount + 1))
+                notRun: Array(shown.dropFirst(appliedCount + 1)),
+                issuedSecrets: issued
             )
         }
         let ending = await transaction.commit()
@@ -217,7 +229,8 @@ extension DatabaseManager {
                 ran: shown,
                 failed: nil,
                 failedMayHaveRun: false,
-                notRun: []
+                notRun: [],
+                issuedSecrets: issued
             )
         }
 
@@ -243,6 +256,7 @@ extension DatabaseManager {
         await MainActor.run {
             AppCommands.shared.refreshPrincipals.send(connectionId)
         }
+        return issued
     }
 
     private static func change(at index: Int, in steps: [PrincipalStatementGenerator.Step]) -> PrincipalChange? {

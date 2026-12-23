@@ -9,44 +9,48 @@ struct CreatePrincipalSheet: View {
     @ObservedObject var viewModel: UsersRolesViewModel
     @Environment(\.dismiss) private var dismiss
 
-    @State private var name = ""
-    @State private var host = "%"
-    @State private var password = ""
-    @State private var isRole: Bool
+    @State private var draft: PrincipalCreateDraft
 
     init(viewModel: UsersRolesViewModel, startsAsRole: Bool = false) {
         self.viewModel = viewModel
-        _isRole = State(initialValue: startsAsRole)
+        _draft = State(initialValue: PrincipalCreateDraft(isRole: startsAsRole))
     }
 
-    private var trimmedName: String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var definition: PluginPrincipalDefinition {
+        draft.definition(for: viewModel.capabilities)
     }
 
-    private var duplicateName: Bool {
-        viewModel.principalRows.contains { $0.info.ref.name == trimmedName }
+    private var isTaken: Bool {
+        !definition.ref.name.isEmpty && viewModel.changeManager.isListedOrStaged(definition.ref)
     }
 
     private var isValid: Bool {
-        !trimmedName.isEmpty && !duplicateName && (isRole || !password.isEmpty)
+        draft.isComplete(for: viewModel.capabilities) && !isTaken
     }
 
     var body: some View {
         DialogScaffold(
-            isRole ? String(localized: "New Role") : String(localized: "New User"),
+            draft.isRole ? String(localized: "New Role") : String(localized: "New User"),
             primary: DialogAction(
-                isRole ? String(localized: "Create Role") : String(localized: "Create User"),
+                draft.isRole ? String(localized: "Create Role") : String(localized: "Create User"),
                 isEnabled: isValid,
                 identifier: "usersroles-create"
             ) {
-                viewModel.createPrincipal(definition())
+                viewModel.createPrincipal(definition)
                 dismiss()
             },
             cancel: DialogAction(String(localized: "Cancel")) { dismiss() }
         ) {
             Form {
+                if !viewModel.capabilities.issuedSecretIsShown {
+                    NoticeLabel(
+                        String(localized: "Update this plugin in Settings > Plugins first. This version can't show you the new key."),
+                        severity: .error
+                    )
+                }
+
                 if viewModel.capabilities.roleMembership {
-                    Picker(String(localized: "Kind:"), selection: $isRole) {
+                    Picker(String(localized: "Kind:"), selection: $draft.isRole) {
                         Text("User").tag(false)
                         Text("Role").tag(true)
                     }
@@ -54,30 +58,31 @@ struct CreatePrincipalSheet: View {
                     .fixedSize()
                 }
 
-                TextField(String(localized: "Name:"), text: $name, prompt: Text(String(localized: "Required")))
+                TextField(String(localized: "Name:"), text: $draft.name, prompt: Text(String(localized: "Required")))
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("usersroles-create-name")
 
-                if duplicateName, !trimmedName.isEmpty {
-                    LabeledContent("") {
-                        NoticeLabel(String(localized: "A user or role with this name already exists."), severity: .error)
-                            .font(.callout)
-                    }
+                if !viewModel.capabilities.hostScoping, isTaken {
+                    takenNotice(String(localized: "A user or role with this name already exists."))
                 }
 
                 if viewModel.capabilities.hostScoping {
-                    TextField(String(localized: "Host:"), text: $host, prompt: Text(verbatim: "%"))
+                    TextField(String(localized: "Host:"), text: $draft.host, prompt: Text(verbatim: "%"))
                         .textFieldStyle(.roundedBorder)
                     LabeledContent("") {
                         Text("Use % to allow any host.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
+
+                    if isTaken {
+                        takenNotice(String(localized: "A user with this name and host already exists."))
+                    }
                 }
 
-                if !isRole {
+                if draft.takesPassword(for: viewModel.capabilities) {
                     LabeledContent(String(localized: "Password:")) {
-                        NewPasswordField(password: $password, prompt: String(localized: "Required"))
+                        NewPasswordField(password: $draft.password, prompt: String(localized: "Required"))
                     }
                 }
             }
@@ -87,15 +92,12 @@ struct CreatePrincipalSheet: View {
         .accessibilityIdentifier("usersroles-create-sheet")
     }
 
-    private func definition() -> PluginPrincipalDefinition {
-        PluginPrincipalDefinition(
-            ref: PluginPrincipalRef(
-                name: trimmedName,
-                host: viewModel.capabilities.hostScoping ? host : nil
-            ),
-            password: password.isEmpty ? nil : password,
-            canLogin: !isRole
-        )
+    private func takenNotice(_ message: String) -> some View {
+        LabeledContent("") {
+            NoticeLabel(message, severity: .error)
+                .font(.callout)
+        }
+        .accessibilityIdentifier("usersroles-create-taken")
     }
 }
 

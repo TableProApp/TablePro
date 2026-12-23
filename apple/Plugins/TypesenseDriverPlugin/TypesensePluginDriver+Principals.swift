@@ -20,6 +20,7 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
     var supportsRoleMembership: Bool { false }
     var supportsGrantableScopeSearch: Bool { false }
     var rollsBackPrincipalStatements: Bool { false }
+    var returnsIssuedSecrets: Bool { true }
 
     func fetchPrincipals() async throws -> [PluginPrincipalInfo] {
         try await apiKeys().map(TypesenseApiKeys.principal(for:))
@@ -83,11 +84,19 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
 
     func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]? { nil }
 
+    func issuedSecret(of statement: String, columns: [String], rows: [[PluginCellValue]]) -> String? {
+        guard let request = TypesenseStatementGenerator.decode(statement), TypesenseApiKeys.isCreateRequest(request),
+              let index = columns.firstIndex(of: TypesenseApiKeys.valueColumn),
+              let row = rows.first, row.indices.contains(index)
+        else { return nil }
+        return row[index].asText
+    }
+
     // MARK: - Reading
 
     private func apiKeys() async throws -> [TypesenseApiKey] {
         let connection = try requireConnection()
-        let response = try await connection.request(method: "GET", path: "/keys")
+        let response = try await connection.request(method: "GET", path: TypesenseApiKeys.path)
         guard response.isSuccess else {
             throw connection.mapError(response, fallback: "Failed to list API keys")
         }

@@ -144,8 +144,10 @@ struct PrincipalListPane: View {
     @ViewBuilder
     private func rowMenu(_ refs: Set<PluginPrincipalRef>) -> some View {
         if let ref = refs.first {
-            Button(String(localized: "Change Password…")) {
-                viewModel.activeSheet = .changePassword(ref)
+            if viewModel.capabilities.password {
+                Button(String(localized: "Change Password…")) {
+                    viewModel.activeSheet = .changePassword(ref)
+                }
             }
             Button(String(localized: "Copy Privileges From…")) {
                 viewModel.activeSheet = .copyPrivileges(ref)

@@ -94,4 +94,9 @@ extension PluginPrincipalRef {
         guard let host, !host.isEmpty else { return name }
         return "\(name)@\(host)"
     }
+
+    // MySQL stores a host in lower case, so `app@LOCALHOST` is the `app@localhost` it lists.
+    func hasSameHost(as other: PluginPrincipalRef) -> Bool {
+        (host ?? "").caseInsensitiveCompare(other.host ?? "") == .orderedSame
+    }
 }

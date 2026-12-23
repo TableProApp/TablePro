@@ -265,11 +265,13 @@ extension TypesensePluginDriver {
         )
         guard response.isSuccess else { throw connection.mapError(response, fallback: "Write failed") }
 
-        let id = (response.json as? [String: Any])?[TypesenseSchema.idColumn] as? String
+        var columns = [TypesenseSchema.idColumn]
+        if TypesenseApiKeys.isCreateRequest(request) { columns.append(TypesenseApiKeys.valueColumn) }
+        let answer = response.json as? [String: Any]
         return PluginQueryResult(
-            columns: [TypesenseSchema.idColumn],
-            columnTypeNames: ["string"],
-            rows: [[TypesenseSchema.cell(id, length: .display)]],
+            columns: columns,
+            columnTypeNames: columns.map { _ in "string" },
+            rows: [columns.map { TypesenseSchema.cell(answer?[$0], length: .display) }],
             rowsAffected: 1,
             executionTime: Date().timeIntervalSince(startTime)
         )

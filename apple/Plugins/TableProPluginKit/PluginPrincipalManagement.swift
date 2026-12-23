@@ -51,6 +51,14 @@ public protocol PluginPrincipalManagement: AnyObject, Sendable {
     // call last read it. A review keeps it, and a save whose own read finds other bytes is outdated. Nil where a revoke
     // reads nothing more.
     func revokeBasis(for principal: PluginPrincipalRef) -> Data?
+
+    // Whether `issuedSecret` reads what the server makes for a new principal. A driver built before it says no, and the
+    // host then refuses to make one nobody could use.
+    var returnsIssuedSecrets: Bool { get }
+
+    // The secret the server made when it ran `statement`, taken from that statement's result, for a server that never
+    // gives it out again. The host shows it once and keeps it out of the history and the log. Nil for any other statement.
+    func issuedSecret(of statement: String, columns: [String], rows: [[PluginCellValue]]) -> String?
 }
 
 public extension PluginPrincipalManagement {
@@ -68,6 +76,8 @@ public extension PluginPrincipalManagement {
     func principalStatementsRefusal() async throws -> String? { nil }
     func revokeRefusal(changeSet: PluginPrincipalChangeSet) -> String? { nil }
     func revokeBasis(for principal: PluginPrincipalRef) -> Data? { nil }
+    var returnsIssuedSecrets: Bool { false }
+    func issuedSecret(of statement: String, columns: [String], rows: [[PluginCellValue]]) -> String? { nil }
 
     func fetchGrantableChildren(
         of scope: PluginPrivilegeScope
