@@ -2419,7 +2419,6 @@ msgid "Primary and foreign key"
 msgstr "Khóa chính và khóa ngoại"
 
 #: crates/app/src/ui/data_grid/row_detail/fields.rs
-#: crates/app/src/ui/structure_tab/draft_column_object.rs
 #: data/resources/ui/preferences-grid-page.ui
 msgid "Primary key"
 msgstr "Khóa chính"
@@ -7177,7 +7176,7 @@ msgstr "Nhóm mới"
 #: crates/app/src/ui/picker/rename_group_dialog.rs
 #: crates/app/src/ui/projects/project_name_dialog.rs
 #: crates/app/src/ui/saved_query_commands/prompts.rs
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 #: crates/app/src/ui/structure_tab/foreign_key_dialog.rs
 #: crates/app/src/ui/structure_tab/index_dialog.rs
 #: crates/app/src/ui/tags/tag_dialog.rs
@@ -9665,63 +9664,47 @@ msgstr "Không đọc được các bộ ký tự của máy chủ."
 msgid "{collation} (default)"
 msgstr "{collation} (mặc định)"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 msgid "A primary key column can’t take NULL."
 msgstr "Cột khóa chính không thể nhận NULL."
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 msgid "Remove Column"
 msgstr "Gỡ cột"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 msgid "Type"
 msgstr "Kiểu"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_detail.rs
 #: crates/app/src/ui/workspace/catalog_dialogs.rs
 #: data/resources/ui/structure-tab.ui
 msgid "Collation"
 msgstr "Đối chiếu"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 msgid "Nullable"
 msgstr "Cho phép NULL"
 
-#: crates/app/src/ui/structure_tab/columns.rs
-msgid "Default value"
-msgstr "Giá trị mặc định"
-
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 msgid "Primary Key"
 msgstr "Khóa chính"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_detail.rs
 msgid "Auto Increment"
 msgstr "Tự động tăng"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_detail.rs
 msgid "Comment"
 msgstr "Ghi chú"
 
-#: crates/app/src/ui/structure_tab/columns.rs
+#: crates/app/src/ui/structure_tab/column_table.rs
 msgid "Suggested Types"
 msgstr "Kiểu gợi ý"
 
 #: crates/app/src/ui/structure_tab/context.rs
 msgid "Connect to a database to check the default."
 msgstr "Hãy kết nối tới một cơ sở dữ liệu để kiểm tra giá trị mặc định."
-
-#: crates/app/src/ui/structure_tab/draft_column_object.rs
-msgid "nullable"
-msgstr "cho phép NULL"
-
-#: crates/app/src/ui/structure_tab/draft_column_object.rs
-msgid "NOT NULL"
-msgstr "NOT NULL"
-
-#: crates/app/src/ui/structure_tab/draft_column_object.rs
-msgid "auto-increment"
-msgstr "tự động tăng"
 
 #: crates/app/src/ui/structure_tab/fks.rs
 msgid "Remove Foreign Key"
@@ -10246,6 +10229,7 @@ msgstr "Tạo cơ sở dữ liệu “{name}”?"
 msgid "Default ({value})"
 msgstr "Mặc định ({value})"
 
+#: crates/app/src/ui/structure_tab/column_table.rs
 #: crates/app/src/ui/workspace/catalog_dialogs.rs
 msgid "Default"
 msgstr "Mặc định"
@@ -10959,7 +10943,7 @@ msgid "Tr_uncate Table…"
 msgstr "_Làm trống bảng…"
 
 #: crates/app/src/ui/workspace/sidebar/sidebar_menu.rs
-#: data/resources/ui/browse-tab.ui
+#: data/resources/ui/browse-tab.ui data/resources/ui/structure-tab.ui
 msgid "Drop _Table…"
 msgstr "_Xóa bảng…"
 
@@ -12973,7 +12957,7 @@ msgstr "Sao chép bản xem trước JSON"
 msgid "More JSON Actions"
 msgstr "Thao tác JSON khác"
 
-#: data/resources/ui/browse-tab.ui
+#: data/resources/ui/browse-tab.ui data/resources/ui/structure-tab.ui
 msgid "More Structure Actions"
 msgstr "Thao tác cấu trúc khác"
 
@@ -14115,10 +14099,6 @@ msgstr "Thay đổi"
 #: data/resources/ui/structure-tab.ui
 msgid "Could Not Load Structure"
 msgstr "Không tải được cấu trúc"
-
-#: data/resources/ui/structure-tab.ui
-msgid "D_rop Table…"
-msgstr "_Xóa bảng…"
 
 #: data/resources/ui/tls-section.ui
 msgid "Security"

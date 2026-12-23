@@ -7,11 +7,10 @@ use tablepro_session::{LinkGeneration, OperationError};
 
 use super::character_set_fetch::fetch_character_sets;
 use super::context::CharacterSets;
-use super::draft_column_object::DraftColumnObject;
 use super::structure_fetch::fetch_structure;
 use super::{
     LoadInput, LoadedStructure, SaveInput, StructureCommand, StructureEffects, StructureMode, StructureModel,
-    StructureRequestKind, StructureTabOutput, items, replace_items,
+    StructureRequestKind, StructureTabOutput,
 };
 use crate::runtime::{RequestTicket, Stamped};
 use crate::ui::tab_load::{ContentPage, LoadFailure, LoadPresentation};
@@ -166,8 +165,8 @@ impl StructureModel {
         });
     }
 
-    /// The rows list the character sets as they are built, so the column
-    /// rows are built again, and the Options page refilled.
+    /// The selected column's rows list the character sets as they are
+    /// built, so they are built again, and the Options page refilled.
     fn on_character_sets(&mut self, value: Result<Vec<CharacterSet>, Arc<OperationError>>) {
         let lists_columns = {
             let mut context = self.context.borrow_mut();
@@ -179,7 +178,7 @@ impl StructureModel {
         };
         self.show_table_options();
         if lists_columns {
-            replace_items(&self.columns, items::<DraftColumnObject>(&self.columns));
+            self.restore_columns();
         }
     }
 

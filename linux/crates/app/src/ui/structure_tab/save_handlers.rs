@@ -230,9 +230,9 @@ impl StructureModel {
         self.show_table_name();
         self.show_table_options();
         if let StructureTabInput::Columns(ColumnsInput::ColumnEdited { column, .. }) = msg
-            && let Some(position) = self.columns.find(column)
+            && self.columns.find(column).is_some()
         {
-            self.columns.splice(position, 1, std::slice::from_ref(column));
+            column.restore();
         }
         // The save landed and the read after it failed, so only Try Again
         // unlocks the draft.
@@ -253,7 +253,9 @@ impl StructureModel {
             self.context.borrow_mut().mode = StructureMode::Edit;
             self.table.name = name;
             self.show_table_name();
-            self.widgets.drop_button.set_visible(!self.read_only);
+            if let Some(tab) = self.this.upgrade() {
+                tab.offer_drop(!self.read_only);
+            }
             self.widgets.name_row.set_visible(false);
         }
         if self.mode() != StructureMode::Edit {

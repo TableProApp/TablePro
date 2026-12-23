@@ -12,7 +12,7 @@ use tablepro_core::ddl::{CharacterSet, DraftTableOptions};
 use super::character_set_choices::{
     ChoiceRow, character_set_choices, collation_choices, default_collation, follow_catalog,
 };
-use super::columns::mark_invalid;
+use super::column_detail::mark_invalid;
 use super::draft_column_object::DraftColumnObject;
 use super::{StructureEffects, StructureModel, StructureTab, TableInput, items};
 
