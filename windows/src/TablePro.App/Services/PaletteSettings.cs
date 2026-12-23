@@ -9,56 +9,56 @@ internal static class PaletteSettings
 {
     private const string DataFolder = "DataFolderCard";
 
-    // Each card with the string of the section it is under, or of its page where the page has only one.
-    private static readonly (string CardKey, string SectionKey)[] Entries =
+    // Each card with its page, and the string of the section it is under, or of its page where the page has only one.
+    private static readonly (string CardKey, SettingsPage Page, string SectionKey)[] Entries =
     [
-        ("AccountCard", "AccountPage/Content"),
-        ("ThemeCard", "AppearancePage/Content"),
-        ("ReopenCard", "StartupHeader/Text"),
-        ("FontSizeCard", "EditorPage/Content"),
-        ("FontFamilyCard", "EditorPage/Content"),
-        ("WordWrapCard", "EditorPage/Content"),
-        ("StatementCard", "EditorPage/Content"),
-        ("FoldingCard", "EditorPage/Content"),
-        ("VimCard", "EditorPage/Content"),
-        ("ShortcutsCard", "EditorPage/Content"),
-        ("LightSchemeCard", "EditorPage/Content"),
-        ("DarkSchemeCard", "EditorPage/Content"),
-        ("TerminalCard", "TerminalHeader/Text"),
-        ("GridFontCard", "GridHeader/Text"),
-        ("GridFontSizeCard", "GridHeader/Text"),
-        ("GridRowHeightCard", "GridHeader/Text"),
-        ("GridAlternateRowsCard", "GridHeader/Text"),
-        ("GridWrapCard", "GridHeader/Text"),
-        ("GridDateFormatCard", "GridHeader/Text"),
-        ("NullDisplayCard", "GridHeader/Text"),
-        ("RowLimitCard", "QueriesHeader/Text"),
-        ("ResultsKeptCard", "QueriesHeader/Text"),
-        ("ScriptErrorCard", "QueriesHeader/Text"),
-        ("TimeoutCard", "QueriesHeader/Text"),
-        ("PageSizeCard", "PaginationHeader/Text"),
-        ("CountThresholdCard", "PaginationHeader/Text"),
-        ("HistoryRetentionCard", "HistoryHeader/Text"),
-        ("HistoryMaxCard", "HistoryHeader/Text"),
-        ("ClearHistoryCard", "HistoryHeader/Text"),
-        ("NotifyCard", "NotificationsPage/Content"),
-        ("NotifyAfterCard", "NotificationsPage/Content"),
-        ("AiProviderCard", "AssistantPage/Content"),
-        ("AiAddressCard", "AssistantPage/Content"),
-        ("AiKeyCard", "AssistantPage/Content"),
-        ("AiModelCard", "AssistantPage/Content"),
-        ("McpServerCard", "McpPage/Content"),
-        ("McpPortCard", "McpPage/Content"),
-        ("UpdateChannelCard", "UpdatesHeader/Text"),
-        ("SyncProviderCard", "SyncPage/Content"),
-        (DataFolder, "AboutHeader/Text"),
+        ("AccountCard", SettingsPage.Account, "AccountPage/Content"),
+        ("ThemeCard", SettingsPage.Appearance, "AppearancePage/Content"),
+        ("ReopenCard", SettingsPage.General, "StartupHeader/Text"),
+        ("FontSizeCard", SettingsPage.Editor, "EditorPage/Content"),
+        ("FontFamilyCard", SettingsPage.Editor, "EditorPage/Content"),
+        ("WordWrapCard", SettingsPage.Editor, "EditorPage/Content"),
+        ("StatementCard", SettingsPage.Editor, "EditorPage/Content"),
+        ("FoldingCard", SettingsPage.Editor, "EditorPage/Content"),
+        ("VimCard", SettingsPage.Editor, "EditorPage/Content"),
+        ("ShortcutsCard", SettingsPage.Editor, "EditorPage/Content"),
+        ("LightSchemeCard", SettingsPage.Editor, "EditorPage/Content"),
+        ("DarkSchemeCard", SettingsPage.Editor, "EditorPage/Content"),
+        ("TerminalCard", SettingsPage.General, "TerminalHeader/Text"),
+        ("GridFontCard", SettingsPage.Data, "GridHeader/Text"),
+        ("GridFontSizeCard", SettingsPage.Data, "GridHeader/Text"),
+        ("GridRowHeightCard", SettingsPage.Data, "GridHeader/Text"),
+        ("GridAlternateRowsCard", SettingsPage.Data, "GridHeader/Text"),
+        ("GridWrapCard", SettingsPage.Data, "GridHeader/Text"),
+        ("GridDateFormatCard", SettingsPage.Data, "GridHeader/Text"),
+        ("NullDisplayCard", SettingsPage.Data, "GridHeader/Text"),
+        ("RowLimitCard", SettingsPage.Data, "QueriesHeader/Text"),
+        ("ResultsKeptCard", SettingsPage.Data, "QueriesHeader/Text"),
+        ("ScriptErrorCard", SettingsPage.Data, "QueriesHeader/Text"),
+        ("TimeoutCard", SettingsPage.Data, "QueriesHeader/Text"),
+        ("PageSizeCard", SettingsPage.Data, "PaginationHeader/Text"),
+        ("CountThresholdCard", SettingsPage.Data, "PaginationHeader/Text"),
+        ("HistoryRetentionCard", SettingsPage.Data, "HistoryHeader/Text"),
+        ("HistoryMaxCard", SettingsPage.Data, "HistoryHeader/Text"),
+        ("ClearHistoryCard", SettingsPage.Data, "HistoryHeader/Text"),
+        ("NotifyCard", SettingsPage.Notifications, "NotificationsPage/Content"),
+        ("NotifyAfterCard", SettingsPage.Notifications, "NotificationsPage/Content"),
+        ("AiProviderCard", SettingsPage.Assistant, "AssistantPage/Content"),
+        ("AiAddressCard", SettingsPage.Assistant, "AssistantPage/Content"),
+        ("AiKeyCard", SettingsPage.Assistant, "AssistantPage/Content"),
+        ("AiModelCard", SettingsPage.Assistant, "AssistantPage/Content"),
+        ("McpServerCard", SettingsPage.Mcp, "McpPage/Content"),
+        ("McpPortCard", SettingsPage.Mcp, "McpPage/Content"),
+        ("UpdateChannelCard", SettingsPage.Updates, "UpdatesHeader/Text"),
+        ("SyncProviderCard", SettingsPage.Sync, "SyncPage/Content"),
+        (DataFolder, SettingsPage.Updates, "AboutHeader/Text"),
     ];
 
     public static IReadOnlyList<PaletteItem> Build(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         var items = new List<PaletteItem>();
-        foreach (var (cardKey, sectionKey) in Entries)
+        foreach (var (cardKey, _, sectionKey) in Entries)
         {
             // A string for x:Uid, whose property the resource map keeps after a slash. The account card words its header as it signs in and out.
             var header = Strings.Get(cardKey == "AccountCard" ? "AccountTitle" : cardKey + "/Header");
@@ -92,7 +92,7 @@ internal static class PaletteSettings
             settings.ShowAbout();
         }
 
-        settings.ShowCard(cardKey);
+        settings.ShowCard(Entries.First(entry => entry.CardKey == cardKey).Page, cardKey);
     }
 
     // Settings hides the cards the chosen provider has no use for.

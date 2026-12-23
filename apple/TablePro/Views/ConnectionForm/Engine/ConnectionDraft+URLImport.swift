@@ -195,15 +195,7 @@ extension ConnectionDraft {
 
     private mutating func applyEngineFields(_ parsed: ParsedConnectionURL, traits: ConnectionTypeTraits) {
         switch traits.pluginTypeId {
-        case "libSQL" where !parsed.host.isEmpty:
-            var urlString = "https://\(HostListEndpoint.urlHost(parsed.host))"
-            if let port = parsed.port {
-                urlString += ":\(port)"
-            }
-            fieldValues["databaseUrl"] = urlString
-        case "Cloudflare D1" where !parsed.host.isEmpty:
-            fieldValues["cfAccountId"] = parsed.host
-        // quack:// and md: fields come from the parser, which a link opened outside the form reads too.
+        // quack://, md:, libsql:// and d1:// fields come from the parser, which a link opened outside the form reads too.
         case "DuckDB" where parsed.namesDatabaseFile:
             fieldValues["duckdbMode"] = "local"
             fieldValues["duckdbFilePath"] = parsed.database

@@ -19,7 +19,7 @@ internal enum DatabaseURLConnectionMatch {
                     || StoredFilePath.namesSameFile($0, parsed.database)
             } ?? false
         }
-        guard sharesSSHServer(saved: saved, parsed: parsed) else { return false }
+        guard sharesSSHServer(saved: saved, parsed: parsed), let saved = saved.withServerInHost else { return false }
         let snapshot = PluginMetadataRegistry.shared.snapshot(for: saved.type)
         if let endpoint = snapshot?.capabilities.serverEndpointFields, parsed.additionalFields[endpoint.hostFieldId] != nil {
             guard saved.activeServerEndpointFields != nil else { return false }

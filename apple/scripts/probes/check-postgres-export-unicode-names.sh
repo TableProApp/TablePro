@@ -95,7 +95,7 @@ let package = Package(
             core("TableProSQLQuoting"), core("TableProTLSClientIdentity"), core("TableProLogRedaction"),
             core("TableProSQLGrammar")
         ], path: "Sources/ProbeDriver", swiftSettings: settings),
-        .target(name: "ProbeSQLExport", dependencies: [core("TableProPluginKit"), core("TableProGzip")],
+        .target(name: "ProbeSQLExport", dependencies: [core("TableProPluginKit"), core("TableProGzip"), core("TableProMSSQLCore")],
             path: "Sources/ProbeSQLExport", swiftSettings: settings),
         .target(name: "ProbeDataDictionary", dependencies: [core("TableProPluginKit")],
             path: "Sources/ProbeDataDictionary", swiftSettings: settings),

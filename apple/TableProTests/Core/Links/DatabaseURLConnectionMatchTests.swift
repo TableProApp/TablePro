@@ -166,6 +166,51 @@ struct DatabaseURLConnectionMatchTests {
         #expect(!DatabaseURLConnectionMatch.matches(saved: row("one.example.com"), parsed: onPort))
     }
 
+    private func apiRow(_ typeId: String, host: String = "localhost", database: String = "", _ fields: [String: String]) -> DatabaseConnection {
+        DatabaseConnection(
+            name: "", host: host, port: 0, database: database, username: "", type: DatabaseType(rawValue: typeId),
+            additionalFields: fields
+        )
+    }
+
+    @Test("A libsql or d1 link opens the saved connection whose own field names its server", arguments: [
+        ("libsql://:tok@shop.example.com", "libSQL", ["databaseUrl": "https://shop.example.com"]),
+        ("libsql://:tok@shop.example.com", "libSQL", ["databaseUrl": "libsql://shop.example.com/", "libsqlMode": "remote"]),
+        ("libsql://:tok@shop.example.com:8443", "libSQL", ["databaseUrl": "https://shop.example.com:8443"]),
+        ("libsql://shop.example.com", "libSQL", ["databaseUrl": "https://shop.example.com:8443"]),
+        ("libsql://:tok@[::1]:8443", "libSQL", ["databaseUrl": "https://[::1]:8443"]),
+        ("turso://:tok@shop.turso.io", "Turso", ["databaseUrl": "libsql://shop.turso.io"]),
+        ("d1://:tok@abc123", "Cloudflare D1", ["cfAccountId": "abc123"])
+    ])
+    func ownFieldNamesTheServer(url: String, typeId: String, fields: [String: String]) throws {
+        #expect(DatabaseURLConnectionMatch.matches(saved: apiRow(typeId, fields), parsed: try parsed(url)))
+    }
+
+    // Host keeps what the first pasted URL said, so a match on it would hand the link's token to the new server.
+    @Test("A libsql or d1 link never opens a saved connection through a stale host", arguments: [
+        ("libsql://:tok@old.example.com", "libSQL", "old.example.com", ["databaseUrl": "https://new.example.com"]),
+        ("libsql://:tok@localhost", "libSQL", "localhost", ["databaseUrl": "https://shop.example.com"]),
+        ("libsql://:tok@old.example.com", "libSQL", "old.example.com", ["libsqlMode": "local", "databaseUrl": "https://old.example.com"]),
+        ("libsql://:tok@old.example.com", "libSQL", "old.example.com", ["databaseUrl": "http://old.example.com"]),
+        ("libsql://:tok@old.example.com", "libSQL", "old.example.com", ["databaseUrl": "https://old.example.com:8443"]),
+        ("d1://:tok@abc123", "Cloudflare D1", "abc123", ["cfAccountId": "def456"]),
+        ("d1://:tok@localhost", "Cloudflare D1", "localhost", ["cfAccountId": "abc123"])
+    ])
+    func staleHostIsNoServer(url: String, typeId: String, host: String, fields: [String: String]) throws {
+        #expect(!DatabaseURLConnectionMatch.matches(saved: apiRow(typeId, host: host, fields), parsed: try parsed(url)))
+    }
+
+    @Test("A d1 link opens only the saved connection to the database it names")
+    func d1LinkComparesItsDatabase() throws {
+        let link = try parsed("d1://:tok@abc123/shop")
+        #expect(DatabaseURLConnectionMatch.matches(
+            saved: apiRow("Cloudflare D1", database: "shop", ["cfAccountId": "abc123"]), parsed: link
+        ))
+        #expect(!DatabaseURLConnectionMatch.matches(
+            saved: apiRow("Cloudflare D1", database: "blog", ["cfAccountId": "abc123"]), parsed: link
+        ))
+    }
+
     // The form saves a file connection with the default host and port, which a file URL never carries.
     @Test("A file link opens the saved connection to that file, whatever host the form stored")
     func fileLinkMatchesByPath() throws {
