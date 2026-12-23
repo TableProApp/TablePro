@@ -49,6 +49,18 @@ struct ResultCommandHomesTests {
         #expect(item.title == ResultReadoutAction.fetchAll.title)
     }
 
+    @Test("Query > Results ends with Close Result and Close All Results, and Query holds neither itself")
+    func resultsSubmenuHoldsTheCloseCommands() throws {
+        let query = try #require(topMenu(String(localized: "Query")))
+        let results = try #require(query.items.first { $0.title == String(localized: "Results") }?.submenu)
+        #expect(results.items.suffix(2).map(\.title) == [
+            String(localized: "Close Result"),
+            String(localized: "Close All Results"),
+        ])
+        #expect(results.items.last?.action == #selector(MainSplitViewController.clearResults(_:)))
+        #expect(!query.items.contains { $0.action == #selector(MainSplitViewController.clearResults(_:)) })
+    }
+
     @Test("View holds Show Filter Bar and a Columns submenu filled by its delegate")
     func viewMenuHoldsFiltersAndColumns() throws {
         let view = try #require(topMenu(ViewMenuBuilder.title))

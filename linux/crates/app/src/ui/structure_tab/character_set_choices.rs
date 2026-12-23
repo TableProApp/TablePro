@@ -108,7 +108,7 @@ impl ChoiceRow {
 /// why when they could not be.
 pub(super) fn follow_catalog(row: &adw::ComboRow, character_sets: &CharacterSets) {
     let reason = matches!(character_sets, CharacterSets::Unreadable)
-        .then(|| gettext("The server's character sets couldn't be read."));
+        .then(|| gettext("The server’s character sets couldn’t be read."));
     row.set_sensitive(matches!(character_sets, CharacterSets::Read(_)));
     row.set_tooltip_text(reason.as_deref());
     let widget = row.upcast_ref::<gtk::Widget>();

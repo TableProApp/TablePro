@@ -83,19 +83,15 @@ pub struct BrowseTab {
     #[template_child]
     pub action_bar: TemplateChild<gtk::ActionBar>,
     #[template_child]
-    pub overflow_button: TemplateChild<gtk::MenuButton>,
+    pub options_button: TemplateChild<gtk::MenuButton>,
     #[template_child]
     pub more_button: TemplateChild<gtk::MenuButton>,
-    #[template_child]
-    pub export_button: TemplateChild<gtk::Button>,
     #[template_child]
     pub details_toggle: TemplateChild<gtk::ToggleButton>,
     #[template_child]
     pub filter_button: TemplateChild<gtk::Button>,
     #[template_child]
     pub filter_badge: TemplateChild<gtk::Label>,
-    #[template_child]
-    pub page_size_dropdown: TemplateChild<gtk::DropDown>,
     #[template_child]
     pub pending_bar: TemplateChild<PendingChangesBar>,
 
@@ -155,7 +151,6 @@ impl ObjectImpl for BrowseTab {
                     .build(),
                 Signal::builder("save-requested").build(),
                 Signal::builder("structure-requested").build(),
-                Signal::builder("save-action-changed").build(),
                 Signal::builder("loading-changed")
                     .param_types([bool::static_type()])
                     .build(),

@@ -123,6 +123,11 @@ public sealed partial class MainWindow
             each.Rename(result.Saved.Name);
         }
 
+        if (_front is { } front && ReferenceEquals(Rail.Content, front.View))
+        {
+            ShowName(front);
+        }
+
         var open = _open.FirstOrDefault(item => item.Matches(result.Saved.Id, null) && item.Database is null);
 
         // An edited connection that is open connects again with what was saved, and keeps its tabs.

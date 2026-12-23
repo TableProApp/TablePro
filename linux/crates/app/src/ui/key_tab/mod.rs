@@ -151,7 +151,8 @@ impl KeyTab {
             .title(crate::i18n::gettext("Could Not Read the Key"))
             .build();
         let retry = gtk::Button::builder()
-            .label(crate::i18n::gettext("Try Again"))
+            .label(crate::i18n::gettext("_Try Again"))
+            .use_underline(true)
             .halign(gtk::Align::Center)
             .build();
         retry.add_css_class("pill");
@@ -351,7 +352,8 @@ fn content_page(grid: &DataGrid) -> (gtk::Box, ContentParts) {
     footer.add_css_class("dimmed");
     footer.add_css_class("caption");
     let more = gtk::Button::builder()
-        .label(crate::i18n::gettext("Load More"))
+        .label(crate::i18n::gettext("_Load More"))
+        .use_underline(true)
         .visible(false)
         .build();
     more.add_css_class("flat");
@@ -610,7 +612,7 @@ impl Inner {
     /// A type the tab does not read: its name, and no rows.
     fn show_unreadable(&self, type_name: &str) {
         let description = crate::i18n::gettext_f(
-            "TablePro does not read values of type {type}. Read it with the module's own commands in a query tab.",
+            "TablePro does not read values of type {type}. Read it with the module’s own commands in a query tab.",
             &[("type", type_name)],
         );
         // The page reads its description as markup.

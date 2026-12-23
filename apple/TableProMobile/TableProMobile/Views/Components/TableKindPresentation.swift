@@ -14,9 +14,9 @@ nonisolated enum TableKindPresentation {
         }
     }
 
-    static func accessibilityKind(for kind: TableInfo.TableKind) -> String {
+    static func accessibilityKind(for kind: TableInfo.TableKind, noun: DatabaseObjectNoun = .table) -> String {
         switch kind {
-        case .table: return String(localized: "Table")
+        case .table: return noun.singular
         case .view: return String(localized: "View")
         case .materializedView: return String(localized: "Materialized View")
         case .foreignTable: return String(localized: "Foreign Table")

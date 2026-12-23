@@ -657,7 +657,7 @@ impl SessionWindow {
         };
         let editor = state.services.saved_connection_editor.clone();
         self.change_connection(async move { editor.set_favourite(id, favourite).await }, |reason| {
-            crate::i18n::gettext_f("The favourites could not be saved. {reason}", &[("reason", reason)])
+            crate::i18n::gettext_f("The favorites could not be saved. {reason}", &[("reason", reason)])
         });
     }
 
@@ -668,7 +668,7 @@ impl SessionWindow {
         };
         let editor = state.services.saved_connection_editor.clone();
         self.change_connection(async move { editor.set_color(id, color).await }, |reason| {
-            crate::i18n::gettext_f("The colour could not be saved. {reason}", &[("reason", reason)])
+            crate::i18n::gettext_f("The color could not be saved. {reason}", &[("reason", reason)])
         });
     }
 
@@ -830,8 +830,8 @@ impl SessionWindow {
         );
         dialog.set_heading_use_markup(false);
         dialog.set_body_use_markup(false);
-        dialog.add_response("cancel", &crate::i18n::gettext("Cancel"));
-        dialog.add_response("allow", &crate::i18n::gettext("Allow and Reconnect"));
+        dialog.add_response("cancel", &crate::i18n::gettext("_Cancel"));
+        dialog.add_response("allow", &crate::i18n::gettext("_Allow and Reconnect"));
         dialog.set_response_appearance("allow", adw::ResponseAppearance::Destructive);
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
@@ -1212,7 +1212,7 @@ impl SessionWindow {
     }
 
     /// The keyring refused, so the entry stays and the user is offered
-    /// another go rather than being left with orphaned secrets. Retry
+    /// another go rather than being left with orphaned secrets. Try Again
     /// runs the delete they already confirmed.
     pub(super) fn on_secret_delete_failed(&self, id: Uuid, options: DeletionOptions) {
         let Some(input) = self.input() else {
@@ -1221,7 +1221,7 @@ impl SessionWindow {
         let toast = crate::ui::plain_toast(&crate::i18n::gettext(
             "The stored passwords could not be deleted, so the connection was kept.",
         ));
-        toast.set_button_label(Some(&crate::i18n::gettext("Retry")));
+        toast.set_button_label(Some(&crate::i18n::gettext("_Try Again")));
         toast.connect_button_clicked(move |_| input.deliver(SessionWindowInput::ConfirmDelete(id, options)));
         self.add_toast(toast);
     }
@@ -1233,8 +1233,8 @@ impl SessionWindow {
                 "The unreadable file will be renamed so it can be recovered. Stored passwords stay in the keyring.",
             )),
         );
-        dialog.add_response("cancel", &crate::i18n::gettext("Cancel"));
-        dialog.add_response("reset", &crate::i18n::gettext("Reset"));
+        dialog.add_response("cancel", &crate::i18n::gettext("_Cancel"));
+        dialog.add_response("reset", &crate::i18n::gettext("_Reset"));
         dialog.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
@@ -1585,7 +1585,7 @@ mod tests {
             test.window
                 .toast_titles()
                 .iter()
-                .any(|title| title == "This connection no longer opens that file, so nothing was changed.")
+                .any(|title| title == "This connection no longer opens that file, so nothing was changed")
         })
         .expect("the refusal");
         drain_main_context();
@@ -1615,7 +1615,7 @@ mod tests {
             test.window
                 .toast_titles()
                 .iter()
-                .any(|title| title == "This connection no longer opens that file, so nothing was changed.")
+                .any(|title| title == "This connection no longer opens that file, so nothing was changed")
         })
         .expect("the refusal");
         drain_main_context();
@@ -1899,7 +1899,7 @@ mod tests {
                 .toasts
                 .borrow()
                 .iter()
-                .any(|toast| toast.title().as_deref() == Some("Imported 1 connection."))
+                .any(|toast| toast.title().as_deref() == Some("Imported 1 connection"))
         })
         .expect("the import's toast");
         drain_main_context();
@@ -2141,7 +2141,7 @@ mod tests {
                 .toasts
                 .borrow()
                 .iter()
-                .any(|toast| toast.title().as_deref() == Some("The connection was deleted."))
+                .any(|toast| toast.title().as_deref() == Some("The connection was deleted"))
         })
         .expect("the user to be told");
 

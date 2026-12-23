@@ -72,7 +72,7 @@
         <child>
           <object class="AdwSpinRow" id="timeout_row">
             <property name="title" translatable="yes">Query timeout (seconds)</property>
-            <property name="subtitle" translatable="yes">Cancel long-running queries automatically. Set to 0 to disable.</property>
+            <property name="subtitle" translatable="yes">Stop long-running queries automatically. Set to 0 to disable.</property>
             <property name="adjustment">
               <object class="GtkAdjustment">
                 <property name="lower">0</property>

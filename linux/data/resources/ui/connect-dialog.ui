@@ -78,13 +78,15 @@
                       <object class="AdwHeaderBar">
                         <child type="start">
                           <object class="GtkButton" id="test_button">
-                            <property name="label" translatable="yes">Test</property>
+                            <property name="label" translatable="yes">_Test</property>
+                            <property name="use-underline">true</property>
                             <property name="tooltip-text" translatable="yes">Connect Once to Check the Settings</property>
                           </object>
                         </child>
                         <child type="end">
                           <object class="GtkButton" id="connect_button">
-                            <property name="label" translatable="yes">Connect</property>
+                            <property name="label" translatable="yes">_Connect</property>
+                            <property name="use-underline">true</property>
                             <style>
                               <class name="suggested-action"/>
                             </style>
@@ -224,7 +226,7 @@
                             <child>
                               <!-- A replica set's members besides the host, for the client to find the set from. -->
                               <object class="AdwEntryRow" id="more_hosts_row">
-                                <property name="title" translatable="yes">Other Hosts (optional)</property>
+                                <property name="title" translatable="yes">Other hosts (optional)</property>
                                 <property name="tooltip-text" translatable="yes">Each as host:port, separated by commas</property>
                                 <property name="activates-default">true</property>
                                 <property name="input-hints">no-spellcheck | no-emoji</property>
@@ -232,7 +234,7 @@
                             </child>
                             <child>
                               <object class="AdwEntryRow" id="replica_set_row">
-                                <property name="title" translatable="yes">Replica Set (optional)</property>
+                                <property name="title" translatable="yes">Replica set (optional)</property>
                                 <property name="activates-default">true</property>
                                 <property name="input-hints">no-spellcheck | no-emoji</property>
                               </object>
@@ -287,7 +289,7 @@
                             </child>
                             <child>
                               <object class="AdwEntryRow" id="auth_database_row">
-                                <property name="title" translatable="yes">Authentication Database (optional)</property>
+                                <property name="title" translatable="yes">Authentication database (optional)</property>
                                 <property name="activates-default">true</property>
                               </object>
                             </child>
@@ -452,7 +454,7 @@
                             </child>
                             <child>
                               <object class="AdwComboRow" id="external_access_row">
-                                <property name="title" translatable="yes">External Clients</property>
+                                <property name="title" translatable="yes">MCP Clients</property>
                                 <property name="model">
                                   <object class="GtkStringList" id="external_access_names"/>
                                 </property>
@@ -504,7 +506,7 @@
                                 <property name="enable-expansion">False</property>
                                 <child>
                                   <object class="AdwSpinRow" id="query_timeout_seconds_row">
-                                    <property name="title" translatable="yes">Query Timeout (seconds)</property>
+                                    <property name="title" translatable="yes">Query timeout (seconds)</property>
                                     <property name="subtitle" translatable="yes">Set to 0 to disable</property>
                                     <property name="adjustment">
                                       <object class="GtkAdjustment">

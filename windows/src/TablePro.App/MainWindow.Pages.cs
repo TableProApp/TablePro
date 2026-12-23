@@ -18,7 +18,8 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (Rail.IsPaneVisible)
+        // Its item stays selected on a sub-page, so selecting it again would not lead back.
+        if (Rail.IsPaneVisible && !ReferenceEquals(Rail.SelectedItem, Rail.SettingsItem))
         {
             Rail.SelectedItem = Rail.SettingsItem;
         }
@@ -139,7 +140,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (Rail.IsPaneVisible)
+        if (Rail.IsPaneVisible && !ReferenceEquals(Rail.SelectedItem, HomeItem))
         {
             Rail.SelectedItem = HomeItem;
         }
@@ -159,6 +160,16 @@ public sealed partial class MainWindow
         var visible = _open.Count > 0;
         Rail.IsPaneVisible = visible;
         _home.SetSettingsButtonVisible(!visible);
+    }
+
+    private void OnRailItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.IsSettingsInvoked
+            && ReferenceEquals(Rail.SelectedItem, Rail.SettingsItem)
+            && Rail.Content is not SettingsView)
+        {
+            Show(Settings());
+        }
     }
 
     private void OnRailSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

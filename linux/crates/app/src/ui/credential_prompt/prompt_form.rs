@@ -63,7 +63,7 @@ impl PromptForm {
     pub fn build(prompt: &CredentialPrompt) -> Self {
         let text = PromptText::for_prompt(prompt);
         let dialog = adw::AlertDialog::new(Some(&text.heading), Some(&text.body));
-        dialog.add_response(CANCEL, &crate::i18n::gettext("Cancel"));
+        dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
         dialog.add_response(ACCEPT, &text.accept);
         dialog.set_response_appearance(ACCEPT, adw::ResponseAppearance::Suggested);
         // Trusting a host key is a decision to read the fingerprint for,

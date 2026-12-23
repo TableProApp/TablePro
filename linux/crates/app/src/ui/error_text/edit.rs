@@ -83,11 +83,11 @@ pub fn row_error_message(error: &CsvRowError) -> String {
 
 fn not_editable_message(reason: ReadOnlyReason) -> String {
     match reason {
-        ReadOnlyReason::Bytes => gettext("Binary values can't be edited here"),
-        ReadOnlyReason::Spatial => gettext("Spatial values can't be edited here"),
-        ReadOnlyReason::Undecodable => gettext("This value couldn't be read, so it can't be edited"),
-        ReadOnlyReason::Composite => gettext("Arrays and composite values can't be edited here"),
-        ReadOnlyReason::Variant => gettext("Values whose type changes by row can't be edited here"),
+        ReadOnlyReason::Bytes => gettext("Binary values can’t be edited here"),
+        ReadOnlyReason::Spatial => gettext("Spatial values can’t be edited here"),
+        ReadOnlyReason::Undecodable => gettext("This value couldn’t be read, so it can’t be edited"),
+        ReadOnlyReason::Composite => gettext("Arrays and composite values can’t be edited here"),
+        ReadOnlyReason::Variant => gettext("Values whose type changes by row can’t be edited here"),
     }
 }
 

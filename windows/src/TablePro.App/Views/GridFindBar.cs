@@ -29,18 +29,26 @@ internal sealed partial class GridFindBar : UserControl
         Margin = new Thickness(8, 8, 8, 4);
         Visibility = Visibility.Collapsed;
         var placeholder = Strings.Get("FindBarFind");
-        _box = new TextBox { PlaceholderText = placeholder, Width = 240 };
+        _box = new TextBox { PlaceholderText = placeholder };
         AutomationProperties.SetName(_box, placeholder);
         AutomationProperties.SetAutomationId(_box, "GridFindBox");
         AutomationProperties.SetAutomationId(_count, "GridFindCount");
         AutomationProperties.SetLiveSetting(_count, AutomationLiveSetting.Polite);
 
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        // The box gives way first where the grid is narrower than the bar.
+        var row = new FieldGrid { ColumnSpacing = 4, MaxWidth = 430 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.Children.Add(_box);
         row.Children.Add(_count);
         row.Children.Add(Button("", "FindBarPrevious", "GridFindPrevious", () => NextRequested?.Invoke(this, true)));
         row.Children.Add(Button("", "FindBarNext", "GridFindNext", () => NextRequested?.Invoke(this, false)));
         row.Children.Add(Button("", "FindBarClose", "GridFindClose", () => CloseRequested?.Invoke(this, EventArgs.Empty)));
+        for (var column = 1; column < row.Children.Count; column++)
+        {
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn((FrameworkElement)row.Children[column], column);
+        }
+
         Content = row;
 
         _box.TextChanged += (_, _) => QueryChanged?.Invoke(this, EventArgs.Empty);

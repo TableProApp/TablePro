@@ -46,7 +46,7 @@ struct OracleDashboardProviderTests {
         #expect(OracleDashboardProvider.release(from: banner) == release)
     }
 
-    @Test("Cancel Query is offered from 18c, and when the banner could not be read")
+    @Test("Stop Query is offered from 18c, and when the banner could not be read")
     func cancelNeeds18c() {
         let old = OracleDashboardProvider(serverVersion: "Oracle Database 12c Enterprise Edition Release 12.2.0.1.0")
         let current = OracleDashboardProvider(serverVersion: "Oracle Database 19c Enterprise Edition Release 19.0.0.0.0")

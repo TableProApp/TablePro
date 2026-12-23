@@ -16,7 +16,7 @@
 //!   │ │ FKs: boxed-list (Name, Cols, Refs, RefCols, trash)  │  │
 //!   │ │ Options (where the engine has them): Character Set, │  │
 //!   │ │   Collation, Convert, Next Auto Increment           │  │
-//!   │ │ SQL Preview: SourceView5 (read-only, sql highlight) │  │
+//!   │ │ Changes: SourceView5 (read-only, sql highlight)     │  │
 //!   │ └─────────────────────────────────────────────────────┘  │
 //!   ├─ ActionBar { pending count | Discard | Save | Drop } ────┤
 //!   └──────────────────────────────────────────────────────────┘
@@ -41,7 +41,7 @@
 //! unless the draft has edits: then Discard reads it, and a plan that
 //! writes the table again from the old definition refuses to save. A
 //! read that fails with a definition on screen leaves it there under a
-//! banner with Retry.
+//! banner with Try Again.
 //!
 //! An input belongs to the group of state it changes, and each group is
 //! handled in its own `*_handlers` module.

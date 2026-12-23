@@ -258,8 +258,7 @@ internal static class SaveQueryDialog
         {
             Text = Strings.Format("SavedQueryKeywordHelp", "${1:name}", ";;"),
             TextWrapping = TextWrapping.Wrap,
-            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
         });
 
         TextBox? sql = null;
@@ -378,14 +377,14 @@ internal static class SaveQueryDialog
     // Null for a keyword with nothing to say; a refusal in the error color, a shadowed SQL word in the caution color.
     private static TextBlock? KeywordNote(KeywordCheck check, string typed)
     {
-        var (text, brush) = check.Kind switch
+        var (text, style) = check.Kind switch
         {
-            KeywordCheckKind.HasWhitespace => (Strings.Get("SavedQueryKeywordSpaces"), "SystemFillColorCriticalBrush"),
-            KeywordCheckKind.Invalid => (Strings.Plural("SavedQueryKeywordTooLong", check.Max, check.Max), "SystemFillColorCriticalBrush"),
-            KeywordCheckKind.Taken => (Strings.Get("SavedQueryKeywordTaken"), "SystemFillColorCriticalBrush"),
+            KeywordCheckKind.HasWhitespace => (Strings.Get("SavedQueryKeywordSpaces"), ThemedStyles.CriticalText),
+            KeywordCheckKind.Invalid => (Strings.Plural("SavedQueryKeywordTooLong", check.Max, check.Max), ThemedStyles.CriticalText),
+            KeywordCheckKind.Taken => (Strings.Get("SavedQueryKeywordTaken"), ThemedStyles.CriticalText),
             KeywordCheckKind.ShadowsSqlWord =>
-                (Strings.Format("SavedQueryKeywordShadows", typed.ToUpperInvariant()), "SystemFillColorCautionBrush"),
-            _ => (string.Empty, string.Empty),
+                (Strings.Format("SavedQueryKeywordShadows", typed.ToUpperInvariant()), ThemedStyles.CautionText),
+            _ => (string.Empty, (Style?)null),
         };
         if (text.Length == 0)
         {
@@ -396,7 +395,7 @@ internal static class SaveQueryDialog
         {
             Text = text,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = (Brush)Application.Current.Resources[brush],
+            Style = style,
         };
         AutomationProperties.SetAutomationId(note, "SavedQueryKeywordNote");
         AutomationProperties.SetLiveSetting(note, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);

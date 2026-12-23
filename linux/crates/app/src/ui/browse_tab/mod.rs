@@ -147,7 +147,7 @@ impl BrowseTab {
             },
         );
         let dialect = init.session.current_dialect();
-        let filter_strip = layout::filter_strip(&tab, &initial_filter, dialect.clone());
+        let filter_strip = layout::filter_strip(&tab, &initial_filter, dialect.clone(), &init.settings);
         if reveal_filter {
             filter_strip.set_revealed(true);
         }
@@ -219,7 +219,6 @@ impl BrowseTab {
             filter_strip,
             actions,
             saving: Cell::new(false),
-            suppress_combo_emit: Cell::new(true),
             widgets,
         };
         tab.imp().model.replace(Some(model));
@@ -443,14 +442,6 @@ impl BrowseTab {
         )
     }
 
-    pub fn connect_save_action_changed<F: Fn(&Self) + 'static>(&self, f: F) -> glib::SignalHandlerId {
-        self.connect_closure(
-            "save-action-changed",
-            false,
-            glib::closure_local!(move |tab: &Self| f(tab)),
-        )
-    }
-
     pub fn offer_structure(&self) {
         let imp = self.imp();
         imp.view_stack.page(&*imp.structure_host).set_visible(true);
@@ -461,7 +452,6 @@ impl BrowseTab {
         let imp = self.imp();
         structure.dock_actions(&imp.structure_details, &imp.structure_secondary, &imp.structure_primary);
         self.sync_structure_actions();
-        self.emit_by_name::<()>("save-action-changed", &[]);
     }
 
     pub fn structure_tab(&self) -> Option<crate::ui::structure_tab::StructureTab> {
@@ -512,7 +502,6 @@ impl BrowseTab {
             model.show_grid_actions();
         }
         self.refresh_json();
-        self.emit_by_name::<()>("save-action-changed", &[]);
     }
 
     fn sync_structure_actions(&self) {
@@ -706,9 +695,6 @@ pub(crate) struct BrowseModel {
     actions: BrowseActions,
     /// Between the save starting and settling.
     saving: Cell<bool>,
-    /// Set until the first page lands, so the page-size dropdown being
-    /// set from a restored state does not count as the user choosing.
-    suppress_combo_emit: Cell<bool>,
     widgets: BrowseTabWidgets,
 }
 

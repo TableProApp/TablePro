@@ -92,6 +92,14 @@ internal sealed class FakeSession : ITabSession
     // A filtered read the core built ends this way, as when the server refuses a raw SQL condition or Stop is pressed.
     public QueryOutcome? FilteredReadEnds { get; set; }
 
+    // The rows a page holds when the byte limit cuts it.
+    public long? CutAfter { get; set; }
+
+    // The rows a read brings before it is stopped.
+    public long? StopsAfter { get; set; }
+
+    public QueryOutcome StoppedAs { get; set; } = new QueryOutcome.Cancelled();
+
     public FilterChoices Choices { get; set; } = new(
         [
             new FilterColumn(
@@ -252,6 +260,20 @@ internal sealed class FakeSession : ITabSession
             var ended = FakeRun.Ending(ending);
             Pages.Add(ended);
             return new TablePageRead(ended, 2, CanSeek: true, ViewSql);
+        }
+
+        if (CutAfter is { } kept)
+        {
+            var cut = FakeRun.CutForSize(kept);
+            Pages.Add(cut);
+            return new TablePageRead(cut, 2, CanSeek: true, ViewSql);
+        }
+
+        if (StopsAfter is { } arrived)
+        {
+            var stopped = FakeRun.Partial(arrived, StoppedAs);
+            Pages.Add(stopped);
+            return new TablePageRead(stopped, 2, CanSeek: true, ViewSql);
         }
 
         var page = FakeRun.Rows(Math.Clamp(RowsPicked(filter) - offset, 0, limit));
@@ -566,6 +588,21 @@ internal sealed class FakeRun(IReadOnlyList<QueryEvent> events) : ITabRun
     public static FakeRun Ending(QueryOutcome outcome) => new(
     [
         new QueryEvent.Finished(outcome, TransactionState.Idle),
+    ]);
+
+    public static FakeRun Partial(long rows, QueryOutcome outcome) => new(
+    [
+        new QueryEvent.ResultSetStarted(0, Columns),
+        new QueryEvent.ResultSetFinished(0, rows, null, Truncation.Complete),
+        new QueryEvent.Finished(outcome, TransactionState.Idle),
+    ]);
+
+    public static FakeRun CutForSize(long rows) => new(
+    [
+        new QueryEvent.ResultSetStarted(0, Columns),
+        new QueryEvent.ByteLimitReached(0, rows, 256_000_000),
+        new QueryEvent.ResultSetFinished(0, rows, null, Truncation.Complete),
+        new QueryEvent.Finished(new QueryOutcome.Completed(TimeSpan.FromMilliseconds(12)), TransactionState.Idle),
     ]);
 
     public static FakeRun Script() => new(

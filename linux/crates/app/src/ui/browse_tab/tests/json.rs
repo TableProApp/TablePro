@@ -53,10 +53,7 @@ fn the_bottom_bar_shows_the_rows_as_json_without_structure_support() {
     assert!(imp.rows_start.is_visible() && imp.json_end.is_visible());
     assert!(tab.activate_action("grid.insert-row", None).is_err());
     assert!(tab.activate_action("grid.delete-rows", None).is_err());
-    assert!(
-        tab.shown_save_action().is_none(),
-        "the header's Save has nothing to save in JSON"
-    );
+    assert!(tab.shown_save_action().is_none(), "Save has nothing to save in JSON");
     imp.view_stack.set_visible_child_name("data");
     assert!(tab.shown_save_action().is_some());
     // At 600 px the narrow layout hides the row actions, so Insert's own flag is what Data restores.
@@ -105,7 +102,7 @@ fn json_replaces_failed_filter_results_with_error_and_retry() {
         json_widgets(tab).iter().any(|widget| {
             widget
                 .downcast_ref::<adw::StatusPage>()
-                .is_some_and(|page| page.is_mapped() && page.title() == "Couldn't Load Rows")
+                .is_some_and(|page| page.is_mapped() && page.title() == "Could Not Load Rows")
         })
     })
     .expect("the JSON error page");
@@ -146,7 +143,7 @@ fn json_keeps_failed_refresh_visible_under_its_stale_banner() {
         json_widgets(tab)
             .into_iter()
             .filter_map(|widget| widget.downcast::<adw::Banner>().ok())
-            .find(|banner| banner.is_revealed() && banner.title().starts_with("Couldn't refresh rows."))
+            .find(|banner| banner.is_revealed() && banner.title().starts_with("Couldn’t refresh rows."))
     };
     wait_until(WAIT, || stale().is_some()).expect("the JSON stale banner");
     wait_until(WAIT, || json_rows(tab).is_some_and(|rows| rows[0]["name"] == "kept")).expect("last good rows remain");

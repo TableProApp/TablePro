@@ -80,7 +80,7 @@ internal static class DesignRows
     {
         var root = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 6, 0, 6) };
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
-        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star), MaxWidth = 200 });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -96,6 +96,8 @@ internal static class DesignRows
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            // A narrow tab cuts the texts short.
+            ToolTipService.SetToolTip(text, texts[index].Length > 0 ? texts[index] : null);
             Grid.SetColumn(text, index + 1);
             root.Children.Add(text);
         }

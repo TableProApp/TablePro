@@ -67,8 +67,7 @@ internal static class MaintenanceDialogs
                         Text = Strings.Get(detail),
                         TextWrapping = TextWrapping.Wrap,
                         Margin = new Thickness(28, 0, 0, 0),
-                        Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                        Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
                     });
                 }
 

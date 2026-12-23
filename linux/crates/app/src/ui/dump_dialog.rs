@@ -90,7 +90,8 @@ pub(crate) fn present(init: DumpDialogInit) {
     page.add(&group);
 
     let export_button = gtk::Button::builder()
-        .label(crate::i18n::gettext("Export…"))
+        .label(crate::i18n::gettext("_Export…"))
+        .use_underline(true)
         .halign(gtk::Align::End)
         .margin_top(6)
         .margin_bottom(12)

@@ -52,6 +52,13 @@ struct ResultSetMenuModelTests {
         #expect(hasClosableSibling.canCloseOthers(stillActive))
     }
 
+    @Test("Close All Results needs one result that is not pinned")
+    func closeAllNeedsAnUnpinnedResult() {
+        #expect(Self.make(count: 1, activeIndex: 0).canCloseAll)
+        #expect(Self.make(count: 2, activeIndex: 0, pinnedIndices: [0]).canCloseAll)
+        #expect(!Self.make(count: 2, activeIndex: 0, pinnedIndices: [0, 1]).canCloseAll)
+    }
+
     @Test("A lone result offers nothing to close beside it")
     func loneResultHasNoOthers() {
         let model = Self.make(count: 1, activeIndex: 0)

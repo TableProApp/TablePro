@@ -82,6 +82,8 @@ struct ResultReadoutOffer: Equatable, Identifiable {
 struct ResultStatusControls: Equatable {
     var showsReadout = false
     var showsExecution = false
+    // Only where the toolbar has no Stop: a query tab's toolbar carries it, a table tab's does not.
+    var showsStop = false
     var showsLoadingMore = false
     var showsExactCountAction = false
     var showsCountInProgress = false
@@ -150,6 +152,7 @@ struct ResultStatusModel: Equatable {
         let isTable = snapshot.tabType == .table
 
         controls.showsExecution = viewMode.reportsExecution
+        controls.showsStop = controls.showsExecution && snapshot.tabType != .query
 
         // A plan keeps the bar so it stays choosable, and says nothing about rows: it has none.
         guard !snapshot.isQueryPlan else { return controls }

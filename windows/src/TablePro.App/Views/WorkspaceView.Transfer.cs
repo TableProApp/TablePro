@@ -12,7 +12,7 @@ public sealed partial class WorkspaceView
 {
     // Read again each time, since a Safe Mode saved meanwhile changes what an import may do.
     private SqlTransfer Transfer =>
-        _session is { } session && _exporting is null ? session.Transfer : SqlTransfer.None;
+        _session is { } session && !_activity.IsBusy ? session.Transfer : SqlTransfer.None;
 
     public bool CanExportDatabase => Transfer.Dumps;
 
@@ -46,68 +46,49 @@ public sealed partial class WorkspaceView
             return;
         }
 
-        var plan = DumpPlan.For(layout, database ?? CurrentDatabase, session.Name, schemas, schema);
+        var plan = DumpPlan.For(layout, database ?? _database.Current, session.Name, schemas, schema);
         if (await DumpDialog.AskAsync(this, plan).ConfigureAwait(true) is not { } request
-            || _exporting is not null
-            || !Holds(session))
+            || !Holds(session)
+            || _activity.TryBegin() is not { } run)
         {
             return;
         }
 
-        using var exporting = new CancellationTokenSource();
+        using var exporting = run;
         var name = Path.GetFileName(request.Path);
-        _exporting = exporting;
-        ShowExport(InfoBarSeverity.Informational, Strings.Format("ExportRunning", name), running: true);
-        CommandsChanged?.Invoke(this, EventArgs.Empty);
+        Activity.ShowRunning(Strings.Format("ExportRunning", name));
         // Reported on this thread, so the bar counts the tables as they go.
-        var progress = new Progress<DumpProgress>(written => ShowDumpProgress(name, written));
+        var progress = new Progress<DumpProgress>(written => Activity.ShowDump(name, written));
         DumpReport? report = null;
         try
         {
             report = await session.DumpDatabaseAsync(
                     request.Scope, request.Data, request.Path, request.Gzip, progress, exporting.Token)
                 .ConfigureAwait(true);
-            ShowExport(InfoBarSeverity.Success, Strings.Plural("DumpDone", report.Tables, report.Tables, name), running: false);
+            Activity.ShowEnded(InfoBarSeverity.Success, Strings.Plural("DumpDone", report.Tables, report.Tables, name));
         }
         catch (OperationCanceledException)
         {
-            ShowExport(InfoBarSeverity.Informational, Strings.Get("DumpStopped"), running: false);
+            Activity.ShowEnded(InfoBarSeverity.Informational, Strings.Get("DumpStopped"));
         }
         catch (TableProException exception)
         {
-            ShowExport(InfoBarSeverity.Error, Strings.Error(exception.Error), running: false);
+            Activity.ShowEnded(InfoBarSeverity.Error, Strings.Error(exception.Error));
         }
         catch (ObjectDisposedException)
         {
             // The window let go of its session while the dump ran.
-            ExportBar.IsOpen = false;
+            Activity.Close();
         }
         finally
         {
-            _exporting = null;
-            CommandsChanged?.Invoke(this, EventArgs.Empty);
+            exporting.Dispose();
         }
 
         if (report is not null && DumpDialog.Warnings(report) is { Count: > 0 } warnings)
         {
             await DumpDialog.ShowWarningsAsync(this, warnings).ConfigureAwait(true);
         }
-    }
-
-    // Only the text and the bar change, so Narrator is not read the bar again for every table.
-    private void ShowDumpProgress(string name, DumpProgress progress)
-    {
-        if (_exporting is null || !ExportBar.IsOpen || progress.TablesTotal <= 0)
-        {
-            return;
-        }
-
-        var rows = Strings.Plural("DumpRows", progress.Rows, progress.Rows);
-        ExportBar.Message = Strings.Plural(
-            "DumpRunningTables", progress.TablesTotal, name, progress.TablesDone, progress.TablesTotal, rows);
-        ExportProgress.IsIndeterminate = false;
-        ExportProgress.Maximum = progress.TablesTotal;
-        ExportProgress.Value = Math.Min(progress.TablesDone, progress.TablesTotal);
     }
 
     // database names the database the file runs in where the server's databases are the catalog's schemas; null runs
@@ -119,7 +100,7 @@ public sealed partial class WorkspaceView
             return;
         }
 
-        if (await PickSqlFileAsync().ConfigureAwait(true) is not { } path || _exporting is not null || !Holds(session))
+        if (await PickSqlFileAsync().ConfigureAwait(true) is not { } path || !Holds(session))
         {
             return;
         }
@@ -130,11 +111,14 @@ public sealed partial class WorkspaceView
             return;
         }
 
-        var target = session.Layout == DatabaseLayout.AsSchemas ? database ?? CurrentDatabase : null;
+        var target = session.Layout == DatabaseLayout.AsSchemas ? database ?? _database.Current : null;
+        if (_activity.TryBegin() is not { } run)
+        {
+            return;
+        }
+
         // The window's bar and its catalog changes wait while the file runs, and leaving the window stops it.
-        var importing = new CancellationTokenSource();
-        _exporting = importing;
-        CommandsChanged?.Invoke(this, EventArgs.Empty);
+        using var importing = run;
         SqlImportSummary? summary;
         try
         {
@@ -144,9 +128,7 @@ public sealed partial class WorkspaceView
         }
         finally
         {
-            _exporting = null;
             importing.Dispose();
-            CommandsChanged?.Invoke(this, EventArgs.Empty);
         }
 
         if (summary is not { MayHaveChanged: true } || !Holds(session))
@@ -199,45 +181,5 @@ public sealed partial class WorkspaceView
 
         var result = await picker.PickSingleFileAsync();
         return result?.Path;
-    }
-
-    // A database row exports and imports that database; a schema row exports its schema. A file connection's lone
-    // schema imports too, since its folders are the whole database.
-    private void AddTransferItems(MenuFlyout menu, string schema, bool schemaRow)
-    {
-        if (_session is not { } session)
-        {
-            return;
-        }
-
-        var transfer = Transfer;
-        var asDatabase = session.Layout == DatabaseLayout.AsSchemas;
-        List<MenuFlyoutItem> items = [];
-        if (transfer.Dumps)
-        {
-            var picked = !asDatabase && schemaRow && session.Layout == DatabaseLayout.WithSchemas ? schema : null;
-            items.Add(ObjectMenuItem(
-                "ObjectMenuExportDatabase",
-                Symbol.Download,
-                async () => await ExportDatabaseAsync(picked, asDatabase ? schema : null).ConfigureAwait(true)));
-        }
-
-        if (transfer.Imports && (asDatabase || session.Layout == DatabaseLayout.OneDatabase))
-        {
-            items.Add(ObjectMenuItem(
-                "ObjectMenuImportSqlFile",
-                Symbol.Import,
-                async () => await ImportSqlFileAsync(asDatabase ? schema : null).ConfigureAwait(true)));
-        }
-
-        if (items.Count > 0 && menu.Items.Count > 0)
-        {
-            menu.Items.Add(new MenuFlyoutSeparator());
-        }
-
-        foreach (var item in items)
-        {
-            menu.Items.Add(item);
-        }
     }
 }

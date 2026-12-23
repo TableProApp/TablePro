@@ -57,11 +57,13 @@ extension AIChatViewModel {
             body: body
         )
         let prompt = CustomSlashCommandRenderer.render(command, context: renderingContext)
+        applyMessageEdit()
         messages.append(ChatTurn(role: .user, blocks: [.text(invocationText)]))
         sendWithContext(prompt: prompt, schemaQuestion: needsSchema ? body : nil)
     }
 
     private func showHelp(invocationText: String) {
+        applyMessageEdit()
         let helpMarkdown = Self.helpMarkdown
         if let last = messages.last, last.role == .assistant, last.plainText == helpMarkdown {
             return

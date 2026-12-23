@@ -28,6 +28,7 @@ struct AIChatTranscriptView: View {
                         LazyVStack(spacing: 0) {
                             ForEach(rows) { row in
                                 messageView(for: row)
+                                    .opacity(viewModel.isReplacedByEdit(row.message) ? 0.4 : 1)
                                     .padding(.top, row.followsReply ? 20 : 4)
                                     .padding(.bottom, 4)
                                     .id(row.message.id)

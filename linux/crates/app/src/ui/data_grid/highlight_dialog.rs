@@ -37,7 +37,7 @@ const OPERATORS: [FilterOp; 17] = [
 fn operator_label(op: FilterOp) -> String {
     match op {
         FilterOp::Eq => gettext("equals"),
-        FilterOp::NotEq => gettext("doesn't equal"),
+        FilterOp::NotEq => gettext("doesn’t equal"),
         FilterOp::Gt => gettext("greater than"),
         FilterOp::GtEq => gettext("at least"),
         FilterOp::Lt => gettext("less than"),
@@ -46,7 +46,7 @@ fn operator_label(op: FilterOp) -> String {
         FilterOp::StartsWith => gettext("starts with"),
         FilterOp::EndsWith => gettext("ends with"),
         FilterOp::Like => gettext("matches pattern"),
-        FilterOp::NotLike => gettext("doesn't match pattern"),
+        FilterOp::NotLike => gettext("doesn’t match pattern"),
         FilterOp::Ilike => gettext("matches pattern, ignoring case"),
         FilterOp::IsNull => gettext("is NULL"),
         FilterOp::IsNotNull => gettext("is not NULL"),
@@ -179,7 +179,7 @@ impl HighlightDialog {
         self.set_content_width(480);
         self.set_content_height(600);
         let header = adw::HeaderBar::new();
-        let add = gtk::Button::with_label(&gettext("Add Rule"));
+        let add = gtk::Button::with_mnemonic(&gettext("Add _Rule"));
         add.add_css_class("suggested-action");
         add.set_sensitive(!grid.grid_columns().is_empty());
         header.pack_end(&add);
@@ -190,7 +190,7 @@ impl HighlightDialog {
         list.set_margin_end(18);
         let description = gtk::Label::builder()
             .label(gettext(
-                "The first matching rule sets the colour. A cell rule takes priority over a row rule.",
+                "The first matching rule sets the color. A cell rule takes priority over a row rule.",
             ))
             .wrap(true)
             .xalign(0.0)
@@ -337,13 +337,13 @@ impl HighlightDialog {
                 HighlightTarget::Cell => gettext("Cell"),
             };
             gettext_f(
-                "{column} {condition} {value}; {target}, {colour}",
+                "{column} {condition} {value}; {target}, {color}",
                 &[
                     ("column", &rule.column),
                     ("condition", &operator_label(rule.op)),
                     ("value", &operand_summary(&rule.value)),
                     ("target", &target),
-                    ("colour", &color_label(rule.color)),
+                    ("color", &color_label(rule.color)),
                 ],
             )
         };
@@ -375,8 +375,8 @@ impl HighlightDialog {
         if rules.is_empty() {
             let empty = adw::StatusPage::builder()
                 .title(gettext("No Highlight Rules"))
-                .description(gettext("Add a rule to colour matching rows or cells."))
-                .icon_name("document-edit-symbolic")
+                .description(gettext("Add a rule to color matching rows or cells."))
+                .icon_name(crate::ui::icons::COLOR_SELECT)
                 .build();
             list.append(&empty);
         }
@@ -492,7 +492,7 @@ impl HighlightDialog {
         row.add_row(&condition);
         self.value_controls(&row, rule);
         let color = combo(
-            &gettext("Colour"),
+            &gettext("Color"),
             &HighlightColor::ALL
                 .iter()
                 .map(|color| color_label(*color))

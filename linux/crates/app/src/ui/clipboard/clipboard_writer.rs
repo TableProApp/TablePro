@@ -15,8 +15,8 @@ pub(crate) enum ClipboardError {
 impl ClipboardError {
     pub(crate) fn message(&self) -> String {
         match self {
-            Self::ContainsNul => crate::i18n::gettext("Values with a NUL character can't be copied"),
-            Self::Refused(_) => crate::i18n::gettext("Couldn't copy to the clipboard"),
+            Self::ContainsNul => crate::i18n::gettext("Values with a NUL character can’t be copied"),
+            Self::Refused(_) => crate::i18n::gettext("Couldn’t copy to the clipboard"),
         }
     }
 }

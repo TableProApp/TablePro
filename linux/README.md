@@ -577,7 +577,7 @@ claude mcp add --scope user --transport http tablepro http://127.0.0.1:23508/mcp
 
 **Regenerate Access Token** on that page, with the server on or off, turns the old token away from the next request. While the server runs, the clients set up with the old token show **Update**.
 
-Each connection's **External Clients** level, under Options in its connect dialog, decides what a client may do there:
+Each connection's **MCP Clients** level, under Options in its connect dialog, decides what a client may do there:
 
 | Level | A client |
 |---|---|
@@ -585,7 +585,7 @@ Each connection's **External Clients** level, under Options in its connect dialo
 | Read Only, the default | reads the schema and the data |
 | Read & Write | also writes, each statement after you approve it |
 
-Two settings hide a connection from clients and from the `tablepro` command: **External Clients** on **Blocked**, and **AI Assistant** on **Never**. The other **AI Assistant** choices are for the assistant alone, and a client is not asked about under **Ask Each Time**.
+Two settings hide a connection from clients and from the `tablepro` command: **MCP Clients** on **Blocked**, and **AI Assistant** on **Never**. The other **AI Assistant** choices are for the assistant alone, and a client is not asked about under **Ask Each Time**.
 
 Read Only stops statements that write. A function the connection's login may call that reads files on the server still runs, so give such a connection a login without that privilege.
 
@@ -595,7 +595,7 @@ The 11 tools are `list_connections`, `connect`, `list_databases`, `list_schemas`
 
 ## TablePro account
 
-TablePro for Linux is licensed as the macOS app is: the same plans and accounts, and a license covers 3 devices at a time, Mac or Linux. Signing in uses your plan on this computer; everything else works without an account ([ADR 0038](docs/decisions/0038-account-page-and-license-ask.md), [ADR 0042](docs/decisions/0042-account-page-lists-this-platforms-features.md)).
+TablePro for Linux is licensed as the macOS app is: the same plans and accounts, and a license covers 3 devices at a time. Signing in uses your plan on this computer; everything else works without an account ([ADR 0038](docs/decisions/0038-account-page-and-license-ask.md), [ADR 0042](docs/decisions/0042-account-page-lists-this-platforms-features.md)).
 
 **Preferences > Account > Sign In** opens `account.tablepro.app` in your browser, which sends you back to TablePro once you approve. The page lists your plan, your devices with **Remove**, and your teams. A computer that never reaches the internet imports an offline file made for the Machine ID the page shows. What is sent, and when: [Privacy](#privacy).
 

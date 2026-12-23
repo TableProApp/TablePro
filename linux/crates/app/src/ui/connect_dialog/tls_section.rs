@@ -341,7 +341,7 @@ impl TlsSection {
     fn file_subtitle(&self, slot: CertificateSlot) -> String {
         match self.slot(slot).borrow().as_deref() {
             Some(path) => path.display().to_string(),
-            None if slot == CertificateSlot::Ca => crate::i18n::gettext("The system's certificate authorities"),
+            None if slot == CertificateSlot::Ca => crate::i18n::gettext("The system’s certificate authorities"),
             None => crate::i18n::gettext("None"),
         }
     }

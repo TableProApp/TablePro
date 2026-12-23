@@ -74,7 +74,7 @@ klist
 ```
 
 - **`KRB5KDC_ERR_S_PRINCIPAL_UNKNOWN`**: the server's service principal, `MSSQLSvc/<host>:<port>`, is built from the host and port you typed, and looked up in the default realm only (`default_realm` in `/etc/krb5.conf`). Type the host name the SPN is registered for, not an IP address or a CNAME. A server in another realm works only when your KDC answers with a referral, as Active Directory does inside a forest.
-- **No ticket, or an expired one**: run `kinit` again, then Retry.
+- **No ticket, or an expired one**: run `kinit` again, then Try Again.
 
 ## Flatpak connections
 

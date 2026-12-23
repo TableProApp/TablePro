@@ -144,7 +144,7 @@ internal static class CellValueViewer
         Grid.SetColumn(copy, 1);
         copy.VerticalAlignment = VerticalAlignment.Center;
         top.Children.Add(copy);
-        var content = new StackPanel { Spacing = 8, Width = ViewerWidth };
+        var content = new StackPanel { Spacing = 8 };
         content.Children.Add(top);
         content.Children.Add(notice);
         content.Children.Add(image);
@@ -154,7 +154,8 @@ internal static class CellValueViewer
         {
             RequestedTheme = owner.ActualTheme,
             Title = Strings.Format("ValueViewerTitle", value.Column),
-            Content = content,
+            // As wide as the dialog lets it be, whichever view shows.
+            Content = new FieldGrid { Children = { content } },
             CloseButtonText = Strings.Get("ValueViewerClose"),
             DefaultButton = ContentDialogButton.Close,
         };

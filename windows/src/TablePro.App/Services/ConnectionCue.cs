@@ -1,8 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
 using TablePro.Interop;
 using Windows.UI;
 
@@ -48,7 +48,8 @@ internal static class ConnectionCue
         }
     }
 
-    // A dot in each tag's colour beside its name, read as one environment label; null for a connection with no tags.
+    // A dot in each tag's colour beside its name, one line that trims at its end and reads as one environment label;
+    // null for a connection with no tags.
     public static FrameworkElement? Label(IReadOnlyList<ConnectionTag> tags, ElementTheme theme)
     {
         ArgumentNullException.ThrowIfNull(tags);
@@ -57,38 +58,29 @@ internal static class ConnectionCue
             return null;
         }
 
-        var label = new StackPanel
+        var names = Strings.List(tags.Select(tag => tag.Name));
+        var label = new TextBlock
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 12,
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
         };
         foreach (var tag in tags)
         {
-            var chip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            var dot = new Ellipse { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
-            if (EngineIcons.Brush(theme, tag.Color) is { } brush)
+            label.Inlines.Add(new Run
             {
-                dot.Fill = brush;
-            }
-            else
-            {
-                dot.Fill = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
-            }
-
-            chip.Children.Add(dot);
-            chip.Children.Add(new TextBlock
-            {
-                Text = tag.Name,
-                VerticalAlignment = VerticalAlignment.Center,
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                Text = "●",
+                Foreground = EngineIcons.Brush(theme, tag.Color)
+                    ?? (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
             });
-            label.Children.Add(chip);
+            var last = ReferenceEquals(tag, tags[^1]);
+            label.Inlines.Add(new Run { Text = " " + tag.Name + (last ? string.Empty : "   ") });
         }
 
-        AutomationProperties.SetName(
-            label, Strings.Format("EnvironmentLabel", Strings.List(tags.Select(tag => tag.Name))));
+        ToolTipService.SetToolTip(label, names);
+        AutomationProperties.SetName(label, Strings.Format("EnvironmentLabel", names));
         AutomationProperties.SetAutomationId(label, "EnvironmentLabel");
         return label;
     }

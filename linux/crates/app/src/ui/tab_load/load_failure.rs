@@ -31,10 +31,10 @@ impl LoadFailure {
                 crate::ui::error_text::operation_error_message(error)
             }
             Self::NoColumns => crate::i18n::gettext(
-                "This table has no columns you can read. It may have been dropped, or your account can't read it.",
+                "This table has no columns you can read. It may have been dropped, or your account can’t read it.",
             ),
             Self::ColumnsChanged => crate::i18n::gettext(
-                "The table's columns changed while its rows were read. Try again to read it as it is now.",
+                "The table’s columns changed while its rows were read. Try again to read it as it is now.",
             ),
             Self::KeyMissing => {
                 crate::i18n::gettext("This key no longer exists. It may have been deleted or renamed, or it expired.")
@@ -92,7 +92,7 @@ mod tests {
     fn no_columns_failure_message() {
         assert_eq!(
             LoadFailure::NoColumns.message(),
-            "This table has no columns you can read. It may have been dropped, or your account can't read it."
+            "This table has no columns you can read. It may have been dropped, or your account can’t read it."
         );
         assert_eq!(LoadFailure::NoColumns.category(), None);
     }

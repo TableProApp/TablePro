@@ -835,7 +835,7 @@ fn undo_that_fails_says_so() {
     toast(&harness.window, "1 query deleted").expect("Undo").emit_clicked();
 
     let window: gtk::Widget = harness.window.clone().upcast();
-    wait_until(WAIT, || has_label(&window, "The queries could not be restored.")).expect("a toast");
+    wait_until(WAIT, || has_label(&window, "The queries could not be restored")).expect("a toast");
 }
 
 #[gtk4::test]
