@@ -98,8 +98,6 @@ impl SavedConnectionEditor {
             .try_write(id, move |entry| {
                 let form = SavedConnection {
                     last_opened_at: entry.last_opened_at,
-                    color: entry.color,
-                    group_id: entry.group_id,
                     project_id: entry.project_id,
                     order: entry.order,
                     ..connection
@@ -1002,13 +1000,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_keeps_colour_group_and_recency_from_the_list() {
+    async fn update_takes_colour_and_group_and_keeps_recency_from_the_list() {
         let fixture = fixture().await;
+        let archive = fixture
+            .store
+            .create_group_blocking(ConnectionGroup::new(group_name("Archive"), None))
+            .expect("a group");
         let edited = SavedConnection {
             host: "db2.example.com".to_owned(),
             last_opened_at: None,
-            color: None,
-            group_id: None,
+            color: Some(ConnectionColor::Blue),
+            group_id: Some(archive.id),
             order: 0,
             ..fixture.saved.clone()
         };
@@ -1021,8 +1023,8 @@ mod tests {
 
         assert_eq!(saved.host, "db2.example.com");
         assert_eq!(saved.last_opened_at, fixture.saved.last_opened_at);
-        assert_eq!(saved.color, fixture.saved.color);
-        assert_eq!(saved.group_id, fixture.saved.group_id);
+        assert_eq!(saved.color, Some(ConnectionColor::Blue));
+        assert_eq!(saved.group_id, Some(archive.id));
     }
 
     #[tokio::test]

@@ -122,6 +122,29 @@ impl SessionWindow {
             return;
         }
         let context = &state.context;
+        let mut groups: Vec<(Uuid, String)> = state
+            .services
+            .saved_connections
+            .outline()
+            .groups()
+            .into_iter()
+            .map(|(id, label, _)| (id, label))
+            .collect();
+        if let ConnectDialogMode::Edit(saved) = &mode
+            && let Some(group_id) = saved.group_id
+            && !groups.iter().any(|(id, _)| *id == group_id)
+        {
+            let label = state.services.saved_connections.group_label(saved).or_else(|| {
+                state
+                    .services
+                    .saved_connections
+                    .group(group_id)
+                    .map(|group| group.name.shown())
+            });
+            if let Some(label) = label {
+                groups.push((group_id, label));
+            }
+        }
         let dialog = ConnectDialog::new(ConnectDialogInit {
             drivers: context.drivers.clone(),
             connector: context.connector.clone(),
@@ -134,6 +157,7 @@ impl SessionWindow {
                 .active_project()
                 .map(|project| project.id),
             tags: state.services.saved_connections.tags(),
+            groups: std::sync::Arc::from(groups),
             remembered_driver: state.services.settings.connect_dialog_driver(),
             ai_assistant: state.services.settings.ai_provider().is_some(),
             ssh_environment: ssh,

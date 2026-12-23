@@ -10,7 +10,8 @@ use tablepro_core::{
 };
 use tablepro_session::RequestTarget;
 use tablepro_storage::{
-    ConnectionIcon, FileEdit, LibraryIcon, SavedConnection, SavedSshAuth, SavedSshConfig, offers_file_access,
+    ConnectionColor, ConnectionIcon, FileEdit, LibraryIcon, SavedConnection, SavedSshAuth, SavedSshConfig,
+    offers_file_access,
 };
 use uuid::Uuid;
 
@@ -139,6 +140,8 @@ pub struct ConnectForm {
     pub allows_file_access: bool,
     /// The ids of the tags ticked in the Appearance group.
     pub tags: Vec<Uuid>,
+    pub color: Option<ConnectionColor>,
+    pub group_id: Option<Uuid>,
     pub icon: Option<ConnectionIcon>,
     /// The engine's own options, kept across a look at another driver
     /// and sent only where the driver offers them.
@@ -175,6 +178,8 @@ impl ConnectForm {
             file: None,
             allows_file_access: false,
             tags: Vec::new(),
+            color: None,
+            group_id: None,
             icon: None,
             options: NetworkOptions::default(),
         }
@@ -192,6 +197,8 @@ impl ConnectForm {
         form.ai_policy = saved.ai_policy.or_app_default(AiPolicy::Ask);
         form.query_timeout_secs = saved.query_timeout_secs;
         form.tags.clone_from(&saved.tags);
+        form.color = saved.color;
+        form.group_id = saved.group_id;
         form.icon = saved.icon.as_ref().and_then(LibraryIcon::named);
         if caps.is_file_based() {
             form.file = FileEndpoint::open_existing(PathBuf::from(&saved.database)).ok();
@@ -427,6 +434,8 @@ impl ConnectForm {
         form.ai_policy = current.ai_policy;
         form.query_timeout_secs = current.query_timeout_secs;
         form.tags.clone_from(&current.tags);
+        form.color = current.color;
+        form.group_id = current.group_id;
         form.icon = current.icon;
         form.remember_password = current.remember_password;
         // A file the URL opens read-only is held to it by Safe Mode, which the engine enforces for a file.
@@ -513,9 +522,9 @@ impl ConnectForm {
         }
     }
 
-    /// The entry a successful connect writes. Colour, group and the
-    /// last-opened time come from the entry it replaces, because this
-    /// form does not show them; its tags and icon are the form's.
+    /// The entry a successful connect writes. The last-opened time
+    /// comes from the entry it replaces; colour, group, tags and icon
+    /// are the form's.
     pub fn saved_connection(
         &self,
         caps: &DriverCapabilities,
@@ -581,8 +590,8 @@ impl ConnectForm {
             auth_mode,
             ssh: edited_tunnel(valid, existing.and_then(|saved| saved.ssh.as_ref())),
             last_opened_at: existing.and_then(|saved| saved.last_opened_at),
-            color: existing.and_then(|saved| saved.color),
-            group_id: existing.and_then(|saved| saved.group_id),
+            color: self.color,
+            group_id: self.group_id,
             project_id: existing.and_then(|saved| saved.project_id),
             order: existing.map_or(0, |saved| saved.order),
             tags: self.tags.clone(),
@@ -1478,6 +1487,30 @@ mod tests {
         let written = untagged.saved_connection(postgres(), &valid, saved.id, Some(&saved));
         assert!(written.tags.is_empty(), "the entry's tags came back over the form's");
         assert_eq!(written.icon, None);
+    }
+
+    #[test]
+    fn the_colour_and_group_go_through_the_form_and_back() {
+        let group_id = Uuid::new_v4();
+        let saved = SavedConnection {
+            color: Some(ConnectionColor::Teal),
+            group_id: Some(group_id),
+            ..saved_from(&filled("postgres", postgres()), postgres())
+        };
+
+        let form = ConnectForm::from_saved(&saved, postgres());
+        assert_eq!(form.color, Some(ConnectionColor::Teal));
+        assert_eq!(form.group_id, Some(group_id));
+
+        let changed = ConnectForm {
+            color: Some(ConnectionColor::Purple),
+            group_id: None,
+            ..form
+        };
+        let valid = changed.validate(postgres()).expect("valid");
+        let written = changed.saved_connection(postgres(), &valid, saved.id, Some(&saved));
+        assert_eq!(written.color, Some(ConnectionColor::Purple));
+        assert_eq!(written.group_id, None);
     }
 
     #[test]

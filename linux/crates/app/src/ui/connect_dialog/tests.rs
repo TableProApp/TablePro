@@ -31,6 +31,7 @@ struct Options {
     prefill: Option<ConnectPrefill>,
     mode: ConnectDialogMode,
     tags: Vec<tablepro_storage::ConnectionTag>,
+    groups: Vec<tablepro_storage::ConnectionGroup>,
     ai_assistant: bool,
     new_project: Option<uuid::Uuid>,
 }
@@ -45,6 +46,7 @@ impl Default for Options {
             prefill: None,
             mode: ConnectDialogMode::Create,
             tags: Vec::new(),
+            groups: Vec::new(),
             ai_assistant: false,
             new_project: None,
         }
@@ -82,15 +84,22 @@ fn open(options: Options) -> Harness {
         version: u32,
         connections: &'a [SavedConnection],
         tags: &'a [tablepro_storage::ConnectionTag],
+        groups: &'a [tablepro_storage::ConnectionGroup],
     }
     let seeded = Seeded {
         version: 1,
         connections: &options.saved,
         tags: &options.tags,
+        groups: &options.groups,
     };
     let file = store.path().to_owned();
     std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
     std::fs::write(&file, serde_json::to_vec(&seeded).expect("the list")).expect("the file");
+    let group_choices: Vec<(Uuid, String)> = options
+        .groups
+        .iter()
+        .map(|group| (group.id, group.name.shown()))
+        .collect();
     let vault = Arc::new(tablepro_test_support::FakeSecretVault::new());
     let dialog = ConnectDialog::new(ConnectDialogInit {
         drivers: registry(),
@@ -100,6 +109,7 @@ fn open(options: Options) -> Harness {
         saved_connections: Arc::from(options.saved),
         new_project: options.new_project,
         tags: Arc::from(options.tags),
+        groups: Arc::from(group_choices),
         remembered_driver: options.remembered.to_owned(),
         ai_assistant: options.ai_assistant,
         ssh_environment: options.environment,
@@ -388,6 +398,7 @@ fn the_encryption_row_follows_the_default_until_a_mode_is_picked() {
 fn a_described_choice_shows_its_whole_value() {
     let harness = dialog();
     let window = present(&harness.dialog);
+    harness.dialog.show_subpage("network");
     let ssh = harness.dialog.imp().ssh_section.get();
     ssh.enable();
     let rows = [
@@ -566,10 +577,12 @@ fn duckdb_in_motherduck_is_never_tested_as_its_old_file() {
 
     imp.test_button.emit_clicked();
 
+    assert!(imp.test_error_group.is_visible());
     assert_eq!(
-        imp.toasts.borrow().as_slice(),
-        [crate::ui::error_text::config_message(&ConfigError::DuckDbNotAFile)]
+        imp.test_error_row.subtitle().as_deref(),
+        Some(crate::ui::error_text::config_message(&ConfigError::DuckDbNotAFile).as_str())
     );
+    assert!(imp.toasts.borrow().is_empty());
     assert!(!imp.testing.get());
 }
 
@@ -601,10 +614,12 @@ fn duckdb_on_the_ssh_host_is_never_tested_as_a_local_file() {
 
     imp.test_button.emit_clicked();
 
+    assert!(imp.test_error_group.is_visible());
     assert_eq!(
-        imp.toasts.borrow().as_slice(),
-        [crate::ui::error_text::config_message(&ConfigError::RemoteFileOverSsh)]
+        imp.test_error_row.subtitle().as_deref(),
+        Some(crate::ui::error_text::config_message(&ConfigError::RemoteFileOverSsh).as_str())
     );
+    assert!(imp.toasts.borrow().is_empty());
     assert!(!imp.testing.get());
 }
 
@@ -633,7 +648,9 @@ fn a_form_left_on_a_file_a_sync_moved_the_entry_off_is_not_tested() {
 
     imp.test_button.emit_clicked();
 
-    assert_eq!(imp.toasts.borrow().as_slice(), [FILE_MOVED]);
+    assert!(imp.test_error_group.is_visible());
+    assert_eq!(imp.test_error_row.subtitle().as_deref(), Some(FILE_MOVED));
+    assert!(imp.toasts.borrow().is_empty());
     assert!(!imp.testing.get());
 }
 
@@ -667,11 +684,14 @@ fn a_form_left_on_a_file_a_sync_gave_another_engine_is_neither_tested_nor_saved(
         let log = SignalLog::connect(&harness.dialog, "saved", |_| ());
 
         imp.test_button.emit_clicked();
-        let tested = imp.toasts.take();
+        let tested = imp.test_error_row.subtitle().map(|text| text.to_string());
+        let test_toasts = imp.toasts.take();
         imp.connect_button.emit_clicked();
         wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the reason");
 
-        assert_eq!(tested, [FILE_MOVED], "{shown:?}");
+        assert!(imp.test_error_group.is_visible(), "{shown:?}");
+        assert_eq!(tested.as_deref(), Some(FILE_MOVED), "{shown:?}");
+        assert!(test_toasts.is_empty(), "{shown:?}");
         assert!(!imp.testing.get(), "{shown:?}");
         assert_eq!(imp.toasts.borrow().as_slice(), [FILE_MOVED], "{shown:?}");
         assert_eq!(log.count(), 0, "{shown:?}");
@@ -1220,6 +1240,7 @@ fn test_button_stop_cancels_establish() {
     assert_eq!(imp.test_button.label().as_deref(), Some("Test"));
     crate::test_support::drain_main_context();
     assert!(imp.toasts.borrow().is_empty(), "a stopped test reported something");
+    assert!(!imp.test_error_group.is_visible(), "a stopped test showed an error");
 }
 
 #[gtk4::test]
@@ -1254,10 +1275,25 @@ fn a_failed_test_names_the_problem() {
     let imp = harness.dialog.imp();
 
     imp.test_button.emit_clicked();
-    wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the test result");
+    wait_until(WAIT, || imp.test_error_group.is_visible()).expect("the inline test error");
 
-    let toast = imp.toasts.borrow()[0].clone();
-    assert!(toast.contains("CA certificate"), "{toast}");
+    assert!(imp.toasts.borrow().is_empty(), "failed test used a toast");
+    let message = imp.test_error_row.subtitle().expect("an error message");
+    assert!(message.contains("CA certificate"), "{message}");
+    assert!(imp.test_error_remedy_button.is_visible());
+    assert_eq!(
+        imp.test_error_remedy_button.label().as_deref(),
+        Some("Choose CA Certificate…")
+    );
+    assert!(imp.test_error_details_label.is_selectable());
+    assert!(imp.test_error_details_label.label().contains("unknown issuer"));
+    assert!(!imp.test_error_details_revealer.reveals_child());
+    imp.test_error_details_button.set_active(true);
+    assert!(imp.test_error_details_revealer.reveals_child());
+
+    imp.test_error_remedy_button.emit_clicked();
+    assert_eq!(harness.dialog.visible_page_tag().as_deref(), Some("network"));
+    assert!(imp.tls_section.imp().certificates_row.is_expanded());
 }
 
 #[gtk4::test]
@@ -1349,6 +1385,7 @@ fn the_encryption_remedy_focuses_the_mode_even_with_tls_off() {
         .expect("SQL Server can turn TLS off") as u32;
     section.imp().encryption_row.set_selected(disable);
     let row = section.imp().encryption_row.get();
+    harness.dialog.show_subpage("network");
     wait_until(WAIT, || row.is_mapped()).expect("the dialog never showed the encryption row");
 
     harness.dialog.reveal_field(remedy_field(TlsRemedy::ChangeEncryption));
@@ -1425,6 +1462,8 @@ fn every_row_has_an_accessible_name() {
     let imp = harness.dialog.imp();
     let tls = imp.tls_section.imp();
     let rows: Vec<gtk4::Widget> = vec![
+        imp.engine_url_row.get().upcast(),
+        imp.test_error_row.get().upcast(),
         imp.name_row.get().upcast(),
         imp.driver_row.get().upcast(),
         imp.host_row.get().upcast(),
@@ -1435,6 +1474,13 @@ fn every_row_has_an_accessible_name() {
         imp.username_row.get().upcast(),
         imp.password_row.get().upcast(),
         imp.remember_row.get().upcast(),
+        imp.color_row.get().upcast(),
+        imp.group_row.get().upcast(),
+        imp.icon_row.get().upcast(),
+        imp.tags_row.get().upcast(),
+        imp.network_nav_row.get().upcast(),
+        imp.safety_nav_row.get().upcast(),
+        imp.advanced_nav_row.get().upcast(),
         imp.safe_mode_row.get().upcast(),
         imp.external_access_row.get().upcast(),
         imp.ai_policy_row.get().upcast(),
@@ -2034,4 +2080,204 @@ fn a_saved_form_keeps_what_the_form_does_not_show() {
         (edited.details, edited.device, edited.unknown),
         (saved.details, saved.device, saved.unknown)
     );
+}
+
+fn stack_tags(dialog: &ConnectDialog) -> Vec<String> {
+    let stack = dialog.imp().navigation.navigation_stack();
+    (0..stack.n_items())
+        .filter_map(|at| stack.item(at).and_downcast::<adw::NavigationPage>())
+        .filter_map(|page| page.tag().map(|tag| tag.to_string()))
+        .collect()
+}
+
+fn group(name: &str) -> tablepro_storage::ConnectionGroup {
+    tablepro_storage::ConnectionGroup::new(
+        tablepro_storage::ConnectionGroupName::new(name).expect("a group name"),
+        None,
+    )
+}
+
+fn pick_color(dialog: &ConnectDialog, color: Option<tablepro_storage::ConnectionColor>) {
+    let position = color
+        .and_then(|color| {
+            tablepro_storage::ConnectionColor::ALL
+                .iter()
+                .position(|candidate| *candidate == color)
+        })
+        .map_or(0, |at| at + 1);
+    dialog
+        .imp()
+        .color_row
+        .set_selected(u32::try_from(position).expect("a position"));
+}
+
+#[gtk4::test]
+fn a_failed_test_clears_on_edit_engine_switch_and_retest() {
+    let fail = || {
+        FakeEstablish::Fail(ConnectError::Driver(DriverError::Tls {
+            failure: TlsFailure::UnknownIssuer,
+            detail: "unknown issuer".to_owned(),
+        }))
+    };
+    let harness = open(Options {
+        connector: FakeConnector::new([
+            fail(),
+            fail(),
+            fail(),
+            FakeEstablish::Connect(ConnectionScript::default()),
+        ]),
+        ..Options::default()
+    });
+    fill_network(&harness.dialog);
+    let imp = harness.dialog.imp();
+
+    imp.test_button.emit_clicked();
+    wait_until(WAIT, || imp.test_error_group.is_visible()).expect("first failure");
+    imp.host_row.set_text("db2.example.com");
+    assert!(!imp.test_error_group.is_visible(), "editing host left stale error");
+
+    imp.test_button.emit_clicked();
+    wait_until(WAIT, || imp.test_error_group.is_visible()).expect("second failure");
+    select(&harness.dialog, "mysql");
+    assert!(!imp.test_error_group.is_visible(), "switching engine left stale error");
+
+    imp.test_button.emit_clicked();
+    wait_until(WAIT, || imp.test_error_group.is_visible()).expect("third failure");
+    imp.test_button.emit_clicked();
+    wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("re-test success");
+    assert!(!imp.test_error_group.is_visible(), "re-test success left stale error");
+    assert_eq!(imp.toasts.borrow().as_slice(), ["Connection works"]);
+}
+
+#[gtk4::test]
+fn the_engine_page_opens_for_create_and_is_skipped_for_edit_prefill_and_url() {
+    let create = dialog();
+    assert_eq!(stack_tags(&create.dialog), ["engine"]);
+    let mysql_row = create
+        .dialog
+        .imp()
+        .engine_rows
+        .borrow()
+        .iter()
+        .find(|(id, _)| id == "mysql")
+        .map(|(_, row)| row.clone())
+        .expect("a MySQL row");
+    ActionRowExt::activate(&mysql_row);
+    assert_eq!(create.dialog.form().driver_id, "mysql");
+    assert_eq!(stack_tags(&create.dialog), ["engine", "main"]);
+
+    let saved = shop();
+    let edit = open(Options {
+        saved: vec![saved.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(saved.clone())),
+        ..Options::default()
+    });
+    assert_eq!(stack_tags(&edit.dialog), ["main"]);
+
+    let prefilled = open(Options {
+        prefill: Some(ConnectPrefill {
+            connection: saved,
+            password: None,
+        }),
+        ..Options::default()
+    });
+    assert_eq!(stack_tags(&prefilled.dialog), ["engine", "main"]);
+
+    let from_url = dialog();
+    let url = tablepro_core::connection_url::parse("postgresql://ada@db.example.com/shop").expect("a URL");
+    from_url.dialog.fill_from_link(url);
+    assert_eq!(stack_tags(&from_url.dialog), ["engine", "main"]);
+}
+
+#[gtk4::test]
+fn subpages_open_from_their_rows_and_network_hides_for_files() {
+    let harness = dialog();
+    harness.dialog.show_main_page();
+    let imp = harness.dialog.imp();
+
+    for (row, tag) in [
+        (&imp.network_nav_row, "network"),
+        (&imp.safety_nav_row, "safety"),
+        (&imp.advanced_nav_row, "advanced"),
+    ] {
+        ActionRowExt::activate(&**row);
+        assert_eq!(harness.dialog.visible_page_tag().as_deref(), Some(tag));
+        harness.dialog.show_main_page();
+    }
+    assert!(imp.network_nav_row.is_visible());
+
+    ActionRowExt::activate(&*imp.network_nav_row);
+    select(&harness.dialog, "sqlite");
+    assert!(!imp.network_nav_row.is_visible());
+    assert_eq!(harness.dialog.visible_page_tag().as_deref(), Some("main"));
+}
+
+#[gtk4::test]
+fn colour_and_group_persist_on_create_and_edit() {
+    let (work, archive) = (group("Work"), group("Archive"));
+    let create = open(Options {
+        groups: vec![work.clone(), archive.clone()],
+        ..Options::default()
+    });
+    let _window = present(&create.dialog);
+    create.dialog.show_main_page();
+    fill_network(&create.dialog);
+    pick_color(&create.dialog, Some(tablepro_storage::ConnectionColor::Blue));
+    create.dialog.imp().group_row.set_selected(1);
+    let submissions = SignalLog::connect(&create.dialog, "submitted", |values| {
+        values[1].get::<ConnectSubmission>().expect("a submission")
+    });
+
+    without_criticals(|| create.dialog.imp().connect_button.emit_clicked());
+
+    let created = submissions.take().remove(0).pending_save.connection;
+    assert_eq!(created.color, Some(tablepro_storage::ConnectionColor::Blue));
+    assert_eq!(created.group_id, Some(work.id));
+
+    let edit = open(Options {
+        groups: vec![work.clone(), archive.clone()],
+        saved: vec![created.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(created)),
+        ..Options::default()
+    });
+    let _edit_window = present(&edit.dialog);
+    let imp = edit.dialog.imp();
+    assert_eq!(
+        edit.dialog.picked_color(),
+        Some(tablepro_storage::ConnectionColor::Blue)
+    );
+    assert_eq!(edit.dialog.picked_group(), Some(work.id));
+    pick_color(&edit.dialog, Some(tablepro_storage::ConnectionColor::Teal));
+    imp.group_row.set_selected(2);
+    let log = SignalLog::connect(&edit.dialog, "saved", |_| ());
+
+    without_criticals(|| {
+        imp.connect_button.emit_clicked();
+        wait_until(WAIT, || log.count() == 1).expect("the save");
+    });
+
+    let stored = edit.store.load_blocking().expect("the list");
+    assert_eq!(stored[0].color, Some(tablepro_storage::ConnectionColor::Teal));
+    assert_eq!(stored[0].group_id, Some(archive.id));
+}
+
+#[gtk4::test]
+fn an_edit_keeps_a_missing_group_until_another_is_picked() {
+    let missing = Uuid::new_v4();
+    let archive = group("Archive");
+    let saved = SavedConnection {
+        group_id: Some(missing),
+        ..shop()
+    };
+    let harness = open(Options {
+        groups: vec![archive.clone()],
+        saved: vec![saved.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(saved)),
+        ..Options::default()
+    });
+
+    assert_eq!(harness.dialog.imp().group_row.selected(), 0);
+    assert_eq!(harness.dialog.picked_group(), Some(missing));
+    harness.dialog.imp().group_row.set_selected(1);
+    assert_eq!(harness.dialog.picked_group(), Some(archive.id));
 }

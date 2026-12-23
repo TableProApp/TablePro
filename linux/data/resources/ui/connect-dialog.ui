@@ -4,262 +4,529 @@
   <requires lib="libadwaita" version="1.9"/>
   <template class="TableProConnectDialog" parent="AdwDialog">
     <property name="title" translatable="yes">Connect</property>
-    <property name="content-width">480</property>
+    <property name="content-width">520</property>
     <property name="content-height">720</property>
     <property name="default-widget">connect_button</property>
     <property name="child">
-      <object class="AdwToolbarView">
-        <child type="top">
-          <object class="AdwHeaderBar">
-            <child type="start">
-              <object class="GtkButton" id="test_button">
-                <property name="label" translatable="yes">Test</property>
-                <property name="tooltip-text" translatable="yes">Connect Once to Check the Settings</property>
-              </object>
-            </child>
-            <child type="end">
-              <object class="GtkButton" id="connect_button">
-                <property name="label" translatable="yes">Connect</property>
-                <style>
-                  <class name="suggested-action"/>
-                </style>
-              </object>
-            </child>
-          </object>
-        </child>
-        <property name="content">
-          <object class="AdwToastOverlay" id="toast_overlay">
-            <property name="child">
-              <object class="AdwPreferencesPage">
-                <child>
-                  <!-- Fills the rows below and is cleared, so a password in it is never kept here. -->
-                  <object class="AdwPreferencesGroup" id="url_group">
-                    <property name="description" translatable="yes">Paste a URL such as postgresql://user@host:5432/database to fill in the fields below</property>
-                    <child>
-                      <object class="AdwEntryRow" id="url_row">
-                        <property name="title" translatable="yes">Connection URL</property>
-                        <property name="show-apply-button">true</property>
-                        <property name="input-purpose">url</property>
-                        <property name="input-hints">no-spellcheck | no-emoji</property>
-                        <property name="activates-default">false</property>
-                        <!-- Undo would bring a cleared password back. -->
-                        <property name="enable-undo">false</property>
-                      </object>
+      <object class="AdwToastOverlay" id="toast_overlay">
+        <property name="child">
+          <object class="AdwNavigationView" id="navigation">
+            <child>
+              <object class="AdwNavigationPage" id="engine_page">
+                <property name="tag">engine</property>
+                <property name="title" translatable="yes">New Connection</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar"/>
                     </child>
-                  </object>
-                </child>
-                <child>
-                  <object class="AdwPreferencesGroup">
-                    <property name="title" translatable="yes">Connection</property>
-                    <child>
-                      <!-- Left empty, the list names the connection by
-                           where it connects. -->
-                      <object class="AdwEntryRow" id="name_row">
-                        <property name="title" translatable="yes">Name</property>
-                        <property name="activates-default">true</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="AdwComboRow" id="driver_row">
-                        <property name="title" translatable="yes">Driver</property>
-                        <property name="model">
-                          <object class="GtkStringList" id="driver_names"/>
-                        </property>
-                      </object>
-                    </child>
-                    <child>
-                      <!-- Shown for an engine whose client reaches a server on this computer through its Unix-domain socket. -->
-                      <object class="AdwSwitchRow" id="socket_row">
-                        <property name="title" translatable="yes">Unix Socket</property>
-                        <property name="subtitle" translatable="yes">Connect to a server on this computer through its socket</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="AdwEntryRow" id="host_row">
-                        <property name="title" translatable="yes">Host</property>
-                        <property name="activates-default">true</property>
-                      </object>
-                    </child>
-                    <child>
-                      <!-- Shown for an engine that finds its servers from
-                           a DNS seed list, as mongodb+srv:// does. -->
-                      <object class="AdwSwitchRow" id="seed_list_row">
-                        <property name="title" translatable="yes">DNS Seed List</property>
-                        <property name="subtitle" translatable="yes">Find the servers from the host’s SRV record, as mongodb+srv:// does</property>
-                      </object>
-                    </child>
-                    <child>
-                      <!-- A replica set's members besides the host, for the client to find the set from. -->
-                      <object class="AdwEntryRow" id="more_hosts_row">
-                        <property name="title" translatable="yes">Other Hosts (optional)</property>
-                        <property name="tooltip-text" translatable="yes">Each as host:port, separated by commas</property>
-                        <property name="activates-default">true</property>
-                        <property name="input-hints">no-spellcheck | no-emoji</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="AdwEntryRow" id="replica_set_row">
-                        <property name="title" translatable="yes">Replica Set (optional)</property>
-                        <property name="activates-default">true</property>
-                        <property name="input-hints">no-spellcheck | no-emoji</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="AdwSpinRow" id="port_row">
-                        <property name="title" translatable="yes">Port</property>
-                        <property name="adjustment">
-                          <object class="GtkAdjustment">
-                            <property name="lower">1</property>
-                            <property name="upper">65535</property>
-                            <property name="value">5432</property>
-                            <property name="step-increment">1</property>
-                            <property name="page-increment">10</property>
-                          </object>
-                        </property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="AdwEntryRow" id="database_row">
-                        <property name="title" translatable="yes">Database</property>
-                        <property name="activates-default">true</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="TableProDatabaseFileRow" id="file_row"/>
-                    </child>
-                    <child>
-                      <!-- A view, trigger or default in the file is SQL its author wrote, so it reaches no other file unless this is on. -->
-                      <object class="AdwSwitchRow" id="file_access_row">
-                        <property name="title" translatable="yes">Allow File Access</property>
-                        <property name="subtitle" translatable="yes">Let SQL read and write files outside this database</property>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-                <child>
-                  <object class="AdwPreferencesGroup" id="auth_group">
-                    <property name="title" translatable="yes">Authentication</property>
-                    <child>
-                      <object class="AdwComboRow" id="auth_mode_row">
-                        <property name="title" translatable="yes">Method</property>
-                        <property name="model">
-                          <object class="GtkStringList" id="auth_mode_names"/>
-                        </property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="AdwEntryRow" id="username_row">
-                        <property name="title" translatable="yes">Username</property>
-                        <property name="activates-default">true</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="AdwPasswordEntryRow" id="password_row">
-                        <property name="title" translatable="yes">Password</property>
-                        <property name="activates-default">true</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="AdwEntryRow" id="auth_database_row">
-                        <property name="title" translatable="yes">Authentication Database (optional)</property>
-                        <property name="activates-default">true</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="AdwSwitchRow" id="remember_row">
-                        <property name="title" translatable="yes">Remember Password</property>
-                        <property name="subtitle" translatable="yes">Keep it in the keyring; otherwise it is asked for at each connect</property>
-                        <property name="active">true</property>
-                      </object>
-                    </child>
-                    <child>
-                      <!-- libpq's channel_binding=require: a server in the middle cannot take the password. -->
-                      <object class="AdwSwitchRow" id="binding_row">
-                        <property name="title" translatable="yes">Require Channel Binding</property>
-                        <property name="subtitle" translatable="yes">Log in only when the server binds the login to its TLS certificate</property>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-                <child>
-                  <object class="TableProTlsSection" id="tls_section"/>
-                </child>
-                <child>
-                  <object class="TableProSshSection" id="ssh_section"/>
-                </child>
-                <child>
-                  <object class="AdwPreferencesGroup">
-                    <property name="title" translatable="yes">Options</property>
-                    <child>
-                      <object class="AdwComboRow" id="safe_mode_row">
-                        <property name="title" translatable="yes">Safe Mode</property>
-                        <property name="model">
-                          <object class="GtkStringList" id="safe_mode_names"/>
-                        </property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="AdwComboRow" id="external_access_row">
-                        <property name="title" translatable="yes">External Clients</property>
-                        <property name="model">
-                          <object class="GtkStringList" id="external_access_names"/>
-                        </property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="AdwComboRow" id="ai_policy_row">
-                        <property name="title" translatable="yes">AI Assistant</property>
-                        <property name="model">
-                          <object class="GtkStringList" id="ai_policy_names"/>
-                        </property>
-                      </object>
-                    </child>
-                    <child>
-                      <!-- Off follows the query timeout in Preferences. -->
-                      <object class="AdwExpanderRow" id="query_timeout_row">
-                        <property name="title" translatable="yes">Custom Query Timeout</property>
-                        <property name="subtitle" translatable="yes">Use a timeout for editor queries on this connection instead of the one in Preferences</property>
-                        <property name="show-enable-switch">True</property>
-                        <property name="enable-expansion">False</property>
+                    <property name="content">
+                      <object class="AdwPreferencesPage">
                         <child>
-                          <object class="AdwSpinRow" id="query_timeout_seconds_row">
-                            <property name="title" translatable="yes">Query Timeout (seconds)</property>
-                            <property name="subtitle" translatable="yes">Set to 0 to disable</property>
-                            <property name="adjustment">
-                              <object class="GtkAdjustment">
-                                <property name="lower">0</property>
-                                <property name="upper">3600</property>
-                                <property name="value">60</property>
-                                <property name="step-increment">5</property>
-                                <property name="page-increment">60</property>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Quick Setup</property>
+                            <child>
+                              <object class="AdwActionRow" id="engine_url_row">
+                                <property name="title" translatable="yes">Paste Connection URL…</property>
+                                <property name="subtitle" translatable="yes">Fill in a connection from a postgresql://, mysql://, or other URL</property>
+                                <property name="activatable">true</property>
+                                <child type="prefix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">web-browser-symbolic</property>
+                                    <property name="accessible-role">presentation</property>
+                                  </object>
+                                </child>
+                                <child type="suffix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">go-next-symbolic</property>
+                                    <property name="valign">center</property>
+                                    <property name="accessible-role">presentation</property>
+                                  </object>
+                                </child>
                               </object>
-                            </property>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="sql_engines_group">
+                            <property name="title" translatable="yes">SQL Servers</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="file_engines_group">
+                            <property name="title" translatable="yes">Local Files</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="other_engines_group">
+                            <property name="title" translatable="yes">Document and Key-Value</property>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwNavigationPage" id="main_page">
+                <property name="tag">main</property>
+                <property name="title" translatable="yes">Connect</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar">
+                        <child type="start">
+                          <object class="GtkButton" id="test_button">
+                            <property name="label" translatable="yes">Test</property>
+                            <property name="tooltip-text" translatable="yes">Connect Once to Check the Settings</property>
+                          </object>
+                        </child>
+                        <child type="end">
+                          <object class="GtkButton" id="connect_button">
+                            <property name="label" translatable="yes">Connect</property>
+                            <style>
+                              <class name="suggested-action"/>
+                            </style>
                           </object>
                         </child>
                       </object>
                     </child>
-                  </object>
-                </child>
-                <child>
-                  <!-- How the connection list shows the connection. -->
-                  <object class="AdwPreferencesGroup">
-                    <property name="title" translatable="yes">Appearance</property>
-                    <child>
-                      <object class="AdwComboRow" id="icon_row">
-                        <property name="title" translatable="yes">Icon</property>
+                    <property name="content">
+                      <object class="AdwPreferencesPage">
+                        <child>
+                          <!-- Keeps a failed Test visible with its remedy and full selectable text until edited or retried. -->
+                          <object class="AdwPreferencesGroup" id="test_error_group">
+                            <property name="visible">false</property>
+                            <child>
+                              <object class="AdwActionRow" id="test_error_row">
+                                <property name="title" translatable="yes">Connection Test Failed</property>
+                                <property name="subtitle-lines">2</property>
+                                <property name="use-markup">false</property>
+                                <child type="prefix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">dialog-error-symbolic</property>
+                                    <property name="accessible-role">presentation</property>
+                                    <style>
+                                      <class name="error"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child type="suffix">
+                                  <object class="GtkButton" id="test_error_remedy_button">
+                                    <property name="visible">false</property>
+                                    <property name="valign">center</property>
+                                  </object>
+                                </child>
+                                <child type="suffix">
+                                  <object class="GtkToggleButton" id="test_error_details_button">
+                                    <property name="label" translatable="yes">Details</property>
+                                    <property name="valign">center</property>
+                                    <property name="tooltip-text" translatable="yes">Show Full Error Message</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkRevealer" id="test_error_details_revealer">
+                                <property name="reveal-child">false</property>
+                                <property name="transition-type">slide-down</property>
+                                <property name="child">
+                                  <object class="GtkBox">
+                                    <property name="orientation">vertical</property>
+                                    <property name="margin-top">8</property>
+                                    <property name="margin-bottom">4</property>
+                                    <property name="margin-start">12</property>
+                                    <property name="margin-end">12</property>
+                                    <style>
+                                      <class name="card"/>
+                                    </style>
+                                    <child>
+                                      <object class="GtkLabel" id="test_error_details_label">
+                                        <property name="xalign">0</property>
+                                        <property name="wrap">true</property>
+                                        <property name="wrap-mode">word-char</property>
+                                        <property name="selectable">true</property>
+                                        <property name="use-markup">false</property>
+                                        <property name="margin-top">12</property>
+                                        <property name="margin-bottom">12</property>
+                                        <property name="margin-start">12</property>
+                                        <property name="margin-end">12</property>
+                                        <style>
+                                          <class name="monospace"/>
+                                          <class name="caption"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <!-- Fills the rows below and is cleared, so a password in it is never kept here. -->
+                          <object class="AdwPreferencesGroup" id="url_group">
+                            <property name="description" translatable="yes">Paste a URL such as postgresql://user@host:5432/database to fill in the fields below</property>
+                            <child>
+                              <object class="AdwEntryRow" id="url_row">
+                                <property name="title" translatable="yes">Connection URL</property>
+                                <property name="show-apply-button">true</property>
+                                <property name="input-purpose">url</property>
+                                <property name="input-hints">no-spellcheck | no-emoji</property>
+                                <property name="activates-default">false</property>
+                                <!-- Undo would bring a cleared password back. -->
+                                <property name="enable-undo">false</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Connection</property>
+                            <child>
+                              <!-- Left empty, the list names the connection by
+                                   where it connects. -->
+                              <object class="AdwEntryRow" id="name_row">
+                                <property name="title" translatable="yes">Name</property>
+                                <property name="activates-default">true</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwComboRow" id="driver_row">
+                                <property name="title" translatable="yes">Driver</property>
+                                <property name="model">
+                                  <object class="GtkStringList" id="driver_names"/>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <!-- Shown for an engine whose client reaches a server on this computer through its Unix-domain socket. -->
+                              <object class="AdwSwitchRow" id="socket_row">
+                                <property name="title" translatable="yes">Unix Socket</property>
+                                <property name="subtitle" translatable="yes">Connect to a server on this computer through its socket</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwEntryRow" id="host_row">
+                                <property name="title" translatable="yes">Host</property>
+                                <property name="activates-default">true</property>
+                              </object>
+                            </child>
+                            <child>
+                              <!-- Shown for an engine that finds its servers from
+                                   a DNS seed list, as mongodb+srv:// does. -->
+                              <object class="AdwSwitchRow" id="seed_list_row">
+                                <property name="title" translatable="yes">DNS Seed List</property>
+                                <property name="subtitle" translatable="yes">Find the servers from the host’s SRV record, as mongodb+srv:// does</property>
+                              </object>
+                            </child>
+                            <child>
+                              <!-- A replica set's members besides the host, for the client to find the set from. -->
+                              <object class="AdwEntryRow" id="more_hosts_row">
+                                <property name="title" translatable="yes">Other Hosts (optional)</property>
+                                <property name="tooltip-text" translatable="yes">Each as host:port, separated by commas</property>
+                                <property name="activates-default">true</property>
+                                <property name="input-hints">no-spellcheck | no-emoji</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwEntryRow" id="replica_set_row">
+                                <property name="title" translatable="yes">Replica Set (optional)</property>
+                                <property name="activates-default">true</property>
+                                <property name="input-hints">no-spellcheck | no-emoji</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSpinRow" id="port_row">
+                                <property name="title" translatable="yes">Port</property>
+                                <property name="adjustment">
+                                  <object class="GtkAdjustment">
+                                    <property name="lower">1</property>
+                                    <property name="upper">65535</property>
+                                    <property name="value">5432</property>
+                                    <property name="step-increment">1</property>
+                                    <property name="page-increment">10</property>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwEntryRow" id="database_row">
+                                <property name="title" translatable="yes">Database</property>
+                                <property name="activates-default">true</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="TableProDatabaseFileRow" id="file_row"/>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="auth_group">
+                            <property name="title" translatable="yes">Authentication</property>
+                            <child>
+                              <object class="AdwComboRow" id="auth_mode_row">
+                                <property name="title" translatable="yes">Method</property>
+                                <property name="model">
+                                  <object class="GtkStringList" id="auth_mode_names"/>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwEntryRow" id="username_row">
+                                <property name="title" translatable="yes">Username</property>
+                                <property name="activates-default">true</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwPasswordEntryRow" id="password_row">
+                                <property name="title" translatable="yes">Password</property>
+                                <property name="activates-default">true</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwEntryRow" id="auth_database_row">
+                                <property name="title" translatable="yes">Authentication Database (optional)</property>
+                                <property name="activates-default">true</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="remember_row">
+                                <property name="title" translatable="yes">Remember Password</property>
+                                <property name="subtitle" translatable="yes">Keep it in the keyring; otherwise it is asked for at each connect</property>
+                                <property name="active">true</property>
+                              </object>
+                            </child>
+                            <child>
+                              <!-- libpq's channel_binding=require: a server in the middle cannot take the password. -->
+                              <object class="AdwSwitchRow" id="binding_row">
+                                <property name="title" translatable="yes">Require Channel Binding</property>
+                                <property name="subtitle" translatable="yes">Log in only when the server binds the login to its TLS certificate</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <!-- How the connection list shows and files the connection. -->
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Appearance</property>
+                            <child>
+                              <object class="AdwComboRow" id="color_row">
+                                <property name="title" translatable="yes">Colour</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwComboRow" id="group_row">
+                                <property name="title" translatable="yes">Group</property>
+                                <!-- Group paths come from the user's text. -->
+                                <property name="use-markup">false</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwComboRow" id="icon_row">
+                                <property name="title" translatable="yes">Icon</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwExpanderRow" id="tags_row">
+                                <property name="title" translatable="yes">Tags</property>
+                                <!-- The subtitle lists tag names, which are the user's text. -->
+                                <property name="use-markup">false</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">More Settings</property>
+                            <child>
+                              <object class="AdwActionRow" id="network_nav_row">
+                                <property name="title" translatable="yes">Network</property>
+                                <property name="activatable">true</property>
+                                <child type="prefix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">security-high-symbolic</property>
+                                    <property name="accessible-role">presentation</property>
+                                  </object>
+                                </child>
+                                <child type="suffix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">go-next-symbolic</property>
+                                    <property name="valign">center</property>
+                                    <property name="accessible-role">presentation</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwActionRow" id="safety_nav_row">
+                                <property name="title" translatable="yes">Safety</property>
+                                <property name="activatable">true</property>
+                                <child type="prefix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">changes-prevent-symbolic</property>
+                                    <property name="accessible-role">presentation</property>
+                                  </object>
+                                </child>
+                                <child type="suffix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">go-next-symbolic</property>
+                                    <property name="valign">center</property>
+                                    <property name="accessible-role">presentation</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwActionRow" id="advanced_nav_row">
+                                <property name="title" translatable="yes">Advanced</property>
+                                <property name="activatable">true</property>
+                                <child type="prefix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">preferences-system-symbolic</property>
+                                    <property name="accessible-role">presentation</property>
+                                  </object>
+                                </child>
+                                <child type="suffix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">go-next-symbolic</property>
+                                    <property name="valign">center</property>
+                                    <property name="accessible-role">presentation</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
                       </object>
-                    </child>
-                    <child>
-                      <object class="AdwExpanderRow" id="tags_row">
-                        <property name="title" translatable="yes">Tags</property>
-                        <!-- The subtitle lists tag names, which are the user's text. -->
-                        <property name="use-markup">false</property>
-                      </object>
-                    </child>
+                    </property>
                   </object>
-                </child>
+                </property>
               </object>
-            </property>
+            </child>
+            <child>
+              <object class="AdwNavigationPage" id="network_page">
+                <property name="tag">network</property>
+                <property name="title" translatable="yes">Network</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar"/>
+                    </child>
+                    <property name="content">
+                      <object class="AdwPreferencesPage">
+                        <child>
+                          <object class="TableProTlsSection" id="tls_section"/>
+                        </child>
+                        <child>
+                          <object class="TableProSshSection" id="ssh_section"/>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwNavigationPage" id="safety_page">
+                <property name="tag">safety</property>
+                <property name="title" translatable="yes">Safety</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar"/>
+                    </child>
+                    <property name="content">
+                      <object class="AdwPreferencesPage">
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Safety</property>
+                            <child>
+                              <object class="AdwComboRow" id="safe_mode_row">
+                                <property name="title" translatable="yes">Safe Mode</property>
+                                <property name="model">
+                                  <object class="GtkStringList" id="safe_mode_names"/>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwComboRow" id="external_access_row">
+                                <property name="title" translatable="yes">External Clients</property>
+                                <property name="model">
+                                  <object class="GtkStringList" id="external_access_names"/>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwComboRow" id="ai_policy_row">
+                                <property name="title" translatable="yes">AI Assistant</property>
+                                <property name="model">
+                                  <object class="GtkStringList" id="ai_policy_names"/>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <!-- A view, trigger or default in the file is SQL its author wrote, so it reaches no other file unless this is on. -->
+                              <object class="AdwSwitchRow" id="file_access_row">
+                                <property name="title" translatable="yes">Allow File Access</property>
+                                <property name="subtitle" translatable="yes">Let SQL read and write files outside this database</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwNavigationPage" id="advanced_page">
+                <property name="tag">advanced</property>
+                <property name="title" translatable="yes">Advanced</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar"/>
+                    </child>
+                    <property name="content">
+                      <object class="AdwPreferencesPage">
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Queries</property>
+                            <child>
+                              <!-- Off follows the query timeout in Preferences. -->
+                              <object class="AdwExpanderRow" id="query_timeout_row">
+                                <property name="title" translatable="yes">Custom Query Timeout</property>
+                                <property name="subtitle" translatable="yes">Use a timeout for editor queries on this connection instead of the one in Preferences</property>
+                                <property name="show-enable-switch">True</property>
+                                <property name="enable-expansion">False</property>
+                                <child>
+                                  <object class="AdwSpinRow" id="query_timeout_seconds_row">
+                                    <property name="title" translatable="yes">Query Timeout (seconds)</property>
+                                    <property name="subtitle" translatable="yes">Set to 0 to disable</property>
+                                    <property name="adjustment">
+                                      <object class="GtkAdjustment">
+                                        <property name="lower">0</property>
+                                        <property name="upper">3600</property>
+                                        <property name="value">60</property>
+                                        <property name="step-increment">5</property>
+                                        <property name="page-increment">60</property>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
           </object>
         </property>
       </object>

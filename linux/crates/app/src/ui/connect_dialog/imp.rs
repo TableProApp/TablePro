@@ -22,11 +22,37 @@ use crate::ui::ssh_section::SshSection;
 #[template(resource = "/app/tablepro/TablePro/ui/connect-dialog.ui")]
 pub struct ConnectDialog {
     #[template_child]
+    pub toast_overlay: TemplateChild<adw::ToastOverlay>,
+    #[template_child]
+    pub navigation: TemplateChild<adw::NavigationView>,
+    #[template_child]
+    pub engine_page: TemplateChild<adw::NavigationPage>,
+    #[template_child]
+    pub engine_url_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub sql_engines_group: TemplateChild<adw::PreferencesGroup>,
+    #[template_child]
+    pub file_engines_group: TemplateChild<adw::PreferencesGroup>,
+    #[template_child]
+    pub other_engines_group: TemplateChild<adw::PreferencesGroup>,
+    #[template_child]
+    pub main_page: TemplateChild<adw::NavigationPage>,
+    #[template_child]
     pub test_button: TemplateChild<gtk4::Button>,
     #[template_child]
     pub connect_button: TemplateChild<gtk4::Button>,
     #[template_child]
-    pub toast_overlay: TemplateChild<adw::ToastOverlay>,
+    pub test_error_group: TemplateChild<adw::PreferencesGroup>,
+    #[template_child]
+    pub test_error_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub test_error_remedy_button: TemplateChild<gtk4::Button>,
+    #[template_child]
+    pub test_error_details_button: TemplateChild<gtk4::ToggleButton>,
+    #[template_child]
+    pub test_error_details_revealer: TemplateChild<gtk4::Revealer>,
+    #[template_child]
+    pub test_error_details_label: TemplateChild<gtk4::Label>,
     #[template_child]
     pub url_group: TemplateChild<adw::PreferencesGroup>,
     #[template_child]
@@ -92,9 +118,25 @@ pub struct ConnectDialog {
     #[template_child]
     pub query_timeout_seconds_row: TemplateChild<adw::SpinRow>,
     #[template_child]
+    pub color_row: TemplateChild<adw::ComboRow>,
+    #[template_child]
+    pub group_row: TemplateChild<adw::ComboRow>,
+    #[template_child]
     pub icon_row: TemplateChild<adw::ComboRow>,
     #[template_child]
     pub tags_row: TemplateChild<adw::ExpanderRow>,
+    #[template_child]
+    pub network_nav_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub safety_nav_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub advanced_nav_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub network_page: TemplateChild<adw::NavigationPage>,
+    #[template_child]
+    pub safety_page: TemplateChild<adw::NavigationPage>,
+    #[template_child]
+    pub advanced_page: TemplateChild<adw::NavigationPage>,
 
     pub(super) services: OnceCell<DialogServices>,
     pub(super) drivers: RefCell<Vec<DriverEntry>>,
@@ -138,6 +180,14 @@ pub struct ConnectDialog {
     pub new_tag_row: RefCell<Option<adw::ButtonRow>>,
     /// A tag made from the dialog is being written.
     pub creating_tag: Cell<bool>,
+    /// The engine picker rows by driver id.
+    pub engine_rows: RefCell<Vec<(String, adw::ActionRow)>>,
+    /// The group ids offered in `group_row`, after the leading None entry.
+    pub group_ids: RefCell<Vec<uuid::Uuid>>,
+    /// Keeps an existing connection's group when it is absent from `group_ids` until the user picks another.
+    pub missing_group: Cell<Option<uuid::Uuid>>,
+    /// Remedy action attached to the inline Test failure banner, if any.
+    pub test_error_remedy: Cell<Option<crate::ui::error_text::TlsRemedy>>,
     #[cfg(test)]
     pub toasts: RefCell<Vec<String>>,
 }
