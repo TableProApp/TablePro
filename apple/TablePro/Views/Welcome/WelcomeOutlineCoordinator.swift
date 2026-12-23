@@ -267,13 +267,28 @@ internal final class WelcomeOutlineCoordinator: NSObject, NSOutlineViewDataSourc
         // SwiftUI hands over a new revision on its next update pass, after this call has picked a row.
         update(revision: viewModel.outlineRevision)
         guard outlineView.selectedRowIndexes.isEmpty else { return }
-        let firstSelectable = (0..<outlineView.numberOfRows).first { index in
+        // Filtering expands parent groups above matched connections, so Return lands on the first
+        // connection row rather than a group header, falling back to an empty group if none matched.
+        guard let firstSelectable = firstSelectableRow(
+            in: outlineView,
+            preferringConnections: viewModel.isFiltering
+        ) else { return }
+        outlineView.selectRowIndexes(IndexSet(integer: firstSelectable), byExtendingSelection: false)
+        outlineView.scrollRowToVisible(firstSelectable)
+    }
+
+    private func firstSelectableRow(in outlineView: NSOutlineView, preferringConnections: Bool) -> Int? {
+        if preferringConnections {
+            if let connectionRow = (0..<outlineView.numberOfRows).first(where: { index in
+                (outlineView.item(atRow: index) as? WelcomeOutlineItem)?.isConnection == true
+            }) {
+                return connectionRow
+            }
+        }
+        return (0..<outlineView.numberOfRows).first { index in
             guard let item = outlineView.item(atRow: index) as? WelcomeOutlineItem else { return false }
             return !item.isSection
         }
-        guard let firstSelectable else { return }
-        outlineView.selectRowIndexes(IndexSet(integer: firstSelectable), byExtendingSelection: false)
-        outlineView.scrollRowToVisible(firstSelectable)
     }
 
     // MARK: - Menu

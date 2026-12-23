@@ -291,6 +291,94 @@ public sealed class LibraryTreeTests
         Assert.Equal("staging", showing.Query);
     }
 
+    [Fact]
+    public void ASearchMatchesNamesEnginesAndTagsFuzzily()
+    {
+        var production = new ConnectionTag(Guid.NewGuid(), "production", "red");
+        var firewall = Connection("firewall", "fw.example.com", engine: "sqlite");
+        var prodDb = Connection("Production DB", "prod.example.com", engine: "postgres") with
+        {
+            Tags = [production.Id],
+        };
+        var analytics = Connection("analytics", "ch.example.com", engine: "clickhouse");
+        var snapshot = new LibrarySnapshot([firewall, prodDb, analytics], [], [], []) with
+        {
+            Tags = [production],
+        };
+        string Engine(string id) => id switch
+        {
+            "postgres" => "PostgreSQL",
+            "clickhouse" => "ClickHouse",
+            _ => "SQLite",
+        };
+
+        Guid?[] Find(string query) =>
+        [
+            .. Flatten(LibraryTree.Build(snapshot, query, Engine))
+                .Where(node => node.Kind == LibraryNodeKind.Connection)
+                .Select(node => node.Id),
+        ];
+
+        Assert.Equal([firewall.Id], Find("fw"));
+        Assert.Equal([prodDb.Id], Find("pdb"));
+        Assert.Equal([prodDb.Id], Find("pg"));
+        Assert.Equal([analytics.Id], Find("ch"));
+        Assert.Equal([prodDb.Id], Find("prdn"));
+        Assert.Empty(Find("bp"));
+    }
+
+    [Fact]
+    public void ASearchCombinesASubstringGroupPathWithAFuzzyConnectionName()
+    {
+        var prodDb = Connection("Production DB", "prod.example.com", Work);
+        var staging = Connection("Staging", "stage.example.com", Work);
+        var other = Connection("Production DB", "other.example.com");
+        var snapshot = new LibrarySnapshot(
+            [prodDb, staging, other],
+            [new ConnectionGroup(Work, "Work", null, 0, null)],
+            [],
+            []);
+
+        var found = Flatten(LibraryTree.Build(snapshot, "work pdb", EngineName))
+            .Where(node => node.Kind == LibraryNodeKind.Connection)
+            .Select(node => node.Id);
+
+        Assert.Equal([prodDb.Id], found);
+    }
+
+    [Fact]
+    public void AGroupSubsequenceDoesNotMatchOrIncludeTheGroup()
+    {
+        var production = Guid.NewGuid();
+        var orders = Connection("orders", "db.example.com", production);
+        var snapshot = new LibrarySnapshot(
+            [orders],
+            [new ConnectionGroup(production, "Production", null, 0, null)],
+            [],
+            []);
+
+        Assert.Empty(LibraryTree.Build(snapshot, "pn", EngineName));
+    }
+
+    [Fact]
+    public void DatabasePathsHostsAndUsernamesStaySubstringOnly()
+    {
+        var file = new SavedConnection(
+            Guid.NewGuid(),
+            "Fixture",
+            "sqlite",
+            "db.acme.example.com",
+            0,
+            "/var/folders/5n/5t77mfb93jd70000gn/T/TableProUITests/c6da0d7486/seeded-0.sqlite",
+            "reporting_admin",
+            TlsSettings.Disabled);
+
+        Assert.False(ConnectionSearch.Matches(file, null, "SQLite", ConnectionSearch.Words("Ledger")));
+        Assert.False(ConnectionSearch.Matches(file, null, "SQLite", ConnectionSearch.Words("dae")));
+        Assert.False(ConnectionSearch.Matches(file, null, "SQLite", ConnectionSearch.Words("rpa")));
+        Assert.True(ConnectionSearch.Matches(file, null, "SQLite", ConnectionSearch.Words("acme")));
+    }
+
     private static HashSet<string> Keys(LibrarySnapshot snapshot, params LibraryNodeKind[] kinds) =>
     [
         .. Flatten(LibraryTree.Build(snapshot, null, EngineName))

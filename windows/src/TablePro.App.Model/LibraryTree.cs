@@ -1,3 +1,4 @@
+using System.Globalization;
 using TablePro.Interop;
 
 namespace TablePro.App.Model;
@@ -249,7 +250,7 @@ public static class ConnectionSearch
             ? []
             : query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    // Every word has to appear in one of the fields, in any case, as the Linux and macOS searches match.
+    // Every word must match a short label by subsequence or a path, host, user, or group path by substring.
     public static bool Matches(
         SavedConnection connection,
         string? groupPath,
@@ -259,13 +260,43 @@ public static class ConnectionSearch
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(words);
-        string?[] fields =
-        [
-            connection.Name, connection.Host, connection.Database, connection.UserName, engineName, groupPath,
-            .. tags ?? [],
-        ];
-        return words.All(word => fields.Any(field =>
-            field is not null && field.Contains(word, StringComparison.CurrentCultureIgnoreCase)));
+        // Hosts, file-backed database paths, usernames, and group paths stay substring-only to avoid false matches.
+        string?[] fuzzyFields = [connection.Name, engineName, .. tags ?? []];
+        string?[] substringFields = [connection.Host, connection.Database, connection.UserName, groupPath];
+        return words.All(word =>
+            fuzzyFields.Any(field => field is not null && MatchesFuzzy(word, field))
+            || substringFields.Any(field =>
+                field is not null && field.Contains(word, StringComparison.CurrentCultureIgnoreCase)));
+    }
+
+    private static bool MatchesFuzzy(string word, string candidate)
+    {
+        if (candidate.Contains(word, StringComparison.CurrentCultureIgnoreCase))
+        {
+            return true;
+        }
+
+        if (word.Length == 0 || candidate.Length == 0)
+        {
+            return false;
+        }
+
+        var needle = word.ToUpper(CultureInfo.CurrentCulture);
+        var haystack = candidate.ToUpper(CultureInfo.CurrentCulture);
+        var needleIndex = 0;
+        foreach (var ch in haystack)
+        {
+            if (ch == needle[needleIndex])
+            {
+                needleIndex++;
+                if (needleIndex == needle.Length)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     public static string Describe(SavedConnection connection, bool isFileEngine)

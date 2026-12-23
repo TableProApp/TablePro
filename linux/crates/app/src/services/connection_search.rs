@@ -20,42 +20,68 @@ impl ConnectionSearch {
         self.terms.is_empty()
     }
 
-    /// Whether every word is in `name`, in any case: a connection the
-    /// window opened that no saved connection describes has only that.
+    /// Whether every word matches `name` as an ordered subsequence in any
+    /// case: a connection the window opened that no saved connection describes
+    /// has only that.
     pub(crate) fn matches_name(&self, name: &str) -> bool {
         let name = name.to_lowercase();
-        self.terms.iter().all(|term| name.contains(term.as_str()))
+        self.terms.iter().all(|term| matches_fuzzy(term, &name))
     }
 
-    /// Whether every word is in the connection's name, where it
-    /// connects, its driver, its group's label or one of its tags' names,
-    /// in any case. `tags` is the list's, to read the names of `saved`'s
-    /// from.
+    /// Whether every word matches the connection's name, driver, or one of its
+    /// tags' names by ordered subsequence, or where it connects or its group's
+    /// path by contiguous substring, in any case. `tags` is the list's, to read
+    /// the names of `saved`'s from.
     pub(crate) fn matches(&self, saved: &SavedConnection, group: Option<&str>, tags: &[ConnectionTag]) -> bool {
         if self.terms.is_empty() {
             return true;
         }
-        let mut fields: Vec<String> = [
-            Some(saved.name.as_str()),
+        // Names, drivers, and tags are short labels where abbreviations like "fw" or "pdb" help.
+        // Hosts, file-backed database paths, usernames, and group paths stay substring-only so short
+        // queries do not match incidental letters or open whole groups.
+        let mut fuzzy_fields: Vec<String> = [saved.name.as_str(), saved.driver_id.as_str()]
+            .into_iter()
+            .map(str::to_lowercase)
+            .collect();
+        fuzzy_fields.extend(
+            tags.iter()
+                .filter(|tag| saved.tags.contains(&tag.id))
+                .map(|tag| tag.name.as_str().to_lowercase()),
+        );
+        let substring_fields: Vec<String> = [
             Some(saved.host.as_str()),
             Some(saved.database.as_str()),
             Some(saved.username.as_str()),
-            Some(saved.driver_id.as_str()),
             group,
         ]
         .into_iter()
         .flatten()
         .map(str::to_lowercase)
         .collect();
-        fields.extend(
-            tags.iter()
-                .filter(|tag| saved.tags.contains(&tag.id))
-                .map(|tag| tag.name.as_str().to_lowercase()),
-        );
-        self.terms
-            .iter()
-            .all(|term| fields.iter().any(|field| field.contains(term.as_str())))
+        self.terms.iter().all(|term| {
+            fuzzy_fields.iter().any(|field| matches_fuzzy(term, field))
+                || substring_fields.iter().any(|field| field.contains(term.as_str()))
+        })
     }
+}
+
+fn matches_fuzzy(term: &str, candidate: &str) -> bool {
+    if candidate.contains(term) {
+        return true;
+    }
+    let mut needle = term.chars();
+    let Some(mut wanted) = needle.next() else {
+        return true;
+    };
+    for ch in candidate.chars() {
+        if ch == wanted {
+            match needle.next() {
+                Some(next) => wanted = next,
+                None => return true,
+            }
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -159,5 +185,44 @@ mod tests {
         assert!(ConnectionSearch::new("SALES db").matches_name("sales.db"));
         assert!(!ConnectionSearch::new("sales crm").matches_name("sales.db"));
         assert_eq!(ConnectionSearch::new("a  B"), ConnectionSearch::new("A b"));
+    }
+
+    #[test]
+    fn names_drivers_and_tags_match_as_subsequences() {
+        let production = tag("production");
+        let tags = [production.clone()];
+        let firewall = saved("firewall", &[]);
+        let prod_db = saved("Production DB", &[&production]);
+
+        assert!(ConnectionSearch::new("fw").matches(&firewall, None, &tags));
+        assert!(ConnectionSearch::new("pdb").matches(&prod_db, None, &tags));
+        assert!(ConnectionSearch::new("pdb").matches_name("Production DB"));
+        assert!(!ConnectionSearch::new("bp").matches_name("Production DB"));
+        assert!(ConnectionSearch::new("pg").matches(&prod_db, None, &tags));
+        assert!(ConnectionSearch::new("prdn").matches(&prod_db, None, &tags));
+        assert!(!ConnectionSearch::new("bp").matches(&prod_db, None, &tags));
+    }
+
+    #[test]
+    fn group_path_substring_combines_with_fuzzy_name() {
+        let prod_db = saved("Production DB", &[]);
+        let path = Some("Clients / Acme");
+
+        assert!(ConnectionSearch::new("clients pdb").matches(&prod_db, path, &[]));
+        assert!(!ConnectionSearch::new("clt").matches(&prod_db, path, &[]));
+        assert!(!ConnectionSearch::new("pn").matches(&saved("orders", &[]), Some("Production"), &[]));
+    }
+
+    #[test]
+    fn hosts_database_paths_and_usernames_stay_substring_only() {
+        let mut file = saved("Fixture", &[]);
+        file.database = "/var/folders/5n/5t77mfb93jd70000gn/T/TableProUITests/c6da0d7486/seeded-0.sqlite".to_owned();
+
+        assert!(!ConnectionSearch::new("Ledger").matches(&file, None, &[]));
+        assert!(!ConnectionSearch::new("dae").matches(&file, None, &[]));
+        assert!(!ConnectionSearch::new("dpy").matches(&file, None, &[]));
+        assert!(ConnectionSearch::new("seeded-0").matches(&file, None, &[]));
+        assert!(ConnectionSearch::new("db.acme").matches(&file, None, &[]));
+        assert!(ConnectionSearch::new("deploy").matches(&file, None, &[]));
     }
 }
