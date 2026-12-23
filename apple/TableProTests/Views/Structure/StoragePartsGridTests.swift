@@ -166,7 +166,11 @@ struct StoragePartsGridTests {
         #expect(pane.display == .parts)
         pane.failLoad("Timeout exceeded")
         #expect(pane.display == .parts)
-        #expect(pane.failure?.message == "Timeout exceeded")
+        #expect(pane.loadError == "Timeout exceeded")
+        #expect(pane.failure == nil)
+
+        pane.beginLoad()
+        #expect(pane.loadError == nil)
     }
 
     @Test("Every question, failure and progress line names what it is about")

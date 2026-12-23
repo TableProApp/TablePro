@@ -9,7 +9,7 @@ import TableProPluginKit
 import TableProSQLGrammar
 import TableProUIModels
 
-// A failed or refused action never replaces the list it acted on; only a load with nothing shown does.
+// A failed or refused action never replaces the list it acted on, and neither does a failed reload.
 // The session holds it, so a command still running shows its progress when the pane comes back.
 internal struct StoragePartsPaneState {
     internal enum Display: Equatable {
@@ -26,6 +26,7 @@ internal struct StoragePartsPaneState {
 
     private(set) var parts: [PluginStoragePart] = []
     private(set) var isLoading = true
+    // Takes the pane's place while no list is shown, and sits over the list otherwise.
     private(set) var loadError: String?
     // From the click until the list is read again, with the questions it asks in between.
     private(set) var isCommandInFlight = false
@@ -51,10 +52,6 @@ internal struct StoragePartsPaneState {
 
     mutating func failLoad(_ message: String) {
         isLoading = false
-        guard parts.isEmpty else {
-            failure = ErrorPresentation(title: StoragePartsWording.loadFailed, message: message)
-            return
-        }
         loadError = message
     }
 
@@ -141,9 +138,7 @@ struct StoragePartsView: View {
                 StatePane(.failed(PaneState.Failure(
                     title: StoragePartsWording.loadFailed,
                     message: RevealedText(message).plainText,
-                    primary: PaneAction(String(localized: "Try Again"), identifier: "structure-parts-retry") {
-                        Task { await loadParts() }
-                    }
+                    primary: retryLoad
                 )))
                 .gridStandInBackground()
             case .empty:
@@ -151,11 +146,36 @@ struct StoragePartsView: View {
                     .gridStandInBackground()
             case .parts:
                 partsToolbar
+                if let message = pane.loadError {
+                    reloadNotice(message)
+                }
                 partsTable
             }
         }
         .errorAlert($pane.failure)
         .task(id: reloadToken) { await loadPartsIfNeeded() }
+    }
+
+    private var retryLoad: PaneAction {
+        PaneAction(String(localized: "Try Again"), identifier: "structure-parts-retry") {
+            Task { await loadParts() }
+        }
+    }
+
+    // The list under it is the last one read. Coming back to the pane reads it again, so an alert here could open
+    // over nothing the person did.
+    private func reloadNotice(_ message: String) -> some View {
+        VStack(spacing: 0) {
+            NoticeBar(
+                severity: .error,
+                message: StoragePartsWording.loadFailed,
+                detail: RevealedText(message).plainText,
+                actions: [retryLoad],
+                detailLineLimit: 3,
+                detailIdentifier: "structure-parts-reload-error"
+            )
+            Divider()
+        }
     }
 
     private var partsToolbar: some View {
