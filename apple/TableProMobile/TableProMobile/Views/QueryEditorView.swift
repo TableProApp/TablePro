@@ -10,7 +10,10 @@ import TableProUIModels
 // A query Safe Mode asked about, run as it was planned once the person confirms it.
 private struct ConfirmedQuery {
     let sql: String
-    let writes: Bool
+    // The line a write shows before it runs, nil for a read.
+    let writeLine: String?
+
+    var writes: Bool { writeLine != nil }
 }
 
 struct QueryEditorView: View {
@@ -332,7 +335,9 @@ struct QueryEditorView: View {
                 Text("This query calls a function that can change data, which Read-Only does not run. Switch Safe Mode to \(SafeModeTile.askFirst.title(proof: .current)) to run it.")
             }
             .confirmationDialog(
-                pendingQuery?.writes == false ? String(localized: "Run Query?") : String(localized: "Execute Write Query?"),
+                pendingQuery?.writes == false
+                    ? String(localized: "Run Query?")
+                    : ConfirmationText.writeQueryTitle(coordinator.displayName),
                 isPresented: gate($showQueryConfirmation, inResultsSheet),
                 titleVisibility: .visible,
                 presenting: pendingQuery
@@ -343,8 +348,8 @@ struct QueryEditorView: View {
                     Button(String(localized: "Run")) { runConfirmed(pending) }
                 }
             } message: { pending in
-                if pending.writes {
-                    Text("This query will modify data. Are you sure you want to continue?")
+                if let line = pending.writeLine {
+                    Text(verbatim: line)
                 } else {
                     Text("This connection's Safe Mode asks before every statement.")
                 }
@@ -1276,7 +1281,9 @@ struct QueryEditorView: View {
                 showWriteBlockedAlert = true
                 return
             case .requiresConfirmation:
-                askToRun(ConfirmedQuery(sql: trimmed, writes: true))
+                askToRun(ConfirmedQuery(
+                    sql: trimmed, writeLine: ConfirmationText.writeQueryLine(of: outline, databaseType: databaseType)
+                ))
                 return
             case .proceed:
                 break
@@ -1285,7 +1292,7 @@ struct QueryEditorView: View {
             showFunctionBlockedAlert = true
             return
         } else if safeModeLevel.confirmsReads {
-            askToRun(ConfirmedQuery(sql: trimmed, writes: false))
+            askToRun(ConfirmedQuery(sql: trimmed, writeLine: nil))
             return
         }
 
