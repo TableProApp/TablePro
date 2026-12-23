@@ -1001,7 +1001,8 @@ struct QueryEditorView: View {
             rows: viewModel.window.rows,
             initialIndex: initialIndex,
             session: session,
-            databaseType: databaseType
+            databaseType: databaseType,
+            coordinator: coordinator
         )
     }
 
