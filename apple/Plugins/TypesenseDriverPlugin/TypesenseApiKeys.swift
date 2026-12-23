@@ -25,6 +25,7 @@ struct TypesenseApiKey: Equatable {
 
 enum TypesenseApiKeys {
     static let allCollections = "*"
+    static let path = "/keys"
 
     /// The actions Typesense documents, grouped the way the privilege editor shows them. `*` is a
     /// real action value meaning every action, not a wildcard the app expands.
@@ -109,19 +110,40 @@ enum TypesenseApiKeys {
         return parts.isEmpty ? nil : parts.joined(separator: "; ")
     }
 
+    // Only these live in a collection. The server answers any other request, `keys:delete` for one, whatever collections
+    // the key names.
+    static func ignoresCollections(_ action: String) -> Bool {
+        action != "*" && !["documents:", "collections:", "synonyms:", "overrides:"].contains(where: action.hasPrefix)
+    }
+
     /// A Typesense key carries actions and a collection list, and the pair is the grant: every
-    /// action applies to every collection the key names. `*` means the whole server.
+    /// action applies to every collection the key names, but for those that ignore collections. A key for all
+    /// collections holds its actions on the whole server.
     static func grants(for key: TypesenseApiKey, database: String) -> [PluginGrantInfo] {
         let scopes: [PluginPrivilegeScope] = key.collections.isEmpty || key.collections == [allCollections]
             ? [.server]
             : key.collections.map { .table(database: database, schema: nil, table: $0) }
-        return key.actions.flatMap { action in
-            scopes.map { PluginGrantInfo(privilege: action, scope: $0, isGrantable: false) }
+        var grants: [PluginGrantInfo] = []
+        for action in key.actions {
+            let held = ignoresCollections(action) ? [.server] : scopes
+            grants += held.map { PluginGrantInfo(privilege: action, scope: $0, isGrantable: false) }
         }
+        guard scopes != [.server], key.actions.contains("*") else { return grants }
+        // `*` limited to some collections still reaches every request that ignores collections.
+        let everywhere = actionCatalog.map(\.name).filter { ignoresCollections($0) && !key.actions.contains($0) }
+        return grants + everywhere.map { PluginGrantInfo(privilege: $0, scope: .server, isGrantable: false) }
     }
 
-    static var catalog: PluginPrivilegeCatalog {
-        let descriptors = actionCatalog.map {
+    // A key can name collections by pattern, or ones that are gone, and each gets a row to show its grants in.
+    static func collectionNames(listed: [String], in keys: [TypesenseApiKey]) -> [String] {
+        let named = Set(keys.flatMap(\.collections)).subtracting(listed).subtracting([allCollections])
+        return listed + named.sorted()
+    }
+
+    // An action a key holds and the list above lacks, `keys:delete` for one, is offered too, so that it shows.
+    static func catalog(for keys: [TypesenseApiKey]) -> PluginPrivilegeCatalog {
+        let others = Set(keys.flatMap(\.actions)).subtracting(actionCatalog.map(\.name)).sorted()
+        let descriptors = (actionCatalog + others.map { (name: $0, label: $0, category: "Other") }).map {
             PluginPrivilegeDescriptor(name: $0.name, label: $0.label, category: $0.category)
         }
         return PluginPrivilegeCatalog(
@@ -136,7 +158,8 @@ enum TypesenseApiKeys {
 
     // MARK: - Requests
 
-    static func createRequest(description: String, actions: [String], collections: [String]) -> TypesenseWriteRequest? {
+    // Written as the console takes them, so the review shows what a new key may do before it exists.
+    static func createRequest(description: String, actions: [String], collections: [String]) -> String? {
         let payload: [String: Any] = [
             "description": description,
             "actions": actions.isEmpty ? ["documents:search"] : actions,
@@ -146,10 +169,19 @@ enum TypesenseApiKeys {
               let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
               let body = String(data: data, encoding: .utf8)
         else { return nil }
-        return TypesenseWriteRequest(method: "POST", path: "/keys", body: body)
+        return "POST \(path)\n\(body)"
     }
 
-    static func deleteRequest(id: Int) -> TypesenseWriteRequest {
-        TypesenseWriteRequest(method: "DELETE", path: "/keys/\(id)", body: nil)
+    static func deleteRequest(id: Int) -> String {
+        "DELETE \(path)/\(id)"
+    }
+
+    // The answer to a create is the only one that holds a key's whole value.
+    static func createdValue(from statement: String, answer: String?) -> String? {
+        guard let request = TypesenseConsoleParser.parse(statement), request.method == "POST", request.path == path,
+              let answer,
+              let key = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any]
+        else { return nil }
+        return key["value"] as? String
     }
 }

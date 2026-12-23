@@ -40,6 +40,70 @@ extension GlobalStateSuites {
             try await waitUntil { viewModel.providerSettingsRevision > revision }
         }
 
+        @Test("An image stays in the composer when the chosen model can't read it")
+        func imageForATextOnlyModelIsNotSent() {
+            let viewModel = AIChatViewModel()
+            let image = ChatImageInput(source: .cacheFile(filename: "sketch.png", mediaType: "image/png"))
+            viewModel.inputText = "What is this?"
+            viewModel.attachImage(image)
+            // An earlier failure must not leave Try Again beside this one: it would send that earlier message.
+            viewModel.streamingState = .failed(nil)
+
+            viewModel.sendMessage()
+
+            #expect(!viewModel.lastMessageFailed)
+            #expect(viewModel.messages.isEmpty)
+            #expect(viewModel.inputText == "What is this?")
+            #expect(viewModel.attachedImages == [image])
+            #expect(viewModel.errorMessage != nil)
+        }
+
+        @Test("Asking again about a picture is refused by a model that can't read it, and the answer stays")
+        func repeatingAnImageQuestionNeedsAnotherModel() {
+            let image = ChatImageInput(source: .cacheFile(filename: "sketch.png", mediaType: "image/png"))
+            let question = ChatTurn(role: .user, blocks: [.text("What is this?"), .image(image)])
+            let answer = ChatTurn(role: .assistant, blocks: [.text("A sketch")])
+
+            let regenerating = AIChatViewModel()
+            regenerating.messages = [question, answer]
+            regenerating.regenerate()
+            #expect(regenerating.messages.map(\.id) == [question.id, answer.id])
+            #expect(regenerating.errorMessage != nil)
+
+            let retrying = AIChatViewModel()
+            retrying.messages = [question]
+            retrying.streamingState = .failed(nil)
+            retrying.retry()
+            #expect(retrying.messages.map(\.id) == [question.id])
+            #expect(retrying.lastMessageFailed)
+
+            let toolResult = ChatTurn(role: .user, blocks: [
+                .toolResult(ToolResultBlock(toolUseId: "call", content: "3 rows", isError: false))
+            ])
+            let continuing = AIChatViewModel()
+            continuing.messages = [question, answer, toolResult]
+            continuing.streamingState = .pausedAtToolLimit(count: 1)
+            continuing.continueToolLoop()
+            #expect(continuing.messages.map(\.id) == [question.id, answer.id, toolResult.id])
+            #expect(continuing.errorMessage != nil)
+            #expect(continuing.isPausedAtToolLimit)
+        }
+
+        @Test("Continue clears the reason it was refused before")
+        func continueClearsAnEarlierRefusal() {
+            let viewModel = AIChatViewModel()
+            viewModel.messages = [ChatTurn(role: .user, blocks: [.text("How many orders?")])]
+            viewModel.streamingState = .pausedAtToolLimit(count: 1)
+            viewModel.errorMessage = "Refused"
+
+            viewModel.continueToolLoop()
+            let error = viewModel.errorMessage
+            // Still on the main actor, so nothing was sent yet.
+            viewModel.cancelStream()
+
+            #expect(error == nil)
+        }
+
         @Test("A chat panel pick whose provider was removed is cleared when AI settings change")
         func removedProviderPickIsCleared() async throws {
             let viewModel = AIChatViewModel()

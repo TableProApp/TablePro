@@ -56,8 +56,11 @@ internal final class InfluxDBPluginDriver: PluginDatabaseDriver, @unchecked Send
         let connection = InfluxDBConnection(
             baseURL: baseURL,
             credentials: credentials,
-            skipTLSVerify: config.additionalFields[InfluxDBFieldID.skipTLSVerify] == "true"
-                || (config.ssl.isEnabled && !config.ssl.verifiesCertificate),
+            tlsDelegate: try PluginServerTrustDelegate(
+                ssl: config.ssl,
+                skipsVerification: config.additionalFields[InfluxDBFieldID.skipTLSVerify] == "true",
+                serverName: config.tunneledServerName
+            ),
             connectTimeout: TimeInterval(connectMilliseconds) / 1_000,
             queryTimeout: queryTimeout
         )

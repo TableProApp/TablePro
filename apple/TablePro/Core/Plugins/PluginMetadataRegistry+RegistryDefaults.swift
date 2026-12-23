@@ -439,7 +439,8 @@ extension PluginMetadataRegistry {
                     supportsRenameColumn: false,
                     supportsRoutines: true,
                     supportsDatabaseTriggerBrowse: true,
-                    defaultSSLMode: .disabled
+                    defaultSSLMode: .disabled,
+                    supportsClientCertificates: false
                 ),
                 schema: PluginMetadataSnapshot.SchemaInfo(
                     defaultSchemaName: "public",

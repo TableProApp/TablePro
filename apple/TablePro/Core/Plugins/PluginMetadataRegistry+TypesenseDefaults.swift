@@ -37,6 +37,8 @@ extension PluginMetadataRegistry {
                     supportsDropIndex: false,
                     supportsModifyPrimaryKey: false,
                     supportsOpportunisticTLS: false,
+                    supportsPrincipalConnectionLimit: false,
+                    supportsPrincipalPassword: false,
                     dataCommands: typesenseDataCommands
                 ),
                 schema: PluginMetadataSnapshot.SchemaInfo(

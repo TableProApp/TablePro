@@ -101,11 +101,10 @@ internal final class ElasticsearchConnection: @unchecked Sendable {
             throw ElasticsearchError.connectionFailed("Invalid host: \(hosts)")
         }
         self.authHeader = Self.resolveAuthHeader(config: config)
-        let skipTLSVerify = (config.additionalFields["esSkipTLSVerify"] == "true")
-            || (config.ssl.isEnabled && !config.ssl.verifiesCertificate)
-        self.tlsDelegate = PluginServerTrustDelegate(
-            skipsVerification: skipTLSVerify,
-            serverTrust: try skipTLSVerify ? nil : PluginServerTrust.make(for: config.ssl, serverName: config.tunneledServerName)
+        self.tlsDelegate = try PluginServerTrustDelegate(
+            ssl: config.ssl,
+            skipsVerification: config.additionalFields["esSkipTLSVerify"] == "true",
+            serverName: config.tunneledServerName
         )
         self.connectTimeoutMilliseconds = PluginConnectTimeout.milliseconds(
             in: config.additionalFields,
@@ -405,7 +404,7 @@ internal final class ElasticsearchConnection: @unchecked Sendable {
             urlRequest.setValue(authHeader, forHTTPHeaderField: "Authorization")
         }
         if let body {
-            urlRequest.httpBody = Data(body.utf8)
+            urlRequest.httpBody = ElasticsearchRequestBody.data(for: body)
         }
         urlRequest.timeoutInterval = timeoutInterval
 

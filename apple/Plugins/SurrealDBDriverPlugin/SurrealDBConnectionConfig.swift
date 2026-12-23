@@ -53,15 +53,8 @@ public struct SurrealDBConnectionConfig: Sendable {
         self.access = fields[Self.accessField] ?? ""
         self.useTLS = config.ssl.isEnabled
         self.skipTLSVerify = fields[Self.skipTLSVerifyField] == "true"
-            || (config.ssl.isEnabled && !config.ssl.verifiesCertificate)
         self.ssl = config.ssl
         self.tunneledServerName = config.tunneledServerName
-    }
-
-    // Nil when the session skips the check.
-    public func serverTrust() throws -> PluginServerTrust? {
-        guard useTLS, !skipTLSVerify else { return nil }
-        return try PluginServerTrust.make(for: ssl, serverName: tunneledServerName)
     }
 
     public var baseURL: URL? {

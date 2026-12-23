@@ -143,4 +143,101 @@ struct AIChatViewModelMentionsTests {
         #expect(vm.attachedContext.count == 1)
         #expect(vm.attachedContext.first?.stableKey.hasPrefix("table:") == true)
     }
+
+    @Test("An image stays on the wire beside a resolved attachment")
+    func imageSurvivesAttachmentResolution() async throws {
+        let vm = AIChatViewModel()
+        vm.connection = TestFixtures.makeConnection(type: .mysql)
+        let bytes = Data([0x89, 0x50, 0x4E, 0x47])
+        let filename = AIImageCache.shared.store(data: bytes, mediaType: "image/png")
+        defer { AIImageCache.shared.delete(filename: filename) }
+        let image = ChatImageInput(source: .cacheFile(filename: filename, mediaType: "image/png"))
+        let turn = ChatTurn(role: .user, blocks: [
+            .text("Explain"),
+            .attachment(.currentQuery(text: "SELECT 1")),
+            .image(image)
+        ])
+
+        let wire = await vm.resolveTurnForWire(turn)
+
+        #expect(wire.blocks.map(\.kind).last == .image(image))
+        #expect(wire.plainText.contains("## Current Query"))
+        for (provider, body) in try Self.encodedByEveryImageProvider(wire) {
+            #expect(body.contains(bytes.base64EncodedString()), "\(provider) left the image out")
+            #expect(body.contains("SELECT 1"), "\(provider) left the attachment out")
+        }
+    }
+
+    @Test("Editing a message brings its images back, and detaching one keeps the file its transcript shows")
+    func editMessageRecoversImages() throws {
+        let vm = AIChatViewModel()
+        let filename = AIImageCache.shared.store(data: Data([0x89]), mediaType: "image/png")
+        defer { AIImageCache.shared.delete(filename: filename) }
+        let image = ChatImageInput(source: .cacheFile(filename: filename, mediaType: "image/png"))
+        let turn = ChatTurn(role: .user, blocks: [.text("What is this?"), .image(image)])
+        vm.messages = [turn]
+
+        vm.editMessage(turn)
+        #expect(vm.attachedImages == [image])
+
+        vm.detachImage(at: 0)
+        #expect(vm.attachedImages.isEmpty)
+        #expect(AIImageCache.shared.read(filename: filename) != nil)
+    }
+
+    @Test("Editing a message deletes the file of an image that was only in the draft")
+    func editMessageDropsDraftImages() {
+        let vm = AIChatViewModel()
+        let filename = AIImageCache.shared.store(data: Data([0x89]), mediaType: "image/png")
+        defer { AIImageCache.shared.delete(filename: filename) }
+        let turn = ChatTurn(role: .user, blocks: [.text("What is this?")])
+        vm.messages = [turn]
+        vm.attachImage(ChatImageInput(source: .cacheFile(filename: filename, mediaType: "image/png")))
+
+        vm.editMessage(turn)
+
+        #expect(vm.attachedImages.isEmpty)
+        #expect(AIImageCache.shared.read(filename: filename) == nil)
+    }
+
+    @Test("A model that takes no images gets a note for an earlier picture, and keeps the one it is asked about")
+    func earlierImagesAreWithheldFromATextOnlyModel() {
+        let image = ChatImageInput(source: .cacheFile(filename: "sketch.png", mediaType: "image/png"))
+        let earlier = ChatTurnWire(role: .user, blocks: [.text("What is this?"), .image(image)])
+        let answer = ChatTurnWire(role: .assistant, blocks: [.text("A sketch")])
+        let question = ChatTurnWire(role: .user, blocks: [.text("And this?"), .image(image)])
+        let toolResult = ChatTurnWire(role: .user, blocks: [
+            .toolResult(ToolResultBlock(toolUseId: "call", content: "3 rows", isError: false))
+        ])
+
+        let sent = AIChatViewModel.withholdingEarlierImages([earlier, answer, question, toolResult])
+
+        #expect(sent[0].plainText.hasPrefix("What is this?"))
+        #expect(sent[0].plainText.contains("An image was attached here"))
+        #expect(!sent[0].blocks.contains { if case .image = $0.kind { true } else { false } })
+        #expect(sent[2] == question)
+        #expect(sent[3] == toolResult)
+    }
+
+    private static func encodedByEveryImageProvider(_ turn: ChatTurnWire) throws -> [(String, String)] {
+        let openAI = OpenAICompatibleProvider(endpoint: "https://host/v1", apiKey: "key", providerType: .custom)
+        let ollama = OpenAICompatibleProvider(endpoint: "http://localhost:11434", apiKey: nil, providerType: .ollama)
+        let gemini = GeminiProvider(endpoint: "https://generativelanguage.googleapis.com", apiKey: "test")
+        let encoded: [(String, Any)] = [
+            ("Anthropic", try #require(try AnthropicProvider.encodeTurn(turn))),
+            ("OpenAI Responses", try OpenAIResponsesProvider.encodeTurn(turn)),
+            ("ChatGPT", try ChatGPTCodexProvider.requestBody(
+                turns: [turn],
+                options: ChatTransportOptions(model: "gpt-5.5"),
+                stream: true
+            )),
+            ("OpenAI compatible", openAI.encodeTurn(turn)),
+            ("Ollama", ollama.encodeTurn(turn)),
+            ("Gemini", gemini.encodeContents(turns: [turn]))
+        ]
+        return try encoded.map { name, object in
+            let data = try JSONSerialization.data(withJSONObject: object, options: .withoutEscapingSlashes)
+            return (name, String(bytes: data, encoding: .utf8) ?? "")
+        }
+    }
 }
