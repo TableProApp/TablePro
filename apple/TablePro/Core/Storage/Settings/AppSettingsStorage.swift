@@ -102,7 +102,7 @@ final class AppSettingsStorage: Sendable {
     }
 
     func loadDockIcon() -> DockIcon {
-        defaults.string(forKey: DockIcon.preferenceKey).flatMap(DockIcon.init(rawValue:)) ?? .system
+        DockIcon.savedChoice(in: defaults)
     }
 
     func saveDockIcon(_ icon: DockIcon) {

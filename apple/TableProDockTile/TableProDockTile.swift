@@ -15,9 +15,7 @@ final class TableProDockTile: NSObject, @preconcurrency NSDockTilePlugIn {
 
         center.addObserver(self, selector: #selector(iconChanged), name: DockIcon.didChange, object: identifier)
         // The host has its own defaults domain. Read the enclosing app's choice on login or pinning.
-        let defaults = UserDefaults(suiteName: identifier)
-        let saved = defaults?.string(forKey: DockIcon.preferenceKey)
-        display(saved.flatMap(DockIcon.init(rawValue:)) ?? .system)
+        display(DockIcon.savedChoice(in: UserDefaults(suiteName: identifier)))
     }
 
     @objc private func iconChanged(_ notification: Notification) {

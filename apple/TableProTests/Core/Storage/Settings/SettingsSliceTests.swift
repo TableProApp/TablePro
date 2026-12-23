@@ -143,6 +143,14 @@ struct SettingsSliceTests {
         #expect(fixture.tracker.dirtyIds(for: .settings).isEmpty)
     }
 
+    @Test("Cyan follows green and replaces a previously selected red Dock icon")
+    func cyanDockIcon() throws {
+        let fixture = try ManagerFixture(savedDockIcon: "red")
+        #expect(fixture.manager.dockIconSlice.value == .cyan)
+        #expect(fixture.effects.dockIcons == [.cyan])
+        #expect(DockIcon.allCases.suffix(2) == [.green, .cyan])
+    }
+
     @Test("An unknown icon leaves the system in control without overwriting the saved choice")
     func unknownDockIcon() throws {
         let fixture = try ManagerFixture(savedDockIcon: "future")
@@ -151,11 +159,23 @@ struct SettingsSliceTests {
         #expect(fixture.storageSuite.defaults.string(forKey: DockIcon.preferenceKey) == "future")
     }
 
-    @Test("Every alternative ships in the app and the pinned tile has a loadable plug-in")
+    @Test("Every Dock icon ships at 1x and 2x for all macOS sizes and the pinned tile plug-in loads")
     func dockIconResources() throws {
         #expect(DockIcon.system.overrideImage(in: .main) == nil)
         for icon in DockIcon.allCases where icon != .system {
-            #expect(icon.overrideImage(in: .main)?.isValid == true)
+            let image = try #require(icon.overrideImage(in: .main))
+            #expect(image.isValid)
+            // actool omits sizes from standalone .icns files unless --standalone-icon-behavior all is set.
+            for side in [16, 32, 128, 256, 512] {
+                let size = NSSize(width: side, height: side)
+                for scale in 1...2 {
+                    let pixels = side * scale
+                    let hasSize = image.representations.contains {
+                        $0.size == size && $0.pixelsWide == pixels && $0.pixelsHigh == pixels
+                    }
+                    #expect(hasSize, "Missing \(side) pt @\(scale)x for \(icon.rawValue)")
+                }
+            }
         }
         let name = try #require(Bundle.main.object(forInfoDictionaryKey: "NSDockTilePlugIn") as? String)
         let url = try #require(Bundle.main.builtInPlugInsURL).appendingPathComponent(name)
