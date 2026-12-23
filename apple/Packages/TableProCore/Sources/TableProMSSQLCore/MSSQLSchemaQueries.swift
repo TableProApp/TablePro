@@ -418,7 +418,7 @@ public enum MSSQLSchemaQueries {
             """
     }
 
-    public static let allColumnsTableNameIndex = 16
+    public static let allColumnsTableNameIndex = 17
 
     // A `rowversion` column reports its type as `timestamp`, and a system-versioned period or ledger column reports a
     // `GeneratedAlwaysType` above zero. Neither is identity or computed, and the server refuses a written value for
@@ -440,7 +440,8 @@ public enum MSSQLSchemaQueries {
                     WHEN COLUMNPROPERTY(\(columnObjectID), c.COLUMN_NAME, 'GeneratedAlwaysType') > 0 THEN 1
                     ELSE 0
                 END AS IS_SERVER_GENERATED,
-        \(columnDefinitionSelectList)
+        \(columnDefinitionSelectList),
+                CAST(ep.value AS NVARCHAR(MAX)) AS COLUMN_COMMENT
         """
 
     // The parts a CREATE TABLE restates, after the flags every reader takes, read the same way for a `#name` table.
@@ -460,6 +461,8 @@ public enum MSSQLSchemaQueries {
         LEFT JOIN sys.default_constraints dc ON dc.object_id = sc.default_object_id
         LEFT JOIN sys.computed_columns cc ON cc.object_id = sc.object_id AND cc.column_id = sc.column_id
         LEFT JOIN sys.identity_columns idc ON idc.object_id = sc.object_id AND idc.column_id = sc.column_id
+        LEFT JOIN sys.extended_properties ep
+            ON ep.class = 1 AND ep.major_id = sc.object_id AND ep.minor_id = sc.column_id AND ep.name = 'MS_Description'
         """
 
     // A `#name` table lives in `tempdb` whatever database the session is on.
@@ -692,6 +695,7 @@ public struct MSSQLColumnRow: Sendable, Equatable {
     public let isPersisted: Bool
     public let identitySeed: String?
     public let identityIncrement: String?
+    public let comment: String?
 
     public init(
         name: String,
@@ -709,7 +713,8 @@ public struct MSSQLColumnRow: Sendable, Equatable {
         computedDefinition: String? = nil,
         isPersisted: Bool = false,
         identitySeed: String? = nil,
-        identityIncrement: String? = nil
+        identityIncrement: String? = nil,
+        comment: String? = nil
     ) {
         self.name = name
         self.dataType = dataType
@@ -727,6 +732,7 @@ public struct MSSQLColumnRow: Sendable, Equatable {
         self.isPersisted = isPersisted
         self.identitySeed = identitySeed
         self.identityIncrement = identityIncrement
+        self.comment = comment
     }
 
     /// Whether the server refuses any value written to the column, which is what the host treats as generated.
@@ -857,7 +863,8 @@ public extension MSSQLSchemaQueries {
             computedDefinition: row[safe: 12] ?? nil,
             isPersisted: (row[safe: 13] ?? nil) == "1",
             identitySeed: row[safe: 14] ?? nil,
-            identityIncrement: row[safe: 15] ?? nil
+            identityIncrement: row[safe: 15] ?? nil,
+            comment: (row[safe: 16] ?? nil).flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 

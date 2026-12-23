@@ -449,6 +449,13 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
             var working = working
             working.isPrimaryKey = loaded.isPrimaryKey
             return loaded != working
+        },
+        // Oracle and Teradata write a new column's comment in a statement after the one that adds the column.
+        unfinishedAddition: { loaded, added in
+            guard let comment = added.comment, !comment.isEmpty, (loaded.comment ?? "").isEmpty else { return nil }
+            var owed = loaded
+            owed.comment = comment
+            return owed
         }
     )
 

@@ -116,11 +116,12 @@ internal enum DatabendCatalog {
         return "CREATE TABLE\(ifNotExists) \(quoteIdentifier(definition.tableName)) (\n\(columns)\n);"
     }
 
-    static func modifyColumnSQL(
+    // One entry per request: the server refuses a second statement in the same one.
+    static func modifyColumnStatements(
         table: String,
         oldColumn: PluginColumnDefinition,
         newColumn: PluginColumnDefinition
-    ) -> String? {
+    ) -> [String]? {
         let tableName = quoteIdentifier(table)
         var statements: [String] = []
         if oldColumn.name != newColumn.name {
@@ -132,7 +133,7 @@ internal enum DatabendCatalog {
         if definitionChanged(from: oldColumn, to: newColumn) {
             statements.append("ALTER TABLE \(tableName) MODIFY COLUMN \(columnDefinitionSQL(newColumn))")
         }
-        return statements.isEmpty ? nil : statements.joined(separator: ";\n")
+        return statements.isEmpty ? nil : statements
     }
 
     static func createDatabaseSQL(name: String) -> String {

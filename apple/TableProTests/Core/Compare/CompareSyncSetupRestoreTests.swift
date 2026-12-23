@@ -65,6 +65,20 @@ final class CompareSyncSetupRestoreTests: XCTestCase {
         XCTAssertEqual(restored?.structureOptions.ignoreIdentifierCase, false)
     }
 
+    /// The options once offered sequences, which no comparison ever read.
+    func testASetupSavedWithSequencesComesBackWithoutThem() throws {
+        let encoded = try JSONEncoder().encode(profile())
+        var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        saved["includedKinds"] = ["table", "sequence", "view"]
+
+        let restored = try JSONDecoder().decode(
+            CompareSyncProfile.self, from: JSONSerialization.data(withJSONObject: saved)
+        )
+
+        XCTAssertEqual(restored.includedKinds, [.table, .view])
+        XCTAssertEqual(restored.name, "Nightly")
+    }
+
     func testThereIsNoLastSetupBeforeOneIsWritten() {
         XCTAssertNil(storage.lastSetup())
     }

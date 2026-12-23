@@ -221,7 +221,6 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
     private let sessionConfiguration: URLSessionConfiguration
     private var _serverVersion: String?
     private var _serverProfile = ClickHouseServerProfile.bootstrap
-    private var _nonDefaultColumnKinds: Set<String> = []
 
     let lock = NSLock()
     var session: URLSession?
@@ -232,14 +231,6 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
     private(set) var acceptedExecutionTimeLimit: Int?
 
     static let logger = Logger(subsystem: "com.TablePro", category: "ClickHousePluginDriver")
-
-    // By name, the columns the last schema read found under a kind other than DEFAULT: the kind has no place on a
-    // column definition, and `generateModifyColumnSQL` is synchronous. Data compare and Copy To read several tables at
-    // once on one driver, where two unlocked swaps free the old set twice.
-    var nonDefaultColumnKinds: Set<String> {
-        get { lock.withLock { _nonDefaultColumnKinds } }
-        set { lock.withLock { _nonDefaultColumnKinds = newValue } }
-    }
 
     var serverVersion: String? { lock.withLock { _serverVersion } }
 
@@ -991,13 +982,16 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         return sql + ";"
     }
 
-    private func clickhouseColumnDefinition(_ col: PluginColumnDefinition) -> String {
+    // `system.columns` spells a nullable column's type `Nullable(…)`, so a column that stops allowing NULL still carries
+    // the wrapper in its type: `unwrapsNullable` takes it off.
+    private func clickhouseColumnDefinition(_ col: PluginColumnDefinition, unwrapsNullable: Bool = false) -> String {
         var dataType = col.dataType
-        if col.isNullable {
-            let upper = dataType.uppercased()
-            if !upper.hasPrefix("NULLABLE(") {
-                dataType = "Nullable(\(dataType))"
-            }
+        let wrapper = "Nullable("
+        let isWrapped = dataType.uppercased().hasPrefix(wrapper.uppercased()) && dataType.hasSuffix(")")
+        if col.isNullable, !isWrapped {
+            dataType = "\(wrapper)\(dataType))"
+        } else if !col.isNullable, unwrapsNullable, isWrapped {
+            dataType = String(dataType.dropFirst(wrapper.count).dropLast())
         }
 
         var def = "\(quoteIdentifier(col.name)) \(dataType)"
@@ -1016,31 +1010,35 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         "ALTER TABLE \(quoteIdentifier(table)) ADD COLUMN \(clickhouseColumnDefinition(column))"
     }
 
-    /// A column whose kind is MATERIALIZED, EPHEMERAL or ALIAS has no default, so a statement that
-    /// gives it one converts it and its stored values stop being computed. The kind reaches the app
-    /// as `extra` and does not survive the round trip back into a column definition, so the driver
-    /// answers from what it read from `system.columns` itself.
-    func generateModifyColumnSQL(table: String, oldColumn: PluginColumnDefinition, newColumn: PluginColumnDefinition) -> String? {
-        if newColumn.defaultValue != nil, nonDefaultColumnKinds.contains(newColumn.name) {
-            Self.logger.warning("Refusing to set a default on a non-DEFAULT ClickHouse column kind")
-            return nil
-        }
+    /// The HTTP interface refuses a request that holds two statements, so each one is sent on its own.
+    func generateModifyColumnStatements(
+        table: String,
+        schema: String?,
+        oldColumn: PluginColumnDefinition,
+        newColumn: PluginColumnDefinition
+    ) -> [String]? {
         let tableName = quoteIdentifier(table)
+        let column = quoteIdentifier(newColumn.name)
         var stmts: [String] = []
         if oldColumn.name != newColumn.name {
-            stmts.append("ALTER TABLE \(tableName) RENAME COLUMN \(quoteIdentifier(oldColumn.name)) TO \(quoteIdentifier(newColumn.name))")
+            stmts.append("ALTER TABLE \(tableName) RENAME COLUMN \(quoteIdentifier(oldColumn.name)) TO \(column)")
         }
+        let oldComment = oldColumn.comment ?? ""
+        let newComment = newColumn.comment ?? ""
         if oldColumn.dataType != newColumn.dataType || oldColumn.isNullable != newColumn.isNullable
-            || oldColumn.defaultValue != newColumn.defaultValue || oldColumn.comment != newColumn.comment {
-            stmts.append("ALTER TABLE \(tableName) MODIFY COLUMN \(clickhouseColumnDefinition(newColumn))")
+            || (newColumn.defaultValue != nil && oldColumn.defaultValue != newColumn.defaultValue)
+            || (!newComment.isEmpty && oldComment != newComment) {
+            let definition = clickhouseColumnDefinition(newColumn, unwrapsNullable: oldColumn.isNullable)
+            stmts.append("ALTER TABLE \(tableName) MODIFY COLUMN \(definition)")
         }
-        // MODIFY COLUMN changes only the properties it spells out, so omitting the clause leaves the
-        // old default in place and the save reports a removal that never happened.
+        // MODIFY COLUMN changes only the properties it spells out, so an omitted default or comment stays.
         if oldColumn.defaultValue != nil, newColumn.defaultValue == nil {
-            let column = quoteIdentifier(newColumn.name)
             stmts.append("ALTER TABLE \(tableName) MODIFY COLUMN \(column) REMOVE DEFAULT")
         }
-        return stmts.isEmpty ? nil : stmts.joined(separator: ";\n")
+        if !oldComment.isEmpty, newComment.isEmpty {
+            stmts.append("ALTER TABLE \(tableName) MODIFY COLUMN \(column) REMOVE COMMENT")
+        }
+        return stmts.isEmpty ? nil : stmts
     }
 
     func generateDropColumnSQL(table: String, columnName: String) -> String? {

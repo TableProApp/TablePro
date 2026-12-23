@@ -144,6 +144,8 @@ nonisolated internal enum PostgreSQLVersionedStatements {
         case .modifyColumn(let old, let new):
             return identityRemovalRefusal(old: old, new: new)
                 ?? identityAdditionRefusal(old: old, new: new, capabilities: capabilities)
+                ?? autoIncrementRefusal(old: old, new: new, capabilities: capabilities)
+                ?? generationChangeRefusal(old: old, new: new, capabilities: capabilities)
         @unknown default:
             return nil
         }
@@ -215,6 +217,41 @@ nonisolated internal enum PostgreSQLVersionedStatements {
             format: String(localized: "Column %@ would become an identity column, which needs PostgreSQL 10 or later."),
             new.name
         )
+    }
+
+    // A column counts by itself as an identity, or through a default that reads a sequence. With neither, no statement
+    // carries the change, and the ones for the rest of the edit would drop a serial's default.
+    static func autoIncrementRefusal(
+        old: PluginColumnDefinition,
+        new: PluginColumnDefinition,
+        capabilities: PostgreSQLCapabilities
+    ) -> String? {
+        guard new.autoIncrement, !old.autoIncrement,
+              PostgreSQLColumnClauses.identityKind(of: new, hasIdentityColumns: capabilities.hasIdentityColumns) == nil,
+              PostgreSQLColumnClauses.defaultExpression(for: new).map(callsNextval) != true
+        else { return nil }
+        return String(
+            format: String(localized: "Auto Increment on %@ cannot be changed, because the column already exists."),
+            old.name
+        )
+    }
+
+    static func generationChangeRefusal(
+        old: PluginColumnDefinition,
+        new: PluginColumnDefinition,
+        capabilities: PostgreSQLCapabilities
+    ) -> String? {
+        let oldExpression = old.generationExpression?.nilIfEmpty
+        let newExpression = new.generationExpression?.nilIfEmpty
+        guard oldExpression != newExpression || old.generationKind != new.generationKind else { return nil }
+        guard oldExpression != nil, newExpression != nil, old.generationKind == new.generationKind else {
+            return String(
+                format: String(localized: "How %@ is calculated cannot be changed, because the column already exists."),
+                old.name
+            )
+        }
+        guard !capabilities.hasSetGeneratedExpression else { return nil }
+        return String(localized: "Changing the expression of a generated column needs PostgreSQL 17 or later.")
     }
 
     static func columnRefusal(_ column: PluginColumnDefinition, capabilities: PostgreSQLCapabilities) -> String? {

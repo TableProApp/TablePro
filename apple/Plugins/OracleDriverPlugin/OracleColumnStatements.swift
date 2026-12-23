@@ -7,7 +7,7 @@ import Foundation
 import TableProPluginKit
 import TableProSQLQuoting
 
-/// The `ALTER TABLE` that turns one column into another.
+/// The statements that turn one column into another, one per request: Oracle runs one statement per call.
 ///
 /// `MODIFY` names only what changed, because Oracle leaves every omitted attribute as it was and restating an unchanged
 /// one is not neutral. Measured on 23ai: restating `NOT NULL` on a column that already has it fails the whole
@@ -90,12 +90,30 @@ nonisolated internal enum OracleColumnStatements {
         }
     }
 
+    // What `modify` has no statement for. A side whose catalog names no identity kind says nothing against the other's.
+    internal static func modifyRefusal(oldColumn: PluginColumnDefinition, newColumn: PluginColumnDefinition) -> String? {
+        let changesIdentityKind = oldColumn.identity?.kind.flatMap { old in newColumn.identity?.kind.map { $0 != old } } ?? false
+        if oldColumn.autoIncrement != newColumn.autoIncrement || changesIdentityKind {
+            return String(
+                format: String(localized: "Auto Increment on %@ cannot be changed, because the column already exists."),
+                oldColumn.name
+            )
+        }
+        if oldColumn.generationExpression != newColumn.generationExpression || oldColumn.generationKind != newColumn.generationKind {
+            return String(
+                format: String(localized: "How %@ is calculated cannot be changed, because the column already exists."),
+                oldColumn.name
+            )
+        }
+        return nil
+    }
+
     internal static func modify(
         qualifiedTable: String,
         oldColumn: PluginColumnDefinition,
         newColumn: PluginColumnDefinition,
         quote: (String) -> String
-    ) -> String? {
+    ) -> [String] {
         var statements: [String] = []
         if oldColumn.name != newColumn.name {
             statements.append(
@@ -105,7 +123,12 @@ nonisolated internal enum OracleColumnStatements {
         if let change = attributeChange(from: oldColumn, to: newColumn, quote: quote) {
             statements.append("ALTER TABLE \(qualifiedTable) MODIFY (\(change))")
         }
-        return statements.isEmpty ? nil : statements.joined(separator: ";\n")
+        if (oldColumn.comment ?? "") != (newColumn.comment ?? "") {
+            statements.append(OracleObjectQueries.columnCommentStatement(
+                qualifiedTable: qualifiedTable, column: newColumn.name, comment: newColumn.comment
+            ))
+        }
+        return statements
     }
 
     /// No default is written as `DEFAULT NULL`, because Oracle has no way to take a default away: the dictionary then

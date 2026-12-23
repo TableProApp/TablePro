@@ -77,8 +77,23 @@ nonisolated enum MSSQLTableDefinitionSQL {
         case "VIEW": kind = "VIEW"
         default: return nil
         }
-        let target = descriptionTarget(schema: schema, kind: kind, object: object, column: nil)
-        let exists = "IF EXISTS (SELECT 1 FROM \(descriptionSource(schema: schema, kind: kind, object: object)))"
+        return commentStatement(schema: schema, kind: kind, object: object, column: nil, comment: comment)
+    }
+
+    static func columnCommentStatement(schema: String, table: String, column: String, comment: String?) -> String {
+        commentStatement(schema: schema, kind: "TABLE", object: table, column: column, comment: comment)
+    }
+
+    private static func commentStatement(
+        schema: String,
+        kind: String,
+        object: String,
+        column: String?,
+        comment: String?
+    ) -> String {
+        let target = descriptionTarget(schema: schema, kind: kind, object: object, column: column)
+        let source = descriptionSource(schema: schema, kind: kind, object: object, column: column)
+        let exists = "IF EXISTS (SELECT 1 FROM \(source))"
         guard let comment, !comment.isEmpty else {
             return "\(exists)\n    EXEC sys.sp_dropextendedproperty @name = N'MS_Description', \(target)"
         }
@@ -99,13 +114,14 @@ nonisolated enum MSSQLTableDefinitionSQL {
     }
 
     static func descriptionQuery(schema: String, objectKind: String, object: String) -> String {
-        let source = descriptionSource(schema: schema, kind: objectKind, object: object)
+        let source = descriptionSource(schema: schema, kind: objectKind, object: object, column: nil)
         return "SELECT CAST(value AS NVARCHAR(MAX)) FROM \(source)"
     }
 
-    private static func descriptionSource(schema: String, kind: String, object: String) -> String {
-        "sys.fn_listextendedproperty(N'MS_Description', N'SCHEMA', \(MSSQLStringLiteral.quoted(schema)), "
-            + "N'\(kind)', \(MSSQLStringLiteral.quoted(object)), NULL, NULL)"
+    private static func descriptionSource(schema: String, kind: String, object: String, column: String?) -> String {
+        let level2 = column.map { "N'COLUMN', \(MSSQLStringLiteral.quoted($0))" } ?? "NULL, NULL"
+        return "sys.fn_listextendedproperty(N'MS_Description', N'SCHEMA', \(MSSQLStringLiteral.quoted(schema)), "
+            + "N'\(kind)', \(MSSQLStringLiteral.quoted(object)), \(level2))"
     }
 
     private static func descriptionTarget(schema: String, kind: String, object: String, column: String?) -> String {
