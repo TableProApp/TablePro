@@ -47239,6 +47239,9 @@
         }
       }
     },
+    "Both Results Stopped at the Row Cap" : {
+
+    },
     "Both results stopped at the row cap and are compared on the rows they hold. A row past the cap can show as only on one side." : {
 
     },
@@ -56900,6 +56903,9 @@
         }
       }
     },
+    "Choose the result on the right" : {
+
+    },
     "Choose the server's CA file in the connection's TLS settings." : {
 
     },
@@ -57203,6 +57209,9 @@
           }
         }
       }
+    },
+    "Choose which rows to show" : {
+
     },
     "Choose which source column writes each destination column" : {
       "localizations" : {
@@ -86808,6 +86817,46 @@
         }
       }
     },
+    "Database Engine" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moteur de base de données"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "데이터베이스 엔진"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veritabanı motoru"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Engine cơ sở dữ liệu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据库引擎"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "資料庫引擎"
+          }
+        }
+      }
+    },
     "Database Favorites" : {
       "localizations" : {
         "fr" : {
@@ -106925,6 +106974,9 @@
         }
       }
     },
+    "Estimated" : {
+
+    },
     "Estimated impact %.1f%%" : {
 
     },
@@ -109778,6 +109830,9 @@
           }
         }
       }
+    },
+    "Execution: %@" : {
+
     },
     "Existing table" : {
       "localizations" : {
@@ -137152,6 +137207,12 @@
         }
       }
     },
+    "It's compared on the %@ rows it holds. A row past the cap can show as only on the left." : {
+
+    },
+    "It's compared on the %@ rows it holds. A row past the cap can show as only on the right." : {
+
+    },
     "It's signed out and can't read anything new. First confirm it's you in your browser, then enter your recovery key so TablePro can change your keys." : {
 
     },
@@ -139498,6 +139559,46 @@
       }
     },
     "Key columns" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colonnes clés"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 열"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anahtar sütunlar"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cột khóa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "键列"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "鍵欄位"
+          }
+        }
+      }
+    },
+    "Key Columns" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -177108,10 +177209,16 @@
     "Only in the left result, not compared: %@" : {
 
     },
+    "Only in the left result: %@" : {
+
+    },
     "only in the right result" : {
 
     },
     "Only in the right result, not compared: %@" : {
+
+    },
+    "Only in the right result: %@" : {
 
     },
     "only in the source" : {
@@ -187483,6 +187590,9 @@
           }
         }
       }
+    },
+    "Planning: %@" : {
+
     },
     "Plans and devices" : {
       "localizations" : {
@@ -237926,6 +238036,9 @@
     "Some Checks Failed" : {
 
     },
+    "Some Columns Aren't Compared" : {
+
+    },
     "Some columns in this filter don't exist in the current table" : {
       "localizations" : {
         "fr" : {
@@ -257228,6 +257341,9 @@
     "That result is no longer open. Choose another one." : {
 
     },
+    "That result is no longer open. Run another query in this tab, or pin a result in another tab." : {
+
+    },
     "That step is no longer open. Start again." : {
 
     },
@@ -264506,6 +264622,9 @@
     "The last photo had no TablePro code in it." : {
 
     },
+    "The Left Result Stopped at the Row Cap" : {
+
+    },
     "The left result stopped at the row cap and is compared on the %@ rows it holds. A row past the cap can show as only on the right." : {
 
     },
@@ -268009,6 +268128,9 @@
     "The result has no stored documents" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "The Right Result Stopped at the Row Cap" : {
+
     },
     "The right result stopped at the row cap and is compared on the %@ rows it holds. A row past the cap can show as only on the left." : {
 
@@ -273059,6 +273181,12 @@
     "The two results share no column name, so there is nothing to compare." : {
 
     },
+    "The two results share no column name. Choose another result." : {
+
+    },
+    "The two results share no column name. Run a query with the same columns in this tab, or pin a result in another tab." : {
+
+    },
     "The type changed on the server since it was read. Reload it, then save again." : {
 
     },
@@ -274328,6 +274456,9 @@
 
     },
     "They Don't Match" : {
+
+    },
+    "They're compared on the rows they hold. A row past the cap can show as only on one side." : {
 
     },
     "This _id reads as more than one value type in this collection, such as text and an ObjectId, so TablePro cannot tell which document the row names. Use a query." : {
@@ -301369,6 +301500,9 @@
       }
     },
     "Whole row" : {
+
+    },
+    "Whole Rows" : {
 
     },
     "Whole Words" : {
