@@ -9,72 +9,17 @@ namespace TablePro.App.Views;
 // (windows 0050): an operation the engine refuses to wrap never lands in the write Save sends.
 public sealed partial class WorkspaceView
 {
-    // An operation that names an object is offered on the kinds it names; one for the whole database is offered from
-    // any row, which is how SQLite's whole-file vacuum is reached.
-    private static bool AppliesTo(MaintenanceOpInfo info, ObjectEntry entry) =>
-        info.Scope switch
-        {
-            MaintenanceScope.Database => true,
-            _ => info.AppliesTo.Contains(entry.Kind),
-        };
-
-    private void AddMaintenanceItems(MenuFlyout menu, ObjectEntry entry)
-    {
-        if (_session is not { IsReadOnly: false } session || _exporting is not null || _savingPending)
-        {
-            return;
-        }
-
-        IReadOnlyList<MaintenanceOpInfo> offered;
-        try
-        {
-            offered = session.MaintenanceOperations();
-        }
-        catch (ObjectDisposedException)
-        {
-            // The window let go of its session while the menu was asked for.
-            return;
-        }
-
-        List<MenuFlyoutItem> items = [];
-        foreach (var info in offered.Where(info => AppliesTo(info, entry)))
-        {
-            items.Add(ObjectMenuItem(
-                MaintenanceDialogs.MenuKey(info.Operation),
-                Symbol.Refresh,
-                async () => await MaintainAsync(entry, info).ConfigureAwait(true)));
-        }
-
-        if (items.Count == 0)
-        {
-            return;
-        }
-
-        if (menu.Items.Count > 0)
-        {
-            menu.Items.Add(new MenuFlyoutSeparator());
-        }
-
-        var submenu = new MenuFlyoutSubItem { Text = Strings.Get("ObjectMenuMaintenance") };
-        foreach (var item in items)
-        {
-            submenu.Items.Add(item);
-        }
-
-        menu.Items.Add(submenu);
-    }
-
     private async Task MaintainAsync(ObjectEntry entry, MaintenanceOpInfo info)
     {
-        if (_session is not { IsReadOnly: false } session || _exporting is not null || !Holds(session))
+        if (_session is not { IsReadOnly: false } session || _activity.IsBusy || !Holds(session))
         {
             return;
         }
 
         // A whole-database run keeps the row's schema: on SQLite it names the attached file the row lives in.
         var wholeDatabase = info.Scope == MaintenanceScope.Database;
-        var subject = wholeDatabase ? entry.Schema ?? CurrentDatabase ?? session.Database ?? entry.Name : entry.Name;
-        var target = new MaintenanceTargetArg(CurrentDatabase, entry.Schema, wholeDatabase ? null : entry.Name);
+        var subject = wholeDatabase ? entry.Schema ?? _database.Current ?? session.Database ?? entry.Name : entry.Name;
+        var target = new MaintenanceTargetArg(_database.Current, entry.Schema, wholeDatabase ? null : entry.Name);
         using var plan = await MaintenanceDialogs.AskAsync(this, session, subject, info.Operation, info, target)
             .ConfigureAwait(true);
         if (plan is null || !Holds(session))
@@ -97,11 +42,14 @@ public sealed partial class WorkspaceView
             }
         }
 
+        if (_activity.TryBegin() is not { } run)
+        {
+            return;
+        }
+
         // The bar's Stop stops a statement waiting on a lock, and leaving the window stops it too.
-        using var running = new CancellationTokenSource();
-        _exporting = running;
-        ShowExport(InfoBarSeverity.Informational, Strings.Format("MaintenanceRunning", subject), running: true);
-        CommandsChanged?.Invoke(this, EventArgs.Empty);
+        using var running = run;
+        Activity.ShowRunning(Strings.Format("MaintenanceRunning", subject));
         MaintenanceOutcome outcome;
         try
         {
@@ -118,7 +66,7 @@ public sealed partial class WorkspaceView
             // A statement stopped once sent may have run; what the server keeps is its own.
             if (Holds(session))
             {
-                ShowExport(InfoBarSeverity.Informational, Strings.Get("MaintenanceStopped"), running: false);
+                Activity.ShowEnded(InfoBarSeverity.Informational, Strings.Get("MaintenanceStopped"));
             }
 
             return;
@@ -130,13 +78,8 @@ public sealed partial class WorkspaceView
         }
         finally
         {
-            _exporting = null;
-            if (ExportBar.Severity == InfoBarSeverity.Informational && !ExportBar.IsClosable)
-            {
-                ExportBar.IsOpen = false;
-            }
-
-            CommandsChanged?.Invoke(this, EventArgs.Empty);
+            Activity.CloseIfRunning();
+            running.Dispose();
         }
 
         switch (outcome)

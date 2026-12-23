@@ -185,7 +185,7 @@ struct PendingChangeKindTests {
     }
 
     // A session previews only from its Structure view; lit over ALTERs staged behind Data, Preview showed nothing.
-    @Test("Preview SQL needs statements it can show")
+    @Test("Review Changes needs statements it can show")
     func previewNeedsStatementsItCanShow() {
         #expect(!PendingChangeKind.offersPreview(of: .structure, hasDataChanges: false, previewsSchemaChanges: false))
         #expect(PendingChangeKind.offersPreview(of: .structure, hasDataChanges: false, previewsSchemaChanges: true))

@@ -145,6 +145,21 @@ public sealed class TableTabServerPagingTests
     }
 
     [Fact]
+    public async Task APageReadAgainAfterItFailedResumesWhereItWould()
+    {
+        await PageToAsync(pages: 3);
+        _session.QueryFailure = Errors.Of("ffi.not_connected");
+        await _tab.NextPageAsync();
+
+        _session.QueryFailure = null;
+        await _view.ReadAgain!();
+
+        Assert.NotNull(_session.Resumes[^1]);
+        Assert.Same(_session.Resumes[^2], _session.Resumes[^1]);
+        Assert.Equal(3_000, _tab.Page.Offset);
+    }
+
+    [Fact]
     public async Task APageThatIsStoppedKeepsTheResumesOfThePagesBeforeIt()
     {
         await _tab.ApplyFilterAsync(ByName);

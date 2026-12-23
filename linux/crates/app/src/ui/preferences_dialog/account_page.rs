@@ -214,7 +214,7 @@ impl AccountPage {
         imp.sign_in_attempt.set(attempt);
         imp.failure.replace(None);
         self.render();
-        // Cancel ends the wait for the browser only, so tokens already on their way are still stored.
+        // Stop ends the wait for the browser only, so tokens already on their way are still stored.
         let signing_in = deps
             .tasks
             .spawn_task(async move { account.sign_in(cancel.cancelled_owned()).await });
@@ -605,7 +605,7 @@ impl AccountPage {
                 let name = identity.map_or_else(|| gettext("Offline File"), |identity| identity.name);
                 let signing_in = imp.signing_in.borrow().is_some();
                 let subtitle = match signing_in {
-                    true => gettext("Finish signing in in the web browser that opened."),
+                    true => gettext("Finish in the web browser that opened"),
                     false => gettext("Using an offline file"),
                 };
                 let row = identity_row(&name, Some(&subtitle));
@@ -621,7 +621,7 @@ impl AccountPage {
             self.render_server(&group, &account, mode);
         }
         if let Some(failure) = imp.failure.borrow().as_ref() {
-            self.add(&group, &warning_row(&gettext("Sign-In Failed"), failure));
+            self.add(&group, &warning_row(&gettext("Could Not Sign In"), failure));
         }
     }
 
@@ -635,7 +635,7 @@ impl AccountPage {
                     .map_or_else(|| gettext("Sign In to TablePro"), account_server::sign_in_title),
             )
             .subtitle(match (signing_in, &server) {
-                (true, _) => gettext("Finish signing in in the web browser that opened."),
+                (true, _) => gettext("Finish in the web browser that opened"),
                 (false, Some(server)) => account_server::sign_in_subtitle(server),
                 (false, None) => gettext("Use your plan on this computer. Everything else works without an account."),
             })
@@ -694,7 +694,7 @@ impl AccountPage {
     fn add_sign_in_progress(&self, row: &adw::ActionRow) {
         row.add_suffix(&adw::Spinner::new());
         let cancel = gtk4::Button::builder()
-            .label(gettext("Cancel"))
+            .label(gettext("Stop"))
             .valign(gtk4::Align::Center)
             .build();
         let page = self.downgrade();
@@ -801,7 +801,7 @@ impl AccountPage {
         let billing = gtk4::Button::builder()
             .label(gettext("Billing…"))
             .valign(gtk4::Align::Center)
-            .tooltip_text(gettext("Opens in your web browser"))
+            .tooltip_text(gettext("Opens in Your Web Browser"))
             .build();
         let page = self.downgrade();
         billing.connect_clicked(move |_| {
@@ -967,7 +967,7 @@ impl AccountPage {
         let row = plain_row(title, None);
         row.set_activatable(true);
         row.add_suffix(&decoration(icons::WEB_BROWSER));
-        row.set_tooltip_text(Some(&gettext("Opens in your web browser")));
+        row.set_tooltip_text(Some(&gettext("Opens in Your Web Browser")));
         let page = self.downgrade();
         row.connect_activated(move |_| {
             if let Some(page) = page.upgrade() {
@@ -981,7 +981,7 @@ impl AccountPage {
         let row = plain_row(title, subtitle);
         row.set_activatable(true);
         row.add_suffix(&decoration(icons::WEB_BROWSER));
-        row.set_tooltip_text(Some(&gettext("Opens in your web browser")));
+        row.set_tooltip_text(Some(&gettext("Opens in Your Web Browser")));
         let page = self.downgrade();
         let path = path.to_owned();
         row.connect_activated(move |_| {
@@ -1186,8 +1186,8 @@ fn included(included: bool) -> gtk4::Widget {
         false => {
             let icon = gtk4::Image::from_icon_name(icons::CHANGES_PREVENT);
             icon.add_css_class("dim-label");
-            icon.set_tooltip_text(Some(&gettext("Not included")));
-            icon.update_property(&[gtk4::accessible::Property::Label(&gettext("Not included"))]);
+            icon.set_tooltip_text(Some(&gettext("Not Included")));
+            icon.update_property(&[gtk4::accessible::Property::Label(&gettext("Not Included"))]);
             icon.upcast()
         }
     }
@@ -1665,7 +1665,7 @@ mod tests {
         assert!(!harness.row("Pro").is_activatable());
         assert_eq!(
             imp.devices_group.description().as_deref(),
-            Some("A license covers 3 devices at a time, Mac or Linux.")
+            Some("A license covers 3 devices at a time.")
         );
         assert_eq!(harness.titles(&imp.devices_group), ["Ada's laptop", "Ada's Mac"]);
         assert!(
@@ -1736,7 +1736,7 @@ mod tests {
             let locked = descendants(&row).iter().any(|widget| {
                 widget
                     .downcast_ref::<gtk4::Image>()
-                    .is_some_and(|icon| icon.tooltip_text().as_deref() == Some("Not included"))
+                    .is_some_and(|icon| icon.tooltip_text().as_deref() == Some("Not Included"))
             });
             (included, locked)
         };
@@ -2110,7 +2110,7 @@ mod tests {
                 .subtitle()
                 .is_some_and(|text| text.contains("web browser"))
         );
-        harness.button(&harness.page, "Cancel").emit_clicked();
+        harness.button(&harness.page, "Stop").emit_clicked();
         harness.settle();
         wait_until(WAIT, || {
             harness.settle();
@@ -2130,7 +2130,7 @@ mod tests {
 
         harness.button(&harness.page, "Sign In…").emit_clicked();
         wait_until(WAIT, || opened() == 1).expect("the browser opened");
-        harness.button(&harness.page, "Cancel").emit_clicked();
+        harness.button(&harness.page, "Stop").emit_clicked();
         harness.button(&harness.page, "Sign In…").emit_clicked();
         wait_until(WAIT, || opened() == 2).expect("the browser opened again");
         let _ = wait_until(Duration::from_millis(500), || {
@@ -2144,7 +2144,7 @@ mod tests {
                 .subtitle()
                 .is_some_and(|text| text.contains("web browser"))
         );
-        harness.button(&harness.page, "Cancel").emit_clicked();
+        harness.button(&harness.page, "Stop").emit_clicked();
     }
 
     #[gtk4::test]
@@ -2158,12 +2158,12 @@ mod tests {
             descendants(&harness.page)
                 .into_iter()
                 .filter_map(|widget| widget.downcast::<adw::ActionRow>().ok())
-                .any(|row| row.title() == "Sign-In Failed")
+                .any(|row| row.title() == "Could Not Sign In")
         })
         .expect("the failure shown");
 
         assert_eq!(
-            harness.row("Sign-In Failed").subtitle().as_deref(),
+            harness.row("Could Not Sign In").subtitle().as_deref(),
             Some("TablePro could not open the sign-in page in a web browser.")
         );
     }
@@ -2221,7 +2221,7 @@ mod tests {
                 .filter_map(|widget| widget.downcast::<gtk4::Button>().ok())
                 .all(|button| button.label().is_none_or(|label| label != "Sign In…"))
         );
-        harness.button(&row, "Cancel").emit_clicked();
+        harness.button(&row, "Stop").emit_clicked();
         wait_until(WAIT, || {
             harness.settle();
             harness

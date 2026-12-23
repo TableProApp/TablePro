@@ -3,11 +3,23 @@ use libadwaita as adw;
 
 /// Toast text carries file names, column names, paths and server
 /// messages, which an `&` or `<` would break as markup, leaving an
-/// empty toast.
+/// empty toast. A toast of one sentence has no period, and many of
+/// these messages are also a dialog's body, which has one.
 pub(crate) fn plain_toast(message: &str) -> adw::Toast {
-    let toast = adw::Toast::new(message);
+    let toast = adw::Toast::new(without_only_period(message));
     toast.set_use_markup(false);
     toast
+}
+
+fn without_only_period(message: &str) -> &str {
+    match message.strip_suffix('.') {
+        Some(sentence)
+            if !sentence.ends_with('.') && ![". ", "? ", "! ", "\n"].iter().any(|end| sentence.contains(end)) =>
+        {
+            sentence
+        }
+        _ => message,
+    }
 }
 
 /// For a toast on an overlay that a window's page may own, such as the workspace's or the picker's, so the window
@@ -22,9 +34,8 @@ pub(crate) fn add_page_toast(overlay: &adw::ToastOverlay, toast: adw::Toast) {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use super::plain_toast;
+    use super::{plain_toast, without_only_period};
+    use crate::test_support::rust_sources;
 
     #[gtk4::test]
     fn a_toast_shows_its_text_as_written() {
@@ -36,26 +47,34 @@ mod tests {
         assert_eq!(toast.title().as_deref(), Some(text));
     }
 
-    fn sources(dir: &Path, found: &mut Vec<(String, String)>) {
-        for entry in std::fs::read_dir(dir).expect("the source directory") {
-            let path = entry.expect("an entry").path();
-            if path.is_dir() {
-                sources(&path, found);
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
-                let text = std::fs::read_to_string(&path).expect("a source file");
-                found.push((path.display().to_string(), text));
-            }
+    #[test]
+    fn a_toast_of_one_sentence_loses_its_period() {
+        for (message, shown) in [
+            ("The connection was deleted.", "The connection was deleted"),
+            ("Saved shop.db.", "Saved shop.db"),
+            ("Copied to clipboard", "Copied to clipboard"),
+            ("The file moved. Open it again.", "The file moved. Open it again."),
+            ("Still connecting...", "Still connecting..."),
+            ("Still connecting…", "Still connecting…"),
+            ("", ""),
+        ] {
+            assert_eq!(without_only_period(message), shown);
         }
+    }
+
+    #[gtk4::test]
+    fn a_toast_is_built_without_the_period() {
+        let toast = plain_toast("The connection was deleted.");
+
+        assert_eq!(toast.title().as_deref(), Some("The connection was deleted"));
     }
 
     /// Every toast is plain text, so a name with an `&` in it still
     /// shows.
     #[test]
     fn every_toast_is_built_as_plain_text() {
-        let mut files = Vec::new();
-        sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
         let mut offenders = Vec::new();
-        for (path, text) in &files {
+        for (path, text) in rust_sources() {
             if path.ends_with("ui/plain_toast.rs") {
                 continue;
             }

@@ -81,25 +81,14 @@ public static class CellEditors
         return labels.Where(named.Contains).ToHashSet(StringComparer.Ordinal);
     }
 
-    // The label added or taken out, the rest kept, in the type's order as the server writes a set.
-    public static string ToggledMember(string text, IReadOnlyList<string> labels, string label)
+    // The labels chosen, in the type's order as the server writes a set. Null when the text names the same ones, so
+    // Done with nothing changed keeps a NULL a NULL.
+    public static string? WithMembers(string text, IReadOnlyList<string> labels, IReadOnlySet<string> chosen)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(labels);
-        ArgumentNullException.ThrowIfNull(label);
-        if (!labels.Contains(label))
-        {
-            throw new ArgumentException("The label is not one of the set's.", nameof(label));
-        }
-
-        var members = Members(text, labels).ToHashSet(StringComparer.Ordinal);
-
-        if (!members.Remove(label))
-        {
-            members.Add(label);
-        }
-
-        return string.Join(',', labels.Where(members.Contains));
+        ArgumentNullException.ThrowIfNull(chosen);
+        return Members(text, labels).SetEquals(chosen) ? null : string.Join(',', labels.Where(chosen.Contains));
     }
 
     public static DateOnly? DateOf(string text)

@@ -52,6 +52,7 @@ extension AIChatViewModel {
         deleteStoredConversations(conversations.map(\.id))
         conversations.removeAll()
         conversationToRestore = nil
+        cancelMessageEdit()
         messages.removeAll()
         activeConversationID = nil
         clearError()
@@ -70,6 +71,7 @@ extension AIChatViewModel {
         }
         if activeConversationID == id {
             activeConversationID = nil
+            cancelMessageEdit()
             messages.removeAll()
         }
     }
@@ -103,6 +105,7 @@ extension AIChatViewModel {
         transcriptEpoch &+= 1
         transcriptLoad?.cancel()
         transcriptLoad = nil
+        cancelMessageEdit()
         messages = []
         activeConversationID = nil
         conversationToRestore = nil

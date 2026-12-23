@@ -15,7 +15,7 @@ use crate::i18n::{gettext, gettext_f};
 /// or "cannot be applied:".
 pub(super) fn bind_reason(error: &BindError) -> String {
     match error {
-        BindError::ValueTypeMismatch { .. } => gettext("a value does not match its column's type"),
+        BindError::ValueTypeMismatch { .. } => gettext("a value does not match its column’s type"),
         BindError::MissingCatalogType { column } => gettext_f(
             "the database did not report the type of column {column}",
             &[("column", column)],
@@ -38,7 +38,7 @@ pub(super) fn filter_message(error: &BuildFilterError) -> String {
         BuildFilterError::MissingValue(_) => refused(gettext("a rule has no value")),
         BuildFilterError::BetweenMissingBound => refused(gettext("a between rule needs both of its values")),
         BuildFilterError::EmptyInList => refused(gettext("a one-of rule needs at least one value")),
-        BuildFilterError::WrongValueShape { .. } => refused(gettext("a rule's value does not fit its operator")),
+        BuildFilterError::WrongValueShape { .. } => refused(gettext("a rule’s value does not fit its operator")),
         BuildFilterError::Parse { column, source } => gettext_f(
             "This filter cannot be applied. Value for {column}: {reason}",
             &[("column", column), ("reason", &edit_parse_message(source))],

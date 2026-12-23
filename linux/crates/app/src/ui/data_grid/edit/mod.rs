@@ -214,7 +214,7 @@ impl EditController {
         #[cfg(test)]
         self.alerts.borrow_mut().push(format!("{title}: {body}"));
         let dialog = adw::AlertDialog::new(Some(title), Some(body));
-        dialog.add_response("close", &gettext("Close"));
+        dialog.add_response("close", &gettext("_Close"));
         dialog.set_default_response(Some("close"));
         dialog.set_close_response("close");
         dialog.present(Some(grid));

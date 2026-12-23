@@ -253,7 +253,7 @@ impl TlsSection {
         }
     }
 
-    /// Put the focus on `field`, for a toast button that names the
+    /// Put the focus on `field`, for a button that names the
     /// setting that fixes a failure. A certificate or server name field
     /// opens the certificate rows first.
     pub fn reveal(&self, field: FormField) {
@@ -341,7 +341,7 @@ impl TlsSection {
     fn file_subtitle(&self, slot: CertificateSlot) -> String {
         match self.slot(slot).borrow().as_deref() {
             Some(path) => path.display().to_string(),
-            None if slot == CertificateSlot::Ca => crate::i18n::gettext("The system's certificate authorities"),
+            None if slot == CertificateSlot::Ca => crate::i18n::gettext("The system’s certificate authorities"),
             None => crate::i18n::gettext("None"),
         }
     }

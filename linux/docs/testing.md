@@ -148,6 +148,7 @@ A `#[gtk4::test]` has no tokio runtime. `test_runtime()` builds an `AppRuntime` 
 
 - `workspace::answer(window, response)` clicks the button of the alert `window` shows, so the alert closes itself and emits its response in the order a user's click does. `workspace::visible_alert(window)` returns that alert.
 - `test_support::respond(dialog, response)` clicks the button of a presented alert the test holds. Never emit `response` by name: that skips the close a click makes first, so a `closed` handler sees the signals in an order no user can produce.
+- `ui::name_prompt::tests::ShownPrompt` finds the name prompt a window shows, to type in, submit or cancel.
 
 A test that a step logs no GLib critical turns criticals fatal around that step and restores the old mask after:
 

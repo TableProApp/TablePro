@@ -241,7 +241,7 @@ extension DataGridViewController {
             items.append(menuItem(String(localized: "Share Result…"), #selector(shareResultFromMenu(_:)), context))
         }
         if gridCommands.offers(.clearResults) {
-            items.append(menuItem(String(localized: "Clear Results"), #selector(clearResultsFromMenu(_:)), context))
+            items.append(menuItem(String(localized: "Close All Results"), #selector(clearResultsFromMenu(_:)), context))
         }
         return items
     }

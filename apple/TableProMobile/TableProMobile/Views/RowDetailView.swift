@@ -3,6 +3,7 @@ import TableProDatabase
 import TableProModels
 
 struct RowDetailView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var viewModel: RowDetailViewModel
     @State private var fkPreviewItem: FKPreviewItem?
     @State private var showShareSheet = false
@@ -270,7 +271,7 @@ struct RowDetailView: View {
                 let takesEdits = viewModel.isEditing && viewModel.takesEdits(at: index)
                 Section {
                     if takesEdits {
-                        editableField(index: index, value: value)
+                        editableField(index: index, columnName: column.name, value: value)
                         if viewModel.isJSON(at: index) {
                             editJSONButton(index: index)
                         }
@@ -332,7 +333,7 @@ struct RowDetailView: View {
                                     Text("\(fk.referencedTable).\(fk.referencedColumn)")
                                         .font(.footnote)
                                 }
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(.tint)
                             }
                             .buttonStyle(.plain)
                         }
@@ -379,14 +380,14 @@ struct RowDetailView: View {
                     Text("Load full value")
                         .font(.footnote)
                 }
-                .foregroundStyle(.blue)
+                .foregroundStyle(.tint)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.loadingCell != nil)
         }
     }
 
-    private func editableField(index: Int, value: String?) -> some View {
+    private func editableField(index: Int, columnName: String, value: String?) -> some View {
         let textBinding = Binding<String>(
             get: {
                 guard index < viewModel.editedValues.count else { return "" }
@@ -398,7 +399,12 @@ struct RowDetailView: View {
         let isNull = index < viewModel.editedValues.count ? viewModel.editedValues[index] == nil : true
         let offersNull = viewModel.isNullable(at: index) || isNull
 
-        return HStack {
+        // At the largest text sizes the button takes the width the value needs.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading))
+            : AnyLayout(HStackLayout())
+
+        return layout {
             if isNull {
                 Text("NULL")
                     .font(.body)
@@ -413,17 +419,13 @@ struct RowDetailView: View {
                 }
             } else {
                 LiteralTextField("Value", text: textBinding)
+                    .accessibilityLabel(Text(verbatim: columnName))
             }
 
             if offersNull {
-                Toggle(isOn: Binding(
-                    get: { isNull },
-                    set: { _ in viewModel.toggleNull(at: index) }
-                )) {
-                    Text("NULL")
+                NullToggle(columnName: columnName, isNull: isNull) {
+                    viewModel.toggleNull(at: index)
                 }
-                .toggleStyle(.button)
-                .controlSize(.mini)
             }
         }
     }

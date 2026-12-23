@@ -73,6 +73,36 @@ public sealed partial class LocalizationTests
         Assert.Empty(missing);
     }
 
+    // Alt walks the menu bar by these letters, and two items with one letter leave it nowhere to go.
+    [Fact]
+    public void EveryMenuBarItemHasAnAccessKeyThatNoOtherItemInItsMenuHas()
+    {
+        var menus = XDocument.Load(Path.Combine(Sources, "TablePro.App", "MainWindow.xaml")).Descendants()
+            .Where(element => element.Name.LocalName is "MenuBar" or "MenuBarItem" or "MenuFlyoutSubItem")
+            .ToList();
+        var problems = new List<string>();
+        foreach (var menu in menus)
+        {
+            var taken = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in menu.Elements().Where(element => element.Name.LocalName.EndsWith("Item", StringComparison.Ordinal)))
+            {
+                var name = item.Attribute(Xaml + "Name")?.Value ?? item.Name.LocalName;
+                if (!s_strings.Value.TryGetValue(item.Attribute(Xaml + "Uid")?.Value + ".AccessKey", out var key)
+                    || string.IsNullOrWhiteSpace(key))
+                {
+                    problems.Add($"{name} has no access key");
+                }
+                else if (!taken.TryAdd(key, name))
+                {
+                    problems.Add($"{name} and {taken[key]} both have {key}");
+                }
+            }
+        }
+
+        Assert.NotEmpty(menus);
+        Assert.Empty(problems);
+    }
+
     [Fact]
     public void CodeSetsNoWordsOnControls()
     {
@@ -166,6 +196,15 @@ public sealed partial class LocalizationTests
         Assert.Contains(s_strings.Value["FileAccessCard.Header"], s_strings.Value[name], StringComparison.Ordinal);
 
     [Fact]
+    public void AQuestionAboutOneObjectAsksByItsNameInCurlyQuotes()
+    {
+        var questions = s_strings.Value.Where(entry => ObjectQuestion().IsMatch(entry.Key)).ToList();
+
+        Assert.NotEmpty(questions);
+        Assert.All(questions, entry => Assert.EndsWith(" “{0}”?", entry.Value, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void EveryPluralFormHasTheOtherForm()
     {
         var strings = s_strings.Value;
@@ -254,6 +293,10 @@ public sealed partial class LocalizationTests
 
     [GeneratedRegex(@"\b(?:Strings|HostStrings)\.(?<method>Get|Format|Plural)\(\s*""(?<name>[^""]+)""\s*[,)]")]
     private static partial Regex StringsCall();
+
+    // A refusal names no object and asks nothing.
+    [GeneratedRegex(@"^(?:Drop|Truncate|Maintenance|ReplaceSavedQuery)\w*(?<!Refused)Title$")]
+    private static partial Regex ObjectQuestion();
 
     [GeneratedRegex(@"_(?:zero|one|two|few|many)$")]
     private static partial Regex PluralForm();

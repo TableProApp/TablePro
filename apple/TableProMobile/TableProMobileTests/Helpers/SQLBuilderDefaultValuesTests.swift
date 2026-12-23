@@ -37,7 +37,7 @@ struct SQLBuilderDefaultValuesTests {
         }
     }
 
-    // Without it an Insert Row that leaves every column to its default built no statement on D1.
+    // Without it an Add Row that leaves every column to its default built no statement on D1.
     @Test("Every engine that runs SQLite takes DEFAULT VALUES", arguments: [DatabaseType.cloudflareD1, .libsql, .turso])
     func sqliteFamilyTakesDefaultValues(type: DatabaseType) {
         #expect(SQLBuilder.buildAllDefaultsInsert(qualifiedTable: "\"t\"", for: type) == "INSERT INTO \"t\" DEFAULT VALUES")

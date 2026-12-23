@@ -324,8 +324,8 @@
   <data name="RefreshTableButton.Label" xml:space="preserve">
     <value>Refresh</value>
   </data>
-  <data name="ResultsShimmer.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Loading</value>
+  <data name="ResultsProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Waiting for the first results</value>
   </data>
   <data name="ResultsGrid.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Results</value>
@@ -916,6 +916,27 @@
   </data>
   <data name="NoMatches" xml:space="preserve">
     <value>No object matches</value>
+  </data>
+  <data name="ObjectsReadProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Reading the objects</value>
+  </data>
+  <data name="ObjectsReadFailed" xml:space="preserve">
+    <value>Couldn't read the objects</value>
+  </data>
+  <data name="SchemaReadFailed" xml:space="preserve">
+    <value>Couldn't read {0}</value>
+  </data>
+  <data name="DatabasesReadFailed" xml:space="preserve">
+    <value>Couldn't read the databases</value>
+  </data>
+  <data name="ObjectsTryAgainButton.Content" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="ObjectsEmptyText.Text" xml:space="preserve">
+    <value>This database is empty</value>
+  </data>
+  <data name="ObjectsNewTableButton.Content" xml:space="preserve">
+    <value>New table</value>
   </data>
   <data name="VimModeName" xml:space="preserve">
     <value>Vim mode: {0}</value>
@@ -1696,8 +1717,14 @@
   <data name="ObjectsSplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Object pane width</value>
   </data>
+  <data name="ObjectsSplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.LocalizedControlType" xml:space="preserve">
+    <value>splitter</value>
+  </data>
   <data name="QuerySplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Editor and results split</value>
+  </data>
+  <data name="QuerySplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.LocalizedControlType" xml:space="preserve">
+    <value>splitter</value>
   </data>
   <data name="FirstPageButton.Label" xml:space="preserve">
     <value>First page</value>
@@ -1741,6 +1768,21 @@
   </data>
   <data name="MenuCloseThisTab" xml:space="preserve">
     <value>Close tab</value>
+  </data>
+  <data name="MenuCloseOtherTabs" xml:space="preserve">
+    <value>Close other tabs</value>
+  </data>
+  <data name="MenuCloseTabsToTheRight" xml:space="preserve">
+    <value>Close tabs to the right</value>
+  </data>
+  <data name="MenuCloseOtherTabsIn" xml:space="preserve">
+    <value>Close other tabs in {0}</value>
+  </data>
+  <data name="MenuCloseTabsToTheRightIn" xml:space="preserve">
+    <value>Close tabs to the right in {0}</value>
+  </data>
+  <data name="MenuDuplicateTab" xml:space="preserve">
+    <value>Duplicate tab</value>
   </data>
   <data name="MenuRenameTab" xml:space="preserve">
     <value>Rename tab</value>
@@ -2761,19 +2803,19 @@ New fingerprint: {2}</value>
     <value>Entire table</value>
   </data>
   <data name="ExportCsvHeader" xml:space="preserve">
-    <value>CSV Options</value>
+    <value>CSV options</value>
   </data>
   <data name="ExportCsvNullToEmpty" xml:space="preserve">
-    <value>Convert NULL to Empty</value>
+    <value>Convert NULL to empty</value>
   </data>
   <data name="ExportCsvLineBreakToSpace" xml:space="preserve">
-    <value>Convert Line Breaks to Spaces</value>
+    <value>Convert line breaks to spaces</value>
   </data>
   <data name="ExportCsvHeaderRow" xml:space="preserve">
-    <value>Put Field Names in the First Row</value>
+    <value>Put field names in the first row</value>
   </data>
   <data name="ExportCsvSanitizeFormulas" xml:space="preserve">
-    <value>Sanitize Formula-Like Values</value>
+    <value>Sanitize formula-like values</value>
   </data>
   <data name="ExportCsvSanitizeFormulasDescription" xml:space="preserve">
     <value>Prefix values starting with =, +, - or @ so spreadsheets do not run them</value>
@@ -2827,7 +2869,7 @@ New fingerprint: {2}</value>
     <value>Comma (,)</value>
   </data>
   <data name="ExportCsvReset" xml:space="preserve">
-    <value>Reset to Defaults</value>
+    <value>Reset to defaults</value>
   </data>
   <data name="ExportResultsName" xml:space="preserve">
     <value>Results</value>
@@ -4243,8 +4285,11 @@ New fingerprint: {2}</value>
   <data name="SavedQueryUntitled" xml:space="preserve">
     <value>Untitled</value>
   </data>
+  <data name="ReplaceSavedQueryTitle" xml:space="preserve">
+    <value>Replace “{0}”?</value>
+  </data>
   <data name="ReplaceSavedQueryMessage" xml:space="preserve">
-    <value>A saved query named {0} already exists. Replace it?</value>
+    <value>A saved query with this name already exists. Replacing it overwrites its SQL.</value>
   </data>
   <data name="ReplaceButton" xml:space="preserve">
     <value>Replace</value>
@@ -4763,6 +4808,9 @@ New fingerprint: {2}</value>
   <data name="GoToError" xml:space="preserve">
     <value>Go to Error</value>
   </data>
+  <data name="ResultsTryAgain" xml:space="preserve">
+    <value>Try again</value>
+  </data>
   <data name="GridHeader.Text" xml:space="preserve">
     <value>Data grid</value>
   </data>
@@ -5019,28 +5067,28 @@ New fingerprint: {2}</value>
     <value>Integrity check...</value>
   </data>
   <data name="MaintenanceVacuumTitle" xml:space="preserve">
-    <value>Vacuum '{0}'</value>
+    <value>Vacuum “{0}”?</value>
   </data>
   <data name="MaintenanceAnalyzeTitle" xml:space="preserve">
-    <value>Analyze '{0}'</value>
+    <value>Analyze “{0}”?</value>
   </data>
   <data name="MaintenanceReindexTitle" xml:space="preserve">
-    <value>Rebuild indexes on '{0}'</value>
+    <value>Rebuild indexes on “{0}”?</value>
   </data>
   <data name="MaintenanceClusterTitle" xml:space="preserve">
-    <value>Cluster '{0}'</value>
+    <value>Cluster “{0}”?</value>
   </data>
   <data name="MaintenanceOptimizeTitle" xml:space="preserve">
-    <value>Optimize '{0}'</value>
+    <value>Optimize “{0}”?</value>
   </data>
   <data name="MaintenanceCheckTitle" xml:space="preserve">
-    <value>Check '{0}'</value>
+    <value>Check “{0}”?</value>
   </data>
   <data name="MaintenanceRepairTitle" xml:space="preserve">
-    <value>Repair '{0}'</value>
+    <value>Repair “{0}”?</value>
   </data>
   <data name="MaintenanceIntegrityCheckTitle" xml:space="preserve">
-    <value>Integrity check on '{0}'</value>
+    <value>Run an integrity check on “{0}”?</value>
   </data>
   <data name="MaintenanceAction" xml:space="preserve">
     <value>Run</value>
@@ -5261,16 +5309,16 @@ New fingerprint: {2}</value>
     <value>Refresh the list to see whether it ran.</value>
   </data>
   <data name="DropViewTitle" xml:space="preserve">
-    <value>Drop view '{0}'</value>
+    <value>Drop view “{0}”?</value>
   </data>
   <data name="DropMaterializedViewTitle" xml:space="preserve">
-    <value>Drop materialized view '{0}'</value>
+    <value>Drop materialized view “{0}”?</value>
   </data>
   <data name="DropForeignTableTitle" xml:space="preserve">
-    <value>Drop foreign table '{0}'</value>
+    <value>Drop foreign table “{0}”?</value>
   </data>
   <data name="DropSequenceTitle" xml:space="preserve">
-    <value>Drop sequence '{0}'</value>
+    <value>Drop sequence “{0}”?</value>
   </data>
   <data name="DropObjectMessage" xml:space="preserve">
     <value>It is removed when you save. This can't be undone.</value>
@@ -5366,7 +5414,7 @@ New fingerprint: {2}</value>
     <value>Drop keyspace</value>
   </data>
   <data name="TruncateTitle" xml:space="preserve">
-    <value>Truncate table '{0}'</value>
+    <value>Truncate table “{0}”?</value>
   </data>
   <data name="TruncateMessage" xml:space="preserve">
     <value>Every row of the table is deleted when you save. This can't be undone.</value>
@@ -5396,7 +5444,7 @@ New fingerprint: {2}</value>
     <value>Truncate failed</value>
   </data>
   <data name="DropTableTitle" xml:space="preserve">
-    <value>Drop table '{0}'</value>
+    <value>Drop table “{0}”?</value>
   </data>
   <data name="DropTableMessage" xml:space="preserve">
     <value>All rows and the table definition are removed when you save. This can't be undone.</value>
@@ -6252,6 +6300,9 @@ New fingerprint: {2}</value>
   <data name="CellSetValue" xml:space="preserve">
     <value>Set</value>
   </data>
+  <data name="CellChoicesDone" xml:space="preserve">
+    <value>Done</value>
+  </data>
   <data name="CellDateName" xml:space="preserve">
     <value>Date for {0}</value>
   </data>
@@ -6555,8 +6606,11 @@ New fingerprint: {2}</value>
   <data name="AssistantWaiting" xml:space="preserve">
     <value>Waiting for the reply</value>
   </data>
-  <data name="AssistantRetry" xml:space="preserve">
-    <value>Retry</value>
+  <data name="AssistantFailedTitle" xml:space="preserve">
+    <value>Couldn't get an answer</value>
+  </data>
+  <data name="AssistantTryAgain" xml:space="preserve">
+    <value>Try again</value>
   </data>
   <data name="AssistantCopyCode" xml:space="preserve">
     <value>Copy</value>
@@ -7562,6 +7616,12 @@ New fingerprint: {2}</value>
   <data name="ShortcutName_formatQuery" xml:space="preserve">
     <value>Format query</value>
   </data>
+  <data name="ShortcutName_focusNextPane" xml:space="preserve">
+    <value>Next pane</value>
+  </data>
+  <data name="ShortcutName_focusPreviousPane" xml:space="preserve">
+    <value>Previous pane</value>
+  </data>
   <data name="ShortcutName_copyWithHeaders" xml:space="preserve">
     <value>Copy with headers</value>
   </data>
@@ -7780,6 +7840,9 @@ New fingerprint: {2}</value>
   <data name="PaletteResultsName" xml:space="preserve">
     <value>Results</value>
   </data>
+  <data name="PaletteScopes.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>What to search</value>
+  </data>
   <data name="PaletteScopeAll.Text" xml:space="preserve">
     <value>All</value>
   </data>
@@ -7812,6 +7875,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="PaletteHintClose.Text" xml:space="preserve">
     <value>Esc Close</value>
+  </data>
+  <data name="PaletteResultsHeader" xml:space="preserve">
+    <value>Results</value>
   </data>
   <data name="PaletteRecent" xml:space="preserve">
     <value>Recent</value>
@@ -11377,6 +11443,99 @@ New fingerprint: {2}</value>
   <data name="MenuHighlightRules.Text" xml:space="preserve">
     <value>Highlight rules…</value>
   </data>
+  <data name="ImportAppMenu.AccessKey" xml:space="preserve">
+    <value>H</value>
+  </data>
+  <data name="MenuExportConnections.AccessKey" xml:space="preserve">
+    <value>K</value>
+  </data>
+  <data name="MenuCommandPalette.AccessKey" xml:space="preserve">
+    <value>L</value>
+  </data>
+  <data name="MenuNewTerminalTab.AccessKey" xml:space="preserve">
+    <value>W</value>
+  </data>
+  <data name="MenuSaveChanges.AccessKey" xml:space="preserve">
+    <value>V</value>
+  </data>
+  <data name="MenuDiscardChanges.AccessKey" xml:space="preserve">
+    <value>D</value>
+  </data>
+  <data name="MenuShareResult.AccessKey" xml:space="preserve">
+    <value>U</value>
+  </data>
+  <data name="MenuShareQuery.AccessKey" xml:space="preserve">
+    <value>Q</value>
+  </data>
+  <data name="MenuManageSharedLinks.AccessKey" xml:space="preserve">
+    <value>G</value>
+  </data>
+  <data name="MenuCopyAsCsv.AccessKey" xml:space="preserve">
+    <value>V</value>
+  </data>
+  <data name="MenuCopyAsCsvWithHeaders.AccessKey" xml:space="preserve">
+    <value>W</value>
+  </data>
+  <data name="MenuCopyAsJson.AccessKey" xml:space="preserve">
+    <value>J</value>
+  </data>
+  <data name="MenuCopyAsMarkdown.AccessKey" xml:space="preserve">
+    <value>M</value>
+  </data>
+  <data name="MenuCopyAsInsert.AccessKey" xml:space="preserve">
+    <value>I</value>
+  </data>
+  <data name="MenuCopyAsInClause.AccessKey" xml:space="preserve">
+    <value>N</value>
+  </data>
+  <data name="MenuAddRow.AccessKey" xml:space="preserve">
+    <value>O</value>
+  </data>
+  <data name="MenuDuplicateRow.AccessKey" xml:space="preserve">
+    <value>D</value>
+  </data>
+  <data name="MenuDeleteRows.AccessKey" xml:space="preserve">
+    <value>L</value>
+  </data>
+  <data name="MenuNewDatabase.AccessKey" xml:space="preserve">
+    <value>N</value>
+  </data>
+  <data name="MenuNewSchema.AccessKey" xml:space="preserve">
+    <value>M</value>
+  </data>
+  <data name="MenuNewTable.AccessKey" xml:space="preserve">
+    <value>T</value>
+  </data>
+  <data name="MenuExportDatabase.AccessKey" xml:space="preserve">
+    <value>X</value>
+  </data>
+  <data name="MenuImportSqlFile.AccessKey" xml:space="preserve">
+    <value>I</value>
+  </data>
+  <data name="MenuProcesses.AccessKey" xml:space="preserve">
+    <value>P</value>
+  </data>
+  <data name="MenuERDiagram.AccessKey" xml:space="preserve">
+    <value>G</value>
+  </data>
+  <data name="MenuServerSettings.AccessKey" xml:space="preserve">
+    <value>V</value>
+  </data>
+  <data name="MenuOpenClientItem.AccessKey" xml:space="preserve">
+    <value>O</value>
+  </data>
+  <data name="MenuOpenSshShellItem.AccessKey" xml:space="preserve">
+    <value>H</value>
+  </data>
+  <data name="MenuRunFileItem.AccessKey" xml:space="preserve">
+    <value>L</value>
+  </data>
+  <data name="MenuPreviewSql.AccessKey" xml:space="preserve">
+    <value>W</value>
+  </data>
+  <data name="MenuCheckForUpdatesItem.AccessKey" xml:space="preserve">
+    <value>U</value>
+  </data>
   <data name="MenuHighlightRules.AccessKey" xml:space="preserve">
     <value>H</value>
   </data>
@@ -11921,6 +12080,15 @@ New fingerprint: {2}</value>
   <data name="ServerSettingsColumnDescription" xml:space="preserve">
     <value>Description</value>
   </data>
+  <data name="ServerSettingsValueHint" xml:space="preserve">
+    <value>Select a setting to see its full value.</value>
+  </data>
+  <data name="ServerSettingsCopyValue" xml:space="preserve">
+    <value>Copy value</value>
+  </data>
+  <data name="ServerSettingsCopyValueKeys" xml:space="preserve">
+    <value>Ctrl+C</value>
+  </data>
   <data name="ServerSettingsValueWithUnit" xml:space="preserve">
     <value>{0} {1}</value>
     <comment>{0} is the setting's value, {1} its unit.</comment>
@@ -12221,11 +12389,11 @@ New fingerprint: {2}</value>
   <data name="DiagramBadgePrimaryForeign" xml:space="preserve">
     <value>PK FK</value>
   </data>
-  <data name="SidebarToggleButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Toggle sidebar</value>
+  <data name="ObjectPaneTip" xml:space="preserve">
+    <value>Show or hide the object pane</value>
   </data>
   <data name="SidebarToggleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Toggle sidebar</value>
+    <value>Object pane</value>
   </data>
   <data name="TitleBarTabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Tabs</value>

@@ -9,7 +9,7 @@ import Foundation
 import TableProPluginKit
 
 extension MainContentCoordinator {
-    // MARK: - SQL Preview
+    // MARK: - Review Changes
 
     // A Structure view with nothing staged previews the grid edits, which is what its Save would write.
     func handlePreviewSQL(
@@ -48,12 +48,16 @@ extension MainContentCoordinator {
                 pendingDeletes: pendingDeletes,
                 tableOperationOptions: tableOperationOptions
             )
-            toolbarState.previewStatements = plan.displayStatements + stagedObjectStatements()
+            presentChangeReview(plan.displayStatements + stagedObjectStatements())
         } catch {
-            toolbarState.previewStatements = [
-                String(format: String(localized: "-- Error generating SQL: %@"), error.localizedDescription)
-            ]
+            presentChangeReview([], failure: error.localizedDescription)
         }
+    }
+
+    // Both are written each time, so one review's failure never shows over the next one's statements.
+    func presentChangeReview(_ statements: [String], failure: String? = nil) {
+        toolbarState.previewStatements = statements
+        toolbarState.previewFailure = failure
         activeSheet = .sqlPreview
     }
 
@@ -78,7 +82,7 @@ extension MainContentCoordinator {
         activeSheet = nil
     }
 
-    // Save and Preview SQL both read this, so what the user is shown is what runs.
+    // Save and Review Changes both read this, so what the user is shown is what runs.
     func buildDataWritePlan(
         pendingTruncates: Set<DatabaseTreeTableRef>,
         pendingDeletes: Set<DatabaseTreeTableRef>,

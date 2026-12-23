@@ -36,7 +36,7 @@ impl SshAuthChoice {
         match self {
             Self::Agent => crate::i18n::gettext("Keys from the SSH agent and your SSH configuration"),
             Self::PrivateKey => crate::i18n::gettext("A key file, unlocked with its passphrase if it has one"),
-            Self::Password => crate::i18n::gettext("The SSH server's own password"),
+            Self::Password => crate::i18n::gettext("The SSH server’s own password"),
             Self::KeyboardInteractive => crate::i18n::gettext("The SSH server asks its own questions, such as a code"),
         }
     }
@@ -223,7 +223,7 @@ pub enum SshInputError {
 impl SshInputError {
     pub fn message(&self) -> String {
         match self {
-            Self::HostRequired => crate::i18n::gettext("Enter the SSH server's host name or its alias."),
+            Self::HostRequired => crate::i18n::gettext("Enter the SSH server’s host name or its alias."),
             Self::HostInvalid(problem) => crate::i18n::gettext_f(
                 "The SSH host cannot be used: {detail}",
                 &[("detail", &ssh_destination_problem_text(problem))],

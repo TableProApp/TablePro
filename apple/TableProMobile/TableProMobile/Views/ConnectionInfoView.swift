@@ -18,9 +18,6 @@ struct ConnectionInfoView: View {
                 } label: {
                     HStack(spacing: 8) {
                         DatabaseIconView(type: connection.type, iconName: connection.iconName, size: 18)
-                            .frame(width: 28, height: 28)
-                            .background(DatabaseIconView.color(for: connection.type).opacity(0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
                             .accessibilityHidden(true)
                         Text("Name")
                     }
@@ -167,7 +164,7 @@ struct ConnectionInfoView: View {
     @ViewBuilder
     private var statsSection: some View {
         Section("Stats") {
-            LabeledContent("Tables", value: "\(coordinator.tables.count)")
+            LabeledContent(coordinator.objectNoun.plural, value: "\(coordinator.tables.count)")
             if coordinator.supportsDatabaseSwitching, !coordinator.databases.isEmpty {
                 LabeledContent("Databases", value: "\(coordinator.databases.count)")
             }

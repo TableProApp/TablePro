@@ -122,7 +122,7 @@ pub(crate) fn copy_rows(
             Ok(Err(error)) => return report(&copy_error_text(&error)),
             Err(failure) => {
                 tracing::warn!(%failure, "a copy could not be rendered");
-                return report(&gettext("Couldn't copy the selection"));
+                return report(&gettext("Couldn’t copy the selection"));
             }
         };
         let (rows, skipped) = (payload.rows, payload.skipped);
@@ -171,19 +171,19 @@ fn put_payload(widget: &impl IsA<gtk::Widget>, payload: ClipboardPayload) -> Res
 fn copy_error_text(error: &CopyError) -> String {
     match error {
         CopyError::Encode(EncodeError::Undecodable { column }) => gettext_f(
-            "Couldn't copy: the column “{column}” holds a value TablePro couldn't read",
+            "Couldn’t copy: the column “{column}” holds a value TablePro couldn’t read",
             &[("column", column)],
         ),
         CopyError::Encode(EncodeError::NotXmlText { column }) => gettext_f(
-            "Couldn't copy: the column “{column}” holds a control character",
+            "Couldn’t copy: the column “{column}” holds a control character",
             &[("column", column)],
         ),
         CopyError::Insert(RenderInsertError::Literal(_)) => {
-            gettext("This row has a value that can't be written as SQL")
+            gettext("This row has a value that can’t be written as SQL")
         }
         CopyError::Insert(RenderInsertError::NoValues) => gettext("This row has no value to put in an INSERT"),
-        CopyError::Literal(_) => gettext("This column has a value that can't be written as SQL"),
-        CopyError::EmptyInClause => gettext("Nothing to copy: an IN clause can't carry NULL or binary values"),
+        CopyError::Literal(_) => gettext("This column has a value that can’t be written as SQL"),
+        CopyError::EmptyInClause => gettext("Nothing to copy: an IN clause can’t carry NULL or binary values"),
         CopyError::TextTableTooLarge => gettext("Too much to copy as a text table. Copy fewer rows or use CSV."),
         CopyError::ContainsNul => ClipboardError::ContainsNul.message(),
     }

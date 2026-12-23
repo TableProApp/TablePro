@@ -30,7 +30,10 @@ private struct ConnectionDetailContent: View {
     var body: some View {
         NavigationStack {
             content
-                .connectionStatusToolbar(for: coordinator)
+                .connectionStatusToolbar(
+                    for: coordinator,
+                    location: coordinator.detail == nil ? nil : coordinator.location.underObject
+                )
                 .transactionBar(for: coordinator)
         }
         .id(DetailKey(connectionId: coordinator.connection.id, detail: identity))
@@ -48,9 +51,9 @@ private struct ConnectionDetailContent: View {
                 .disabled(coordinator.isSwitching)
         case nil:
             ContentUnavailableView(
-                "No Table Selected",
+                coordinator.objectNoun.noneSelectedTitle,
                 systemImage: "tablecells",
-                description: Text("Pick a table to browse its rows.")
+                description: Text(verbatim: coordinator.objectNoun.noneSelectedMessage)
             )
         }
     }

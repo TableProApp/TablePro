@@ -24,7 +24,7 @@ extension MainContentCoordinator {
         return model
     }
 
-    // The commit control and Preview SQL describe the tab on screen only.
+    // The commit control and Review Changes describe the tab on screen only.
     func publishUserTypeEditorState(tabId: UUID, hasChanges: Bool) {
         guard tabManager.selectedTabId == tabId else { return }
         toolbarState.hasTypeChanges = hasChanges
@@ -40,11 +40,10 @@ extension MainContentCoordinator {
     func previewUserTypeChanges(tabId: UUID) {
         guard let model = userTypeEditors[tabId] else { return }
         do {
-            toolbarState.previewStatements = try model.previewStatements()
+            try presentChangeReview(model.previewStatements())
         } catch {
-            toolbarState.previewStatements = ["-- \(error.localizedDescription)"]
+            presentChangeReview([], failure: error.localizedDescription)
         }
-        activeSheet = .sqlPreview
     }
 
     func saveUserTypeChanges(tabId: UUID) {

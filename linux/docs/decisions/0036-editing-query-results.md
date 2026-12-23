@@ -5,11 +5,11 @@
 
 ## Context
 
-[Core ADR 0015](../../../core/docs/decisions/0015-editing-a-query-result.md) decides when a query result's rows are one table's. A query tab runs on its own connection ([0030](0030-a-database-is-a-session-of-its-own.md)), shows every result of a run, keeps at most eight result pages built, and builds them again from the run's rows. A table tab saves its changes through the window's connection, with Confirm Writes, the Read-Only level, the row guards, query history and the close prompts keyed by its tab id.
+[Core ADR 0015](../../../core/docs/decisions/0015-editing-a-query-result.md) decides when a query result's rows are one table's. A query tab runs on its own connection ([0030](0030-a-database-is-a-session-of-its-own.md)), shows every result of a run, keeps at most eight result pages built, and builds them again from the run's rows. A table tab saves its changes through the window's connection, with Ask First, the Read-Only level, the row guards, query history and the close prompts keyed by its tab id.
 
 ## Decision
 
-- A query tab holds one change tracker, registered under its tab id as a table tab's is, so Save, Confirm Writes, history, the ledger and the close prompts treat it as they treat a table tab.
+- A query tab holds one change tracker, registered under its tab id as a table tab's is, so Save, Ask First, history, the ledger and the close prompts treat it as they treat a table tab.
 - After a run that returns one result, a result that `result_source` accepts reads its table's columns on the window's connection, becomes editable once `result_target` maps them, and takes the tracker. A run of several results, a Read-Only connection, a run that leaves a transaction open or does not say whether one is, a run that may change database, and a tab in another database than the connection's keep every result read-only.
 - The pending changes bar of a table tab sits under the results. Its Save, and Ctrl+S while the results have the focus, save the rows and never the SQL file; Ctrl+S elsewhere saves the file. The close prompt lists a tab's changed rows and its file as one choice, which saves or discards both. Ctrl+Z and Ctrl+Shift+Z undo and redo the rows in the results.
 - After a save the statement behind the result runs again as a run of the tab, with its Stop, and its result is checked from the start; history leaves that run out. Changes made while the save ran keep the rows they were made on until they are saved too.

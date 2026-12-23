@@ -126,6 +126,9 @@ public interface ITableTabView : IRowEditView
     // Without the columns and their operators the filter bar has nothing to offer.
     void ShowFilterChoicesFailed(CoreError failure);
 
+    // The page could not be read, which the results pane says; readAgain asks for that page, sort and filter once more.
+    void OfferReadAgain(Func<Task> readAgain);
+
     // The details pane's table figures could not be read; the rows stay as they are.
     void ShowTableInfoFailed(CoreError failure);
 
@@ -223,7 +226,10 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
         // Read once: a later change of the setting is for new tabs, not this one.
         WrapsText = restore?.WrapText ?? settings().GridWrapText;
         var first = TablePage.First(PageSize);
-        _page = first.At((restore?.Offset ?? 0) / first.Size * first.Size);
+        _sort = restore?.Sort ?? GridSort.None;
+        // A page cut short leaves the next one between two sizes, where a copy of the tab starts too.
+        var offset = restore?.Offset ?? 0;
+        _page = first.At(restore?.Sort is null ? offset / first.Size * first.Size : offset);
         _filters = filters;
         // A restored filter stays until the user changes it, even when the first read refuses it. A table opened again
         // reads with the filter it last had, as macOS restores and applies it.
@@ -244,6 +250,9 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
             _view.ShowTableInfoFailed);
         _results.ShownSetChanged += OnShownSetChanged;
     }
+
+    // The order of the rows shown.
+    public GridSort ShownSort => _shownSort;
 
     public event EventHandler? StateChanged;
 
@@ -761,8 +770,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
         }
 
         _sort = sort;
-        _page = _page.At(0);
-        await LoadAsync(_page.Offset).ConfigureAwait(true);
+        await LoadAsync(0).ConfigureAwait(true);
     }
 
     public Task FirstPageAsync() => PageToAsync(_ => 0, keepsResumes: true);
@@ -1135,6 +1143,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
     private async Task LoadPageAsync(long offset, bool recount, CancellationToken cancellationToken)
     {
         Finished = null;
+        var (askedSort, askedFilter) = (_sort, Filter);
         // Every reload asked first or saved, so nothing pending is lost here.
         SetEdits(null, null);
         SetRunning(true);
@@ -1191,13 +1200,19 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
                 return;
             }
 
+            if (_results.Outcome is QueryOutcome.Failed or QueryOutcome.TimedOut)
+            {
+                OfferReadAgain(askedSort, askedFilter, offset, recount);
+            }
+
             // A read that brought no page back (refused, timed out or stopped) leaves the tab on what last read.
-            if (_results.Outcome is not QueryOutcome.Completed)
+            if (_results.Outcome is not QueryOutcome.Completed && _results.RowCount == 0)
             {
                 _sort = _shownSort;
                 Filter = _shownFilter;
                 _results.Sort = _shownSort;
-                _page = shownPage with { Rows = _results.RowCount };
+                // Its rows too, since the next page is found from them.
+                _page = shownPage;
                 BindEdits();
                 _view.UpdatePager();
                 return;
@@ -1205,7 +1220,21 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
 
             _shownSort = _sort;
             _shownFilter = filter;
-            _filters?.Remember(Table, filter);
+            // A filter the server failed on after some rows would fail again for every tab that opens the table.
+            if (filter is null || _results.Outcome is not QueryOutcome.Failed)
+            {
+                _filters?.Remember(Table, filter);
+            }
+
+            // Rows came before the read stopped, and the grid shows them, so the tab is on their page.
+            if (_results.Outcome is not QueryOutcome.Completed)
+            {
+                _page = _page with { Rows = _results.RowCount };
+                BindEdits();
+                _view.UpdatePager();
+                return;
+            }
+
             var next = read.NextPage?.Invoke();
             KeepResume(page.NextOffset, next);
             _page = _page with
@@ -1230,6 +1259,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
                 Filter = _shownFilter;
                 _results.Sort = _shownSort;
                 _results.ShowError(exception.Error);
+                OfferReadAgain(askedSort, askedFilter, offset, recount);
                 BindEdits();
             }
         }
@@ -1238,6 +1268,18 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
             SetRunning(false);
         }
     }
+
+    // The tab went back to the sort and filter its rows were read with, so the ones that failed are set again.
+    private void OfferReadAgain(GridSort sort, TableFilter? filter, long offset, bool recount) =>
+        _view.OfferReadAgain(async () =>
+        {
+            if (await MayReloadNowAsync(ReloadReason.Refresh).ConfigureAwait(true))
+            {
+                _sort = sort;
+                Filter = filter;
+                await LoadAsync(offset, recount, keepsResumes: true).ConfigureAwait(true);
+            }
+        });
 
     // The page at offset resumes here; once the server says nothing follows, that page is read by offset.
     private void KeepResume(long offset, IPageResume? resume)

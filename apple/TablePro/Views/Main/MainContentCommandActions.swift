@@ -568,7 +568,7 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.tabManager.selectedTab?.hasQueryText ?? false
     }
 
-    // Mirrors the toolbar Preview SQL button so Cmd+Shift+P never opens an empty preview popover.
+    // What Review Changes can show, so Cmd+Shift+P never opens an empty review.
     var hasDataPendingChanges: Bool {
         coordinator?.toolbarState.hasDataPendingChanges ?? false
     }

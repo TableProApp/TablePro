@@ -8,6 +8,7 @@ BRIDGE_DIR="$ROOT_DIR/Native/DamengBridge"
 # The bridge is compiled from in-tree Rust instead, so its output stays beside its source.
 LIBS_DIR="${LIBS_DIR:-$BRIDGE_DIR/lib}"
 OUTPUT="$LIBS_DIR/libdameng_bridge.a"
+TARGET_DIR="${CARGO_TARGET_DIR:-$BRIDGE_DIR/target}"
 ARCH="${1:-both}"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/deployment-target.sh"
 
@@ -15,7 +16,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/deployment-target.sh"
 (cd "$BRIDGE_DIR" && rustup toolchain install --no-self-update)
 
 archive() {
-    echo "$BRIDGE_DIR/target/$1/release/libtablepro_dameng_bridge.a"
+    echo "$TARGET_DIR/$1/release/libtablepro_dameng_bridge.a"
 }
 
 build_slice() {

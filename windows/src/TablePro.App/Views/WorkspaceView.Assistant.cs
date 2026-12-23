@@ -11,7 +11,7 @@ public sealed partial class WorkspaceView
     private AssistantPane? _assistantPane;
     private DatabaseSession? _assistantSession;
 
-    public bool AssistantVisible => SideHost.Visibility == Visibility.Visible && SideHost.Child is AssistantPane;
+    public bool AssistantVisible => _layout.Side.IsOpen && SidePane.HoldsAssistant;
 
     public bool CanShowAssistant => _session is not null;
 
@@ -151,9 +151,12 @@ public sealed partial class WorkspaceView
     // The session ended: what the pane has on its way stops, and a reconnect asks again.
     private void EndAssistant()
     {
-        if (AssistantVisible)
+        // Held also while a narrow window hides it, which a wider one would show again.
+        if (SidePane.HoldsAssistant)
         {
-            HideSidePane();
+            _layout.Side.Drop();
+            ApplyLayout();
+            SidePane.Content = null;
         }
 
         _workbench.SettingsChanged -= OnPaneSettingsChanged;
@@ -165,6 +168,7 @@ public sealed partial class WorkspaceView
     // Over the selection or at the caret of the query tab in front, as one step Undo takes back; else a new tab.
     private void InsertFromAssistant(string code)
     {
+        UncoverTabs();
         if (ActiveTab is not QueryTabView { Editor: { } editor } query)
         {
             NewQueryTab(code);

@@ -90,7 +90,7 @@ impl WorkspaceModel {
                     Ok(Err(error)) => {
                         tracing::warn!(%error, "could not read the table to import into");
                         input.deliver(WorkspaceInput::ShowToast(crate::i18n::gettext(
-                            "The table's columns could not be read.",
+                            "The table’s columns could not be read.",
                         )));
                         return;
                     }
@@ -185,11 +185,11 @@ impl WorkspaceModel {
                 }
                 Ok(Err(ImportEnd::Declined)) => {}
                 Ok(Err(ImportEnd::Failed(message))) => input.deliver(WorkspaceInput::ShowAlert {
-                    title: crate::i18n::gettext("Couldn't Import"),
+                    title: crate::i18n::gettext("Could Not Import"),
                     body: message,
                 }),
                 Err(failure) => input.deliver(WorkspaceInput::ShowAlert {
-                    title: crate::i18n::gettext("Couldn't Import"),
+                    title: crate::i18n::gettext("Could Not Import"),
                     body: crate::ui::error_text::task_failure_message(&failure),
                 }),
             }

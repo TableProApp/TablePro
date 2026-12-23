@@ -64,7 +64,7 @@
             <child type="top">
               <object class="AdwBanner" id="script_banner">
                 <property name="use-markup">false</property>
-                <property name="button-label" translatable="yes">Cancel</property>
+                <property name="button-label" translatable="yes">_Cancel</property>
               </object>
             </child>
             <child type="bottom">
@@ -73,7 +73,8 @@
                 <property name="halign">center</property>
                 <property name="margin-top">6</property>
                 <property name="margin-bottom">6</property>
-                <property name="label" translatable="yes">Support TablePro</property>
+                <property name="label" translatable="yes">_Support TablePro</property>
+                <property name="use-underline">true</property>
                 <property name="action-name">app.support</property>
                 <property name="action-target">'app-welcome'</property>
                 <style>

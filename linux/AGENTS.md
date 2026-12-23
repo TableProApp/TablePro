@@ -2,7 +2,7 @@
 
 The Linux app is Rust with GTK 4 and libadwaita, built with Meson and Cargo, on the shared core in `core/`. It needs GNOME 50.
 
-Use the widget GTK or libadwaita already has, the way the [GNOME guidelines](https://developer.gnome.org/hig/) describe it, before you draw your own.
+Use the widget GTK or libadwaita already has, the way the [GNOME guidelines](https://developer.gnome.org/hig/) describe it, before you draw your own. How screens are built: `.claude/rules/design-linux.md`.
 
 ## Where things are
 

@@ -870,7 +870,7 @@ struct MainMenuValidationTests {
         #expect(enabled(#selector(MainSplitViewController.truncateTable(_:)), context))
     }
 
-    @Test("Cancel Query tracks execution, not connection")
+    @Test("Stop tracks execution, not connection")
     func cancelTracksExecution() {
         var context = MenuValidationContext()
         #expect(!enabled(#selector(MainSplitViewController.cancelQuery(_:)), context))
@@ -880,7 +880,7 @@ struct MainMenuValidationTests {
     }
 
     // A batch whose COMMIT is on the wire is executing yet unstoppable, so Cmd+. must dim.
-    @Test("Cancel Query dims while a batch is committing")
+    @Test("Stop dims while a batch is committing")
     func cancelDimsWhileCommitting() {
         var context = MenuValidationContext()
         context.isQueryExecuting = true

@@ -365,7 +365,7 @@ again.\n"
             err,
             format!(
                 "tablepro: Another program holds port {port}, so the command did not send it TablePro's token. \
-                 Quit that program, or pick another port in Preferences > MCP.\n"
+                 Quit that program, or pick another port in Preferences > AI.\n"
             )
         );
         assert_eq!(host.token_reads.load(Ordering::SeqCst), 1);

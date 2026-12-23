@@ -3,6 +3,16 @@
   <requires lib="gtk" version="4.22"/>
   <requires lib="libadwaita" version="1.9"/>
   <requires lib="gtksourceview" version="5.18"/>
+  <!-- The bar of a tab of its own. A table tab docks the other buttons in
+       its bar, whose menu has these commands. -->
+  <menu id="table_menu">
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Drop _Table…</attribute>
+        <attribute name="action">structure.drop</attribute>
+      </item>
+    </section>
+  </menu>
   <template class="TableProStructureTab" parent="AdwBin">
     <property name="child">
       <object class="AdwToolbarView">
@@ -12,7 +22,7 @@
         <property name="reveal-top-bars" bind-source="stale_banner" bind-property="revealed" bind-flags="sync-create"/>
         <child type="top">
           <object class="AdwBanner" id="stale_banner">
-            <property name="title" translatable="yes">Couldn't reload structure. Showing the last loaded version.</property>
+            <property name="title" translatable="yes">Couldn’t reload structure. Showing the last loaded version.</property>
             <property name="use-markup">false</property>
           </object>
         </child>
@@ -23,34 +33,24 @@
               <object class="GtkStackPage">
                 <property name="name">loading</property>
                 <property name="child">
-                  <object class="GtkBox">
-                    <property name="orientation">vertical</property>
-                    <property name="spacing">12</property>
-                    <property name="halign">center</property>
-                    <property name="valign">center</property>
-                    <property name="vexpand">true</property>
-                    <child>
-                      <object class="AdwSpinner">
-                        <property name="width-request">48</property>
-                        <property name="height-request">48</property>
+                  <object class="AdwStatusPage" id="loading_page">
+                    <property name="paintable">
+                      <object class="AdwSpinnerPaintable">
+                        <property name="widget">loading_page</property>
                       </object>
-                    </child>
-                    <child>
-                      <object class="GtkLabel">
-                        <property name="label" translatable="yes">Loading structure…</property>
+                    </property>
+                    <property name="title" translatable="yes">Loading Structure</property>
+                    <property name="description" translatable="yes">Reading columns, indexes, and foreign keys…</property>
+                    <property name="child">
+                      <object class="GtkButton" id="stop_loading_button">
+                        <property name="label" translatable="yes">_Stop</property>
+                        <property name="use-underline">true</property>
+                        <property name="halign">center</property>
                         <style>
-                          <class name="title-2"/>
+                          <class name="pill"/>
                         </style>
                       </object>
-                    </child>
-                    <child>
-                      <object class="GtkLabel">
-                        <property name="label" translatable="yes">Reading columns, indexes, and foreign keys…</property>
-                        <style>
-                          <class name="dim-label"/>
-                        </style>
-                      </object>
-                    </child>
+                    </property>
                   </object>
                 </property>
               </object>
@@ -59,15 +59,12 @@
               <object class="GtkStackPage">
                 <property name="name">editor</property>
                 <property name="child">
-                  <!-- Each page scrolls on its own, so the clamp holds no
-                       scroller of its own. -->
-                  <object class="AdwClamp">
-                    <property name="maximum-size">900</property>
-                    <property name="tightening-threshold">700</property>
-                    <property name="child">
-                      <object class="GtkBox">
-                        <property name="orientation">vertical</property>
-                        <child>
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwClamp">
+                        <property name="maximum-size">900</property>
+                        <property name="tightening-threshold">700</property>
+                        <property name="child">
                           <object class="AdwPreferencesGroup" id="name_row">
                             <property name="description" translatable="yes">Add a name and at least one column to save.</property>
                             <property name="margin-top">12</property>
@@ -80,17 +77,29 @@
                               </object>
                             </child>
                           </object>
-                        </child>
-                        <child>
-                          <object class="AdwViewSwitcher">
+                        </property>
+                      </object>
+                    </child>
+                    <child type="top">
+                      <object class="GtkCenterBox">
+                        <property name="center-widget">
+                          <object class="AdwInlineViewSwitcher" id="section_switcher">
                             <property name="stack">view_stack</property>
-                            <property name="policy">wide</property>
-                            <property name="halign">center</property>
-                            <property name="margin-top">6</property>
-                            <property name="margin-bottom">6</property>
+                            <property name="display-mode">labels</property>
                           </object>
-                        </child>
-                        <child>
+                        </property>
+                        <style>
+                          <class name="toolbar"/>
+                        </style>
+                      </object>
+                    </child>
+                    <property name="content">
+                      <!-- Each page scrolls on its own, so the clamp holds no
+                           scroller of its own. -->
+                      <object class="AdwClamp">
+                        <property name="maximum-size">900</property>
+                        <property name="tightening-threshold">700</property>
+                        <property name="child">
                           <object class="AdwViewStack" id="view_stack">
                             <child>
                               <object class="AdwViewStackPage">
@@ -98,45 +107,96 @@
                                 <property name="title" translatable="yes">Columns</property>
                                 <property name="icon-name">view-list-symbolic</property>
                                 <property name="child">
-                                  <object class="GtkScrolledWindow">
-                                    <property name="vexpand">true</property>
-                                    <property name="child">
-                                      <object class="GtkBox" id="columns_box">
-                                        <property name="orientation">vertical</property>
-                                        <child>
-                                          <object class="GtkListBox" id="columns_list">
-                                            <property name="selection-mode">none</property>
-                                            <property name="margin-start">12</property>
-                                            <property name="margin-end">12</property>
-                                            <property name="margin-top">6</property>
-                                            <property name="margin-bottom">6</property>
+                                  <object class="GtkBox" id="columns_box">
+                                    <property name="orientation">vertical</property>
+                                    <child>
+                                      <object class="GtkScrolledWindow" id="columns_scroller">
+                                        <property name="vexpand">true</property>
+                                        <property name="min-content-height">80</property>
+                                            <property name="propagate-natural-height">true</property>
+                                        <property name="margin-start">12</property>
+                                        <property name="margin-end">12</property>
+                                        <property name="margin-top">6</property>
+                                        <property name="margin-bottom">6</property>
+                                        <property name="overflow">hidden</property>
+                                        <style>
+                                          <class name="card"/>
+                                        </style>
+                                        <property name="child">
+                                          <object class="GtkColumnView" id="column_view">
+                                            <property name="show-row-separators">true</property>
+                                            <property name="reorderable">false</property>
+                                            <!-- Tab goes through one line and out, or it would
+                                                 stop at every cell of a wide table. -->
+                                            <property name="tab-behavior">item</property>
                                             <style>
-                                              <class name="boxed-list"/>
+                                              <class name="data-table"/>
                                             </style>
+                                            <accessibility>
+                                              <property name="label" translatable="yes">Columns</property>
+                                            </accessibility>
                                           </object>
-                                        </child>
+                                        </property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkListBox" id="add_column_list">
+                                        <property name="selection-mode">none</property>
+                                        <property name="margin-start">12</property>
+                                        <property name="margin-end">12</property>
+                                        <property name="margin-top">6</property>
+                                        <property name="margin-bottom">6</property>
+                                        <style>
+                                          <class name="boxed-list"/>
+                                        </style>
                                         <child>
-                                          <!-- Apart from the bound list, which takes no widget its
-                                               model did not make. -->
-                                          <object class="GtkListBox" id="add_column_list">
-                                            <property name="selection-mode">none</property>
-                                            <property name="margin-start">12</property>
-                                            <property name="margin-end">12</property>
-                                            <property name="margin-top">6</property>
-                                            <property name="margin-bottom">6</property>
-                                            <style>
-                                              <class name="boxed-list"/>
-                                            </style>
-                                            <child>
-                                              <object class="AdwButtonRow" id="add_column_row">
-                                                <property name="title" translatable="yes">Add Column</property>
-                                                <property name="start-icon-name">list-add-symbolic</property>
-                                              </object>
-                                            </child>
+                                          <object class="AdwButtonRow" id="add_column_row">
+                                            <property name="title" translatable="yes">Add Column</property>
+                                            <property name="start-icon-name">list-add-symbolic</property>
                                           </object>
                                         </child>
                                       </object>
-                                    </property>
+                                    </child>
+                                    <child>
+                                      <!-- The selected column's other fields, as tall as they
+                                           are while the table keeps some room. -->
+                                      <object class="GtkScrolledWindow" id="column_detail">
+                                        <property name="visible">false</property>
+                                        <property name="hscrollbar-policy">never</property>
+                                        <property name="propagate-natural-height">true</property>
+                                        <property name="max-content-height">280</property>
+                                        <property name="child">
+                                          <object class="GtkBox">
+                                            <property name="orientation">vertical</property>
+                                            <property name="spacing">6</property>
+                                            <property name="margin-start">12</property>
+                                            <property name="margin-end">12</property>
+                                            <property name="margin-top">6</property>
+                                            <property name="margin-bottom">12</property>
+                                            <child>
+                                              <object class="GtkLabel" id="column_detail_title">
+                                                <property name="xalign">0</property>
+                                                <property name="ellipsize">end</property>
+                                                <style>
+                                                  <class name="heading"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkListBox" id="column_detail_list">
+                                                <property name="selection-mode">none</property>
+                                                <accessibility>
+                                                  <relation name="labelled-by">column_detail_title</relation>
+                                                </accessibility>
+                                                <style>
+                                                  <class name="boxed-list"/>
+                                                </style>
+                                              </object>
+                                            </child>
+                                          </object>
+                                        </property>
+                                      </object>
+                                    </child>
                                   </object>
                                 </property>
                               </object>
@@ -263,7 +323,7 @@
                                             <property name="description" translatable="yes">Columns added later take these. Existing columns keep their own unless they are converted.</property>
                                             <child>
                                               <object class="AdwComboRow" id="character_set_row">
-                                                <property name="title" translatable="yes">Character Set</property>
+                                                <property name="title" translatable="yes">Character set</property>
                                               </object>
                                             </child>
                                             <child>
@@ -273,7 +333,7 @@
                                             </child>
                                             <child>
                                               <object class="AdwSwitchRow" id="convert_row">
-                                                <property name="title" translatable="yes">Convert existing columns</property>
+                                                <property name="title" translatable="yes">Convert Existing Columns</property>
                                                 <property name="subtitle" translatable="yes">Rewrites the text in every column. TEXT can grow to MEDIUMTEXT, and the table is copied while it runs.</property>
                                               </object>
                                             </child>
@@ -285,7 +345,7 @@
                                             <property name="description" translatable="yes">A value at or below the highest one in use becomes that value plus one.</property>
                                             <child>
                                               <object class="AdwEntryRow" id="auto_increment_row">
-                                                <property name="title" translatable="yes">Next Auto Increment</property>
+                                                <property name="title" translatable="yes">Next auto increment</property>
                                                 <property name="input-purpose">digits</property>
                                               </object>
                                             </child>
@@ -300,7 +360,7 @@
                             <child>
                               <object class="AdwViewStackPage">
                                 <property name="name">sql</property>
-                                <property name="title" translatable="yes">SQL Preview</property>
+                                <property name="title" translatable="yes">Changes</property>
                                 <property name="icon-name">text-x-generic-symbolic</property>
                                 <property name="child">
                                   <object class="GtkBox">
@@ -334,7 +394,7 @@
                                             <property name="right-margin">6</property>
                                             <property name="bottom-margin">6</property>
                                             <accessibility>
-                                              <property name="label" translatable="yes">SQL Preview</property>
+                                              <property name="label" translatable="yes">Changes</property>
                                             </accessibility>
                                           </object>
                                         </property>
@@ -345,7 +405,7 @@
                               </object>
                             </child>
                           </object>
-                        </child>
+                        </property>
                       </object>
                     </property>
                   </object>
@@ -358,10 +418,11 @@
                 <property name="child">
                   <object class="AdwStatusPage" id="error_status">
                     <property name="icon-name">dialog-error-symbolic</property>
-                    <property name="title" translatable="yes">Couldn't Load Structure</property>
+                    <property name="title" translatable="yes">Could Not Load Structure</property>
                     <property name="child">
                       <object class="GtkButton" id="retry_button">
-                        <property name="label" translatable="yes">Try Again</property>
+                        <property name="label" translatable="yes">_Try Again</property>
+                        <property name="use-underline">true</property>
                         <property name="halign">center</property>
                         <style>
                           <class name="suggested-action"/>
@@ -393,19 +454,10 @@
                 <property name="tooltip-text" translatable="yes">Saving…</property>
               </object>
             </child>
-            <child type="start">
-              <!-- Away from Discard and Save, so a destructive action
-                   never sits beside the primary one. -->
-              <object class="GtkButton" id="drop_button">
-                <property name="label" translatable="yes">Drop Table…</property>
-                <style>
-                  <class name="destructive-action"/>
-                </style>
-              </object>
-            </child>
             <child type="end">
               <object class="GtkButton" id="save_button">
-                <property name="label" translatable="yes">Save</property>
+                <property name="label" translatable="yes">_Save</property>
+                <property name="use-underline">true</property>
                 <property name="sensitive">false</property>
                 <style>
                   <class name="suggested-action"/>
@@ -413,8 +465,19 @@
               </object>
             </child>
             <child type="end">
+              <object class="GtkMenuButton" id="more_button">
+                <property name="icon-name">view-more-symbolic</property>
+                <property name="tooltip-text" translatable="yes">More Structure Actions</property>
+                <property name="menu-model">table_menu</property>
+                <accessibility>
+                  <property name="label" translatable="yes">More Structure Actions</property>
+                </accessibility>
+              </object>
+            </child>
+            <child type="end">
               <object class="GtkButton" id="discard_button">
-                <property name="label" translatable="yes">Discard</property>
+                <property name="label" translatable="yes">_Discard</property>
+                <property name="use-underline">true</property>
                 <property name="sensitive">false</property>
               </object>
             </child>

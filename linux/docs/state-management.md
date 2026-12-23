@@ -33,7 +33,7 @@ Windows share nothing but `AppServices`. CI fails on a `thread_local!` under `cr
 
 **A failed read is asked again on the next link.** `FailedRequests` holds the kinds whose last accepted reply failed. When `link_changes` reports a newer `LinkGeneration`, the tab asks those again on the new connection; a reply that failed after the link had already moved is asked again at once. A tab whose reads all landed keeps its rows. A browse tab's row count is not asked again: it can run for its whole deadline, so it runs only when the estimate or the user asks.
 
-**Content stays through a failed read.** A browse or structure tab tracks its read with `ContentLoad`. The spinner shows only until the first read lands; a read of the content on screen keeps it there and spins the tab's page in the tab bar, and a failure then leaves it under a `StaleBanner` with Retry. The error page, with Try Again, is for a tab with nothing to show, or whose failed read asked for other rows than the ones on screen.
+**Content stays through a failed read.** A browse or structure tab tracks its read with `ContentLoad`. The spinner shows only until the first read lands; a read of the content on screen keeps it there and spins the tab's page in the tab bar, and a failure then leaves it under a `StaleBanner` with Try Again. The error page, with Try Again, is for a tab with nothing to show, or whose failed read asked for other rows than the ones on screen.
 
 **The catalog belongs to the session.** `SchemaCatalog` (`core/crates/session/src/session/schema_catalog.rs`) holds the schemas, each scope's objects and each table's columns. Views read through `Session::schemas`, `objects` and `columns`, or `refresh_objects` and `refresh_columns` to fetch again. Callers that ask for the same thing at once share one fetch, a fetch runs as its own task so a view that closes does not stop it, and a failed refresh keeps the list it had. A schema change calls `invalidate_table`, which marks the table stale and keeps its data until the next fetch lands. The sidebar's Refresh, and an editor run that sent DDL or a commit (`catalog_change::changes_catalog`), cannot name the tables they touched: they call `invalidate_columns`, which does the same for every table, and read the object lists again. A failed read leaves the sidebar's list under a banner with Retry until a read lands.
 
@@ -42,7 +42,7 @@ Windows share nothing but `AppServices`. CI fails on a `thread_local!` under `cr
 **A structure save is reviewed before it starts.** `WorkspaceHandle::save` is the one route for a tab's Save and Ctrl+S and for a close that chose Save, so the review is never skipped. For a structure tab it plans the draft with the session's `DdlDialect` into a `ChangeReview` before it takes anything from the tracker or opens a `SaveLedger` entry:
 
 - The review dialog asks first when the plan loses something (a dropped column, index or foreign key, a type change, a table rebuild), or when the engine applies DDL statement by statement (`EngineProfile`, from the driver's `ddl_writes`) and the plan has more than one statement. Cancel is the default response.
-- After Apply the draft is planned again, and a plan that changed while the dialog was open is refused with `BuildDdlError::NotAsReviewed`. The save itself runs only a plan that `ChangeReview::matches`, so a connection replaced in the meantime never runs statements the user did not see.
+- After Save the draft is planned again, and a plan that changed while the dialog was open is refused with `BuildDdlError::NotAsReviewed`. The save itself runs only a plan that `ChangeReview::matches`, so a connection replaced in the meantime never runs statements the user did not see.
 - A tab has one review at a time. A second save while it is open gets `SaveRejection::InReview`.
 - Cancel returns `SaveRejection::ReviewDeclined`, which shows no alert. `CloseGuard` takes it as Keep Open and starts none of the saves after it.
 
@@ -79,7 +79,7 @@ The closure holds only the sender, so a window that closed before the read ends 
 
 A browse or structure tab is a subclass whose model sits in its `imp` struct. `send` hands the model one input and handles it at once; an input a widget signal sets off while another is being handled waits in the tab's queue until that one finishes. The model's update returns effects: more inputs for the queue, and outputs the tab emits as signals. The workspace connects those signals, tags them with the tab's id and queues them as `WorkspaceInput`, so the tabs never call each other.
 
-A table tab owns Data, Structure and JSON pages in one `AdwViewStack`, selected by an `AdwInlineViewSwitcher` in its bottom bar. Structure is built on first selection. Data banners, filters and pending edits stay inside the Data page. Save and Refresh route from the selected page, including when focus is on the switch. JSON is read-only: Refresh reads its rows, while Save and row editing actions are unavailable. JSON shares the pager and offers Filter Rows by returning to Data. Row actions are available only on Data. Structure lends its controls to the shared bottom bar; their model and action group stay owned by Structure. The shared bar exposes that group only on the Structure page. Compact tabs put secondary Structure commands in More. Standalone Structure tabs keep their own bar.
+A table tab owns Data, Structure and JSON pages in one `AdwViewStack`, selected by an `AdwInlineViewSwitcher` in its bottom bar. Structure is built on first selection. Data banners, filters and pending edits stay inside the Data page. Save and Refresh route from the selected page, including when focus is on the switch. JSON is read-only: Refresh reads its rows, while Save and row editing actions are unavailable. JSON shares the pager and offers Filter Rows by returning to Data. Row actions are available only on Data. Structure lends its controls to the shared bottom bar; their model and action group stay owned by Structure. The shared bar exposes that group only on the Structure page. Drop Table is only in More, and compact tabs put the other secondary Structure commands there too. Standalone Structure tabs keep their own bar.
 
 JSON uses the row model's load presentation and refreshes after model updates, including equal-length page replacements. Its preview takes displayed row order, visible columns and pending values, excludes rows marked for deletion, and reports preview limits. Serialization runs off the GTK thread with one active render and only the latest pending snapshot.
 
@@ -140,7 +140,7 @@ A finished run goes to `HistoryService::record` with the text that was run, `DEL
 
 ### The tab's file
 
-Open SQL File (Ctrl+O) and Save As (Ctrl+Shift+S) bind the tab to a `.sql` file, through the file chooser portal; Save (Ctrl+S) writes to it, or asks for one. A `.sql` file handed over from Files or the command line opens in a new tab bound to it (`WorkspaceInput::OpenScript`). The tab is named after the file, and the buffer's own modified flag says whether its text differs from the file's, so Undo back to the saved text clears it. The tab's record keeps the file's URI and that flag (`EditorFileRecord`), and its draft keeps the text, so a restore brings back both.
+Open SQL File (Ctrl+O) and Save to File As (Ctrl+Shift+S) bind the tab to a `.sql` file, through the file chooser portal; Save to File (Ctrl+S) writes to it, or asks for one. A `.sql` file handed over from Files or the command line opens in a new tab bound to it (`WorkspaceInput::OpenScript`). The tab is named after the file, and the buffer's own modified flag says whether its text differs from the file's, so Undo back to the saved text clears it. The tab's record keeps the file's URI and that flag (`EditorFileRecord`), and its draft keeps the text, so a restore brings back both.
 
 Closing the tab asks about unsaved file changes through the same Save Changes prompt as row and structure edits (`DirtyKind::UnsavedFile`), and its Save writes the file. Closing the window does not ask: the draft keeps the text for the next session.
 
@@ -160,7 +160,7 @@ The tab emits `transaction-changed` when that flips, and the workspace reads `Wo
 Its pure `SearchIndex` prepares names and ranks candidates on a blocking worker, with a limit of
 200 displayed results. Request stamps discard older index and search replies. A changed search
 cannot activate the old selection; Enter waits for the current results. Catalog updates preserve
-the selected object's identity, and failed reads retain the displayed content with Retry.
+the selected object's identity, and failed reads retain the displayed content with Try Again.
 
 The workspace closes the dialog when another session comes forward or the workspace shuts down.
 Closing stops watches and cancels delivery even while the workspace still retains the widget.
@@ -192,11 +192,12 @@ structure only for objects and dialects that support it.
 - `<Thing>Output`: only the messages a parent should react to.
 - `<Thing>Init`: what the parent hands a view when it builds it (`SessionWindowInit`, `WorkspaceInit`).
 
-## Alert dialogs
+## Dialogs that ask
 
 - `AdwAlertDialog` closes itself before it emits `response`. A response handler that calls `close()` again finds the dialog gone, and libadwaita logs a critical when animations are off.
 - That close emits `closed` before the `response` the click chose. A `closed` handler that answers at once turns every click into the close response. `workspace::respond` defers its close response to an idle callback, so the click's response comes first.
-- To wait for an answer, use `workspace::respond`, which also answers when the dialog goes without a response, its window destroyed under it included. `choose_future` is not used: it never resolves in that case, and its callback aborts the process when the call is cancelled ([toolkit-workarounds.md](toolkit-workarounds.md#adwalertdialogchoose)).
+- To wait for an answer to an alert, use `workspace::respond`, which also answers when the dialog goes without a response, its window destroyed under it included. `choose_future` is not used: it never resolves in that case, and its callback aborts the process when the call is cancelled ([toolkit-workarounds.md](toolkit-workarounds.md#adwalertdialogchoose)).
+- An alert only confirms. A name is asked for with `ui::name_prompt::NamePrompt`, and other values with `ui::form_dialog::FormDialog`, whose `submitted` answers as `respond` does.
 
 ## Anti-patterns to flag in review
 
