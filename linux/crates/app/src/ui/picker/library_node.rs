@@ -44,6 +44,7 @@ mod imp {
         pub(super) place: OnceCell<(LibrarySection, LibraryItem)>,
         pub(super) children: OnceCell<gio::ListStore>,
         pub(super) saved: RefCell<Option<SavedConnection>>,
+        pub(super) engine: RefCell<String>,
         pub(super) path: RefCell<Option<String>>,
         pub(super) color: Cell<Option<ConnectionColor>>,
         pub(super) tags: RefCell<Vec<ConnectionTag>>,
@@ -115,11 +116,14 @@ impl LibraryNode {
         self.imp().tags.borrow().clone()
     }
 
-    // The entry and group path the search reads.
-    pub(crate) fn set_source(&self, saved: &SavedConnection, path: Option<&str>) {
+    // The entry, engine name and group path the search reads.
+    pub(crate) fn set_source(&self, saved: &SavedConnection, engine: &str, path: Option<&str>) {
         let imp = self.imp();
         if imp.saved.borrow().as_ref() != Some(saved) {
             imp.saved.replace(Some(saved.clone()));
+        }
+        if *imp.engine.borrow() != engine {
+            imp.engine.replace(engine.to_owned());
         }
         if imp.path.borrow().as_deref() != path {
             imp.path.replace(path.map(str::to_owned));
@@ -131,7 +135,15 @@ impl LibraryNode {
         let (saved, path) = (imp.saved.borrow(), imp.path.borrow());
         saved
             .as_ref()
-            .is_some_and(|saved| search.matches(saved, path.as_deref(), tags))
+            .is_some_and(|saved| search.matches(saved, &imp.engine.borrow(), path.as_deref(), tags))
+    }
+
+    pub(crate) fn matches_abbreviated(&self, search: &ConnectionSearch, tags: &[ConnectionTag]) -> bool {
+        let imp = self.imp();
+        let (saved, path) = (imp.saved.borrow(), imp.path.borrow());
+        saved
+            .as_ref()
+            .is_some_and(|saved| search.matches_abbreviated(saved, &imp.engine.borrow(), path.as_deref(), tags))
     }
 
     // Notifies only what changed, then the revision once, so a bound row redraws once.
@@ -371,11 +383,11 @@ mod tests {
     #[gtk4::test]
     fn a_node_finds_by_a_word_of_its_groups_path() {
         let node = LibraryNode::connection(LibrarySection::Recent, Uuid::new_v4());
-        node.set_source(&saved_connection("api"), Some("Clients / Acme"));
+        node.set_source(&saved_connection("api"), "PostgreSQL", Some("Clients / Acme"));
 
         assert!(node.matches(&ConnectionSearch::new("acme"), &[]));
         assert!(!node.matches(&ConnectionSearch::new("globex"), &[]));
-        node.set_source(&saved_connection("api"), None);
+        node.set_source(&saved_connection("api"), "PostgreSQL", None);
         assert!(!node.matches(&ConnectionSearch::new("acme"), &[]));
     }
 }
