@@ -163,7 +163,7 @@ pub struct WorkspaceShell {
     pub(super) history_gate: RefCell<Option<glib::JoinHandle<()>>>,
     /// What follows the session in front, let go of at shutdown.
     pub(super) watches: RefCell<Vec<gtk::ExpressionWatch>>,
-    pub(super) save_changes_binding: RefCell<Option<glib::Binding>>,
+    pub(super) save_changes_watch: RefCell<Option<(gio::SimpleAction, glib::SignalHandlerId)>>,
     pub(super) save_changes_view:
         RefCell<Option<(glib::WeakRef<crate::ui::browse_tab::BrowseTab>, glib::SignalHandlerId)>>,
     /// The overview's new tab, connected to the front's tab factory.

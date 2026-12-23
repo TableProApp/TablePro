@@ -5,12 +5,14 @@ use gtk4::prelude::*;
 use gtk4::{gdk, graphene, pango};
 
 use super::super::tree_row::TreeRow;
+use super::rows::owning_key;
 use super::{TreeInner, Which};
 use crate::services::saved_connection_list::SavedConnectionList;
 
 // The ListItem is not focusable, so the keyboard focus is on the expander, whose keys open and fold the row.
 pub(super) fn tree_factory(tree: Weak<TreeInner>, saved: Rc<SavedConnectionList>) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
+    let binding_tree = tree.clone();
     factory.connect_setup(move |_, object| {
         let Some(item) = object.downcast_ref::<gtk::ListItem>() else {
             return;
@@ -30,7 +32,7 @@ pub(super) fn tree_factory(tree: Weak<TreeInner>, saved: Rc<SavedConnectionList>
         );
         item.set_child(Some(&expander));
     });
-    factory.connect_bind(|_, object| {
+    factory.connect_bind(move |_, object| {
         let Some(item) = object.downcast_ref::<gtk::ListItem>() else {
             return;
         };
@@ -44,6 +46,10 @@ pub(super) fn tree_factory(tree: Weak<TreeInner>, saved: Rc<SavedConnectionList>
         if let Some(shown) = expander.child().and_downcast::<TreeRow>() {
             if let Some(object) = row.item() {
                 shown.bind(&object);
+                let pending = binding_tree
+                    .upgrade()
+                    .and_then(|tree| tree.pending_for_item(&object, owning_key(&row)));
+                shown.set_pending(pending);
             }
             shown.follow_expansion(&expander, &row);
         }
@@ -67,6 +73,7 @@ pub(super) fn tree_factory(tree: Weak<TreeInner>, saved: Rc<SavedConnectionList>
 /// The search's rows, which open nothing beneath them.
 pub(super) fn found_factory(tree: Weak<TreeInner>) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
+    let binding_tree = tree.clone();
     factory.connect_setup(move |_, object| {
         let Some(item) = object.downcast_ref::<gtk::ListItem>() else {
             return;
@@ -75,12 +82,19 @@ pub(super) fn found_factory(tree: Weak<TreeInner>) -> gtk::SignalListItemFactory
         row.add_controller(click_gesture(tree.clone(), Which::Found, item));
         item.set_child(Some(&row));
     });
-    factory.connect_bind(|_, object| {
+    factory.connect_bind(move |_, object| {
         let Some(item) = object.downcast_ref::<gtk::ListItem>() else {
             return;
         };
         if let (Some(row), Some(shown)) = (item.child().and_downcast::<TreeRow>(), item.item()) {
             row.bind(&shown);
+            let pending = binding_tree.upgrade().and_then(|tree| {
+                let key = tree
+                    .heading_at(item.position(), |heading| heading.key.clone())
+                    .flatten();
+                tree.pending_for_item(&shown, key)
+            });
+            row.set_pending(pending);
         }
     });
     factory.connect_unbind(|_, object| {

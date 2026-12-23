@@ -171,6 +171,14 @@ pub(crate) struct WorkspaceModel {
     /// Says the saved tabs could not be read, until Reset moves them
     /// aside.
     layout_banner: adw::Banner,
+    catalog_pending_bar: gtk::Revealer,
+    catalog_pending_label: gtk::Label,
+    catalog_pending_spinner: adw::Spinner,
+    catalog_preview_button: gtk::Button,
+    catalog_discard_button: gtk::Button,
+    catalog_save_button: gtk::Button,
+    /// Tables reached by Cascade when a staged truncate runs on Save.
+    pending_cascades: HashMap<tablepro_core::meta::TableRef, Vec<tablepro_core::meta::TableRef>>,
     /// Removes a changed host key from known_hosts. `None` without ssh.
     ssh: Option<tablepro_ssh::SshServices>,
     file_revealer: Rc<dyn crate::ui::file_reveal::FileRevealer>,
@@ -381,6 +389,10 @@ fn build_tabs(shell: &WorkspaceShell, init: TabsInit<'_>, input: &WorkspaceSende
     workspace_handle
         .ledger()
         .on_change(move |count| saves.deliver(WorkspaceInput::SavesInFlightChanged(count)));
+    let catalog_changed = input.clone();
+    workspace_handle
+        .catalog()
+        .on_change(move || catalog_changed.deliver(WorkspaceInput::Catalog(catalog_ops::CatalogInput::PendingChanged)));
 
     let naming = Rc::new(Cell::new(table_naming::TableNaming::default()));
     let factory = tab_factory::TabFactory::new(tab_factory::TabFactoryParts {
@@ -420,37 +432,60 @@ fn build_tabs(shell: &WorkspaceShell, init: TabsInit<'_>, input: &WorkspaceSende
     }
 }
 
+fn connect_workspace_parts(
+    imp: &imp::Workspace,
+    sidebar: &sidebar::SidebarView,
+    tabs: &WorkspaceTabParts,
+    input: &WorkspaceSender,
+) -> assistant::AssistantColumn {
+    sidebar.set_catalog(tabs.workspace_handle.catalog().clone());
+    imp.factory.replace(Some(tabs.factory.clone()));
+    let assistant = assistant::install(tabs, input);
+    let _ = imp.assistant_pane.set(assistant.pane());
+    transaction_banner::connect_show(&imp.transaction_banner, input);
+    catalog_ops::connect_pending_bar(
+        &imp.catalog_preview_button,
+        &imp.catalog_discard_button,
+        &imp.catalog_save_button,
+        input,
+    );
+    assistant
+}
+
+fn watch_session_and_drafts(
+    session: &Session,
+    services: &AppServices,
+    drafts: &crate::workspace::DraftWriter,
+    input: &WorkspaceSender,
+) -> (SessionWatches, tablepro_session::runtime::WatchForwarder) {
+    (
+        SessionWatches::new(session, &services.saved_connections, input),
+        draft_failure_watch(drafts, input),
+    )
+}
+
 impl Workspace {
     pub(crate) fn new(init: WorkspaceInit) -> Self {
-        let WorkspaceInit {
-            key,
-            session,
-            services,
-            context,
-            window,
-            close_guards,
-            shell,
-        } = init;
         let workspace: Self = glib::Object::new();
         let imp = workspace.imp();
-        let input = workspace.bind(&shell, &key, &session);
-        let context = session_slot(&context, &session);
-        let storage = services.storage.clone();
-        let tasks = services.tasks.clone();
+        let input = workspace.bind(&init.shell, &init.key, &init.session);
+        let context = session_slot(&init.context, &init.session);
+        let storage = init.services.storage.clone();
+        let tasks = init.services.tasks.clone();
         let drafts = draft_writer(&storage, &tasks);
         let persistence = workspace_persistence::WorkspacePersistence::new(storage.workspaces().clone());
-        let exports = export_ledger(&shell, &window, &services, &context, &input);
-        let imports = import_ledger::ImportLedger::new(context.hold.clone(), window_inhibitor(&window));
-        let data = data_model(&context, &session);
+        let exports = export_ledger(&init.shell, &init.window, &init.services, &context, &input);
+        let imports = import_ledger::ImportLedger::new(context.hold.clone(), window_inhibitor(&init.window));
+        let data = data_model(&context, &init.session);
         let _ = imp.data_model.set(data);
-        let sidebar = sidebar::build(&input, &session, &tasks, data);
-        let label = connection_label(&key, &services, &context);
+        let sidebar = sidebar::build(&input, &init.session, &tasks, data);
+        let label = connection_label(&init.key, &init.services, &context);
         let tabs = build_tabs(
-            &shell,
+            &init.shell,
             TabsInit {
-                key: &key,
-                session: &session,
-                services: &services,
+                key: &init.key,
+                session: &init.session,
+                services: &init.services,
                 context: &context,
                 drafts: &drafts,
                 exports: &exports,
@@ -459,31 +494,26 @@ impl Workspace {
             &input,
         );
         let _ = imp.index.set(tabs.index.clone());
-        imp.factory.replace(Some(tabs.factory.clone()));
-        let assistant = assistant::install(&tabs, &input);
-        let _ = imp.assistant_pane.set(assistant.pane());
-        let watches = SessionWatches::new(&session, &services.saved_connections, &input);
-        let draft_failures = draft_failure_watch(&drafts, &input);
-        transaction_banner::connect_show(&imp.transaction_banner, &input);
-
+        let assistant = connect_workspace_parts(imp, &sidebar, &tabs, &input);
+        let (watches, draft_failures) = watch_session_and_drafts(&init.session, &init.services, &drafts, &input);
         let model = WorkspaceModel {
             assistant,
-            driver_name: driver_display_name(&context, &session.metadata().driver_id),
-            driver_id: session.metadata().driver_id.clone(),
-            account: services.account(),
-            telemetry: services.telemetry(),
+            driver_name: driver_display_name(&context, &init.session.metadata().driver_id),
+            driver_id: init.session.metadata().driver_id.clone(),
+            account: init.services.account(),
+            telemetry: init.services.telemetry(),
             context,
-            key,
+            key: init.key,
             input,
             this: workspace.downgrade(),
-            window: window.downgrade(),
-            shell: shell.downgrade(),
-            settings: services.settings.clone(),
+            window: init.window.downgrade(),
+            shell: init.shell.downgrade(),
+            settings: init.services.settings.clone(),
             storage,
             tasks,
-            history: services.history(),
+            history: init.services.history(),
             drafts,
-            saved_connections: services.saved_connections.clone(),
+            saved_connections: init.services.saved_connections.clone(),
             label,
             sidebar,
             catalog_schemas: Arc::from([]),
@@ -497,8 +527,15 @@ impl Workspace {
             catalog_banner: imp.catalog_banner.get(),
             keys: (data == DataModel::KeyValue).then(|| sidebar::KeySidebar::new(imp.key_limit_banner.get())),
             layout_banner: imp.layout_banner.get(),
-            ssh: services.ssh(),
-            file_revealer: services.file_revealer.clone(),
+            catalog_pending_bar: imp.catalog_pending_bar.get(),
+            catalog_pending_label: imp.catalog_pending_label.get(),
+            catalog_pending_spinner: imp.catalog_pending_spinner.get(),
+            catalog_preview_button: imp.catalog_preview_button.get(),
+            catalog_discard_button: imp.catalog_discard_button.get(),
+            catalog_save_button: imp.catalog_save_button.get(),
+            pending_cascades: HashMap::new(),
+            ssh: init.services.ssh(),
+            file_revealer: init.services.file_revealer.clone(),
             reviewing_host_key: false,
             tab_view: tabs.tab_view,
             index: tabs.index,
@@ -509,7 +546,7 @@ impl Workspace {
             change_trackers: tabs.change_trackers,
             structure_trackers: tabs.structure_trackers,
             workspace_handle: tabs.workspace_handle,
-            close_guards,
+            close_guards: init.close_guards,
             exports: exports.clone(),
             imports: imports.clone(),
             history_dialog: None,
@@ -686,6 +723,11 @@ impl Workspace {
     /// Whether a save of the workspace's is still being written.
     pub(crate) fn is_saving(&self) -> bool {
         self.imp().saving.get()
+    }
+
+    /// Whether staged catalog changes can run through `win.save-changes`.
+    pub(crate) fn can_save_catalog(&self) -> bool {
+        self.imp().catalog_saveable.get()
     }
 
     /// What the window's actions, the shell, the tabs and background

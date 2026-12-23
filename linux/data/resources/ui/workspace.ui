@@ -33,6 +33,59 @@
             <property name="tooltip-text" translatable="yes">Moves the unreadable file aside, so the open tabs can be saved</property>
           </object>
         </child>
+        <child>
+          <!-- Staged table truncates and drops waiting for Save. -->
+          <object class="GtkRevealer" id="catalog_pending_bar">
+            <property name="visible">false</property>
+            <property name="reveal-child">false</property>
+            <property name="transition-type">slide-down</property>
+            <property name="transition-duration">150</property>
+            <property name="child">
+              <object class="GtkActionBar">
+                <child type="start">
+                  <object class="GtkLabel" id="catalog_pending_label">
+                    <property name="xalign">0</property>
+                    <property name="hexpand">true</property>
+                    <property name="ellipsize">end</property>
+                    <style>
+                      <class name="caption"/>
+                    </style>
+                  </object>
+                </child>
+                <child type="start">
+                  <object class="AdwSpinner" id="catalog_pending_spinner">
+                    <property name="visible">false</property>
+                    <property name="tooltip-text" translatable="yes">Saving…</property>
+                  </object>
+                </child>
+                <child type="end">
+                  <object class="GtkButton" id="catalog_save_button">
+                    <property name="label" translatable="yes">_Save</property>
+                    <property name="use-underline">true</property>
+                    <property name="tooltip-text" translatable="yes">Save Staged Catalog Changes</property>
+                    <style>
+                      <class name="destructive-action"/>
+                    </style>
+                  </object>
+                </child>
+                <child type="end">
+                  <object class="GtkButton" id="catalog_discard_button">
+                    <property name="label" translatable="yes">_Discard</property>
+                    <property name="use-underline">true</property>
+                    <property name="tooltip-text" translatable="yes">Discard Staged Catalog Changes</property>
+                  </object>
+                </child>
+                <child type="end">
+                  <object class="GtkButton" id="catalog_preview_button">
+                    <property name="label" translatable="yes">_Preview SQL…</property>
+                    <property name="use-underline">true</property>
+                    <property name="tooltip-text" translatable="yes">Preview Pending SQL</property>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
       </object>
     </property>
   </template>

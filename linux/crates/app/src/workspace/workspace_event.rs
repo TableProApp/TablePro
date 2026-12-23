@@ -1,7 +1,7 @@
 use tablepro_core::WriteKind;
 use uuid::Uuid;
 
-use super::SaveSettled;
+use super::{PendingCatalogOp, PendingCatalogOutcome, SaveSettled};
 
 /// What the workspace did that its tabs have to show.
 #[derive(Debug, Clone)]
@@ -21,5 +21,11 @@ pub enum WorkspaceEvent {
     Discarded {
         tabs: Vec<Uuid>,
         reload: bool,
+    },
+    /// A batch of staged table truncates and drops finished running.
+    CatalogSaveSettled {
+        landed: Vec<PendingCatalogOp>,
+        outcome: PendingCatalogOutcome,
+        error: Option<String>,
     },
 }

@@ -46,6 +46,7 @@ impl WorkspaceModel {
         self.open_sidebar();
         self.refresh_title();
         self.restore_workspace_tabs(self.key.clone());
+        self.refresh_catalog_pending_bar();
         self.refresh_unsaved();
     }
 

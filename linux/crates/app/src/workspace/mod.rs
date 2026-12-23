@@ -24,6 +24,7 @@ mod open_sessions;
 mod open_sessions_load;
 mod open_sessions_record;
 mod open_transaction_dialog;
+mod pending_catalog;
 mod pending_state;
 mod persist_debouncer;
 mod ran_statements;
@@ -90,6 +91,9 @@ pub use inhibit_reason::InhibitReason;
 pub use open_sessions::OpenSessions;
 pub use open_sessions_load::OpenSessionsLoad;
 pub use open_sessions_record::OpenSessionsRecord;
+pub use pending_catalog::{
+    PendingCatalogChanges, PendingCatalogHandle, PendingCatalogKind, PendingCatalogOp, PendingCatalogOutcome,
+};
 pub use pending_state::PendingState;
 pub use persist_debouncer::PersistDebouncer;
 pub(crate) use ran_statements::RanStatements;

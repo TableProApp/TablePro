@@ -8,10 +8,10 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use uuid::Uuid;
 
+use tablepro_core::SafeModeLevel;
 use tablepro_core::ddl::{BuildDdlError, DdlOperation, DropTableOptions, InboundForeignKey, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{ObjectScope, TableRef};
-use tablepro_core::{DriverError, SafeModeLevel, WriteKind};
 use tablepro_session::runtime::TaskFailure;
 use tablepro_session::{OperationError, OperationKind, Session};
 
@@ -169,39 +169,31 @@ impl WorkspaceModel {
         Some((session.metadata().name.clone(), plan.preview()))
     }
 
-    /// The table's tabs close only once the DROP lands, so a failed drop
-    /// (a foreign key, privileges) leaves the user's state where it was.
+    /// Stage the drop until Save, leaving open tabs in place until the
+    /// drop actually runs and succeeds.
     pub(super) fn on_drop_table_confirmed(&mut self, schema: Option<String>, table: String) {
+        if self.context.active.get().is_some_and(|session| session.read_only()) {
+            self.show_toast(&crate::i18n::gettext("This connection is read-only."));
+            return;
+        }
+        if self.workspace_handle.catalog().is_saving() {
+            self.show_toast(&crate::i18n::gettext("Catalog changes are currently saving."));
+            return;
+        }
+        if self.workspace_handle.catalog().unknown_landed().is_some() {
+            self.show_toast(&crate::i18n::gettext(
+                "Discard or resolve the unconfirmed catalog save before staging another change.",
+            ));
+            return;
+        }
         let dropped = TableRef::new(schema, table);
-        let options = DROP_OPTIONS;
-        let answered = dropped.clone();
-        self.start_catalog_change(
-            WriteKind::SchemaChanges,
-            dropped,
-            move |dialect, table| {
-                dialect
-                    .ddl()
-                    .ok_or(BuildDdlError::Unsupported(DdlOperation::DropTable))?
-                    .plan_drop_table(table, options)
-            },
-            move |result| match result {
-                Ok(()) => WorkspaceInput::DropTableSucceeded(answered),
-                // The only guard a drop plan carries is SQLite's count of
-                // the keys pointing at the table, which one added since
-                // the prompt read them fails.
-                Err(OperationError::Driver(DriverError::RowGuardFailed { .. })) => WorkspaceInput::ShowAlert {
-                    title: crate::i18n::gettext("Drop Failed"),
-                    body: crate::i18n::gettext_f(
-                        "A foreign key on another table points at {table}, so it was not dropped. Drop that foreign key first.",
-                        &[("table", &display_name(&answered))],
-                    ),
-                },
-                Err(error) => WorkspaceInput::ShowAlert {
-                    title: crate::i18n::gettext("Drop Failed"),
-                    body: error_text::operation_error_message(&error),
-                },
-            },
-        );
+        let name = display_name(&dropped);
+        self.pending_cascades.remove(&dropped);
+        self.workspace_handle.catalog().stage_drop(dropped);
+        self.show_toast(&crate::i18n::gettext_f(
+            "Drop of “{table}” staged until Save.",
+            &[("table", &name)],
+        ));
     }
 
     pub(super) fn on_drop_table_succeeded(&mut self, table: TableRef) {
@@ -734,10 +726,15 @@ mod tests {
         test.workspace()
             .with_model(|model| model.on_drop_table_confirmed(Some("public".to_owned()), "users".to_owned()));
 
-        assert_eq!(handle.ledger().in_flight(), 1, "a close would not wait for the drop");
+        assert_eq!(handle.catalog().len(), 1, "the drop was not staged");
+        assert_eq!(handle.ledger().in_flight(), 0, "a staged drop ran before Save");
+        test.workspace().with_model(|model| model.on_save_pending_catalog());
+
+        wait_until(WAIT, || handle.ledger().in_flight() == 1).expect("a close would wait for the drop");
         assert_eq!(test.hold.live(), 1, "the drop started without holding the process");
         release.cancel();
         wait_until(WAIT, || handle.ledger().in_flight() == 0).expect("the drop to settle");
         assert_eq!(test.hold.live(), 0, "the settled drop still held the process");
+        assert!(handle.catalog().is_empty(), "the settled drop remained staged");
     }
 }

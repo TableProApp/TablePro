@@ -27,6 +27,18 @@ pub struct Workspace {
     #[template_child]
     pub layout_banner: TemplateChild<adw::Banner>,
     #[template_child]
+    pub catalog_pending_bar: TemplateChild<gtk::Revealer>,
+    #[template_child]
+    pub catalog_pending_label: TemplateChild<gtk::Label>,
+    #[template_child]
+    pub catalog_pending_spinner: TemplateChild<adw::Spinner>,
+    #[template_child]
+    pub catalog_preview_button: TemplateChild<gtk::Button>,
+    #[template_child]
+    pub catalog_discard_button: TemplateChild<gtk::Button>,
+    #[template_child]
+    pub catalog_save_button: TemplateChild<gtk::Button>,
+    #[template_child]
     pub list_banners: TemplateChild<gtk::Box>,
     #[template_child]
     pub catalog_banner: TemplateChild<adw::Banner>,
@@ -82,6 +94,7 @@ pub struct Workspace {
     /// What the window was last told closing would lose.
     pub(super) dirty: Cell<bool>,
     pub(super) saving: Cell<bool>,
+    pub(super) catalog_saveable: Cell<bool>,
     /// The window's shell, which holds this workspace and its tabs.
     pub(super) shell: glib::WeakRef<super::WorkspaceShell>,
     pub(super) sender: OnceCell<super::WorkspaceSender>,

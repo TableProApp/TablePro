@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tablepro_core::ddl::{
-    self, BuildDdlError, CatalogCapabilities, DatabaseChoices, DatabaseDraft, DatabaseNoun, DdlPlan,
-    DropDatabaseOptions, DropSchemaOptions, DropTableOptions, DroppableObject, KeyspaceReplication, SchemaDraft,
+    self, BuildDdlError, CatalogBatchKind, CatalogBatchOp, CatalogCapabilities, DatabaseChoices, DatabaseDraft,
+    DatabaseNoun, DdlPlan, DropDatabaseOptions, DropSchemaOptions, DroppableObject, KeyspaceReplication, SchemaDraft,
     TruncateTableOptions,
 };
 use tablepro_core::dialect::SqlDialect;
@@ -11,8 +11,7 @@ use tablepro_core::meta::TableRef;
 use tablepro_core::sql_syntax::StatementAccess;
 use tablepro_core::statement::SqlBuildError;
 use tablepro_core::{
-    CommitResolution, CommitToken, DriverError, ErrorCategory, SafeModeLevel, WriteBatch, WriteGate, WriteKind,
-    WriteReport,
+    CommitResolution, CommitToken, DriverError, ErrorCategory, SafeModeLevel, WriteGate, WriteKind, WriteReport,
 };
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{OperationError, OperationKind, Session};
@@ -229,17 +228,8 @@ impl DatabaseSession {
         if operations.is_empty() {
             return Err(CoreError::failed("catalog.nothing_to_run", "no change was given"));
         }
-        let mut ordered = operations
-            .into_iter()
-            .zip(0_u32..)
-            .map(|(operation, given)| operation.batch_rank().map(|rank| (rank, given, operation)))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(not_batchable)?;
-        ordered.sort_by_key(|(rank, _, _)| *rank);
-        let (order, operations) = ordered
-            .into_iter()
-            .map(|(_, given, operation)| (given, operation))
-            .unzip();
+        let (order, operations) =
+            ddl::order_catalog_batch(operations, CatalogOperation::batch_rank).ok_or_else(not_batchable)?;
         self.plan_changes(operations, order)
     }
 
@@ -273,7 +263,7 @@ impl DatabaseSession {
             .current_dialect()
             .ok_or_else(|| CoreError::failed("ffi.not_connected", "the session has no connection"))?;
         let plans = plan_all(&operations, &*dialect).map_err(build_error)?;
-        if !one_write_holds(&plans) {
+        if !ddl::one_write_holds(&plans) {
             return Err(not_batchable());
         }
         let access = match operations
@@ -401,7 +391,9 @@ impl CatalogChange {
                                 "the connection would run other statements than the ones planned",
                             )));
                         }
-                        Ok(Ok(lease.write_batch(&one_write(plans, target), options).await?))
+                        Ok(Ok(lease
+                            .write_batch(&ddl::combine_write_batch(plans, target), options)
+                            .await?))
                     }
                 })
                 .await;
@@ -428,39 +420,55 @@ impl CatalogChange {
 }
 
 impl CatalogOperation {
-    // `after_drop`: an earlier drop in the same write can take this object with it.
-    fn plan(&self, dialect: &dyn SqlDialect, after_drop: bool) -> Result<DdlPlan, BuildDdlError> {
+    fn as_batch_op(&self) -> Option<CatalogBatchOp> {
         match self {
             Self::TruncateTable {
                 table,
                 cascade,
                 restart_identity,
                 cluster,
-            } => {
-                let options = TruncateTableOptions {
+            } => Some(CatalogBatchOp::TruncateTable {
+                table: table.clone().into(),
+                options: TruncateTableOptions {
                     cascade: *cascade,
                     restart_identity: *restart_identity,
                     cluster: cluster.clone(),
-                };
-                ddl::plan_truncate_table(dialect, &table.clone().into(), &options)
-            }
-            Self::DropTable { table, cascade } => {
-                let options = DropTableOptions {
-                    if_exists: after_drop,
-                    cascade: *cascade,
-                };
-                dialect
-                    .ddl()
-                    .ok_or(BuildDdlError::Unsupported(ddl::DdlOperation::DropTable))?
-                    .plan_drop_table(&table.clone().into(), options)
-            }
-            Self::DropObject { object, table, cascade } => {
-                let options = DropTableOptions {
-                    if_exists: after_drop,
-                    cascade: *cascade,
-                };
-                ddl::plan_drop_object(dialect, (*object).into(), &table.clone().into(), options)
-            }
+                },
+            }),
+            Self::DropTable { table, cascade } => Some(CatalogBatchOp::DropTable {
+                table: table.clone().into(),
+                cascade: *cascade,
+            }),
+            Self::DropObject { object, table, cascade } => Some(CatalogBatchOp::DropObject {
+                object: (*object).into(),
+                table: table.clone().into(),
+                cascade: *cascade,
+            }),
+            Self::CreateSchema { .. }
+            | Self::DropSchema { .. }
+            | Self::CreateDatabase { .. }
+            | Self::DropDatabase { .. } => None,
+        }
+    }
+
+    fn batch_kind(&self) -> Option<CatalogBatchKind> {
+        match self {
+            Self::TruncateTable { .. } => Some(CatalogBatchKind::TruncateTable),
+            Self::DropTable { .. } => Some(CatalogBatchKind::DropTable),
+            Self::DropObject { object, .. } => Some(CatalogBatchKind::DropObject((*object).into())),
+            Self::CreateSchema { .. }
+            | Self::DropSchema { .. }
+            | Self::CreateDatabase { .. }
+            | Self::DropDatabase { .. } => None,
+        }
+    }
+
+    // `after_drop`: an earlier drop in the same write can take this object with it.
+    fn plan(&self, dialect: &dyn SqlDialect, after_drop: bool) -> Result<DdlPlan, BuildDdlError> {
+        if let Some(batch_op) = self.as_batch_op() {
+            return batch_op.plan(dialect, after_drop);
+        }
+        match self {
             Self::CreateSchema { name, owner } => ddl::plan_create_schema(
                 dialect,
                 &SchemaDraft {
@@ -480,6 +488,9 @@ impl CatalogOperation {
                     cluster: cluster.clone(),
                 },
             ),
+            Self::TruncateTable { .. } | Self::DropTable { .. } | Self::DropObject { .. } => {
+                Err(BuildDdlError::Unsupported(ddl::DdlOperation::DropTable))
+            }
         }
     }
 
@@ -509,23 +520,7 @@ impl CatalogOperation {
 
     // Where it runs among changes held until Save; None for a change that runs on its own.
     fn batch_rank(&self) -> Option<u8> {
-        match self {
-            Self::TruncateTable { .. } => Some(0),
-            Self::DropObject {
-                object:
-                    DroppableObjectTag::View | DroppableObjectTag::MaterializedView | DroppableObjectTag::ForeignTable,
-                ..
-            } => Some(1),
-            Self::DropTable { .. } => Some(2),
-            Self::DropObject {
-                object: DroppableObjectTag::Sequence,
-                ..
-            } => Some(3),
-            Self::CreateSchema { .. }
-            | Self::DropSchema { .. }
-            | Self::CreateDatabase { .. }
-            | Self::DropDatabase { .. } => None,
-        }
+        self.batch_kind().map(CatalogBatchKind::rank)
     }
 }
 
@@ -540,37 +535,19 @@ impl From<DroppableObjectTag> for DroppableObject {
     }
 }
 
-// A drop after another one says IF EXISTS: PostgreSQL drops a table's owned sequence with it, and CASCADE what depends
-// on the object, so a drop the person also held would otherwise fail the whole write.
+// Delegate batchable lists to the shared core planner so ordering and IF EXISTS rules live in one place.
 fn plan_all(operations: &[CatalogOperation], dialect: &dyn SqlDialect) -> Result<Vec<DdlPlan>, BuildDdlError> {
-    let mut dropped = false;
+    if let Some(batch_ops) = operations
+        .iter()
+        .map(CatalogOperation::as_batch_op)
+        .collect::<Option<Vec<_>>>()
+    {
+        return ddl::plan_catalog_ops(&batch_ops, dialect);
+    }
     operations
         .iter()
-        .map(|operation| {
-            let drops = matches!(
-                operation,
-                CatalogOperation::DropTable { .. } | CatalogOperation::DropObject { .. }
-            );
-            let plan = operation.plan(dialect, dropped && drops);
-            dropped |= drops;
-            plan
-        })
+        .map(|operation| operation.plan(dialect, false))
         .collect()
-}
-
-// One write wraps the plans only when they share how it is wrapped and what it does to foreign keys.
-fn one_write_holds(plans: &[DdlPlan]) -> bool {
-    plans
-        .windows(2)
-        .all(|pair| pair[0].kind == pair[1].kind && pair[0].foreign_keys == pair[1].foreign_keys)
-}
-
-// Each plan keeps its own precondition on its own first statement.
-fn one_write(plans: Vec<DdlPlan>, target: TableRef) -> WriteBatch {
-    let kind = plans.first().map_or(WriteKind::SchemaChanges, |plan| plan.kind);
-    let foreign_keys = plans.first().map(|plan| plan.foreign_keys.clone()).unwrap_or_default();
-    let steps = plans.into_iter().flat_map(DdlPlan::into_steps).collect();
-    WriteBatch::new(kind, target, steps, foreign_keys)
 }
 
 fn not_batchable() -> CoreError {
@@ -711,10 +688,12 @@ fn outcome(
                 Some(Ok(CommitResolution::NotApplied)) if confirmed == 0 => {
                     CatalogChangeOutcome::Failed { error: info() }
                 }
-                _ => unknown(landed(sizes, confirmed)),
+                _ => unknown(ddl::landed_operations(sizes, confirmed)),
             }
         }
-        OperationError::Driver(DriverError::PartiallyApplied { applied, .. }) => unknown(landed(sizes, *applied)),
+        OperationError::Driver(DriverError::PartiallyApplied { applied, .. }) => {
+            unknown(ddl::landed_operations(sizes, *applied))
+        }
         OperationError::Driver(driver)
             if matches!(
                 driver.category(),
@@ -726,19 +705,6 @@ fn outcome(
         OperationError::Cancelled | OperationError::Panicked(_) | OperationError::Closed => unknown(0),
         _ => CatalogChangeOutcome::Failed { error: info() },
     }
-}
-
-// The operations whose every statement is among the first `applied`.
-fn landed(sizes: &[usize], applied: usize) -> u32 {
-    let mut sent = 0;
-    let count = sizes
-        .iter()
-        .take_while(|size| {
-            sent += **size;
-            sent <= applied
-        })
-        .count();
-    u32::try_from(count).unwrap_or(u32::MAX)
 }
 
 fn safe_mode_changed() -> CoreError {

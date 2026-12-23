@@ -2753,7 +2753,22 @@ fn every_item_a_sidebar_menu_offers_names_an_action_of_the_view() {
         ObjectKind::Table,
         catalog_affordance(),
         Holds::Tables,
+        None,
     )];
+    menus.push(object_menu(
+        &key,
+        ObjectKind::Table,
+        catalog_affordance(),
+        Holds::Tables,
+        Some(crate::workspace::PendingCatalogKind::Truncate),
+    ));
+    menus.push(object_menu(
+        &key,
+        ObjectKind::Table,
+        catalog_affordance(),
+        Holds::Tables,
+        Some(crate::workspace::PendingCatalogKind::Drop),
+    ));
     menus.extend(schema_menu(Some("sales"), true, catalog_affordance(), Holds::Tables));
     menus.extend(schema_menu(Some("sales"), true, databases, Holds::Tables));
 

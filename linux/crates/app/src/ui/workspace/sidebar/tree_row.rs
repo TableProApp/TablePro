@@ -11,6 +11,7 @@ use super::sidebar_list::SidebarList;
 use super::sidebar_object::SidebarObject;
 use super::tree_menu::DISCONNECT_SESSION;
 use super::tree_node::{NodeKind, TreeNode};
+use crate::workspace::PendingCatalogKind;
 
 /// The class every connection's icon carries, which its colour's rule
 /// in style.css needs beside the colour's class.
@@ -37,6 +38,7 @@ mod imp {
         pub(super) counted: RefCell<Option<(SidebarList, glib::SignalHandlerId)>>,
         // The expander still says open or folded from an earlier row, which GTK leaves on it.
         pub(super) stated: Cell<bool>,
+        pub(super) pending: Cell<Option<PendingCatalogKind>>,
     }
 
     // A widget's accessible role is fixed once it is made, so the parts a
@@ -62,6 +64,7 @@ mod imp {
                 emptiness: RefCell::new(None),
                 counted: RefCell::new(None),
                 stated: Cell::new(false),
+                pending: Cell::new(None),
             }
         }
     }
@@ -85,7 +88,17 @@ mod imp {
                 let Some(object) = row.shown().and_downcast::<SidebarObject>() else {
                     return false;
                 };
-                tooltip.set_text(Some(&object.qualified_name()));
+                let name = object.qualified_name();
+                let text = match row.imp().pending.get() {
+                    Some(PendingCatalogKind::Drop) => {
+                        crate::i18n::gettext_f("{name} (Drop staged until Save)", &[("name", &name)])
+                    }
+                    Some(PendingCatalogKind::Truncate) => {
+                        crate::i18n::gettext_f("{name} (Truncate staged until Save)", &[("name", &name)])
+                    }
+                    None => name,
+                };
+                tooltip.set_text(Some(&text));
                 true
             });
             row.append(&self.icon);
@@ -220,6 +233,36 @@ impl TreeRow {
         }
         if let Some((rows, watch)) = imp.counted.take() {
             rows.disconnect(watch);
+        }
+        if imp.pending.replace(None).is_some() {
+            set_classes(&imp.name, &[]);
+        }
+    }
+
+    pub(super) fn set_pending(&self, pending: Option<PendingCatalogKind>) {
+        let imp = self.imp();
+        imp.pending.set(pending);
+        let Some(object) = self.shown().and_downcast::<SidebarObject>() else {
+            return;
+        };
+        let classes: &[&str] = match pending {
+            Some(PendingCatalogKind::Drop) => &["tp-pending-drop"],
+            Some(PendingCatalogKind::Truncate) => &["tp-pending-truncate"],
+            None => &[],
+        };
+        set_classes(&imp.name, classes);
+        let kind = object.kind_name();
+        let description = match pending {
+            Some(PendingCatalogKind::Drop) => {
+                crate::i18n::gettext_f("{kind}, drop staged until Save", &[("kind", &kind)])
+            }
+            Some(PendingCatalogKind::Truncate) => {
+                crate::i18n::gettext_f("{kind}, truncate staged until Save", &[("kind", &kind)])
+            }
+            None => kind,
+        };
+        if let Some(item) = imp.item.upgrade() {
+            describe(&item, &description);
         }
     }
 

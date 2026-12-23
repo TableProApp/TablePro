@@ -686,10 +686,10 @@ impl WorkspaceShell {
         }
     }
 
-    fn bind_save_changes(&self) {
+    pub(super) fn bind_save_changes(&self) {
         let imp = self.imp();
-        if let Some(binding) = imp.save_changes_binding.take() {
-            binding.unbind();
+        if let Some((source, handler)) = imp.save_changes_watch.take() {
+            source.disconnect(handler);
         }
         let Some(action) = imp
             .window
@@ -699,22 +699,39 @@ impl WorkspaceShell {
         else {
             return;
         };
-        match self.selected_save_action() {
+        let enabled = match self.selected_save_action() {
             Some(source) => {
-                imp.save_changes_binding.replace(Some(
-                    source
-                        .bind_property("enabled", &action, "enabled")
-                        .sync_create()
-                        .build(),
-                ));
+                let shell = self.downgrade();
+                let target = action.downgrade();
+                let handler = source.connect_enabled_notify(move |source| {
+                    if let (Some(shell), Some(target)) = (shell.upgrade(), target.upgrade()) {
+                        target.set_enabled(source.is_enabled() || shell.can_save_catalog());
+                    }
+                });
+                let now = source.is_enabled() || self.can_save_catalog();
+                imp.save_changes_watch.replace(Some((source, handler)));
+                now
             }
-            None => action.set_enabled(false),
-        }
+            None => self.can_save_catalog(),
+        };
+        action.set_enabled(enabled);
+    }
+
+    fn can_save_catalog(&self) -> bool {
+        self.front().is_some_and(Workspace::can_save_catalog)
     }
 
     pub(super) fn save_changes(&self) {
-        if let Some(action) = self.selected_save_action() {
+        if let Some(action) = self.selected_save_action()
+            && action.is_enabled()
+        {
             action.activate(None);
+            return;
+        }
+        if self.can_save_catalog()
+            && let Some(input) = self.front().and_then(|front| front.sender())
+        {
+            input.deliver(WorkspaceInput::Catalog(super::catalog_ops::CatalogInput::SavePending));
         }
     }
 
@@ -1046,6 +1063,7 @@ impl WorkspaceShell {
             }
         }
         self.describe_front();
+        self.bind_save_changes();
         self.reload_favorites();
         self.sync_assistant_column();
         self.follow_front_for_new_tabs();
@@ -1176,8 +1194,8 @@ impl WorkspaceShell {
         let imp = self.imp();
         self.end_rename(true);
         self.forget_table_view();
-        if let Some(binding) = imp.save_changes_binding.take() {
-            binding.unbind();
+        if let Some((source, handler)) = imp.save_changes_watch.take() {
+            source.disconnect(handler);
         }
         imp.favorites_generation
             .set(imp.favorites_generation.get().wrapping_add(1));

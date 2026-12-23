@@ -125,6 +125,72 @@ async fn settle_step(
             acknowledged.extend(ids(&tabs));
             true
         }
+        CloseStep::AskCatalogChanges => ask_catalog_changes(parent, handle).await,
+    }
+}
+
+async fn ask_catalog_changes(parent: &gtk::Widget, handle: &WorkspaceHandle) -> bool {
+    let catalog = handle.catalog();
+    if let Some(landed) = catalog.unknown_landed() {
+        let body = if landed > 0 {
+            crate::i18n::ngettext_f(
+                "{n} staged catalog change was confirmed. The remaining changes may already be in the database. Check the database before closing.",
+                "{n} staged catalog changes were confirmed. The remaining changes may already be in the database. Check the database before closing.",
+                landed,
+                &[("n", &landed.to_string())],
+            )
+        } else {
+            crate::i18n::gettext(
+                "The previous save of staged catalog changes did not confirm its result. Check the database before closing.",
+            )
+        };
+        let dialog = adw::AlertDialog::new(Some(&crate::i18n::gettext("Save Result Unknown")), Some(&body));
+        dialog.add_response("cancel", &crate::i18n::gettext("_Keep Open"));
+        dialog.add_response("discard", &crate::i18n::gettext("_Discard"));
+        dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        if super::dialog_response::respond(&dialog, parent).await == "discard" {
+            catalog.clear();
+            return true;
+        }
+        return false;
+    }
+    let count = catalog.len();
+    let body = crate::i18n::ngettext_f(
+        "{n} staged table truncate or drop is waiting for Save. Changes that are not saved are lost.",
+        "{n} staged table truncates or drops are waiting for Save. Changes that are not saved are lost.",
+        count,
+        &[("n", &count.to_string())],
+    );
+    let dialog = adw::AlertDialog::new(Some(&crate::i18n::gettext("Save Catalog Changes?")), Some(&body));
+    dialog.add_response("cancel", &crate::i18n::gettext("_Cancel"));
+    dialog.add_response("discard", &crate::i18n::gettext("_Discard"));
+    dialog.add_response("save", &crate::i18n::gettext("_Save"));
+    dialog.set_response_appearance("save", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    match super::dialog_response::respond(&dialog, parent).await.as_str() {
+        "discard" => {
+            catalog.clear();
+            true
+        }
+        "save" => match handle.save_catalog(parent).await {
+            SaveStart::Rejected(SaveRejection::ReviewDeclined) => false,
+            SaveStart::Rejected(rejection) => {
+                let alert = adw::AlertDialog::new(
+                    Some(&crate::i18n::gettext("Could Not Save")),
+                    Some(&rejection.message()),
+                );
+                alert.add_response("close", &crate::i18n::gettext("_Close"));
+                alert.set_close_response("close");
+                alert.set_default_response(Some("close"));
+                alert.present(Some(parent));
+                false
+            }
+            SaveStart::Started(_) | SaveStart::Saved | SaveStart::NothingToSave => true,
+        },
+        _ => false,
     }
 }
 
@@ -519,5 +585,49 @@ mod tests {
         assert!(visible_alert(&window).is_none(), "the next tab's review opened");
         assert_eq!(CallCounters::get(&workspace.counters().write_batch), 0);
         assert_eq!(second.pending_state(), PendingState::Unsaved);
+    }
+
+    #[gtk4::test]
+    fn staged_catalog_changes_are_asked_before_closing() {
+        let workspace = Workspace::open(ConnectionScript::default());
+        workspace.handle.discard(&[workspace.tab], false);
+        workspace
+            .handle
+            .catalog()
+            .stage_drop(tablepro_core::meta::TableRef::unqualified("users"));
+        let window = window();
+
+        let kept = guard(&window, &workspace.handle, CloseScope::Window);
+        answer_next(&window, "Save Catalog Changes?", "cancel", None);
+        assert_eq!(decided(&kept), CloseDecision::Cancelled);
+        assert_eq!(workspace.handle.catalog().len(), 1);
+
+        let discarded = guard(&window, &workspace.handle, CloseScope::Window);
+        answer_next(&window, "Save Catalog Changes?", "discard", None);
+        assert_eq!(decided(&discarded), CloseDecision::Approved);
+        assert!(workspace.handle.catalog().is_empty());
+    }
+
+    #[gtk4::test]
+    fn unknown_catalog_outcome_keeps_window_open_until_discarded() {
+        let workspace = Workspace::open(ConnectionScript::default());
+        workspace.handle.discard(&[workspace.tab], false);
+        workspace
+            .handle
+            .catalog()
+            .stage_drop(tablepro_core::meta::TableRef::unqualified("users"));
+        workspace.handle.catalog().set_unknown(Some(0));
+        let window = window();
+
+        let kept = guard(&window, &workspace.handle, CloseScope::Window);
+        answer_next(&window, "Save Result Unknown", "cancel", None);
+        assert_eq!(decided(&kept), CloseDecision::Cancelled);
+        assert_eq!(workspace.handle.catalog().unknown_landed(), Some(0));
+
+        let discarded = guard(&window, &workspace.handle, CloseScope::Window);
+        answer_next(&window, "Save Result Unknown", "discard", None);
+        assert_eq!(decided(&discarded), CloseDecision::Approved);
+        assert!(workspace.handle.catalog().is_empty());
+        assert_eq!(workspace.handle.catalog().unknown_landed(), None);
     }
 }

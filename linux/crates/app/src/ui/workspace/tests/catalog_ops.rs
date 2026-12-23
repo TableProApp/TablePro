@@ -226,6 +226,10 @@ fn a_dropped_table_is_in_the_history() {
 
     test.workspace()
         .with_model(|model| model.on_drop_table_confirmed(Some("public".to_owned()), "users".to_owned()));
+    let handle = test.workspace().handle().expect("the workspace handle");
+    assert_eq!(handle.catalog().len(), 1);
+    assert!(written(&test.connection()).is_empty(), "a staged drop ran before Save");
+    test.workspace().with_model(|model| model.on_save_pending_catalog());
 
     wait_until(WAIT, || {
         recorded(&test)
@@ -340,7 +344,15 @@ fn on_postgres_cascade_lets_a_referenced_table_be_emptied_and_says_so_in_the_sql
     assert!(sql.contains("CASCADE"), "{sql}");
 
     let connection = test.connection();
+    let handle = test.workspace().handle().expect("the workspace handle");
     assert!(answer(&test.window, TRUNCATE));
+    wait_until(WAIT, || handle.catalog().len() == 1).expect("the truncate to be staged");
+    assert!(written(&connection).is_empty(), "a staged truncate ran before Save");
+
+    test.workspace().with_model(|model| model.on_save_pending_catalog());
+    let confirm = alert_titled(&test, "Save 1 Catalog Change?");
+    assert!(shown_sql(&confirm).contains("CASCADE"), "{}", shown_sql(&confirm));
+    assert!(answer(&test.window, "proceed"));
     wait_until(WAIT, || written(&connection).iter().any(|sql| sql.contains("CASCADE")))
         .expect("the truncate with Cascade");
 }
@@ -430,6 +442,13 @@ fn tabs_closed_by_a_drop_cannot_be_reopened() {
     // page, which this makes abort the test.
     let previous = gtk::glib::log_set_always_fatal(gtk::glib::LogLevels::LEVEL_CRITICAL);
     workspace.with_model(|model| model.on_drop_table_confirmed(Some("public".to_owned()), "users".to_owned()));
+    drain_main_context();
+    assert_eq!(
+        workspace.open_tabs().map(|tabs| tabs.len()),
+        Some(1),
+        "a staged drop closed the tab before Save"
+    );
+    workspace.with_model(|model| model.on_save_pending_catalog());
     let closed = wait_until(WAIT, || workspace.open_tabs().is_some_and(|tabs| tabs.is_empty()));
     gtk::glib::log_set_always_fatal(previous);
 
@@ -505,8 +524,14 @@ fn a_cascading_truncate_reloads_every_table_it_empties() {
     assert!(named.contains("orders, lines"), "{named}");
     assert!(named.contains("unsaved changes"), "{named}");
     let reads = CallCounters::get(&counters.fetch_columns);
+    let handle = workspace.handle().expect("the workspace handle");
     assert!(answer(&test.window, TRUNCATE));
+    wait_until(WAIT, || handle.catalog().len() == 1).expect("the truncate to be staged");
+    assert_eq!(pending(&workspace, orders), Some(PendingState::Unsaved));
+    assert_eq!(pending(&workspace, lines), Some(PendingState::Unsaved));
+    assert!(written(&connection).is_empty(), "a staged truncate ran before Save");
 
+    workspace.with_model(|model| model.on_save_pending_catalog());
     wait_until(WAIT, || {
         pending(&workspace, orders) == Some(PendingState::Clean)
             && pending(&workspace, lines) == Some(PendingState::Clean)
@@ -612,4 +637,52 @@ fn the_tables_that_point_at_one_are_named_once_each() {
         super::super::catalog_ops::referencing_tables(&users(), &keys),
         ["orders", "audit.log"]
     );
+}
+
+#[gtk4::test]
+fn pending_bar_and_save_changes_fallback_follow_staged_catalog_changes() {
+    let test = postgres_writing("CatalogPendingBar", Vec::new());
+    let workspace = test.workspace();
+    let imp = workspace.imp();
+    let handle = workspace.handle().expect("the workspace handle");
+    let action = test
+        .window
+        .lookup_action("save-changes")
+        .and_downcast::<gio::SimpleAction>()
+        .expect("win.save-changes");
+
+    assert!(!imp.catalog_pending_bar.is_visible());
+    assert!(!action.is_enabled());
+
+    workspace.with_model(|model| model.on_drop_table_confirmed(Some("public".to_owned()), "users".to_owned()));
+    wait_until(WAIT, || imp.catalog_pending_bar.is_visible()).expect("pending bar shown");
+    assert!(imp.catalog_pending_label.label().contains("1 catalog change"));
+    assert!(imp.catalog_save_button.is_sensitive());
+    assert!(imp.catalog_discard_button.is_sensitive());
+    assert!(imp.catalog_preview_button.is_sensitive());
+    assert!(
+        action.is_enabled(),
+        "win.save-changes fallback enabled with no dirty tab"
+    );
+
+    imp.catalog_discard_button.emit_clicked();
+    wait_until(WAIT, || {
+        handle.catalog().is_empty() && !imp.catalog_pending_bar.is_visible()
+    })
+    .expect("discard clears bar and staged ops");
+    assert!(!action.is_enabled());
+
+    workspace.with_model(|model| model.on_drop_table_confirmed(Some("public".to_owned()), "users".to_owned()));
+    wait_until(WAIT, || workspace.can_save_catalog() && action.is_enabled()).expect("fallback re-enabled");
+    action.activate(None);
+    wait_until(WAIT, || {
+        written(&test.connection())
+            .iter()
+            .any(|sql| sql.contains("DROP TABLE") && sql.contains("\"users\""))
+    })
+    .expect("win.save-changes ran staged catalog drop");
+    wait_until(WAIT, || {
+        handle.catalog().is_empty() && !imp.catalog_pending_bar.is_visible()
+    })
+    .expect("bar hidden after save");
 }

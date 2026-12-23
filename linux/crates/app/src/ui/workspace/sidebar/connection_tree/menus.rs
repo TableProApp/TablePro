@@ -58,12 +58,18 @@ impl TreeInner {
         let view = key.and_then(|key| self.view_of(&key));
         if let Some(object) = item.downcast_ref::<SidebarObject>() {
             let view = view?;
+            let target = object.target();
+            let pending = match &target {
+                super::super::object_target::ObjectTarget::Rows(table) => view.pending_for(table),
+                super::super::object_target::ObjectTarget::Definition(_) => None,
+            };
             self.popover.insert_action_group(GROUP, Some(view.actions()));
             return Some(object_menu(
-                &ObjectKey(object.target()),
+                &ObjectKey(target),
                 object.kind(),
                 view.affordances(),
                 view.holds(),
+                pending,
             ));
         }
         let node = item.downcast_ref::<TreeNode>()?;

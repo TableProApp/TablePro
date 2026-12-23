@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use futures::future::LocalBoxFuture;
 use gtk4 as gtk;
-use tablepro_core::ddl::{BuildDdlError, ChangeReview};
+use tablepro_core::ddl::{
+    BuildDdlError, CatalogBatchError, CatalogBatchOp, ChangeReview, order_catalog_batch, plan_catalog_batch,
+};
 use tablepro_core::save::{SavePlan, plan_save};
 use tablepro_core::statement::Statement;
 use tablepro_core::value::same_value;
@@ -16,11 +18,11 @@ use tablepro_storage::query_history::Outcome;
 use uuid::Uuid;
 
 use super::ran_statements::RanStatements;
-use super::schema_write::run_schema_plan;
+use super::schema_write::{CatalogBatchOutcome, run_catalog_batch, run_schema_plan};
 use super::{
-    CloseBlocker, CloseScope, CloseStep, DirtyKind, DirtyTab, EngineProfile, PendingState, RollbackCause, SaveId,
-    SaveLedger, SaveOutcome, SaveRejection, SaveSettled, SaveStart, SaveTicket, TabDirectory, UnknownCause,
-    WorkspaceEvent, next_close_step,
+    CloseBlocker, CloseScope, CloseStep, DirtyKind, DirtyTab, EngineProfile, PendingCatalogHandle, PendingCatalogOp,
+    PendingCatalogOutcome, PendingState, RollbackCause, SaveId, SaveLedger, SaveOutcome, SaveRejection, SaveSettled,
+    SaveStart, SaveTicket, TabDirectory, UnknownCause, WorkspaceEvent, next_close_step,
 };
 use crate::services::active_session::ActiveSession;
 use crate::services::change_origins::ChangeOrigins;
@@ -55,6 +57,7 @@ pub struct WorkspaceHandle(Rc<Inner>);
 struct Inner {
     deps: WorkspaceDeps,
     ledger: SaveLedger,
+    catalog: PendingCatalogHandle,
     /// The structure tabs whose save waits on a review.
     reviewing: RefCell<HashSet<Uuid>>,
     /// Work a window close asks about before it closes any tab.
@@ -133,6 +136,7 @@ impl WorkspaceHandle {
         Self(Rc::new(Inner {
             deps,
             ledger: SaveLedger::new(),
+            catalog: PendingCatalogHandle::new(),
             reviewing: RefCell::default(),
             blockers: RefCell::default(),
             asking: Cell::new(None),
@@ -168,6 +172,10 @@ impl WorkspaceHandle {
 
     pub fn ledger(&self) -> &SaveLedger {
         &self.0.ledger
+    }
+
+    pub fn catalog(&self) -> &PendingCatalogHandle {
+        &self.0.catalog
     }
 
     /// Save each tab, in order. A structure save that needs the user's
@@ -280,7 +288,144 @@ impl WorkspaceHandle {
                 !(agreed_to_lose && acknowledged.contains(&tab.id))
             })
             .collect();
-        next_close_step(scope, self.0.ledger.in_flight_in(scope), &dirty)
+        let in_flight = self
+            .0
+            .ledger
+            .in_flight_in(scope)
+            .max(usize::from(scope == CloseScope::Window && self.0.catalog.is_saving()));
+        let step = next_close_step(scope, in_flight, &dirty);
+        if step == CloseStep::Approve
+            && scope == CloseScope::Window
+            && (!self.0.catalog.is_empty() || self.0.catalog.unknown_landed().is_some())
+        {
+            return CloseStep::AskCatalogChanges;
+        }
+        step
+    }
+
+    /// Plan, confirm when Safe Mode asks, and run the workspace's staged
+    /// table truncates and drops as one write holding the process.
+    pub async fn save_catalog(&self, parent: &gtk::Widget) -> SaveStart {
+        if self.0.catalog.is_empty() {
+            return SaveStart::NothingToSave;
+        }
+        if self.0.catalog.is_saving() {
+            return SaveStart::Rejected(SaveRejection::AlreadySaving);
+        }
+        if self.0.catalog.unknown_landed().is_some() {
+            return SaveStart::Rejected(SaveRejection::OutcomeUnknown);
+        }
+        let session = match self.writable_session(PendingState::Unsaved) {
+            Ok(Some(session)) => session,
+            Ok(None) => return SaveStart::NothingToSave,
+            Err(rejection) => return SaveStart::Rejected(rejection),
+        };
+        let staged = self.0.catalog.ops();
+        let batch_ops: Vec<CatalogBatchOp> = staged.iter().map(PendingCatalogOp::to_batch_op).collect();
+        let preview = match plan_batch_preview(&session, &batch_ops) {
+            Ok(preview) => preview,
+            Err(start) => return start,
+        };
+        let session = match self
+            .confirm_catalog_batch(parent, &session, &staged, &batch_ops, &preview)
+            .await
+        {
+            Ok(session) => session,
+            Err(start) => return start,
+        };
+        self.start_catalog_batch(session, staged, batch_ops)
+    }
+
+    async fn confirm_catalog_batch(
+        &self,
+        parent: &gtk::Widget,
+        session: &Arc<Session>,
+        staged: &[PendingCatalogOp],
+        batch_ops: &[CatalogBatchOp],
+        preview: &str,
+    ) -> Result<Arc<Session>, SaveStart> {
+        if session.safe_mode() != SafeModeLevel::Alert {
+            return Ok(session.clone());
+        }
+        let count = staged.len();
+        let confirmation = WriteConfirmation {
+            heading: crate::i18n::ngettext_f(
+                "Save {n} Catalog Change?",
+                "Save {n} Catalog Changes?",
+                count,
+                &[("n", &count.to_string())],
+            ),
+            body: format!(
+                "{}\n{}",
+                write_confirmation::asks_before_writes(&session.metadata().name),
+                crate::i18n::gettext("Truncating or dropping a table cannot be undone from inside TablePro.")
+            ),
+            sql: preview.to_owned(),
+            proceed: crate::i18n::gettext("_Save"),
+            destructive: true,
+        };
+        if !write_confirmation::confirm(parent, &confirmation).await {
+            return Err(SaveStart::Rejected(SaveRejection::ReviewDeclined));
+        }
+        if self.0.catalog.is_saving() {
+            return Err(SaveStart::Rejected(SaveRejection::AlreadySaving));
+        }
+        if self.0.catalog.unknown_landed().is_some() {
+            return Err(SaveStart::Rejected(SaveRejection::OutcomeUnknown));
+        }
+        if self.0.catalog.ops() != staged {
+            return Err(SaveStart::Rejected(SaveRejection::ChangedDuringReview));
+        }
+        let current = match self.writable_session(PendingState::Unsaved) {
+            Ok(Some(session)) => session,
+            Ok(None) => return Err(SaveStart::NothingToSave),
+            Err(rejection) => return Err(SaveStart::Rejected(rejection)),
+        };
+        match plan_batch_preview(&current, batch_ops) {
+            Ok(now) if now == preview => Ok(current),
+            _ => Err(SaveStart::Rejected(SaveRejection::ChangedDuringReview)),
+        }
+    }
+
+    fn start_catalog_batch(
+        &self,
+        session: Arc<Session>,
+        staged: Vec<PendingCatalogOp>,
+        batch_ops: Vec<CatalogBatchOp>,
+    ) -> SaveStart {
+        let Some(ticket) = self
+            .0
+            .ledger
+            .begin(&*self.0.deps.hold, Uuid::new_v4(), WriteKind::SchemaChanges)
+        else {
+            return SaveStart::Rejected(SaveRejection::AlreadySaving);
+        };
+        self.0.catalog.set_saving(true);
+        let history = self.history_entry(&session);
+        let cancel = ticket.cancel.clone();
+        let work = async move { run_catalog_batch(session, batch_ops, history, &cancel).await };
+        let inner = self.0.clone();
+        let id = ticket.id;
+        let _delivery = crate::runtime::spawn_and_deliver(&self.0.deps.tasks, work, move |finished| {
+            let outcome = match finished {
+                Ok((_, outcome)) => outcome,
+                Err(failure) => CatalogBatchOutcome::Unknown {
+                    landed: 0,
+                    error: OperationError::from(failure),
+                },
+            };
+            // Reconcile the catalog handle before settling the ledger so a close
+            // waiting on the ledger reads the settled state, not saving or stale ops.
+            let (landed, kind, error) = settle_catalog_outcome(&inner.catalog, staged, outcome);
+            inner.catalog.set_saving(false);
+            (inner.deps.events)(WorkspaceEvent::CatalogSaveSettled {
+                landed,
+                outcome: kind,
+                error,
+            });
+            inner.ledger.settle(id);
+        });
+        SaveStart::Started(id)
     }
 
     fn pending_state(&self, tab: Uuid) -> PendingState {
@@ -663,6 +808,61 @@ impl std::fmt::Debug for WorkspaceHandle {
         f.debug_struct("WorkspaceHandle")
             .field("ledger", &self.0.ledger)
             .finish_non_exhaustive()
+    }
+}
+
+fn plan_batch_preview(session: &Session, ops: &[CatalogBatchOp]) -> Result<String, SaveStart> {
+    let dialect = session
+        .current_dialect()
+        .ok_or(SaveStart::Rejected(SaveRejection::NoConnection))?;
+    plan_catalog_batch(ops, &*dialect)
+        .map(|(_, _, plan)| plan.preview())
+        .map_err(|error| SaveStart::Rejected(catalog_batch_rejection(error)))
+}
+
+fn catalog_batch_rejection(error: CatalogBatchError) -> SaveRejection {
+    match error {
+        CatalogBatchError::Build(error) => SaveRejection::Unplannable(error),
+        other => SaveRejection::Catalog(other.to_string()),
+    }
+}
+
+fn settle_catalog_outcome(
+    catalog: &PendingCatalogHandle,
+    staged: Vec<PendingCatalogOp>,
+    outcome: CatalogBatchOutcome,
+) -> (Vec<PendingCatalogOp>, PendingCatalogOutcome, Option<String>) {
+    match outcome {
+        CatalogBatchOutcome::Done => {
+            let ordered = order_catalog_batch(staged, |op| Some(op.to_batch_op().batch_rank()))
+                .map(|(_, ops)| ops)
+                .unwrap_or_default();
+            catalog.clear();
+            (ordered, PendingCatalogOutcome::Done, None)
+        }
+        CatalogBatchOutcome::Failed(error) => (
+            Vec::new(),
+            PendingCatalogOutcome::Failed,
+            Some(catalog_batch_error_message(&error)),
+        ),
+        CatalogBatchOutcome::Unknown { landed, error } => {
+            let forgotten = catalog.forget_landed(landed);
+            catalog.set_unknown(Some(landed));
+            (
+                forgotten,
+                PendingCatalogOutcome::Unknown { landed },
+                Some(catalog_batch_error_message(&error)),
+            )
+        }
+    }
+}
+
+fn catalog_batch_error_message(error: &OperationError) -> String {
+    match error {
+        OperationError::Driver(DriverError::RowGuardFailed { .. }) => crate::i18n::gettext(
+            "A foreign key on another table points at one of the tables, so it was not dropped. Drop that foreign key first.",
+        ),
+        other => crate::ui::error_text::operation_error_message(other),
     }
 }
 

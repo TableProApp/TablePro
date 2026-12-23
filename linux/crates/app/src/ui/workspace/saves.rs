@@ -115,6 +115,9 @@ impl WorkspaceModel {
                     }
                 }
             }
+            WorkspaceEvent::CatalogSaveSettled { landed, outcome, error } => {
+                self.on_catalog_save_settled(landed, outcome, error);
+            }
         }
         self.refresh_unsaved();
     }

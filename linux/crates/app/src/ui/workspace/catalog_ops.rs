@@ -26,14 +26,17 @@ use tablepro_session::{OperationError, OperationKind, Session};
 
 use super::catalog_dialogs::CatalogForm;
 use super::structure::{display_name, key_list, read_definition, referencing_keys, settled};
-use super::{WorkspaceInput, WorkspaceModel, WorkspaceTab};
+use super::{WorkspaceInput, WorkspaceModel, WorkspaceSender, WorkspaceTab};
 use crate::i18n::{gettext, gettext_f, ngettext_f};
 use crate::runtime::DeliverInput;
 use crate::ui::SessionWindowInput;
 use crate::ui::error_text;
 use crate::ui::structure_tab::StructureMode;
 use crate::ui::write_confirmation::asks_before_writes;
-use crate::workspace::{CatalogChange, PendingState, database_target, run_catalog_change};
+use crate::workspace::{
+    CatalogChange, PendingCatalogOp, PendingCatalogOutcome, PendingState, SaveStart, database_target,
+    run_catalog_change,
+};
 
 const CANCEL: &str = "cancel";
 pub(super) const TRUNCATE: &str = "truncate";
@@ -50,6 +53,11 @@ pub(crate) enum CatalogInput {
         /// The other tables the truncate empties through Cascade.
         cascaded: Vec<TableRef>,
     },
+    PendingChanged,
+    PreviewPending,
+    DiscardPending,
+    SavePending,
+    CancelPending(TableRef),
     /// Every tab on these tables reads them again.
     ReloadTables(Vec<TableRef>),
     /// How many objects the schema still holds, read before the drop asks.
@@ -120,7 +128,6 @@ pub(crate) struct TruncateCheck {
 /// A catalog change the server applied.
 #[derive(Debug)]
 pub(crate) enum CatalogLanded {
-    Truncated { table: TableRef, cascaded: Vec<TableRef> },
     SchemaCreated,
     SchemaDropped(String),
     DatabaseCreated(String),
@@ -136,6 +143,11 @@ impl WorkspaceModel {
                 options,
                 cascaded,
             } => self.on_truncate_table_confirmed(table, options, cascaded),
+            CatalogInput::PendingChanged => self.on_pending_catalog_changed(),
+            CatalogInput::PreviewPending => self.on_preview_pending_catalog(),
+            CatalogInput::DiscardPending => self.on_discard_pending_catalog(),
+            CatalogInput::SavePending => self.on_save_pending_catalog(),
+            CatalogInput::CancelPending(table) => self.on_cancel_pending_catalog(&table),
             CatalogInput::ReloadTables(tables) => self.reload_tables(&tables),
             CatalogInput::DropSchemaChecked { schema, held } => self.on_drop_schema_checked(schema, held),
             CatalogInput::DropSchemaConfirmed { schema, options } => self.on_drop_schema_confirmed(schema, options),
@@ -310,19 +322,243 @@ impl WorkspaceModel {
     }
 
     fn on_truncate_table_confirmed(&mut self, table: TableRef, options: TruncateTableOptions, cascaded: Vec<TableRef>) {
-        let emptied = table.clone();
-        self.start_catalog_change(
-            WriteKind::SchemaChanges,
-            table,
-            move |dialect, table| ddl::plan_truncate_table(dialect, table, &options),
-            move |result| match result {
-                Ok(()) => WorkspaceInput::Catalog(CatalogInput::Landed(CatalogLanded::Truncated {
-                    table: emptied,
-                    cascaded,
-                })),
-                Err(error) => failed(gettext("Truncate Failed"), &error),
-            },
+        if self.context.active.get().is_some_and(|session| session.read_only()) {
+            self.show_toast(&gettext("This connection is read-only."));
+            return;
+        }
+        if self.workspace_handle.catalog().is_saving() {
+            self.show_toast(&gettext("Catalog changes are currently saving."));
+            return;
+        }
+        if self.workspace_handle.catalog().unknown_landed().is_some() {
+            self.show_toast(&gettext(
+                "Discard or resolve the unconfirmed catalog save before staging another change.",
+            ));
+            return;
+        }
+        if cascaded.is_empty() {
+            self.pending_cascades.remove(&table);
+        } else {
+            self.pending_cascades.insert(table.clone(), cascaded);
+        }
+        let name = display_name(&table);
+        self.workspace_handle.catalog().stage_truncate(table, options);
+        self.show_toast(&gettext_f(
+            "Truncate of “{table}” staged until Save.",
+            &[("table", &name)],
+        ));
+    }
+
+    pub(super) fn on_pending_catalog_changed(&mut self) {
+        let catalog = self.workspace_handle.catalog();
+        // Do not clear `pending_cascades` here: `settle_catalog_outcome` clears
+        // `catalog` before emitting `CatalogSaveSettled`, which still needs the
+        // cascaded tables when it drains after this queued notification.
+        let saveable = !catalog.is_empty() && !catalog.is_saving() && catalog.unknown_landed().is_none();
+        if let Some(workspace) = self.this.upgrade() {
+            use gtk4::subclass::prelude::ObjectSubclassIsExt;
+            workspace.imp().catalog_saveable.set(saveable);
+        }
+        self.refresh_catalog_pending_bar();
+        self.refresh_unsaved();
+        self.sidebar.notify_pending_changed();
+        if self.is_front()
+            && let Some(shell) = self.shell.upgrade()
+        {
+            shell.bind_save_changes();
+        }
+    }
+
+    pub(super) fn refresh_catalog_pending_bar(&self) {
+        let catalog = self.workspace_handle.catalog();
+        let count = catalog.len();
+        let saving = catalog.is_saving();
+        let unknown = catalog.unknown_landed();
+        let shown = count > 0 || unknown.is_some();
+        if !shown {
+            self.catalog_pending_bar.set_reveal_child(false);
+            self.catalog_pending_bar.set_visible(false);
+            return;
+        }
+        let summary = pending_summary(count, saving, unknown);
+        self.catalog_pending_label.set_label(&summary);
+        self.catalog_pending_label.set_tooltip_text(Some(&summary));
+        self.catalog_pending_spinner.set_visible(saving);
+        self.catalog_preview_button.set_sensitive(count > 0 && !saving);
+        self.catalog_discard_button.set_sensitive(!saving);
+        self.catalog_save_button
+            .set_sensitive(count > 0 && !saving && unknown.is_none());
+        self.catalog_pending_bar.set_visible(true);
+        self.catalog_pending_bar.set_reveal_child(true);
+    }
+
+    fn on_preview_pending_catalog(&self) {
+        let catalog = self.workspace_handle.catalog();
+        if catalog.is_empty() {
+            return;
+        }
+        let Some(session) = self.context.active.get() else {
+            self.show_toast(&gettext("Connect to a database first."));
+            return;
+        };
+        let Some(dialect) = session.current_dialect() else {
+            self.show_toast(&gettext("The connection is not back yet. Try again once it is."));
+            return;
+        };
+        let ops: Vec<ddl::CatalogBatchOp> = catalog.ops().iter().map(PendingCatalogOp::to_batch_op).collect();
+        let plan = match ddl::plan_catalog_batch(&ops, &*dialect) {
+            Ok((_, _, plan)) => plan,
+            Err(error) => {
+                let body = match error {
+                    ddl::CatalogBatchError::Build(error) => error_text::build_error_text(&error),
+                    other => other.to_string(),
+                };
+                self.show_error_alert(&gettext("Cannot Preview SQL"), &body);
+                return;
+            }
+        };
+        let count = ops.len();
+        let heading = ngettext_f(
+            "Pending SQL ({n} Change)",
+            "Pending SQL ({n} Changes)",
+            count,
+            &[("n", &count.to_string())],
         );
+        let body = if catalog.unknown_landed().is_some() {
+            gettext("The previous save did not confirm every change. Check the database before retrying or discarding.")
+        } else {
+            gettext("These statements will run in this order when you save.")
+        };
+        let dialog = adw::AlertDialog::new(Some(&heading), Some(&body));
+        dialog.set_heading_use_markup(false);
+        dialog.set_body_use_markup(false);
+        dialog.set_prefer_wide_layout(true);
+        dialog.set_extra_child(Some(&crate::ui::review_dialog::sql_view(&plan.preview(), &dialog)));
+        dialog.add_response("close", &gettext("_Close"));
+        dialog.set_default_response(Some("close"));
+        dialog.set_close_response("close");
+        dialog.present(self.dialog_parent().as_ref());
+    }
+
+    fn on_discard_pending_catalog(&mut self) {
+        if self.workspace_handle.catalog().is_saving() {
+            return;
+        }
+        self.pending_cascades.clear();
+        self.workspace_handle.catalog().clear();
+    }
+
+    fn on_cancel_pending_catalog(&mut self, table: &TableRef) {
+        if self.workspace_handle.catalog().is_saving() {
+            return;
+        }
+        self.pending_cascades.remove(table);
+        let _ = self.workspace_handle.catalog().unstage(table);
+    }
+
+    pub(super) fn on_save_pending_catalog(&self) {
+        let Some(parent) = self.dialog_parent() else {
+            return;
+        };
+        let (handle, input) = (self.workspace_handle.clone(), self.input.clone());
+        glib::spawn_future_local(async move {
+            match handle.save_catalog(&parent).await {
+                SaveStart::Rejected(rejection) if rejection.needs_alert() => {
+                    input.deliver(WorkspaceInput::ShowAlert {
+                        title: gettext("Cannot Save"),
+                        body: rejection.message(),
+                    });
+                }
+                SaveStart::Started(_) | SaveStart::Saved | SaveStart::NothingToSave | SaveStart::Rejected(_) => {}
+            }
+        });
+    }
+
+    pub(super) fn on_catalog_save_settled(
+        &mut self,
+        landed: Vec<PendingCatalogOp>,
+        outcome: PendingCatalogOutcome,
+        error: Option<String>,
+    ) {
+        let mut dropped = Vec::new();
+        let mut truncated = Vec::new();
+        for op in landed {
+            match op {
+                PendingCatalogOp::Truncate { table, .. } => {
+                    let cascaded = self.pending_cascades.remove(&table).unwrap_or_default();
+                    truncated.push((table, cascaded));
+                }
+                PendingCatalogOp::Drop { table } => {
+                    self.pending_cascades.remove(&table);
+                    dropped.push(table);
+                }
+            }
+        }
+        if outcome == PendingCatalogOutcome::Done {
+            self.pending_cascades.clear();
+        }
+        self.reconcile_catalog_ops(truncated, dropped);
+        match outcome {
+            PendingCatalogOutcome::Done => {}
+            PendingCatalogOutcome::Failed => {
+                let body = error.unwrap_or_else(|| gettext("The staged catalog changes could not be saved."));
+                self.show_error_alert(&gettext("Save Failed"), &body);
+            }
+            PendingCatalogOutcome::Unknown { landed } => {
+                let reason = error.unwrap_or_else(|| gettext("The database did not confirm the result."));
+                let body = if landed > 0 {
+                    ngettext_f(
+                        "{landed} change was confirmed. The remaining changes may already be in the database: {error}",
+                        "{landed} changes were confirmed. The remaining changes may already be in the database: {error}",
+                        landed,
+                        &[("landed", &landed.to_string()), ("error", &reason)],
+                    )
+                } else {
+                    gettext_f(
+                        "The staged catalog changes may already be in the database: {error}",
+                        &[("error", &reason)],
+                    )
+                };
+                self.show_error_alert(&gettext("Save Result Unknown"), &body);
+            }
+        }
+    }
+
+    fn reconcile_catalog_ops(&mut self, truncated: Vec<(TableRef, Vec<TableRef>)>, dropped: Vec<TableRef>) {
+        if truncated.len() == 1 && dropped.is_empty() {
+            let Some((table, cascaded)) = truncated.into_iter().next() else {
+                return;
+            };
+            self.on_truncated(table, cascaded);
+            return;
+        }
+        let total = truncated.len() + dropped.len();
+        if !truncated.is_empty() {
+            let mut emptied: Vec<TableRef> = truncated
+                .into_iter()
+                .flat_map(|(table, cascaded)| std::iter::once(table).chain(cascaded))
+                .collect();
+            let discarded: Vec<Uuid> = emptied.iter().flat_map(|table| self.unsaved_tabs_on(table)).collect();
+            if !discarded.is_empty() {
+                self.workspace_handle.discard(&discarded, false);
+            }
+            emptied.extend(self.clean_table_tabs_besides(&emptied));
+            self.input
+                .deliver(WorkspaceInput::Catalog(CatalogInput::ReloadTables(emptied)));
+        }
+        for table in &dropped {
+            self.on_drop_table_succeeded(table.clone());
+        }
+        if total > 1 {
+            self.show_toast(&ngettext_f(
+                "Applied {n} catalog change",
+                "Applied {n} catalog changes",
+                total,
+                &[("n", &total.to_string())],
+            ));
+        } else if let [only] = dropped.as_slice() {
+            self.show_toast(&gettext_f("Dropped “{table}”", &[("table", &display_name(only))]));
+        }
     }
 
     /// Every tab on the tables reads them again.
@@ -666,7 +902,6 @@ impl WorkspaceModel {
 
     fn on_catalog_landed(&mut self, landed: CatalogLanded) {
         match landed {
-            CatalogLanded::Truncated { table, cascaded } => self.on_truncated(table, cascaded),
             CatalogLanded::SchemaCreated => self.catalog_shape_changed(),
             CatalogLanded::SchemaDropped(schema) => {
                 self.close_tabs_in(&schema);
@@ -795,6 +1030,56 @@ pub(super) fn droppable_schema(
         DatabaseLayout::AsSchemas => !ddl::protects_database(dialect, name) && own_database != Some(name),
         DatabaseLayout::WithSchemas | DatabaseLayout::Single => !ddl::protects_schema(dialect, name),
     }
+}
+
+pub(super) fn connect_pending_bar(
+    preview: &gtk::Button,
+    discard: &gtk::Button,
+    save: &gtk::Button,
+    input: &WorkspaceSender,
+) {
+    let sender = input.clone();
+    preview.connect_clicked(move |_| sender.deliver(WorkspaceInput::Catalog(CatalogInput::PreviewPending)));
+    let sender = input.clone();
+    discard.connect_clicked(move |_| sender.deliver(WorkspaceInput::Catalog(CatalogInput::DiscardPending)));
+    let sender = input.clone();
+    save.connect_clicked(move |_| sender.deliver(WorkspaceInput::Catalog(CatalogInput::SavePending)));
+}
+
+fn pending_summary(count: usize, saving: bool, unknown: Option<u32>) -> String {
+    if let Some(landed) = unknown {
+        if count == 0 {
+            return gettext("Previous save result is unknown. Check the database, then Discard.");
+        }
+        if landed > 0 {
+            return ngettext_f(
+                "{n} catalog change waiting (previous save result unknown, {landed} confirmed)",
+                "{n} catalog changes waiting (previous save result unknown, {landed} confirmed)",
+                count,
+                &[("n", &count.to_string()), ("landed", &landed.to_string())],
+            );
+        }
+        return ngettext_f(
+            "{n} catalog change waiting (previous save result unknown)",
+            "{n} catalog changes waiting (previous save result unknown)",
+            count,
+            &[("n", &count.to_string())],
+        );
+    }
+    if saving {
+        return ngettext_f(
+            "Saving {n} catalog change…",
+            "Saving {n} catalog changes…",
+            count,
+            &[("n", &count.to_string())],
+        );
+    }
+    ngettext_f(
+        "{n} catalog change waiting for Save",
+        "{n} catalog changes waiting for Save",
+        count,
+        &[("n", &count.to_string())],
+    )
 }
 
 /// The connection's name when its Safe Mode asks before every write, so

@@ -807,6 +807,7 @@ crates/app/src/workspace/open_sessions.rs
 crates/app/src/workspace/open_sessions_load.rs
 crates/app/src/workspace/open_sessions_record.rs
 crates/app/src/workspace/open_transaction_dialog.rs
+crates/app/src/workspace/pending_catalog.rs
 crates/app/src/workspace/pending_state.rs
 crates/app/src/workspace/persist_debouncer.rs
 crates/app/src/workspace/ran_statements.rs

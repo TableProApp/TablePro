@@ -3,6 +3,7 @@
 //! turn them into DDL.
 
 mod build_ddl_error;
+mod catalog_batch;
 mod catalog_capabilities;
 mod catalog_plans;
 mod change_review;
@@ -66,6 +67,10 @@ mod catalog_tests;
 mod tests;
 
 pub use build_ddl_error::BuildDdlError;
+pub use catalog_batch::{
+    CatalogBatchError, CatalogBatchKind, CatalogBatchOp, CatalogBatchPlan, combine_write_batch, landed_operations,
+    one_write_holds, order_catalog_batch, plan_catalog_batch, plan_catalog_ops,
+};
 pub use catalog_capabilities::{CatalogCapabilities, DatabaseFields, DatabaseNoun, NameLimit};
 pub use catalog_plans::{
     bare_word, catalog_capabilities, catalog_name, check_database_draft, named, plan_create_database,
