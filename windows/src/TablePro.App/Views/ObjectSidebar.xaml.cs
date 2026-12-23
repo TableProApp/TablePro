@@ -237,7 +237,7 @@ public sealed partial class ObjectSidebar : UserControl
                     HasUnrealizedChildren = true,
                 };
                 node.StartsExpanded = refresh ? _openRows.Contains(RowKey(node)) : schema.IsDefault;
-                Objects.Add(node);
+                Objects.Add(MarkPending(node));
             }
 
             // Before the rows open, whose own reads can fail.
@@ -592,9 +592,17 @@ public sealed partial class ObjectSidebar : UserControl
 
     private ObjectNode MarkPending(ObjectNode node)
     {
-        node.Pending = node is { Kind: ObjectNodeKind.Item, Entry: { } entry }
-            ? _pending.StateOf(PendingObject.Of(entry))
-            : PendingObjectChange.None;
+        node.Pending = node switch
+        {
+            { Kind: ObjectNodeKind.Item, Entry: { } entry } => _pending.StateOf(PendingObject.Of(entry)),
+            { Kind: ObjectNodeKind.Schema, Schema: { } schema } => _pending.StateOf(ContainerOf(schema)),
+            _ => PendingObjectChange.None,
+        };
         return node;
     }
+
+    // A schema row is a database where the server's databases are its schemas.
+    private PendingObject ContainerOf(string schema) => _session is { Layout: DatabaseLayout.AsSchemas }
+        ? PendingObject.OfDatabase(schema)
+        : PendingObject.OfSchema(schema);
 }

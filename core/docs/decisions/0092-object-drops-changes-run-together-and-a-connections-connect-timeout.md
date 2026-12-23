@@ -1,6 +1,6 @@
 # 0092: Dropping other objects, changes held until Save run as one write, and a connection's connect timeout
 
-- **Status**: Accepted; amends 0013
+- **Status**: Accepted; amends 0013; refusing a held schema or database drop superseded by 0149
 - **Date**: 2026-12-11
 
 ## Context
