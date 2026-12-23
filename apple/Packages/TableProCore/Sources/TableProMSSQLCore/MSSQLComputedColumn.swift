@@ -68,8 +68,8 @@ public struct MSSQLComputedColumn: Sendable, Equatable {
             guard !changesDefinition else {
                 return refusal(
                     String(localized: """
-                        Computed column %@ takes its type, nullability and collation from its formula and cannot have \
-                        a default, so SQL Server cannot change them.
+                        SQL Server cannot change the type, nullability, collation or default of computed column %@. \
+                        Drop the column and add it again.
                         """),
                     column
                 )
