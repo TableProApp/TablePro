@@ -94,6 +94,8 @@ public sealed partial class DataGridView : UserControl, IGridWindow
     private int _selectionVersion;
     private int _rowNumberDigits;
     private bool _redrawQueued;
+    private bool _hooked;
+    private XamlRoot? _hookedRoot;
 
     public DataGridView()
     {
@@ -801,19 +803,20 @@ public sealed partial class DataGridView : UserControl, IGridWindow
             ColumnsChanged();
         }
         MeasureInsets();
-        _settings.TextScaleFactorChanged += OnTextScaleChanged;
-        _settings.ColorValuesChanged += OnColorsChanged;
-        if (XamlRoot is not null)
-        {
-            XamlRoot.Changed += OnXamlRootChanged;
-            ApplyRasterizationScale(XamlRoot.RasterizationScale);
-        }
+        // A tab moved to another window can load there before its old window unloads it, still bound to the old one.
+        Unhook();
+        Hook();
         ApplyTextScale(_settings.TextScaleFactor);
         RefreshTheme();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        // That late Unloaded would throw away the rows just drawn, and nothing would draw them again.
+        if (IsLoaded)
+        {
+            return;
+        }
         CancelColumnMove();
         ClearCellTip();
         // As when the editor loses focus, so text typed into a grid that leaves the window still reaches the host.
@@ -825,11 +828,35 @@ public sealed partial class DataGridView : UserControl, IGridWindow
                 ((DrawnRow)row).Release();
             }
         }
+        Unhook();
+    }
+
+    private void Hook()
+    {
+        _hooked = true;
+        _settings.TextScaleFactorChanged += OnTextScaleChanged;
+        _settings.ColorValuesChanged += OnColorsChanged;
+        _hookedRoot = XamlRoot;
+        if (_hookedRoot is not null)
+        {
+            _hookedRoot.Changed += OnXamlRootChanged;
+            ApplyRasterizationScale(_hookedRoot.RasterizationScale);
+        }
+    }
+
+    private void Unhook()
+    {
+        if (!_hooked)
+        {
+            return;
+        }
+        _hooked = false;
         _settings.TextScaleFactorChanged -= OnTextScaleChanged;
         _settings.ColorValuesChanged -= OnColorsChanged;
-        if (XamlRoot is not null)
+        if (_hookedRoot is not null)
         {
-            XamlRoot.Changed -= OnXamlRootChanged;
+            _hookedRoot.Changed -= OnXamlRootChanged;
+            _hookedRoot = null;
         }
     }
 

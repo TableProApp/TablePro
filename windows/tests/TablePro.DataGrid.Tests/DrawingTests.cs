@@ -31,6 +31,34 @@ public sealed class DrawingTests
         Assert.Equal(14, grid.Painter.FontSize);
     });
 
+    // WinUI raises Unloaded after Loaded when a view leaves the window and comes back at once, as a moved tab does.
+    [Fact]
+    public Task AGridPutBackInTheWindowAtOnceKeepsItsRowsDrawn() => WinUiHost.RunAsync(async () =>
+    {
+        var data = new SyntheticData();
+        var grid = await WinUiHost.ShowAsync(data, frozen: 1);
+        var host = (Microsoft.UI.Xaml.Controls.Grid)grid.Parent;
+        var lateUnloads = 0;
+        grid.Unloaded += (_, _) => lateUnloads += grid.IsLoaded ? 1 : 0;
+        host.Children.Remove(grid);
+        host.Children.Add(grid);
+        for (var i = 0; i < 300 && lateUnloads == 0; i++)
+        {
+            await WinUiHost.NextFrameAsync();
+        }
+        Assert.Equal(1, lateUnloads);
+        await WinUiHost.NextFrameAsync();
+        Assert.NotEmpty(grid.RealizedRows);
+        Assert.All(grid.RealizedRows.Values.Concat(grid.RealizedFrozenRows.Values), element =>
+        {
+            var row = (DrawnRow)element;
+            Assert.Equal(row.Row, row.DrawnRowIndex);
+            Assert.True(row.SurfacePixels.Width > 0);
+        });
+        var problems = GridChecks.Check(grid, data);
+        Assert.True(problems.None, problems.ToString());
+    });
+
     // The host's size, as Settings sets it, takes the text scale's path: 21 px is 48 px rows, as 150% is.
     [Fact]
     public Task ALargerCellFontSizeGrowsTheTextAndTheRows() => WinUiHost.RunAsync(async () =>
