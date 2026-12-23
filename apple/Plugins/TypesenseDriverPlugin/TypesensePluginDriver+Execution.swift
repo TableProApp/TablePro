@@ -144,8 +144,13 @@ extension TypesensePluginDriver {
             byteLimit: byteLimit
         ) { hit in
             let json = (try? JSONSerialization.jsonObject(with: hit)) as? [String: Any]
-            return (json?["document"] as? [String: Any]).map { document in
-                guard let columns else { return documentBytes(document) }
+            return (json?["document"] as? [String: Any]).flatMap { document in
+                guard let columns else {
+                    // `include_fields` can leave a document with nothing to show. The columns come from the ones that
+                    // have something, so an empty one is kept without ending the read.
+                    let cells = TypesenseSchema.flatten(document, length: .display).values
+                    return cells.isEmpty ? nil : cellBytes(cells)
+                }
                 let row = TypesenseSchema.rows(for: [document], columns: columns, length: .display).first
                 return cellBytes(row ?? [])
             }
