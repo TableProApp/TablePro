@@ -1,6 +1,6 @@
 import AppKit
-@testable import TablePro
 import SwiftUI
+@testable import TablePro
 import Testing
 
 @MainActor
