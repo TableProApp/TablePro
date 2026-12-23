@@ -53,7 +53,7 @@ struct SavedQueryListView: View {
                     Text("In the query editor, choose More, then Save Query.")
                 } actions: {
                     Button("Query Editor", action: onShowEditor)
-                        .buttonStyle(.borderedProminent)
+                        .mainActionButton()
                 }
             } else if shown.isEmpty {
                 ContentUnavailableView.search(text: searchText)

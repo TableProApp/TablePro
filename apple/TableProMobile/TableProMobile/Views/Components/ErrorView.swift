@@ -52,10 +52,10 @@ struct ErrorView: View {
             ForEach(actions, id: \.self) { action in
                 if action == actions.first {
                     button(for: action)
-                        .buttonStyle(.borderedProminent)
+                        .mainActionButton()
                 } else {
                     button(for: action)
-                        .buttonStyle(.bordered)
+                        .secondaryActionButton()
                 }
             }
         }

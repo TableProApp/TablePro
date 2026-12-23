@@ -147,8 +147,7 @@ struct SQLHighlightTextView: UIViewRepresentable {
         // MARK: - Keyboard Accessory Toolbar
 
         func makeAccessoryToolbar() -> UIView {
-            let toolbar = UIView(frame: CGRect(x: 0, y: 0, width: 0, height: 44))
-            toolbar.autoresizingMask = .flexibleWidth
+            let toolbar = KeyboardAccessoryBar()
             toolbar.backgroundColor = .secondarySystemBackground
 
             let separator = UIView()
@@ -181,7 +180,7 @@ struct SQLHighlightTextView: UIViewRepresentable {
             if parent.offersKeywordKeys {
                 let keywords = ["SELECT", "FROM", "WHERE", "JOIN", "AND", "OR", "INSERT", "UPDATE", "DELETE", "*", "(", ")", ";"]
                 for keyword in keywords {
-                    let button = makeKeywordButton(keyword)
+                    let button = makeKeywordButton(keyword, compatibleWith: toolbar.traitCollection)
                     stackView.addArrangedSubview(button)
                     keyboardOnlyViews.append(button)
                 }
@@ -191,7 +190,8 @@ struct SQLHighlightTextView: UIViewRepresentable {
 
             let doneButton = UIButton(type: .system)
             doneButton.setTitle(String(localized: "Done"), for: .normal)
-            doneButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+            doneButton.titleLabel?.font = KeyboardAccessoryBar.doneFont()
+            doneButton.titleLabel?.adjustsFontForContentSizeCategory = true
             keyboardOnlyViews.append(doneButton)
             doneButton.addTarget(self, action: #selector(dismissKeyboard), for: .touchUpInside)
             doneButton.translatesAutoresizingMaskIntoConstraints = false
@@ -225,8 +225,8 @@ struct SQLHighlightTextView: UIViewRepresentable {
             return toolbar
         }
 
-        private func makeKeywordButton(_ keyword: String) -> UIButton {
-            let button = UIButton(configuration: QuerySuggestionBar.keyConfiguration(title: keyword))
+        private func makeKeywordButton(_ keyword: String, compatibleWith traits: UITraitCollection) -> UIButton {
+            let button = QuerySuggestionBar.makeKey(title: keyword, compatibleWith: traits)
             button.addTarget(self, action: #selector(keywordTapped(_:)), for: .touchUpInside)
             return button
         }

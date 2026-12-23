@@ -10,40 +10,11 @@ struct OnboardingChoiceCard: View {
         Button(action: action) {
             OnboardingChoiceCardLabel(title: title, detail: detail, systemImage: systemImage)
         }
-        .buttonStyle(OnboardingChoiceCardStyle())
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle)
+        .controlSize(.large)
         .accessibilityLabel(Text(title))
         .accessibilityHint(Text(detail))
-    }
-}
-
-private struct OnboardingChoiceCardStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        OnboardingChoiceCardBody(configuration: configuration)
-    }
-}
-
-private struct OnboardingChoiceCardBody: View {
-    let configuration: ButtonStyleConfiguration
-
-    @Environment(\.isEnabled) private var isEnabled
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
-    }
-
-    var body: some View {
-        configuration.label
-            .opacity(isEnabled ? 1 : 0.5)
-            .padding(16)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            .background(Color(.secondarySystemBackground), in: shape)
-            .overlay {
-                shape
-                    .fill(.fill.tertiary)
-                    .opacity(configuration.isPressed ? 1 : 0)
-            }
-            .contentShape(shape)
-            .contentShape(.hoverEffect, shape)
     }
 }
 
@@ -53,6 +24,7 @@ private struct OnboardingChoiceCardLabel: View {
     let systemImage: String
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isEnabled) private var isEnabled
     @ScaledMetric(relativeTo: .title2) private var symbolSize: CGFloat = 28
     @ScaledMetric(relativeTo: .title2) private var symbolFrame: CGFloat = 36
 
@@ -62,6 +34,8 @@ private struct OnboardingChoiceCardLabel: View {
             : AnyLayout(HStackLayout(spacing: 12))
     }
 
+    // Inside a bordered button the hierarchical styles are shades of the accent color, so the text names its colors. The
+    // button does not dim those when it is disabled, so the label does.
     var body: some View {
         layout {
             Image(systemName: systemImage)
@@ -73,10 +47,10 @@ private struct OnboardingChoiceCardLabel: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.headline)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.primary)
                 Text(detail)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -84,9 +58,12 @@ private struct OnboardingChoiceCardLabel: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.forward")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color(.tertiaryLabel))
                     .accessibilityHidden(true)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 6)
+        .opacity(isEnabled ? 1 : 0.5)
     }
 }

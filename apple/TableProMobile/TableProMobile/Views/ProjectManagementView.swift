@@ -92,10 +92,10 @@ struct ProjectManagementView: View {
                     } actions: {
                         if appState.areProjectsWritable {
                             Button("New Project…") { showingAddProject = true }
-                                .buttonStyle(.borderedProminent)
+                                .mainActionButton()
                         } else {
                             Button("Try Again") { appState.retryLoadIfFailed() }
-                                .buttonStyle(.borderedProminent)
+                                .mainActionButton()
                         }
                     }
                 }

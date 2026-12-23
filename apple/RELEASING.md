@@ -196,8 +196,9 @@ gh workflow run withdraw.yml --ref v<newest tag> -f version=X.Y.Z
 By hand, on a Mac with the team's signing identity.
 
 1. A PR raises `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `Configs/Version-iOS.xcconfig`. The build goes up on every upload.
-2. `apple/scripts/download-libs.sh && apple/scripts/build-core.sh ios && apple/scripts/generate-project.sh ios`, then archive the `TableProMobile` scheme for Any iOS Device in Xcode. `Configs/Secrets.xcconfig` sets `POSTHOG_PROJECT_KEY` to the repository secret of that name; without it the build sends no usage data.
-3. Organizer: Distribute App to App Store Connect. App Privacy in App Store Connect lists the data types `TableProMobile/TableProMobile/PrivacyInfo.xcprivacy` declares.
-4. TestFlight: test with internal testers.
-5. Submit for App Store review, and release once approved.
-6. `git tag -s ios-vX.Y.Z -m ios-vX.Y.Z <bump commit> && git push origin ios-vX.Y.Z`. Never a `v*` tag: that starts `release.yml` and moves the PluginKit ABI baseline.
+2. When the release changes what people see, the same PR checks its three or four highlights in `TableProMobile/TableProMobile/Onboarding/FeatureHighlights.swift`: each one ships in this build, and their key is the exact new version. What's New after an update and its row in Settings > About show only for a version with an entry. A fix-only release has none.
+3. `apple/scripts/download-libs.sh && apple/scripts/build-core.sh ios && apple/scripts/generate-project.sh ios`, then archive the `TableProMobile` scheme for Any iOS Device in Xcode. `Configs/Secrets.xcconfig` sets `POSTHOG_PROJECT_KEY` to the repository secret of that name; without it the build sends no usage data.
+4. Organizer: Distribute App to App Store Connect. App Privacy in App Store Connect lists the data types `TableProMobile/TableProMobile/PrivacyInfo.xcprivacy` declares.
+5. TestFlight: test with internal testers.
+6. Submit for App Store review, and release once approved.
+7. `git tag -s ios-vX.Y.Z -m ios-vX.Y.Z <bump commit> && git push origin ios-vX.Y.Z`. Never a `v*` tag: that starts `release.yml` and moves the PluginKit ABI baseline.

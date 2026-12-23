@@ -29,7 +29,7 @@ struct DataImportConnectionChooser: View {
                         Text("Add a connection to import this file into.")
                     } actions: {
                         Button("New Connection") { isAddingConnection = true }
-                            .buttonStyle(.borderedProminent)
+                            .mainActionButton()
                             .disabled(!appState.isLibraryWritable)
                     }
                 } else {

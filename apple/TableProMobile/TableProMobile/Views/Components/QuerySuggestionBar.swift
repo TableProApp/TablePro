@@ -2,6 +2,8 @@ import TableProAutocomplete
 import UIKit
 
 final class QuerySuggestionBar: UIView {
+    static let keyVerticalInset: CGFloat = 6
+
     var onSelect: ((QuerySuggestion) -> Void)?
     private(set) var suggestions: [QuerySuggestion] = []
 
@@ -43,24 +45,59 @@ final class QuerySuggestionBar: UIView {
         isHidden = suggestions.isEmpty
     }
 
-    static func keyConfiguration(title: String, isProminent: Bool = false) -> UIButton.Configuration {
-        var config: UIButton.Configuration = isProminent ? .filled() : .gray()
-        config.title = title
-        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+    // A key takes the bar's traits, since it has none of its own until it is in the bar, and follows its own from there.
+    static func makeKey(
+        title: String,
+        isProminent: Bool = false,
+        compatibleWith traits: UITraitCollection,
+        primaryAction: UIAction? = nil
+    ) -> UIButton {
+        let button = UIButton(
+            configuration: keyConfiguration(title: title, isProminent: isProminent, compatibleWith: traits),
+            primaryAction: primaryAction
+        )
+        button.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (button: UIButton, _) in
+            button.configuration?.titleTextAttributesTransformer = keyTitleFont(compatibleWith: button.traitCollection)
+        }
+        return button
+    }
+
+    static func keyFont(compatibleWith traits: UITraitCollection) -> UIFont {
+        UIFontMetrics(forTextStyle: .subheadline)
+            .scaledFont(for: .monospacedSystemFont(ofSize: 14, weight: .medium), compatibleWith: traits)
+    }
+
+    private static func keyTitleFont(
+        compatibleWith traits: UITraitCollection
+    ) -> UIConfigurationTextAttributesTransformer {
+        let font = keyFont(compatibleWith: traits)
+        return UIConfigurationTextAttributesTransformer { incoming in
             var attrs = incoming
-            attrs.font = UIFont.monospacedSystemFont(ofSize: 14, weight: .medium)
+            attrs.font = font
             return attrs
         }
+    }
+
+    private static func keyConfiguration(
+        title: String,
+        isProminent: Bool,
+        compatibleWith traits: UITraitCollection
+    ) -> UIButton.Configuration {
+        var config: UIButton.Configuration = isProminent ? .filled() : .gray()
+        config.title = title
+        config.titleTextAttributesTransformer = keyTitleFont(compatibleWith: traits)
         // A title that can wrap makes UIStackView give every key in a row the width of the widest.
         config.titleLineBreakMode = .byTruncatingTail
         config.cornerStyle = .capsule
-        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
+        config.contentInsets = NSDirectionalEdgeInsets(top: keyVerticalInset, leading: 12, bottom: keyVerticalInset, trailing: 12)
         return config
     }
 
     private func makeChip(for suggestion: QuerySuggestion, isTabTarget: Bool) -> UIButton {
-        let button = UIButton(
-            configuration: Self.keyConfiguration(title: suggestion.label, isProminent: isTabTarget),
+        let button = Self.makeKey(
+            title: suggestion.label,
+            isProminent: isTabTarget,
+            compatibleWith: traitCollection,
             primaryAction: UIAction { [weak self] _ in self?.onSelect?(suggestion) }
         )
         button.accessibilityLabel = suggestion.label

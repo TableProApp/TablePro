@@ -131,7 +131,7 @@ struct MobileConnectionImportSheet: View {
             } actions: {
                 if failure.isInFile {
                     Button("Choose Another File") { isChoosingFile = true }
-                        .buttonStyle(.borderedProminent)
+                        .mainActionButton()
                 }
             }
         case .review:

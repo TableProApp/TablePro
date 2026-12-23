@@ -84,6 +84,7 @@ struct CloudflareD1DatabasePicker: View {
                         Text(message)
                     } actions: {
                         Button("Try Again") { attempt += 1 }
+                            .mainActionButton()
                     }
                 }
             case .loaded(let databases):

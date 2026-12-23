@@ -157,7 +157,7 @@ struct ConnectedView: View {
                 Button("Try Again") {
                     appState.savedQueries.retryLoadIfFailed()
                 }
-                .buttonStyle(.borderedProminent)
+                .mainActionButton()
             }
         }
     }

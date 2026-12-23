@@ -41,7 +41,7 @@ struct TagManagementView: View {
                         Text("Create a tag to organize your connections.")
                     } actions: {
                         Button("Create Tag") { showingAddTag = true }
-                            .buttonStyle(.borderedProminent)
+                            .mainActionButton()
                     }
                 }
             }

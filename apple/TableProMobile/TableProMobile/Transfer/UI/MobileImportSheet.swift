@@ -155,7 +155,7 @@ private struct UnsupportedImportFileView: View {
             } actions: {
                 if let chooseAnotherFile {
                     Button("Choose Another File", action: chooseAnotherFile)
-                        .buttonStyle(.borderedProminent)
+                        .mainActionButton()
                 }
             }
             .toolbar {
