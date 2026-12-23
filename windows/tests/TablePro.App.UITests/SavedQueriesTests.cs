@@ -33,8 +33,8 @@ public sealed partial class ShellTests
         app.PressDialogButton();
         Assert.True(Retry.WhileTrue(() => app.TryFind("SavedQueryNameBox") is not null, AppSession.Wait, throwOnTimeout: false).Success);
 
-        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Show saved queries") is not null);
-        app.Click(app.FindMenuItem("Show saved queries"), () => app.TryFind("SavedQueriesTree") is { IsOffscreen: false });
+        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Saved queries") is not null);
+        app.Click(app.FindMenuItem("Saved queries"), () => app.TryFind("SavedQueriesTree") is { IsOffscreen: false });
         var tree = app.Find("SavedQueriesTree");
         AutomationElement Saved() => app.FindByNamePrefix("Five tracks,", tree);
         Assert.Equal($"Five tracks, {FiveTracks}", Saved().Name);
@@ -72,8 +72,8 @@ public sealed partial class ShellTests
         Assert.True(Retry.WhileFalse(Shown, AppSession.Wait, throwOnTimeout: false).Success);
 
         // Showing the history puts the saved queries away.
-        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Show query history") is not null);
-        app.Click(app.FindMenuItem("Show query history"), () => app.TryFind("HistoryList") is { IsOffscreen: false });
+        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Query history") is not null);
+        app.Click(app.FindMenuItem("Query history"), () => app.TryFind("HistoryList") is { IsOffscreen: false });
         Assert.True(Retry.WhileFalse(
             () => app.TryFind("SavedQueriesTree") is null or { IsOffscreen: true },
             AppSession.Wait,

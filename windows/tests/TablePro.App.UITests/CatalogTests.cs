@@ -54,7 +54,7 @@ public sealed partial class ShellTests
         app.RightClick(app.FindByName("Genre", tree), () => app.TryFindMenuItem("Truncate...") is not null);
         app.Click(
             app.FindMenuItem("Truncate..."),
-            () => app.Window.FindFirstDescendant(condition => condition.ByName("Cannot truncate table")) is not null);
+            () => app.Window.FindFirstDescendant(condition => condition.ByName("Can't truncate table")) is not null);
         Assert.NotNull(app.Window.FindFirstDescendant(condition =>
             condition.ByAutomationId("CloseButton").And(condition.ByName("Close"))));
         app.Screenshot("101-truncate-refused");

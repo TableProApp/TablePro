@@ -64,7 +64,6 @@
                         TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </CommandBar.Content>
-            <AppBarToggleButton x:Uid="AssistantAgentToggle" x:Name="AgentToggle" AutomationProperties.AutomationId="AssistantAgentToggle" Icon="Repair" Click="OnAgentToggled" />
             <AppBarButton x:Uid="AssistantNewButton" x:Name="NewButton" AutomationProperties.AutomationId="AssistantNewButton" Icon="Add" Click="OnNewConversation" IsEnabled="False" />
             <AppBarButton x:Uid="AssistantCloseButton" AutomationProperties.AutomationId="AssistantCloseButton" Icon="Cancel" Click="OnClose" />
         </CommandBar>
@@ -90,7 +89,11 @@
             </ScrollViewer>
         </Grid>
 
-        <Grid x:Name="ComposerBar" Grid.Row="2" Margin="8" ColumnSpacing="8" Visibility="Collapsed">
+        <Grid x:Name="ComposerBar" Grid.Row="2" Margin="8" ColumnSpacing="8" RowSpacing="8" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -126,6 +129,16 @@
                 Visibility="Collapsed">
                 <SymbolIcon Symbol="Stop" />
             </Button>
+            <!-- Its content is the level chosen, set in code. -->
+            <DropDownButton
+                x:Name="PermissionButton"
+                Grid.Row="1"
+                Grid.ColumnSpan="2"
+                AutomationProperties.AutomationId="AssistantPermissionButton">
+                <DropDownButton.Flyout>
+                    <MenuFlyout x:Name="PermissionMenu" Closed="OnPermissionMenuClosed" Opening="OnPermissionMenuOpening" Placement="TopEdgeAlignedLeft" />
+                </DropDownButton.Flyout>
+            </DropDownButton>
         </Grid>
     </Grid>
 </UserControl>

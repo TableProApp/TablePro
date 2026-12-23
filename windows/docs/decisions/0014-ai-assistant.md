@@ -1,6 +1,6 @@
 # 0014: The AI assistant
 
-- **Status**: Accepted; the connections agent mode reaches by core 0148
+- **Status**: Accepted; the connections agent mode reaches by core 0148; agent mode is a permission since 2026-12-24
 - **Date**: 2026-11-18
 
 ## Context
@@ -45,3 +45,12 @@ Agent mode ships, so "no agent mode" and "no saved conversations" above no longe
 - An answer in Agent mode can quote rows, so choosing another provider then starts a new conversation.
 - The first question, the empty pane and the connection form say that Agent mode sends the rows it reads. The first question also says that it sends the names and addresses of the other connections, because the model lists them.
 - A write's question names the connection it runs on, which may be another than the pane's, with its address and database.
+
+## Amendment: a permission in place of the mode (2026-12-24)
+
+The feature is called Assistant everywhere, as on the Mac, and the Agent mode switch is gone. A button under the question box shows the permission of the conversation and opens a menu with the two levels. They allow what the switch did:
+
+- **Schema only** is the old off, and where a connection starts. The structure of the tables goes with the question and the model gets no tools.
+- **Full access** is the old on: `reply_agentic`, with the same tools and the same questions before a change or another connection.
+
+Choosing the other level starts a new conversation, as the switch did, and a new conversation keeps the level. The Mac's middle level, Read & Write, isn't offered: the core has no gate for it, so it would be a new permission. The levels have the Mac's names for the same thing. "Agent mode" in this record and in the code of the core means Full access.
