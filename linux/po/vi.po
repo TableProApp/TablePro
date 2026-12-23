@@ -14779,8 +14779,8 @@ msgid "Id of the project whose connections the lists show. Empty shows all conne
 msgstr "Id của dự án mà các danh sách đang hiện kết nối. Để trống thì hiện tất cả kết nối, giống một id không thuộc dự án nào."
 
 #: data/app.tablepro.TablePro.metainfo.xml.in.in
-msgid "TablePro works fully without an account or a license. A license covers 3 devices at a time, Mac or Linux. After a week of using TablePro without one, a message in the window asks you to buy one, at most four times a year."
-msgstr "TablePro chạy đầy đủ mà không cần tài khoản hay giấy phép. Một giấy phép dùng cho 3 thiết bị cùng lúc, Mac hoặc Linux. Sau một tuần dùng TablePro mà chưa có giấy phép, một thông báo trong cửa sổ sẽ nhờ bạn mua, tối đa bốn lần một năm."
+msgid "TablePro works fully without an account or a license. A license covers 3 devices at a time. After a week of using TablePro without one, a message in the window asks you to buy one, at most four times a year."
+msgstr "TablePro chạy đầy đủ mà không cần tài khoản hay giấy phép. Một giấy phép dùng cho 3 thiết bị cùng lúc. Sau một tuần dùng TablePro mà chưa có giấy phép, một thông báo trong cửa sổ sẽ nhờ bạn mua, tối đa bốn lần một năm."
 
 #: data/resources/gtk/menus.ui
 msgid "Pro_ject"
