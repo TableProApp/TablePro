@@ -72,7 +72,8 @@ struct MCPInflightRegistryTests {
         #expect(remaining)
     }
 
-    @Test func testReusingAnInFlightRequestIdReportsTheDisplacement() async {
+    @Test("A cancellation that could mean two requests stops neither, and works again once one is gone")
+    func ambiguousCancellationStopsNeither() async {
         let registry = MCPInflightRegistry()
         let first = MCPCancellationToken()
         let second = MCPCancellationToken()
@@ -95,12 +96,37 @@ struct MCPInflightRegistryTests {
         #expect(firstRegistered)
         #expect(!secondRegistered)
 
-        await registry.cancel(key: key, reason: .clientRequested(nil))
+        #expect(await !registry.cancel(key: key, reason: .clientRequested(nil)))
+        #expect(await !first.isCancelled)
+        #expect(await !second.isCancelled)
 
-        let firstCancelled = await first.isCancelled
-        let secondCancelled = await second.isCancelled
-        #expect(!firstCancelled)
-        #expect(secondCancelled)
+        await registry.remove(key: key, token: second)
+        #expect(await registry.cancel(key: key, reason: .clientRequested(nil)))
+        #expect(await first.isCancelled)
+    }
+
+    @Test("Revoking a token ends both of its requests when they share a request id")
+    func revokingReachesRequestsThatShareAnId() async {
+        let registry = MCPInflightRegistry()
+        let tokens = [MCPCancellationToken(), MCPCancellationToken()]
+        let key = MCPInflightKey(principal: alice, requestId: .number(2))
+        for token in tokens {
+            await registry.register(
+                key: key,
+                token: token,
+                tokenId: alice.tokenId,
+                method: "subscriptions/listen",
+                startedAt: .now
+            )
+        }
+        #expect(await registry.count() == 2)
+
+        let cancelled = await registry.cancelAll(matchingTokenId: Self.aliceTokenId, reason: .credentialRevoked)
+
+        #expect(cancelled == 2)
+        #expect(await tokens[0].isCancelled)
+        #expect(await tokens[1].isCancelled)
+        #expect(await registry.count() == 0)
     }
 
     @Test func testRemovingWithAStaleTokenLeavesTheEntryAlone() async {

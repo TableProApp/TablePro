@@ -278361,6 +278361,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "This model can't read images. Choose another model or remove the image." : {
+
+    },
     "This offline file has expired. Create a new one in your account." : {
 
     },

@@ -411,6 +411,20 @@ struct ChatTurnWire: Codable, Equatable, Sendable, Identifiable {
         return result
     }
 
+    // For a model that takes no images, in a conversation that began with one that does. The note is for the model, so
+    // it isn't localized.
+    var withoutImages: ChatTurnWire {
+        var turn = self
+        turn.blocks = blocks.map { block in
+            guard case .image = block.kind else { return block }
+            return ChatContentBlockWire(
+                id: block.id,
+                kind: .text("\n\n[An image was attached here. This model can't read images.]")
+            )
+        }
+        return turn
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, role, blocks, timestamp, usage, modelId, providerId, outputLimit
     }
