@@ -201,7 +201,9 @@ internal struct DatabaseEndpointPicker: View {
         case .loading:
             loadingPane
         case let .failed(message):
-            failurePane(message) { await model.loadDatabases(for: connection, reload: true) }
+            failurePane(message, fallback: knownDatabase(of: connection)) {
+                await model.loadDatabases(for: connection, reload: true)
+            }
         case let .loaded(names):
             let base = DatabaseEndpoint.from(connection: connection)
             if names.isEmpty {
@@ -315,14 +317,39 @@ internal struct DatabaseEndpointPicker: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func failurePane(_ message: String, retry: @escaping () async -> Void) -> some View {
+    // A user who may not list the server's databases can still reach the one the open connection names.
+    private func knownDatabase(of connection: DatabaseConnection) -> DatabaseEndpoint? {
+        let base = DatabaseEndpoint.from(connection: connection)
+        guard !base.database.isEmpty, DatabaseManager.shared.driver(for: connection.id) != nil else { return nil }
+        return base
+    }
+
+    private func choose(_ endpoint: DatabaseEndpoint) {
+        guard PluginManager.shared.supportsSchemaSwitching(for: endpoint.databaseType) else {
+            onPick(endpoint)
+            dismiss()
+            return
+        }
+        path.append(.schemas(endpoint, endpoint.connectionId))
+    }
+
+    private func failurePane(
+        _ message: String,
+        fallback: DatabaseEndpoint? = nil,
+        retry: @escaping () async -> Void
+    ) -> some View {
         UnavailableStateView {
-            Label("Cannot Read This Connection", systemImage: "exclamationmark.triangle")
+            Label("Couldn't Read This Connection", systemImage: "exclamationmark.triangle")
         } description: {
             RevealedTextView(message)
         } actions: {
             Button("Try Again") {
                 Task { await retry() }
+            }
+            if let fallback {
+                Button(String(format: String(localized: "Use Only \u{201C}%@\u{201D}"), fallback.databaseLabel)) {
+                    choose(fallback)
+                }
             }
         }
     }

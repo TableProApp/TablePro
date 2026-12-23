@@ -79,8 +79,6 @@ enum ActiveSheet: Identifiable {
     case exportQueryResults
     // Carries its rows: Table Health exports the findings it lists, not a result set.
     case exportDataSource(DataSourceExportRequest)
-    // Carries the right-clicked tables: the object browser may point elsewhere by the time the sheet appears.
-    case transferTables(TableTransferLaunch)
     // Carries the right-clicked databases, not the object browser's current one. Empty means the browse database.
     case backupDatabase(databases: Set<String>)
     case restoreDatabase(fileURL: URL)
@@ -123,11 +121,6 @@ enum ActiveSheet: Identifiable {
         case .rowImportBatch: "rowImportBatch"
         case .exportQueryResults: "exportQueryResults"
         case .exportDataSource: "exportDataSource"
-        case .transferTables(let launch):
-            // Exact keys: an id String equates two spellings of a name, and the sheet would not open for the second.
-            "transferTables-\(CatalogName(launch.sourceDatabase ?? "").exactKey)-\(CatalogName(launch.schema ?? "").exactKey)-"
-                + "\(launch.tables.sorted().map(\.exactKey).joined(separator: ","))-"
-                + "\(launch.destination?.connectionId.uuidString ?? "")"
         case .backupDatabase: "backupDatabase"
         case .restoreDatabase(let fileURL): "restoreDatabase-\(fileURL.path)"
         case .maintenance(let operation, let tableName, let database, let schema, let isTemporary):

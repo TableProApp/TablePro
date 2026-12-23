@@ -2,7 +2,7 @@
 //  CopyObjectsConfigureView.swift
 //  TablePro
 //
-//  The first step: where the copy goes, what it carries, and which objects.
+//  The first step: what the copy carries, where it goes, and which objects.
 //
 
 import SwiftUI
@@ -10,6 +10,7 @@ import TableProPluginKit
 
 internal struct CopyObjectsConfigureView: View {
     @ObservedObject internal var session: ObjectCopySession
+    @ObservedObject internal var transfer: TableTransferSession
     @Binding internal var isChoosingTarget: Bool
 
     internal var body: some View {
@@ -18,12 +19,19 @@ internal struct CopyObjectsConfigureView: View {
             // No leading padding: the column lines up with the sheet's title.
             ScrollView {
                 settings
-                    .padding([.vertical, .trailing], 20)
+                    .padding(.vertical)
+                    .padding(.trailing, 20)
             }
-            .frame(width: 320)
+            .frame(width: 340)
             Divider()
-            CopyObjectsListView(session: session)
-                .frame(maxWidth: .infinity)
+            Group {
+                if session.copiesRowsOnly {
+                    TableTransferListView(transfer: transfer)
+                } else {
+                    CopyObjectsListView(session: session)
+                }
+            }
+            .frame(maxWidth: .infinity)
         }
         .frame(maxHeight: .infinity)
     }
@@ -31,89 +39,125 @@ internal struct CopyObjectsConfigureView: View {
     // MARK: - Settings
 
     private var settings: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            destinationSection
-            contentSection
-            existingSection
-            errorHandlingSection
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 16) {
+            ChoiceTiles(
+                label: String(localized: "Copy"),
+                tiles: session.choices.map(Self.tile(for:)),
+                selection: $session.choice
+            )
+            .accessibilityIdentifier("copy-objects-content")
+            if session.suggestsRowsOnly {
+                NoticeLabel(
+                    String(localized: "Only rows can be copied to this target. Choose Rows only, into existing tables."),
+                    severity: .info
+                )
+                .font(.callout)
+            }
+            Form {
+                destinationFields
+                if session.copiesRowsOnly {
+                    transferFields
+                } else {
+                    existingFields
+                    errorHandlingField
+                }
+            }
+            .formStyle(.columns)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private static func tile(for choice: ObjectCopyChoice) -> ChoiceTile<ObjectCopyChoice> {
+        switch choice {
+        case .objects(let content):
+            return ChoiceTile(
+                value: choice,
+                symbol: symbol(for: content),
+                title: content.displayName,
+                detail: detail(for: content),
+                identifier: "copy-objects-content-\(content.rawValue)"
+            )
+        case .rowsIntoExistingTables:
+            return ChoiceTile(
+                value: choice,
+                symbol: "arrow.right.to.line",
+                title: String(localized: "Rows only, into existing tables"),
+                detail: String(localized: "Works between different kinds of database. The tables must be there already."),
+                identifier: "copy-objects-content-rows"
+            )
+        }
+    }
+
+    private static func symbol(for content: ObjectCopyContent) -> String {
+        switch content {
+        case .structure: return "square.dashed"
+        case .data: return "list.bullet.rectangle"
+        case .structureAndData: return "tablecells"
+        }
+    }
+
+    private static func detail(for content: ObjectCopyContent) -> String {
+        switch content {
+        case .structure: return String(localized: "Creates each object, with no rows.")
+        case .data: return String(localized: "Copies the rows of each table with SQL you can review first.")
+        case .structureAndData: return String(localized: "Creates each object, then copies its rows.")
+        }
+    }
+
     @ViewBuilder
-    private var destinationSection: some View {
+    private var destinationFields: some View {
         switch session.mode {
         case .copyTo:
-            labelled(String(localized: "Copy to")) {
-                Button {
-                    isChoosingTarget = true
-                } label: {
-                    HStack {
-                        Text(session.target?.qualifiedDescription ?? DatabaseEndpointSide.target.placeholderTitle)
-                            .lineLimit(1)
+            LabeledContent(String(localized: "Copy to:")) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let target = session.target {
+                        Text(target.qualifiedDescription)
+                            .lineLimit(2)
                             .truncationMode(.middle)
-                        Spacer(minLength: 6)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .help(target.fullDescription)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .accessibilityIdentifier("copy-objects-target")
-                .popover(isPresented: $isChoosingTarget, arrowEdge: .bottom) {
-                    DatabaseEndpointPicker(
-                        side: .target,
-                        current: session.target,
-                        onPick: { session.target = $0 },
-                        dismiss: { isChoosingTarget = false }
-                    )
+                    Button(session.target == nil
+                        ? String(localized: "Choose Target…")
+                        : String(localized: "Change Target…")) {
+                        isChoosingTarget = true
+                    }
+                    .accessibilityIdentifier("copy-objects-target")
+                    .popover(isPresented: $isChoosingTarget, arrowEdge: .bottom) {
+                        DatabaseEndpointPicker(
+                            side: .target,
+                            current: session.target,
+                            onPick: { session.target = $0 },
+                            dismiss: { isChoosingTarget = false }
+                        )
+                    }
                 }
             }
         case .duplicateDatabase:
-            labelled(String(localized: "New database")) {
-                TextField(String(localized: "Name"), text: $session.newDatabaseName)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel(String(localized: "New database"))
-                    .accessibilityIdentifier("copy-objects-new-database-name")
-            }
+            TextField(String(localized: "New database:"), text: $session.newDatabaseName)
+                .accessibilityIdentifier("copy-objects-new-database-name")
             if let spec = session.createDatabaseForm {
-                CreateDatabaseOptionsView(spec: spec, values: $session.newDatabaseValues)
+                CreateDatabaseOptionsView(spec: spec, values: $session.newDatabaseValues, colonLabels: true)
             }
         }
     }
 
-    private var contentSection: some View {
-        labelled(String(localized: "Copy")) {
-            Picker(String(localized: "Copy"), selection: $session.content) {
-                ForEach(ObjectCopyContent.allCases, id: \.self) { content in
-                    Text(content.displayName).tag(content)
-                }
+    @ViewBuilder
+    private var existingFields: some View {
+        Picker(String(localized: "If it exists:"), selection: $session.existingPolicy) {
+            ForEach(ObjectCopyExistingPolicy.allCases, id: \.self) { policy in
+                Text(policy.displayName).tag(policy)
             }
-            .labelsHidden()
-            .pickerStyle(.radioGroup)
-            .accessibilityIdentifier("copy-objects-content")
         }
-    }
-
-    private var existingSection: some View {
-        labelled(String(localized: "If the object is already there")) {
-            Picker(String(localized: "If the object is already there"), selection: $session.existingPolicy) {
-                ForEach(ObjectCopyExistingPolicy.allCases, id: \.self) { policy in
-                    Text(policy.displayName).tag(policy)
-                }
-            }
-            .labelsHidden()
-            .accessibilityIdentifier("copy-objects-existing-policy")
-            Text(existingPolicyExplanation)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if session.existingPolicy == .appendData, session.content.includesData {
-                Toggle(String(localized: "Delete existing rows first"), isOn: $session.emptiesExistingTables)
-                    .toggleStyle(.checkbox)
-                    .accessibilityIdentifier("copy-objects-empties-existing")
-            }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("copy-objects-existing-policy")
+        Text(existingPolicyExplanation)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        if session.existingPolicy == .appendData, session.content.includesData {
+            Toggle(String(localized: "Delete existing rows first"), isOn: $session.emptiesExistingTables)
+                .toggleStyle(.checkbox)
+                .accessibilityIdentifier("copy-objects-empties-existing")
         }
     }
 
@@ -133,25 +177,48 @@ internal struct CopyObjectsConfigureView: View {
         }
     }
 
-    private var errorHandlingSection: some View {
-        labelled(String(localized: "On error")) {
-            Picker(String(localized: "On error"), selection: $session.errorHandling) {
-                Text("Stop and roll back").tag(ImportErrorHandling.stopAndRollback)
-                Text("Stop and keep what ran").tag(ImportErrorHandling.stopAndCommit)
-                Text("Skip and continue").tag(ImportErrorHandling.skipAndContinue)
-            }
-            .labelsHidden()
-            .accessibilityIdentifier("copy-objects-error-handling")
+    private var errorHandlingField: some View {
+        Picker(String(localized: "On error:"), selection: $session.errorHandling) {
+            Text("Stop and roll back").tag(ImportErrorHandling.stopAndRollback)
+            Text("Stop and keep what ran").tag(ImportErrorHandling.stopAndCommit)
+            Text("Skip and continue").tag(ImportErrorHandling.skipAndContinue)
         }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("copy-objects-error-handling")
     }
 
+    // One run reads one schema, so a source that spans several says which.
     @ViewBuilder
-    private func labelled(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-            content()
+    private var transferFields: some View {
+        if transfer.sourceSchemas.count > 1 {
+            Picker(String(localized: "From schema:"), selection: sourceSchema) {
+                ForEach(transfer.sourceSchemas, id: \.self) { schema in
+                    Text(schema).tag(schema)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("copy-rows-schema")
+            Text("Rows are copied from one schema at a time.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        Toggle(String(localized: "Delete existing rows first"), isOn: $transfer.deletesExistingRows)
+            .toggleStyle(.checkbox)
+            .accessibilityIdentifier("copy-rows-empties-existing")
+        Toggle(String(localized: "Wrap each table in a transaction"), isOn: $transfer.wrapsEachTable)
+            .toggleStyle(.checkbox)
+            .accessibilityIdentifier("copy-rows-transaction")
+    }
+
+    private var sourceSchema: Binding<String> {
+        Binding(
+            get: { transfer.sourceSchema ?? "" },
+            set: { schema in
+                guard schema != transfer.sourceSchema else { return }
+                transfer.chooseSourceSchema(schema)
+                Task { await transfer.loadTables() }
+            }
+        )
     }
 }

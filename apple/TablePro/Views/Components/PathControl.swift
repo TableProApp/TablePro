@@ -9,12 +9,28 @@ import SwiftUI
 // AppKit's path control, which HIG Path controls puts in a window body: the file's place as volume and folders, a
 // file dropped on it to change it, and a click on a folder to show it in Finder.
 struct PathControl: NSViewRepresentable {
+    // What a drop may bring in place of the path shown.
+    enum Accepted {
+        case files
+        case folders
+        case filesAndFolders
+
+        func takes(isDirectory: Bool) -> Bool {
+            switch self {
+            case .files: return !isDirectory
+            case .folders: return isDirectory
+            case .filesAndFolders: return true
+            }
+        }
+    }
+
     let path: String
     let accessibilityLabel: String
+    var accepts = Accepted.files
     let onDrop: (String) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onDrop: onDrop)
+        Coordinator(accepts: accepts, onDrop: onDrop)
     }
 
     func makeNSView(context: Context) -> NSPathControl {
@@ -33,6 +49,7 @@ struct PathControl: NSViewRepresentable {
     }
 
     func updateNSView(_ control: NSPathControl, context: Context) {
+        context.coordinator.accepts = accepts
         context.coordinator.onDrop = onDrop
         let url = Self.url(for: path)
         guard control.url != url else { return }
@@ -50,9 +67,11 @@ struct PathControl: NSViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, NSPathControlDelegate {
+        var accepts: Accepted
         var onDrop: (String) -> Void
 
-        init(onDrop: @escaping (String) -> Void) {
+        init(accepts: Accepted, onDrop: @escaping (String) -> Void) {
+            self.accepts = accepts
             self.onDrop = onDrop
         }
 
@@ -62,19 +81,19 @@ struct PathControl: NSViewRepresentable {
         }
 
         func pathControl(_ pathControl: NSPathControl, validateDrop info: any NSDraggingInfo) -> NSDragOperation {
-            Self.droppedFile(info) == nil ? [] : .copy
+            dropped(info) == nil ? [] : .copy
         }
 
         func pathControl(_ pathControl: NSPathControl, acceptDrop info: any NSDraggingInfo) -> Bool {
-            guard let url = Self.droppedFile(info) else { return false }
+            guard let url = dropped(info) else { return false }
             onDrop(url.path(percentEncoded: false))
             return true
         }
 
-        private static func droppedFile(_ info: any NSDraggingInfo) -> URL? {
+        private func dropped(_ info: any NSDraggingInfo) -> URL? {
             let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
             let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL]
-            guard let url = urls?.first, !url.hasDirectoryPath else { return nil }
+            guard let url = urls?.first, accepts.takes(isDirectory: url.hasDirectoryPath) else { return nil }
             return url
         }
     }

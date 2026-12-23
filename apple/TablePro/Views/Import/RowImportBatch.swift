@@ -631,7 +631,7 @@ internal final class RowImportBatch: ObservableObject {
         case .pending, .reading:
             return String(localized: "Reading…")
         case .failed:
-            return String(localized: "Cannot read the file")
+            return String(localized: "Couldn't read the file")
         case .ready:
             break
         }

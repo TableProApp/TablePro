@@ -92,27 +92,28 @@ struct TableTransferDestinationSchemaTests {
         #expect(destination.columnReadSchemas.allSatisfy { $0 == "sales" })
     }
 
+    // The source tables come from one schema per run, the ticked ones' own when they name one.
     @Test
-    func theSourcesSchemaIsTheDefaultWhenTheDestinationHasIt() {
-        let pick = TableTransferSheet.defaultDestinationSchema(
-            source: "sales", current: "public", engineDefault: "public", available: ["public", "sales"]
+    func theTickedTablesSchemaIsReadFirst() {
+        let pick = TableTransferSession.defaultSchema(
+            ticked: "sales", current: "public", engineDefault: "public", available: ["public", "sales"]
         )
         #expect(pick == "sales")
     }
 
     @Test
-    func theDestinationsOwnSchemaIsTheDefaultOtherwise() {
-        #expect(TableTransferSheet.defaultDestinationSchema(
-            source: "dbo", current: "reporting", engineDefault: "public", available: ["public", "reporting"]
+    func theBrowsedSchemaIsReadOtherwise() {
+        #expect(TableTransferSession.defaultSchema(
+            ticked: "dbo", current: "reporting", engineDefault: "public", available: ["public", "reporting"]
         ) == "reporting")
-        #expect(TableTransferSheet.defaultDestinationSchema(
-            source: nil, current: nil, engineDefault: "public", available: ["audit", "public"]
+        #expect(TableTransferSession.defaultSchema(
+            ticked: nil, current: nil, engineDefault: "public", available: ["audit", "public"]
         ) == "public")
-        #expect(TableTransferSheet.defaultDestinationSchema(
-            source: nil, current: nil, engineDefault: "dbo", available: ["audit"]
+        #expect(TableTransferSession.defaultSchema(
+            ticked: nil, current: nil, engineDefault: "dbo", available: ["audit"]
         ) == "audit")
-        #expect(TableTransferSheet.defaultDestinationSchema(
-            source: "sales", current: nil, engineDefault: nil, available: []
-        ).isEmpty)
+        #expect(TableTransferSession.defaultSchema(
+            ticked: "sales", current: nil, engineDefault: nil, available: []
+        ) == nil)
     }
 }

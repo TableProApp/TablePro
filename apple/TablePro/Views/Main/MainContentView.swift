@@ -144,31 +144,8 @@ struct MainContentView: View {
 
     // Its own function: sheetContent(for:) switches over every sheet and is already at the function length limit.
     @ViewBuilder
-    func transferSheet(launch: TableTransferLaunch, dismiss: Binding<Bool>) -> some View {
-        TableTransferSheet(
-            isPresented: dismiss,
-            sourceConnection: transferSource(launch),
-            launch: launch,
-            sheetWork: coordinator.sheetWork
-        )
-    }
-
-    // The object copy may have read another database than the one this window browses.
-    private func transferSource(_ launch: TableTransferLaunch) -> DatabaseConnection {
-        var source = connectionWithCurrentDatabase
-        if let database = launch.sourceDatabase, !database.isEmpty { source.database = database }
-        return source
-    }
-
-    // Copy Rows Instead closes this sheet first: one sheet at a time.
-    @ViewBuilder
     func copyObjectsSheet(launch: ObjectCopyLaunchRequest) -> some View {
-        CopyObjectsSheet(launch: launch, connection: connection) { transfer in
-            coordinator.afterSheetDismissal = { [weak coordinator] in
-                coordinator?.openTableTransferSheet(transfer)
-            }
-            coordinator.activeSheet = nil
-        }
+        CopyObjectsSheet(launch: launch, connection: connection, sheetWork: coordinator.sheetWork)
     }
 
     // Live: each edit reaches the grid behind the sheet. A rule left without a value is dropped when the sheet closes.
@@ -271,7 +248,7 @@ struct MainContentView: View {
             sheet.content
                 .onDisappear { sheet.dismissed() }
         case .exportDialog, .exportQueryResults, .exportDataSource, .importDialog, .rowImport, .rowImportBatch,
-             .transferTables, .backupDatabase, .restoreDatabase:
+             .backupDatabase, .restoreDatabase:
             transferSheetContent(for: sheet, dismiss: dismissBinding)
         case .maintenance(let operation, let tableName, let database, let schema, let isTemporary):
             maintenanceSheet(

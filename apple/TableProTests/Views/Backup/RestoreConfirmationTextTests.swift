@@ -64,11 +64,12 @@ struct RestoreConfirmationTextTests {
         #expect(message.contains("empty database"))
     }
 
-    @Test("Every message says the change cannot be undone")
+    @Test("Every message says the change cannot be undone, and calls the file a backup")
     func everyMessageWarnsItCannotBeUndone() throws {
         for type in [DatabaseType.mysql, .postgresql, .mongodb, .sqlite, .mssql, .duckdb] {
             let message = try #require(RestoreConfirmationText.message(for: type))
             #expect(message.contains("cannot be undone"), "\(type.rawValue)")
+            #expect(!message.contains("dump"), "\(type.rawValue)")
         }
     }
 
