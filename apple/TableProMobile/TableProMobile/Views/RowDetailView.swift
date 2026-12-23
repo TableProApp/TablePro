@@ -4,6 +4,7 @@ import TableProModels
 
 struct RowDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(ScenePresenter.self) private var presenter: ScenePresenter?
     @State private var viewModel: RowDetailViewModel
     @State private var fkPreviewItem: FKPreviewItem?
     @State private var showShareSheet = false
@@ -91,6 +92,7 @@ struct RowDetailView: View {
         .holdsScene(withUnsavedChanges: viewModel.hasUnsavedEdits)
         .navigationTitle(viewModel.table?.name ?? String(format: String(localized: "Row %d of %d"), viewModel.currentIndex + 1, viewModel.rows.count))
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { presenter?.noteUse(of: .detail) }
         // A NavigationLink inside the paged TabView cannot reach the stack: it pushes a blank screen.
         .navigationDestination(item: $jsonViewerRoute) { route in
             JSONValueViewer(route: route)

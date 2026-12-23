@@ -49,12 +49,11 @@ struct ConnectedView: View {
     // MARK: - Navigators
 
     private func navigators(_ coordinator: ConnectionCoordinator) -> some View {
-        @Bindable var coordinator = coordinator
         // An unsaved row edit in the detail column would be thrown away by anything here that replaces it.
-        return navigatorList(coordinator)
+        navigatorList(coordinator)
             .disabled(coordinator.isSwitching || presenter.isHeldByEditor)
             .topSafeAreaBar {
-                Picker("Navigator", selection: $coordinator.navigator) {
+                Picker("Navigator", selection: navigatorSelection(coordinator)) {
                     Text("Objects").tag(ConnectionNavigator.objects)
                     Text("Queries").tag(ConnectionNavigator.queries)
                     Text("History").tag(ConnectionNavigator.history)
@@ -104,6 +103,21 @@ struct ConnectedView: View {
             }
     }
 
+    private func navigatorSelection(_ coordinator: ConnectionCoordinator) -> Binding<ConnectionNavigator> {
+        Binding(
+            get: { coordinator.navigator },
+            set: { navigator in
+                coordinator.navigator = navigator
+                presenter.noteUse(of: .content)
+            }
+        )
+    }
+
+    private func showQueryEditor(_ coordinator: ConnectionCoordinator) {
+        coordinator.openQueryEditor()
+        presenter.showDetail()
+    }
+
     @ViewBuilder
     private func navigatorList(_ coordinator: ConnectionCoordinator) -> some View {
         switch coordinator.navigator {
@@ -122,10 +136,15 @@ struct ConnectedView: View {
     private func savedQueries(_ coordinator: ConnectionCoordinator) -> some View {
         switch appState.savedQueries.status {
         case .ready:
-            SavedQueryListView(connectionId: connection.id, expandedFolderIds: $savedQueryFolderExpansion) { sql in
-                coordinator.openQueryEditor(with: SavedQueryDraft.editorText(opening: sql))
-                presenter.showDetail()
-            }
+            SavedQueryListView(
+                connectionId: connection.id,
+                expandedFolderIds: $savedQueryFolderExpansion,
+                onOpen: { sql in
+                    coordinator.openQueryEditor(with: SavedQueryDraft.editorText(opening: sql))
+                    presenter.showDetail()
+                },
+                onShowEditor: { showQueryEditor(coordinator) }
+            )
         case .loading:
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -148,8 +167,7 @@ struct ConnectedView: View {
         SafeModeToolbarItem(level: connection.safeModeLevel)
         ToolbarItem(placement: .topBarTrailing) {
             Button {
-                coordinator.openQueryEditor()
-                presenter.showDetail()
+                showQueryEditor(coordinator)
             } label: {
                 Label("Query Editor", systemImage: "square.and.pencil")
             }

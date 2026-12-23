@@ -4,6 +4,7 @@ import TableProModels
 
 // Routes carry the row as the user saw it, so a form stays open when a pull deletes the record.
 enum SavedQueryListRoute: Hashable, Identifiable {
+    case view(SavedQuery)
     case edit(SavedQuery)
     case move(SavedQuery)
     case newFolder(parentId: UUID?)
@@ -20,6 +21,7 @@ struct SavedQueryListView: View {
     let connectionId: UUID
     @Binding var expandedFolderIds: Set<UUID>
     let onOpen: (String) -> Void
+    let onShowEditor: () -> Void
 
     @State private var searchText = ""
     @State private var route: SavedQueryListRoute?
@@ -45,16 +47,19 @@ struct SavedQueryListView: View {
         .listStyle(.insetGrouped)
         .overlay {
             if outline.isEmpty {
-                ContentUnavailableView(
-                    "No Saved Queries",
-                    systemImage: "star",
-                    description: Text("Queries you save from the Query menu appear here.")
-                )
+                ContentUnavailableView {
+                    Label("No Saved Queries", systemImage: "star")
+                } description: {
+                    Text("In the query editor, choose More, then Save Query.")
+                } actions: {
+                    Button("Query Editor", action: onShowEditor)
+                        .buttonStyle(.borderedProminent)
+                }
             } else if shown.isEmpty {
                 ContentUnavailableView.search(text: searchText)
             }
         }
-        .searchable(text: $searchText, prompt: Text("Search Saved Queries"))
+        .navigatorSearch(text: $searchText, prompt: Text("Search Saved Queries"), isCovered: route != nil)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -104,6 +109,7 @@ struct SavedQueryListView: View {
             query: query,
             isRenaming: renamingQueryId == query.id,
             onOpen: { onOpen(query.query) },
+            onView: { route = .view(query) },
             onCommitRename: { commitRename(query, to: $0) },
             onCancelRename: { renamingQueryId = nil }
         )
@@ -140,6 +146,11 @@ struct SavedQueryListView: View {
             onOpen(query.query)
         } label: {
             Label("Open in Editor", systemImage: "arrow.right.circle")
+        }
+        Button {
+            route = .view(query)
+        } label: {
+            Label("View Query", systemImage: "info.circle")
         }
         Button {
             ClipboardExporter.copyToClipboard(query.query)
@@ -224,6 +235,8 @@ struct SavedQueryListView: View {
     @ViewBuilder
     private func destination(_ target: SavedQueryListRoute) -> some View {
         switch target {
+        case .view(let query):
+            SavedQueryTextView(query: query)
         case .edit(let query):
             SavedQueryFormView(editing: query, connectionId: connectionId)
         case .move(let query):

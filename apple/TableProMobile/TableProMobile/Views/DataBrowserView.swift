@@ -8,6 +8,7 @@ struct DataBrowserView: View {
     @Environment(ConnectionCoordinator.self) private var coordinator
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(SceneMenuState.self) private var menuState: SceneMenuState?
+    @Environment(ScenePresenter.self) private var presenter: ScenePresenter?
     let table: TableInfo
     private let reference: ForeignKeyReference?
 
@@ -300,6 +301,9 @@ struct DataBrowserView: View {
                 menuState?.withdrawTable(menuOwner)
             }
             .onChange(of: tableMenuSignature) { publishTableMenu() }
+            .onChange(of: isInUse) { _, isInUse in
+                if isInUse { presenter?.noteUse(of: .detail) }
+            }
             // A clause typed while Safe Mode was off stops running once a level that checks statements is set.
             .onChange(of: connection.safeModeLevel) { _, level in
                 guard level != .off, viewModel.filters.contains(where: { $0.columnName == TableFilter.rawSQLColumn }) else {
@@ -1137,6 +1141,11 @@ struct DataBrowserView: View {
 
     private var canFind: Bool {
         browsesSQLRows && canRead
+    }
+
+    // Beside the Objects list, what says the person moved on to the rows.
+    private var isInUse: Bool {
+        searchFocused || isSelecting || showFilterSheet || showInsertSheet
     }
 
     private var canDeleteSelection: Bool {

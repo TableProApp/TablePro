@@ -82,6 +82,20 @@ struct StructureView: View {
     // MARK: - Columns Tab
 
     private var columnsTab: some View {
+        Group {
+            if columns.isEmpty {
+                ContentUnavailableView(
+                    "No Columns",
+                    systemImage: "rectangle.split.3x1",
+                    description: Text("This table has no columns to show.")
+                )
+            } else {
+                columnList
+            }
+        }
+    }
+
+    private var columnList: some View {
         List {
             ForEach(columns) { column in
                 VStack(alignment: .leading, spacing: 6) {
