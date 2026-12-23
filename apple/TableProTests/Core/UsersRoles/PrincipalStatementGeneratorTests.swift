@@ -22,6 +22,18 @@ private final class MockPrincipalDriver: PluginPrincipalManagement, @unchecked S
         ["CREATE ROLE \(definition.ref.name)"]
     }
 
+    var makesGrantsWithPrincipal = false
+    var createFailure: (any Error)?
+
+    func generateCreatePrincipalSQL(
+        definition: PluginPrincipalDefinition,
+        grants: [PluginGrantInfo]
+    ) throws -> [String]? {
+        if let createFailure { throw createFailure }
+        guard makesGrantsWithPrincipal else { return nil }
+        return ["CREATE KEY \(definition.ref.name) \(grants.map(\.privilege))"]
+    }
+
     var alterResult: [String]? = ["ALTER ROLE alice"]
 
     func generateAlterPrincipalSQL(
@@ -86,6 +98,36 @@ struct PrincipalStatementGeneratorTests {
             "GRANT TO alice",
             "DROP ROLE bob"
         ])
+    }
+
+    @Test("A server that takes a principal and its grants in one request gets both in it, and each other grant alone")
+    func firstGrantsGoWithTheCreate() throws {
+        let driver = MockPrincipalDriver()
+        driver.makesGrantsWithPrincipal = true
+        let grant = { (ref: PluginPrincipalRef) in
+            PrincipalChange.modifyGrants(
+                PluginPrincipalChangeSet(principal: ref, grantsToAdd: [PluginGrantInfo(privilege: "search", scope: .server)])
+            )
+        }
+        let bob = PluginPrincipalRef(name: "bob")
+        let changes: [PrincipalChange] = [grant(alice), grant(bob), .create(PluginPrincipalDefinition(ref: alice))]
+
+        let steps = try PrincipalStatementGenerator(driver: driver).steps(changes: changes)
+
+        #expect(steps.flatMap(\.statements).map(\.sql) == ["CREATE KEY alice [\"search\"]", "GRANT TO bob"])
+        #expect(steps.map(\.change.principal) == [alice, bob])
+    }
+
+    @Test("Grants that no one request can hold refuse the review with the driver's reason")
+    func createRefusalReachesTheReview() {
+        let driver = MockPrincipalDriver()
+        driver.createFailure = DatabaseError.queryFailed("one set of actions")
+
+        #expect(throws: DatabaseError.self) {
+            try PrincipalStatementGenerator(driver: driver).generate(
+                changes: [.create(PluginPrincipalDefinition(ref: alice))]
+            )
+        }
     }
 
     @Test("Drops and revokes are marked destructive")

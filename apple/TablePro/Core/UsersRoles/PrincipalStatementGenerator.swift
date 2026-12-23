@@ -37,7 +37,40 @@ struct PrincipalStatementGenerator {
     }
 
     func steps(changes: [PrincipalChange]) throws -> [Step] {
-        try Self.inExecutionOrder(changes).map { Step(change: $0, statements: try statements(for: $0)) }
+        var grantsMadeWithPrincipal: Set<PluginPrincipalRef> = []
+        return try Self.inExecutionOrder(changes).compactMap { change in
+            switch change {
+            case let .create(definition):
+                let grants = Self.firstGrants(of: definition.ref, in: changes)
+                guard let sql = try driver.generateCreatePrincipalSQL(definition: definition, grants: grants) else { break }
+                grantsMadeWithPrincipal.insert(definition.ref)
+                return Step(change: change, statements: try createStatements(sql, definition: definition))
+            case let .modifyGrants(changeSet) where grantsMadeWithPrincipal.contains(changeSet.principal):
+                return nil
+            case .alter, .setPassword, .modifyGrants, .drop:
+                break
+            }
+            return Step(change: change, statements: try statements(for: change))
+        }
+    }
+
+    private static func firstGrants(of principal: PluginPrincipalRef, in changes: [PrincipalChange]) -> [PluginGrantInfo] {
+        changes.flatMap { change -> [PluginGrantInfo] in
+            guard case let .modifyGrants(changeSet) = change, changeSet.principal == principal else { return [] }
+            return changeSet.grantsToAdd
+        }
+    }
+
+    private func createStatements(_ sql: [String]?, definition: PluginPrincipalDefinition) throws -> [SchemaStatement] {
+        try wrap(
+            sql,
+            description: String(
+                format: String(localized: "Create %@"),
+                definition.ref.displayName
+            ),
+            isDestructive: false,
+            carriesCredentials: !(definition.password ?? "").isEmpty
+        )
     }
 
     func maskedStatements(changes: [PrincipalChange]) throws -> [SchemaStatement] {
@@ -72,15 +105,7 @@ struct PrincipalStatementGenerator {
     private func statements(for change: PrincipalChange) throws -> [SchemaStatement] {
         switch change {
         case let .create(definition):
-            try wrap(
-                driver.generateCreatePrincipalSQL(definition: definition),
-                description: String(
-                    format: String(localized: "Create %@"),
-                    definition.ref.displayName
-                ),
-                isDestructive: false,
-                carriesCredentials: !(definition.password ?? "").isEmpty
-            )
+            try createStatements(driver.generateCreatePrincipalSQL(definition: definition), definition: definition)
 
         case let .alter(old, new):
             try wrap(
