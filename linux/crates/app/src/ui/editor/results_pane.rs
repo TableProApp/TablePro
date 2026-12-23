@@ -54,10 +54,6 @@ mod imp {
         #[template_child]
         pub details_toggle: TemplateChild<gtk4::ToggleButton>,
         #[template_child]
-        pub highlight_button: TemplateChild<gtk4::Button>,
-        #[template_child]
-        pub columns_button: TemplateChild<gtk4::Button>,
-        #[template_child]
         pub view_button: TemplateChild<gtk4::MenuButton>,
         #[template_child]
         pub transaction_bar: TemplateChild<gtk4::Box>,
@@ -322,8 +318,6 @@ impl ResultsPane {
         let actions = grid.map(DataGrid::actions);
         self.insert_action_group("grid", actions.as_ref());
         self.imp().details_toggle.set_visible(grid.is_some());
-        self.imp().highlight_button.set_visible(grid.is_some());
-        self.imp().columns_button.set_visible(grid.is_some());
         self.imp().view_button.set_visible(grid.is_some());
     }
 
@@ -613,7 +607,7 @@ mod tests {
             ));
         }
         assert!(gtk4::test_accessible_has_property(
-            &pane.imp().columns_button.get(),
+            &pane.imp().view_button.get(),
             gtk4::AccessibleProperty::Label
         ));
     }
@@ -626,8 +620,8 @@ mod tests {
 
         assert!(!pane.imp().details_toggle.is_visible());
         assert!(
-            !pane.imp().columns_button.is_visible(),
-            "Columns without a grid to choose from"
+            !pane.imp().view_button.is_visible(),
+            "View Options without a grid to act on"
         );
         assert!(
             pane.activate_action("grid.show-details", None).is_err(),
@@ -661,18 +655,24 @@ mod tests {
         let action = gio::SimpleAction::new("columns", None);
         action.connect_activate(move |_, _| count.set(count.get() + 1));
         grid.grid.actions().add_action(&action);
+        let choose_columns = || {
+            pane.imp()
+                .view_button
+                .activate_action("grid.columns", None)
+                .expect("View Options reaches the grid");
+        };
         pane.append(&[command(), command()]);
-        assert!(pane.imp().columns_button.is_visible());
-        pane.imp().columns_button.emit_clicked();
+        assert!(pane.imp().view_button.is_visible());
+        choose_columns();
         assert_eq!(activated.get(), 1);
         pane.select(1);
-        assert!(!pane.imp().columns_button.is_visible());
+        assert!(!pane.imp().view_button.is_visible());
         assert!(pane.activate_action("grid.columns", None).is_err());
         pane.select(0);
-        pane.imp().columns_button.emit_clicked();
+        choose_columns();
         assert_eq!(activated.get(), 2);
         pane.clear();
-        assert!(!pane.imp().columns_button.is_visible());
+        assert!(!pane.imp().view_button.is_visible());
         assert!(pane.activate_action("grid.columns", None).is_err());
     }
 

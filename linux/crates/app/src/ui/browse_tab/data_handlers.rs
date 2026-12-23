@@ -314,6 +314,5 @@ impl BrowseModel {
         self.refresh_crud_buttons();
         self.sync_pager_buttons();
         self.sync_total_chrome();
-        self.suppress_combo_emit.set(false);
     }
 }

@@ -1,4 +1,4 @@
-use crate::i18n::{gettext, gettext_f, ngettext_f};
+use crate::i18n::{gettext, ngettext_f};
 
 /// Why the grid refuses a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,17 +68,17 @@ pub fn edit_policy(read_only: bool, has_primary_key: bool, has_columns: bool) ->
     }
 }
 
-/// The count shown once several rows are selected. It names the Delete
-/// key only where Delete would act (inventory D12).
-pub fn selection_hint(selected: usize, delete: Result<(), EditRefusal>) -> Option<String> {
+/// The count shown once several rows are selected.
+pub fn selection_hint(selected: usize) -> Option<String> {
     if selected <= 1 {
         return None;
     }
-    let count = selected.to_string();
-    Some(match delete {
-        Ok(()) => gettext_f("{n} selected · press Delete to remove", &[("n", &count)]),
-        Err(_) => ngettext_f("{n} selected", "{n} selected", selected, &[("n", &count)]),
-    })
+    Some(ngettext_f(
+        "{n} selected",
+        "{n} selected",
+        selected,
+        &[("n", &selected.to_string())],
+    ))
 }
 
 #[cfg(test)]
@@ -140,17 +140,9 @@ mod tests {
     }
 
     #[test]
-    fn the_selection_hint_names_delete_only_where_it_acts() {
-        assert_eq!(selection_hint(0, Ok(())), None);
-        assert_eq!(selection_hint(1, Ok(())), None);
-        assert_eq!(
-            selection_hint(3, Ok(())).as_deref(),
-            Some("3 selected · press Delete to remove")
-        );
-        assert_eq!(
-            selection_hint(3, Err(EditRefusal::NoPrimaryKey)).as_deref(),
-            Some("3 selected"),
-            "D12: the hint offered a Delete that was off"
-        );
+    fn the_selection_hint_counts_more_than_one_row() {
+        assert_eq!(selection_hint(0), None);
+        assert_eq!(selection_hint(1), None);
+        assert_eq!(selection_hint(3).as_deref(), Some("3 selected"));
     }
 }

@@ -66,11 +66,6 @@ pub(super) fn describe_buttons(shell: &WorkspaceShell) {
         Some("win.show-sidebar"),
     );
     describe_icon_button(
-        &imp.save_changes_button.get(),
-        &gettext("Save Changes"),
-        Some("table.save"),
-    );
-    describe_icon_button(
         &imp.refresh_page_button.get(),
         &gettext("Refresh Tab"),
         Some("win.refresh-page"),
@@ -635,7 +630,6 @@ impl WorkspaceShell {
     /// The tab on screen changed: its session comes to the front. With
     /// no tab the front stays where it was.
     pub(super) fn follow_selected_page(&self) {
-        self.refresh_save_changes();
         self.refresh_rename_action();
         let Some(page) = self.imp().tab_view.selected_page() else {
             return;
@@ -643,79 +637,6 @@ impl WorkspaceShell {
         self.note_shown_tab();
         if let Some((owner, _)) = self.owner_of(&page) {
             self.set_front(Some(&owner));
-        }
-    }
-
-    fn selected_save_action(&self) -> Option<gio::SimpleAction> {
-        let child = self.imp().tab_view.selected_page()?.child();
-        if let Some(tab) = child.downcast_ref::<crate::ui::browse_tab::BrowseTab>() {
-            return tab.shown_save_action();
-        }
-        if let Some(tab) = child.downcast_ref::<crate::ui::structure_tab::StructureTab>() {
-            return tab.save_action();
-        }
-        child
-            .downcast_ref::<crate::ui::editor::SqlEditor>()?
-            .save_changes_action()
-    }
-
-    pub(super) fn refresh_save_changes(&self) {
-        self.forget_table_view();
-        let imp = self.imp();
-        if let Some(tab) = imp
-            .tab_view
-            .selected_page()
-            .and_then(|page| page.child().downcast::<crate::ui::browse_tab::BrowseTab>().ok())
-        {
-            // Data and Structure save different things, so a switch rebinds.
-            let shell = self.downgrade();
-            let handler = tab.connect_save_action_changed(move |_| {
-                if let Some(shell) = shell.upgrade() {
-                    shell.bind_save_changes();
-                }
-            });
-            imp.save_changes_view.replace(Some((tab.downgrade(), handler)));
-        }
-        self.bind_save_changes();
-    }
-
-    fn forget_table_view(&self) {
-        if let Some((tab, handler)) = self.imp().save_changes_view.take()
-            && let Some(tab) = tab.upgrade()
-        {
-            tab.disconnect(handler);
-        }
-    }
-
-    fn bind_save_changes(&self) {
-        let imp = self.imp();
-        if let Some(binding) = imp.save_changes_binding.take() {
-            binding.unbind();
-        }
-        let Some(action) = imp
-            .window
-            .upgrade()
-            .and_then(|window| window.lookup_action("save-changes"))
-            .and_downcast::<gio::SimpleAction>()
-        else {
-            return;
-        };
-        match self.selected_save_action() {
-            Some(source) => {
-                imp.save_changes_binding.replace(Some(
-                    source
-                        .bind_property("enabled", &action, "enabled")
-                        .sync_create()
-                        .build(),
-                ));
-            }
-            None => action.set_enabled(false),
-        }
-    }
-
-    pub(super) fn save_changes(&self) {
-        if let Some(action) = self.selected_save_action() {
-            action.activate(None);
         }
     }
 
@@ -758,7 +679,6 @@ impl WorkspaceShell {
         }
         // The search reads connections and tables, which this scope does not list.
         imp.table_search_toggle.set_visible(!favorites);
-        imp.refresh_tables_button.set_visible(!favorites);
         if favorites {
             imp.table_search_bar.set_search_mode(false);
             imp.table_search_bar.set_key_capture_widget(None::<&gtk::Widget>);
@@ -771,13 +691,6 @@ impl WorkspaceShell {
 
     fn connect_sidebar_bar(&self) {
         let imp = self.imp();
-        for button in [imp.sidebar_add_button.get(), imp.schema_filter_button.get()] {
-            button.connect_visible_notify(glib::clone!(
-                #[weak(rename_to = shell)]
-                self,
-                move |_| shell.show_sidebar_bar()
-            ));
-        }
         imp.schema_filter_button.set_create_popup_func(glib::clone!(
             #[weak(rename_to = shell)]
             self,
@@ -799,12 +712,11 @@ impl WorkspaceShell {
         )));
     }
 
-    // Its controls act on the tree, which the Saved Queries scope does not list.
+    // Its controls act on the front session's branch of the tree, which the Saved Queries scope does not list.
     fn show_sidebar_bar(&self) {
         let imp = self.imp();
         let tables = imp.scope_toggle.active_name().as_deref() != Some(FAVORITES);
-        let used = imp.sidebar_add_button.is_visible() || imp.schema_filter_button.is_visible();
-        imp.sidebar_bar.set_revealed(tables && used);
+        imp.sidebar_bar.set_revealed(tables && self.front().is_some());
     }
 
     fn follow_favorites(&self) {
@@ -1055,6 +967,7 @@ impl WorkspaceShell {
             }
         }
         self.describe_front();
+        self.show_sidebar_bar();
         self.reload_favorites();
         self.sync_assistant_column();
         self.follow_front_for_new_tabs();
@@ -1184,10 +1097,6 @@ impl WorkspaceShell {
     pub(crate) fn shutdown(&self) {
         let imp = self.imp();
         self.end_rename(true);
-        self.forget_table_view();
-        if let Some(binding) = imp.save_changes_binding.take() {
-            binding.unbind();
-        }
         imp.favorites_generation
             .set(imp.favorites_generation.get().wrapping_add(1));
         imp.favorites_watch.take();
