@@ -5,6 +5,7 @@
 
 import Foundation
 
+import TableProRedisCore
 import TableProSSHConfig
 import TableProSSHTransport
 
@@ -24,6 +25,16 @@ extension DatabaseConnection {
     func isLinked(toSSHProfile profileId: UUID) -> Bool {
         guard case .profile(let linkedId, _) = sshTunnelMode else { return false }
         return linkedId == profileId
+    }
+
+    // Host and Port don't name the server these reach, and no URL can say what does: a file or a socket on an SSH
+    // server, jump hosts, a tunnel that names the server itself, and the node lists of Redis Sentinel and Cluster.
+    var reachesItsServerAnotherWay: Bool {
+        let ssh = resolvedSSHConfig
+        return ssh.forwardsRemoteFile
+            || (ssh.enabled && (sshForwardUnixSocketPath != nil || !ssh.jumpHosts.isEmpty))
+            || enabledTunnelKinds.contains { [.cloudflare, .cloudSQLProxy, .tunnelCommand].contains($0) }
+            || (type == .redis && RedisConnectionMode.resolve(additionalFields: additionalFields) != .standalone)
     }
 
     /// The resolved SSH configuration, derived from `sshTunnelMode`.

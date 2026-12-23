@@ -6,6 +6,7 @@
 import Foundation
 import TableProConnectionLibrary
 import TableProPluginKit
+import TableProSSHConfig
 
 internal enum DatabaseURLConnectionMatch {
     // A socket URL always says localhost, so only the socket file tells two local servers apart.
@@ -18,6 +19,7 @@ internal enum DatabaseURLConnectionMatch {
                     || StoredFilePath.namesSameFile($0, parsed.database)
             } ?? false
         }
+        guard sharesSSHServer(saved: saved, parsed: parsed) else { return false }
         let snapshot = PluginMetadataRegistry.shared.snapshot(for: saved.type)
         if let endpoint = snapshot?.capabilities.serverEndpointFields, parsed.additionalFields[endpoint.hostFieldId] != nil {
             guard saved.activeServerEndpointFields != nil else { return false }
@@ -28,7 +30,21 @@ internal enum DatabaseURLConnectionMatch {
               saved.localSocketFile == parsed.localSocketFile
         else { return false }
         guard parsed.localSocketFile == nil else { return true }
-        return saved.host == parsed.host && (parsed.port == nil || saved.port == parsed.port)
+        guard saved.host == parsed.host else { return false }
+        // Without a password a link that names no port opens the connection on any. The parser reports a written
+        // default port as none too, so a password, which must not reach another server, goes only to the port it means.
+        guard !parsed.password.isEmpty else { return parsed.port == nil || saved.port == parsed.port }
+        return saved.port == parsed.resolvedPort && !saved.reachesItsServerAnotherWay
+    }
+
+    // Behind SSH, `localhost` is another server on each SSH host, and the link's passwords would go to the wrong one.
+    private static func sharesSSHServer(saved: DatabaseConnection, parsed: ParsedConnectionURL) -> Bool {
+        guard let host = parsed.sshHost else { return true }
+        let ssh = saved.resolvedSSHConfig
+        let username = parsed.sshUsername ?? ""
+        return ssh.enabled && ssh.host == host
+            && (ssh.port ?? 22) == (parsed.sshPort ?? 22)
+            && (username.isEmpty || ssh.username == username)
     }
 
     // A saved file connection keeps whatever host and port the form defaulted to, and DuckDB keeps its path in a
