@@ -85,7 +85,7 @@ internal static class MaintenanceDialogs
         var dialog = new ContentDialog
         {
             RequestedTheme = owner.ActualTheme,
-            Title = Strings.Format(TitleKey(operation), subject),
+            Title = Title(operation, subject),
             Content = new ScrollViewer { Content = content, MaxHeight = 480 },
             PrimaryButtonText = Strings.Get("MaintenanceAction"),
             CloseButtonText = Strings.Get("Cancel"),
@@ -189,6 +189,9 @@ internal static class MaintenanceDialogs
         };
         await WindowDialogs.ShowWhenFreeAsync(dialog, owner).ConfigureAwait(true);
     }
+
+    public static string Title(MaintenanceOperation operation, string subject) =>
+        Strings.Format(TitleKey(operation), subject);
 
     private static string TitleKey(MaintenanceOperation operation) => operation switch
     {

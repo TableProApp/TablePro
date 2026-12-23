@@ -82,7 +82,7 @@ public sealed partial class ShellTests
         app.Click(app.Find("PendingSaveButton"), () => app.TryFind("SaveReviewStatements") is not null);
         Assert.Equal("DROP TABLE \"PlaylistTrack\";", app.Find("SaveReviewStatements").Name);
         app.Screenshot("263-pending-save-review");
-        app.PressDialogButton("Execute");
+        app.PressDialogButton("Save");
 
         Assert.True(Retry.WhileFalse(
             () => tree.FindFirstDescendant(condition => condition.ByName("PlaylistTrack")) is null

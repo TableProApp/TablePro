@@ -624,13 +624,17 @@ public sealed partial class QueryTabView
         grid.ScrollIntoView(row, column);
     }
 
-    Task<bool> IResultEditView.ConfirmDiscardForReplaceAsync(ResultReplacement reason) =>
-        RowEditDialogs.ConfirmReloadAsync(Owner, Strings.Get(reason switch
-        {
-            ResultReplacement.Sort => "ReloadDiscardSort",
-            ResultReplacement.Database => "ResultEditDiscardDatabase",
-            _ => "ResultEditDiscardRun",
-        }));
+    Task<SaveBeforeClose> IResultEditView.AskSaveBeforeReplaceAsync(ResultReplacement reason, string table, bool offerSave) =>
+        RowEditDialogs.AskSaveBeforeReloadAsync(
+            Owner,
+            table,
+            Strings.Get(reason switch
+            {
+                ResultReplacement.Sort => "SaveBeforeSort",
+                ResultReplacement.Database => "SaveBeforeDatabase",
+                _ => "SaveBeforeRun",
+            }),
+            offerSave);
 
     Task<bool> IRowEditView.ConfirmDiscardAsync() => RowEditDialogs.ConfirmDiscardAsync(Owner);
 

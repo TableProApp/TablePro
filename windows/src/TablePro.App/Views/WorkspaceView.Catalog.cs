@@ -107,6 +107,15 @@ public sealed partial class WorkspaceView
         _ => null,
     };
 
+    // Only a creation is asked again with its statements.
+    private string ReviewTitle(CatalogChange change)
+    {
+        var name = CreatedName(change) ?? string.Empty;
+        return change.Operation is CatalogOperation.CreateSchema
+            ? Strings.Format("CreateSchemaReviewTitle", name)
+            : Strings.Format(Abilities.Keyspaces ? "CreateKeyspaceReviewTitle" : "CreateDatabaseReviewTitle", name);
+    }
+
     private async Task TruncateAsync(ObjectEntry entry)
     {
         if (_session is not { } session || !CanTruncate(entry))
@@ -228,8 +237,8 @@ public sealed partial class WorkspaceView
         }
     }
 
-    // A creation that Safe Mode asks before is asked once more with the statements, as a save is; the save of waiting
-    // changes asked its own question. True only once the change landed on this window's session.
+    // A creation that Safe Mode asks before is asked once more with the statements; the save of waiting changes asked its
+    // own question. True only once the change landed on this window's session.
     private async Task<bool> RunCatalogChangeAsync(DatabaseSession session, CatalogChange change, string failedTitle) =>
         (await RunCatalogChangeOnceAsync(session, change, failedTitle).ConfigureAwait(true)).Run == CatalogRun.Landed;
 
@@ -254,7 +263,7 @@ public sealed partial class WorkspaceView
         if (change.Gate == SaveGate.Confirm && !change.IsDestructive)
         {
             var statements = change.Statements.Select(statement => new PlannedStatement(statement, [])).ToList();
-            if (!await RowEditDialogs.ConfirmSaveAsync(this, session.Name, statements).ConfigureAwait(true))
+            if (!await RowEditDialogs.ConfirmRunAsync(this, ReviewTitle(change), session.Name, statements).ConfigureAwait(true))
             {
                 return (CatalogRun.NotRun, 0);
             }
