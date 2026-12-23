@@ -26,6 +26,12 @@ struct ConfirmationTextTests {
         #expect(ConfirmationText.deleteConnectionsTitle(["Billing", "Shop", "Logs"]) == "Delete 3 Connections?")
     }
 
+    @Test("Several rows are counted, and one row reads as one")
+    func rowDeletionTitle() {
+        #expect(ConfirmationText.deleteRowsTitle(count: 3, table: "orders") == "Delete 3 Rows from “orders”?")
+        #expect(ConfirmationText.deleteRowsTitle(count: 1, table: "orders") == "Delete Row from “orders”?")
+    }
+
     @Test("A group says where its connections go, and that its subgroups go too")
     func groupDeletionMessage() {
         #expect(ConfirmationText.deleteGroupMessage(deletesSubgroups: false) == "Its connections move to Ungrouped.")

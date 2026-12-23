@@ -7335,6 +7335,34 @@
         }
       }
     },
+    "Clear History for “%@”?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 기록을 지우시겠습니까?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa lịch sử của “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除“%@”的历史？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要清除「%@」的記錄嗎？"
+          }
+        }
+      }
+    },
     "Clear Query" : {
       "localizations" : {
         "ko" : {
@@ -9745,6 +9773,34 @@
         }
       }
     },
+    "Couldn't Reset the Sample Database" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "샘플 데이터베이스를 재설정할 수 없음"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể đặt lại cơ sở dữ liệu mẫu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法重置示例数据库"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法重設範例資料庫"
+          }
+        }
+      }
+    },
     "Count all rows" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -11525,7 +11581,32 @@
       }
     },
     "Delete “%@”?" : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”을(를) 삭제하시겠습니까?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除“%@”？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要刪除「%@」嗎？"
+          }
+        }
+      }
     },
     "Delete %d Connections" : {
       "localizations" : {
@@ -11551,6 +11632,62 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刪除 %d 個連線"
+          }
+        }
+      }
+    },
+    "Delete %d Connections?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 %d개를 삭제하시겠습니까?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa %d kết nối?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 %d 个连接？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要刪除 %d 個連線嗎？"
+          }
+        }
+      }
+    },
+    "Delete %d Rows from “%@”?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%2$@”에서 행 %1$d개를 삭제하시겠습니까?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa %1$d dòng khỏi “%2$@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从“%2$@”中删除 %1$d 行？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要從「%2$@」刪除 %1$d 列嗎？"
           }
         }
       }
@@ -11757,6 +11894,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刪除列"
+          }
+        }
+      }
+    },
+    "Delete Row from “%@”?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”에서 행을 삭제하시겠습니까?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa dòng khỏi “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从“%@”中删除行？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要從「%@」刪除列嗎？"
           }
         }
       }
@@ -12086,6 +12251,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "中斷連線"
+          }
+        }
+      }
+    },
+    "Disconnect from “%@”?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”에서 연결을 해제하시겠습니까?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ngắt kết nối khỏi “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断开与“%@”的连接？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要中斷與「%@」的連線嗎？"
           }
         }
       }
@@ -13620,6 +13813,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "執行"
+          }
+        }
+      }
+    },
+    "Execute Write Query on “%@”?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”에서 쓰기 쿼리를 실행하시겠습니까?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thực thi truy vấn ghi trên “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“%@”上执行写入查询？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要在「%@」上執行寫入查詢嗎？"
           }
         }
       }
@@ -17564,6 +17785,34 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Items in this folder move to the parent level." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 폴더의 항목은 상위 단계로 이동됩니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các mục trong thư mục này được chuyển lên cấp cha."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此文件夹中的项目将移至上一级。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此資料夾中的項目將移至上一層。"
+          }
+        }
+      }
+    },
     "Its changes are saved to the database." : {
 
     },
@@ -17572,6 +17821,34 @@
     },
     "Its connections are kept and move to All Connections." : {
 
+    },
+    "Its connections move to Ungrouped." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹의 연결은 그룹 없음으로 이동됩니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các kết nối trong nhóm được chuyển sang Chưa phân nhóm."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其中的连接将移至“未分组”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其中的連線將移至「未分組」。"
+          }
+        }
+      }
     },
     "Its subgroups are deleted too. Their connections move to Ungrouped." : {
       "localizations" : {
@@ -26766,6 +27043,34 @@
         }
       }
     },
+    "Saved credentials for this connection will be permanently removed." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연결에 저장된 자격 증명이 영구적으로 제거됩니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thông tin đăng nhập đã lưu của kết nối này sẽ bị xóa vĩnh viễn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此连接已保存的凭据将被永久移除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此連線已儲存的憑證將被永久移除。"
+          }
+        }
+      }
+    },
     "Saved passwords can only be exported to an encrypted file." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -32604,6 +32909,34 @@
     "The cursor is not in a statement." : {
 
     },
+    "The damaged history file, which holds queries from every connection, is deleted too. This can't be undone." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 연결의 쿼리가 담긴 손상된 기록 파일도 함께 삭제됩니다. 이 작업은 취소할 수 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp lịch sử bị hỏng, chứa truy vấn của mọi kết nối, cũng bị xóa. Không thể hoàn tác thao tác này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含所有连接查询的已损坏历史文件也会被删除。此操作无法撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含所有連線查詢的已損毀記錄檔案也會一併刪除。此動作無法復原。"
+          }
+        }
+      }
+    },
     "The data could not be compressed." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -33172,6 +33505,34 @@
     },
     "The key %1$@ matched %2$@ rows, so the row was not written." : {
 
+    },
+    "The key of this row is %@. This can't be undone." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 행의 키: %@. 이 작업은 취소할 수 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa của dòng này là %@. Không thể hoàn tác thao tác này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此行的键为 %@。此操作无法撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此列的鍵為 %@。此動作無法復原。"
+          }
+        }
+      }
     },
     "The license text is missing from this build." : {
       "localizations" : {
@@ -35534,6 +35895,34 @@
     "This build of DuckDB does not accept turning off persistent secrets" : {
 
     },
+    "This can't be undone." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 작업은 취소할 수 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể hoàn tác thao tác này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此操作无法撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此動作無法復原。"
+          }
+        }
+      }
+    },
     "This certificate file needs a password. Certificate files exported without one cannot be read on iOS." : {
       "localizations" : {
         "ko" : {
@@ -36742,6 +37131,34 @@
     },
     "This import format does not produce SQL statements" : {
 
+    },
+    "This import will modify data." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 가져오기는 데이터를 변경합니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lần nhập này sẽ thay đổi dữ liệu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此导入将修改数据。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此匯入將會修改資料。"
+          }
+        }
+      }
     },
     "This import will modify data. Are you sure you want to continue?" : {
 

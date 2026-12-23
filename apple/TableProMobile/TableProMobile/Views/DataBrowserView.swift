@@ -252,7 +252,7 @@ struct DataBrowserView: View {
                 .environment(coordinator)
             }
             .confirmationDialog(
-                Text("^[Delete \(pendingSelectionDelete?.locators.count ?? 0) Row](inflect: true) from “\(table.name)”?"),
+                ConfirmationText.deleteRowsTitle(count: pendingSelectionDelete?.locators.count ?? 0, table: table.name),
                 isPresented: Binding(
                     get: { pendingSelectionDelete != nil },
                     set: { if !$0 { pendingSelectionDelete = nil } }

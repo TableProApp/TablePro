@@ -48,6 +48,13 @@ nonisolated enum ConfirmationText {
         String(format: String(localized: "Delete Row from “%@”?"), table)
     }
 
+    // A dialog's title is drawn as plain text, so `^[…](inflect: true)` would show as typed.
+    static func deleteRowsTitle(count: Int, table: String) -> String {
+        count == 1
+            ? deleteRowTitle(table: table)
+            : String(format: String(localized: "Delete %d Rows from “%@”?"), count, table)
+    }
+
     // A table without a key matches a row on every column, so there is no key to name.
     static func deleteRowMessage(key: [(column: String, value: String)]?) -> String {
         guard let key, !key.isEmpty else { return cannotBeUndone }

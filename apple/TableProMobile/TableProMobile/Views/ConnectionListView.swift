@@ -277,15 +277,7 @@ struct ConnectionListView: View {
         } message: { result in
             Text(result.message)
         }
-        .alert(
-            sampleFailure?.title ?? "",
-            isPresented: sampleFailurePresented,
-            presenting: sampleFailure
-        ) { _ in
-            Button(String(localized: "OK")) { sampleFailure = nil }
-        } message: { failure in
-            Text(failure.message)
-        }
+        .sampleDatabaseFailureAlert($sampleFailure)
         .libraryWriteFailureAlert(duplicateFailure, onDismiss: { duplicateFailure = nil }, closeForm: {})
         .alert(refusal?.title ?? "", isPresented: refusalPresented, presenting: refusal) { _ in
             Button(String(localized: "OK")) { presenter.refusedConnectionId = nil }
@@ -1042,13 +1034,6 @@ struct ConnectionListView: View {
         Binding(
             get: { importResult != nil },
             set: { if !$0 { importResult = nil } }
-        )
-    }
-
-    private var sampleFailurePresented: Binding<Bool> {
-        Binding(
-            get: { sampleFailure != nil },
-            set: { if !$0 { sampleFailure = nil } }
         )
     }
 
