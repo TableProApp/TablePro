@@ -26,10 +26,9 @@ public sealed partial class ObjectSidebar : UserControl
     private WorkspaceDatabase _database = null!;
     private PendingCatalogChanges _pending = null!;
     private DatabaseSession? _session;
-    private ObjectCatalog? _everyObject;
-    private int _catalogGeneration;
+    private Task<ObjectCatalog>? _everyObject;
 
-    // The core keeps every schema's list apart from those a refresh reads, so the next filter reads it again.
+    // The core keeps every schema's list apart from those a refresh reads, so after one the filter reads it again.
     private bool _staleCatalog;
     private int _filterGeneration;
     private CancellationTokenSource? _filtering;
@@ -67,6 +66,7 @@ public sealed partial class ObjectSidebar : UserControl
     {
         _session = session;
         ForgetCatalog();
+        _staleCatalog = false;
         ShowDatabase();
     }
 
@@ -88,15 +88,14 @@ public sealed partial class ObjectSidebar : UserControl
         ForgetCatalog();
     }
 
-    internal Task LoadAsync() => LoadTreeAsync();
+    internal async Task LoadAsync() => await LoadTreeAsync().ConfigureAwait(true);
 
     internal async Task RefreshAsync()
     {
         ForgetCatalog();
         _staleCatalog = true;
-        await LoadTreeAsync(refresh: true).ConfigureAwait(true);
-        // The list was read from the catalog the refresh dropped.
-        if (_session is not null && ObjectFilter.Text.Length > 0)
+        // The list was read from the catalog the refresh dropped; a load another took over leaves the list to that one.
+        if (await LoadTreeAsync(refresh: true).ConfigureAwait(true) && ObjectFilter.Text.Length > 0)
         {
             await FilterAsync(ObjectFilter.Text).ConfigureAwait(true);
         }
@@ -125,12 +124,12 @@ public sealed partial class ObjectSidebar : UserControl
     // A read can outlast the workspace's session: a disconnect replaces it, and the last holder disposes it.
     private bool Holds(DatabaseSession session) => ReferenceEquals(_session, session);
 
-    private async Task LoadTreeAsync(bool refresh = false)
+    private async Task<bool> LoadTreeAsync(bool refresh = false)
     {
         var session = _session;
         if (session is null)
         {
-            return;
+            return false;
         }
 
         // Each load clears the tree before it adds, so a refresh pressed again ends the load still running.
@@ -160,6 +159,8 @@ public sealed partial class ObjectSidebar : UserControl
             var listedSchema = Objects.FirstOrDefault()?.Schema;
             ClearRows(Objects);
             SingleSchema = shown.Count <= 1;
+            // A filter typed while the schemas were read may have read the other scope.
+            ForgetCatalog();
             if (SingleSchema)
             {
                 var objects = refresh
@@ -182,7 +183,7 @@ public sealed partial class ObjectSidebar : UserControl
 
                 OpenRows(Objects);
                 SelectFollowed();
-                return;
+                return true;
             }
 
             // A second schema puts schema rows above the folders, and the schema they listed stays open.
@@ -212,6 +213,7 @@ public sealed partial class ObjectSidebar : UserControl
 
             OpenRows(Objects);
             SelectFollowed();
+            return true;
         }
         catch (Exception exception) when (loading.IsCancellationRequested
             && exception is OperationCanceledException or TableProException)
@@ -229,6 +231,8 @@ public sealed partial class ObjectSidebar : UserControl
                 _loadingTree = null;
             }
         }
+
+        return false;
     }
 
     // A bound TreeViewItem.IsExpanded is overwritten when the row joins the tree, so a row opens once it has loaded.

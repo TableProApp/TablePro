@@ -35,8 +35,7 @@ public sealed partial class WorkspaceView
         if (!ObjectsVisible)
         {
             _filterWaitsForPane = true;
-            _layout.ShowObjects();
-            ApplyLayout();
+            ShowObjects();
         }
 
         Sidebar.FocusFilter();
@@ -50,13 +49,17 @@ public sealed partial class WorkspaceView
             return;
         }
 
+        ShowObjects();
+        _ = Sidebar.ShowDatabaseMenuAsync();
+    }
+
+    private void ShowObjects()
+    {
         if (!ObjectsVisible)
         {
             _layout.ShowObjects();
             ApplyLayout();
         }
-
-        _ = Sidebar.ShowDatabaseMenuAsync();
     }
 
     private void WatchPanes()

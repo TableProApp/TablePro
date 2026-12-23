@@ -281,6 +281,18 @@ public sealed class WorkspaceTabsTests
     }
 
     [Fact]
+    public async Task EveryTabOneCommandClosesCanBeReopened()
+    {
+        var kept = new FakeTab("Query 0");
+        _strip.Tabs.Add(kept);
+        _strip.Tabs.AddRange(Enumerable.Range(1, ClosedTabs.Limit + 5).Select(number => new FakeTab($"Query {number}")));
+
+        await _tabs.CloseOthersAsync(kept);
+
+        Assert.Equal(ClosedTabs.Limit + 5, _tabs.ClosedCount);
+    }
+
+    [Fact]
     public async Task ATabThatIsClosingClosesNoOthers()
     {
         var held = new FakeTab("Query 1") { Transaction = TransactionState.InTransaction };

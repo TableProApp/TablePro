@@ -242,8 +242,9 @@ public sealed class WorkspaceTabs<TItem>
     }
 
     // One at a time, since each may ask; a tab that stays ends the rest. One already closing, or gone meanwhile, is passed.
-    private async Task CloseEachAsync(IReadOnlyList<TItem> items)
+    private async Task CloseEachAsync(List<TItem> items)
     {
+        _closed.KeepRoomFor(items.Count);
         foreach (var item in items)
         {
             if (_closing.Contains(item) || IndexOf(item) < 0)

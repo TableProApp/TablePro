@@ -34,28 +34,19 @@ public sealed partial class ObjectSidebar
         _filtering = filtering;
         try
         {
-            var catalog = _everyObject;
-            while (catalog is null)
+            // A refresh during the read drops the catalog, so the one it reads next is the one to scan.
+            Task<ObjectCatalog> reading;
+            ObjectCatalog catalog;
+            do
             {
-                var reading = _catalogGeneration;
-                var scope = SingleSchema ? ObjectScope.DefaultSchema : ObjectScope.AllSchemas;
-                var objects = _staleCatalog
-                    ? await session.RefreshObjectsAsync(scope).ConfigureAwait(true)
-                    : await session.GetObjectsAsync(scope).ConfigureAwait(true);
-                var culture = CultureInfo.CurrentCulture;
-                var read = await Task.Run(() => new ObjectCatalog(objects, culture)).ConfigureAwait(true);
+                reading = _everyObject ??= ReadCatalogAsync(session);
+                catalog = await reading.ConfigureAwait(true);
                 if (filtering.IsCancellationRequested || !ReferenceEquals(_session, session))
                 {
                     return;
                 }
-
-                // A refresh during the read dropped the catalog, so the one it reads now is the one to keep.
-                if (reading == _catalogGeneration)
-                {
-                    catalog = _everyObject ??= read;
-                    _staleCatalog = false;
-                }
             }
+            while (!ReferenceEquals(reading, _everyObject));
 
             // Typing on while the catalog loads leaves only the newest text to show.
             if (generation != _filterGeneration)
@@ -82,6 +73,17 @@ public sealed partial class ObjectSidebar
         }
         catch (TableProException exception)
         {
+            if (_everyObject is { IsFaulted: true })
+            {
+                _everyObject = null;
+            }
+
+            // Every keystroke waits on one read, so only the newest says it failed.
+            if (generation != _filterGeneration)
+            {
+                return;
+            }
+
             ShowListMessage(Strings.Error(exception.Error));
         }
         finally
@@ -93,11 +95,18 @@ public sealed partial class ObjectSidebar
         }
     }
 
-    private void ForgetCatalog()
+    // One read for every keystroke that comes while it runs.
+    private async Task<ObjectCatalog> ReadCatalogAsync(DatabaseSession session)
     {
-        _everyObject = null;
-        _catalogGeneration++;
+        var scope = SingleSchema ? ObjectScope.DefaultSchema : ObjectScope.AllSchemas;
+        var objects = _staleCatalog
+            ? await session.RefreshObjectsAsync(scope).ConfigureAwait(true)
+            : await session.GetObjectsAsync(scope).ConfigureAwait(true);
+        var culture = CultureInfo.CurrentCulture;
+        return await Task.Run(() => new ObjectCatalog(objects, culture)).ConfigureAwait(true);
     }
+
+    private void ForgetCatalog() => _everyObject = null;
 
     private void OnBackToTree(object sender, RoutedEventArgs e)
     {

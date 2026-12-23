@@ -112,6 +112,7 @@ public sealed partial class WorkspaceView
                 PickDatabase(session, database);
                 break;
             case PaletteItemKind.Schema when item.Payload is { } schema:
+                ShowObjects();
                 Sidebar.RevealSchema(schema);
                 break;
             default:
