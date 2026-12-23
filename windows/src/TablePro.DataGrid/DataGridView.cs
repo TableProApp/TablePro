@@ -821,7 +821,11 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         ClearCellTip();
         // As when the editor loses focus, so text typed into a grid that leaves the window still reaches the host.
         CommitOrCancel(refocus: false);
-        foreach (var rows in new[] { _rowsLayout.Realized.Values, _frozenRowsLayout.Realized.Values, _rowPool.Pooled, _frozenRowPool.Pooled })
+        foreach (var rows in new[]
+        {
+            _rowsLayout.Realized.Values, _frozenRowsLayout.Realized.Values,
+            _rowsLayout.Replaced, _frozenRowsLayout.Replaced, _rowPool.Pooled, _frozenRowPool.Pooled,
+        })
         {
             foreach (var row in rows)
             {

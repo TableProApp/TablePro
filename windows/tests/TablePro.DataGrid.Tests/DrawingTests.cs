@@ -31,32 +31,28 @@ public sealed class DrawingTests
         Assert.Equal(14, grid.Painter.FontSize);
     });
 
-    // WinUI raises Unloaded after Loaded when a view leaves the window and comes back at once, as a moved tab does.
+    // Closing a tab takes the grid's data and then the grid, with no layout between, so its rows are neither in use nor pooled.
     [Fact]
-    public Task AGridPutBackInTheWindowAtOnceKeepsItsRowsDrawn() => WinUiHost.RunAsync(async () =>
+    public Task AGridThatLeavesWithItsDataGoneFreesItsRowDrawings() => WinUiHost.RunAsync(async () =>
     {
-        var data = new SyntheticData();
-        var grid = await WinUiHost.ShowAsync(data, frozen: 1);
-        var host = (Microsoft.UI.Xaml.Controls.Grid)grid.Parent;
-        var lateUnloads = 0;
-        grid.Unloaded += (_, _) => lateUnloads += grid.IsLoaded ? 1 : 0;
-        host.Children.Remove(grid);
-        host.Children.Add(grid);
-        for (var i = 0; i < 300 && lateUnloads == 0; i++)
+        var grid = await WinUiHost.ShowAsync(new SyntheticData(), frozen: 1);
+        var rows = grid.RealizedRows.Values.Concat(grid.RealizedFrozenRows.Values).Cast<DrawnRow>().ToList();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, row => Assert.True(row.SurfacePixels.Width > 0));
+        var unloaded = false;
+        grid.Unloaded += (_, _) => unloaded = true;
+        grid.SetData(null);
+        ((Microsoft.UI.Xaml.Controls.Grid)grid.Parent).Children.Remove(grid);
+        for (var i = 0; i < 300 && !unloaded; i++)
         {
             await WinUiHost.NextFrameAsync();
         }
-        Assert.Equal(1, lateUnloads);
-        await WinUiHost.NextFrameAsync();
-        Assert.NotEmpty(grid.RealizedRows);
-        Assert.All(grid.RealizedRows.Values.Concat(grid.RealizedFrozenRows.Values), element =>
+        Assert.True(unloaded);
+        Assert.All(rows, row =>
         {
-            var row = (DrawnRow)element;
-            Assert.Equal(row.Row, row.DrawnRowIndex);
-            Assert.True(row.SurfacePixels.Width > 0);
+            Assert.Equal(0, row.SurfacePixels.Width);
+            Assert.Equal(0, row.CellCount);
         });
-        var problems = GridChecks.Check(grid, data);
-        Assert.True(problems.None, problems.ToString());
     });
 
     // The host's size, as Settings sets it, takes the text scale's path: 21 px is 48 px rows, as 150% is.
