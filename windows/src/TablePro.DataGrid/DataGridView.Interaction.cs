@@ -428,6 +428,12 @@ public sealed partial class DataGridView
             e.Handled = true;
             return;
         }
+        if (e.Key == VirtualKey.Escape && OpenRefusal is not null)
+        {
+            CloseRefusal();
+            e.Handled = true;
+            return;
+        }
         if (HandleKey(e.Key, IsDown(VirtualKey.Control), IsDown(VirtualKey.Shift)))
         {
             e.Handled = true;
@@ -630,6 +636,7 @@ public sealed partial class DataGridView
 
     private void RaiseFocusChanged()
     {
+        CloseRefusal();
         FocusedCellChanged?.Invoke(this, EventArgs.Empty);
         if (FocusState != FocusState.Unfocused && AutomationPeer.ListenerExists(AutomationEvents.AutomationFocusChanged)
             && FrameworkElementAutomationPeer.CreatePeerForElement(this) is DataGridAutomationPeer peer)

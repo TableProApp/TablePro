@@ -28,6 +28,23 @@ public static class AdaptiveLayout
 
     public static bool FormStatusBeside(double footerWidth) => footerWidth >= FormStatusBesideFrom;
 
+    // Each part as wide as it asks while they all fit; past that, the widest ones share what the others leave.
+    public static IReadOnlyList<double> ShareWidth(double available, IReadOnlyList<double> wanted)
+    {
+        ArgumentNullException.ThrowIfNull(wanted);
+        var widths = new double[wanted.Count];
+        var left = Math.Max(0, available);
+        var waiting = wanted.Count;
+        foreach (var part in Enumerable.Range(0, wanted.Count).OrderBy(part => wanted[part]))
+        {
+            widths[part] = Math.Min(wanted[part], left / waiting);
+            left -= widths[part];
+            waiting--;
+        }
+
+        return widths;
+    }
+
     public static PalettePlace Palette(double windowWidth, double windowHeight)
     {
         var width = Math.Clamp(windowWidth - (2 * PaletteMargin), 0, PaletteWidth);

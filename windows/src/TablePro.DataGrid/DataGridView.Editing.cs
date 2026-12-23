@@ -103,6 +103,7 @@ public sealed partial class DataGridView
         {
             return;
         }
+        CloseRefusal();
         var args = new GridEditStartingEventArgs(row, column, _cache.ReadWhole(row, column) ?? string.Empty, inPlace);
         CellEditStarting?.Invoke(this, args);
         // A TextBox cannot hold NUL, so such a value would come back changed.
@@ -124,6 +125,7 @@ public sealed partial class DataGridView
     public void EditsChanged()
     {
         ClearCellTip();
+        CloseRefusal();
         if (_data is null)
         {
             return;
