@@ -6608,6 +6608,9 @@
         }
       }
     },
+    "%@ is left out" : {
+
+    },
     "%@ is left with no unique index a concurrent refresh can use, so REFRESH MATERIALIZED VIEW CONCURRENTLY fails on it." : {
       "localizations" : {
         "fr" : {
@@ -6673,6 +6676,9 @@
     "%@ is no longer a view, so it was not renamed." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "%@ is no longer computed, so a row that never stored its value loses it." : {
+
     },
     "%@ is not a consistency level this connection can use. Pick one in the connection's Consistency setting." : {
       "extractionState" : "manual",
@@ -7569,6 +7575,9 @@
           }
         }
       }
+    },
+    "%@ no longer keeps its own values, so the ones it holds can be lost." : {
+
     },
     "%@ no longer stores its INCLUDE columns" : {
       "localizations" : {
@@ -59195,6 +59204,10 @@
     },
     "clickhouse Exited" : {
 
+    },
+    "ClickHouse hides a secret in the expression of %@, so the column cannot be written from it. Create the column in SQL instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "ClickHouse returned HTTP %lld." : {
       "extractionState" : "manual",
@@ -136605,6 +136618,9 @@
 
     },
     "It now has your keys." : {
+
+    },
+    "It only passes a value on while a row is written, so the table holds nothing to copy." : {
 
     },
     "It runs on its own connection, so it can wait until you commit or roll back the open transaction." : {
@@ -268615,6 +268631,9 @@
     "the server closed the connection" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "The server computes %@ again for every copied row, so a value such as now() changes." : {
+
     },
     "The server computes this column, so it is left out." : {
 
