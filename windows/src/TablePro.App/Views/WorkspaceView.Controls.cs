@@ -18,6 +18,7 @@ public sealed partial class WorkspaceView : IObjectCommands
         Notices.TabRequested += (_, target) => _tabManager.SelectedIndex = target;
         Activity.Attach(_activity);
         _activity.Changed += (_, _) => CommandsChanged?.Invoke(this, EventArgs.Empty);
+        CommandsChanged += (_, _) => Sidebar.ShowEmpty();
         Status.CancelRequested += (_, _) => _connection.CancelConnect();
         Status.RetryRequested += async (_, _) => await _connection.ConnectAsync(byPerson: true).ConfigureAwait(true);
         Status.EditRequested += (_, _) => EditRequested?.Invoke(this, EventArgs.Empty);

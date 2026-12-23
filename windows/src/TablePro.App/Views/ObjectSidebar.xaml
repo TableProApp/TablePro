@@ -12,6 +12,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -23,10 +24,14 @@
             AutomationProperties.AutomationId="DatabaseButton"
             Click="OnDatabaseButtonClick"
             Visibility="Collapsed">
-            <StackPanel Orientation="Horizontal" Spacing="8">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
                 <FontIcon FontSize="14" Glyph="&#xE1D3;" />
-                <TextBlock x:Name="DatabaseButtonText" TextTrimming="CharacterEllipsis" />
-            </StackPanel>
+                <TextBlock x:Name="DatabaseButtonText" Grid.Column="1" TextTrimming="CharacterEllipsis" />
+            </Grid>
         </DropDownButton>
 
         <BreadcrumbBar
@@ -63,10 +68,28 @@
                 TextTrimming="CharacterEllipsis" />
         </Grid>
 
+        <InfoBar
+            x:Name="ReadErrorBar"
+            Grid.Row="4"
+            Margin="8,0,8,4"
+            AutomationProperties.AutomationId="ObjectsErrorBar"
+            Closed="OnReadErrorBarClosed"
+            IsOpen="False"
+            Severity="Error"
+            Visibility="Collapsed">
+            <InfoBar.ActionButton>
+                <Button
+                    x:Uid="ObjectsTryAgainButton"
+                    x:Name="ObjectsTryAgainButton"
+                    AutomationProperties.AutomationId="ObjectsTryAgainButton"
+                    Click="OnTryAgain" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+
         <TreeView
             x:Name="ObjectTree"
             x:Uid="ObjectTree"
-            Grid.Row="4"
+            Grid.Row="5"
             AutomationProperties.AutomationId="ObjectTree"
             CanDragItems="False"
             CanReorderItems="False"
@@ -83,23 +106,30 @@
                         Loaded="OnObjectRowLoaded"
                         HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
                         ItemsSource="{x:Bind Children}">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Grid ColumnSpacing="8" HorizontalAlignment="Left">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <Viewbox Width="16" Height="16" AutomationProperties.AccessibilityView="Raw">
                                 <SymbolIcon Symbol="{x:Bind Icon}" />
                             </Viewbox>
-                            <TextBlock Text="{x:Bind Title}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" VerticalAlignment="Center" />
+                            <!-- One text, so the detail is cut before the name. A line break between the runs would show as a space. -->
                             <TextBlock
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="{x:Bind Detail}"
-                                VerticalAlignment="Center" />
+                                Grid.Column="1"
+                                local:CutText.Tip="{x:Bind AccessibleName, Mode=OneWay}"
+                                TextTrimming="CharacterEllipsis"
+                                VerticalAlignment="Center"><Run Text="{x:Bind Title}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" /><Run Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind DetailAfterTitle}" /></TextBlock>
                             <FontIcon
+                                Grid.Column="2"
                                 FontSize="12"
                                 Foreground="{ThemeResource SystemFillColorCautionBrush}"
                                 Glyph="{x:Bind PendingGlyph, Mode=OneWay}"
                                 ToolTipService.ToolTip="{x:Bind PendingTip, Mode=OneWay}"
                                 VerticalAlignment="Center"
                                 Visibility="{x:Bind PendingVisibility, Mode=OneWay}" />
-                        </StackPanel>
+                        </Grid>
                     </TreeViewItem>
                 </DataTemplate>
             </TreeView.ItemTemplate>
@@ -108,7 +138,7 @@
         <ListView
             x:Name="ObjectList"
             x:Uid="ObjectList"
-            Grid.Row="4"
+            Grid.Row="5"
             AutomationProperties.AutomationId="ObjectList"
             ContextRequested="OnObjectListContextRequested"
             IsItemClickEnabled="True"
@@ -117,33 +147,67 @@
             Visibility="Collapsed">
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:ObjectNode">
-                    <StackPanel Orientation="Horizontal" Spacing="8" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}">
+                    <Grid ColumnSpacing="8" HorizontalAlignment="Left" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <Viewbox Width="16" Height="16" AutomationProperties.AccessibilityView="Raw">
                             <SymbolIcon Symbol="{x:Bind Icon}" />
                         </Viewbox>
-                        <TextBlock Text="{x:Bind Title}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" VerticalAlignment="Center" />
+                        <!-- One text, so the detail is cut before the name. A line break between the runs would show as a space. -->
                         <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="{x:Bind Detail}"
-                            VerticalAlignment="Center" />
+                            Grid.Column="1"
+                            local:CutText.Tip="{x:Bind AccessibleName, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis"
+                            VerticalAlignment="Center"><Run Text="{x:Bind Title}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" /><Run Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind DetailAfterTitle}" /></TextBlock>
                         <FontIcon
+                            Grid.Column="2"
                             FontSize="12"
                             Foreground="{ThemeResource SystemFillColorCautionBrush}"
                             Glyph="{x:Bind PendingGlyph, Mode=OneWay}"
                             ToolTipService.ToolTip="{x:Bind PendingTip, Mode=OneWay}"
                             VerticalAlignment="Center"
                             Visibility="{x:Bind PendingVisibility, Mode=OneWay}" />
-                    </StackPanel>
+                    </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>
 
         <TextBlock
             x:Name="NoMatchesText"
-            Grid.Row="4"
+            Grid.Row="5"
             Margin="16"
             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
             TextWrapping="Wrap"
+            Visibility="Collapsed" />
+
+        <StackPanel
+            x:Name="EmptyPanel"
+            Grid.Row="5"
+            Margin="16"
+            VerticalAlignment="Top"
+            Spacing="12"
+            Visibility="Collapsed">
+            <TextBlock
+                x:Uid="ObjectsEmptyText"
+                AutomationProperties.AutomationId="ObjectsEmptyText"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap" />
+            <Button
+                x:Uid="ObjectsNewTableButton"
+                x:Name="ObjectsNewTableButton"
+                AutomationProperties.AutomationId="ObjectsNewTableButton"
+                Click="OnNewTable" />
+        </StackPanel>
+
+        <ProgressBar
+            x:Name="ReadProgress"
+            x:Uid="ObjectsReadProgress"
+            Grid.Row="5"
+            VerticalAlignment="Top"
+            AutomationProperties.AutomationId="ObjectsReadProgress"
             Visibility="Collapsed" />
     </Grid>
 </UserControl>
