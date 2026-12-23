@@ -2883,6 +2883,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "“%@” May Still Be Running" : {
+
+    },
     "“%@” now holds the current result of its query." : {
       "localizations" : {
         "fr" : {
@@ -52328,6 +52331,9 @@
         }
       }
     },
+    "Change to %@?" : {
+
+    },
     "Change Type" : {
       "localizations" : {
         "fr" : {
@@ -66724,6 +66730,9 @@
         }
       }
     },
+    "Confirm “%@” Again?" : {
+
+    },
     "Confirm %@" : {
 
     },
@@ -77219,6 +77228,9 @@
         }
       }
     },
+    "Couldn't Connect to “%@”" : {
+
+    },
     "Couldn't Copy DDL" : {
       "localizations" : {
         "fr" : {
@@ -81335,6 +81347,9 @@
         }
       }
     },
+    "Couldn't Save the Change" : {
+
+    },
     "Couldn't Save the Command" : {
       "localizations" : {
         "fr" : {
@@ -82125,7 +82140,13 @@
     "Couldn't Update the Finding History" : {
 
     },
+    "Couldn't Use the Avro Schema" : {
+
+    },
     "Couldn't Use the New Team Key" : {
+
+    },
+    "Couldn't Use the Protobuf Schema" : {
 
     },
     "Couldn't Write the Statements" : {
@@ -91131,6 +91152,9 @@
         }
       }
     },
+    "Delete %lld Connections?" : {
+
+    },
     "Delete %lld rows from %@?" : {
       "localizations" : {
         "en" : {
@@ -92876,6 +92900,9 @@
       }
     },
     "Delete the tag “%@”?" : {
+
+    },
+    "Delete the Tag “%@”?" : {
 
     },
     "Delete Theme" : {
@@ -97115,6 +97142,9 @@
           }
         }
       }
+    },
+    "Don't Confirm “%@”" : {
+
     },
     "Don't Confirm %@" : {
 
@@ -108931,6 +108961,18 @@
           }
         }
       }
+    },
+    "Exclude “%@” from iCloud Sync?" : {
+
+    },
+    "Exclude “%@” from TablePro Sync?" : {
+
+    },
+    "Exclude %lld Connections from iCloud Sync?" : {
+
+    },
+    "Exclude %lld Connections from TablePro Sync?" : {
+
     },
     "Exclude DEFINER clauses" : {
       "extractionState" : "stale",
@@ -137379,6 +137421,9 @@
     "Its connections are kept and move to All Connections." : {
 
     },
+    "Its connections move to the top level." : {
+
+    },
     "Its definition is written in %1$@'s own SQL, which %2$@ does not parse." : {
       "localizations" : {
         "fr" : {
@@ -137632,6 +137677,9 @@
         }
       }
     },
+    "Its subgroups are deleted too, and all their connections move to the top level." : {
+
+    },
     "Its table could not be created, so this trigger was left out." : {
 
     },
@@ -137674,6 +137722,9 @@
           }
         }
       }
+    },
+    "Its token is revoked, and its running requests are cancelled." : {
+
     },
     "its trigger %@ could not be read, so the table is left out" : {
       "extractionState" : "manual",
@@ -194121,6 +194172,16 @@
         }
       }
     },
+    "Publish “%@” to Your Team?" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publier « %@ » pour votre équipe ?"
+          }
+        }
+      }
+    },
     "Publish %d Connections to Team Catalog…" : {
       "localizations" : {
         "fr" : {
@@ -194205,6 +194266,16 @@
       }
     },
     "Publish %d connections to your team?" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publier %d connexions pour votre équipe ?"
+          }
+        }
+      }
+    },
+    "Publish %d Connections to Your Team?" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -194300,6 +194371,46 @@
       }
     },
     "Publish saved queries to your team?" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publier les requêtes enregistrées pour votre équipe ?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 쿼리를 팀에 게시하시겠습니까?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıtlı sorgular takımınıza yayınlansın mı?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xuất bản các truy vấn đã lưu cho nhóm của bạn?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要将已保存的查询发布给团队吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要將已儲存的查詢發佈給團隊嗎？"
+          }
+        }
+      }
+    },
+    "Publish Saved Queries to Your Team?" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -204925,6 +205036,9 @@
         }
       }
     },
+    "Remove TablePro from “%@”?" : {
+
+    },
     "Remove TablePro from %@?" : {
 
     },
@@ -207567,6 +207681,46 @@
       }
     },
     "Reset all settings?" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser tous les réglages ?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 설정을 재설정하시겠습니까?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm ayarlar sıfırlansın mı?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đặt lại tất cả cài đặt?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要重置所有设置吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要重設所有設定嗎？"
+          }
+        }
+      }
+    },
+    "Reset All Settings?" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -219819,6 +219973,12 @@
       }
     },
     "Saved queries import for every connection, in a folder named “%@”." : {
+
+    },
+    "Saved queries linked to these connections are deleted too. This can’t be undone." : {
+
+    },
+    "Saved queries linked to this connection are deleted too. This can’t be undone." : {
 
     },
     "Saved Queries Were Damaged" : {
@@ -269397,6 +269557,9 @@
     "The sequence for %@ runs past the largest number it can hold." : {
 
     },
+    "The server and its token are removed from this Mac. Sessions lose its tools." : {
+
+    },
     "The server and TablePro could not agree on a TLS cipher or protocol version." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -274647,6 +274810,9 @@
 
     },
     "They Don't Match" : {
+
+    },
+    "They stay on this Mac and stop syncing to your other devices." : {
 
     },
     "They're compared on the rows they hold. A row past the cap can show as only on one side." : {
@@ -280500,6 +280666,9 @@
     "This record's id reads like a UUID, array or object id, so its text does not say which record it is. Open the table to edit it, or use a query." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "This removes: %@." : {
+
     },
     "This replaces %@ on this Mac." : {
 
