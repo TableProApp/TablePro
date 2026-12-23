@@ -106,7 +106,8 @@ A beta gets no `CHANGELOG.md` section: its notes are a towncrier draft of the fr
 ### Notes
 
 - `assemble` builds the section from `changelog.d/`, credits outside authors and deletes the fragments. It needs the towncrier venv (root `RELEASING.md`, Notes).
-- The lead, X.Y.0 only, is at most 6 plain lines, none starting with `#` or `- `, naming what a reader would change their behavior over. What's New, the Sparkle notes and the Telegram post then show only the lead.
+- The lead, X.Y.0 only, is at most 6 lines, naming what a reader would change their behavior over. What's New, the Sparkle notes and the Telegram post then show only the lead.
+- Each lead line is a row in What's New: `**SQL editor.** Find uses the macOS find bar. <!-- symbol: magnifyingglass -->`. The bold title ends with a period, one short sentence follows, and the comment names an SF Symbol that macOS 13 has. `notes.py` leaves the comment out everywhere else.
 
 ## Forward-port
 

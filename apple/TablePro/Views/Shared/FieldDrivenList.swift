@@ -98,7 +98,7 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
         tableView.backgroundColor = .clear
         tableView.allowsMultipleSelection = allowsMultipleSelection
         tableView.allowsEmptySelection = true
-        tableView.intercellSpacing = NSSize(width: 0, height: 2)
+        tableView.intercellSpacing = NSSize(width: 0, height: FieldDrivenListSizing.rowSpacing)
         tableView.style = usesSourceListStyle ? .sourceList : .inset
         tableView.floatsGroupRows = false
         tableView.target = context.coordinator

@@ -41,7 +41,6 @@ internal final class ToolbarSwitcherPresenter {
         anchoredTo identifier: NSToolbarItem.Identifier?,
         hiddenBy visibility: ToolbarVisibility?,
         subject: Subject,
-        contentSize: NSSize?,
         @ViewBuilder content: (_ dismiss: @escaping () -> Void) -> some View
     ) {
         if isPresenting {
@@ -59,7 +58,6 @@ internal final class ToolbarSwitcherPresenter {
             let shown = PopoverPresenter.show(
                 relativeTo: item,
                 in: window,
-                contentSize: contentSize,
                 behavior: .transient,
                 content: content
             )

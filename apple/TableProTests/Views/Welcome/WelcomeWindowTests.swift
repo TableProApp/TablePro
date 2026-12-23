@@ -55,6 +55,18 @@ struct WelcomeWindowTests {
         #expect(!sidebar.isCollapsed)
     }
 
+    @Test("The empty list takes over the panel's commands only while the panel is hidden")
+    func listKnowsWhenThePanelIsHidden() {
+        layOut(width: 900)
+        #expect(!fixture.viewModel.isActionsPanelHidden)
+
+        layOut(width: 700)
+        #expect(fixture.viewModel.isActionsPanelHidden)
+
+        layOut(width: 900)
+        #expect(!fixture.viewModel.isActionsPanelHidden)
+    }
+
     @Test("Hiding and showing the sidebar keeps the window's width")
     func collapseKeepsTheWindowWidth() {
         layOut(width: 700)

@@ -18,8 +18,7 @@ extension MainSplitViewController {
             from: view.window,
             anchoredTo: nil,
             hiddenBy: toolbarOwner?.visibility,
-            subject: .connection,
-            contentSize: ConnectionSwitcherPopover.contentSize
+            subject: .connection
         ) { [selectedConnectionId] dismiss in
             ConnectionSwitcherPopover(
                 dismiss: dismiss,
@@ -53,8 +52,7 @@ extension MainSplitViewController {
             from: view.window,
             anchoredTo: nil,
             hiddenBy: toolbarOwner?.visibility,
-            subject: .moveTab(tabId),
-            contentSize: ConnectionSwitcherPopover.contentSize
+            subject: .moveTab(tabId)
         ) { dismiss in
             ConnectionSwitcherPopover(
                 dismiss: dismiss,

@@ -46,7 +46,7 @@ internal struct WelcomeLibraryPane: View {
                 // A short window drops Get Started, whose shortcuts each have a home in the menus or Settings. The
                 // state's own actions stay the same views, so keyboard focus survives the resize.
                 ViewThatFits(in: .vertical) {
-                    WelcomeGetStarted(access: AccountServices.shared.access) { viewModel.openSampleDatabase() }
+                    WelcomeGetStarted(access: AccountServices.shared.access)
                         .padding([.horizontal, .bottom], 24)
                     Color.clear.frame(width: 0, height: 0)
                 }
@@ -83,8 +83,12 @@ internal struct WelcomeLibraryPane: View {
             title: String(localized: "Connect to a Database"),
             message: String(localized: "Add a server or open a database file. You can also try the sample database."),
             systemImage: "cylinder.split.1x2",
-            primary: firstRunAction(WelcomeFirstRunAction.primary),
-            secondary: WelcomeFirstRunAction.secondary(hasImportableApp: viewModel.hasImportableApp).map(firstRunAction)
+            primary: WelcomeFirstRunAction.primary(isActionsPanelHidden: viewModel.isActionsPanelHidden)
+                .map(firstRunAction),
+            secondary: WelcomeFirstRunAction.secondary(
+                isActionsPanelHidden: viewModel.isActionsPanelHidden,
+                hasImportableApp: viewModel.hasImportableApp
+            ).map(firstRunAction)
         )))
     }
 

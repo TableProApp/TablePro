@@ -21,6 +21,8 @@ HEADING = re.compile(
     r"## \[(?P<version>[^\]]+)\](?:\([^)]*\))?"
     r"(?: - (?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2}))?(?P<critical> \[CRITICAL\])?\s*"
 )
+# What only the What's New window reads: the symbol beside a lead line. No other reader of the lead shows it.
+SYMBOL_MARK = re.compile(r"\s*<!--\s*symbol:[^>]*-->")
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 MAINTAINER_ASSOCIATIONS = {"OWNER", "MEMBER"}
 UPDATE_BLOCK = re.compile(r'^<Update label="v([^"]+)"[^\n]*>\n.*?^</Update>$', re.MULTILINE | re.DOTALL)
@@ -38,6 +40,7 @@ class Section(NamedTuple):
     is_critical: bool
     lead: List[str]
     entries: List[str]
+    marked_lead: Tuple[str, ...] = ()
 
     @property
     def body(self) -> str:
@@ -69,12 +72,14 @@ def find_section(changelog: str, version: str) -> Optional[Section]:
     if first_subsection is None:
         first_subsection = len(lines)
     details = HEADING.fullmatch(heading)
+    marked_lead = tuple(line for line in lines[:first_subsection] if line.strip())
     return Section(
         version=version,
         date=details.group("date") if details else None,
         is_critical=bool(details and details.group("critical")),
-        lead=[line for line in lines[:first_subsection] if line.strip()],
+        lead=[SYMBOL_MARK.sub("", line) for line in marked_lead],
         entries=lines[first_subsection:],
+        marked_lead=marked_lead,
     )
 
 
@@ -85,8 +90,8 @@ def whats_new(version: str, changelog: Path, out: Path) -> bool:
             out.unlink()
         return False
     text = f"# TablePro {version}\n"
-    if section.lead:
-        text += "\n" + "\n\n".join(section.lead) + "\n"
+    if section.marked_lead:
+        text += "\n" + "\n\n".join(section.marked_lead) + "\n"
     out.write_text(text, encoding="utf-8")
     return True
 
@@ -198,7 +203,8 @@ def feed(root: Path, version: str, author_of: Callable[[int], Author]) -> str:
 def lead(root: Path, version: str) -> str:
     if _parse(version).is_beta:
         return ""
-    lines = stable_section(root, version).lead
+    # Telegram gets the lead as plain text, where ** would show.
+    lines = [line.replace("**", "") for line in stable_section(root, version).lead]
     return "\n".join(lines) + "\n" if lines else ""
 
 

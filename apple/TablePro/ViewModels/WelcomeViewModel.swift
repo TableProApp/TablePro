@@ -134,6 +134,8 @@ final class WelcomeViewModel: ObservableObject {
     // MARK: - Presentation
 
     @Published private(set) var hasImportableApp = false
+    // Written by the split view, which hides the panel beside the list in a narrow window.
+    @Published var isActionsPanelHidden = false
     @Published var connectionsToDelete: [DatabaseConnection] = []
     @Published var showDeleteConfirmation = false
     @Published var connectionsToExcludeFromSync: [DatabaseConnection] = []

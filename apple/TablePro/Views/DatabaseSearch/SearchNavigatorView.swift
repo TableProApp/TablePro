@@ -143,7 +143,7 @@ private struct SearchNavigatorContent: View {
         .menuAccessibilityLabel(String(localized: "Tables to Search"))
         .popover(isPresented: $showsTablePicker, arrowEdge: .bottom) {
             DatabaseSearchTableListView(session: session)
-                .frame(width: 320, height: 420)
+                .frame(width: DatabaseSearchTableListSizing.width)
         }
     }
 
