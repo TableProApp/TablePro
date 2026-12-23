@@ -1,13 +1,17 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
+use tablepro_core::AiPolicy;
 use tablepro_core::dialect::SqlDialect;
 use tablepro_mcp::{McpHost, OpenOutcome, WriteApproval};
 use tablepro_session::Session;
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::SavedConnection;
 use tablepro_storage::query_history::NewEntry;
+use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 // Asked in the assistant pane, on a thread the core lets block. Model B in ADR 0014:
@@ -15,6 +19,9 @@ use uuid::Uuid;
 #[uniffi::export(callback_interface)]
 pub trait AiApprover: Send + Sync {
     fn approve(&self, request: AiWriteRequest) -> bool;
+
+    // The assistant wants a connection the conversation is not about, whose AI policy asks first.
+    fn approve_connection(&self, request: AiConnectionRequest) -> bool;
 
     // The reply ended before the question was answered, so its card comes down.
     fn withdraw(&self, request_id: u64);
@@ -32,22 +39,64 @@ pub struct AiWriteRequest {
     pub destructive: bool,
 }
 
-// The agent's tool host: the app's MCP bridge for every call, except a write's approval, which the
-// agent routes to the assistant pane so the gate logic in execute_query stays the one home for it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AiConnectionRequest {
+    pub id: u64,
+    pub connection_id: String,
+    pub connection_name: String,
+}
+
+// The agent's tool host: the app's MCP bridge for every call, except the two questions, which the
+// agent routes to the assistant pane so the gate logic in the tools stays the one home for them.
 pub(crate) struct AgentHost {
     inner: Arc<dyn McpHost>,
     approver: Arc<dyn AiApprover>,
     tasks: Tasks,
     requests: AtomicU64,
+    // The user agreed to this one before the conversation started.
+    asked_on: Option<Uuid>,
+    // One answer per connection for the whole reply, a no included, so a model that tries again does not ask again.
+    answers: Mutex<HashMap<Uuid, bool>>,
 }
 
 impl AgentHost {
-    pub(crate) fn new(inner: Arc<dyn McpHost>, approver: Arc<dyn AiApprover>, tasks: Tasks) -> Self {
+    pub(crate) fn new(
+        inner: Arc<dyn McpHost>,
+        approver: Arc<dyn AiApprover>,
+        tasks: Tasks,
+        asked_on: Option<Uuid>,
+    ) -> Self {
         Self {
             inner,
             approver,
             tasks,
             requests: AtomicU64::new(1),
+            asked_on,
+            answers: Mutex::new(HashMap::new()),
+        }
+    }
+
+    // None when `cancel` fired first, and the question then comes down in the pane.
+    async fn ask(
+        &self,
+        id: u64,
+        cancel: &CancellationToken,
+        question: impl FnOnce(&dyn AiApprover) -> bool + Send + 'static,
+    ) -> Option<bool> {
+        if cancel.is_cancelled() {
+            return None;
+        }
+        let approver = self.approver.clone();
+        let asking = self.tasks.spawn_blocking_task(move || question(approver.as_ref()));
+        tokio::select! {
+            biased;
+            answer = asking => Some(answer.unwrap_or(false)),
+            () = cancel.cancelled() => {
+                // The blocking call returns once its question is down, ignored.
+                let approver = self.approver.clone();
+                drop(self.tasks.spawn_blocking_task(move || approver.withdraw(id)));
+                None
+            }
         }
     }
 }
@@ -74,11 +123,33 @@ impl McpHost for AgentHost {
         self.inner.open(connection).await
     }
 
-    async fn approve(&self, approval: WriteApproval) -> bool {
-        if approval.cancel.is_cancelled() {
-            return false;
+    async fn may_use(&self, connection: &SavedConnection, cancel: &CancellationToken) -> bool {
+        if self.asked_on == Some(connection.id) || connection.ai_policy == AiPolicy::Allow {
+            return true;
+        }
+        let mut answers = self.answers.lock().await;
+        if let Some(answer) = answers.get(&connection.id) {
+            return *answer;
         }
         let id = self.requests.fetch_add(1, Ordering::Relaxed);
+        let request = AiConnectionRequest {
+            id,
+            connection_id: connection.id.to_string(),
+            connection_name: connection.name.clone(),
+        };
+        let Some(answer) = self
+            .ask(id, cancel, move |approver| approver.approve_connection(request))
+            .await
+        else {
+            return false;
+        };
+        answers.insert(connection.id, answer);
+        answer
+    }
+
+    async fn approve(&self, approval: WriteApproval) -> bool {
+        let id = self.requests.fetch_add(1, Ordering::Relaxed);
+        let cancel = approval.cancel;
         let request = AiWriteRequest {
             id,
             connection_id: approval.connection_id.to_string(),
@@ -87,20 +158,9 @@ impl McpHost for AgentHost {
             sql: approval.sql,
             destructive: approval.destructive,
         };
-        let approver = self.approver.clone();
-        let asking = {
-            let approver = approver.clone();
-            self.tasks.spawn_blocking_task(move || approver.approve(request))
-        };
-        tokio::select! {
-            biased;
-            answer = asking => answer.unwrap_or(false),
-            () = approval.cancel.cancelled() => {
-                // The question is taken down in the pane; its own blocking call then returns, ignored.
-                drop(self.tasks.spawn_blocking_task(move || approver.withdraw(id)));
-                false
-            }
-        }
+        self.ask(id, &cancel, move |approver| approver.approve(request))
+            .await
+            .unwrap_or(false)
     }
 
     async fn record(&self, entry: NewEntry, dialect: Arc<dyn SqlDialect>) {

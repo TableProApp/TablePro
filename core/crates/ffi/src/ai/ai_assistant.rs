@@ -201,7 +201,7 @@ impl AiAssistant {
     }
 
     // Agent mode: the model runs the 11 MCP tools in rounds until a final answer. `host` opens connections as
-    // the picker does; `approver` answers writes in the assistant pane (ADR 0014). `project_id` scopes the
+    // the picker does; `approver` answers writes, and the use of another connection that asks first, in the pane (ADR 0014). `project_id` scopes the
     // connections the tools see to the one the app shows, None for all. Returns at once, like `reply`.
     #[expect(
         clippy::too_many_arguments,
@@ -236,7 +236,12 @@ impl AiAssistant {
             requests: AtomicU64::new(1),
             project,
         };
-        let agent_host = AgentHost::new(Arc::new(bridge), Arc::from(approver), inner.tasks.clone());
+        let agent_host = AgentHost::new(
+            Arc::new(bridge),
+            Arc::from(approver),
+            inner.tasks.clone(),
+            Uuid::parse_str(&session.id()).ok(),
+        );
         let context = ToolContext {
             host: Arc::new(agent_host),
             connections,

@@ -9,7 +9,7 @@ use tablepro_core::{
     APPLICATION_NAME, ConfigError, ConnectEnvironment, Credentials, DriverError, LivenessPolicy, NetworkTarget,
     TlsFailure,
 };
-use tablepro_net::tls::{TlsSetupError, build_client_config};
+use tablepro_net::tls::{CertificateRequest, TlsSetupError, build_client_config};
 
 use crate::transport_connector::TransportConnector;
 
@@ -129,9 +129,10 @@ pub(crate) fn base_client(
     target: &NetworkTarget,
     liveness: &LivenessPolicy,
     environment: &ConnectEnvironment,
-) -> Result<clickhouse::Client, DriverError> {
+) -> Result<(clickhouse::Client, CertificateRequest), DriverError> {
     let connector = TransportConnector::new(target.transport.clone(), liveness.connect_timeout);
-    let tls = build_client_config(&target.tls).map_err(setup_error)?;
+    let mut tls = build_client_config(&target.tls).map_err(setup_error)?;
+    let certificate_request = tls.as_mut().map(CertificateRequest::watch).unwrap_or_default();
     let mut builder = HyperClient::builder(TokioExecutor::new());
     builder.pool_idle_timeout(POOL_IDLE_TIMEOUT);
     let scheme = if tls.is_some() { "https" } else { "http" };
@@ -159,7 +160,7 @@ pub(crate) fn base_client(
     if let Some(database) = target.database.as_deref().filter(|name| !name.is_empty()) {
         client = client.with_database(database);
     }
-    Ok(client)
+    Ok((client, certificate_request))
 }
 
 /// The URL names the service the transport reaches, not the socket it

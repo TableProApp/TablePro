@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using TablePro.Interop;
 using Windows.System;
 
@@ -403,7 +404,7 @@ public sealed partial class AssistantPane : UserControl
             return null;
         }
 
-        var approver = new AssistantApprover(DispatcherQueue, ApproveWriteAsync);
+        var approver = new AssistantApprover(DispatcherQueue, ApproveWriteAsync, ApproveConnectionAsync);
         return _workbench.Core.Assistant.ReplyAgentic(
             _hooks.Session,
             settings,
@@ -421,12 +422,14 @@ public sealed partial class AssistantPane : UserControl
             await LoadedAsync(withdrawn).ConfigureAwait(true);
         }
 
+        // The agent may write on another connection than the pane's, or in another of its databases.
+        var target = request.Database is { Length: > 0 } database
+            ? Strings.Format("ConnectionInDatabase", request.ConnectionName, database)
+            : request.ConnectionName;
         var body = new StackPanel { Spacing = 8 };
         body.Children.Add(new TextBlock
         {
-            Text = request.Destructive
-                ? Strings.Format("AssistantWriteDestructive", _hooks.ConnectionName)
-                : Strings.Format("AssistantWriteMessage", _hooks.ConnectionName),
+            Text = Strings.Format(request.Destructive ? "AssistantWriteDestructive" : "AssistantWriteMessage", target),
             TextWrapping = TextWrapping.Wrap,
         });
         body.Children.Add(CodeBlock(request.Sql, actions: false));
@@ -441,7 +444,8 @@ public sealed partial class AssistantPane : UserControl
             CloseButtonText = Strings.Get("AssistantWriteDeny"),
             DefaultButton = ContentDialogButton.Close,
         };
-        using var registration = withdrawn.Register(dialog.Hide);
+        // The core withdraws a question on a thread of its own.
+        using var registration = withdrawn.Register(() => DispatcherQueue.TryEnqueueUi(dialog.Hide));
         try
         {
             var answer = await WindowDialogs.ShowAsync(dialog, this, withdrawn).ConfigureAwait(true);
@@ -453,6 +457,28 @@ public sealed partial class AssistantPane : UserControl
             return false;
         }
     }
+
+    // The agent asks before it reads another connection whose policy asks first. An answer holds as this pane's own does.
+    private Task<bool> ApproveConnectionAsync(AiConnectionRequest request, CancellationToken withdrawn) =>
+        _access.PermitOtherAsync(request.ConnectionId, async settings =>
+        {
+            try
+            {
+                return await AskConsentAsync(
+                    Strings.Format("AssistantOtherConsentTitle", request.ConnectionName),
+                    Strings.Format(
+                        "AssistantOtherConsentMessage",
+                        request.ConnectionName,
+                        AssistantText.Destination(settings),
+                        _hooks.ConnectionName),
+                    withdrawn).ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+                // The reply ended while the question was open.
+                return false;
+            }
+        });
 
     private void Finished(TurnView turn, int generation, AiReplyEvent.Finished end)
     {
@@ -562,8 +588,14 @@ public sealed partial class AssistantPane : UserControl
         }
     }
 
+    private Task<bool> ConfirmAsync(AiSettings settings, CancellationToken cancellationToken) =>
+        AskConsentAsync(
+            Strings.Get("AssistantConsentTitle"),
+            Strings.Format("AssistantConsentMessage", _hooks.ConnectionName, AssistantText.Destination(settings)),
+            cancellationToken);
+
     // Cancel is the answer Enter gives, and the question names the connection and where its data goes.
-    private async Task<bool> ConfirmAsync(AiSettings settings, CancellationToken cancellationToken)
+    private async Task<bool> AskConsentAsync(string title, string message, CancellationToken cancellationToken)
     {
         // An editor action shows the pane and asks at once, before the pane has joined the window.
         if (!IsLoaded)
@@ -573,7 +605,7 @@ public sealed partial class AssistantPane : UserControl
 
         var text = new TextBlock
         {
-            Text = Strings.Format("AssistantConsentMessage", _hooks.ConnectionName, AssistantText.Destination(settings)),
+            Text = message,
             TextWrapping = TextWrapping.Wrap,
         };
         AutomationProperties.SetAutomationId(text, "AssistantConsentText");
@@ -581,14 +613,14 @@ public sealed partial class AssistantPane : UserControl
         {
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
-            Title = Strings.Get("AssistantConsentTitle"),
+            Title = title,
             Content = text,
             PrimaryButtonText = Strings.Get("AssistantConsentAllow"),
             CloseButtonText = Strings.Get("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
         // A request stopped while it asks takes the question down with it.
-        using var registration = cancellationToken.Register(dialog.Hide);
+        using var registration = cancellationToken.Register(() => DispatcherQueue.TryEnqueueUi(dialog.Hide));
         var answer = await WindowDialogs.ShowAsync(dialog, this, cancellationToken).ConfigureAwait(true);
         cancellationToken.ThrowIfCancellationRequested();
         return answer == ContentDialogResult.Primary;

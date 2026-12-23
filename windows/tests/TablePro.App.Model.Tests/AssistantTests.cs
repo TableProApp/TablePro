@@ -113,6 +113,58 @@ public sealed class AssistantTests
     }
 
     [Fact]
+    public async Task AnotherConnectionIsAskedAboutOnceAndApartFromEveryOther()
+    {
+        var access = new AssistantAccess(() => Anthropic, () => AiPolicy.Allow);
+        var (payroll, shop) = (Guid.NewGuid(), Guid.NewGuid());
+        var questions = 0;
+        Task<bool> Ask(AiSettings settings)
+        {
+            questions++;
+            Assert.Equal(Anthropic, settings);
+            return Task.FromResult(true);
+        }
+
+        Assert.True(await access.PermitOtherAsync(payroll, Ask));
+        Assert.True(await access.PermitOtherAsync(payroll, Ask));
+        Assert.Equal(1, questions);
+
+        Assert.False(await access.PermitOtherAsync(shop, _ => Task.FromResult(false)));
+        Assert.True(await access.PermitOtherAsync(shop, Ask));
+        Assert.Equal(2, questions);
+    }
+
+    [Fact]
+    public async Task AnAnswerAboutAnotherConnectionHoldsOnlyForTheServerItNamed()
+    {
+        var settings = Compatible("http://localhost:11434/v1");
+        var access = new AssistantAccess(() => settings, () => AiPolicy.Allow);
+        var other = Guid.NewGuid();
+        Assert.True(await access.PermitOtherAsync(other, _ => Task.FromResult(true)));
+
+        settings = Compatible("http://gpu-box:11434/v1");
+
+        Assert.False(await access.PermitOtherAsync(other, _ => Task.FromResult(false)));
+        Assert.False(await access.PermitOtherAsync(other, _ =>
+        {
+            settings = Compatible("http://third-box:11434/v1");
+            return Task.FromResult(true);
+        }));
+        Assert.False(await access.PermitOtherAsync(other, _ => Task.FromResult(false)));
+    }
+
+    [Fact]
+    public async Task WithoutTheUsersAnswerHereNoOtherConnectionIsAskedAbout()
+    {
+        var access = new AssistantAccess(() => Anthropic, () => AiPolicy.Ask);
+        var asked = false;
+
+        Assert.False(await access.PermitOtherAsync(Guid.NewGuid(), _ => Task.FromResult(asked = true)));
+
+        Assert.False(asked);
+    }
+
+    [Fact]
     public void UnderAllowARequestMadeBeforeAChangeIsNotSent()
     {
         var settings = Compatible("http://localhost:11434/v1");

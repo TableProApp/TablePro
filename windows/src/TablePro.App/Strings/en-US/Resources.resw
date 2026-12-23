@@ -6389,7 +6389,7 @@ New fingerprint: {2}</value>
     <value>Nothing is sent anywhere until you choose a provider.</value>
   </data>
   <data name="AiProviderOnDescription" xml:space="preserve">
-    <value>Your questions, your SQL and the structure of the tables involved go to this provider. Rows never do. Each connection's AI policy decides whether anything is sent from it.</value>
+    <value>Your questions, your SQL and the structure of the tables involved go to this provider. In Agent mode, the rows it reads go there too. Each connection's AI policy decides whether anything is sent from it.</value>
   </data>
   <data name="AiAddressCard.Header" xml:space="preserve">
     <value>Server address</value>
@@ -6478,7 +6478,7 @@ New fingerprint: {2}</value>
     <value>AI assistant</value>
   </data>
   <data name="AiPolicyCard.Description" xml:space="preserve">
-    <value>The assistant asks before it first sends this connection's table structure, and your answer lasts until it disconnects.</value>
+    <value>The assistant asks before it first sends anything from this connection, and your answer lasts until you disconnect. MCP clients aren't asked about: External clients decides for them.</value>
   </data>
   <data name="AiPolicyBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>AI assistant policy</value>
@@ -6493,13 +6493,13 @@ New fingerprint: {2}</value>
     <value>Never</value>
   </data>
   <data name="AiPolicyAskDescription" xml:space="preserve">
-    <value>The assistant asks before it first sends this connection's table structure, and your answer lasts until it disconnects.</value>
+    <value>The assistant asks before it first sends anything from this connection, and your answer lasts until you disconnect. MCP clients aren't asked about: External clients decides for them.</value>
   </data>
   <data name="AiPolicyAllowDescription" xml:space="preserve">
-    <value>The assistant sends this connection's table structure and your SQL to the provider without asking. It reads no rows.</value>
+    <value>The assistant sends this connection's table structure and your SQL to the provider without asking, and in Agent mode the rows it reads.</value>
   </data>
   <data name="AiPolicyNeverDescription" xml:space="preserve">
-    <value>Nothing from this connection is sent to the AI provider, and the assistant is off here.</value>
+    <value>The assistant is off here and sends nothing from this connection. MCP clients and the tablepro command do not see it either.</value>
   </data>
   <data name="AssistantCommands.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>AI assistant</value>
@@ -6547,7 +6547,7 @@ New fingerprint: {2}</value>
     <value>Stop the reply</value>
   </data>
   <data name="AssistantEmpty" xml:space="preserve">
-    <value>Questions go to {0} with this connection's table structure and the SQL in the editor. It reads no rows.</value>
+    <value>Questions go to {0} with this connection's table structure and the SQL in the editor. In Agent mode it also sends the rows it reads.</value>
   </data>
   <data name="AssistantSentStructure" xml:space="preserve">
     <value>Sent with the structure of {0}</value>
@@ -6591,10 +6591,16 @@ New fingerprint: {2}</value>
     <value>Use the AI assistant here?</value>
   </data>
   <data name="AssistantConsentMessage" xml:space="preserve">
-    <value>The assistant sends your questions, your SQL and the structure of the tables involved from “{0}” to {1}. It reads no rows. Your answer lasts until this connection disconnects.</value>
+    <value>The assistant sends your questions, your SQL and the structure of the tables involved from “{0}” to {1}. If you turn on Agent mode, it also sends the rows it reads and the names and addresses of your other connections. Your answer lasts until this connection disconnects.</value>
   </data>
   <data name="AssistantConsentAllow" xml:space="preserve">
     <value>Allow</value>
+  </data>
+  <data name="AssistantOtherConsentTitle" xml:space="preserve">
+    <value>Let the assistant use “{0}”?</value>
+  </data>
+  <data name="AssistantOtherConsentMessage" xml:space="preserve">
+    <value>The assistant wants to use another of your connections, “{0}”. What it reads there, rows included, goes to {1}. Your answer lasts until “{2}” disconnects.</value>
   </data>
   <data name="AssistantAgentToggle.Label" xml:space="preserve">
     <value>Agent mode</value>
@@ -6732,7 +6738,7 @@ New fingerprint: {2}</value>
     <value>Enable MCP server</value>
   </data>
   <data name="McpServerCard.Description" xml:space="preserve">
-    <value>AI clients and the tablepro command on this computer can use your saved connections while TablePro is open. Each connection's External clients level decides what they may do.</value>
+    <value>AI clients and the tablepro command on this computer can use your saved connections while TablePro is open. Each connection's External clients level decides what they may do, and one whose AI assistant choice is Never is hidden from them.</value>
   </data>
   <data name="McpServerSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>MCP server</value>

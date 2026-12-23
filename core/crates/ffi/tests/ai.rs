@@ -19,11 +19,11 @@ use std::time::{Duration, Instant};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 use tablepro_ffi::{
-    AiApprover, AiChatArg, AiConversationArg, AiMessageArg, AiPolicyTag, AiProviderTag, AiReply, AiReplyEvent,
-    AiReplyListener, AiRoleTag, AiSettingsArg, AiStopTag, AiWriteRequest, ConnectionRecord, ConnectionSecrets, Core,
-    CoreError, DatabaseSession, ExternalAccessTag, FileOpenRequest, HostConfig, HostSecretError, HostSecrets,
-    McpAppHost, McpWriteRequest, ObjectScopeArg, ProfileKindTag, RunListener, RunOutcome, RunSettings, SafeModeTag,
-    SecretDeletionTag, SecretItemTag, SecretKindTag, TlsModeTag, TlsSettings,
+    AiApprover, AiChatArg, AiConnectionRequest, AiConversationArg, AiMessageArg, AiPolicyTag, AiProviderTag, AiReply,
+    AiReplyEvent, AiReplyListener, AiRoleTag, AiSettingsArg, AiStopTag, AiWriteRequest, ConnectionRecord,
+    ConnectionSecrets, Core, CoreError, DatabaseSession, ExternalAccessTag, FileOpenRequest, HostConfig,
+    HostSecretError, HostSecrets, McpAppHost, McpWriteRequest, ObjectScopeArg, ProfileKindTag, RunListener, RunOutcome,
+    RunSettings, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, TlsModeTag, TlsSettings,
 };
 
 #[derive(Clone, Default)]
@@ -776,6 +776,11 @@ impl McpAppHost for NoWindows {
 struct Approver {
     approve: AtomicBool,
     asked: Mutex<Vec<AiWriteRequest>>,
+    lets_in: AtomicBool,
+    // Answers only once the reply ends, as a question left open in the pane does.
+    waits: AtomicBool,
+    asked_to_use: Mutex<Vec<AiConnectionRequest>>,
+    withdrawn: Mutex<Vec<u64>>,
 }
 
 struct ApproverHandle(Arc<Approver>);
@@ -786,7 +791,20 @@ impl AiApprover for ApproverHandle {
         self.0.approve.load(Ordering::SeqCst)
     }
 
-    fn withdraw(&self, _request_id: u64) {}
+    fn approve_connection(&self, request: AiConnectionRequest) -> bool {
+        let id = request.id;
+        self.0.asked_to_use.lock().unwrap().push(request);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while self.0.waits.load(Ordering::SeqCst) && !self.0.withdrawn.lock().unwrap().contains(&id) {
+            assert!(Instant::now() < deadline, "the question was never taken down");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.0.lets_in.load(Ordering::SeqCst)
+    }
+
+    fn withdraw(&self, request_id: u64) {
+        self.0.withdrawn.lock().unwrap().push(request_id);
+    }
 }
 
 // Every event until the one that ends the agent reply: Finished, Failed or Stopped.
@@ -975,4 +993,191 @@ async fn a_declined_write_goes_back_to_the_model_as_an_error() {
     // The model saw the error and still answered.
     assert_eq!(text_of(&events), "I left the row in place.");
     session.close().await.unwrap();
+}
+
+// The conversation's connection, and a second one with a row of its own that the provider must not see by mistake.
+struct TwoConnections {
+    _dir: tempfile::TempDir,
+    core: Arc<Core>,
+    asked_on: Arc<DatabaseSession>,
+    other: Arc<DatabaseSession>,
+    other_id: String,
+}
+
+impl TwoConnections {
+    async fn open(other_policy: Option<AiPolicyTag>) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let core = core(dir.path(), MemorySecrets::default());
+        let mut ids = Vec::new();
+        for (name, policy) in [("shop", None), ("payroll", other_policy)] {
+            let path = dir.path().join(format!("{name}.sqlite"));
+            shop(&core, &path).await.close().await.unwrap();
+            let saved = core
+                .library()
+                .unwrap()
+                .save(
+                    ConnectionRecord {
+                        name: name.to_owned(),
+                        external_access: Some(ExternalAccessTag::ReadOnly),
+                        ..record(&path, policy)
+                    },
+                    ConnectionSecrets::default(),
+                )
+                .await
+                .unwrap();
+            ids.push(saved.id);
+        }
+        let other_id = ids.pop().unwrap();
+        Self {
+            asked_on: connect(&core, ids.pop().unwrap()).await,
+            other: connect(&core, other_id.clone()).await,
+            _dir: dir,
+            core,
+            other_id,
+        }
+    }
+
+    fn browse_other(&self) -> serde_json::Value {
+        json!({ "connection_id": self.other_id, "table": "customers" })
+    }
+
+    fn ask(&self, server: &Server, approver: &Arc<Approver>) -> Arc<AiReply> {
+        self.core
+            .ai_assistant()
+            .reply_agentic(
+                self.asked_on.clone(),
+                compatible(&server.address),
+                question("who are my customers?"),
+                None,
+                Box::new(NoWindows),
+                Box::new(ApproverHandle(approver.clone())),
+                Box::new(Quiet),
+            )
+            .unwrap()
+    }
+
+    async fn close(self) {
+        self.asked_on.close().await.unwrap();
+        self.other.close().await.unwrap();
+    }
+}
+
+fn sent_to(server: &Server) -> String {
+    server.seen().iter().map(|request| request.body.as_str()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agent_never_reads_a_connection_kept_from_ai() {
+    let connections = TwoConnections::open(Some(AiPolicyTag::Never)).await;
+    let server = Server::start_sequence(vec![
+        tool_round("call_1", "list_connections", json!({})),
+        tool_round("call_2", "browse_table", connections.browse_other()),
+        text_round("I can't see that one."),
+    ]);
+    let approver = Arc::new(Approver::default());
+    approver.lets_in.store(true, Ordering::SeqCst);
+
+    let events = read_agent_to_end(&connections.ask(&server, &approver)).await;
+
+    let (listed, is_error) = tool_finished(&events, "call_1").unwrap();
+    assert!(!is_error, "{listed}");
+    assert!(listed.contains("shop") && !listed.contains("payroll"), "{listed}");
+    let (browsed, is_error) = tool_finished(&events, "call_2").unwrap();
+    assert!(is_error && browsed.starts_with("not_found:"), "{browsed}");
+    assert!(approver.asked_to_use.lock().unwrap().is_empty());
+    let sent = sent_to(&server);
+    assert!(!sent.contains("Ada Lovelace") && !sent.contains("payroll"), "{sent}");
+    connections.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agent_asks_once_before_it_uses_another_connection() {
+    for policy in [Some(AiPolicyTag::Ask), None] {
+        let connections = TwoConnections::open(policy).await;
+        let server = Server::start_sequence(vec![
+            tool_round("call_1", "browse_table", connections.browse_other()),
+            tool_round("call_2", "browse_table", connections.browse_other()),
+            text_round("Ada Lovelace."),
+        ]);
+        let approver = Arc::new(Approver::default());
+        approver.lets_in.store(true, Ordering::SeqCst);
+
+        let events = read_agent_to_end(&connections.ask(&server, &approver)).await;
+
+        for call in ["call_1", "call_2"] {
+            let (browsed, is_error) = tool_finished(&events, call).unwrap();
+            assert!(!is_error && browsed.contains("Ada Lovelace"), "{call}: {browsed}");
+        }
+        let asked = approver.asked_to_use.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert_eq!(asked[0].connection_id, connections.other_id);
+        assert_eq!(asked[0].connection_name, "payroll");
+        connections.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_declined_connection_sends_nothing_and_is_not_asked_about_again() {
+    let connections = TwoConnections::open(Some(AiPolicyTag::Ask)).await;
+    let server = Server::start_sequence(vec![
+        tool_round("call_1", "browse_table", connections.browse_other()),
+        tool_round("call_2", "count_rows", connections.browse_other()),
+        text_round("You said no."),
+    ]);
+    let approver = Arc::new(Approver::default());
+
+    let events = read_agent_to_end(&connections.ask(&server, &approver)).await;
+
+    for call in ["call_1", "call_2"] {
+        let (output, is_error) = tool_finished(&events, call).unwrap();
+        assert!(is_error && output.starts_with("user_cancelled:"), "{call}: {output}");
+    }
+    assert_eq!(approver.asked_to_use.lock().unwrap().len(), 1);
+    let sent = sent_to(&server);
+    assert!(!sent.contains("Ada Lovelace"), "{sent}");
+    connections.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_that_always_allows_ai_is_used_without_a_question() {
+    let connections = TwoConnections::open(Some(AiPolicyTag::Allow)).await;
+    let server = Server::start_sequence(vec![
+        tool_round("call_1", "browse_table", connections.browse_other()),
+        text_round("Ada Lovelace."),
+    ]);
+    let approver = Arc::new(Approver::default());
+
+    let events = read_agent_to_end(&connections.ask(&server, &approver)).await;
+
+    let (browsed, is_error) = tool_finished(&events, "call_1").unwrap();
+    assert!(!is_error && browsed.contains("Ada Lovelace"), "{browsed}");
+    assert!(approver.asked_to_use.lock().unwrap().is_empty());
+    connections.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_the_reply_takes_down_the_question_about_a_connection() {
+    let connections = TwoConnections::open(Some(AiPolicyTag::Ask)).await;
+    let server = Server::start_sequence(vec![tool_round("call_1", "browse_table", connections.browse_other())]);
+    let approver = Arc::new(Approver::default());
+    approver.lets_in.store(true, Ordering::SeqCst);
+    approver.waits.store(true, Ordering::SeqCst);
+
+    let reply = connections.ask(&server, &approver);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while approver.asked_to_use.lock().unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "the user was never asked");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    reply.cancel();
+    let events = read_agent_to_end(&reply).await;
+
+    assert_eq!(events.last(), Some(&AiReplyEvent::Stopped));
+    let id = approver.asked_to_use.lock().unwrap()[0].id;
+    while !approver.withdrawn.lock().unwrap().contains(&id) {
+        assert!(Instant::now() < deadline, "the question stayed up");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(server.seen().len(), 1);
+    connections.close().await;
 }

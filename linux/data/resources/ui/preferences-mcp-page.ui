@@ -8,7 +8,7 @@
     <child>
       <object class="AdwPreferencesGroup">
         <property name="title" translatable="yes">MCP Server</property>
-        <property name="description" translatable="yes">AI clients on this computer can use your saved connections while TablePro is open. Each connection’s External Clients level decides what they may do.</property>
+        <property name="description" translatable="yes">AI clients on this computer can use your saved connections while TablePro is open. Each connection’s External Clients level decides what they may do, and one whose AI Assistant setting is Never is hidden from them.</property>
         <child>
           <object class="AdwSwitchRow" id="enabled_row">
             <property name="title" translatable="yes">Enable MCP Server</property>

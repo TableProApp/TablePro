@@ -5,6 +5,7 @@ use tablepro_core::{
     ConnectEnvironment, DriverError, LivenessPolicy, NetworkTarget, ServerInfo, TimeoutPhase, TlsFailure, TlsMode,
     Transport,
 };
+use tablepro_net::tls::CertificateRequest;
 use uuid::Uuid;
 
 use crate::call_client::whole_seconds;
@@ -32,6 +33,7 @@ pub(crate) struct ClickHouseEndpoint {
     transport: Arc<dyn Transport>,
     liveness: LivenessPolicy,
     tls_requested: bool,
+    certificate_request: CertificateRequest,
     tls_server_name: String,
     session_timeout: Duration,
     read_only: bool,
@@ -60,7 +62,7 @@ impl ClickHouseEndpoint {
         environment: &ConnectEnvironment,
         read_only: bool,
     ) -> Result<Self, DriverError> {
-        let login = base_client(target, &liveness, environment)?;
+        let (login, certificate_request) = base_client(target, &liveness, environment)?;
         let mut endpoint = Self {
             workspace: login.clone(),
             control: login.clone(),
@@ -68,6 +70,7 @@ impl ClickHouseEndpoint {
             transport: target.transport.clone(),
             liveness,
             tls_requested: target.tls.mode != TlsMode::Disable,
+            certificate_request,
             tls_server_name: target.tls_server_name().to_owned(),
             session_timeout: SESSION_TIMEOUT,
             read_only,
@@ -209,7 +212,7 @@ impl ClickHouseEndpoint {
                     tls_requested: self.tls_requested,
                 };
                 let mapped = missing_at_login(map_error_in(&error, context), self.database.as_deref());
-                let failed = self.explain(mapped).await;
+                let failed = self.certificate_request.explain(self.explain(mapped).await);
                 return Err(self.refused_in_the_clear(failed).await);
             }
             Ok(Ok(body)) => body,
@@ -576,5 +579,42 @@ mod tests {
         let outcome = identify_against(body);
 
         assert!(outcome.is_err(), "{outcome:?}");
+    }
+
+    #[tokio::test]
+    async fn a_server_that_hangs_up_for_want_of_a_certificate_is_a_tls_failure() {
+        use tablepro_test_fixtures::{CertificateAsker, PkiFile, TestPki};
+
+        let pki = TestPki::generate().expect("a PKI");
+        let server = CertificateAsker::start(&pki).await.expect("a server");
+        let liveness = LivenessPolicy::DESKTOP;
+        let address = NetworkEndpoint::new("127.0.0.1", server.address().port()).expect("an endpoint");
+        let target = NetworkTarget {
+            transport: Arc::new(DirectTcpTransport::new(address, &liveness)),
+            credentials: Credentials::Password {
+                username: "default".to_owned(),
+                password: SecretString::from(String::new()),
+            },
+            database: None,
+            tls: TlsConfig {
+                ca_file: Some(pki.path(PkiFile::Ca)),
+                server_name: Some(TestPki::SERVER_NAMES[0].to_owned()),
+                ..TlsConfig::verify_full()
+            },
+            options: Default::default(),
+        };
+        let mut endpoint =
+            ClickHouseEndpoint::new(&target, liveness, &ConnectEnvironment::new("test"), false).expect("an endpoint");
+
+        let refused = endpoint.identify().await;
+
+        assert!(
+            matches!(
+                &refused,
+                Err(DriverError::Tls { failure: TlsFailure::HandshakeRejected, detail })
+                    if detail.contains("client certificate")
+            ),
+            "{refused:?}"
+        );
     }
 }

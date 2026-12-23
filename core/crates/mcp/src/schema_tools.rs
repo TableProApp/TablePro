@@ -28,7 +28,7 @@ pub async fn list_schemas(
     args: DatabaseArgs,
     cancel: CancellationToken,
 ) -> Result<String, ToolError> {
-    let connection = context.connection(&args.connection_id)?;
+    let connection = context.connection(&args.connection_id, &cancel).await?;
     let session = context
         .held_session(&connection, args.database.as_deref(), &cancel)
         .await?
@@ -66,7 +66,7 @@ pub async fn list_databases(
     args: ConnectionArgs,
     cancel: CancellationToken,
 ) -> Result<String, ToolError> {
-    let connection = context.connection(&args.connection_id)?;
+    let connection = context.connection(&args.connection_id, &cancel).await?;
     let session = context.session(&connection).await?;
     let databases = session
         .run_cancellable(OperationKind::Metadata, &cancel, |lease, call| async move {
@@ -116,7 +116,7 @@ pub async fn list_tables(
     args: SchemaArgs,
     cancel: CancellationToken,
 ) -> Result<String, ToolError> {
-    let connection = context.connection(&args.connection_id)?;
+    let connection = context.connection(&args.connection_id, &cancel).await?;
     let session = context
         .held_session(&connection, args.database.as_deref(), &cancel)
         .await?
@@ -212,7 +212,7 @@ pub async fn describe_table(
     args: TableArgs,
     cancel: CancellationToken,
 ) -> Result<String, ToolError> {
-    let connection = context.connection(&args.connection_id)?;
+    let connection = context.connection(&args.connection_id, &cancel).await?;
     let session = context
         .held_session(&connection, args.database.as_deref(), &cancel)
         .await?
@@ -323,7 +323,7 @@ pub async fn get_table_ddl(
     args: TableArgs,
     cancel: CancellationToken,
 ) -> Result<String, ToolError> {
-    let connection = context.connection(&args.connection_id)?;
+    let connection = context.connection(&args.connection_id, &cancel).await?;
     let session = context
         .held_session(&connection, args.database.as_deref(), &cancel)
         .await?

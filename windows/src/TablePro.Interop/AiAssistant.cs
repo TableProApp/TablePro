@@ -72,11 +72,17 @@ public sealed record AiWriteRequest(
     string Sql,
     bool Destructive);
 
+// The agent wants a connection the conversation is not about, whose AI policy asks first.
+public sealed record AiConnectionRequest(ulong Id, Guid ConnectionId, string ConnectionName);
+
 // The core calls each on a thread it lets block, so the pane may wait on its UI thread for the answer.
 public interface IAiApprover
 {
     // False when the user denies the write, and once Withdraw names the request.
     bool Approve(AiWriteRequest request);
+
+    // Asked at most once a reply for each connection, before anything of it is read.
+    bool ApproveConnection(AiConnectionRequest request);
 
     // The reply ended before the question was answered, so its card comes down.
     void Withdraw(ulong requestId);
@@ -180,7 +186,7 @@ public sealed class AiAssistant
     }
 
     // Agent mode: the model runs the MCP tools in rounds until a final answer. host opens connections as the picker
-    // does; approver answers writes in the pane. projectId scopes the connections the tools see, null for all.
+    // does; approver answers its questions in the pane. projectId scopes the connections the tools see, null for all.
     // Returns at once, like Reply; a refusal or failed request is the reply's Failed event.
     public AiReply ReplyAgentic(
         DatabaseSession session,
@@ -218,6 +224,19 @@ internal sealed class AiApproverAdapter(IAiApprover approver) : Native.AiApprove
             return Guid.TryParse(request.ConnectionId, out var id)
                 && approver.Approve(new AiWriteRequest(
                     request.Id, id, request.ConnectionName, request.Database, request.Sql, request.Destructive));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
+    public bool ApproveConnection(Native.AiConnectionRequest request)
+    {
+        try
+        {
+            return Guid.TryParse(request.ConnectionId, out var id)
+                && approver.ApproveConnection(new AiConnectionRequest(request.Id, id, request.ConnectionName));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

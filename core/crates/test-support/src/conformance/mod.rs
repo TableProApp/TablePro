@@ -36,6 +36,7 @@ mod keyspace_suite_macro;
 mod large_table_engine;
 mod large_table_suite_macro;
 mod network_conformance_engine;
+mod pool_stall;
 mod pooled_conformance_engine;
 mod resident_peak;
 mod round_trip_suite_macro;

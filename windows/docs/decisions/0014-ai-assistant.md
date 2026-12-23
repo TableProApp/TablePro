@@ -1,6 +1,6 @@
 # 0014: The AI assistant
 
-- **Status**: Accepted
+- **Status**: Accepted; the connections agent mode reaches by core 0148
 - **Date**: 2026-11-18
 
 ## Context
@@ -37,3 +37,10 @@ Agent mode ships, so "no agent mode" and "no saved conversations" above no longe
 - Approvals surface in the assistant pane, not the connection's window. A read runs on its own; a write is gated by Safe Mode and asked through the agent's approver; a destructive write always asks. The gate is the one in `execute_query`, reused.
 - The pane shows a card per tool call with its arguments, an approve-or-deny dialog for a write, and the result. A conversation and its cards stay for the session's life; durable cross-restart persistence is open (A-06).
 - `AiReplyEvent` gains `ToolCall`, `ToolStarted` and `ToolFinished`; the agent host is a first-class approver callback, apart from the external-client consent window.
+
+## Amendment: agent mode and other connections (2026-12-23)
+
+- Agent mode's tools never see a connection whose policy is Never ([core 0148](../../../core/docs/decisions/0148-never-hides-a-connection-from-every-tool.md)).
+- Before they use another connection on Ask each time, the pane asks in the dialog the first request uses. It names that connection and where its data goes, and Cancel is the default. A yes holds for that connection and that provider and address until the conversation's connection disconnects. A no holds for the reply.
+- The first question, the empty pane and the connection form say that Agent mode sends the rows it reads. The first question also says that it sends the names and addresses of the other connections, because the model lists them.
+- A write's question names the connection and the database it runs in, which may be another than the pane's.
