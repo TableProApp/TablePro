@@ -17,8 +17,7 @@ import TableProPluginKit
 ///
 /// `isBusy`, not `isExecuting`: Fetch All extends the result already on screen and so registers
 /// unclaimed work rather than a claim, and the readout this replaced watched a window-wide flag
-/// that counted both. With the narrower predicate a Fetch All ran with no spinner and no Stop
-/// button anywhere in the window.
+/// that counted both. With the narrower predicate a Fetch All ran with no spinner.
 ///
 /// `lastTiming` is per tab for the same reason the busy bit is: this is drawn under one tab's own
 /// rows, so a duration another tab produced would be reported as this tab's.
@@ -32,7 +31,7 @@ struct ExecutionReadout: Equatable {
         execution.isBusy(tabId)
     }
 
-    /// Whether the Stop beside the spinner can still act. A batch whose `COMMIT` is on the wire
+    /// Whether a table tab's Stop beside the spinner can still act. A batch whose `COMMIT` is on the wire
     /// keeps the spinner and loses the button, because nothing can take that commit back.
     var canStop: Bool {
         execution.isStoppable(tabId)
