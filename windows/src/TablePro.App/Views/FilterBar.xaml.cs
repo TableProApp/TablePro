@@ -19,6 +19,7 @@ public sealed partial class FilterBar : UserControl
     private TableFilterDraft? _draft;
     private bool _busy;
     private bool _applying;
+    private bool _oneLine = true;
 
     internal FilterBar(TableTab tab)
     {
@@ -160,6 +161,23 @@ public sealed partial class FilterBar : UserControl
         MatchBox.SelectedIndex = draft.MatchAny ? 1 : 0;
         Footer.Visibility = Visibility.Visible;
         ShowRules(draft);
+    }
+
+    private void OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var oneLine = AdaptiveLayout.FilterRuleOnOneLine(e.NewSize.Width);
+        if (oneLine == _oneLine)
+        {
+            return;
+        }
+
+        _oneLine = oneLine;
+        RawLabelColumn.Width = oneLine ? new GridLength(180) : GridLength.Auto;
+        RawOperatorColumn.Width = oneLine ? new GridLength(160) : new GridLength(0);
+        foreach (var row in _rows)
+        {
+            row.Arrange(oneLine);
+        }
     }
 
     // Built again on each add and remove, so each row's AutomationId and name number it as it now stands.
@@ -411,16 +429,12 @@ public sealed partial class FilterBar : UserControl
     // One rule's controls; the draft's rule holds what they show.
     private sealed class RuleRow
     {
-        private static readonly GridLength[] Widths =
-        [
-            new(180),
-            new(160),
-            new(1, GridUnitType.Star),
-            GridLength.Auto,
-            new(1, GridUnitType.Star),
-            GridLength.Auto,
-            GridLength.Auto,
-        ];
+        private static readonly GridLength[] OneLine =
+            [new(180), new(160), new(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto];
+
+        // The values go under the column and the operator where a line cannot hold them all.
+        private static readonly GridLength[] TwoLines =
+            [new(1, GridUnitType.Star), new(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto];
 
         private readonly TableFilterDraft _draft;
         private readonly IReadOnlyList<string> _columns;
@@ -429,6 +443,9 @@ public sealed partial class FilterBar : UserControl
         private readonly TextBox _valueBox;
         private readonly TextBlock _andText;
         private readonly TextBox _secondBox;
+        private readonly Grid _values = new() { ColumnSpacing = 8 };
+        private readonly Button _add;
+        private readonly Button _remove;
         private IReadOnlyList<FilterOperator> _operators = [];
 
         public RuleRow(FilterBar bar, TableFilterDraft draft, FilterDraftRule rule, int index)
@@ -468,26 +485,28 @@ public sealed partial class FilterBar : UserControl
                 },
                 "FilterSecondValue" + id,
                 Strings.Format("FilterSecondValueName", number));
-            var add = IconButton(Symbol.Add, "AddFilter" + id, Strings.Get("FilterAdd"), Strings.Get("FilterAdd"));
-            var remove = IconButton(
+            _add = IconButton(Symbol.Add, "AddFilter" + id, Strings.Get("FilterAdd"), Strings.Get("FilterAdd"));
+            _remove = IconButton(
                 Symbol.Remove,
                 "RemoveFilter" + id,
                 Strings.Format("FilterRemoveName", number),
                 Strings.Get("FilterRemove"));
 
             Root = new Grid { ColumnSpacing = 8 };
-            foreach (var width in Widths)
-            {
-                Root.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
-            }
-
-            Place(_columnBox, 0);
-            Place(_operatorBox, 1);
-            Place(_valueBox, 2);
-            Place(_andText, 3);
-            Place(_secondBox, 4);
-            Place(add, 5);
-            Place(remove, 6);
+            Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _values.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _values.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _values.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Place(_values, _valueBox, 0);
+            Place(_values, _andText, 1);
+            Place(_values, _secondBox, 2);
+            Place(Root, _columnBox, 0);
+            Place(Root, _operatorBox, 1);
+            Place(Root, _values, 2);
+            Place(Root, _add, 3);
+            Place(Root, _remove, 4);
+            Arrange(bar._oneLine);
             FillOperators();
             UpdateShape();
 
@@ -497,13 +516,29 @@ public sealed partial class FilterBar : UserControl
             _secondBox.TextChanged += (_, _) => Rule.SecondValue = _secondBox.Text;
             _valueBox.KeyDown += bar.OnValueKeyDown;
             _secondBox.KeyDown += bar.OnValueKeyDown;
-            add.Click += (_, _) => bar.AddRule();
-            remove.Click += (_, _) => bar.RemoveRule(Rule);
+            _add.Click += (_, _) => bar.AddRule();
+            _remove.Click += (_, _) => bar.RemoveRule(Rule);
         }
 
         public FilterDraftRule Rule { get; }
 
         public Grid Root { get; }
+
+        public void Arrange(bool oneLine)
+        {
+            Root.ColumnDefinitions.Clear();
+            foreach (var width in oneLine ? OneLine : TwoLines)
+            {
+                Root.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+            }
+
+            Grid.SetRow(_values, oneLine ? 0 : 1);
+            Grid.SetColumn(_values, oneLine ? 2 : 0);
+            Grid.SetColumnSpan(_values, oneLine ? 1 : TwoLines.Length);
+            _values.Margin = new Thickness(0, oneLine ? 0 : 4, 0, 0);
+            Grid.SetColumn(_add, oneLine ? 3 : 2);
+            Grid.SetColumn(_remove, oneLine ? 4 : 3);
+        }
 
         public bool Holds(DependencyObject element) =>
             ReferenceEquals(element, _columnBox)
@@ -557,10 +592,10 @@ public sealed partial class FilterBar : UserControl
             return -1;
         }
 
-        private void Place(FrameworkElement element, int column)
+        private static void Place(Grid grid, FrameworkElement element, int column)
         {
             Grid.SetColumn(element, column);
-            Root.Children.Add(element);
+            grid.Children.Add(element);
         }
 
         // An operator the column does not offer, as from a restored filter, stays listed so the row shows what applies.
@@ -608,6 +643,8 @@ public sealed partial class FilterBar : UserControl
             var shape = Rule.Shape;
             var two = shape == FilterValueShape.Two;
             _valueBox.Visibility = shape == FilterValueShape.None ? Visibility.Collapsed : Visibility.Visible;
+            _values.Visibility = _valueBox.Visibility;
+            _values.ColumnDefinitions[2].Width = two ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
             Grid.SetColumnSpan(_valueBox, two ? 1 : 3);
             _valueBox.PlaceholderText =
                 Strings.Get(shape == FilterValueShape.List ? "FilterListPlaceholder" : "FilterValuePlaceholder");

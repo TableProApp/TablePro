@@ -1,11 +1,17 @@
+using TablePro.App.Model;
 using TablePro.App.Model.QuickSwitcher;
+using TablePro.App.Views;
+using TablePro.Interop;
 
 namespace TablePro.App.Services;
 
 internal static class PaletteSettings
 {
+    private const string DataFolder = "DataFolderCard";
+
     private static readonly (string CardKey, string SectionKey)[] Entries =
     [
+        ("AccountCard", "AccountHeader"),
         ("ThemeCard", "AppearanceHeader"),
         ("ReopenCard", "StartupHeader"),
         ("FontSizeCard", "EditorHeader"),
@@ -37,19 +43,25 @@ internal static class PaletteSettings
         ("NotifyCard", "NotificationsHeader"),
         ("NotifyAfterCard", "NotificationsHeader"),
         ("AiProviderCard", "AiHeader"),
+        ("AiAddressCard", "AiHeader"),
+        ("AiKeyCard", "AiHeader"),
+        ("AiModelCard", "AiHeader"),
         ("McpServerCard", "McpHeader"),
         ("McpPortCard", "McpHeader"),
         ("UpdateChannelCard", "UpdatesHeader"),
         ("SyncProviderCard", "SyncHeader"),
+        (DataFolder, "AboutHeader"),
     ];
 
-    public static IReadOnlyList<PaletteItem> Build()
+    public static IReadOnlyList<PaletteItem> Build(AppSettings settings)
     {
+        ArgumentNullException.ThrowIfNull(settings);
         var items = new List<PaletteItem>();
         foreach (var (cardKey, sectionKey) in Entries)
         {
-            var header = Strings.Get(cardKey + ".Header");
-            if (header.Length == 0)
+            // The account card words its header as it signs in and out.
+            var header = Strings.Get(cardKey == "AccountCard" ? "AccountTitle" : cardKey + ".Header");
+            if (header.Length == 0 || !IsShown(cardKey, settings.AiProvider))
             {
                 continue;
             }
@@ -69,4 +81,24 @@ internal static class PaletteSettings
 
         return items;
     }
+
+    public static void Show(SettingsView settings, string cardKey)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        // Its card is in a section that starts closed.
+        if (cardKey == DataFolder)
+        {
+            settings.ShowAbout();
+        }
+
+        settings.ShowCard(cardKey);
+    }
+
+    // Settings hides the cards the chosen provider has no use for.
+    private static bool IsShown(string cardKey, AiProvider? provider) => cardKey switch
+    {
+        "AiAddressCard" => provider == AiProvider.OpenAICompatible,
+        "AiKeyCard" or "AiModelCard" => provider is not null,
+        _ => true,
+    };
 }

@@ -10,7 +10,7 @@ namespace TablePro.App.Views;
 
 // A table's row opens into its columns, indexes and foreign keys, read once per expand through the structure the
 // Structure view reads; a view shows its columns, and indexes where the engine keeps some on it.
-public sealed partial class WorkspaceView
+public sealed partial class ObjectSidebar
 {
     private static bool HasStructure(ObjectEntry entry) => ObjectFolders.HasRows(entry.Kind);
 
@@ -120,7 +120,7 @@ public sealed partial class WorkspaceView
     private void ShowStructureMenu(FrameworkElement row, ObjectEntry owner, ObjectNode part, ContextRequestedEventArgs args)
     {
         var menu = new MenuFlyout();
-        menu.Items.Add(ObjectMenuItem("ObjectMenuShowStructure", Symbol.List, () => OpenTable(owner)?.ShowStructure()));
+        menu.Items.Add(ObjectMenuItem("ObjectMenuShowStructure", Symbol.List, () => _commands.ShowStructure(owner)));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(ObjectMenuItem("ObjectMenuCopyName", Symbol.Copy, () => AppClipboard.Copy(part.Title, row)));
         ShowMenu(menu, row, args);

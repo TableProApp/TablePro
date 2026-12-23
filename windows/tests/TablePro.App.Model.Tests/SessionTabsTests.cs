@@ -83,4 +83,24 @@ public sealed class SessionTabsTests
         Assert.Equal<SessionTab>([Query, Table], tabs);
         Assert.Equal(1, selected);
     }
+
+    [Fact]
+    public void ACopyLeavesTheFileTheEditsAndTheTransactionWithTheFirstTab()
+    {
+        var tab = new SessionTab
+        {
+            Kind = TabKind.Query,
+            Title = "report.sql",
+            Sql = "SELECT 1",
+            Database = "shop",
+            FilePath = "/tmp/report.sql",
+            FileUnsaved = true,
+            RecoverFile = true,
+            HeldTransaction = true,
+        };
+
+        Assert.Equal(
+            new SessionTab { Kind = TabKind.Query, Title = "report.sql", Sql = "SELECT 1", Database = "shop" },
+            SessionTabs.Copy(tab));
+    }
 }

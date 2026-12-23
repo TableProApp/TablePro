@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -40,6 +41,8 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     private bool _jsonStale;
     private readonly QueryPlanView _planView = new() { Visibility = Visibility.Collapsed };
     private bool _showsPlan;
+    private readonly RunWait _wait = new(TimeProvider.System);
+    private readonly DispatcherQueueTimer _waitTimer;
 
     // The Run All the list shows, and whose sets a picked line reads; null outside a script's results.
     private ITabScriptRun? _scriptRun;
@@ -72,6 +75,13 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         ResultGrid.FocusedCellChanged += (_, _) => QueueSummary();
         ResultGrid.SelectedCellsChanged += (_, _) => QueueSummary();
         DisplaySettings.Follow(ResultGrid);
+        _waitTimer = DispatcherQueue.CreateTimer();
+        _waitTimer.IsRepeating = false;
+        _waitTimer.Tick += (_, _) => FollowWait();
+        _wait.Changed += (_, _) => FollowWait();
+        // A tab out of view keeps no timer, and finds its run's wait again when it comes back.
+        Loaded += (_, _) => FollowWait();
+        Unloaded += (_, _) => FollowWait();
     }
 
     public event EventHandler<string>? StatusChanged;
@@ -366,8 +376,30 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         return button;
     }
 
+    private void FollowWait()
+    {
+        _waitTimer.Stop();
+        RunProgress.IsIndeterminate = _wait.Shows;
+        RunProgress.Visibility = _wait.Shows ? Visibility.Visible : Visibility.Collapsed;
+        if (IsLoaded && _wait.Left is { } left && left > TimeSpan.Zero)
+        {
+            _waitTimer.Interval = left;
+            _waitTimer.Start();
+        }
+    }
+
+    // A run that ended with nothing to show and nothing to say of it, as one cancelled or lost, leaves no "Running...".
+    private void SettlePlaceholder()
+    {
+        if (string.Equals(Placeholder.Text, Strings.Get("StatusRunning"), StringComparison.Ordinal))
+        {
+            Placeholder.Text = Strings.Get("ResultsEmpty");
+        }
+    }
+
     public void Clear()
     {
+        _wait.End();
         ClearPlan();
         LeaveScript();
         Release();
@@ -375,7 +407,6 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         RowsAffected = null;
         ClearErrorActions();
         ErrorBar.IsOpen = false;
-        Shimmer.Visibility = Visibility.Collapsed;
         Placeholder.Text = Strings.Get("ResultsEmpty");
         _messages.Reset();
         ShowMessages();
@@ -427,9 +458,11 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         Outcome = null;
         RowsAffected = null;
         _milliseconds = null;
+        using var waiting = _picked is null ? _wait.Begin() : null;
         if (_picked is null)
         {
-            Shimmer.Visibility = Visibility.Visible;
+            Placeholder.Text = Strings.Get("StatusRunning");
+            ShowResultViews();
         }
 
         // The last run's messages stay on screen until this one's arrive or it ends, as its rows do.
@@ -524,7 +557,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                         break;
                     case QueryEvent.Finished finished:
                         Adopt();
-                        Shimmer.Visibility = Visibility.Collapsed;
+                        _wait.End();
                         ShowAtEnd(results, heldBy);
                         LetGoOfLeaving();
                         _droppedSets = results.Dropped;
@@ -548,6 +581,8 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             {
                 DisposeSets(incoming, null);
             }
+
+            SettlePlaceholder();
         }
 
         void RowsArrived(HeldSet held, bool ended)
@@ -595,6 +630,22 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         _log = log;
         AddLines(0);
         SelectView(ResultsView.Results);
+        using var waiting = _wait.Begin();
+        try
+        {
+            await ReadScriptAsync(run, log, cancellationToken).ConfigureAwait(true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_log, log))
+            {
+                SettlePlaceholder();
+            }
+        }
+    }
+
+    private async Task ReadScriptAsync(ITabScriptRun run, ScriptLog log, CancellationToken cancellationToken)
+    {
         await foreach (var scriptEvent in run.ReadEventsAsync(cancellationToken).ConfigureAwait(true))
         {
             if (!ReferenceEquals(_log, log))
@@ -610,6 +661,11 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             }
 
             AddLines(first);
+            if (first < log.Lines.Count)
+            {
+                _wait.End();
+            }
+
             LetGoOf(log, released);
             for (var index = first; index < log.Lines.Count; index++)
             {
@@ -912,7 +968,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     // The run's sets replace the last run's, and the grid shows its first.
     private void ShowRun(List<HeldSet> incoming, GridSort sort)
     {
-        Shimmer.Visibility = Visibility.Collapsed;
+        _wait.End();
         var (held, sorted) = (_held, _sorted);
         var first = incoming[0];
         _held = incoming;
@@ -1236,7 +1292,9 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     // The grid stays under the JSON view with its rows, selection and edits, so Data finds it as it was left.
     private void ShowResultViews()
     {
-        ScriptList.Visibility = _log is not null && !_showsPlan ? Visibility.Visible : Visibility.Collapsed;
+        var listed = _log is not null && !_showsPlan;
+        ScriptList.Visibility = listed ? Visibility.Visible : Visibility.Collapsed;
+        ScriptColumn.Width = new GridLength(listed ? 2 : 0, GridUnitType.Star);
         if (_showsPlan)
         {
             ResultGrid.Visibility = Visibility.Collapsed;
@@ -1469,7 +1527,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         var text = summary.Sum is { } sum
             ? Strings.Format("SummarySentence", Figure(sum), Figure(summary.Average), count)
             : Strings.Format("SummaryCountOnly", count);
-        SummaryButton.Content = text;
+        SummaryButton.Content = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis };
         AutomationProperties.SetName(SummaryButton, text);
         ToolTipService.SetToolTip(SummaryButton, text);
         SummaryButton.Visibility = Visibility.Visible;

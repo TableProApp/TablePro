@@ -58,7 +58,13 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
     internal TabViewItem? SelectedItem
     {
         get => _strip.SelectedItem is TabViewItem item && IsOwn(item) ? item : null;
-        set => _strip.SelectedItem = value;
+        set
+        {
+            if (value is not null)
+            {
+                Choose(value);
+            }
+        }
     }
 
     internal int SelectedIndex
@@ -77,7 +83,7 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
             var items = OwnItems().ToList();
             if (value >= 0 && value < items.Count)
             {
-                _strip.SelectedItem = items[value];
+                Choose(items[value]);
             }
         }
     }
@@ -143,9 +149,22 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
             _strip.TabItems.Insert(insertAt, item);
         }
 
-        _strip.SelectedItem = item;
+        Choose(item);
         CommandsChanged?.Invoke(this, EventArgs.Empty);
         SessionChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // A connection that connects behind another keeps its choice until it comes to the front.
+    private void Choose(TabViewItem item)
+    {
+        if (_owner.Host?.Shows(_owner) == true)
+        {
+            _strip.SelectedItem = item;
+        }
+        else
+        {
+            _owner.RememberTab(item);
+        }
     }
 
     internal void Release(TabViewItem item) => Release(item, closed: false);
@@ -177,7 +196,7 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
 
         TabDetaching?.Invoke(item, closed);
 
-        _strip.TabItems.Remove(item);
+        _owner.Host?.RemoveTabs([item]);
         _contents.Remove(item);
         CommandsChanged?.Invoke(this, EventArgs.Empty);
         SessionChanged?.Invoke(this, EventArgs.Empty);
@@ -201,18 +220,11 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
 
     internal void ClearAll()
     {
-        foreach (var item in OwnItems().ToList())
+        var items = OwnItems().ToList();
+        _owner.Host?.RemoveTabs(items);
+        foreach (var item in items)
         {
-            _strip.TabItems.Remove(item);
             _contents.Remove(item);
-        }
-    }
-
-    internal void ShowTabContent(Border host)
-    {
-        if (SelectedItem is { } item && ContentOf(item) is UIElement view)
-        {
-            host.Child = view;
         }
     }
 
@@ -462,12 +474,44 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
                 onMove(item);
             }
         };
-        // A close that starts or ends while the menu is open changes whether the tab can move.
-        void RefreshMove(object? sender, EventArgs e) => move.IsEnabled = canMove(item);
-        ClosingChanged += RefreshMove;
+        var duplicate = new MenuFlyoutItem
+        {
+            Text = Strings.Get("MenuDuplicateTab"),
+            Icon = new SymbolIcon(Symbol.Copy),
+            IsEnabled = _owner.CanDuplicate(item),
+        };
+        duplicate.Click += (_, _) =>
+        {
+            if (_owner.CanDuplicate(item))
+            {
+                _owner.DuplicateTab(item);
+            }
+        };
+        var closeOthers = new MenuFlyoutItem
+        {
+            Text = Strings.Get("MenuCloseOtherTabs"),
+            IsEnabled = _tabs.HasOthers(item),
+        };
+        closeOthers.Click += async (_, _) => await _tabs.CloseOthersAsync(item).ConfigureAwait(true);
+        var closeRight = new MenuFlyoutItem
+        {
+            Text = Strings.Get("MenuCloseTabsToTheRight"),
+            IsEnabled = _tabs.HasToTheRight(item),
+        };
+        closeRight.Click += async (_, _) => await _tabs.CloseToTheRightAsync(item).ConfigureAwait(true);
+        // A close that starts or ends while the menu is open changes what the tab and its neighbours can do.
+        void Refresh(object? sender, EventArgs e)
+        {
+            move.IsEnabled = canMove(item);
+            duplicate.IsEnabled = _owner.CanDuplicate(item);
+            closeOthers.IsEnabled = _tabs.HasOthers(item);
+            closeRight.IsEnabled = _tabs.HasToTheRight(item);
+        }
+
+        ClosingChanged += Refresh;
         menu.Closed += (_, _) =>
         {
-            ClosingChanged -= RefreshMove;
+            ClosingChanged -= Refresh;
             if (ReferenceEquals(OpenMenu, menu))
             {
                 OpenMenu = null;
@@ -481,9 +525,12 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
                 await onClose(item).ConfigureAwait(true);
             }
         };
+        menu.Items.Add(duplicate);
         menu.Items.Add(move);
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(close);
+        menu.Items.Add(closeOthers);
+        menu.Items.Add(closeRight);
         if (position is { } point)
         {
             menu.ShowAt(item, new FlyoutShowOptions { Position = point });

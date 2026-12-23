@@ -236,6 +236,86 @@ public sealed class WorkspaceTabsTests
         Assert.Same(other, Assert.Single(_strip.Tabs));
     }
 
+    // Another connection's tab has no window to ask in until it shows.
+    [Fact]
+    public async Task ATabHoldingATransactionShowsBeforeItsQuestion()
+    {
+        var held = new FakeTab("Query 1") { Transaction = TransactionState.InTransaction };
+        _strip.Tabs.Add(held);
+        var shown = false;
+        _strip.Answer = tab => shown = _strip.Selected.Contains(tab);
+
+        await _tabs.CloseAsync(held);
+
+        Assert.True(shown);
+        Assert.Empty(_strip.Tabs);
+    }
+
+    [Fact]
+    public async Task ClosingTheOthersKeepsTheTabAndEachIsKeptToReopen()
+    {
+        var kept = new FakeTab("Query 2");
+        _strip.Tabs.AddRange([new FakeTab("Query 1"), kept, new FakeTab("Query 3")]);
+
+        Assert.True(_tabs.HasOthers(kept));
+        await _tabs.CloseOthersAsync(kept);
+
+        Assert.Same(kept, Assert.Single(_strip.Tabs));
+        Assert.False(_tabs.HasOthers(kept));
+        Assert.Equal(2, _tabs.ClosedCount);
+    }
+
+    [Fact]
+    public async Task ClosingToTheRightLeavesTheTabAndThoseBeforeIt()
+    {
+        var first = new FakeTab("Query 1");
+        var second = new FakeTab("Query 2");
+        var last = new FakeTab("Query 3");
+        _strip.Tabs.AddRange([first, second, last]);
+
+        Assert.False(_tabs.HasToTheRight(last));
+        await _tabs.CloseToTheRightAsync(first);
+
+        Assert.Same(first, Assert.Single(_strip.Tabs));
+        Assert.False(_tabs.HasToTheRight(first));
+    }
+
+    [Fact]
+    public async Task ACancelledQuestionEndsClosingTheRest()
+    {
+        var kept = new FakeTab("Query 1");
+        var closed = new FakeTab("Query 2");
+        var edited = new FakeTab("Artist", TabKind.Table) { HasUnsavedChanges = true, ClosesUnsaved = false };
+        var last = new FakeTab("Query 3");
+        _strip.Tabs.AddRange([kept, closed, edited, last]);
+
+        await _tabs.CloseOthersAsync(kept);
+
+        Assert.Equal<FakeTab>([kept, edited, last], _strip.Tabs);
+        Assert.Equal(1, edited.CloseQuestions);
+        Assert.Equal(0, last.Closes);
+    }
+
+    [Fact]
+    public async Task ATabAlreadyClosingDoesNotStopTheRest()
+    {
+        var closing = new Gate();
+        var kept = new FakeTab("Query 1");
+        var slow = new FakeTab("Query 2") { Closing = closing };
+        _strip.Tabs.AddRange([kept, slow, new FakeTab("Query 3")]);
+        var first = _tabs.CloseAsync(slow);
+
+        await _tabs.CloseToTheRightAsync(kept);
+
+        Assert.Equal<FakeTab>([kept, slow], _strip.Tabs);
+
+        closing.Open();
+        await first;
+
+        Assert.Equal(1, slow.Closes);
+        Assert.Same(kept, Assert.Single(_strip.Tabs));
+    }
+
     [Fact]
     public async Task ConfirmingAWindowsCloseAsksAboutUnsavedChangesTooAndAnsweredTabsAreNotAskedAgain()
     {

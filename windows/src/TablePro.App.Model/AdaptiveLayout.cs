@@ -1,0 +1,35 @@
+namespace TablePro.App.Model;
+
+// The command palette's place in its window, in effective pixels.
+public readonly record struct PalettePlace(double Left, double Top, double Width, double MaxHeight);
+
+// The widths, in effective pixels, at which a view's parts stop fitting side by side.
+public static class AdaptiveLayout
+{
+    public const double DetailsWidth = 320;
+
+    // The grid keeps more than half of the narrowest tab that shows both.
+    private const double DetailsBesideFrom = 680;
+    private const double FilterRuleOnOneLineFrom = 640;
+    private const double FormStatusBesideFrom = 680;
+    private const double PaletteWidth = 640;
+    private const double PaletteHeight = 460;
+    private const double PaletteMargin = 24;
+
+    public static bool DetailsBeside(double tabWidth) => tabWidth >= DetailsBesideFrom;
+
+    public static bool FilterRuleOnOneLine(double barWidth) => barWidth >= FilterRuleOnOneLineFrom;
+
+    public static bool FormStatusBeside(double footerWidth) => footerWidth >= FormStatusBesideFrom;
+
+    public static PalettePlace Palette(double windowWidth, double windowHeight)
+    {
+        var width = Math.Clamp(windowWidth - (2 * PaletteMargin), 0, PaletteWidth);
+        var top = Math.Max(PaletteMargin, windowHeight * 0.18);
+        return new PalettePlace(
+            Math.Max(0, (windowWidth - width) / 2),
+            top,
+            width,
+            Math.Clamp(windowHeight - top - PaletteMargin, 0, PaletteHeight));
+    }
+}

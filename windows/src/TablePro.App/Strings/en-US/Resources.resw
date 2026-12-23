@@ -324,8 +324,8 @@
   <data name="RefreshTableButton.Label" xml:space="preserve">
     <value>Refresh</value>
   </data>
-  <data name="ResultsShimmer.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Loading</value>
+  <data name="ResultsProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Waiting for the first results</value>
   </data>
   <data name="ResultsGrid.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Results</value>
@@ -1741,6 +1741,15 @@
   </data>
   <data name="MenuCloseThisTab" xml:space="preserve">
     <value>Close tab</value>
+  </data>
+  <data name="MenuCloseOtherTabs" xml:space="preserve">
+    <value>Close other tabs</value>
+  </data>
+  <data name="MenuCloseTabsToTheRight" xml:space="preserve">
+    <value>Close tabs to the right</value>
+  </data>
+  <data name="MenuDuplicateTab" xml:space="preserve">
+    <value>Duplicate tab</value>
   </data>
   <data name="MenuRenameTab" xml:space="preserve">
     <value>Rename tab</value>
@@ -7780,6 +7789,9 @@ New fingerprint: {2}</value>
   <data name="PaletteResultsName" xml:space="preserve">
     <value>Results</value>
   </data>
+  <data name="PaletteScopes.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>What to search</value>
+  </data>
   <data name="PaletteScopeAll.Text" xml:space="preserve">
     <value>All</value>
   </data>
@@ -12221,11 +12233,11 @@ New fingerprint: {2}</value>
   <data name="DiagramBadgePrimaryForeign" xml:space="preserve">
     <value>PK FK</value>
   </data>
-  <data name="SidebarToggleButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Toggle sidebar</value>
+  <data name="ObjectPaneTip" xml:space="preserve">
+    <value>Show or hide the object pane</value>
   </data>
   <data name="SidebarToggleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Toggle sidebar</value>
+    <value>Object pane</value>
   </data>
   <data name="TitleBarTabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Tabs</value>

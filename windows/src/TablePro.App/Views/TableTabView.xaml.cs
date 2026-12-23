@@ -1169,15 +1169,36 @@ public sealed partial class TableTabView
             var details = _details ??= CreateDetails();
             DetailsHost.Visibility = Visibility.Visible;
             details.Visibility = Visibility.Visible;
+            PlaceDetails();
             details.Show();
         }
         else if (_details is { } details)
         {
             DetailsHost.Visibility = Visibility.Collapsed;
             details.Visibility = Visibility.Collapsed;
+            PlaceDetails();
         }
 
         DetailsButton.IsChecked = show;
+    }
+
+    private void OnDataAreaSizeChanged(object sender, SizeChangedEventArgs e) => PlaceDetails();
+
+    // Moved within its grid and never out of the tree, so a field keeps the focus and the text typed in it.
+    private void PlaceDetails()
+    {
+        if (_details is not { } details)
+        {
+            return;
+        }
+
+        var beside = AdaptiveLayout.DetailsBeside(DataArea.ActualWidth);
+        var below = !beside && DetailsHost.Visibility == Visibility.Visible;
+        DetailsRow.Height = new GridLength(below ? 1 : 0, GridUnitType.Star);
+        Microsoft.UI.Xaml.Controls.Grid.SetRow(DetailsHost, beside ? 3 : 4);
+        Microsoft.UI.Xaml.Controls.Grid.SetColumn(DetailsHost, beside ? 1 : 0);
+        Microsoft.UI.Xaml.Controls.Grid.SetColumnSpan(DetailsHost, beside ? 1 : 2);
+        details.Place(beside);
     }
 
     private DetailsPane CreateDetails()

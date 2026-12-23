@@ -11,7 +11,7 @@ public sealed partial class WorkspaceView
     private AssistantPane? _assistantPane;
     private DatabaseSession? _assistantSession;
 
-    public bool AssistantVisible => SideHost.Visibility == Visibility.Visible && SideHost.Child is AssistantPane;
+    public bool AssistantVisible => _layout.Side.IsOpen && SidePane.HoldsAssistant;
 
     public bool CanShowAssistant => _session is not null;
 
@@ -165,6 +165,7 @@ public sealed partial class WorkspaceView
     // Over the selection or at the caret of the query tab in front, as one step Undo takes back; else a new tab.
     private void InsertFromAssistant(string code)
     {
+        UncoverTabs();
         if (ActiveTab is not QueryTabView { Editor: { } editor } query)
         {
             NewQueryTab(code);

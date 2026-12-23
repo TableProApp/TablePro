@@ -131,6 +131,17 @@ public sealed partial class ObjectNode : INotifyPropertyChanged
         set => Set(ref _hasUnrealizedChildren, value);
     }
 
+    // The tree's row and the object's tab show the same symbol.
+    internal static Symbol IconOf(ObjectKind kind) => kind switch
+    {
+        ObjectKind.View or ObjectKind.MaterializedView => Symbol.View,
+        ObjectKind.Sequence => Symbol.Sort,
+        ObjectKind.Function or ObjectKind.Procedure => Symbol.Calculator,
+        ObjectKind.Trigger => Symbol.Flag,
+        ObjectKind.Key => Symbol.Tag,
+        _ => Symbol.ViewAll,
+    };
+
     private void Set(ref bool field, bool value, [CallerMemberName] string? name = null)
     {
         if (field == value)

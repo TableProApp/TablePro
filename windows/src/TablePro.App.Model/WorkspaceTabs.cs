@@ -83,20 +83,21 @@ public sealed class WorkspaceTabs<TItem>
             ClosingChanged?.Invoke(this, EventArgs.Empty);
             if (_view.ContentOf(item) is { } content)
             {
+                // The question names the tab, so it shows first; a connection not in front has no window to ask in.
+                if (WorkspaceNotices.Holds(content.Transaction) || content.HasUnsavedChanges)
+                {
+                    _view.SelectTab(item);
+                }
+
                 if (WorkspaceNotices.Holds(content.Transaction)
                     && !await _view.ConfirmCloseHeldAsync(content).ConfigureAwait(true))
                 {
                     return;
                 }
 
-                // The question names the tab, so it shows first.
-                if (content.HasUnsavedChanges)
+                if (content.HasUnsavedChanges && !await content.ConfirmCloseAsync(offerSave: true).ConfigureAwait(true))
                 {
-                    _view.SelectTab(item);
-                    if (!await content.ConfirmCloseAsync(offerSave: true).ConfigureAwait(true))
-                    {
-                        return;
-                    }
+                    return;
                 }
 
                 // A terminal's program ended with it, so there is nothing to reopen.
@@ -117,6 +118,14 @@ public sealed class WorkspaceTabs<TItem>
             EndClosing(removed);
         }
     }
+
+    public bool HasOthers(TItem item) => OthersOf(item).Count > 0;
+
+    public bool HasToTheRight(TItem item) => ToTheRightOf(item).Count > 0;
+
+    public Task CloseOthersAsync(TItem item) => CloseEachAsync(OthersOf(item));
+
+    public Task CloseToTheRightAsync(TItem item) => CloseEachAsync(ToTheRightOf(item));
 
     // The table the tab shows was dropped: nothing is asked, since its changes have nowhere to go, and the tab is not
     // kept to reopen.
@@ -231,6 +240,29 @@ public sealed class WorkspaceTabs<TItem>
             await tab.CloseAsync().ConfigureAwait(true);
         }
     }
+
+    // One at a time, since each may ask; a tab that stays ends the rest. One already closing, or gone meanwhile, is passed.
+    private async Task CloseEachAsync(IReadOnlyList<TItem> items)
+    {
+        foreach (var item in items)
+        {
+            if (_closing.Contains(item) || IndexOf(item) < 0)
+            {
+                continue;
+            }
+
+            await CloseAsync(item).ConfigureAwait(true);
+            if (IndexOf(item) >= 0)
+            {
+                return;
+            }
+        }
+    }
+
+    private List<TItem> OthersOf(TItem item) => [.. _view.Items.Where(other => !ReferenceEquals(other, item))];
+
+    private List<TItem> ToTheRightOf(TItem item) =>
+        IndexOf(item) is >= 0 and var at ? [.. _view.Items.Skip(at + 1)] : [];
 
     // A window a tab was moved into still closes with its last tab when a listener to the end throws.
     private void EndClosing(bool removed)

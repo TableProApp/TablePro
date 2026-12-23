@@ -20,7 +20,7 @@ public sealed partial class WorkspaceView
         var items = new List<PaletteItem>();
         var open = _tabManager.TabItems.Select(tab => _tabManager.ContentOf(tab)).OfType<TableTabView>().ToList();
 
-        var scope = _singleSchema ? ObjectScope.DefaultSchema : ObjectScope.AllSchemas;
+        var scope = Sidebar.SingleSchema ? ObjectScope.DefaultSchema : ObjectScope.AllSchemas;
         foreach (var entry in await session.GetObjectsAsync(scope, cancellationToken).ConfigureAwait(true))
         {
             if (Kind(entry.Kind) is not { } kind)
@@ -33,7 +33,7 @@ public sealed partial class WorkspaceView
                 FrecencyKey = $"object:{entry.Kind}:{entry.Schema}.{entry.Name}",
                 Name = entry.Name,
                 Kind = kind,
-                Subtitle = _singleSchema ? string.Empty : entry.Schema ?? string.Empty,
+                Subtitle = Sidebar.SingleSchema ? string.Empty : entry.Schema ?? string.Empty,
                 SchemaName = entry.Schema,
                 ObjectEntry = entry,
                 IsOpenInTab = open.Any(view => view.Shows(entry.Schema, entry.Name)),
@@ -112,7 +112,7 @@ public sealed partial class WorkspaceView
                 PickDatabase(session, database);
                 break;
             case PaletteItemKind.Schema when item.Payload is { } schema:
-                RevealSchema(schema);
+                Sidebar.RevealSchema(schema);
                 break;
             default:
                 CommitObject(item, intent);
@@ -125,8 +125,8 @@ public sealed partial class WorkspaceView
     {
         ArgumentNullException.ThrowIfNull(sql);
         var tabDatabase = database is null || _session is not { Layout: not DatabaseLayout.OneDatabase } session
-            ? _defaultDatabase
-            : string.Equals(database, session.Database ?? _listedOwnDatabase, StringComparison.Ordinal) ? null : database;
+            ? _database.Default
+            : string.Equals(database, session.Database ?? _database.Listed, StringComparison.Ordinal) ? null : database;
         AddQuery(sql, NextQueryTitle(), null, tabDatabase);
     }
 

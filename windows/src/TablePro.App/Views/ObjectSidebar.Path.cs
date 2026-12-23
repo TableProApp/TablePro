@@ -1,0 +1,155 @@
+using Microsoft.UI.Xaml.Controls;
+using TablePro.App.Model;
+using TablePro.App.Services;
+using TablePro.Interop;
+
+namespace TablePro.App.Views;
+
+// Where the shown tab's object, or the row last picked, sits: database, schema, folder and name.
+public sealed partial class ObjectSidebar
+{
+    // The tab in front changed. The tree selects its object where that row is open already, and opens nothing for it.
+    internal void Follow(ShownObject? shown)
+    {
+        _followed = shown;
+        SelectFollowed();
+    }
+
+    private void SelectFollowed()
+    {
+        if (_followed is not { } shown)
+        {
+            ObjectTree.SelectedItem = null;
+            ShowPath([]);
+            return;
+        }
+
+        if (RowOf(shown) is { } node)
+        {
+            Select(node);
+            ShowPath(PathOf(node));
+            return;
+        }
+
+        ObjectTree.SelectedItem = null;
+        List<BreadcrumbItem> path = [];
+        if (!SingleSchema && shown.Schema is { } schema)
+        {
+            path.Add(new BreadcrumbItem(schema, BreadcrumbPlace.Schema, schema, null));
+        }
+
+        path.Add(new BreadcrumbItem(shown.Name, BreadcrumbPlace.Object, shown.Schema, null));
+        ShowPath(path);
+    }
+
+    private ObjectNode? RowOf(ShownObject shown)
+    {
+        var folders = SingleSchema
+            ? Objects
+            : Objects.Where(schema => _openRows.Contains(RowKey(schema))).SelectMany(schema => schema.Children);
+        return folders
+            .Where(folder => _openRows.Contains(RowKey(folder)))
+            .SelectMany(folder => folder.Children)
+            .FirstOrDefault(node => node is { Kind: ObjectNodeKind.Item, Entry: { } entry } && shown.Is(entry));
+    }
+
+    private void Select(ObjectNode node)
+    {
+        if (!ReferenceEquals(ObjectTree.SelectedItem, node))
+        {
+            ObjectTree.SelectedItem = node;
+        }
+
+        if (ObjectTree.ContainerFromItem(node) is TreeViewItem row)
+        {
+            row.StartBringIntoView();
+        }
+    }
+
+    private List<BreadcrumbItem> PathOf(ObjectNode node)
+    {
+        List<BreadcrumbItem> path = [];
+        if (!SingleSchema && node.Schema is { } schema)
+        {
+            path.Add(new BreadcrumbItem(schema, BreadcrumbPlace.Schema, schema, null));
+        }
+
+        var entry = node.Entry ?? node.Owner;
+        if (FolderOf(node, entry) is { } folder)
+        {
+            path.Add(new BreadcrumbItem(folder.Title, BreadcrumbPlace.Row, folder.Schema, folder));
+        }
+
+        if (entry is not null)
+        {
+            path.Add(new BreadcrumbItem(entry.Name, BreadcrumbPlace.Object, entry.Schema, null));
+        }
+
+        return path;
+    }
+
+    private ObjectNode? FolderOf(ObjectNode node, ObjectEntry? entry)
+    {
+        if (node.Kind == ObjectNodeKind.Folder)
+        {
+            return node;
+        }
+
+        var folders = SingleSchema
+            ? Objects
+            : Objects.FirstOrDefault(schema => schema.Schema == node.Schema)?.Children ?? [];
+        return entry is null
+            ? folders.FirstOrDefault(folder => folder.Folder is { } listed && ReferenceEquals(listed, node.Folder))
+            : folders.FirstOrDefault(folder => folder.Folder?.Objects.Contains(entry) == true);
+    }
+
+    private void ShowPath(List<BreadcrumbItem> path)
+    {
+        _path.Clear();
+        if (path.Count > 0 && _session is { Layout: DatabaseLayout.WithSchemas } && _database.Current is { } database)
+        {
+            _path.Add(new BreadcrumbItem(database, BreadcrumbPlace.Database, null, null));
+        }
+
+        foreach (var item in path)
+        {
+            _path.Add(item);
+        }
+
+        ObjectBreadcrumb.Visibility = _path.Count > 1
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+    }
+
+    private async void OnBreadcrumbItemClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
+    {
+        switch (args.Item)
+        {
+            case BreadcrumbItem { Place: BreadcrumbPlace.Database }:
+                await ShowDatabaseMenuAsync().ConfigureAwait(true);
+                break;
+            case BreadcrumbItem { Place: BreadcrumbPlace.Schema, Schema: { } schema }:
+                RevealSchema(schema);
+                break;
+            case BreadcrumbItem { Row: { } row }:
+                ShowTree();
+                Select(row);
+                break;
+            default:
+                break;
+        }
+    }
+}
+
+internal enum BreadcrumbPlace
+{
+    Database,
+    Schema,
+    Row,
+    Object,
+}
+
+internal sealed record BreadcrumbItem(string Label, BreadcrumbPlace Place, string? Schema, ObjectNode? Row)
+{
+    public override string ToString() => Label;
+}
