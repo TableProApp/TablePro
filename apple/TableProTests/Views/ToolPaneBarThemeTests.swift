@@ -74,6 +74,7 @@ struct ToolPaneBarThemeTests {
     func queryPlanBar() throws {
         let view = QueryPlanResultView(
             rawText: "not a plan",
+            databaseType: .postgresql,
             executionTime: nil,
             plan: nil,
             tabState: QueryPlanTabState(),
@@ -86,6 +87,7 @@ struct ToolPaneBarThemeTests {
     func queryPlanBanner() throws {
         let view = QueryPlanResultView(
             rawText: "not a plan",
+            databaseType: .postgresql,
             executionTime: nil,
             plan: nil,
             tabState: QueryPlanTabState(),

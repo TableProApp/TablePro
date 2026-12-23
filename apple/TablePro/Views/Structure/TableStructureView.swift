@@ -129,7 +129,8 @@ struct TableStructureView: View {
                 tableName: session.tableName,
                 scope: session.scope,
                 connection: session.connection,
-                reloadToken: session.partsReloadToken
+                reloadToken: session.partsReloadToken,
+                pane: $session.storageParts
             )
         }
     }

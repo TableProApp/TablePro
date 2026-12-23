@@ -926,6 +926,7 @@ struct MainEditorContentView: View {
     private func queryPlanResultView(for resultSet: ResultSet, in tab: QueryTab) -> some View {
         QueryPlanResultView(
             rawText: resultSet.explainRawText ?? "",
+            databaseType: connection.type,
             executionTime: resultSet.executionTime,
             plan: resultSet.queryPlan,
             planContext: resultSet.explainPlanContext,

@@ -89,6 +89,7 @@ enum QueryPlanPresentation {
 
 struct QueryPlanResultView: View {
     let rawText: String
+    let databaseType: DatabaseType
     let executionTime: TimeInterval?
     let plan: QueryPlan?
     let planContext: QueryPlanContext?
@@ -97,7 +98,6 @@ struct QueryPlanResultView: View {
     let onAnalyze: ((ExplainVariant) -> Void)?
     let onSelectStep: (() -> Void)?
 
-    @AppStorage(CodeTextSize.key, store: AppStorageEnvironment.shared.defaults) private var fontSize = CodeTextSize.defaultSize
     @AppStorage(PreferenceKeys.queryPlanBarMetric.name) private var storedBarMetric: String = ""
     @ObservedObject var tabState: QueryPlanTabState
     @ObservedObject var planState: QueryPlanViewState
@@ -112,6 +112,7 @@ struct QueryPlanResultView: View {
 
     init(
         rawText: String,
+        databaseType: DatabaseType,
         executionTime: TimeInterval?,
         plan: QueryPlan?,
         planContext: QueryPlanContext? = nil,
@@ -123,6 +124,7 @@ struct QueryPlanResultView: View {
         planState: QueryPlanViewState
     ) {
         self.rawText = rawText
+        self.databaseType = databaseType
         self.executionTime = executionTime
         self.plan = plan
         self.planContext = planContext
@@ -185,7 +187,7 @@ struct QueryPlanResultView: View {
         case (_, .rawOnly(let text)):
             VStack(spacing: 0) {
                 unparsedBanner
-                DDLTextView(ddl: text, fontSize: $fontSize)
+                rawViewer(text)
             }
 
         case (.diagram, .parsed(let plan)):
@@ -193,10 +195,15 @@ struct QueryPlanResultView: View {
         case (.tree, .parsed(let plan)):
             QueryPlanTreeView(plan: plan, metric: barMetric, selectedNodeId: $planState.selectedNodeId)
         case (.raw, .parsed):
-            DDLTextView(ddl: rawText, fontSize: $fontSize)
+            rawViewer(rawText)
         case (.compare, .parsed):
             QueryPlanComparisonView(model: comparison)
         }
+    }
+
+    // Lines stay unwrapped: a text plan draws its tree with leading spaces.
+    private func rawViewer(_ text: String) -> some View {
+        CodeViewer(text, databaseType: databaseType, layout: .source, accessibilityIdentifier: "query-plan-raw")
     }
 
     private var unparsedBanner: some View {
