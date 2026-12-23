@@ -17,11 +17,11 @@ struct NoticeSeverityTests {
         #expect(NoticeSeverity.warning.symbolName == "exclamationmark.triangle.fill")
     }
 
-    @Test("A notice says its severity in words and keeps at most two actions")
+    @Test("A notice says its severity in words and keeps at most three actions")
     func noticeContent() {
         let actions = (0..<4).map { index in PaneAction("Action \(index)") {} }
         let content = NoticeBarContent(severity: .error, message: "Syntax Error", detail: "near FORM", actions: actions)
-        #expect(content.actions.count == NoticeBarContent.maximumActions)
+        #expect(content.actions.count == 3)
         #expect(content.accessibilityLabel == "Error, Syntax Error, near FORM")
         #expect(NoticeBarContent(severity: .info, message: "Transaction Open", detail: "").detail == nil)
     }

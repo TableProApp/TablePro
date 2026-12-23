@@ -604,10 +604,16 @@ struct ColumnLayoutState: Equatable {
 struct TabExecutionState: Equatable {
     var executionTime: TimeInterval?
     var statusMessage: String?
-    var errorMessage: String?
+    // A new message, or none, takes the old one's origin with it, so a failed save never offers to load a table again.
+    var errorMessage: String? {
+        didSet { errorOrigin = nil }
+    }
     var errorQuery: String?
+    var errorOrigin: TabErrorOrigin?
     var rowsAffected: Int = 0
     var lastExecutedAt: Date?
+    // The user canceled the question Safe Mode asks before a table's first load: no failure, and no load until asked for.
+    var isLoadDeclined = false
     var readOnlyRefusal: ReadOnlyRefusal?
     var settingOffer: ConnectionSettingOffer?
     // The error a lost connection caused, so a reconnect clears it while it is still the one shown.
@@ -621,11 +627,19 @@ struct TabExecutionState: Equatable {
         lhs.executionTime == rhs.executionTime
             && lhs.statusMessage == rhs.statusMessage
             && lhs.errorMessage == rhs.errorMessage
+            && lhs.errorOrigin == rhs.errorOrigin
+            && lhs.isLoadDeclined == rhs.isLoadDeclined
             && lhs.rowsAffected == rhs.rowsAffected
             && lhs.unseenOutcome == rhs.unseenOutcome
             && lhs.readOnlyRefusal == rhs.readOnlyRefusal
             && lhs.settingOffer == rhs.settingOffer
     }
+}
+
+// What was running when the tab's message was written; nil for a message no run caused, such as a failed save.
+enum TabErrorOrigin: Equatable {
+    case statement(StatementAnchor?)
+    case tableLoad
 }
 
 // A connection toggle the driver says would have let the run through, which the editor offers to turn on.

@@ -324,8 +324,16 @@ fn content_page(grid: &DataGrid) -> (gtk::Box, ContentParts) {
         &crate::i18n::gettext("Row Details"),
         Some("grid.show-details"),
     );
+    let export = gtk::Button::builder()
+        .label(crate::i18n::gettext("_Export Rows…"))
+        .use_underline(true)
+        .action_name("grid.export")
+        .build();
+    export.add_css_class("flat");
+    crate::ui::a11y::announce_key_shortcuts(&export, "win.export-results");
     header.append(&type_label);
     header.append(&summary);
+    header.append(&export);
     header.append(&details);
     header.append(&refresh);
     let body = gtk::Stack::builder().vexpand(true).build();

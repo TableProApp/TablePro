@@ -70,4 +70,6 @@ internal struct FilterBarConfiguration {
     var sqlPreview: (any FilterSQLPreviewing)?
     var presetStore: (any FilterPresetStoring)?
     var pattern: FilterBarPattern?
+    // A new number puts the keyboard in the bar.
+    var focusRequests = 0
 }

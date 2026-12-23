@@ -64,20 +64,14 @@ fn every_header_action_is_in_the_cell_menus_column_submenu() {
     let header = data_column(&grid, 1).header_menu().expect("the header's menu");
     let menu = cell_menu(&grid);
     let in_column = action_names(&submenu(&menu, "Colu_mn").expect("the cell menu's Column submenu"));
-    let in_cell = action_names(&menu);
     let header_actions = menu_actions(&header);
 
     assert_eq!(header_actions.len(), 10, "{header_actions:?}");
     for (action, column) in &header_actions {
         assert!(column.is_none_or(|column| column == 1), "{action} names another column");
         let counterpart = cell_menu_counterpart(action.as_str());
-        // Copy Column Name sits with the other copies.
-        let offered = match counterpart {
-            "grid.copy-column-name" => &in_cell,
-            _ => &in_column,
-        };
         assert!(
-            offered.iter().any(|item| item == counterpart),
+            in_column.iter().any(|item| item == counterpart),
             "{action} has no {counterpart} in the cell menu"
         );
     }
@@ -160,11 +154,61 @@ fn the_cell_menu_shows_the_cell_keys() {
     );
     assert_eq!(accel_of(&menu, "grid.edit"), Some(Some("F2".to_owned())));
     assert_eq!(accel_of(&menu, "grid.set-empty"), Some(None));
+}
+
+fn labels(menu: &gtk::gio::MenuModel) -> Vec<String> {
+    crate::test_support::menu_pages(menu).swap_remove(0).labels
+}
+
+#[gtk4::test]
+fn the_cell_menu_of_an_editable_table_leads_with_the_cell_and_ends_with_the_column() {
+    let grid = two_text_rows();
+
     assert_eq!(
-        accel_of(&menu, "grid.export"),
-        Some(Some("<Primary><Shift>e".to_owned())),
-        "Export does not show the window's Export Results key"
+        labels(&cell_menu(&grid)),
+        [
+            "_Edit Cell",
+            "Set _Value",
+            "_Copy",
+            "Copy _As",
+            "_Paste",
+            "_Filter by Value",
+            "E_xclude Value",
+            "_Row Details",
+            "Show Row as _JSON",
+            "_Insert Row",
+            "D_uplicate",
+            "_Delete",
+            "Colu_mn",
+        ]
     );
+}
+
+#[gtk4::test]
+fn copy_as_heads_its_formats_with_the_job_they_are_for() {
+    let grid = two_text_rows();
+    let copy_as = submenu(&cell_menu(&grid), "Copy _As").expect("the Copy As submenu");
+
+    let headings: Vec<String> = (0..copy_as.n_items())
+        .filter_map(|section| copy_as.item_attribute_value(section, "label", None)?.get::<String>())
+        .collect();
+
+    assert_eq!(headings, ["For a Spreadsheet", "For Code", "For a Document", "For SQL"]);
+}
+
+/// A submenu cannot hide with its items, so it would open on nothing.
+#[gtk4::test]
+fn set_value_is_offered_only_where_the_cell_takes_a_value() {
+    let grid = two_text_rows();
+    let offered = |column: usize| {
+        assert!(grid.grid.open_cell_menu(&grid.cell_of(1, column), None));
+        let offered = labels(&cell_menu(&grid)).contains(&"Set _Value".to_owned());
+        close_menus(&grid);
+        offered
+    };
+
+    assert!(!offered(0), "a saved row's key offers a value");
+    assert!(offered(1), "Set Value did not come back for a cell that takes one");
 }
 
 #[gtk4::test]
@@ -186,11 +230,6 @@ fn a_menu_built_before_a_preset_change_shows_the_keys_it_brings() {
     assert_eq!(
         accel_of(&menu, "grid.duplicate-rows"),
         Some(Some("<Primary><Alt>Insert".to_owned()))
-    );
-    assert_eq!(
-        accel_of(&menu, "grid.export"),
-        Some(Some("<Primary><Shift>e".to_owned())),
-        "a key no preset moves went"
     );
     assert_eq!(
         accel_of(header.upcast_ref(), "grid.select-all"),
@@ -442,21 +481,11 @@ fn the_grid_takes_its_menus_with_it() {
 }
 
 #[gtk4::test]
-fn a_grid_whose_host_shares_offers_share_result_with_the_columns_on_screen_in_their_order() {
-    let table = two_text_rows();
+fn a_grid_whose_host_shares_hands_over_the_columns_on_screen_in_their_order() {
     let shown = Grid::build(GridSpec::results(two_text_columns()), results(&two_text_values()));
     shown.grid.set_column_visible(0, false);
     drain_main_context();
 
-    assert!(!action_names(&cell_menu(&table)).contains(&"grid.share".to_owned()));
-    let actions = action_names(&cell_menu(&shown));
-    let export = actions.iter().position(|action| action == "grid.export");
-    let share = actions.iter().position(|action| action == "grid.share");
-    assert_eq!(
-        share,
-        export.map(|export| export + 1),
-        "Share Result follows Export: {actions:?}"
-    );
     assert_access_keys(&cell_menu(&shown));
     assert!(shown.is_enabled("share"));
 
@@ -480,4 +509,30 @@ fn a_grid_whose_host_shares_offers_share_result_with_the_columns_on_screen_in_th
         shared.rows.iter().map(|row| row.to_values()).collect::<Vec<_>>(),
         [vec![Value::Text("A".into())], vec![Value::Text("B".into())]]
     );
+}
+
+#[gtk4::test]
+fn the_cell_menu_orders_the_rows_before_the_column_and_leaves_export_and_share_to_the_bar() {
+    let table = two_text_rows();
+    let table_menu = cell_menu(&table);
+    let table_actions = action_names(&table_menu);
+    let position = |action: &str| {
+        table_actions
+            .iter()
+            .position(|candidate| candidate == action)
+            .unwrap_or_else(|| panic!("{action} missing from {table_actions:?}"))
+    };
+
+    assert!(position("grid.show-details") < position("grid.insert-row"));
+    assert!(position("grid.insert-row") < position("grid.duplicate-rows"));
+    assert!(position("grid.duplicate-rows") < position("grid.delete-rows"));
+    assert!(position("grid.delete-rows") < position("grid.hide-column"));
+
+    let shown = Grid::build(GridSpec::results(two_text_columns()), results(&two_text_values()));
+    for menu in [table_menu, cell_menu(&shown)] {
+        let actions = action_names(&menu);
+        for whole in ["grid.export", "grid.share"] {
+            assert!(!actions.iter().any(|action| action == whole), "{whole} is the bar's");
+        }
+    }
 }

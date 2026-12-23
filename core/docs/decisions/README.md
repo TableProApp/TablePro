@@ -152,3 +152,4 @@ The Status line of each page says what later decisions changed.
 | [0146](0146-a-duckdb-connection-opens-one-file-on-every-device.md) | A DuckDB connection opens one file on every device, and its file access is for that file |
 | [0147](0147-a-move-marker-holds-a-connection-s-driver-fields-by-unit.md) | A move marker holds a connection's driver fields by unit |
 | [0148](0148-never-hides-a-connection-from-every-tool.md) | An AI policy of Never hides a connection from every tool |
+| [0149](0149-schema-and-database-drops-join-the-changes-held-until-save.md) | Schema and database drops join the changes held until Save |

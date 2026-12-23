@@ -917,6 +917,27 @@
   <data name="NoMatches" xml:space="preserve">
     <value>No object matches</value>
   </data>
+  <data name="ObjectsReadProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Reading the objects</value>
+  </data>
+  <data name="ObjectsReadFailed" xml:space="preserve">
+    <value>Couldn't read the objects</value>
+  </data>
+  <data name="SchemaReadFailed" xml:space="preserve">
+    <value>Couldn't read {0}</value>
+  </data>
+  <data name="DatabasesReadFailed" xml:space="preserve">
+    <value>Couldn't read the databases</value>
+  </data>
+  <data name="ObjectsTryAgainButton.Content" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="ObjectsEmptyText.Text" xml:space="preserve">
+    <value>This database is empty</value>
+  </data>
+  <data name="ObjectsNewTableButton.Content" xml:space="preserve">
+    <value>New table</value>
+  </data>
   <data name="VimModeName" xml:space="preserve">
     <value>Vim mode: {0}</value>
   </data>
@@ -5018,6 +5039,9 @@ New fingerprint: {2}</value>
   <data name="ObjectMenuCancelDrop" xml:space="preserve">
     <value>Cancel drop</value>
   </data>
+  <data name="ObjectMenuCancelDropNamed" xml:space="preserve">
+    <value>Cancel drop of “{0}”</value>
+  </data>
   <data name="ObjectMenuMaintenance" xml:space="preserve">
     <value>Maintenance</value>
   </data>
@@ -5317,6 +5341,15 @@ New fingerprint: {2}</value>
   <data name="PendingDropList" xml:space="preserve">
     <value>Drop {0}.</value>
   </data>
+  <data name="PendingSchemaName" xml:space="preserve">
+    <value>schema “{0}”</value>
+  </data>
+  <data name="PendingDatabaseName" xml:space="preserve">
+    <value>database “{0}”</value>
+  </data>
+  <data name="PendingKeyspaceName" xml:space="preserve">
+    <value>keyspace “{0}”</value>
+  </data>
   <data name="PendingSaveButton.Content" xml:space="preserve">
     <value>Save</value>
   </data>
@@ -5455,9 +5488,6 @@ New fingerprint: {2}</value>
   <data name="DropSchemaCascadeDetail" xml:space="preserve">
     <value>Drop everything the schema holds with it</value>
   </data>
-  <data name="DropSchemaFailed" xml:space="preserve">
-    <value>Drop failed</value>
-  </data>
   <data name="DropDatabaseTitle" xml:space="preserve">
     <value>Drop database “{0}”?</value>
   </data>
@@ -5465,19 +5495,13 @@ New fingerprint: {2}</value>
     <value>Drop keyspace “{0}”?</value>
   </data>
   <data name="DropContainerMessage" xml:space="preserve">
-    <value>All tables and data will be permanently deleted.</value>
+    <value>All its tables and data are removed when you save. This can't be undone.</value>
   </data>
   <data name="DropDatabaseForce" xml:space="preserve">
     <value>Close other connections first</value>
   </data>
   <data name="DropDatabaseForceDetail" xml:space="preserve">
     <value>End every other session on the database before it is dropped</value>
-  </data>
-  <data name="DropDatabaseFailed" xml:space="preserve">
-    <value>Drop failed</value>
-  </data>
-  <data name="DropKeyspaceFailed" xml:space="preserve">
-    <value>Drop failed</value>
   </data>
   <data name="NewSchemaTitle" xml:space="preserve">
     <value>New schema</value>

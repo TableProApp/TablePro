@@ -2950,6 +2950,21 @@ fn a_connections_row_makes_and_drops_databases_and_a_databases_row_drops_its_own
             ("win.drop-database-in".to_owned(), target(&sibling)),
         ]
     );
+    shown.menu("Alpha");
+    let last_section = popover
+        .menu_model()
+        .and_then(|menu| menu.item_link(menu.n_items() - 1, gio::MENU_LINK_SECTION))
+        .map(|section| {
+            menu_items(&section)
+                .into_iter()
+                .map(|(action, _)| action)
+                .collect::<Vec<_>>()
+        });
+    popover.popdown();
+    assert_eq!(
+        last_section,
+        Some(vec!["win.drop-database-in".to_owned(), "picker.delete".to_owned()])
+    );
     view.set_affordances(SidebarAffordances {
         read_only: true,
         ..catalog_affordance()

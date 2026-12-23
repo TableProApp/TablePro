@@ -779,6 +779,7 @@ final class QueryTabManager: ObservableObject {
         tab.execution.statusMessage = nil
         tab.execution.errorMessage = nil
         tab.execution.lastExecutedAt = nil
+        tab.execution.isLoadDeclined = false
         tab.display.resultsViewMode = .data
         tab.display.resultSets = []
         tab.display.activeResultSetId = nil

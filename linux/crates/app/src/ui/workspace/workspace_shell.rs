@@ -1215,7 +1215,10 @@ fn with_safe_mode(menu: &gio::MenuModel) -> gio::Menu {
     section.append_submenu(Some(&gettext("_Safe Mode")), &levels);
     let whole = gio::Menu::new();
     whole.append_section(None, &section);
-    whole.append_section(None, menu);
+    // GTK draws no line between the sections of a section, so each of the menu's own goes in beside this one.
+    for position in 0..menu.n_items() {
+        whole.append_item(&gio::MenuItem::from_model(menu, position));
+    }
     whole
 }
 
@@ -1451,6 +1454,15 @@ mod tests {
         let session: gio::MenuModel = builder.object(SESSION_MENU).expect("the session menu");
 
         assert_access_keys(&tab_menu());
-        assert_access_keys(&with_safe_mode(&session));
+        let whole = with_safe_mode(&session);
+        assert_access_keys(&whole);
+        assert!(whole.n_items() > 2, "the menu's commands are one block");
+        for position in 0..whole.n_items() {
+            let section = whole.item_link(position, "section").expect("a section");
+            assert!(
+                (0..section.n_items()).all(|item| section.item_link(item, "section").is_none()),
+                "section {position} holds sections GTK draws no line between"
+            );
+        }
     }
 }

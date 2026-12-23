@@ -65,7 +65,8 @@ extension MainContentCoordinator {
         trigger: TableLoadTrigger,
         traceToken: TableLoadTraceToken?,
         serverOutput: PluginServerOutput = .none,
-        historySource: QueryHistorySource? = nil
+        historySource: QueryHistorySource? = nil,
+        origin: TabErrorOrigin = .statement(nil)
     ) -> Bool {
         guard tabExecution.settle(claim) else {
             reportStopRollback(error, tabId: tabId)
@@ -94,7 +95,7 @@ extension MainContentCoordinator {
         }
         handleQueryExecutionError(
             error, sql: sql, tabId: tabId, connection: conn, serverOutput: serverOutput, trigger: trigger,
-            historySource: historySource
+            historySource: historySource, origin: origin
         )
         reportQueryOperation(
             claim: claim, trigger: trigger, outcome: .failed(reason: error.localizedDescription)
@@ -286,7 +287,8 @@ extension MainContentCoordinator {
         connection conn: DatabaseConnection,
         serverOutput: PluginServerOutput = .none,
         trigger: TableLoadTrigger = .userInitiated,
-        historySource: QueryHistorySource? = nil
+        historySource: QueryHistorySource? = nil,
+        origin: TabErrorOrigin = .statement(nil)
     ) {
         queryExecutionCoordinator.handleQueryExecutionError(
             error,
@@ -295,7 +297,8 @@ extension MainContentCoordinator {
             connection: conn,
             serverOutput: serverOutput,
             trigger: trigger,
-            historySource: historySource
+            historySource: historySource,
+            origin: origin
         )
     }
 }

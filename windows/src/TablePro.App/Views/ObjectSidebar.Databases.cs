@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Interop;
 
@@ -20,6 +21,7 @@ public sealed partial class ObjectSidebar
         var current = _database.Current;
         DatabaseButton.Visibility = Visibility.Visible;
         DatabaseButtonText.Text = current ?? Strings.Get("DatabaseNone");
+        CutText.SetTip(DatabaseButtonText, current);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
             DatabaseButton, Strings.Format("DatabaseButtonName", current ?? Strings.Get("DatabaseNone")));
         if (_followed is not null)
@@ -75,7 +77,12 @@ public sealed partial class ObjectSidebar
         }
         catch (TableProException exception)
         {
-            ShowListMessage(Strings.Error(exception.Error));
+            if (Holds(session))
+            {
+                _reads.Fail(new ObjectReadFailure(
+                    ObjectReadKind.Databases, null, Strings.Error(exception.Error), ShowDatabaseMenuAsync));
+            }
+
             return;
         }
         finally
@@ -91,6 +98,7 @@ public sealed partial class ObjectSidebar
             return;
         }
 
+        _reads.Succeed(ObjectReadKind.Databases);
         _database.Learn(databases.FirstOrDefault(database => database.IsDefault)?.Name);
         var current = _database.Current;
         var menu = new MenuFlyout();
@@ -125,14 +133,21 @@ public sealed partial class ObjectSidebar
         menu.ShowAt(DatabaseButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
     }
 
-    // New database at the foot of the list, as macOS has it, and a drop of any but the engine's own and this one.
+    // New database at the foot of the list, as macOS has it, and a drop of any but the engine's own and this one. A drop
+    // that waits is taken back here too, since the tree may have no row for the database.
     private void AddDatabaseCommands(MenuFlyout menu, DatabaseSession session, IReadOnlyList<SchemaEntry> databases)
     {
         var abilities = _commands.Abilities;
-        var droppable = abilities.DropDatabase
-            ? databases.Where(database => !database.IsSystem && Droppable(session, database.Name)).ToList()
+        var saving = _commands.IsSavingPending;
+        List<PendingObject> waiting = saving
+            ? []
+            : [.. _pending.Dropped.Where(target => target.Container == PendingContainer.Database)];
+        List<SchemaEntry> droppable = abilities.DropDatabase && !saving
+            ? [.. databases.Where(database => !database.IsSystem
+                && Droppable(session, database.Name)
+                && !waiting.Contains(PendingObject.OfDatabase(database.Name)))]
             : [];
-        if (!abilities.CreateDatabase && droppable.Count == 0)
+        if (!abilities.CreateDatabase && droppable.Count == 0 && waiting.Count == 0)
         {
             return;
         }
@@ -162,6 +177,11 @@ public sealed partial class ObjectSidebar
             }
 
             menu.Items.Add(drop);
+        }
+
+        foreach (var target in waiting)
+        {
+            menu.Items.Add(CancelDropItem(target));
         }
     }
 }

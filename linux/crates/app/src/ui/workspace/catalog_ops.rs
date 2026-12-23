@@ -11,6 +11,7 @@ use std::sync::{Arc, Weak};
 use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::subclass::prelude::ObjectSubclassIsExt;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use uuid::Uuid;
@@ -552,7 +553,7 @@ impl WorkspaceModel {
 
     /// Say why the drops and truncates did not land. A close prompt asks
     /// about an outcome nobody knows itself, in front of the user.
-    fn say_not_saved(&self, title: &str, outcome: PendingCatalogOutcome, error: Option<String>, in_prompt: bool) {
+    fn say_not_saved(&mut self, title: &str, outcome: PendingCatalogOutcome, error: Option<String>, in_prompt: bool) {
         let error = error.unwrap_or_default();
         match outcome {
             PendingCatalogOutcome::Done => {}
