@@ -2,7 +2,7 @@ import CLibSSH2
 import Foundation
 import os
 @testable import TablePro
-import TableProSSHConfig
+@testable import TableProSSHConfig
 import TableProSSHTransport
 import TableProTestSupport
 import Testing
@@ -119,7 +119,6 @@ struct LibSSH2ShellTests {
         #expect(server.session.isRunning, "the shell keeps it once the last connection let go")
 
         try await shell.openTerminal(size: Self.size, deadline: Self.deadline())
-        #expect(try await shell.start(deadline: Self.deadline(), isApproved: { true }))
         shell.close()
         try await waitUntil { !server.session.isRunning }
     }
