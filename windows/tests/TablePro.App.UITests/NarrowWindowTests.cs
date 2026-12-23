@@ -166,6 +166,58 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
+    public void TheEditorsFindBarFitsANarrowWindow(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        app.TypeInto("Query 1", "select 1 as one, 2 as two");
+
+        Resize(app.Window, NarrowWidth, 760);
+        app.FindEditor("Query 1").Focus();
+        app.Chord(
+            () => app.TryFind("ReplaceBox") is { IsOffscreen: false }, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_H);
+        app.Find("FindBox").AsTextBox().Text = "as";
+
+        app.Screenshot("428-narrow-editor-find");
+        AssertInside(
+            app.Window,
+            app.Find("FindReplaceToggle"),
+            app.Find("FindBox"),
+            app.FindByName("Next match (F3)"),
+            app.FindByName("Close (Esc)"),
+            app.Find("ReplaceBox"),
+            app.Find("ReplaceAllButton"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheTerminalsFindBarFitsANarrowWindow(string theme)
+    {
+        using var app = LaunchWithTerminal(theme);
+        OpenSample(app);
+        app.Click(app.Find("FileMenu"), () => app.TryFind("MenuNewTerminalTab") is { IsEnabled: true });
+        app.Click(app.Find("MenuNewTerminalTab"), () => app.TryFind("TerminalView") is not null);
+
+        Resize(app.Window, NarrowWidth, 760);
+        app.Find("TerminalView").Focus();
+        app.Chord(
+            () => app.TryFind("TerminalFindBox") is { IsOffscreen: false },
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.SHIFT,
+            VirtualKeyShort.KEY_F);
+
+        app.Screenshot("429-narrow-terminal-find");
+        AssertInside(
+            app.Window,
+            app.Find("TerminalFindBox"),
+            app.Find("TerminalFindOlder"),
+            app.Find("TerminalFindNewer"),
+            app.Find("TerminalFindClose"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
     public void ALongRunShowsItsProgressUntilItIsStopped(string theme)
     {
         using var app = AppSession.Launch(theme);

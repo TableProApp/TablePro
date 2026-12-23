@@ -301,6 +301,9 @@ public static class Keymap
         Menu("focusSidebarSearch", "ctrl+p", CommandScope.Workspace);
         // The command palette. ctrl+shift+o after Xcode's Open Quickly, since ctrl+p already focuses sidebar search.
         Menu("quickSwitcher", "ctrl+shift+o", CommandScope.Global);
+        // No menu item: the window answers them, as Windows apps do.
+        Menu("focusNextPane", "f6", CommandScope.Workspace);
+        Menu("focusPreviousPane", "shift+f6", CommandScope.Workspace);
         Menu("toggleHistory", null, CommandScope.Workspace);
         Menu("refresh", "f5", CommandScope.Workspace);
         Menu("openDatabase", "ctrl+k", CommandScope.Workspace);

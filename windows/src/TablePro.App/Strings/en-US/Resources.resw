@@ -7595,6 +7595,12 @@ New fingerprint: {2}</value>
   <data name="ShortcutName_formatQuery" xml:space="preserve">
     <value>Format query</value>
   </data>
+  <data name="ShortcutName_focusNextPane" xml:space="preserve">
+    <value>Next pane</value>
+  </data>
+  <data name="ShortcutName_focusPreviousPane" xml:space="preserve">
+    <value>Previous pane</value>
+  </data>
   <data name="ShortcutName_copyWithHeaders" xml:space="preserve">
     <value>Copy with headers</value>
   </data>
@@ -11415,6 +11421,99 @@ New fingerprint: {2}</value>
   </data>
   <data name="MenuHighlightRules.Text" xml:space="preserve">
     <value>Highlight rules…</value>
+  </data>
+  <data name="ImportAppMenu.AccessKey" xml:space="preserve">
+    <value>H</value>
+  </data>
+  <data name="MenuExportConnections.AccessKey" xml:space="preserve">
+    <value>K</value>
+  </data>
+  <data name="MenuCommandPalette.AccessKey" xml:space="preserve">
+    <value>L</value>
+  </data>
+  <data name="MenuNewTerminalTab.AccessKey" xml:space="preserve">
+    <value>W</value>
+  </data>
+  <data name="MenuSaveChanges.AccessKey" xml:space="preserve">
+    <value>V</value>
+  </data>
+  <data name="MenuDiscardChanges.AccessKey" xml:space="preserve">
+    <value>D</value>
+  </data>
+  <data name="MenuShareResult.AccessKey" xml:space="preserve">
+    <value>U</value>
+  </data>
+  <data name="MenuShareQuery.AccessKey" xml:space="preserve">
+    <value>Q</value>
+  </data>
+  <data name="MenuManageSharedLinks.AccessKey" xml:space="preserve">
+    <value>G</value>
+  </data>
+  <data name="MenuCopyAsCsv.AccessKey" xml:space="preserve">
+    <value>V</value>
+  </data>
+  <data name="MenuCopyAsCsvWithHeaders.AccessKey" xml:space="preserve">
+    <value>W</value>
+  </data>
+  <data name="MenuCopyAsJson.AccessKey" xml:space="preserve">
+    <value>J</value>
+  </data>
+  <data name="MenuCopyAsMarkdown.AccessKey" xml:space="preserve">
+    <value>M</value>
+  </data>
+  <data name="MenuCopyAsInsert.AccessKey" xml:space="preserve">
+    <value>I</value>
+  </data>
+  <data name="MenuCopyAsInClause.AccessKey" xml:space="preserve">
+    <value>N</value>
+  </data>
+  <data name="MenuAddRow.AccessKey" xml:space="preserve">
+    <value>O</value>
+  </data>
+  <data name="MenuDuplicateRow.AccessKey" xml:space="preserve">
+    <value>D</value>
+  </data>
+  <data name="MenuDeleteRows.AccessKey" xml:space="preserve">
+    <value>L</value>
+  </data>
+  <data name="MenuNewDatabase.AccessKey" xml:space="preserve">
+    <value>N</value>
+  </data>
+  <data name="MenuNewSchema.AccessKey" xml:space="preserve">
+    <value>M</value>
+  </data>
+  <data name="MenuNewTable.AccessKey" xml:space="preserve">
+    <value>T</value>
+  </data>
+  <data name="MenuExportDatabase.AccessKey" xml:space="preserve">
+    <value>X</value>
+  </data>
+  <data name="MenuImportSqlFile.AccessKey" xml:space="preserve">
+    <value>I</value>
+  </data>
+  <data name="MenuProcesses.AccessKey" xml:space="preserve">
+    <value>P</value>
+  </data>
+  <data name="MenuERDiagram.AccessKey" xml:space="preserve">
+    <value>G</value>
+  </data>
+  <data name="MenuServerSettings.AccessKey" xml:space="preserve">
+    <value>V</value>
+  </data>
+  <data name="MenuOpenClientItem.AccessKey" xml:space="preserve">
+    <value>O</value>
+  </data>
+  <data name="MenuOpenSshShellItem.AccessKey" xml:space="preserve">
+    <value>H</value>
+  </data>
+  <data name="MenuRunFileItem.AccessKey" xml:space="preserve">
+    <value>L</value>
+  </data>
+  <data name="MenuPreviewSql.AccessKey" xml:space="preserve">
+    <value>W</value>
+  </data>
+  <data name="MenuCheckForUpdatesItem.AccessKey" xml:space="preserve">
+    <value>U</value>
   </data>
   <data name="MenuHighlightRules.AccessKey" xml:space="preserve">
     <value>H</value>

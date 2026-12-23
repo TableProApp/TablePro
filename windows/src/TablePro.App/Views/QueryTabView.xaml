@@ -126,7 +126,7 @@
             ResizeBehavior="PreviousAndNext"
             ResizeDirection="Rows" />
 
-        <Grid Grid.Row="3">
+        <Grid x:Name="ResultsPart" Grid.Row="3">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />

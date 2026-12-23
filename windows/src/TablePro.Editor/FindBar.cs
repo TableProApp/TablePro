@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using TablePro.Editor.Model;
 using TablePro.Graphics;
+using Windows.Foundation;
 using Windows.System;
 using Windows.UI.Core;
 
@@ -37,12 +38,7 @@ internal sealed partial class FindBar : UserControl
     private readonly ToggleButton _wholeWord = Toggle(HostStrings.Get("FindBarWholeWordLabel"), "FindBarWholeWord");
     // Regular expression syntax, which no language words differently.
     private readonly ToggleButton _regex = Toggle(".*", "FindBarRegex");
-    private readonly StackPanel _replaceRow = new()
-    {
-        Orientation = Orientation.Horizontal,
-        Spacing = 4,
-        Visibility = Visibility.Collapsed,
-    };
+    private readonly Grid _replaceRow = new() { ColumnSpacing = 4, Visibility = Visibility.Collapsed };
     private readonly TextBlock _count = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 64, Margin = new Thickness(8, 0, 4, 0) };
     private EditorKeymap _keymap = EditorKeymap.Default;
 
@@ -51,6 +47,7 @@ internal sealed partial class FindBar : UserControl
         HorizontalAlignment = HorizontalAlignment.Right;
         VerticalAlignment = VerticalAlignment.Top;
         Margin = new Thickness(0, 4, 20, 0);
+        MaxWidth = 560;
         ApplyTheme();
         ActualThemeChanged += (_, _) => ApplyTheme();
         Visibility = Visibility.Collapsed;
@@ -61,7 +58,7 @@ internal sealed partial class FindBar : UserControl
         ShowKeys();
         AutomationProperties.SetAutomationId(_regex, "FindRegexToggle");
 
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        var row = new Grid { ColumnSpacing = 4 };
         row.Children.Add(_box);
         row.Children.Add(_matchCase);
         row.Children.Add(_wholeWord);
@@ -75,13 +72,15 @@ internal sealed partial class FindBar : UserControl
             () => ReplaceRequested?.Invoke(this, EventArgs.Empty)));
         _replaceRow.Children.Add(TextButton("FindBarReplaceAll", "FindBarReplaceAllTip", "ReplaceAllButton",
             () => ReplaceAllRequested?.Invoke(this, EventArgs.Empty)));
+        LayOut(row);
+        LayOut(_replaceRow);
 
         var rows = new StackPanel { Spacing = 4 };
         rows.Children.Add(row);
         rows.Children.Add(_replaceRow);
         var layout = new Grid { ColumnSpacing = 4 };
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         layout.Children.Add(_replaceToggle);
         Grid.SetColumn(rows, 1);
         layout.Children.Add(rows);
@@ -158,6 +157,10 @@ internal sealed partial class FindBar : UserControl
 
     public void ShowReplaced(int count) =>
         _count.Text = count == 0 ? NothingFound() : HostStrings.Plural("FindBarReplaced", count, count);
+
+    // Takes the width it is offered, up to MaxWidth, so in a narrow editor the boxes give way and no button is cut.
+    protected override Size MeasureOverride(Size availableSize) =>
+        new(availableSize.Width, base.MeasureOverride(availableSize).Height);
 
     private string NothingFound() =>
         _box.Text.Length == 0 ? string.Empty
@@ -272,10 +275,21 @@ internal sealed partial class FindBar : UserControl
         }
     }
 
+    // The box at the start gets the width the rest leaves.
+    private static void LayOut(Grid row)
+    {
+        for (var column = 0; column < row.Children.Count; column++)
+        {
+            var width = column == 0 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+            Grid.SetColumn((FrameworkElement)row.Children[column], column);
+        }
+    }
+
     private static TextBox Box(string placeholderName, string automationId)
     {
         var placeholder = HostStrings.Get(placeholderName);
-        var box = new TextBox { PlaceholderText = placeholder, Width = 220 };
+        var box = new TextBox { PlaceholderText = placeholder };
         AutomationProperties.SetName(box, placeholder);
         AutomationProperties.SetAutomationId(box, automationId);
         return box;
