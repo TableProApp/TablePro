@@ -638,9 +638,6 @@
   <data name="DatabaseBox.Header" xml:space="preserve">
     <value>Database</value>
   </data>
-  <data name="DatabaseBox.PlaceholderText" xml:space="preserve">
-    <value>Optional</value>
-  </data>
   <data name="FileBox.Header" xml:space="preserve">
     <value>File</value>
   </data>
@@ -838,9 +835,6 @@
   </data>
   <data name="GroupBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Group</value>
-  </data>
-  <data name="TestButton.Content" xml:space="preserve">
-    <value>Test</value>
   </data>
   <data name="ConnectButton.Content" xml:space="preserve">
     <value>Connect</value>
@@ -1181,6 +1175,9 @@
   <data name="GroupNone" xml:space="preserve">
     <value>No group</value>
   </data>
+  <data name="DatabaseOptionalPlaceholder" xml:space="preserve">
+    <value>Optional</value>
+  </data>
   <data name="PasswordKeptPlaceholder" xml:space="preserve">
     <value>Saved. Type to replace it.</value>
   </data>
@@ -1252,6 +1249,12 @@
   </data>
   <data name="NewFileExists" xml:space="preserve">
     <value>This file exists, so it opens as it is</value>
+  </data>
+  <data name="TestStart" xml:space="preserve">
+    <value>Test</value>
+  </data>
+  <data name="TestCancel" xml:space="preserve">
+    <value>Cancel test</value>
   </data>
   <data name="Testing" xml:space="preserve">
     <value>Testing...</value>

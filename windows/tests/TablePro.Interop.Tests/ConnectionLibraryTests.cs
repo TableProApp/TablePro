@@ -33,6 +33,7 @@ public sealed class ConnectionLibraryTests : IDisposable
         Assert.Contains(TlsMode.Prefer, postgres.SupportedTlsModes);
         var clickHouse = Assert.Single(_core.Engines, engine => engine.Id == "clickhouse");
         Assert.Equal(TlsMode.VerifyFull, clickHouse.NewConnectionTls(8443));
+        Assert.Equal(["mysql"], _core.Engines.Where(engine => engine.DatabaseRequired).Select(engine => engine.Id));
         if (OperatingSystem.IsWindows())
         {
             Assert.True(sqlServer.SupportsIntegratedAuth);
