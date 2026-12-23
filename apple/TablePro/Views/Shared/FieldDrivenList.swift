@@ -218,7 +218,7 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
             guard row < entries.count else { return nil }
             switch entries[row] {
             case .header(_, let title):
-                return FieldDrivenHeaderView.make(title: title)
+                return FieldDrivenHeaderView.make(title: title, leading: headerLeading(in: tableView, row: row))
             case .item(let item):
                 let cell = tableView.makeView(
                     withIdentifier: FieldDrivenCellView<Row>.reuseIdentifier,
@@ -227,6 +227,11 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
                 cell.update(rootView: owner.row(item))
                 return cell
             }
+        }
+
+        // A source list lays a section title over the whole row and insets only the rows below it.
+        private func headerLeading(in tableView: NSTableView, row: Int) -> CGFloat {
+            tableView.style == .sourceList ? tableView.frameOfCell(atColumn: 0, row: row).minX : 4
         }
 
         // Pushed onto the row here: AppKit installs a row's cell views before the row reaches the table.
@@ -482,20 +487,29 @@ private final class FieldDrivenCellHostingView<Content: View>: NSHostingView<Con
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+// A hosting view centers what is narrower than it, and a row reads from its leading edge.
+private struct FieldDrivenRowContent<Row: View>: View {
+    let row: Row
+
+    var body: some View {
+        row.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 internal final class FieldDrivenCellView<Row: View>: NSTableCellView {
     internal static var reuseIdentifier: NSUserInterfaceItemIdentifier {
         NSUserInterfaceItemIdentifier("FieldDrivenCell")
     }
 
-    private var hosting: NSHostingView<Row>?
+    private var hosting: NSHostingView<FieldDrivenRowContent<Row>>?
 
     internal func update(rootView: Row) {
         identifier = Self.reuseIdentifier
         if let hosting {
-            hosting.rootView = rootView
+            hosting.rootView = FieldDrivenRowContent(row: rootView)
             return
         }
-        let view = FieldDrivenCellHostingView(rootView: rootView)
+        let view = FieldDrivenCellHostingView(rootView: FieldDrivenRowContent(row: rootView))
         view.sizingOptions = []
         view.translatesAutoresizingMaskIntoConstraints = false
         addSubview(view)
@@ -514,7 +528,7 @@ internal final class FieldDrivenCellView<Row: View>: NSTableCellView {
 }
 
 internal enum FieldDrivenHeaderView {
-    internal static func make(title: String) -> NSView {
+    internal static func make(title: String, leading: CGFloat) -> NSView {
         let label = NSTextField(labelWithString: title)
         label.font = .preferredFont(forTextStyle: .caption1)
         label.textColor = .secondaryLabelColor
@@ -523,7 +537,7 @@ internal enum FieldDrivenHeaderView {
         let container = NSView()
         container.addSubview(label)
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
+            label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: leading),
             label.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor),
             label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
         ])
