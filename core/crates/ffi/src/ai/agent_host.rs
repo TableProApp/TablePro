@@ -130,12 +130,16 @@ impl McpHost for AgentHost {
     }
 
     async fn may_use(&self, connection: &SavedConnection, cancel: &CancellationToken) -> bool {
-        if self.asked_on == Some(connection.id) || connection.ai_policy == AiPolicy::Allow {
+        if self.asked_on == Some(connection.id) {
             return true;
         }
         let mut answers = self.answers.lock().await;
         if let Some(answer) = answers.get(&connection.id) {
             return *answer;
+        }
+        // Read after the answers, so a no outlives a policy that opened up since.
+        if connection.ai_policy == AiPolicy::Allow {
+            return true;
         }
         let id = self.requests.fetch_add(1, Ordering::Relaxed);
         let request = AiConnectionRequest {

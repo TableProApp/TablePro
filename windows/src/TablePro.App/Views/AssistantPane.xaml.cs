@@ -75,7 +75,7 @@ public sealed partial class AssistantPane : UserControl
     // calls it as the settings or the connection's policy change.
     public void Refresh()
     {
-        // Its answers can quote a connection that was allowed to go to another provider.
+        // Agent mode's answers can quote rows, which were allowed to go to one provider.
         if (_workbench.Settings.Assistant is { } now && _conversation?.MayGoTo(now) == false)
         {
             NewConversation();
@@ -410,6 +410,7 @@ public sealed partial class AssistantPane : UserControl
             return null;
         }
 
+        conversation.KeepTo(settings);
         var approver = new AssistantApprover(DispatcherQueue, ApproveWriteAsync, ApproveConnectionAsync);
         return _workbench.Core.Assistant.ReplyAgentic(
             _hooks.Session,
@@ -478,7 +479,7 @@ public sealed partial class AssistantPane : UserControl
         var address = AddressOf(request.Connection);
         try
         {
-            var allowed = await _access.PermitOtherAsync(id, address, settings => AskConsentAsync(
+            return await _access.PermitOtherAsync(id, address, settings => AskConsentAsync(
                 Strings.Format("AssistantOtherConsentTitle", request.Connection.Name),
                 Strings.Format(
                     "AssistantOtherConsentMessage",
@@ -487,12 +488,6 @@ public sealed partial class AssistantPane : UserControl
                     AssistantText.Destination(settings),
                     _hooks.ConnectionName),
                 withdrawn)).ConfigureAwait(true);
-            if (allowed && _workbench.Settings.Assistant is { } settings)
-            {
-                _conversation?.KeepTo(settings);
-            }
-
-            return allowed;
         }
         catch (OperationCanceledException)
         {
@@ -502,8 +497,13 @@ public sealed partial class AssistantPane : UserControl
     }
 
     // Names can repeat, so a question says where the connection goes too.
-    private string AddressOf(SavedConnection connection) =>
-        DestinationText.Connection(connection, _workbench.IsFileEngine(connection.EngineId));
+    private string AddressOf(SavedConnection connection)
+    {
+        var address = DestinationText.Connection(connection, _workbench.IsFileEngine(connection.EngineId));
+        return connection.Ssh is { } ssh
+            ? Strings.Format("AssistantAddressThroughSsh", address, DestinationText.Shown(ssh.Host))
+            : address;
+    }
 
     private void Finished(TurnView turn, int generation, AiReplyEvent.Finished end)
     {

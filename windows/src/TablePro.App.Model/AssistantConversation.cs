@@ -48,7 +48,7 @@ public sealed class AssistantConversation(string system, IReadOnlyList<string> d
         }
     }
 
-    // Another connection was allowed to go where these settings send it, and its rows can be in an answer.
+    // Agent mode sent it to these settings' provider, and rows it read there can be in an answer.
     public void KeepTo(AiSettings settings) => _keptTo = settings;
 
     public bool MayGoTo(AiSettings settings) => _keptTo is null || AssistantAccess.IsOnePlace(_keptTo, settings);

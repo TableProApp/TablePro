@@ -6602,6 +6602,9 @@ New fingerprint: {2}</value>
   <data name="AssistantOtherConsentMessage" xml:space="preserve">
     <value>The assistant wants to use another of your connections, “{0}” ({1}). What it reads there, rows included, goes to {2}. Your answer lasts until “{3}” disconnects.</value>
   </data>
+  <data name="AssistantAddressThroughSsh" xml:space="preserve">
+    <value>{0} through {1}</value>
+  </data>
   <data name="AssistantAgentToggle.Label" xml:space="preserve">
     <value>Agent mode</value>
   </data>
