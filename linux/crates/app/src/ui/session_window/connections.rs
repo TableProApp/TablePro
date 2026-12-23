@@ -122,6 +122,11 @@ impl SessionWindow {
             return;
         }
         let context = &state.context;
+        let filed_in = match (&mode, &prefill) {
+            (ConnectDialogMode::Edit(saved), _) => saved.group_id,
+            (ConnectDialogMode::Create, Some(prefill)) => prefill.connection.group_id,
+            (ConnectDialogMode::Create, None) => None,
+        };
         let dialog = ConnectDialog::new(ConnectDialogInit {
             drivers: context.drivers.clone(),
             connector: context.connector.clone(),
@@ -134,6 +139,7 @@ impl SessionWindow {
                 .active_project()
                 .map(|project| project.id),
             tags: state.services.saved_connections.tags(),
+            groups: state.services.saved_connections.groups_offered(filed_in),
             remembered_driver: state.services.settings.connect_dialog_driver(),
             ai_assistant: state.services.settings.ai_provider().is_some(),
             ssh_environment: ssh,

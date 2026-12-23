@@ -253,7 +253,7 @@ impl TlsSection {
         }
     }
 
-    /// Put the focus on `field`, for a toast button that names the
+    /// Put the focus on `field`, for a button that names the
     /// setting that fixes a failure. A certificate or server name field
     /// opens the certificate rows first.
     pub fn reveal(&self, field: FormField) {

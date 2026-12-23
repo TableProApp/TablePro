@@ -125,7 +125,7 @@ Drivers classify a handshake failure with `tablepro_net::tls::classify`, which w
 | `CaFileInvalid`, `ClientIdentityInvalid` | A file the user chose cannot be used. | The message names the file. |
 | `Other` | Anything else. | The rustls message. |
 
-The buttons are `TlsRemedy` in `linux/crates/app/src/ui/error_text/tls_remedy.rs`: the toast button when the connect dialog's Test fails, and the Edit button on the window's connect failed page. Which certificates each engine trusts, and how to choose a CA file under Flatpak, is in [ARCHITECTURE.md](../../linux/ARCHITECTURE.md#trust).
+The buttons are `TlsRemedy` in `linux/crates/app/src/ui/error_text/tls_remedy.rs`: the button under the message when the connect dialog's Test fails, and the Edit button on the window's connect failed page. Which certificates each engine trusts, and how to choose a CA file under Flatpak, is in [ARCHITECTURE.md](../../linux/ARCHITECTURE.md#trust).
 
 ## Mapping errors in a driver
 

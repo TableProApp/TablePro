@@ -1209,6 +1209,16 @@ msgid "Couldn’t copy to the clipboard"
 msgstr "Không sao chép được vào bảng nhớ tạm"
 
 #: crates/app/src/ui/connect_dialog/appearance.rs
+msgctxt "no group"
+msgid "None"
+msgstr "Không"
+
+#: crates/app/src/ui/connect_dialog/appearance.rs
+msgctxt "no color"
+msgid "None"
+msgstr "Không"
+
+#: crates/app/src/ui/connect_dialog/appearance.rs
 msgid "New Tag…"
 msgstr "Thẻ mới…"
 
@@ -1351,8 +1361,8 @@ msgid "Stop"
 msgstr "Dừng"
 
 #: crates/app/src/ui/connect_dialog/mod.rs
-msgid "St_op"
-msgstr "_Dừng"
+msgid "Sto_p Test"
+msgstr "_Dừng kiểm tra"
 
 #: crates/app/src/ui/connect_dialog/mod.rs
 msgid "Stop the Test"
@@ -1363,8 +1373,69 @@ msgid "Connection works"
 msgstr "Kết nối hoạt động"
 
 #: crates/app/src/ui/connect_dialog/mod.rs data/resources/ui/connect-dialog.ui
-msgid "_Test"
-msgstr "Kiểm _tra"
+msgid "_Test Connection"
+msgstr "Kiểm _tra kết nối"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Replica set: {name}"
+msgstr "Replica set: {name}"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Replica set on"
+msgstr "Replica set đang bật"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Replica set off"
+msgstr "Replica set đang tắt"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Encryption: {mode}"
+msgstr "Mã hóa: {mode}"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Channel binding on"
+msgstr "Ràng buộc kênh đang bật"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Channel binding off"
+msgstr "Ràng buộc kênh đang tắt"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "SSH tunnel on"
+msgstr "Đường hầm SSH đang bật"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "SSH tunnel off"
+msgstr "Đường hầm SSH đang tắt"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "File access on"
+msgstr "Truy cập tệp đang bật"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "File access off"
+msgstr "Truy cập tệp đang tắt"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "MCP clients: {level}"
+msgstr "Client MCP: {level}"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "AI assistant: {policy}"
+msgstr "Trợ lý AI: {policy}"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Query timeout from Preferences"
+msgstr "Thời gian chờ truy vấn theo Tùy chỉnh"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "No query timeout"
+msgstr "Không giới hạn thời gian chờ truy vấn"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+msgid "Query timeout: {n} second"
+msgid_plural "Query timeout: {n} seconds"
+msgstr[0] "Thời gian chờ truy vấn: {n} giây"
 
 #: crates/app/src/ui/connect_dialog/mod.rs data/resources/ui/connect-dialog.ui
 msgid "Connect Once to Check the Settings"
@@ -1634,11 +1705,6 @@ msgstr "Yêu cầu mật khẩu"
 #, rust-format
 msgid "Enter the database password for {target}."
 msgstr "Nhập mật khẩu cơ sở dữ liệu cho {target}."
-
-#: crates/app/src/ui/credential_prompt/prompt_text.rs
-#: crates/app/src/ui/host_key_review.rs data/resources/ui/connect-dialog.ui
-msgid "Connect"
-msgstr "Kết nối"
 
 #: crates/app/src/ui/credential_prompt/prompt_text.rs
 #: crates/app/src/ui/host_key_review.rs
@@ -5332,7 +5398,7 @@ msgid "C_hoose CA Certificate…"
 msgstr "Chọn chứng chỉ C_A…"
 
 #: crates/app/src/ui/error_text/tls_remedy.rs
-msgid "_Set TLS Server Name"
+msgid "Set TLS Server _Name"
 msgstr "Đặt tên _máy chủ TLS"
 
 #: crates/app/src/ui/error_text/tls_remedy.rs
@@ -12909,18 +12975,40 @@ msgstr "Đặt _lại cột"
 
 #: data/resources/ui/connect-dialog.ui
 msgid ""
-"Paste a URL such as postgresql://user@host:5432/database to fill in the "
-"fields below"
-msgstr ""
-"Dán URL như postgresql://user@host:5432/database để điền các trường bên dưới"
+"Paste a URL such as postgresql://user@host:5432/database to fill in the form"
+msgstr "Dán URL như postgresql://user@host:5432/database để điền biểu mẫu"
 
 #: data/resources/ui/connect-dialog.ui
 msgid "Connection URL"
 msgstr "URL kết nối"
 
 #: data/resources/ui/connect-dialog.ui
-msgid "Driver"
-msgstr "Trình điều khiển"
+msgid "Database Type"
+msgstr "Loại cơ sở dữ liệu"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Database type"
+msgstr "Loại cơ sở dữ liệu"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Group"
+msgstr "Nhóm"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Network"
+msgstr "Mạng"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Safety"
+msgstr "An toàn"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Advanced"
+msgstr "Nâng cao"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Replica Set"
+msgstr "Replica set"
 
 #: data/resources/ui/connect-dialog.ui
 msgid "Unix Socket"
