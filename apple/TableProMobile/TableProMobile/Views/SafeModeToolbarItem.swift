@@ -1,5 +1,6 @@
 import SwiftUI
 import TableProModels
+import TableProUIModels
 
 struct SafeModeToolbarItem: ToolbarContent {
     let level: SafeModeLevel
