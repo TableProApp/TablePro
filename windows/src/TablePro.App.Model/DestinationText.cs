@@ -49,6 +49,14 @@ public static class DestinationText
         return database.Length == 0 ? server : server + "/" + database;
     }
 
+    // The SSH server a tunnel goes through, with its port when the connection sets one.
+    public static string Ssh(SshSettings ssh)
+    {
+        ArgumentNullException.ThrowIfNull(ssh);
+        var host = Shown(ssh.Host);
+        return ssh.Port is { } port ? host + ":" + port.ToString(CultureInfo.InvariantCulture) : host;
+    }
+
     // From the root, the home folder, a drive or a share. //host is a URL without its scheme.
     private static bool IsLocalPath(string text)
     {

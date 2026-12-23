@@ -501,7 +501,7 @@ public sealed partial class AssistantPane : UserControl
     {
         var address = DestinationText.Connection(connection, _workbench.IsFileEngine(connection.EngineId));
         return connection.Ssh is { } ssh
-            ? Strings.Format("AssistantAddressThroughSsh", address, DestinationText.Shown(ssh.Host))
+            ? Strings.Format("AssistantAddressThroughSsh", address, DestinationText.Ssh(ssh))
             : address;
     }
 
