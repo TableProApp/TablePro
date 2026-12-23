@@ -35130,6 +35130,12 @@
         }
       }
     },
+    "Always Allow “%@” on This Connection" : {
+
+    },
+    "Always Allow “%1$@” on “%2$@”" : {
+
+    },
     "Always allow %@ for this connection" : {
       "localizations" : {
         "fr" : {
@@ -35179,6 +35185,12 @@
           }
         }
       }
+    },
+    "Always Allow applies to every “%@” request on this connection." : {
+
+    },
+    "Always Allow applies to every “%1$@” request on “%2$@”." : {
+
     },
     "Always allow links to this server" : {
       "localizations" : {
@@ -54361,6 +54373,9 @@
     "Check the values already stored against the selected constraint" : {
 
     },
+    "Check your internet connection, then try again. Installed plugins keep working." : {
+
+    },
     "Check Your Recovery Key" : {
 
     },
@@ -54860,6 +54875,9 @@
           }
         }
       }
+    },
+    "Choose a .tableplugin bundle or a .zip archive." : {
+
     },
     "Choose a %@ export file to import" : {
       "localizations" : {
@@ -59905,6 +59923,9 @@
     "Clients can connect once the MCP server is running." : {
 
     },
+    "Clients can connect while the MCP server is on." : {
+
+    },
     "Clients can connect while the MCP server is on. Turn it on in Settings > AI." : {
       "localizations" : {
         "fr" : {
@@ -59946,6 +59967,9 @@
       }
     },
     "Clients can connect while the MCP server is on. Turn it on in Settings > MCP." : {
+
+    },
+    "Clients can't connect until it runs." : {
 
     },
     "Clients cannot connect until it runs. Open Settings > AI to see why and try again." : {
@@ -78852,6 +78876,9 @@
         }
       }
     },
+    "Couldn't Load the Plugin Catalog" : {
+
+    },
     "Couldn't load the restart." : {
 
     },
@@ -95594,6 +95621,9 @@
           }
         }
       }
+    },
+    "Disconnect “%@”?" : {
+
     },
     "Disconnect Anyway" : {
 
@@ -137416,6 +137446,9 @@
     "Its rows are kept, but they can’t be read until the partition is attached again." : {
 
     },
+    "Its running requests are cancelled, but it can send new ones right away. To stop it, remove TablePro from it in Connect a Client, or turn off the MCP server." : {
+
+    },
     "Its saved secrets couldn't be read or copied, so no copy was made." : {
       "localizations" : {
         "fr" : {
@@ -148176,6 +148209,9 @@
           }
         }
       }
+    },
+    "Loading the plugin catalog…" : {
+
     },
     "Loading triggers" : {
       "localizations" : {
@@ -162256,6 +162292,46 @@
 
     },
     "No clients connected" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun client connecté"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결된 클라이언트 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlı istemci yok"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không có client nào kết nối"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有已连接的客户端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有已連線的用戶端"
+          }
+        }
+      }
+    },
+    "No Clients Connected" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -265512,6 +265588,9 @@
         }
       }
     },
+    "The MCP server couldn't start, so clients you add can't connect yet." : {
+
+    },
     "The MCP server is not running, so clients you add cannot connect yet. Turn it on in Settings > AI." : {
       "localizations" : {
         "fr" : {
@@ -265634,6 +265713,9 @@
           }
         }
       }
+    },
+    "The MCP server is off, so clients you add can't connect yet." : {
+
     },
     "The MCP server is turned off. Turn it on in Settings > AI." : {
       "localizations" : {
