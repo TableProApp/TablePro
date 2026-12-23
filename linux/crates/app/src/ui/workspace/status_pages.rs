@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
@@ -88,12 +90,21 @@ impl WorkspaceModel {
         if self.alert_history_unavailable(&crate::i18n::gettext("Saved Queries Unavailable")) {
             return;
         }
+        let saved = self.history.saved();
+        let input = self.input.clone();
         let dialog = SavedQueriesDialog::new(SavedQueriesDialogInit {
-            store: self.history.saved().map(|saved| saved.saved_queries()),
+            store: saved.as_ref().map(|saved| saved.saved_queries()),
+            folders: saved.as_ref().map(|saved| saved.saved_query_folders()),
             active_connection: self.context.active.metadata().map(|metadata| metadata.id),
             saved: self.saved_connections.clone(),
             tasks: self.tasks.clone(),
             hold: self.context.hold.clone(),
+            share: Rc::new(move |subject| {
+                input.deliver(WorkspaceInput::Share {
+                    tab: None,
+                    subject: Box::new(subject),
+                });
+            }),
         });
         let input = self.input.clone();
         dialog.connect_query_chosen(move |_, destination, text| {
@@ -476,35 +487,35 @@ mod tests {
             .with_model(|model| model.on_save_query_named("Orders".to_owned(), "SELECT 1".to_owned()));
         wait_until(WAIT, || favorites.names() == ["Orders"]).expect("the saved query to be listed");
 
+        let owner = test.workspace().connection_id();
         shell.create_folder("Reports".to_owned(), None);
-        wait_until(WAIT, || favorites.folder_destinations().len() == 1).expect("the folder to be listed");
-        let folder = favorites.folder_destinations()[0].0;
+        wait_until(WAIT, || favorites.folder_destinations(owner).len() == 1).expect("the folder to be listed");
+        let folder = favorites.folder_destinations(owner)[0].0;
         let store = test
             .services
             .history()
             .saved()
             .expect("saved queries")
             .saved_query_folders();
-        let owner = test.workspace().connection_id().expect("connection");
         let work = test
             .services
             .tasks
-            .spawn_task(async move { store.create(Some(owner), "Monthly", Some(folder)).await });
+            .spawn_task(async move { store.create(owner, "Monthly", Some(folder)).await });
         let child = finish_on_main(WAIT, work)
             .expect("created")
             .expect("task")
             .expect("folder");
-        wait_until(WAIT, || favorites.folder_destinations().len() == 2).expect("external folder listed");
+        wait_until(WAIT, || favorites.folder_destinations(owner).len() == 2).expect("external folder listed");
         assert!(
             favorites
-                .folder_destinations()
+                .folder_destinations(owner)
                 .contains(&(child, "/Reports/Monthly".to_owned()))
         );
         shell.move_favorite(favorites.ids()[0], Some(child));
         wait_until(WAIT, || favorites.folder_of_first_query() == Some(child)).expect("the query filed in it");
 
         shell.delete_folder(folder);
-        wait_until(WAIT, || favorites.folder_destinations().is_empty()).expect("the folder to go");
+        wait_until(WAIT, || favorites.folder_destinations(owner).is_empty()).expect("the folder to go");
         assert_eq!(favorites.names(), ["Orders"], "the query went with its folder");
         assert_eq!(favorites.folder_of_first_query(), None);
     }

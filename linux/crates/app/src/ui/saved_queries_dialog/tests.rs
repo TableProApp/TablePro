@@ -16,9 +16,9 @@ use super::*;
 use crate::runtime::AppRuntime;
 use crate::services::saved_connection_list::SavedConnectionList;
 use crate::test_support::{
-    OwnedWindow, assert_access_keys, descendants, detached_list, drain_main_context, project_named, show_projects,
-    test_runtime, wait_until,
+    OwnedWindow, descendants, detached_list, drain_main_context, project_named, show_projects, test_runtime, wait_until,
 };
+use crate::ui::saved_query_commands::SET;
 
 // Long enough that a loaded machine cannot decide the outcome; a passing
 // test returns as soon as its condition holds.
@@ -28,6 +28,8 @@ struct Harness {
     runtime: AppRuntime,
     hold: Rc<tablepro_session::runtime::CountingHold>,
     store: SavedQueries,
+    folders: SavedQueryFolders,
+    shared: Rc<RefCell<Vec<ShareSubject>>>,
     // The list whose scope the dialog follows; All Connections until a test shows a project.
     saved: Rc<SavedConnectionList>,
     root: tempfile::TempDir,
@@ -39,12 +41,13 @@ impl Harness {
         init();
         let root = tempfile::tempdir().expect("tempdir");
         let paths = StoragePaths::under(root.path(), "tablepro", "app.tablepro.TablePro");
-        let store = tokio::runtime::Builder::new_current_thread()
+        let (store, folders) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("runtime")
             .block_on(async {
-                let store = SavedQueryDatabase::open(&paths).await.expect("open").saved_queries();
+                let database = SavedQueryDatabase::open(&paths).await.expect("open");
+                let store = database.saved_queries();
                 for &(name, sql, connection_id, connection_name) in queries {
                     store
                         .save(NewSavedQuery {
@@ -56,12 +59,14 @@ impl Harness {
                         .await
                         .expect("save");
                 }
-                store
+                (store, database.saved_query_folders())
             });
         Self {
             runtime: test_runtime(),
             hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
             store,
+            folders,
+            shared: Rc::default(),
             saved: detached_list(root.path()),
             root,
         }
@@ -74,12 +79,15 @@ impl Harness {
     }
 
     fn dialog(&self, active_connection: Option<Uuid>) -> SavedQueriesDialog {
+        let shared = self.shared.clone();
         SavedQueriesDialog::new(SavedQueriesDialogInit {
             store: Some(self.store.clone()),
+            folders: Some(self.folders.clone()),
             active_connection,
             saved: self.saved.clone(),
             tasks: self.runtime.tasks(),
             hold: self.hold.clone(),
+            share: Rc::new(move |subject| shared.borrow_mut().push(subject)),
         })
     }
 }
@@ -309,6 +317,72 @@ fn a_rows_menu_acts_on_the_query_that_row_shows() {
 }
 
 #[gtk4::test]
+fn a_rows_menu_files_its_query_in_a_folder_of_its_own_connection() {
+    let (harness, local, staging) = seeded();
+    let folders = harness.folders.clone();
+    let making = harness.runtime.tasks().spawn_task(async move {
+        folders.create(Some(local), "Local", None).await?;
+        folders.create(Some(staging), "Carts", None).await
+    });
+    let carts = crate::test_support::finish_on_main(WAIT, making)
+        .expect("the folders finished")
+        .expect("the task")
+        .expect("the folders");
+    let window = window();
+    let dialog = harness.dialog(Some(local));
+    dialog.present(Some(&*window));
+    wait_until(WAIT, || row_named(&dialog, "stale carts").is_some()).expect("the rows");
+
+    row_named(&dialog, "stale carts")
+        .expect("the row")
+        .activate_action("saved.move", None)
+        .expect("the action");
+
+    wait_until(WAIT, || crate::workspace::visible_alert(&*window).is_some()).expect("the folders to choose from");
+    let prompt = crate::workspace::visible_alert(&*window).expect("the prompt");
+    let choice = prompt
+        .extra_child()
+        .and_downcast::<gtk::DropDown>()
+        .expect("the folder list");
+    let offered = choice.model().and_downcast::<gtk::StringList>().expect("the folders");
+    assert_eq!(offered.n_items(), 2, "a folder of another connection was offered");
+    assert_eq!(offered.string(1).as_deref(), Some("/Carts"));
+    choice.set_selected(1);
+    crate::test_support::respond(&prompt, "move");
+    wait_until(WAIT, || {
+        named(&dialog, "stale carts").saved().and_then(|saved| saved.folder_id) == Some(carts)
+    })
+    .expect("the query filed");
+}
+
+#[gtk4::test]
+fn a_shared_query_names_the_engine_it_was_saved_for() {
+    let (harness, local, staging) = seeded();
+    let dialog = harness.dialog(Some(local));
+    wait_until(WAIT, || row_titles(&dialog).len() == 2).expect("the saved queries never listed");
+    let share = |name: &str| {
+        dialog.share_query(named(&dialog, name).id().expect("an id"));
+        let subject = harness.shared.borrow_mut().pop().expect("a share");
+        assert_eq!(subject.title, name);
+        subject.dialect
+    };
+
+    assert_eq!(
+        share("daily orders"),
+        None,
+        "the engine in front is the window's to name"
+    );
+    assert_eq!(
+        share("stale carts").as_deref(),
+        Some(""),
+        "a query of a connection that is gone took the engine in front"
+    );
+
+    show_projects(&harness.saved, &[(&project_named("Acme"), &[local, staging])]);
+    assert_eq!(share("stale carts").as_deref(), Some("postgres"));
+}
+
+#[gtk4::test]
 fn a_row_shows_its_name_and_summary_as_written() {
     init();
     let row = SavedQueryRow::default();
@@ -404,7 +478,7 @@ fn the_keyword_prompt_checks_the_keyword_as_it_is_typed() {
     let orders = named(&dialog, "daily orders").id().expect("an id");
     let prompt = dialog.keyword_prompt(orders).expect("the prompt");
     prompt.alert.present(Some(&dialog));
-    let allowed = || prompt.alert.is_response_enabled(keyword_prompt::SET);
+    let allowed = || prompt.alert.is_response_enabled(SET);
 
     prompt.entry.set_text("two words");
     assert_eq!(message(&prompt).as_deref(), Some("Keyword cannot contain spaces"));
@@ -428,7 +502,7 @@ fn the_keyword_prompt_checks_the_keyword_as_it_is_typed() {
 
     prompt.entry.set_text("daily");
     wait_until(WAIT, || message(&prompt).is_none()).expect("a free keyword");
-    crate::test_support::respond(&prompt.alert, keyword_prompt::SET);
+    crate::test_support::respond(&prompt.alert, SET);
     wait_until(WAIT, || named(&dialog, "daily orders").keyword() == Some("daily")).expect("the keyword set");
 }
 
@@ -463,49 +537,7 @@ fn a_keyword_another_query_shows_with_is_in_use() {
         message(&prompt).as_deref() == Some("This keyword is already in use")
     })
     .expect("the keyword in use");
-    assert!(!prompt.alert.is_response_enabled(keyword_prompt::SET));
-}
-
-#[test]
-fn a_keyword_check_says_what_the_macos_field_says() {
-    assert_eq!(
-        keyword_prompt::keyword_check("", false),
-        keyword_prompt::KeywordCheck::Valid
-    );
-    assert_eq!(
-        keyword_prompt::keyword_check("a b", true),
-        keyword_prompt::KeywordCheck::Error("Keyword cannot contain spaces".to_owned())
-    );
-    assert_eq!(
-        keyword_prompt::keyword_check("cnt", false),
-        keyword_prompt::KeywordCheck::Error("This keyword is already in use".to_owned())
-    );
-    assert_eq!(
-        keyword_prompt::keyword_check("From", true),
-        keyword_prompt::KeywordCheck::Warning("Shadows the SQL keyword “FROM”".to_owned())
-    );
-    assert_eq!(
-        keyword_prompt::keyword_check(&"k".repeat(65), true),
-        keyword_prompt::KeywordCheck::Error("A keyword is one word of at most 64 visible characters".to_owned())
-    );
-    assert!(!keyword_prompt::asks_availability("a b"));
-    assert!(keyword_prompt::asks_availability("cnt"));
-}
-
-#[test]
-fn a_keyword_the_store_refuses_says_why() {
-    assert_eq!(
-        keyword_prompt::keyword_failure_text(&StorageError::KeywordTaken),
-        "This keyword is already in use"
-    );
-    assert_eq!(
-        keyword_prompt::keyword_failure_text(&StorageError::NotFound),
-        "That saved query was deleted elsewhere."
-    );
-    assert_eq!(
-        keyword_prompt::keyword_failure_text(&StorageError::NotInitialised),
-        "The keyword could not be set."
-    );
+    assert!(!prompt.alert.is_response_enabled(SET));
 }
 
 // No scenario opens the dialog, so its one field is checked here.
@@ -768,37 +800,18 @@ fn a_dialog_with_no_database_shows_an_error() {
     let root = tempfile::tempdir().expect("tempdir");
     let dialog = SavedQueriesDialog::new(SavedQueriesDialogInit {
         store: None,
+        folders: None,
         active_connection: None,
         saved: detached_list(root.path()),
         tasks: runtime.tasks(),
         hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
+        share: Rc::new(|_| {}),
     });
 
     drain_main_context();
 
     assert_eq!(visible_page(&dialog).as_deref(), Some("error"));
     assert!(row_titles(&dialog).is_empty());
-}
-
-#[test]
-fn a_rename_failure_says_what_went_wrong() {
-    assert_eq!(
-        rename_failure_text(&StorageError::NameTaken),
-        "That name is already used by another saved query."
-    );
-    assert_eq!(
-        rename_failure_text(&StorageError::NotFound),
-        "That saved query was deleted elsewhere."
-    );
-    assert_eq!(
-        rename_failure_text(&StorageError::NotInitialised),
-        "The saved query could not be renamed."
-    );
-}
-
-#[test]
-fn every_row_menu_item_has_an_access_key_of_its_own() {
-    assert_access_keys(&row_menu());
 }
 
 #[gtk4::test]
@@ -808,7 +821,7 @@ fn a_change_keeps_the_process_until_it_lands_after_the_dialog_is_gone() {
     wait_until(WAIT, || row_titles(&dialog).len() == 2).expect("queries listed");
     let id = named(&dialog, "daily orders").id().expect("id");
     let (finish, finished) = tokio::sync::oneshot::channel();
-    dialog.change(StoreChange::Rename, move |store| async move {
+    dialog.change(QueryChange::Rename, move |store| async move {
         let _ = finished.await;
         store.rename(id, "weekly orders").await
     });

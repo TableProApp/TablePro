@@ -1549,7 +1549,7 @@ msgid "Disk"
 msgstr "Ổ đĩa"
 
 #: crates/app/src/ui/connection_appearance.rs
-#: crates/app/src/ui/workspace/favorite_folders.rs
+#: crates/app/src/ui/saved_query_commands/prompts.rs
 msgid "Folder"
 msgstr "Thư mục"
 
@@ -1632,8 +1632,12 @@ msgstr "Các kết nối đã lưu đã được đặt lại. Tệp cũ là {na
 #: crates/app/src/ui/picker/new_group_dialog.rs
 #: crates/app/src/ui/picker/rename_group_dialog.rs
 #: crates/app/src/ui/preferences_dialog/account_page.rs
+#: crates/app/src/ui/preferences_dialog/account_server.rs
 #: crates/app/src/ui/preferences_dialog/history_group.rs
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/projects/manage_projects_dialog.rs
+#: crates/app/src/ui/projects/project_name_dialog.rs
+#: crates/app/src/ui/saved_query_commands/keyword_prompt.rs
+#: crates/app/src/ui/saved_query_commands/prompts.rs
 #: crates/app/src/ui/session_window/connections.rs
 #: crates/app/src/ui/session_window/other_databases.rs
 #: crates/app/src/ui/share_dialog/mod.rs
@@ -1644,7 +1648,6 @@ msgstr "Các kết nối đã lưu đã được đặt lại. Tệp cũ là {na
 #: crates/app/src/ui/workspace/favorite_folders.rs
 #: crates/app/src/ui/workspace/status_pages.rs
 #: crates/app/src/ui/workspace/structure.rs
-#: crates/app/src/ui/workspace/workspace_shell.rs
 #: crates/app/src/ui/workspace/workspace_tabs.rs
 #: data/resources/ui/connecting-page.ui data/resources/ui/picker-page.ui
 msgid "Cancel"
@@ -1824,10 +1827,10 @@ msgstr[0] "Xóa {n} dòng?"
 #: crates/app/src/ui/data_grid/edit/deletion.rs
 #: crates/app/src/ui/delete_connection_dialog.rs
 #: crates/app/src/ui/picker/delete_group_dialog.rs
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/projects/manage_projects_dialog.rs
+#: crates/app/src/ui/saved_query_commands/prompts.rs
 #: crates/app/src/ui/tags/manage_tags_dialog.rs
 #: crates/app/src/ui/workspace/favorite_folders.rs
-#: crates/app/src/ui/workspace/workspace_shell.rs
 #: data/resources/ui/history-dialog.ui data/resources/ui/history-row.ui
 msgid "Delete"
 msgstr "Xóa"
@@ -2083,7 +2086,6 @@ msgstr "Nhân _bản"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
 #: crates/app/src/ui/history_dialog/mod.rs
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
 msgid "_Delete"
 msgstr "_Xóa"
 
@@ -2637,9 +2639,8 @@ msgstr ""
 
 #: crates/app/src/ui/delete_connection_dialog.rs
 #: crates/app/src/ui/picker/delete_group_dialog.rs
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/saved_query_commands/prompts.rs
 #: crates/app/src/ui/workspace/favorite_folders.rs
-#: crates/app/src/ui/workspace/workspace_shell.rs
 #, rust-format
 msgid "Delete “{name}”?"
 msgstr "Xóa “{name}”?"
@@ -6037,6 +6038,7 @@ msgid "Values"
 msgstr "Các giá trị"
 
 #: crates/app/src/ui/history_dialog/connection_filter.rs
+#: crates/app/src/ui/projects/project_menu.rs
 #: crates/app/src/ui/saved_queries_dialog/mod.rs
 msgid "All Connections"
 msgstr "Tất cả kết nối"
@@ -6234,13 +6236,13 @@ msgid "All Queries"
 msgstr "Mọi truy vấn"
 
 #: crates/app/src/ui/history_dialog/mod.rs
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/saved_query_commands/mod.rs
 #: crates/app/src/ui/workspace/sidebar/sidebar_menu.rs
 msgid "_Open in New Tab"
 msgstr "_Mở trong tab mới"
 
 #: crates/app/src/ui/history_dialog/mod.rs
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/saved_query_commands/mod.rs
 msgid "_Replace Current Tab"
 msgstr "_Thay thế tab hiện tại"
 
@@ -6253,7 +6255,7 @@ msgid "_Pin"
 msgstr "_Ghim"
 
 #: crates/app/src/ui/history_dialog/mod.rs
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/saved_query_commands/mod.rs
 msgid "_Copy SQL"
 msgstr "Sao _chép SQL"
 
@@ -7101,7 +7103,8 @@ msgstr "Nhóm mới"
 
 #: crates/app/src/ui/picker/new_group_dialog.rs
 #: crates/app/src/ui/picker/rename_group_dialog.rs
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/projects/project_name_dialog.rs
+#: crates/app/src/ui/saved_query_commands/prompts.rs
 #: crates/app/src/ui/structure_tab/columns.rs
 #: crates/app/src/ui/structure_tab/foreign_key_dialog.rs
 #: crates/app/src/ui/structure_tab/index_dialog.rs
@@ -7109,12 +7112,12 @@ msgstr "Nhóm mới"
 #: crates/app/src/ui/workspace/catalog_dialogs.rs
 #: crates/app/src/ui/workspace/favorite_folders.rs
 #: crates/app/src/ui/workspace/status_pages.rs
-#: crates/app/src/ui/workspace/workspace_shell.rs
 #: data/resources/ui/connect-dialog.ui data/resources/ui/structure-tab.ui
 msgid "Name"
 msgstr "Tên"
 
 #: crates/app/src/ui/picker/new_group_dialog.rs
+#: crates/app/src/ui/projects/project_name_dialog.rs
 #: crates/app/src/ui/tags/tag_dialog.rs
 #: crates/app/src/ui/workspace/favorite_folders.rs
 msgid "Create"
@@ -7125,9 +7128,9 @@ msgid "Rename Group"
 msgstr "Đổi tên nhóm"
 
 #: crates/app/src/ui/picker/rename_group_dialog.rs
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/projects/project_name_dialog.rs
+#: crates/app/src/ui/saved_query_commands/prompts.rs
 #: crates/app/src/ui/workspace/favorite_folders.rs
-#: crates/app/src/ui/workspace/workspace_shell.rs
 msgid "Rename"
 msgstr "Đổi tên"
 
@@ -8357,35 +8360,35 @@ msgstr ""
 "TablePro từ chối mọi lệnh ghi trước khi gửi; máy chủ không có chế độ chỉ "
 "đọc. Hãy dùng người dùng ACL chỉ có quyền đọc để bảo đảm."
 
-#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#: crates/app/src/ui/saved_query_commands/keyword_prompt.rs
 msgid "Keyword cannot contain spaces"
 msgstr "Từ khóa không được chứa khoảng trắng"
 
-#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#: crates/app/src/ui/saved_query_commands/keyword_prompt.rs
 msgid "This keyword is already in use"
 msgstr "Từ khóa này đã được sử dụng"
 
-#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#: crates/app/src/ui/saved_query_commands/keyword_prompt.rs
 #, rust-format
 msgid "Shadows the SQL keyword “{keyword}”"
 msgstr "Trùng với từ khóa SQL “{keyword}”"
 
-#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/saved_query_commands/keyword_prompt.rs
+#: crates/app/src/ui/saved_query_commands/query_change.rs
 msgid "The keyword could not be set."
 msgstr "Không đặt được từ khóa."
 
-#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#: crates/app/src/ui/saved_query_commands/keyword_prompt.rs
 #, rust-format
 msgid "A keyword is one word of at most {count} visible character"
 msgid_plural "A keyword is one word of at most {count} visible characters"
 msgstr[0] "Từ khóa là một từ gồm tối đa {count} ký tự hiển thị"
 
-#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#: crates/app/src/ui/saved_query_commands/keyword_prompt.rs
 msgid "Set Keyword"
 msgstr "Đặt từ khóa"
 
-#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#: crates/app/src/ui/saved_query_commands/keyword_prompt.rs
 #, rust-format
 msgid ""
 "Type the keyword in the SQL editor to write this query. After keyword "
@@ -8396,38 +8399,30 @@ msgstr ""
 "được mở rộng, Tab di chuyển qua các trường như {field}, và {marker} đánh dấu "
 "nơi con trỏ dừng lại."
 
-#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#: crates/app/src/ui/saved_query_commands/keyword_prompt.rs
 #: data/resources/ui/saved-query-row.ui
 msgid "Keyword"
 msgstr "Từ khóa"
 
-#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
+#: crates/app/src/ui/saved_query_commands/keyword_prompt.rs
 msgid "Set"
 msgstr "Đặt"
 
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
-msgid "The saved query could not be renamed."
-msgstr "Không đổi tên được truy vấn đã lưu."
-
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
-#: crates/app/src/ui/workspace/workspace_shell.rs
+#: crates/app/src/ui/saved_query_commands/query_change.rs
 msgid "Could not delete that saved query."
 msgstr "Không xóa được truy vấn đã lưu đó."
 
 #: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/workspace/sidebar/favorites_pane.rs
 msgid "Loading Saved Queries"
 msgstr "Đang tải truy vấn đã lưu"
 
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/saved_query_commands/prompts.rs
 msgid "Rename Saved Query"
 msgstr "Đổi tên truy vấn đã lưu"
 
 #: crates/app/src/ui/saved_queries_dialog/mod.rs
-msgid "The saved query is removed. The SQL itself is not run or changed."
-msgstr ""
-"Truy vấn đã lưu sẽ bị xóa. Bản thân câu SQL không bị chạy hay thay đổi."
-
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/workspace/sidebar/favorites_pane.rs
 #: data/resources/ui/saved-queries-dialog.ui
 msgid "No Saved Queries"
 msgstr "Chưa có truy vấn đã lưu"
@@ -8441,27 +8436,24 @@ msgstr "Lưu một truy vấn từ trình soạn thảo và nó sẽ được li
 msgid "Try a different search term."
 msgstr "Hãy thử từ khóa tìm kiếm khác."
 
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
-#: crates/app/src/ui/workspace/workspace_shell.rs
+#: crates/app/src/ui/saved_query_commands/query_change.rs
 msgid "That name is already used by another saved query."
 msgstr "Tên đó đã được một truy vấn đã lưu khác dùng."
 
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
-#: crates/app/src/ui/workspace/workspace_shell.rs
+#: crates/app/src/ui/saved_query_commands/query_change.rs
 msgid "That name is too long."
 msgstr "Tên đó quá dài."
 
-#: crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
-#: crates/app/src/ui/workspace/workspace_shell.rs
+#: crates/app/src/ui/saved_query_commands/keyword_prompt.rs
+#: crates/app/src/ui/saved_query_commands/query_change.rs
 msgid "That saved query was deleted elsewhere."
 msgstr "Truy vấn đã lưu đó đã bị xóa ở nơi khác."
 
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/saved_query_commands/mod.rs
 msgid "Re_name…"
 msgstr "Đổ_i tên…"
 
-#: crates/app/src/ui/saved_queries_dialog/mod.rs
+#: crates/app/src/ui/saved_query_commands/mod.rs
 msgid "Set _Keyword…"
 msgstr "Đặt từ _khóa…"
 
@@ -10424,7 +10416,7 @@ msgstr "Không có kết nối nào đang hoạt động."
 msgid "Couldn't read the definition: {error}"
 msgstr "Không đọc được định nghĩa: {error}"
 
-#: crates/app/src/ui/workspace/favorite_folders.rs
+#: crates/app/src/ui/saved_query_commands/query_change.rs
 msgid "Could not move that saved query."
 msgstr "Không chuyển được truy vấn đã lưu đó."
 
@@ -10461,16 +10453,16 @@ msgstr ""
 "Thư mục này và các thư mục con sẽ bị xóa. Các truy vấn đã lưu trong đó sẽ "
 "được chuyển lên cấp cao nhất."
 
-#: crates/app/src/ui/workspace/favorite_folders.rs
+#: crates/app/src/ui/saved_query_commands/prompts.rs
 msgid "No Folder"
 msgstr "Không có thư mục"
 
-#: crates/app/src/ui/workspace/favorite_folders.rs
+#: crates/app/src/ui/saved_query_commands/prompts.rs
 #, rust-format
 msgid "Move “{name}”"
 msgstr "Chuyển “{name}”"
 
-#: crates/app/src/ui/workspace/favorite_folders.rs
+#: crates/app/src/ui/saved_query_commands/prompts.rs
 msgid "Move"
 msgstr "Chuyển"
 
@@ -10498,11 +10490,7 @@ msgstr "Không thể chuyển thư mục vào chính nó hoặc một thư mục
 msgid "That folder was deleted elsewhere."
 msgstr "Thư mục đó đã bị xóa ở nơi khác."
 
-#: crates/app/src/ui/workspace/favorite_folders.rs
-msgid "Favorites are unavailable. Restart TablePro to try again."
-msgstr "Mục yêu thích không khả dụng. Hãy khởi động lại TablePro để thử lại."
-
-#: crates/app/src/ui/workspace/favorite_folders.rs
+#: crates/app/src/ui/saved_query_commands/query_change.rs
 msgid "The saved query or destination folder was deleted elsewhere."
 msgstr "Truy vấn đã lưu hoặc thư mục đích đã bị xóa ở nơi khác."
 
@@ -10747,11 +10735,6 @@ msgid "Try a different search."
 msgstr "Hãy thử tìm kiếm khác."
 
 #: crates/app/src/ui/workspace/sidebar/favorites_pane.rs
-#: data/resources/ui/workspace-shell.ui
-msgid "Favorites"
-msgstr "Yêu thích"
-
-#: crates/app/src/ui/workspace/sidebar/favorites_pane.rs
 msgid ""
 "The query history file could not be opened. Check the file and restart "
 "TablePro."
@@ -10764,27 +10747,14 @@ msgid "Saved queries could not be read. Try again."
 msgstr "Không đọc được các truy vấn đã lưu. Hãy thử lại."
 
 #: crates/app/src/ui/workspace/sidebar/favorites_pane.rs
-msgid "Favorites Unavailable"
-msgstr "Mục yêu thích không khả dụng"
+msgid "Saved queries could not be refreshed."
+msgstr "Không làm mới được các truy vấn đã lưu."
 
 #: crates/app/src/ui/workspace/sidebar/favorites_pane.rs
-msgid "Favorites could not be refreshed."
-msgstr "Không làm mới được mục yêu thích."
-
-#: crates/app/src/ui/workspace/sidebar/favorites_pane.rs
-msgid "No Favorites"
-msgstr "Chưa có mục yêu thích"
-
-#: crates/app/src/ui/workspace/sidebar/favorites_pane.rs
-msgid ""
-"Save a query from the SQL editor or create a folder to organize favorites."
+msgid "Save a query from the SQL editor, or create a folder for saved queries."
 msgstr ""
-"Lưu một truy vấn từ trình soạn thảo SQL hoặc tạo thư mục để sắp xếp mục yêu "
-"thích."
-
-#: crates/app/src/ui/workspace/sidebar/favorites_pane.rs
-msgid "Loading Favorites"
-msgstr "Đang tải mục yêu thích"
+"Lưu một truy vấn từ trình soạn thảo SQL, hoặc tạo thư mục cho các truy vấn đã "
+"lưu."
 
 #: crates/app/src/ui/workspace/sidebar/favorites_pane.rs
 msgid "No Connection Selected"
@@ -10814,14 +10784,15 @@ msgstr "Truy vấn đã lưu “{name}”"
 msgid "{item} in {folder}"
 msgstr "{item} trong {folder}"
 
-#: crates/app/src/ui/workspace/sidebar/favorites_rows.rs
+#: crates/app/src/ui/saved_query_commands/mod.rs
 msgid "_Move to Folder…"
-msgstr "_Chuyển vào thư mục…"
+msgstr "Chuyển _vào thư mục…"
 
-#: crates/app/src/ui/workspace/sidebar/favorites_rows.rs
+#: crates/app/src/ui/saved_query_commands/mod.rs
 msgid "_Share…"
 msgstr "Chia _sẻ…"
 
+#: crates/app/src/ui/saved_query_commands/mod.rs
 #: crates/app/src/ui/workspace/sidebar/favorites_rows.rs
 msgid "_Delete…"
 msgstr "_Xóa…"
@@ -11268,6 +11239,7 @@ msgstr "{name} · {level}"
 msgid "Search"
 msgstr "Tìm kiếm"
 
+#: crates/app/src/ui/safe_mode.rs
 #: crates/app/src/ui/workspace/workspace_shell.rs
 #: data/resources/ui/connect-dialog.ui
 msgid "Safe Mode"
@@ -11283,7 +11255,7 @@ msgid "Save Changes"
 msgstr "Lưu thay đổi"
 
 #: crates/app/src/ui/workspace/workspace_shell.rs
-#: data/resources/shortcuts-dialog.ui
+#: data/resources/builder/shortcuts-dialog.ui
 msgid "Refresh Tab"
 msgstr "Làm mới tab"
 
@@ -11292,7 +11264,7 @@ msgid "New Query"
 msgstr "Truy vấn mới"
 
 #: crates/app/src/ui/workspace/workspace_shell.rs
-#: data/resources/shortcuts-dialog.ui
+#: data/resources/builder/shortcuts-dialog.ui
 msgid "View Open Tabs"
 msgstr "Xem các tab đang mở"
 
@@ -11309,15 +11281,11 @@ msgstr "Menu phiên làm việc"
 msgid "Safe Mode: {level}"
 msgstr "Chế độ an toàn: {level}"
 
-#: crates/app/src/ui/workspace/workspace_shell.rs
-msgid "Rename Favorite"
-msgstr "Đổi tên mục yêu thích"
-
-#: crates/app/src/ui/workspace/workspace_shell.rs
+#: crates/app/src/ui/saved_query_commands/prompts.rs
 msgid "The saved query is deleted. This cannot be undone."
 msgstr "Truy vấn đã lưu sẽ bị xóa. Không thể hoàn tác."
 
-#: crates/app/src/ui/workspace/workspace_shell.rs
+#: crates/app/src/ui/saved_query_commands/query_change.rs
 msgid "Could not rename that saved query."
 msgstr "Không đổi tên được truy vấn đã lưu đó."
 
@@ -11365,11 +11333,11 @@ msgstr "Làm mới “{connection}”"
 msgid "No recently closed tab"
 msgstr "Không có tab nào vừa đóng"
 
-#: crates/app/src/ui/workspace/workspace_shell.rs
+#: crates/app/src/ui/saved_query_commands/query_change.rs
 msgid "Enter a name for the saved query."
 msgstr "Nhập tên cho truy vấn đã lưu."
 
-#: crates/app/src/ui/workspace/workspace_shell.rs
+#: crates/app/src/ui/saved_query_commands/query_change.rs
 msgid "Saved queries are unavailable. Restart TablePro to try again."
 msgstr "Truy vấn đã lưu không khả dụng. Hãy khởi động lại TablePro để thử lại."
 
@@ -11385,6 +11353,7 @@ msgstr "Đóng các tab _khác"
 msgid "Close Tabs _After This One"
 msgstr "Đóng các tab _sau tab này"
 
+#: crates/app/src/ui/safe_mode.rs
 #: crates/app/src/ui/workspace/workspace_shell.rs
 msgid "_Safe Mode"
 msgstr "_Chế độ an toàn"
@@ -13330,8 +13299,10 @@ msgstr "Chưa nhập gì"
 msgid "Review"
 msgstr "Xem lại"
 
-#: data/resources/ui/import-from-app-dialog.ui
+#: crates/app/src/ui/import_from_app/pages.rs
+#: crates/app/src/ui/workspace/sidebar/favorites_pane.rs
 #: data/resources/ui/saved-queries-dialog.ui
+#: data/resources/ui/workspace-shell.ui
 msgid "Saved Queries"
 msgstr "Truy vấn đã lưu"
 

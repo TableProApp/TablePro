@@ -16,14 +16,14 @@ use crate::runtime::spawn_and_deliver;
 
 // The macOS app's keyword field checks, in its wording.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum KeywordCheck {
+enum KeywordCheck {
     Valid,
     Error(String),
     Warning(String),
 }
 
 // The core's check (`saved_queries::keyword_check`), in the macOS field's words.
-pub(super) fn keyword_check(trimmed: &str, available: bool) -> KeywordCheck {
+fn keyword_check(trimmed: &str, available: bool) -> KeywordCheck {
     match saved_queries::keyword_check(trimmed, available) {
         saved_queries::KeywordCheck::Valid => KeywordCheck::Valid,
         saved_queries::KeywordCheck::HasWhitespace => KeywordCheck::Error(gettext("Keyword cannot contain spaces")),
@@ -36,7 +36,7 @@ pub(super) fn keyword_check(trimmed: &str, available: bool) -> KeywordCheck {
     }
 }
 
-pub(super) fn asks_availability(trimmed: &str) -> bool {
+fn asks_availability(trimmed: &str) -> bool {
     matches!(keyword_form(trimmed), Ok(Some(_)))
 }
 
@@ -61,16 +61,16 @@ fn invalid_text(max: usize) -> String {
 
 // The handlers hold the widgets weakly, so the alert goes once it closes.
 #[derive(Clone)]
-pub(super) struct KeywordPrompt {
-    pub(super) alert: adw::AlertDialog,
-    pub(super) entry: adw::EntryRow,
-    pub(super) message: gtk::Label,
+pub(crate) struct KeywordPrompt {
+    pub(crate) alert: adw::AlertDialog,
+    pub(crate) entry: adw::EntryRow,
+    pub(crate) message: gtk::Label,
 }
 
-pub(super) const SET: &str = "set";
+pub(crate) const SET: &str = "set";
 
 impl KeywordPrompt {
-    pub(super) fn new(current: &str) -> Self {
+    pub(crate) fn new(current: &str) -> Self {
         let alert = adw::AlertDialog::new(
             Some(&gettext("Set Keyword")),
             Some(&gettext_f(
@@ -99,7 +99,7 @@ impl KeywordPrompt {
         Self { alert, entry, message }
     }
 
-    pub(super) fn follow(&self, store: SavedQueries, tasks: Tasks, connection: Option<Uuid>, id: Uuid) {
+    pub(crate) fn follow(&self, store: SavedQueries, tasks: Tasks, connection: Option<Uuid>, id: Uuid) {
         let checks = Rc::new(Cell::new(0_u64));
         let (alert, message) = (self.alert.downgrade(), self.message.downgrade());
         let check = move |entry: &adw::EntryRow| {
@@ -141,9 +141,21 @@ impl KeywordPrompt {
         check(&self.entry);
         self.entry.connect_changed(check);
     }
+
+    // A blank keyword takes the query's away.
+    pub(crate) fn connect_set(&self, set: impl Fn(String) + 'static) {
+        let entry = self.entry.downgrade();
+        self.alert.connect_response(None, move |_, response| {
+            if response == SET
+                && let Some(entry) = entry.upgrade()
+            {
+                set(keyword_in(&entry));
+            }
+        });
+    }
 }
 
-pub(super) fn keyword_in(entry: &adw::EntryRow) -> String {
+fn keyword_in(entry: &adw::EntryRow) -> String {
     entry.text().trim().to_owned()
 }
 
@@ -167,4 +179,48 @@ fn show(alert: &adw::AlertDialog, entry: &adw::EntryRow, message: &gtk::Label, c
         }
     }
     alert.set_response_enabled(SET, !matches!(check, KeywordCheck::Error(_)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_keyword_check_says_what_the_macos_field_says() {
+        assert_eq!(keyword_check("", false), KeywordCheck::Valid);
+        assert_eq!(
+            keyword_check("a b", true),
+            KeywordCheck::Error("Keyword cannot contain spaces".to_owned())
+        );
+        assert_eq!(
+            keyword_check("cnt", false),
+            KeywordCheck::Error("This keyword is already in use".to_owned())
+        );
+        assert_eq!(
+            keyword_check("From", true),
+            KeywordCheck::Warning("Shadows the SQL keyword “FROM”".to_owned())
+        );
+        assert_eq!(
+            keyword_check(&"k".repeat(65), true),
+            KeywordCheck::Error("A keyword is one word of at most 64 visible characters".to_owned())
+        );
+        assert!(!asks_availability("a b"));
+        assert!(asks_availability("cnt"));
+    }
+
+    #[test]
+    fn a_keyword_the_store_refuses_says_why() {
+        assert_eq!(
+            keyword_failure_text(&StorageError::KeywordTaken),
+            "This keyword is already in use"
+        );
+        assert_eq!(
+            keyword_failure_text(&StorageError::NotFound),
+            "That saved query was deleted elsewhere."
+        );
+        assert_eq!(
+            keyword_failure_text(&StorageError::NotInitialised),
+            "The keyword could not be set."
+        );
+    }
 }
