@@ -44,9 +44,11 @@ final class ResultComparisonUITests: UITestCase {
             .matching(NSPredicate(format: "label BEGINSWITH %@", "Key Columns")).firstMatch
         XCTAssertTrue(waitUntilHittable(keyMenu, timeout: 10))
         keyMenu.click()
-        let idItem = comparison.menuItems["id"].firstMatch
-        XCTAssertTrue(idItem.waitToExist(timeout: 5), "The key menu must list the shared columns")
-        idItem.click()
+        XCTAssertTrue(
+            waitForPredicate(timeout: 5) { self.contextMenuItem("id", in: app).isHittable },
+            "The key menu must list the shared columns"
+        )
+        contextMenuItem("id", in: app).click()
         XCTAssertTrue(
             waitForPredicate(timeout: 10) { comparison.title.hasSuffix("1 only left, 1 only right, 1 changed, 1 same") },
             "Keyed on id the second row reads as changed, the window reads '\(comparison.title)'"
