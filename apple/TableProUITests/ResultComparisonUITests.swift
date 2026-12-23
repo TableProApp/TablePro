@@ -34,26 +34,22 @@ final class ResultComparisonUITests: UITestCase {
         let comparison = self.window("result-comparison", in: app)
         XCTAssertTrue(comparison.waitToExist(timeout: 10), "Compare Result With… must open the comparison")
 
-        let counts = comparison.staticTexts.matching(identifier: "result-comparison.counts").firstMatch
+        // The accessibility title joins the subtitle, which holds the counts.
         XCTAssertTrue(
-            waitForPredicate(timeout: 10) { text(of: counts) == "2 only left, 2 only right, 0 changed, 1 same" },
-            "With no table behind them the results match on whole rows, got \(text(of: counts))"
+            waitForPredicate(timeout: 10) { comparison.title.hasSuffix("2 only left, 2 only right, 0 changed, 1 same") },
+            "With no table behind them the results match on whole rows, the window reads '\(comparison.title)'"
         )
 
-        let keyMenu = comparison.descendants(matching: .any).matching(identifier: "result-comparison.key").firstMatch
+        let keyMenu = comparison.toolbars.firstMatch.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Key Columns")).firstMatch
         XCTAssertTrue(waitUntilHittable(keyMenu, timeout: 10))
         keyMenu.click()
         let idItem = comparison.menuItems["id"].firstMatch
         XCTAssertTrue(idItem.waitToExist(timeout: 5), "The key menu must list the shared columns")
         idItem.click()
         XCTAssertTrue(
-            waitForPredicate(timeout: 10) { text(of: counts) == "1 only left, 1 only right, 1 changed, 1 same" },
-            "Keyed on id the second row reads as changed, got \(text(of: counts))"
+            waitForPredicate(timeout: 10) { comparison.title.hasSuffix("1 only left, 1 only right, 1 changed, 1 same") },
+            "Keyed on id the second row reads as changed, the window reads '\(comparison.title)'"
         )
-    }
-
-    // A SwiftUI text publishes its string as the value on some builds and as the label on others.
-    private func text(of element: XCUIElement) -> String {
-        (element.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? element.label
     }
 }

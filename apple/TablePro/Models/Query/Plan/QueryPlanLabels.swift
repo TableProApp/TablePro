@@ -13,6 +13,7 @@ enum QueryPlanLabels {
     static var cost: String { String(localized: "Cost") }
     static var rows: String { String(localized: "Rows") }
     static var width: String { String(localized: "Width") }
+    static var estimated: String { String(localized: "Estimated") }
     static var actual: String { String(localized: "Actual") }
     static var actualTime: String { String(localized: "Actual Time") }
     static var actualRows: String { String(localized: "Actual Rows") }
@@ -61,6 +62,6 @@ enum QueryPlanLabels {
     }
 
     static func milliseconds(_ value: Double) -> String {
-        String(format: String(localized: "%.3fms"), value)
+        QueryPlanValueFormatter.string(value, unit: .milliseconds)
     }
 }

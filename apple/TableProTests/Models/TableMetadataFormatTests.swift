@@ -2,8 +2,7 @@
 //  TableMetadataFormatTests.swift
 //  TableProTests
 //
-//  `formatSize` is the only thing that writes the Table Info pane's sizes, and its placeholder is a
-//  user-facing string that nothing asserted.
+//  The sizes the Table Info pane shows.
 //
 
 import Foundation
@@ -11,13 +10,36 @@ import Foundation
 import Testing
 
 struct TableMetadataFormatTests {
-    /// The repo bans em dashes in user-facing strings, and this placeholder was one. A hyphen is
-    /// what a size the database did not report shows now.
-    @Test("An unreported size is a hyphen, never an em dash")
-    func unknownSizeIsAHyphen() {
-        let placeholder = TableMetadata.formatSize(nil)
-        #expect(placeholder == "-")
-        #expect(!placeholder.contains("\u{2014}"))
+    private static func metadata(data: Int64?, index: Int64?, total: Int64?) -> TableMetadata {
+        TableMetadata(
+            tableName: "track",
+            dataSize: data,
+            indexSize: index,
+            totalSize: total,
+            avgRowLength: nil,
+            rowCount: nil,
+            comment: nil,
+            engine: nil,
+            collation: nil,
+            createTime: nil,
+            updateTime: nil
+        )
+    }
+
+    @Test("A size the engine doesn't report has no row, so SQLite shows no Size section")
+    func unreportedSizesAreLeftOut() {
+        #expect(Self.metadata(data: nil, index: nil, total: nil).reportedSizes.isEmpty)
+
+        let totalOnly = Self.metadata(data: nil, index: nil, total: 512).reportedSizes
+        #expect(totalOnly.map(\.label) == [String(localized: "Total")])
+        #expect(totalOnly.map(\.value) == ["512 B"])
+    }
+
+    @Test("Reported sizes keep their order, an empty index included")
+    func reportedSizes() {
+        let sizes = Self.metadata(data: 1_024, index: 0, total: 1_024).reportedSizes
+        #expect(sizes.map(\.label) == [String(localized: "Data"), String(localized: "Indexes"), String(localized: "Total")])
+        #expect(sizes.map(\.value) == ["1.0 KB", "0 B", "1.0 KB"])
     }
 
     @Test("Zero is reported as zero rather than as unknown")

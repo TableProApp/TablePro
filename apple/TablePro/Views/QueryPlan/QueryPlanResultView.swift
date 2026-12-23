@@ -376,13 +376,13 @@ struct QueryPlanResultView: View {
                     .accessibilityIdentifier("query-plan-total-cost")
                 }
                 if includesTimings, let planTime = plan.planningTime {
-                    summaryText(String(format: String(localized: "Planning: %.3fms"), planTime))
+                    summaryText(String(format: String(localized: "Planning: %@"), QueryPlanLabels.milliseconds(planTime)))
                 }
                 if includesTimings, let execTime = plan.executionTime {
-                    summaryText(String(format: String(localized: "Execution: %.3fms"), execTime))
+                    summaryText(String(format: String(localized: "Execution: %@"), QueryPlanLabels.milliseconds(execTime)))
                 }
             } else if let executionTime {
-                summaryText(formattedDuration(executionTime))
+                summaryText(QueryDurationFormatter.string(from: executionTime))
             }
         }
     }
@@ -398,15 +398,5 @@ struct QueryPlanResultView: View {
     private func copyText() {
         ClipboardService.shared.writeText(rawText)
         AccessibilityAnnouncement.post(String(localized: "Copied to clipboard"))
-    }
-
-    private func formattedDuration(_ duration: TimeInterval) -> String {
-        if duration < 0.001 {
-            return "<1ms"
-        } else if duration < 1.0 {
-            return String(format: "%.0fms", duration * 1_000)
-        } else {
-            return String(format: "%.2fs", duration)
-        }
     }
 }

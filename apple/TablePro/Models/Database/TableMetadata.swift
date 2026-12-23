@@ -15,8 +15,18 @@ struct TableMetadata: Equatable {
     let updateTime: Date?
     var owner: String?
 
-    static func formatSize(_ bytes: Int64?) -> String {
-        guard let bytes = bytes else { return "-" }
+    // Only what the engine reported: SQLite and others give no size for one table.
+    var reportedSizes: [(label: String, value: String)] {
+        [
+            (String(localized: "Data"), dataSize),
+            (String(localized: "Indexes"), indexSize),
+            (String(localized: "Total"), totalSize)
+        ].compactMap { label, bytes in
+            bytes.map { (label: label, value: Self.formatSize($0)) }
+        }
+    }
+
+    static func formatSize(_ bytes: Int64) -> String {
         if bytes == 0 { return "0 B" }
 
         let units = ["B", "KB", "MB", "GB", "TB"]
