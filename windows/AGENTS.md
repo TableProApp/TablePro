@@ -2,7 +2,7 @@
 
 The Windows app is C# on .NET 10 with WinUI 3, on the shared core in `core/`. It runs on Windows 10 1809 and later, on x64 and Arm.
 
-Use the control WinUI already has, the way the Fluent guidance describes it. Only the SQL editor, the data grid and the terminal are our own, because WinUI has nothing that fits (`docs/decisions/0002-sql-editor-control.md`, `0003-data-grid-control.md`, `0048-terminal-tabs.md`).
+Use the control WinUI already has, the way the Fluent guidance describes it. Only the SQL editor, the data grid and the terminal are our own, because WinUI has nothing that fits (`docs/decisions/0002-sql-editor-control.md`, `0003-data-grid-control.md`, `0048-terminal-tabs.md`). How screens are built: `.claude/rules/design-windows.md`.
 
 Drivers, sessions, results and errors belong in the core. This folder only shows them. If the core can't do something you need, add it there, with a Rust test.
 
