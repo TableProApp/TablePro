@@ -339,12 +339,12 @@ public sealed class TableTabTests
     {
         await _tab.RunAsync();
         await _tab.NextPageAsync();
-        var shown = _tab.Page.Offset;
+        var before = _tab.Page;
         _session.StopsAfter = 0;
 
         await _tab.SortAsync(new GridSort(1, SortDirection.Descending));
 
-        Assert.Equal(shown, _tab.Page.Offset);
+        Assert.Equal(before, _tab.Page);
         Assert.Equal(GridSort.None, _tab.ShownSort);
     }
 

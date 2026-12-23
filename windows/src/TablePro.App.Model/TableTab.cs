@@ -1202,8 +1202,8 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
                 _sort = _shownSort;
                 Filter = _shownFilter;
                 _results.Sort = _shownSort;
-                // The next page of one the byte limit cut starts at its first row not shown.
-                _page = shownPage.CutForSize ? shownPage : shownPage with { Rows = _results.RowCount };
+                // Its rows too, since the next page is found from them.
+                _page = shownPage;
                 BindEdits();
                 _view.UpdatePager();
                 return;
