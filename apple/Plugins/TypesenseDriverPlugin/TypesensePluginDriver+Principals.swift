@@ -60,7 +60,7 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
             description: definition.ref.name,
             actions: definition.attributes.filter(\.isEnabled).map(\.key),
             collections: []
-        ).map { [TypesenseStatementGenerator.encode($0)] }
+        ).map { [$0] }
     }
 
     func generateDropPrincipalSQL(
@@ -68,7 +68,7 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
         options: PluginPrincipalDropOptions
     ) -> [String]? {
         guard let id = TypesenseApiKeys.id(fromDisplayName: principal.name) else { return nil }
-        return [TypesenseStatementGenerator.encode(TypesenseApiKeys.deleteRequest(id: id))]
+        return [TypesenseApiKeys.deleteRequest(id: id)]
     }
 
     /// Typesense has no endpoint that changes a key. Returning nil keeps the app from composing
@@ -85,11 +85,7 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
     func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]? { nil }
 
     func issuedSecret(of statement: String, columns: [String], rows: [[PluginCellValue]]) -> String? {
-        guard let request = TypesenseStatementGenerator.decode(statement), TypesenseApiKeys.isCreateRequest(request),
-              let index = columns.firstIndex(of: TypesenseApiKeys.valueColumn),
-              let row = rows.first, row.indices.contains(index)
-        else { return nil }
-        return row[index].asText
+        TypesenseApiKeys.createdValue(from: statement, answer: rows.first?.first?.asText)
     }
 
     // MARK: - Reading

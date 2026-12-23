@@ -26,7 +26,6 @@ struct TypesenseApiKey: Equatable {
 enum TypesenseApiKeys {
     static let allCollections = "*"
     static let path = "/keys"
-    static let valueColumn = "value"
 
     /// The actions Typesense documents, grouped the way the privilege editor shows them. `*` is a
     /// real action value meaning every action, not a wildcard the app expands.
@@ -138,7 +137,8 @@ enum TypesenseApiKeys {
 
     // MARK: - Requests
 
-    static func createRequest(description: String, actions: [String], collections: [String]) -> TypesenseWriteRequest? {
+    // Written as the console takes them, so the review shows what a new key may do before it exists.
+    static func createRequest(description: String, actions: [String], collections: [String]) -> String? {
         let payload: [String: Any] = [
             "description": description,
             "actions": actions.isEmpty ? ["documents:search"] : actions,
@@ -148,15 +148,19 @@ enum TypesenseApiKeys {
               let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
               let body = String(data: data, encoding: .utf8)
         else { return nil }
-        return TypesenseWriteRequest(method: "POST", path: path, body: body)
+        return "POST \(path)\n\(body)"
     }
 
-    // The only request whose answer holds a key's whole value.
-    static func isCreateRequest(_ request: TypesenseWriteRequest) -> Bool {
-        request.method == "POST" && request.path == path
+    static func deleteRequest(id: Int) -> String {
+        "DELETE \(path)/\(id)"
     }
 
-    static func deleteRequest(id: Int) -> TypesenseWriteRequest {
-        TypesenseWriteRequest(method: "DELETE", path: "\(path)/\(id)", body: nil)
+    // The answer to a create is the only one that holds a key's whole value.
+    static func createdValue(from statement: String, answer: String?) -> String? {
+        guard let request = TypesenseConsoleParser.parse(statement), request.method == "POST", request.path == path,
+              let answer,
+              let key = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any]
+        else { return nil }
+        return key["value"] as? String
     }
 }
