@@ -115,6 +115,31 @@ struct ClearQueryResultsTests {
         #expect(tabId == tab.id)
     }
 
+    @Test("With only pinned results there is nothing to close, except a failed run's message over them")
+    @MainActor
+    func cannotCloseOnlyPinnedResults() throws {
+        let coordinator = Self.makeCoordinator()
+        defer { coordinator.teardown() }
+
+        coordinator.tabManager.addTab(databaseName: "db")
+        let index = try #require(coordinator.tabManager.selectedTabIndex)
+        let pinned = ResultSet(label: "Result 1")
+        pinned.isPinned = true
+        coordinator.tabManager.mutate(at: index) { tab in
+            tab.display.resultSets = [pinned]
+            tab.display.activeResultSetId = pinned.id
+            tab.execution.lastExecutedAt = Date()
+        }
+        #expect(coordinator.canClearActiveQueryResults == false)
+
+        coordinator.tabManager.mutate(at: index) { $0.execution.errorMessage = "syntax error" }
+        #expect(coordinator.canClearActiveQueryResults)
+
+        coordinator.clearActiveQueryResults()
+        #expect(coordinator.tabManager.selectedTab?.display.resultSets.map(\.id) == [pinned.id])
+        #expect(coordinator.canClearActiveQueryResults == false)
+    }
+
     @Test("Cannot clear results on a table tab")
     @MainActor
     func cannotClearOnTableTab() throws {

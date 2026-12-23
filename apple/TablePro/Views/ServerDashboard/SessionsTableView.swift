@@ -56,10 +56,10 @@ internal struct SessionsTableView: View {
                 Image(systemName: "stop.circle")
             }
             .disabled(!cancellable)
-            .help(help(String(localized: "Cancel Query")))
+            .help(help(String(localized: "Stop Query")))
             .accessibilityLabel(target.map {
-                String(format: String(localized: "Cancel query for session %@"), $0.id)
-            } ?? String(localized: "Cancel Query"))
+                String(format: String(localized: "Stop query for session %@"), $0.id)
+            } ?? String(localized: "Stop Query"))
 
             Button {
                 guard let target else { return }

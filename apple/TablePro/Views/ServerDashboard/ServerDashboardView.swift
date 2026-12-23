@@ -45,7 +45,7 @@ struct ServerDashboardView: View {
         .errorAlert(Binding(
             get: {
                 viewModel.actionError.map {
-                    ErrorPresentation(title: String(localized: "Couldn't Complete the Action"), message: RevealedText($0).plainText)
+                    ErrorPresentation(title: $0.title, message: RevealedText($0.message).plainText)
                 }
             },
             set: { if $0 == nil { viewModel.actionError = nil } }

@@ -607,7 +607,7 @@ enum CommandRegistry {
             Command(action, String(localized: "Pin Result"), .navigation, key: .character("p", command: true, option: true))
         case .closeResultTab:
             Command(
-                action, String(localized: "Close Result Tab"), .navigation,
+                action, String(localized: "Close Result"), .navigation,
                 key: .character("w", command: true, shift: true)
             )
         // Control added to Show Connections, as Focus Inspector adds it to Show Inspector.
