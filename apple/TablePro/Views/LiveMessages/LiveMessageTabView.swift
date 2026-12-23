@@ -281,6 +281,7 @@ internal struct LiveMessageTabView: View {
             Button(String(localized: "Send")) { send() }
                 .disabled(!controller.canPublish || isPublishing
                     || publishChannel.trimmingCharacters(in: .whitespaces).isEmpty)
+                .help(controller.isReadOnly ? String(localized: "Safe Mode is read-only for this connection.") : "")
         }
         .controlSize(.small)
         .padding(.horizontal, 12)
@@ -298,7 +299,7 @@ internal struct LiveMessageTabView: View {
                 try await controller.publish(payload, to: channel)
                 publishPayload = ""
             } catch {
-                publishError = error.localizedDescription
+                publishError = GatedOperationFailure(error).message
             }
             isPublishing = false
         }

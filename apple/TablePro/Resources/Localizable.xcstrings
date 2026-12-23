@@ -52862,6 +52862,9 @@
     "Channel Binding" : {
 
     },
+    "Channel: %@" : {
+
+    },
     "Channels" : {
 
     },
@@ -226070,6 +226073,9 @@
     "Session %@ had already ended, so there was nothing to stop." : {
 
     },
+    "Session %@ has moved on to another query, so nothing was stopped." : {
+
+    },
     "Session Context" : {
       "localizations" : {
         "fr" : {
@@ -283975,6 +283981,9 @@
           }
         }
       }
+    },
+    "Topic: %@" : {
+
     },
     "Topics" : {
 

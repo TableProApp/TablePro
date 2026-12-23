@@ -70,6 +70,44 @@ struct ExecutionGateTests {
         )
     }
 
+    private actor LevelSequence {
+        private var levels: [SafeModeLevel]
+
+        init(_ levels: [SafeModeLevel]) {
+            self.levels = levels
+        }
+
+        func next() -> SafeModeLevel {
+            levels.count > 1 ? levels.removeFirst() : levels[0]
+        }
+    }
+
+    @Test("A write approved in a prompt is refused when the level became Read-Only while it waited", arguments: [
+        SafeModeLevel.alert, .safeMode
+    ])
+    func levelRaisedDuringAPromptRefusesTheWrite(level: SafeModeLevel) async {
+        let levels = LevelSequence([level, .readOnly])
+        let gate = DefaultExecutionGate(
+            confirming: StubConfirming(answer: true),
+            authenticating: StubAuthenticating(answer: true),
+            safeModeLevelResolver: { _ in await levels.next() },
+            forcesWriteResolver: { _ in false }
+        )
+        let decision = await gate.authorize(OperationRequest(
+            connectionId: UUID(),
+            databaseType: .postgresql,
+            sql: nil,
+            kind: .writeQuery,
+            caller: .userInterface,
+            capabilities: .interactiveUser,
+            operationDescription: "Test"
+        ))
+        guard case .denied(_, .readOnly) = decision else {
+            Issue.record("Expected a Read-Only refusal, got \(decision)")
+            return
+        }
+    }
+
     private func makeRequest(
         sql: String?,
         kind: OperationKind,

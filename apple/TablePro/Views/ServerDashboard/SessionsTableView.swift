@@ -56,7 +56,7 @@ internal struct SessionsTableView: View {
                 Image(systemName: "stop.circle")
             }
             .disabled(!cancellable)
-            .help(String(localized: "Cancel Query"))
+            .help(help(String(localized: "Cancel Query")))
             .accessibilityLabel(target.map {
                 String(format: String(localized: "Cancel query for session %@"), $0.id)
             } ?? String(localized: "Cancel Query"))
@@ -74,12 +74,17 @@ internal struct SessionsTableView: View {
                 }
             }
             .disabled(!killable)
-            .help(String(localized: "Terminate Session"))
+            .help(help(String(localized: "Terminate Session")))
             .accessibilityLabel(target.map {
                 String(format: String(localized: "Terminate session %@"), $0.id)
             } ?? String(localized: "Terminate Session"))
         }
         .buttonStyle(.borderless)
+    }
+
+    private func help(_ title: String) -> String {
+        guard viewModel.isReadOnly else { return title }
+        return title + "\n" + String(localized: "Safe Mode is read-only for this connection.")
     }
 
     private var table: some View {

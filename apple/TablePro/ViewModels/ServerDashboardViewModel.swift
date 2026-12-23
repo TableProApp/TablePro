@@ -12,6 +12,8 @@ final class ServerDashboardViewModel: ObservableObject {
     let connectionId: UUID
     let databaseType: DatabaseType
     @Published private(set) var provider: ServerDashboardQueryProvider?
+    // Terminate and Cancel Query change the server, so Read-Only turns both off.
+    @Published private(set) var isReadOnly = false
 
     // MARK: - Data
 
@@ -69,6 +71,7 @@ final class ServerDashboardViewModel: ObservableObject {
     private var isOnScreen = false
     private var isWindowVisible = true
     private let services: AppServices
+    private let gate: any ExecutionGate
     private var providerServerVersion: String?
     private var hasAdoptedServerVersion = false
     // Carried between refreshes for the provider: which combined reads the server refused and when the size was last read.
@@ -87,11 +90,11 @@ final class ServerDashboardViewModel: ObservableObject {
     }
 
     func canKill(_ session: DashboardSession) -> Bool {
-        provider?.canKill(session) ?? false
+        !isReadOnly && provider?.canKill(session) ?? false
     }
 
     func canCancel(_ session: DashboardSession) -> Bool {
-        provider?.canCancel(session) ?? false
+        !isReadOnly && provider?.canCancel(session) ?? false
     }
 
     // A server hands a freed session id to its next connection, so a kept id would select that one.
@@ -107,6 +110,7 @@ final class ServerDashboardViewModel: ObservableObject {
         connectionId: UUID,
         databaseType: DatabaseType,
         services: AppServices = .live,
+        gate: any ExecutionGate = ExecutionGateProvider.shared,
         tileEnvironment: DashboardTileBoard.Environment? = nil,
         openDedicatedDriver: (@MainActor (DatabaseScope) async throws -> DatabaseDriver)? = nil
     ) {
@@ -114,6 +118,7 @@ final class ServerDashboardViewModel: ObservableObject {
         self.databaseType = databaseType
         self.provider = ServerDashboardQueryProviderFactory.provider(for: databaseType)
         self.services = services
+        self.gate = gate
         self.openDedicatedDriver = openDedicatedDriver ?? { scope in
             try await MetadataConnectionPool.openServerDriver(for: scope, purpose: .session)
         }
@@ -123,6 +128,7 @@ final class ServerDashboardViewModel: ObservableObject {
             environment: tileEnvironment ?? .live(services: services),
             execute: Self.tileExecutor(connectionId: connectionId, services: services)
         )
+        ExecutionGateProvider.readOnlyUpdates(for: connectionId, services: services).assign(to: &$isReadOnly)
     }
 
     deinit {
@@ -375,6 +381,23 @@ final class ServerDashboardViewModel: ObservableObject {
         return try await driver.execute(query: sql)
     }
 
+    // The alert the person just answered named the session, so the gate asks no second question. Read-Only and Touch ID
+    // still apply.
+    private func authorizeSessionAction(_ sql: String, title: String) async throws {
+        let decision = await gate.authorize(
+            OperationRequest(
+                connectionId: connectionId,
+                databaseType: databaseType,
+                sql: sql,
+                kind: .maintenance,
+                caller: .userInterface,
+                capabilities: CallerCapabilities.interactiveUser.union(.confirmationPreCleared),
+                operationDescription: title
+            )
+        )
+        if let denial = decision.denialError { throw denial }
+    }
+
     private func reportSessionGone(_ processId: String) {
         Self.logger.notice("Session \(processId) had ended before the action reached it")
         actionError = String(
@@ -414,6 +437,7 @@ final class ServerDashboardViewModel: ObservableObject {
         guard let provider, let sql = provider.killSessionSQL(processId: processId) else { return }
 
         do {
+            try await authorizeSessionAction(sql, title: String(localized: "Terminate Session"))
             if provider.reachedSession(try await runSessionAction(sql)) {
                 Self.logger.info("Killed session \(processId)")
             } else {
@@ -445,13 +469,24 @@ final class ServerDashboardViewModel: ObservableObject {
     }
 
     func executeCancelQuery() async {
-        guard let processId = pendingCancelSession?.id else { return }
+        guard let confirmed = pendingCancelSession else { return }
+        let processId = confirmed.id
         pendingCancelSession = nil
         showCancelConfirmation = false
 
         guard let provider, let sql = provider.cancelQuerySQL(processId: processId) else { return }
 
         do {
+            try await authorizeSessionAction(sql, title: String(localized: "Cancel Query"))
+            // The server cancels whatever the session runs now, and the list kept refreshing while the alert and Touch ID
+            // waited.
+            guard board.sessions.first(where: { $0.id == processId })?.query ?? confirmed.query == confirmed.query else {
+                actionError = String(
+                    format: String(localized: "Session %@ has moved on to another query, so nothing was stopped."),
+                    processId
+                )
+                return
+            }
             if provider.reachedSession(try await runSessionAction(sql)) {
                 Self.logger.info("Cancelled query for process \(processId)")
             } else {

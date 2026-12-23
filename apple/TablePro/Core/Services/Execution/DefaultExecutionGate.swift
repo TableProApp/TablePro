@@ -46,7 +46,7 @@ internal actor DefaultExecutionGate: ExecutionGate {
         self.auditLog = auditLog
     }
 
-    // Records every outcome once: `decide` has seven return points.
+    // Records every outcome once, whichever return `decide` leaves by.
     func authorize(_ request: OperationRequest) async -> OperationDecision {
         let decision = await decide(request)
         await auditLog.record(request: request, decision: decision)
@@ -95,6 +95,7 @@ internal actor DefaultExecutionGate: ExecutionGate {
             && (isDestructive
                 || (isWriteStatement && caps.contains(.confirmsWrites))
                 || (level.requiresConfirmation && (effectiveWrite || level.appliesToAllQueries)))
+        var hasPrompted = false
         if needsConfirmation, !caps.contains(.preCleared), !caps.contains(.confirmationPreCleared) {
             if caps.contains(.cannotPrompt) {
                 return .denied(reason: String(localized: "Confirmation is required for this operation"))
@@ -116,6 +117,7 @@ internal actor DefaultExecutionGate: ExecutionGate {
             guard confirmed else {
                 return .denied(reason: String(localized: "Operation cancelled by user"), cause: .cancelledByUser)
             }
+            hasPrompted = true
         }
 
         let needsAuthentication = !isMetadataRead
@@ -128,6 +130,12 @@ internal actor DefaultExecutionGate: ExecutionGate {
             guard authenticated else {
                 return .denied(reason: String(localized: "Authentication required to execute write operations"))
             }
+            hasPrompted = true
+        }
+
+        // The level can be raised in another window, or by a configuration profile, while the prompt waits.
+        if hasPrompted, effectiveWrite, await safeModeLevelResolver(request.connectionId).blocksAllWrites {
+            return .denied(reason: Self.readOnlyWriteRefusal, cause: .readOnly)
         }
 
         return .authorized(
