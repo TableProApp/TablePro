@@ -129,7 +129,11 @@ impl NamePrompt {
     }
 
     pub(crate) fn description(&self) -> Option<String> {
-        self.group.description().map(|text| text.to_string())
+        // A group with no description gives an empty one.
+        self.group
+            .description()
+            .filter(|text| !text.is_empty())
+            .map(|text| text.to_string())
     }
 
     pub(crate) fn can_submit(&self) -> bool {
@@ -165,10 +169,11 @@ pub(crate) mod tests {
             Some(Self { dialog, entry })
         }
 
+        /// The prompt once it is drawn: before that GTK ignores Enter.
         pub(crate) fn wait(window: &impl AsRef<gtk::Widget>) -> Self {
             let mut shown = None;
             wait_until(WAIT, || {
-                shown = Self::find(window);
+                shown = Self::find(window).filter(|prompt| prompt.entry.is_mapped());
                 shown.is_some()
             })
             .expect("the name prompt");
@@ -214,8 +219,9 @@ pub(crate) mod tests {
 
     #[gtk4::test]
     fn a_refused_name_says_why_and_keeps_submit_off() {
-        let _ = adw::init();
+        let window = window();
         let prompt = NamePrompt::new("New Group", "C_reate", "", not_acme);
+        prompt.dialog().present(Some(&*window));
 
         assert!(!prompt.can_submit(), "an empty name can be submitted");
         assert_eq!(prompt.problem(), None, "an empty prompt already shows a problem");

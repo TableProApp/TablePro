@@ -448,6 +448,13 @@ internal sealed class AppSession : IDisposable
                 throwOnTimeout: false).Result
             ?? throw Failure($"No element {automationId} appeared.");
 
+    // Settings opens on General; its list holds the other pages, and only the page shown is in the tree.
+    public void ShowSettingsPage(string page)
+    {
+        Find("SettingsPage");
+        Find("SettingsPage_" + page).AsListBoxItem().Select();
+    }
+
     public AutomationElement FindByName(string name, AutomationElement? scope = null) =>
         Retry.WhileNull(
                 () => (scope ?? Window).FindFirstDescendant(condition => condition.ByName(name)),

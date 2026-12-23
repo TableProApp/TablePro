@@ -1261,6 +1261,23 @@ final class MainContentCommandActions: ObservableObject {
         )
     }
 
+    func retryTableLoad() {
+        guard let coordinator, !coordinator.reselectRefusedRedisDatabase() else { return }
+        coordinator.reloadActiveTableData(
+            hasPendingTableOps: hasPendingTableOps,
+            onDiscard: { [weak self] in self?.clearPendingTableOps() }
+        )
+    }
+
+    // The bar shows only over Data and JSON.
+    func editTableFilter() {
+        guard let coordinator, let tab = coordinator.tabManager.selectedTab else { return }
+        if !tab.display.resultsViewMode.showsRowFilters {
+            setResultsViewMode(.data)
+        }
+        coordinator.showFilterPanel()
+    }
+
     // Nil off a table tab, which the Database menu's Auto Refresh items dim for.
     var tableAutoRefreshInterval: TableAutoRefreshInterval? {
         guard let tab = coordinator?.tabManager.selectedTab,

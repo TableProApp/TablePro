@@ -401,15 +401,71 @@ async fn a_sequence_drops_after_the_table_that_uses_it_and_each_later_drop_toler
 }
 
 #[tokio::test]
-async fn only_emptying_and_dropping_objects_wait_for_save_together() {
+async fn a_schema_drops_after_the_objects_held_with_it_in_the_same_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = open(dir.path(), "app.duckdb", Some("duckdb")).await;
+    run(
+        &session,
+        "CREATE SCHEMA sales; \
+         CREATE TABLE sales.orders (id INTEGER); \
+         CREATE TABLE kept (id INTEGER); INSERT INTO kept VALUES (1)",
+    )
+    .await;
+    let drop_schema = CatalogOperation::DropSchema {
+        name: "sales".to_owned(),
+        cascade: false,
+    };
+    let drop_orders = CatalogOperation::DropTable {
+        table: TableName {
+            schema: Some("sales".to_owned()),
+            name: "orders".to_owned(),
+        },
+        cascade: false,
+    };
+    let empty_kept = CatalogOperation::TruncateTable {
+        table: table("kept"),
+        cascade: false,
+        restart_identity: false,
+        cluster: None,
+    };
+
+    let refused = session
+        .plan_catalog_changes(vec![drop_schema.clone(), empty_kept.clone()])
+        .unwrap();
+    let refused_outcome = refused.run(true, None).await.unwrap();
+    let kept = count(&session, "kept").await;
+    let change = session
+        .plan_catalog_changes(vec![drop_schema.clone(), drop_orders.clone(), empty_kept.clone()])
+        .unwrap();
+    let outcome = change.run(true, None).await.unwrap();
+
+    assert!(
+        matches!(refused_outcome, CatalogChangeOutcome::Failed { .. }),
+        "the schema still holds a table: {refused_outcome:?}"
+    );
+    assert_eq!(kept.as_deref(), Some("1"), "the refused drop undid the empty before it");
+    assert_eq!(change.operations(), [empty_kept, drop_orders, drop_schema]);
+    assert_eq!(change.order(), [2, 1, 0]);
+    assert_eq!(
+        change.statements().last().map(String::as_str),
+        Some("DROP SCHEMA \"sales\"")
+    );
+    assert_eq!(change.gate(), SaveGate::Confirm);
+    assert_eq!(outcome, CatalogChangeOutcome::Done);
+    assert_eq!(count(&session, "kept").await.as_deref(), Some("0"));
+    assert!(!names_of(&session.refresh_schemas(None).await.unwrap()).contains(&"sales".to_owned()));
+}
+
+#[tokio::test]
+async fn only_emptying_and_dropping_wait_for_save_together() {
     let dir = tempfile::tempdir().unwrap();
     let (_core, session) = open(dir.path(), "app.duckdb", Some("duckdb")).await;
 
     let empty = session.plan_catalog_changes(Vec::new()).err().unwrap();
     let schema = session
-        .plan_catalog_changes(vec![CatalogOperation::DropSchema {
+        .plan_catalog_changes(vec![CatalogOperation::CreateSchema {
             name: "sales".to_owned(),
-            cascade: false,
+            owner: None,
         }])
         .err()
         .unwrap();

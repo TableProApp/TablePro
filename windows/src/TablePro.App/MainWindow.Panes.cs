@@ -38,6 +38,10 @@ public sealed partial class MainWindow
         {
             panes.AddRange(workspace.Panes());
         }
+        else if (Rail.Content is SettingsView settings)
+        {
+            panes.AddRange(settings.Panes());
+        }
         else if (Rail.Content is DependencyObject page)
         {
             panes.Add(new WindowPane(page));

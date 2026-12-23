@@ -212,6 +212,23 @@ struct ResetKeysModelTests {
         ])
     }
 
+    @Test("A recovery key that didn't stop the reset says why in its own sheet, not in an alert behind it")
+    func recoveryKeyFailureShowsInTheSheet() async {
+        service.update { $0.failures["cancelReset"] = [F.failure("sync.network")] }
+        let model = model()
+        let reset = R.pending(mine: false)
+        model.cancelsWithRecoveryKey = ResetCancelRequest(reset: reset)
+
+        let stopped = await model.cancel(reset, recoveryKey: R.recoveryKey)
+
+        #expect(!stopped)
+        #expect(model.failure == nil)
+        #expect(model.recoveryKeyFailure == TeamKeysFailureText.message(code: "sync.network"))
+
+        model.cancelsWithRecoveryKey = nil
+        #expect(model.recoveryKeyFailure == nil)
+    }
+
     @Test("A lost kind 3 proposal goes up again behind the step-up the server asks for")
     func proposesAgainAfterAStepUp() async {
         service.update { $0.failures["proposeResetAgain"] = [Self.stepUpRequired] }

@@ -18,7 +18,7 @@ public sealed partial class ShellTests
         using var app = AppSession.Launch(theme);
 
         app.Find("SettingsButton").AsButton().Invoke();
-        app.Find("SettingsPage");
+        app.ShowSettingsPage("Data");
         var nullText = app.Find("NullDisplayBox").AsTextBox();
         nullText.Text = "(null)";
         app.Find("HistoryRetentionBox").AsComboBox().Select("30 days");

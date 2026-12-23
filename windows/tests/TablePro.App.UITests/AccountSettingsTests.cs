@@ -13,7 +13,7 @@ public sealed partial class ShellTests
         using var app = AppSession.Launch(theme);
 
         app.Find("SettingsButton").AsButton().Invoke();
-        app.Find("SettingsPage");
+        app.ShowSettingsPage("Account");
         var button = app.Find("AccountButton");
 
         Assert.Equal("Sign in...", button.Name);
@@ -30,7 +30,7 @@ public sealed partial class ShellTests
         using var app = AppSession.Launch(theme);
 
         app.Find("SettingsButton").AsButton().Invoke();
-        app.Find("SettingsPage");
+        app.ShowSettingsPage("Account");
         var use = app.Find("UseCompanyServerButton");
         Assert.Equal("Use a company server...", use.Name);
         use.AsButton().Invoke();
@@ -59,7 +59,7 @@ public sealed partial class ShellTests
         using var app = AppSession.Launch(theme);
 
         app.Find("SettingsButton").AsButton().Invoke();
-        app.Find("SettingsPage");
+        app.ShowSettingsPage("Account");
 
         // Open from the start, as the plan's features are a section of their own on macOS.
         app.FindByName("Pro options for shared links", app.Find("PlanFeaturesExpander"));
@@ -81,7 +81,7 @@ public sealed partial class ShellTests
         using var app = AppSession.Launch(theme);
 
         app.Find("SettingsButton").AsButton().Invoke();
-        app.Find("SettingsPage");
+        app.ShowSettingsPage("Sync");
         var provider = app.Find("SyncProviderBox").AsComboBox();
         Assert.Equal("Off", provider.SelectedItem?.Text);
         Assert.True(app.TryFind("SyncCategoriesExpander") is null or { IsOffscreen: true });

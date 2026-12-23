@@ -5,7 +5,7 @@ using TablePro.App.Services;
 
 namespace TablePro.App.Views;
 
-// Truncate and Drop waiting for Save, as the Mac holds them until Save (docs/decisions/0040).
+// Truncate and Drop waiting for Save, as the Mac holds them until Save (docs/decisions/0040, 0059).
 public sealed partial class PendingBar : UserControl
 {
     public PendingBar() => InitializeComponent();
@@ -16,7 +16,8 @@ public sealed partial class PendingBar : UserControl
 
     internal event EventHandler? DiscardRequested;
 
-    internal void Show(PendingCatalogChanges pending)
+    // Keyspaces says the engine calls its databases that.
+    internal void Show(PendingCatalogChanges pending, bool keyspaces)
     {
         if (pending.IsEmpty)
         {
@@ -26,7 +27,7 @@ public sealed partial class PendingBar : UserControl
         }
 
         var truncated = pending.Truncated.Select(target => target.Name).ToList();
-        var dropped = pending.Dropped.Select(target => target.Name).ToList();
+        var dropped = pending.Dropped.Select(target => Named(target, keyspaces)).ToList();
         Bar.Title = Strings.Plural("PendingBarTitle", pending.Count, pending.Count);
         Bar.Message = Strings.Sentences(
             truncated.Count > 0 ? Strings.Format("PendingTruncateList", Strings.List(truncated)) : null,
@@ -36,6 +37,14 @@ public sealed partial class PendingBar : UserControl
         Bar.IsOpen = false;
         Bar.IsOpen = true;
     }
+
+    // A schema or database says so, since its name alone reads as a table's.
+    private static string Named(PendingObject target, bool keyspaces) => target.Container switch
+    {
+        PendingContainer.Schema => Strings.Format("PendingSchemaName", target.Name),
+        PendingContainer.Database => Strings.Format(keyspaces ? "PendingKeyspaceName" : "PendingDatabaseName", target.Name),
+        _ => target.Name,
+    };
 
     internal void AllowAnswers(bool allowed)
     {

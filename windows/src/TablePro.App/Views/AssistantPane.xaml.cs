@@ -25,7 +25,7 @@ internal sealed record AssistantHooks(
     Func<string?> EditorDatabase,
     Action<string> Insert,
     Action OpenSettings,
-    // Agent mode opens connections through this and lists the project the app shows; null before the host is set.
+    // Full access opens connections through this and lists the project the app shows; null before the host is set.
     Func<IMcpAppHost?> McpHost,
     Func<Guid?> ActiveProject);
 
@@ -50,8 +50,11 @@ public sealed partial class AssistantPane : UserControl
     private TurnView? _lastTurn;
     private bool _busy;
 
-    // Agent mode runs the MCP tools in rounds; the toggle turns it on and a new conversation keeps it.
-    private bool _agent;
+    // Starts at Schema only, and a new conversation keeps it.
+    private AssistantLevel _permission;
+
+    // Another level was chosen in the menu that is closing.
+    private bool _permissionChanged;
 
     // Bumped by each new conversation, so work for an older one that lands late is dropped.
     private int _generation;
@@ -66,6 +69,7 @@ public sealed partial class AssistantPane : UserControl
         _painter.IsRepeating = false;
         _painter.Interval = PaintEvery;
         _painter.Tick += (_, _) => _streaming?.Paint();
+        ShowPermission();
         Refresh();
     }
 
@@ -75,7 +79,7 @@ public sealed partial class AssistantPane : UserControl
     // calls it as the settings or the connection's policy change.
     public void Refresh()
     {
-        // Agent mode's answers can quote rows, which were allowed to go to one provider.
+        // An answer with Full access can quote rows, which were allowed to go to one provider.
         if (_workbench.Settings.Assistant is { } now && _conversation?.MayGoTo(now) == false)
         {
             NewConversation();
@@ -147,12 +151,58 @@ public sealed partial class AssistantPane : UserControl
         FocusComposer();
     }
 
-    // Agent mode starts fresh so its tool cards do not mix with a plain chat; the toggle stays on until turned off.
-    private void OnAgentToggled(object sender, RoutedEventArgs e)
+    // Built as it opens: items of one GroupName clear each other's check across every open connection's pane.
+    private void OnPermissionMenuOpening(object? sender, object e)
     {
-        _agent = AgentToggle.IsChecked == true;
+        PermissionMenu.Items.Clear();
+        foreach (var level in Enum.GetValues<AssistantLevel>())
+        {
+            var item = new RadioMenuFlyoutItem
+            {
+                Text = AssistantText.Permission(level),
+                GroupName = "AssistantPermission",
+                IsChecked = level == _permission,
+            };
+            var description = AssistantText.PermissionDescription(level);
+            ToolTipService.SetToolTip(item, description);
+            AutomationProperties.SetHelpText(item, description);
+            item.Click += (_, _) => SetPermission(level);
+            PermissionMenu.Items.Add(item);
+        }
+    }
+
+    // A closing menu gives the focus back to its button, so the question box takes it only after.
+    private void OnPermissionMenuClosed(object? sender, object e)
+    {
+        if (_permissionChanged)
+        {
+            _permissionChanged = false;
+            FocusComposer();
+        }
+    }
+
+    // Another level starts fresh, so the tool cards of Full access do not mix with a plain chat.
+    private void SetPermission(AssistantLevel level)
+    {
+        if (level == _permission)
+        {
+            return;
+        }
+
+        _permission = level;
+        _permissionChanged = true;
+        ShowPermission();
         NewConversation();
-        FocusComposer();
+    }
+
+    private void ShowPermission()
+    {
+        var name = AssistantText.Permission(_permission);
+        var description = AssistantText.PermissionDescription(_permission);
+        PermissionButton.Content = name;
+        ToolTipService.SetToolTip(PermissionButton, description);
+        AutomationProperties.SetName(PermissionButton, Strings.Format("AssistantPermissionName", name));
+        AutomationProperties.SetHelpText(PermissionButton, description);
     }
 
     private void OnComposerChanged(object sender, TextChangedEventArgs e) => SyncControls();
@@ -355,7 +405,7 @@ public sealed partial class AssistantPane : UserControl
         cancellationToken.ThrowIfCancellationRequested();
         if (StartReply(settings, conversation) is not { } reply)
         {
-            Failed(turn, generation, Strings.Get("AssistantAgentUnavailable"), retry: false);
+            Failed(turn, generation, Strings.Get("AssistantToolsUnavailable"), retry: false);
             return;
         }
 
@@ -397,10 +447,10 @@ public sealed partial class AssistantPane : UserControl
         }
     }
 
-    // A plain reply, or the agent loop when the toggle is on. Null when agent mode has no host to open connections.
+    // A plain reply, or the agent loop with Full access. Null when that has no host to open connections.
     private AiReply? StartReply(AiSettings settings, AssistantConversation conversation)
     {
-        if (!_agent)
+        if (_permission != AssistantLevel.FullAccess)
         {
             return _workbench.Core.Assistant.Reply(_hooks.Session, settings, conversation.Request());
         }

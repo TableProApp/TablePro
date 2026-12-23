@@ -32,6 +32,8 @@ extension MainContentCoordinator {
         }
         redisRefusedTabIds.insert(tabId)
         let diagnosis = DatabaseWriteRejectionDiagnosis.formatted(error)
-        queryExecutionCoordinator.presentTabFailure(diagnosis, announcing: diagnosis, onTab: tabId)
+        queryExecutionCoordinator.presentTabFailure(diagnosis, announcing: diagnosis, onTab: tabId) {
+            $0.execution.errorOrigin = .tableLoad
+        }
     }
 }

@@ -148,6 +148,8 @@ struct ConnectionURLParser {
         }
 
         if isSSH {
+            // Such a driver dials the address itself, so the SSH server the link names would never be used.
+            guard !dbType.keepsServerInOwnField else { return .failure(.unsupportedScheme("\(scheme)+ssh")) }
             return parseSSHURL(trimmed, schemeEnd: schemeEnd, dbType: dbType, schemeMode: schemeMode, isSrv: isSrv)
         }
 
@@ -184,6 +186,9 @@ struct ConnectionURLParser {
 
         let catalogPath = databasePath(components.path, type: dbType)
         var database = catalogPath.database
+        guard let serverFields = dbType.serverFields(host: endpoint.host, port: port) else {
+            return .failure(.invalidURL)
+        }
         // Redis-specific: parse database index from path
         var redisDatabase: Int?
         if dbType == .redis {
@@ -244,6 +249,7 @@ struct ConnectionURLParser {
             additionalFields: tls.additionalFields.merging(endpoint.socketFields) { _, socket in socket }
                 .merging(catalogPath.fields) { current, _ in current }
                 .merging(quackFields(type: dbType, host: endpoint.host, port: rawPort, alias: database)) { current, _ in current }
+                .merging(serverFields) { current, _ in current }
         ))
     }
 
@@ -361,7 +367,7 @@ struct ConnectionURLParser {
 
     // URLComponents keeps an IPv6 literal's brackets, which are URL syntax: a driver dials the bare address,
     // as the SSH form already reads it.
-    private static func bareHost(_ host: String) -> String {
+    static func bareHost(_ host: String) -> String {
         guard host.hasPrefix("["), host.hasSuffix("]"), host.count > 2 else { return host }
         return String(host.dropFirst().dropLast())
     }

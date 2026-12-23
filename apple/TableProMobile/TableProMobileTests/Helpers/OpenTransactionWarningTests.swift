@@ -4,12 +4,10 @@ import TableProModels
 import Testing
 
 struct OpenTransactionWarningTests {
-    private let oneCredentials = String(
-        localized: "Are you sure you want to delete this connection? Saved credentials will be permanently removed."
-    )
+    private let oneCredentials = String(localized: "Saved credentials for this connection will be permanently removed.")
     private let manyCredentials = String(localized: "Saved credentials for these connections will be permanently removed.")
 
-    @Test("Deleting connections that hold no transaction asks only about their credentials")
+    @Test("Deleting connections that hold no transaction warns only about their credentials")
     func deletionWithoutTransactions() {
         #expect(OpenTransactionWarning.deletion(deletingCount: 1, holdingTransactions: []) == oneCredentials)
         #expect(OpenTransactionWarning.deletion(deletingCount: 3, holdingTransactions: []) == manyCredentials)

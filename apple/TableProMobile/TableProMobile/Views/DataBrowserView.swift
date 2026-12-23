@@ -252,7 +252,7 @@ struct DataBrowserView: View {
                 .environment(coordinator)
             }
             .confirmationDialog(
-                Text("^[Delete \(pendingSelectionDelete?.locators.count ?? 0) Row](inflect: true)?"),
+                ConfirmationText.deleteRowsTitle(count: pendingSelectionDelete?.locators.count ?? 0, table: table.name),
                 isPresented: Binding(
                     get: { pendingSelectionDelete != nil },
                     set: { if !$0 { pendingSelectionDelete = nil } }
@@ -265,8 +265,8 @@ struct DataBrowserView: View {
                 } label: {
                     Text("^[Delete \(pending.locators.count) Row](inflect: true)")
                 }
-            } message: { _ in
-                Text("This action cannot be undone.")
+            } message: { pending in
+                Text(ConfirmationText.deleteRowMessage(key: pending.locators.count == 1 ? pending.locators[0].keyValues : nil))
             }
             .sheet(isPresented: $showFilterSheet) {
                 FilterSheetView(
@@ -313,14 +313,17 @@ struct DataBrowserView: View {
             .sheet(isPresented: $showShareSheet) {
                 ActivityViewController(items: [shareText])
             }
-            .confirmationDialog("Delete Row", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
+            .confirmationDialog(
+                ConfirmationText.deleteRowTitle(table: table.name),
+                isPresented: $showDeleteConfirmation,
+                titleVisibility: .visible,
+                presenting: deleteTarget
+            ) { target in
                 Button("Delete", role: .destructive) {
-                    if let deleteTarget {
-                        Task { await performDelete(deleteTarget) }
-                    }
+                    Task { await performDelete(target) }
                 }
-            } message: {
-                Text("Are you sure you want to delete this row? This action cannot be undone.")
+            } message: { target in
+                Text(ConfirmationText.deleteRowMessage(key: target.locator.keyValues))
             }
             .alert(
                 viewModel.operationError?.title ?? "Error",
@@ -535,6 +538,7 @@ struct DataBrowserView: View {
             keyColumn: RowKey.columnIndex(columns: columns, primaryKeys: primaryKeys),
             selectedRows: isSelecting ? viewModel.selection.rows : nil,
             sort: gridSort,
+            firstRowNumber: viewModel.firstRowNumber,
             columnWidths: $columnWidths
         ) { index, column in
             cellMenu(row: index, column: column)
@@ -563,7 +567,7 @@ struct DataBrowserView: View {
                     line
                 }
                 .hoverEffect()
-                .accessibilityActions { deleteAccessibilityAction(index: index) }
+                .accessibilityActions { rowAccessibilityActions(index: index) }
             }
         }
     }
@@ -658,7 +662,7 @@ struct DataBrowserView: View {
     @ViewBuilder
     private func deleteAccessibilityAction(index: Int) -> some View {
         if let locator = deletableRow(at: index) {
-            Button("Delete row") { confirmDelete(locator) }
+            Button("Delete Row") { confirmDelete(locator) }
         }
     }
 
@@ -670,17 +674,7 @@ struct DataBrowserView: View {
     // A long press or a secondary click on a cell: that cell's value first, then the row's commands.
     @ViewBuilder
     private func cellMenu(row index: Int, column: Int) -> some View {
-        let cells = viewModel.cells(at: index)
-        if cells.indices.contains(column), case .text(let value) = cells[column] {
-            Button("Copy Value", systemImage: "doc.on.doc") {
-                ClipboardExporter.copyToClipboard(value)
-            }
-        }
-        if columns.indices.contains(column) {
-            Button("Copy Column Name", systemImage: "textformat") {
-                ClipboardExporter.copyToClipboard(columns[column].name)
-            }
-        }
+        RowGridCellCommands.buttons(columns: columns, cells: viewModel.cells(at: index), column: column)
         Divider()
         rowContextMenu(index: index)
     }
@@ -691,43 +685,74 @@ struct DataBrowserView: View {
         if DataBrowserViewModel.canComplete(cells) {
             Menu("Share Row") {
                 ForEach(ExportFormat.offered(for: connection.type)) { format in
-                    Button(format.rawValue) {
-                        exportCompleted([cells], asOneRow: true, format: format) { text in
-                            shareText = text
-                            showShareSheet = true
-                        }
-                    }
+                    Button(format.rawValue) { shareRow(cells, as: format) }
                 }
             }
             .disabled(isCompletingCells)
             Menu("Copy Row") {
                 ForEach(ExportFormat.offered(for: connection.type)) { format in
-                    Button(format.rawValue) {
-                        exportCompleted([cells], asOneRow: true, format: format) { text in
-                            ClipboardExporter.copyToClipboard(text)
-                        }
-                    }
+                    Button(format.rawValue) { copyRow(cells, as: format) }
                 }
             }
             .disabled(isCompletingCells)
         }
-        let references = ForeignKeyReference.all(
-            foreignKeys: viewModel.foreignKeys, columns: columns,
-            cells: cells, sourceSchema: viewModel.schema, sourceDatabase: viewModel.database
-        )
+        let references = referencedRows(from: cells)
         if !references.isEmpty {
             Divider()
-            ForEach(references, id: \.name) { entry in
-                Button {
-                    fkPreviewItem = FKPreviewItem(reference: entry.reference)
-                } label: {
-                    Label("\(entry.column) -> \(entry.reference.table)", systemImage: "arrow.right.circle")
-                }
-            }
+            referencedRowButtons(references)
         }
         if let locator = deletableRow(at: index) {
             Divider()
             Button("Delete Row", systemImage: "trash", role: .destructive) { confirmDelete(locator) }
+        }
+    }
+
+    // The commands of the row's menu, flat: a list of actions has no submenus.
+    @ViewBuilder
+    private func rowAccessibilityActions(index: Int) -> some View {
+        let cells = viewModel.cells(at: index)
+        if !isCompletingCells, DataBrowserViewModel.canComplete(cells) {
+            let formats = ExportFormat.offered(for: connection.type)
+            ForEach(formats) { format in
+                Button(format.shareRowTitle) { shareRow(cells, as: format) }
+            }
+            ForEach(formats) { format in
+                Button(format.copyRowTitle) { copyRow(cells, as: format) }
+            }
+        }
+        referencedRowButtons(referencedRows(from: cells))
+        deleteAccessibilityAction(index: index)
+    }
+
+    private typealias ReferencedRow = (name: String, column: String, reference: ForeignKeyReference)
+
+    private func referencedRows(from cells: [Cell]) -> [ReferencedRow] {
+        ForeignKeyReference.all(
+            foreignKeys: viewModel.foreignKeys, columns: columns,
+            cells: cells, sourceSchema: viewModel.schema, sourceDatabase: viewModel.database
+        )
+    }
+
+    private func referencedRowButtons(_ references: [ReferencedRow]) -> some View {
+        ForEach(references, id: \.name) { entry in
+            Button {
+                fkPreviewItem = FKPreviewItem(reference: entry.reference)
+            } label: {
+                Label("\(entry.column) -> \(entry.reference.table)", systemImage: "arrow.right.circle")
+            }
+        }
+    }
+
+    private func shareRow(_ cells: [Cell], as format: ExportFormat) {
+        exportCompleted([cells], asOneRow: true, format: format) { text in
+            shareText = text
+            showShareSheet = true
+        }
+    }
+
+    private func copyRow(_ cells: [Cell], as format: ExportFormat) {
+        exportCompleted([cells], asOneRow: true, format: format) { text in
+            ClipboardExporter.copyToClipboard(text)
         }
     }
 

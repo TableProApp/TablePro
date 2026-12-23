@@ -45,7 +45,7 @@ struct ConnectionListView: View {
     @State private var connectionPendingDisconnect: UUID?
     @State private var importResult: MobileImportOutcomeMessage?
     @State private var scrollTarget: LibraryRowID?
-    @State private var actionErrorMessage: String?
+    @State private var sampleFailure: SampleDatabaseFailure?
     @State private var duplicateFailure: LibraryWriteFailure?
     @State private var iCloudAccountAvailable = false
     @State private var tips = ConnectionListTips.makeGroup()
@@ -277,14 +277,7 @@ struct ConnectionListView: View {
         } message: { result in
             Text(result.message)
         }
-        .alert(
-            String(localized: "Sample Database Unavailable"),
-            isPresented: actionErrorPresented
-        ) {
-            Button(String(localized: "OK")) { actionErrorMessage = nil }
-        } message: {
-            Text(actionErrorMessage ?? "")
-        }
+        .sampleDatabaseFailureAlert($sampleFailure)
         .libraryWriteFailureAlert(duplicateFailure, onDismiss: { duplicateFailure = nil }, closeForm: {})
         .alert(refusal?.title ?? "", isPresented: refusalPresented, presenting: refusal) { _ in
             Button(String(localized: "OK")) { presenter.refusedConnectionId = nil }
@@ -297,7 +290,7 @@ struct ConnectionListView: View {
             open(id)
         }
         .confirmationDialog(
-            String(localized: "Disconnect?"),
+            disconnectionTitle,
             isPresented: disconnectPresented,
             titleVisibility: .visible,
             presenting: connectionPendingDisconnect
@@ -437,7 +430,7 @@ struct ConnectionListView: View {
             Text(deletionMessage)
         }
         .confirmationDialog(
-            String(localized: "Delete Group"),
+            ConfirmationText.deleteTitle(groupPendingDeletion?.name ?? ""),
             isPresented: groupDeletionPresented,
             titleVisibility: .visible
         ) {
@@ -447,11 +440,10 @@ struct ConnectionListView: View {
                 }
             }
         } message: {
-            if let group = groupPendingDeletion,
-               !LibraryGroupGraph(groups: appState.groups).descendantIds(of: group.id).isEmpty {
-                Text("Its subgroups are deleted too. Their connections move to Ungrouped.")
-            } else {
-                Text("Connections in this group will be moved to ungrouped.")
+            if let group = groupPendingDeletion {
+                Text(ConfirmationText.deleteGroupMessage(
+                    deletesSubgroups: !LibraryGroupGraph(groups: appState.groups).descendantIds(of: group.id).isEmpty
+                ))
             }
         }
         .confirmationDialog(
@@ -1025,22 +1017,23 @@ struct ConnectionListView: View {
     }
 
     private var deletionTitle: String {
-        connectionsPendingDeletion.count > 1
-            ? String(format: String(localized: "Delete %d Connections"), connectionsPendingDeletion.count)
-            : String(localized: "Delete Connection")
+        ConfirmationText.deleteConnectionsTitle(connectionsPendingDeletion.map(displayName(of:)))
+    }
+
+    private var disconnectionTitle: String {
+        guard let connectionId = connectionPendingDisconnect else { return "" }
+        return ConfirmationText.disconnectTitle(displayName(of: connectionId))
+    }
+
+    private func displayName(of connectionId: UUID) -> String {
+        guard let connection = appState.connections.first(where: { $0.id == connectionId }) else { return "" }
+        return connection.name.isEmpty ? connection.host : connection.name
     }
 
     private var importResultPresented: Binding<Bool> {
         Binding(
             get: { importResult != nil },
             set: { if !$0 { importResult = nil } }
-        )
-    }
-
-    private var actionErrorPresented: Binding<Bool> {
-        Binding(
-            get: { actionErrorMessage != nil },
-            set: { if !$0 { actionErrorMessage = nil } }
         )
     }
 
@@ -1211,7 +1204,7 @@ struct ConnectionListView: View {
             presenter.requestTable(SampleDatabaseInstaller.startingTable, in: sampleId)
             open(sampleId)
         } catch {
-            actionErrorMessage = error.localizedDescription
+            sampleFailure = SampleDatabaseFailure(action: .open, message: error.localizedDescription)
         }
     }
 
@@ -1220,7 +1213,7 @@ struct ConnectionListView: View {
             do {
                 try await appState.resetSampleDatabase()
             } catch {
-                actionErrorMessage = error.localizedDescription
+                sampleFailure = SampleDatabaseFailure(action: .reset, message: error.localizedDescription)
             }
         }
     }

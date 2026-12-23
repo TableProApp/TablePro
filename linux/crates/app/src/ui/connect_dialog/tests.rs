@@ -78,16 +78,28 @@ fn open(options: Options) -> Harness {
         "tablepro",
         crate::config::APP_ID,
     ));
-    // Written as a file so the entries keep the tags' ids.
+    // Written as a file so the entries keep the tags' and groups' ids.
+    #[derive(serde::Serialize)]
+    struct SeededGroup<'a> {
+        id: uuid::Uuid,
+        name: &'a str,
+    }
     #[derive(serde::Serialize)]
     struct Seeded<'a> {
         version: u32,
         connections: &'a [SavedConnection],
+        groups: Vec<SeededGroup<'a>>,
         tags: &'a [tablepro_storage::ConnectionTag],
     }
     let seeded = Seeded {
         version: 1,
         connections: &options.saved,
+        // A save drops a group its list lacks.
+        groups: options
+            .groups
+            .iter()
+            .map(|(id, name)| SeededGroup { id: *id, name })
+            .collect(),
         tags: &options.tags,
     };
     let file = store.path().to_owned();
@@ -768,7 +780,6 @@ fn a_test_keeps_file_access_off_once_a_sync_took_it_away() {
         mode: ConnectDialogMode::Edit(Box::new(saved.clone())),
         ..Options::default()
     });
-    let imp = harness.dialog.imp();
     assert!(harness.dialog.form().allows_file_access);
     harness
         .store

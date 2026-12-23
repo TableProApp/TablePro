@@ -138,6 +138,12 @@ extension MainContentCoordinator {
         tabManager.mutate(tabId: tabId) { $0.pagination.isLoading = false }
     }
 
+    func loadDeclinedTable(tabId: UUID) {
+        guard tabManager.selectedTabId == tabId else { return }
+        tabManager.mutate(tabId: tabId) { $0.execution.isLoadDeclined = false }
+        lazyLoadCurrentTabIfNeeded()
+    }
+
     func lazyLoadCurrentTabIfNeeded(trigger: TableLoadTrigger = .userInitiated) {
         guard let tab = tabManager.selectedTab else { return }
         // The switch reads the tab itself once its database is selected.
@@ -237,6 +243,8 @@ extension MainContentCoordinator {
         guard tab.tabType == .table else { return false }
         guard !defersRowsBehindStructure(tab) else { return false }
         guard tab.execution.errorMessage == nil else { return false }
+        // Asking again on every return to the tab would not take the user's Cancel for an answer.
+        guard !tab.execution.isLoadDeclined else { return false }
         guard !tab.content.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
 
         guard !hasLoadedTableRows(tab) || tabSessionRegistry.isStale(tab.id) else { return false }

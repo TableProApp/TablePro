@@ -32,10 +32,30 @@ public sealed class AdaptiveLayoutTests
         Assert.Equal(most, AdaptiveLayout.FilterRulesHeight(height));
 
     [Theory]
+    [InlineData(452, false)]
+    [InlineData(500, false)]
+    [InlineData(976, true)]
+    public void TheSettingsListSitsBesideItsPageOnlyInAWideWindow(double width, bool beside) =>
+        Assert.Equal(beside, AdaptiveLayout.SettingsListBeside(width));
+
+    [Theory]
     [InlineData(544, false)]
     [InlineData(744, true)]
     public void TheFormStatusTakesItsOwnRowInANarrowForm(double width, bool beside) =>
         Assert.Equal(beside, AdaptiveLayout.FormStatusBeside(width));
+
+    [Theory]
+    [InlineData(600, 100, 200, 60, 100, 200, 60)]
+    [InlineData(330, 50, 400, 60, 50, 220, 60)]
+    [InlineData(330, 400, 400, 60, 135, 135, 60)]
+    [InlineData(330, 400, 400, 400, 110, 110, 110)]
+    [InlineData(330, 400, 0, 0, 330, 0, 0)]
+    [InlineData(-20, 50, 50, 50, 0, 0, 0)]
+    [InlineData(double.PositiveInfinity, 400, 400, 60, 400, 400, 60)]
+    public void ALongNameOrDetailGivesWayBeforeTheRestLeavesTheRow(
+        double available, double name, double detail, double tags, double nameGets, double detailGets, double tagsGet) =>
+        Assert.Equal<double>(
+            [nameGets, detailGets, tagsGet], AdaptiveLayout.ShareWidth(available, [name, detail, tags]));
 
     [Theory]
     [InlineData(500, 480)]

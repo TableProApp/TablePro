@@ -6608,6 +6608,9 @@
         }
       }
     },
+    "%@ is left out" : {
+
+    },
     "%@ is left with no unique index a concurrent refresh can use, so REFRESH MATERIALIZED VIEW CONCURRENTLY fails on it." : {
       "localizations" : {
         "fr" : {
@@ -6673,6 +6676,9 @@
     "%@ is no longer a view, so it was not renamed." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "%@ is no longer computed, so a row that never stored its value loses it." : {
+
     },
     "%@ is not a consistency level this connection can use. Pick one in the connection's Consistency setting." : {
       "extractionState" : "manual",
@@ -7569,6 +7575,9 @@
           }
         }
       }
+    },
+    "%@ no longer keeps its own values, so the ones it holds can be lost." : {
+
     },
     "%@ no longer stores its INCLUDE columns" : {
       "localizations" : {
@@ -10620,6 +10629,9 @@
       }
     },
     "%1$@ asked to reset your keys on %2$@. It finishes on %3$@ unless you cancel it. If you didn't ask for this, cancel it now." : {
+
+    },
+    "%1$@ asked to reset your keys on %2$@. It finishes on %3$@ unless you stop it. If you didn't ask for this, stop it now." : {
 
     },
     "%1$@ becomes unique on the first %2$lld characters" : {
@@ -22661,6 +22673,9 @@
       }
     },
     "A device asked to reset your keys on %1$@. It finishes on %2$@ unless you cancel it. If you didn't ask for this, cancel it now." : {
+
+    },
+    "A device asked to reset your keys on %1$@. It finishes on %2$@ unless you stop it. If you didn't ask for this, stop it now." : {
 
     },
     "A dictionary for each row, keyed by column" : {
@@ -59190,6 +59205,10 @@
     "clickhouse Exited" : {
 
     },
+    "ClickHouse hides a secret in the expression of %@, so the column cannot be written from it. Create the column in SQL instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "ClickHouse returned HTTP %lld." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -60526,6 +60545,9 @@
           }
         }
       }
+    },
+    "Close Shell" : {
+
     },
     "Close Tab" : {
       "localizations" : {
@@ -66690,6 +66712,9 @@
 
     },
     "Confirm this device again?" : {
+
+    },
+    "Confirm This Device Again?" : {
 
     },
     "Confirm this network resolves the domain, or add the realm to /etc/krb5.conf." : {
@@ -78069,6 +78094,46 @@
         }
       }
     },
+    "Couldn't Import the Offline File" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’importer le fichier hors ligne"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오프라인 파일을 가져올 수 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çevrimdışı dosya içe aktarılamadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể nhập tệp ngoại tuyến"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法导入离线文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法匯入離線檔案"
+          }
+        }
+      }
+    },
     "Couldn't install" : {
 
     },
@@ -79209,6 +79274,9 @@
           }
         }
       }
+    },
+    "Couldn't Paste the Text" : {
+
     },
     "Couldn't Prepare the Restore" : {
       "localizations" : {
@@ -80386,6 +80454,46 @@
     },
     "Couldn't remove" : {
 
+    },
+    "Couldn't Remove “%@”" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de retirer « %@ »"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”을(를) 제거할 수 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” kaldırılamadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể gỡ “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法移除“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法移除「%@」"
+          }
+        }
+      }
     },
     "Couldn't Rename" : {
       "localizations" : {
@@ -94231,6 +94339,46 @@
       "generatesSymbol" : false
     },
     "Device limit reached" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limite d’appareils atteinte"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 한도에 도달함"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihaz sınırına ulaşıldı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã đạt giới hạn thiết bị"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已达到设备数量上限"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已達裝置上限"
+          }
+        }
+      }
+    },
+    "Device Limit Reached" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -118424,7 +118572,13 @@
     "Finish the reset and start empty?" : {
 
     },
+    "Finish the Reset and Start Empty?" : {
+
+    },
     "Finish the reset?" : {
+
+    },
+    "Finish the Reset?" : {
 
     },
     "Finish…" : {
@@ -136208,6 +136362,9 @@
     "It can finish on %@, unless one of your devices or your old recovery key cancels it first. Come back to this Mac then to finish it." : {
 
     },
+    "It can finish on %@, unless one of your devices or your old recovery key stops it first. Come back to this Mac then to finish it." : {
+
+    },
     "It changed since you opened it, and too many lines differ to compare them line by line." : {
       "localizations" : {
         "fr" : {
@@ -136467,6 +136624,9 @@
 
     },
     "It now has your keys." : {
+
+    },
+    "It only passes a value on while a row is written, so the table holds nothing to copy." : {
 
     },
     "It runs on its own connection, so it can wait until you commit or roll back the open transaction." : {
@@ -146660,6 +146820,9 @@
         }
       }
     },
+    "Load Table" : {
+
+    },
     "Load the rows the row cap left behind." : {
       "localizations" : {
         "fr" : {
@@ -146749,6 +146912,9 @@
           }
         }
       }
+    },
+    "Loading “%@” was canceled." : {
+
     },
     "Loading %@…" : {
       "localizations" : {
@@ -171222,6 +171388,9 @@
     "Not included in your plan" : {
 
     },
+    "Not Included in Your Plan" : {
+
+    },
     "Not installed" : {
       "localizations" : {
         "fr" : {
@@ -177376,6 +177545,9 @@
         }
       }
     },
+    "Open a shell on the connection's SSH server, whatever its database does" : {
+
+    },
     "Open a shell, or a connection in its own command-line client, in a tab." : {
 
     },
@@ -179775,6 +179947,9 @@
     "Open-source vector search engine" : {
 
     },
+    "Opening %@…" : {
+      "comment" : "A database client is starting in a terminal"
+    },
     "Opening Shared Link" : {
       "localizations" : {
         "fr" : {
@@ -179814,6 +179989,9 @@
           }
         }
       }
+    },
+    "Opening the client…" : {
+
     },
     "Opening the connection" : {
       "localizations" : {
@@ -179894,6 +180072,9 @@
           }
         }
       }
+    },
+    "Opening the SSH shell…" : {
+
     },
     "Opening your browser to sign in…" : {
       "localizations" : {
@@ -185381,6 +185562,46 @@
 
     },
     "Payment problem" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Problème de paiement"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결제 문제"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ödeme sorunu"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sự cố thanh toán"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "付款问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "付款問題"
+          }
+        }
+      }
+    },
+    "Payment Problem" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -211481,6 +211702,9 @@
     "Rotate the team key?" : {
 
     },
+    "Rotate the Team Key?" : {
+
+    },
     "Round trip in milliseconds" : {
       "localizations" : {
         "fr" : {
@@ -229826,6 +230050,9 @@
     "Show Ignored" : {
 
     },
+    "Show in Editor" : {
+
+    },
     "Show in Finder" : {
       "localizations" : {
         "fr" : {
@@ -233290,6 +233517,9 @@
       }
     },
     "Showing the last %1$@ of %2$@ results that returned rows." : {
+
+    },
+    "Showing the previous result." : {
 
     },
     "Shown beside each key" : {
@@ -240508,6 +240738,9 @@
         }
       }
     },
+    "SSH Shell" : {
+
+    },
     "SSH Tunnel" : {
       "localizations" : {
         "fr" : {
@@ -241678,6 +241911,12 @@
     "Start Empty" : {
 
     },
+    "Start Empty?" : {
+
+    },
+    "Start Empty…" : {
+
+    },
     "Start Following" : {
       "localizations" : {
         "fr" : {
@@ -241867,6 +242106,9 @@
       }
     },
     "Start the Team Key Over" : {
+
+    },
+    "Starting empty takes your synced data off this Mac, so changes that were never uploaded are lost. This can't be undone." : {
 
     },
     "Starting service…" : {
@@ -249597,6 +249839,9 @@
         }
       }
     },
+    "Table Not Loaded" : {
+
+    },
     "Table or column names to quote" : {
       "localizations" : {
         "fr" : {
@@ -254647,6 +254892,9 @@
       }
     },
     "Team Library data is still on this Mac" : {
+
+    },
+    "Team Library Data Is Still on This Mac" : {
 
     },
     "Team Library ended for this sign-in before these changes were uploaded: %@." : {
@@ -263488,6 +263736,9 @@
     "The key reset was cancelled." : {
 
     },
+    "The key reset was stopped." : {
+
+    },
     "The key that protects your save history is not available." : {
       "localizations" : {
         "fr" : {
@@ -266357,6 +266608,9 @@
     "The Program Is Not Reading Input" : {
 
     },
+    "The program isn't reading its input. Paste again once it has read what it was given." : {
+
+    },
     "The provider configuration and stored API key will be deleted." : {
       "localizations" : {
         "fr" : {
@@ -267135,7 +267389,13 @@
     "The reset waits 7 days. Any of your devices, or your old recovery key if you find it, can cancel it in that time." : {
 
     },
+    "The reset waits 7 days. Any of your devices, or your old recovery key if you find it, can stop it in that time." : {
+
+    },
     "The reset waits 7 days. Your other devices, or your recovery key if you find it, can cancel it in that time." : {
+
+    },
+    "The reset waits 7 days. Your other devices, or your recovery key if you find it, can stop it in that time." : {
 
     },
     "The response stopped at the model's output token limit." : {
@@ -268395,6 +268655,9 @@
     "the server closed the connection" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "The server computes %@ again for every copied row, so a value such as now() changes." : {
+
     },
     "The server computes this column, so it is left out." : {
 
@@ -278159,7 +278422,13 @@
     "This Mac can't keep keys" : {
 
     },
+    "This Mac Can't Keep Keys" : {
+
+    },
     "This Mac can't remove “%@”" : {
+
+    },
+    "This Mac Can't Remove “%@”" : {
 
     },
     "This Mac can't reset your keys while it's locked. Sign out, then sign in again to reset them." : {
@@ -278308,6 +278577,9 @@
     "This Mac signed in with a license key" : {
 
     },
+    "This Mac Signed In with a License Key" : {
+
+    },
     "This Mac signed in with a license key, so passwords stay here. Sign in to your TablePro account in Settings > Account, then publish again." : {
 
     },
@@ -278333,6 +278605,9 @@
 
     },
     "This Mac was removed from your account" : {
+
+    },
+    "This Mac Was Removed from Your Account" : {
 
     },
     "This Mac was removed from your account. Sign in again to use it here." : {
@@ -278424,6 +278699,9 @@
 
     },
     "This Mac's keys can't be checked" : {
+
+    },
+    "This Mac's Keys Can't Be Checked" : {
 
     },
     "this Mac's sync data couldn't be read" : {
@@ -286378,6 +286656,9 @@
           }
         }
       }
+    },
+    "Turn loaded rows into native bar, line, area, and scatter charts." : {
+
     },
     "Turn Off" : {
 
@@ -296294,6 +296575,46 @@
         }
       }
     },
+    "Verify Your Plan Soon" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifiez bientôt votre forfait"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플랜을 곧 확인해야 함"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Planınızı yakında doğrulayın"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy sớm xác minh gói của bạn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请尽快验证你的方案"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請盡快驗證你的方案"
+          }
+        }
+      }
+    },
     "Verify:" : {
       "localizations" : {
         "fr" : {
@@ -303208,6 +303529,9 @@
     "Your account was reset on another device" : {
 
     },
+    "Your Account Was Reset on Another Device" : {
+
+    },
     "Your API key is sent unencrypted over http to this host." : {
       "localizations" : {
         "fr" : {
@@ -303657,10 +303981,16 @@
     "Your keys changed without this Mac" : {
 
     },
+    "Your Keys Changed Without This Mac" : {
+
+    },
     "Your keys changed. Your other devices pick up the new keys the next time they sync." : {
 
     },
     "Your keys could not be restored" : {
+
+    },
+    "Your Keys Could Not Be Restored" : {
 
     },
     "Your keys stay as they are, and the new recovery key you saved for this reset won't work." : {
@@ -303804,7 +304134,87 @@
         }
       }
     },
+    "Your Offline File Expires Soon" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre fichier hors ligne expire bientôt"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오프라인 파일이 곧 만료됨"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çevrimdışı dosyanızın süresi yakında doluyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp ngoại tuyến của bạn sắp hết hạn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的离线文件即将过期"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的離線檔案即將過期"
+          }
+        }
+      }
+    },
     "Your offline file has expired" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre fichier hors ligne a expiré"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오프라인 파일이 만료됨"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çevrimdışı dosyanızın süresi doldu"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp ngoại tuyến của bạn đã hết hạn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的离线文件已过期"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的離線檔案已過期"
+          }
+        }
+      }
+    },
+    "Your Offline File Has Expired" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -303914,7 +304324,50 @@
     "Your personal keys can't be checked" : {
 
     },
+    "Your Personal Keys Can't Be Checked" : {
+
+    },
     "Your plan could not be verified" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de vérifier votre forfait"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플랜을 확인할 수 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Planınız doğrulanamadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể xác minh gói của bạn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法验证你的方案"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法驗證你的方案"
+          }
+        }
+      }
+    },
+    "Your Plan Could Not Be Verified" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -303958,6 +304411,46 @@
 
     },
     "Your plan is canceling" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre forfait est en cours de résiliation"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플랜 취소 예정"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Planınız iptal ediliyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gói của bạn đang được hủy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的方案即将取消"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的方案即將取消"
+          }
+        }
+      }
+    },
+    "Your Plan Is Canceling" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {

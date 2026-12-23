@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -11,8 +12,8 @@ use tablepro_core::meta::TableRef;
 use tablepro_core::sql_syntax::StatementAccess;
 use tablepro_core::statement::SqlBuildError;
 use tablepro_core::{
-    CommitResolution, CommitToken, DriverError, ErrorCategory, SafeModeLevel, WriteBatch, WriteGate, WriteKind,
-    WriteReport,
+    CommitResolution, CommitToken, DriverError, ErrorCategory, ForeignKeyMode, SafeModeLevel, WriteBatch, WriteGate,
+    WriteKind, WriteReport,
 };
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{OperationError, OperationKind, Session};
@@ -222,9 +223,10 @@ impl DatabaseSession {
         self.plan_changes(vec![operation], vec![0])
     }
 
-    // Emptying and dropping tables and other objects held until Save, run as one write: every empty first, then the
-    // views and foreign tables that can read a table, then the tables, then the sequences a table's default can use.
-    // An engine with transactional DDL runs them all or none.
+    // Emptying and dropping held until Save: every empty first, then the views and foreign tables that can read a
+    // table, then the tables, then the sequences a table's default can use, then the schemas that held them, as one
+    // write an engine with transactional DDL runs whole or not at all. The databases go last, each on its own, since
+    // PostgreSQL and SQL Server drop none inside a transaction; they run only once everything before them landed.
     pub fn plan_catalog_changes(&self, operations: Vec<CatalogOperation>) -> Result<Arc<CatalogChange>, CoreError> {
         if operations.is_empty() {
             return Err(CoreError::failed("catalog.nothing_to_run", "no change was given"));
@@ -273,9 +275,7 @@ impl DatabaseSession {
             .current_dialect()
             .ok_or_else(|| CoreError::failed("ffi.not_connected", "the session has no connection"))?;
         let plans = plan_all(&operations, &*dialect).map_err(build_error)?;
-        if !one_write_holds(&plans) {
-            return Err(not_batchable());
-        }
+        let writes = writes(&operations, &plans).ok_or_else(not_batchable)?;
         let access = match operations
             .iter()
             .any(|operation| operation.access() == StatementAccess::Destructive)
@@ -283,19 +283,15 @@ impl DatabaseSession {
             true => StatementAccess::Destructive,
             false => StatementAccess::Write,
         };
-        let target = operations
-            .first()
-            .map(CatalogOperation::target)
-            .ok_or_else(|| CoreError::failed("catalog.nothing_to_run", "no change was given"))?;
         let level = session.safe_mode();
         Ok(Arc::new(CatalogChange {
             session,
             tasks: self.tasks().clone(),
-            target,
             access,
             operations,
             order,
             plans,
+            writes,
             level,
             started: AtomicBool::new(false),
         }))
@@ -311,9 +307,9 @@ pub struct CatalogChange {
     operations: Vec<CatalogOperation>,
     // Where each of them was in the list given.
     order: Vec<u32>,
-    target: TableRef,
     access: StatementAccess,
     plans: Vec<DdlPlan>,
+    writes: Vec<PlannedWrite>,
     level: SafeModeLevel,
     started: AtomicBool,
 }
@@ -377,45 +373,63 @@ impl CatalogChange {
         let session = self.session.clone();
         let cancel = token(cancel);
         let operations = self.operations.clone();
-        let target = self.target.clone();
         let shown = self.plans.clone();
-        let sizes = self.plans.iter().map(|plan| plan.statements.len()).collect::<Vec<_>>();
+        let writes = self.writes.clone();
         let (access, level) = (self.access, planned_gate);
         on_runtime(&self.tasks, async move {
-            let gated = session.clone();
-            let kind = shown.first().map_or(WriteKind::SchemaChanges, |plan| plan.kind);
-            let written = session
-                .run_cancellable(OperationKind::Save(kind), &cancel, move |lease, options| {
-                    let (operations, target, shown, gated) =
-                        (operations.clone(), target.clone(), shown.clone(), gated.clone());
-                    async move {
-                        // Checked again on the lease, so a level saved while the change waited for it holds.
-                        if catalog_gate(gated.safe_mode(), access, gated.read_only()) != level {
-                            return Ok(Err(safe_mode_changed()));
+            let mut finished = CatalogChangeOutcome::Done;
+            for write in writes {
+                let before = write.span.start;
+                let sizes = shown[write.span.clone()]
+                    .iter()
+                    .map(|plan| plan.statements.len())
+                    .collect::<Vec<_>>();
+                let kind = write.kind;
+                let (operations, shown, gated) = (operations.clone(), shown.clone(), session.clone());
+                let written = session
+                    .run_cancellable(OperationKind::Save(kind), &cancel, move |lease, options| {
+                        let (operations, write, shown, gated) =
+                            (operations.clone(), write.clone(), shown.clone(), gated.clone());
+                        async move {
+                            // Checked again on the lease, so a level saved while the change waited for it holds.
+                            if catalog_gate(gated.safe_mode(), access, gated.read_only()) != level {
+                                return Ok(Err(safe_mode_changed()));
+                            }
+                            let plans = plan_all(&operations, &*lease.dialect()).map_err(SqlBuildError::from)?;
+                            // A connection replaced since the plan can write other SQL than the user was shown.
+                            if plans != shown {
+                                return Ok(Err(CoreError::failed(
+                                    "catalog.not_as_planned",
+                                    "the connection would run other statements than the ones planned",
+                                )));
+                            }
+                            Ok(Ok(lease.write_batch(&write.batch(plans), options).await?))
                         }
-                        let plans = plan_all(&operations, &*lease.dialect()).map_err(SqlBuildError::from)?;
-                        // A connection replaced since the plan can write other SQL than the user was shown.
-                        if plans != shown {
-                            return Ok(Err(CoreError::failed(
-                                "catalog.not_as_planned",
-                                "the connection would run other statements than the ones planned",
-                            )));
-                        }
-                        Ok(Ok(lease.write_batch(&one_write(plans, target), options).await?))
+                    })
+                    .await;
+                let written = match written {
+                    Ok(Err(refused)) if before == 0 => return Err(refused),
+                    // An earlier write landed, so the change as a whole was not refused.
+                    Ok(Err(refused)) => {
+                        let refused = CatalogChangeOutcome::Failed {
+                            error: refused.into_info(),
+                        };
+                        finished = after_landed(refused, before);
+                        break;
                     }
-                })
-                .await;
-            let written = match written {
-                Ok(Err(refused)) => return Err(refused),
-                Ok(Ok(report)) => Ok(report),
-                Err(error) => Err(error),
-            };
-            let resolution = resolve_commit(&session, &written).await;
-            let outcome = outcome(written, resolution, &sizes);
-            if !matches!(outcome, CatalogChangeOutcome::Failed { .. }) {
+                    Ok(Ok(report)) => Ok(report),
+                    Err(error) => Err(error),
+                };
+                let resolution = resolve_commit(&session, &written).await;
+                finished = after_landed(outcome(written, resolution, &sizes), before);
+                if finished != CatalogChangeOutcome::Done {
+                    break;
+                }
+            }
+            if !matches!(finished, CatalogChangeOutcome::Failed { .. }) {
                 session.invalidate_columns();
             }
-            Ok(outcome)
+            Ok(finished)
         })
         .await
     }
@@ -521,10 +535,9 @@ impl CatalogOperation {
                 object: DroppableObjectTag::Sequence,
                 ..
             } => Some(3),
-            Self::CreateSchema { .. }
-            | Self::DropSchema { .. }
-            | Self::CreateDatabase { .. }
-            | Self::DropDatabase { .. } => None,
+            Self::DropSchema { .. } => Some(4),
+            Self::DropDatabase { .. } => Some(5),
+            Self::CreateSchema { .. } | Self::CreateDatabase { .. } => None,
         }
     }
 }
@@ -558,26 +571,47 @@ fn plan_all(operations: &[CatalogOperation], dialect: &dyn SqlDialect) -> Result
         .collect()
 }
 
-// One write wraps the plans only when they share how it is wrapped and what it does to foreign keys.
-fn one_write_holds(plans: &[DdlPlan]) -> bool {
-    plans
-        .windows(2)
-        .all(|pair| pair[0].kind == pair[1].kind && pair[0].foreign_keys == pair[1].foreign_keys)
+// The operations, by their place in the order they run, that go to the server as one write.
+#[derive(Debug, Clone, PartialEq)]
+struct PlannedWrite {
+    kind: WriteKind,
+    target: TableRef,
+    foreign_keys: ForeignKeyMode,
+    span: Range<usize>,
 }
 
-// Each plan keeps its own precondition on its own first statement.
-fn one_write(plans: Vec<DdlPlan>, target: TableRef) -> WriteBatch {
-    let kind = plans.first().map_or(WriteKind::SchemaChanges, |plan| plan.kind);
-    let foreign_keys = plans.first().map(|plan| plan.foreign_keys.clone()).unwrap_or_default();
-    let steps = plans.into_iter().flat_map(DdlPlan::into_steps).collect();
-    WriteBatch::new(kind, target, steps, foreign_keys)
+impl PlannedWrite {
+    // Each plan keeps its own precondition on its own first statement.
+    fn batch(&self, mut plans: Vec<DdlPlan>) -> WriteBatch {
+        let steps = plans.drain(self.span.clone()).flat_map(DdlPlan::into_steps).collect();
+        WriteBatch::new(self.kind, self.target.clone(), steps, self.foreign_keys.clone())
+    }
+}
+
+// Plans share a write while they are wrapped alike. None when plans of one write do different things to foreign keys.
+fn writes(operations: &[CatalogOperation], plans: &[DdlPlan]) -> Option<Vec<PlannedWrite>> {
+    let mut writes: Vec<PlannedWrite> = Vec::new();
+    for (place, (operation, plan)) in operations.iter().zip(plans).enumerate() {
+        match writes.last_mut() {
+            Some(write) if write.kind == plan.kind => {
+                if write.foreign_keys != plan.foreign_keys {
+                    return None;
+                }
+                write.span.end = place + 1;
+            }
+            _ => writes.push(PlannedWrite {
+                kind: plan.kind,
+                target: operation.target(),
+                foreign_keys: plan.foreign_keys.clone(),
+                span: place..place + 1,
+            }),
+        }
+    }
+    Some(writes)
 }
 
 fn not_batchable() -> CoreError {
-    CoreError::failed(
-        "catalog.not_batchable",
-        "only emptying and dropping tables and objects run together, in one write",
-    )
+    CoreError::failed("catalog.not_batchable", "only emptying and dropping run together")
 }
 
 pub(crate) fn catalog_gate(level: SafeModeLevel, access: StatementAccess, read_only: bool) -> SaveGate {
@@ -728,6 +762,19 @@ fn outcome(
     }
 }
 
+// What a write came to once the `before` operations of the writes ahead of it had landed: those stay landed.
+fn after_landed(outcome: CatalogChangeOutcome, before: usize) -> CatalogChangeOutcome {
+    let before = u32::try_from(before).unwrap_or(u32::MAX);
+    match outcome {
+        CatalogChangeOutcome::Failed { error } if before > 0 => CatalogChangeOutcome::Unknown { error, landed: before },
+        CatalogChangeOutcome::Unknown { error, landed } => CatalogChangeOutcome::Unknown {
+            error,
+            landed: before.saturating_add(landed),
+        },
+        outcome => outcome,
+    }
+}
+
 // The operations whose every statement is among the first `applied`.
 fn landed(sizes: &[usize], applied: usize) -> u32 {
     let mut sent = 0;
@@ -838,6 +885,79 @@ mod tests {
         assert_eq!(landed_when(CommitResolution::NotApplied), Some(1));
         assert_eq!(landed_when(CommitResolution::PartiallyApplied), Some(1));
         assert_eq!(landed_when(CommitResolution::Applied), None);
+    }
+
+    #[test]
+    fn a_dropped_database_is_a_write_of_its_own_after_everything_else_held_until_save() {
+        let schema = CatalogOperation::DropSchema {
+            name: "sales".to_owned(),
+            cascade: false,
+        };
+        let database = CatalogOperation::DropDatabase {
+            name: "shop".to_owned(),
+            force: false,
+            cluster: None,
+        };
+        let orders = CatalogOperation::DropTable {
+            table: table("orders"),
+            cascade: false,
+        };
+        let create = CatalogOperation::CreateSchema {
+            name: "sales".to_owned(),
+            owner: None,
+        };
+        let objects = DdlPlan::from_sql(["DROP TABLE orders".to_owned()]);
+        let databases = DdlPlan::for_databases(["DROP DATABASE shop".to_owned()]);
+
+        let planned = writes(
+            &[orders.clone(), schema.clone(), database.clone(), database.clone()],
+            &[objects.clone(), objects.clone(), databases.clone(), databases],
+        )
+        .expect("the plans split into writes");
+        let suspended = DdlPlan {
+            foreign_keys: ForeignKeyMode::SuspendedThenVerified { checks: Vec::new() },
+            ..objects.clone()
+        };
+
+        assert!(orders.batch_rank() < schema.batch_rank() && schema.batch_rank() < database.batch_rank());
+        assert_eq!(create.batch_rank(), None);
+        assert_eq!(
+            planned
+                .iter()
+                .map(|write| (write.kind, write.span.clone()))
+                .collect::<Vec<_>>(),
+            [(WriteKind::SchemaChanges, 0..2), (WriteKind::DatabaseChanges, 2..4)]
+        );
+        assert_eq!(writes(&[orders.clone(), orders], &[objects, suspended]), None);
+    }
+
+    #[test]
+    fn a_write_refused_after_another_landed_says_what_landed() {
+        let error = || CoreError::failed("server", "refused").into_info();
+        let failed = || CatalogChangeOutcome::Failed { error: error() };
+
+        assert_eq!(after_landed(failed(), 0), failed());
+        assert_eq!(
+            after_landed(failed(), 2),
+            CatalogChangeOutcome::Unknown {
+                error: error(),
+                landed: 2
+            }
+        );
+        assert_eq!(
+            after_landed(
+                CatalogChangeOutcome::Unknown {
+                    error: error(),
+                    landed: 1
+                },
+                2
+            ),
+            CatalogChangeOutcome::Unknown {
+                error: error(),
+                landed: 3
+            }
+        );
+        assert_eq!(after_landed(CatalogChangeOutcome::Done, 2), CatalogChangeOutcome::Done);
     }
 
     #[test]

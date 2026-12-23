@@ -5,7 +5,7 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// A schema or database change runs once answered (core 0013); a truncate or object drop waits for Save (windows 0040).
+// A new schema or database runs once answered (core 0013); a truncate or drop waits for Save (windows 0040, 0059).
 public sealed partial class WorkspaceView
 {
     // Read-only, by the connection or its Safe Mode, offers none of them, nor does a window whose bar is busy with an
@@ -107,6 +107,15 @@ public sealed partial class WorkspaceView
         _ => null,
     };
 
+    // Only a creation is asked again with its statements.
+    private string ReviewTitle(CatalogChange change)
+    {
+        var name = CreatedName(change) ?? string.Empty;
+        return change.Operation is CatalogOperation.CreateSchema
+            ? Strings.Format("CreateSchemaReviewTitle", name)
+            : Strings.Format(Abilities.Keyspaces ? "CreateKeyspaceReviewTitle" : "CreateDatabaseReviewTitle", name);
+    }
+
     private async Task TruncateAsync(ObjectEntry entry)
     {
         if (_session is not { } session || !CanTruncate(entry))
@@ -200,19 +209,10 @@ public sealed partial class WorkspaceView
         }
 
         using var change = await CatalogDialogs.AskDropSchemaAsync(this, session, schema, Abilities).ConfigureAwait(true);
-        if (change is null || !await RunCatalogChangeAsync(session, change, "DropSchemaFailed").ConfigureAwait(true))
+        if (change is not null && Holds(session))
         {
-            return;
+            _pending.Stage(PendingObject.OfSchema(schema), change.Operation);
         }
-
-        await DiscardObjectTabsAsync(shown => string.Equals(shown.Schema, schema, StringComparison.Ordinal))
-            .ConfigureAwait(true);
-        _workbench.TableFilters.ForgetSchema(FilterConnection, session.Database, schema);
-        _workbench.ColumnLayouts.ForgetSchema(FilterConnection, session.Database, schema);
-        _workbench.HighlightRules.ForgetSchema(FilterConnection, session.Database, schema);
-        // Cascade drops the views in other schemas that read this one's tables too.
-        await DiscardGoneTabsAsync(session, null).ConfigureAwait(true);
-        await RefreshAsync().ConfigureAwait(true);
     }
 
     private async Task DropDatabaseAsync(string database)
@@ -231,40 +231,14 @@ public sealed partial class WorkspaceView
 
         using var change = await CatalogDialogs.AskDropDatabaseAsync(this, session, database, abilities, clusters)
             .ConfigureAwait(true);
-        if (change is null
-            || !await RunCatalogChangeAsync(session, change, abilities.Keyspaces ? "DropKeyspaceFailed" : "DropDatabaseFailed")
-                .ConfigureAwait(true))
+        if (change is not null && Holds(session))
         {
-            return;
-        }
-
-        if (session.Layout == DatabaseLayout.AsSchemas)
-        {
-            // Each database is a schema of this connection's catalog, so its tabs and filters go with it.
-            await DiscardObjectTabsAsync(shown => string.Equals(shown.Schema, database, StringComparison.Ordinal))
-                .ConfigureAwait(true);
-            _workbench.TableFilters.ForgetSchema(FilterConnection, session.Database, database);
-            _workbench.ColumnLayouts.ForgetSchema(FilterConnection, session.Database, database);
-            _workbench.HighlightRules.ForgetSchema(FilterConnection, session.Database, database);
-            await DiscardGoneTabsAsync(session, null).ConfigureAwait(true);
-            if (_database.Dropped(database))
-            {
-                SessionChanged?.Invoke(this, EventArgs.Empty);
-            }
-
-            await RefreshAsync().ConfigureAwait(true);
-            Sidebar.ShowDatabase();
-        }
-        else
-        {
-            _workbench.TableFilters.ForgetDatabase(FilterConnection, database);
-            _workbench.ColumnLayouts.ForgetDatabase(FilterConnection, database);
-            _workbench.HighlightRules.ForgetDatabase(FilterConnection, database);
+            _pending.Stage(PendingObject.OfDatabase(database), change.Operation);
         }
     }
 
-    // A creation that Safe Mode asks before is asked once more with the statements, as a save is; a drop was asked in its
-    // own question, which showed them. True only once the change landed on this window's session.
+    // A creation that Safe Mode asks before is asked once more with the statements; the save of waiting changes asked its
+    // own question. True only once the change landed on this window's session.
     private async Task<bool> RunCatalogChangeAsync(DatabaseSession session, CatalogChange change, string failedTitle) =>
         (await RunCatalogChangeOnceAsync(session, change, failedTitle).ConfigureAwait(true)).Run == CatalogRun.Landed;
 
@@ -289,7 +263,7 @@ public sealed partial class WorkspaceView
         if (change.Gate == SaveGate.Confirm && !change.IsDestructive)
         {
             var statements = change.Statements.Select(statement => new PlannedStatement(statement, [])).ToList();
-            if (!await RowEditDialogs.ConfirmSaveAsync(this, session.Name, statements).ConfigureAwait(true))
+            if (!await RowEditDialogs.ConfirmRunAsync(this, ReviewTitle(change), session.Name, statements).ConfigureAwait(true))
             {
                 return (CatalogRun.NotRun, 0);
             }
@@ -370,7 +344,8 @@ public sealed partial class WorkspaceView
     }
 
     private bool WaitsForDrop(TableName table) => _pending.Dropped.Any(dropped =>
-        ObjectFolders.HasRows(dropped.Kind)
+        dropped.Kind is { } kind
+        && ObjectFolders.HasRows(kind)
         && string.Equals(dropped.Name, table.Name, StringComparison.Ordinal)
         && (dropped.Schema is null || table.Schema is null || string.Equals(dropped.Schema, table.Schema, StringComparison.Ordinal)));
 

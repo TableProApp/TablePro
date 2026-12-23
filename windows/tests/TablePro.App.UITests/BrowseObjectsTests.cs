@@ -77,8 +77,8 @@ public sealed partial class ShellTests
         app.CloseDialog();
         Assert.True(Retry.WhileTrue(() => app.TryFind("PrimaryButton") is not null, AppSession.Wait, throwOnTimeout: false).Success);
 
-        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Show query history") is not null);
-        app.Click(app.FindMenuItem("Show query history"), () => app.TryFind("HistoryList") is { IsOffscreen: false });
+        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Query history") is not null);
+        app.Click(app.FindMenuItem("Query history"), () => app.TryFind("HistoryList") is { IsOffscreen: false });
         var run = app.FindByNamePrefix(CountTracks, app.Find("HistoryList"));
         app.Screenshot("54-query-history");
 

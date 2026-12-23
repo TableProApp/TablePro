@@ -380,6 +380,9 @@ final class MainContentCoordinator: ObservableObject {
     // Published on purpose: busy state is derived from membership here, and every claim, settle and invalidate is a write.
     @Published internal var tabExecution = TabExecutionRegistry()
 
+    // Counts the times the filter bar was asked for, so one already on screen takes the keyboard again.
+    @Published internal var filterFocusRequests = 0
+
     // Keyed by tab: the window hosts several tabs on one connection, and a shared handle made every start a Stop for its holder.
     internal var queryTasks = TabQueryTasks()
     internal var rowCountTasks: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
@@ -631,17 +634,17 @@ final class MainContentCoordinator: ObservableObject {
         }
     }
 
-    func pendingStatementJump(for tabId: UUID) -> StatementAnchor? {
+    func pendingStatementJump(for tabId: UUID) -> StatementJump? {
         guard let index = tabManager.tabs.firstIndex(where: { $0.id == tabId }),
               tabManager.tabs[index].tabType == .query else { return nil }
         return tabManager.tabs[index].pendingStatementJump
     }
 
     // Stored, not applied: the editor may not be mounted yet. Cleared on consume, so selecting the same result asks again.
-    func requestStatementJump(_ anchor: StatementAnchor, in tabId: UUID) {
+    func requestStatementJump(_ jump: StatementJump, in tabId: UUID) {
         guard let index = tabManager.tabs.firstIndex(where: { $0.id == tabId }),
               tabManager.tabs[index].tabType == .query else { return }
-        tabManager.mutate(at: index) { $0.pendingStatementJump = anchor }
+        tabManager.mutate(at: index) { $0.pendingStatementJump = jump }
     }
 
     func clearPendingStatementJump(for tabId: UUID) {
@@ -1230,9 +1233,20 @@ final class MainContentCoordinator: ObservableObject {
                     sql, onTab: tabId, isAutoLoad: true, trigger: trigger, viewport: viewport, source: .sameSource,
                     keyedPage: keyedPage
                 )
-            case .denied(let reason, _):
+            case .denied(let reason, let cause):
                 traceNavigationAbandoned(tabId: tabId, outcome: .safeModeDenied)
-                queryExecutionCoordinator.presentTabFailure(reason, announcing: reason, onTab: tabId)
+                // Cancel is the user's own answer: a table that has shown nothing yet says so and offers to load.
+                if cause == .cancelledByUser, asked.execution.lastExecutedAt == nil {
+                    tabManager.mutate(tabId: tabId) {
+                        $0.execution.errorMessage = nil
+                        $0.execution.isLoadDeclined = true
+                        $0.pagination.isLoading = false
+                    }
+                    return
+                }
+                queryExecutionCoordinator.presentTabFailure(reason, announcing: reason, onTab: tabId) {
+                    $0.execution.errorOrigin = .tableLoad
+                }
             }
         }
     }

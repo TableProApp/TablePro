@@ -1597,7 +1597,7 @@ fn the_column_pane_shows_in_a_narrow_window_and_a_wide_one() {
     script.fetch_table_definition.always(FakeReply::ok(keyed_users()));
     let harness = Harness::open(StructureMode::Edit, script, []);
     harness.wait_for_structure();
-    let window = in_window_of(&harness, 360);
+    in_window_of(&harness, 360);
     let tab = harness.tab();
     let imp = tab.imp();
     let pane = imp.column_detail.get();
@@ -1606,7 +1606,8 @@ fn the_column_pane_shows_in_a_narrow_window_and_a_wide_one() {
 
     assert!(entry(tab, 1, "col-name").grab_focus());
     wait_until(WAIT, || imp.column_detail_title.label() == "score").expect("the pane of the focused column");
-    window.set_size_request(1_000, 600);
+    // On the tab, since a window's own size counts its border too.
+    tab.set_size_request(1_000, 600);
     wait_until(WAIT, || tab.width() >= 1_000).expect("the wide window");
 
     assert!(pane.is_mapped() && imp.columns_scroller.is_mapped());
@@ -1682,10 +1683,15 @@ fn a_wide_table_scrolls_without_editing() {
             .any(|entry| entry.is_mapped() && entry.text() == name)
     };
 
+    // A table with no size yet has nowhere to scroll.
+    wait_until(WAIT, || shows("field_0") && view.height() > 0).expect("the first line");
+    after_next_frame(window);
+
     for position in [199, 100, 0] {
         super::column_table::select_column(&view, position);
         after_next_frame(window);
-        wait_until(WAIT, || shows(&format!("field_{position}"))).expect("the line scrolled to");
+        wait_until(WAIT, || shows(&format!("field_{position}")))
+            .unwrap_or_else(|_| panic!("field_{position} did not scroll into view"));
     }
 
     assert_eq!(preview(tab), "-- No pending changes.");
@@ -2413,7 +2419,7 @@ fn picked(row: &adw::ComboRow) -> Option<String> {
         .map(|item| item.string().to_string())
 }
 
-fn combo(tab: &StructureTab, position: i32, name: &str) -> adw::ComboRow {
+fn combo(tab: &StructureTab, position: u32, name: &str) -> adw::ComboRow {
     column_widget(tab, position, name)
         .downcast::<adw::ComboRow>()
         .expect("a combo row")

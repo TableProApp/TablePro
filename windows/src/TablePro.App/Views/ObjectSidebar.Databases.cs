@@ -133,14 +133,21 @@ public sealed partial class ObjectSidebar
         menu.ShowAt(DatabaseButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
     }
 
-    // New database at the foot of the list, as macOS has it, and a drop of any but the engine's own and this one.
+    // New database at the foot of the list, as macOS has it, and a drop of any but the engine's own and this one. A drop
+    // that waits is taken back here too, since the tree may have no row for the database.
     private void AddDatabaseCommands(MenuFlyout menu, DatabaseSession session, IReadOnlyList<SchemaEntry> databases)
     {
         var abilities = _commands.Abilities;
-        var droppable = abilities.DropDatabase
-            ? databases.Where(database => !database.IsSystem && Droppable(session, database.Name)).ToList()
+        var saving = _commands.IsSavingPending;
+        List<PendingObject> waiting = saving
+            ? []
+            : [.. _pending.Dropped.Where(target => target.Container == PendingContainer.Database)];
+        List<SchemaEntry> droppable = abilities.DropDatabase && !saving
+            ? [.. databases.Where(database => !database.IsSystem
+                && Droppable(session, database.Name)
+                && !waiting.Contains(PendingObject.OfDatabase(database.Name)))]
             : [];
-        if (!abilities.CreateDatabase && droppable.Count == 0)
+        if (!abilities.CreateDatabase && droppable.Count == 0 && waiting.Count == 0)
         {
             return;
         }
@@ -170,6 +177,11 @@ public sealed partial class ObjectSidebar
             }
 
             menu.Items.Add(drop);
+        }
+
+        foreach (var target in waiting)
+        {
+            menu.Items.Add(CancelDropItem(target));
         }
     }
 }
