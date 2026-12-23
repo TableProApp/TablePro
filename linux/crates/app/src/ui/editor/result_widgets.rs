@@ -2,7 +2,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 
 use super::results_pane::ResultPage;
-use super::run_log::{EntryKind, RunLogEntry};
+use super::run_log::{EntryKind, RunLogEntry, TimeoutSource};
 use crate::ui::export::ExportSource;
 use crate::ui::icons;
 use crate::ui::result_pane::{ResultGrid, ResultGridDeps, result_set_page};
@@ -32,6 +32,7 @@ pub struct FixHook<F> {
 pub(crate) fn entry_widget<G, E, F>(
     index: usize,
     entry: &RunLogEntry,
+    timeout_source: Option<TimeoutSource>,
     grid_deps: &ResultGridDeps,
     shown: Option<ResultGrid>,
     actions: PageActions<G, E, F>,
@@ -89,15 +90,7 @@ where
         )
         .upcast(),
         EntryKind::TimedOut { server_cancelled } => {
-            let description = if *server_cancelled {
-                crate::i18n::gettext(
-                    "The statement ran past the time limit set in Preferences, so the server stopped it.",
-                )
-            } else {
-                crate::i18n::gettext(
-                    "The statement ran past the time limit set in Preferences. The server may still be running it.",
-                )
-            };
+            let description = timeout_message(*server_cancelled, timeout_source);
             status_page(
                 &crate::i18n::gettext("Query Timed Out"),
                 &description,
@@ -113,6 +106,27 @@ where
         .upcast(),
     };
     ResultPage::plain(widget)
+}
+
+fn timeout_message(server_cancelled: bool, source: Option<TimeoutSource>) -> String {
+    match (source, server_cancelled) {
+        (Some(TimeoutSource::Connection), true) => {
+            crate::i18n::gettext("The statement ran past this connection's time limit, so the server stopped it.")
+        }
+        (Some(TimeoutSource::Connection), false) => crate::i18n::gettext(
+            "The statement ran past this connection's time limit. The server may still be running it.",
+        ),
+        (Some(TimeoutSource::Preferences), true) => {
+            crate::i18n::gettext("The statement ran past the time limit set in Preferences, so the server stopped it.")
+        }
+        (Some(TimeoutSource::Preferences), false) => crate::i18n::gettext(
+            "The statement ran past the time limit set in Preferences. The server may still be running it.",
+        ),
+        (None, true) => crate::i18n::gettext("The statement ran past its time limit, so the server stopped it."),
+        (None, false) => {
+            crate::i18n::gettext("The statement ran past its time limit. The server may still be running it.")
+        }
+    }
 }
 
 /// A failed statement's page: Go to Error where the server says where,
@@ -238,7 +252,7 @@ mod tests {
 
         let deps = grid_deps();
 
-        let page = entry_widget(1, &entry, &deps.deps, None, actions(|_| {}));
+        let page = entry_widget(1, &entry, None, &deps.deps, None, actions(|_| {}));
 
         let grid = page.grid.expect("the grid");
         assert!(grid.is_ancestor(&page.widget));
@@ -261,7 +275,7 @@ mod tests {
             preview: String::new(),
         };
 
-        let page = entry_widget(0, &entry, &grid_deps().deps, None, actions(|_| {}));
+        let page = entry_widget(0, &entry, None, &grid_deps().deps, None, actions(|_| {}));
 
         assert!(page.grid.is_none());
         let page = page.widget.downcast::<adw::StatusPage>().expect("a status page");
@@ -283,10 +297,17 @@ mod tests {
             preview: String::new(),
         };
         let page = |file_access_off| {
-            entry_widget(0, &entry(file_access_off), &grid_deps().deps, None, actions(|_| {}))
-                .widget
-                .downcast::<adw::StatusPage>()
-                .expect("a status page")
+            entry_widget(
+                0,
+                &entry(file_access_off),
+                None,
+                &grid_deps().deps,
+                None,
+                actions(|_| {}),
+            )
+            .widget
+            .downcast::<adw::StatusPage>()
+            .expect("a status page")
         };
 
         let offered = page(true)
@@ -315,6 +336,7 @@ mod tests {
         let page = entry_widget(
             0,
             &entry,
+            None,
             &grid_deps().deps,
             None,
             actions(move |position| seen.set(Some(position))),
@@ -344,6 +366,7 @@ mod tests {
         let widget = entry_widget(
             0,
             &entry,
+            None,
             &grid_deps().deps,
             None,
             PageActions {
@@ -372,6 +395,57 @@ mod tests {
                 .into_iter()
                 .filter_map(|widget| widget.downcast::<gtk4::Button>().ok())
                 .any(|button| button.label().as_deref() == Some("Go to Error"))
+        );
+    }
+
+    #[gtk4::test]
+    fn a_timeout_names_the_setting_that_set_the_limit() {
+        let deps = grid_deps();
+        let check = |source, server_cancelled, expected: &str| {
+            let entry = RunLogEntry {
+                kind: EntryKind::TimedOut { server_cancelled },
+                batch: Some(0),
+                preview: String::new(),
+            };
+            let page = entry_widget(0, &entry, source, &deps.deps, None, actions(|_| {}))
+                .widget
+                .downcast::<adw::StatusPage>()
+                .expect("a status page");
+            assert_eq!(
+                page.description().as_deref(),
+                Some(glib::markup_escape_text(expected).as_str())
+            );
+        };
+
+        check(
+            Some(TimeoutSource::Connection),
+            true,
+            "The statement ran past this connection's time limit, so the server stopped it.",
+        );
+        check(
+            Some(TimeoutSource::Connection),
+            false,
+            "The statement ran past this connection's time limit. The server may still be running it.",
+        );
+        check(
+            Some(TimeoutSource::Preferences),
+            true,
+            "The statement ran past the time limit set in Preferences, so the server stopped it.",
+        );
+        check(
+            Some(TimeoutSource::Preferences),
+            false,
+            "The statement ran past the time limit set in Preferences. The server may still be running it.",
+        );
+        check(
+            None,
+            true,
+            "The statement ran past its time limit, so the server stopped it.",
+        );
+        check(
+            None,
+            false,
+            "The statement ran past its time limit. The server may still be running it.",
         );
     }
 }

@@ -243,7 +243,7 @@ fn read_only_refuses_a_write_without_sending_it() {
     let log = harness.editor.imp().log.borrow();
     assert_eq!(
         log.as_ref().and_then(|log| log.first_failure()),
-        Some("Safe Mode is Read-Only on this connection. Choose another level in the main menu to make changes.")
+        Some("Safe Mode is Read-Only on this connection. Change it in the Session Menu to make changes.")
     );
 }
 

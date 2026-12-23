@@ -56,7 +56,7 @@ use self::editor_view::EditorView;
 use self::imp::RunningScript;
 use self::result_widgets::PageActions;
 use self::results_pane::ResultPage;
-use self::run_log::{EntryKind, RunEvent, RunLog};
+use self::run_log::{EntryKind, RunEvent, RunLog, TimeoutSource};
 use self::run_scope::ScopedText;
 use self::script_runner::{RUN_ROW_LIMIT, RunBatch, ScriptRun, plan_batches, run_in_tab};
 pub(crate) use self::sql_file::load_text;
@@ -514,13 +514,12 @@ impl SqlEditor {
                 .any(|batch| tablepro_core::sql_syntax::may_change_database(&batch.text, grammar)),
         );
         let statements = batches.iter().map(|batch| UserSql::new(batch.text.as_str())).collect();
+        let editor_timeout = session.workspace_settings().editor_timeout;
+        let preference_timeout = deps.settings.query_timeout();
         let run = ScriptRun {
             batches,
             policy,
-            statement_timeout: session
-                .workspace_settings()
-                .editor_timeout
-                .resolve(deps.settings.query_timeout()),
+            statement_timeout: editor_timeout.resolve(preference_timeout),
             row_limit: RowLimit::EDITOR_DEFAULT,
             run_row_limit: RUN_ROW_LIMIT,
             byte_limit: ByteLimit::EDITOR_DEFAULT,
@@ -552,7 +551,10 @@ impl SqlEditor {
         imp.results.set_summary(&crate::i18n::gettext("Running…"));
         imp.run_button.set_sensitive(false);
         imp.stop_button.set_visible(true);
-        imp.log.replace(Some(RunLog::new(statements, warnings)));
+        let timeout_source = TimeoutSource::from_query_timeout(editor_timeout, preference_timeout);
+        imp.log.replace(Some(
+            RunLog::new(statements, warnings).with_timeout_source(timeout_source),
+        ));
         self.show_new_entries(0);
         self.emit_by_name::<()>("run-state-changed", &[&true]);
 
@@ -603,7 +605,8 @@ impl SqlEditor {
         let imp = self.imp();
         let grid_deps = self.result_grid_deps()?;
         let log = imp.log.borrow();
-        let entry = log.as_ref()?.entries().get(usize::try_from(index).ok()?)?;
+        let log = log.as_ref()?;
+        let entry = log.entries().get(usize::try_from(index).ok()?)?;
         let (errors, exports) = (self.downgrade(), self.downgrade());
         let fixes = self.downgrade();
         let available = self
@@ -637,7 +640,14 @@ impl SqlEditor {
             EntryKind::ResultSet(result) => self.result_grid(usize::try_from(index).ok()?, result),
             _ => None,
         };
-        let page = result_widgets::entry_widget(usize::try_from(index).ok()?, entry, &grid_deps, shown, actions);
+        let page = result_widgets::entry_widget(
+            usize::try_from(index).ok()?,
+            entry,
+            log.timeout_source(),
+            &grid_deps,
+            shown,
+            actions,
+        );
         if let Some(grid) = &page.grid {
             let editor = self.downgrade();
             grid.connect_request(move |_, request| {

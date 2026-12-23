@@ -205,7 +205,7 @@ fn read_only_message(error: &DriverError) -> String {
             &[("message", &diagnostics.message)],
         ),
         _ => crate::i18n::gettext(
-            "Safe Mode is Read-Only on this connection. Choose another level in the main menu to make changes.",
+            "Safe Mode is Read-Only on this connection. Change it in the Session Menu to make changes.",
         ),
     }
 }

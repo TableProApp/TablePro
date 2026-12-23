@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tablepro_core::column::ResultColumn;
 use tablepro_core::script_run::{ScriptEntry, ScriptResultStore};
-use tablepro_core::{DriverError, TransactionState, UserSql, Value};
+use tablepro_core::{DriverError, QueryTimeout, TransactionState, UserSql, Value};
 
 use super::script_runner::sql_preview;
 use crate::ui::result_pane::{ResultSetView, ResultSummary};
@@ -184,6 +184,24 @@ fn failed_message(error: &DriverError, lost: bool, in_transaction: bool) -> Stri
     message
 }
 
+/// Where a run's query time limit came from, so a timeout names the
+/// setting that stopped the statement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeoutSource {
+    Preferences,
+    Connection,
+}
+
+impl TimeoutSource {
+    pub fn from_query_timeout(timeout: QueryTimeout, preference: Option<std::time::Duration>) -> Option<Self> {
+        match (timeout, preference) {
+            (QueryTimeout::Preference, Some(_)) => Some(Self::Preferences),
+            (QueryTimeout::Preference, None) | (QueryTimeout::Off, _) => None,
+            (QueryTimeout::After(_), _) => Some(Self::Connection),
+        }
+    }
+}
+
 /// The results list of one run, built as the batches report.
 #[derive(Debug, Default)]
 pub struct RunLog {
@@ -196,6 +214,7 @@ pub struct RunLog {
     transaction: Option<TransactionState>,
     lost: bool,
     elapsed_ms: u128,
+    timeout_source: Option<TimeoutSource>,
 }
 
 impl RunLog {
@@ -215,6 +234,16 @@ impl RunLog {
             entries,
             ..Self::default()
         }
+    }
+
+    /// Record which setting supplied the run's query time limit.
+    pub fn with_timeout_source(mut self, timeout_source: Option<TimeoutSource>) -> Self {
+        self.timeout_source = timeout_source;
+        self
+    }
+
+    pub fn timeout_source(&self) -> Option<TimeoutSource> {
+        self.timeout_source
     }
 
     /// The text batch `batch` sent.
@@ -559,5 +588,32 @@ mod tests {
         assert!(matches!(log.entries()[0].kind, EntryKind::ClientWarning { .. }));
         assert!(log.summary().starts_with("1 result"), "{}", log.summary());
         assert_eq!(log.rows_for_history(), Some(1));
+    }
+
+    #[test]
+    fn timeout_source_follows_the_connection_query_timeout() {
+        use std::time::Duration;
+
+        let limit = Some(Duration::from_secs(30));
+        assert_eq!(
+            TimeoutSource::from_query_timeout(QueryTimeout::Preference, limit),
+            Some(TimeoutSource::Preferences)
+        );
+        assert_eq!(TimeoutSource::from_query_timeout(QueryTimeout::Preference, None), None);
+        assert_eq!(
+            TimeoutSource::from_query_timeout(QueryTimeout::After(Duration::from_secs(10)), limit),
+            Some(TimeoutSource::Connection)
+        );
+        assert_eq!(
+            TimeoutSource::from_query_timeout(QueryTimeout::After(Duration::from_secs(10)), None),
+            Some(TimeoutSource::Connection)
+        );
+        assert_eq!(TimeoutSource::from_query_timeout(QueryTimeout::Off, limit), None);
+
+        let unset = RunLog::new(vec![UserSql::new("SELECT 1")], Vec::new());
+        assert_eq!(unset.timeout_source(), None);
+        let connection = RunLog::new(vec![UserSql::new("SELECT 1")], Vec::new())
+            .with_timeout_source(Some(TimeoutSource::Connection));
+        assert_eq!(connection.timeout_source(), Some(TimeoutSource::Connection));
     }
 }

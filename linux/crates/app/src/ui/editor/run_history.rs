@@ -3,7 +3,7 @@ use std::time::SystemTime;
 use tablepro_session::ConnectionMetadata;
 use tablepro_storage::query_history::{NewEntry, Outcome, RunDetails, RunSource};
 
-use super::run_log::RunLog;
+use super::run_log::{RunLog, TimeoutSource};
 
 /// The history line for one press of Run: the SQL that was sent, which
 /// is the selection when there was one, the database it went to, and
@@ -18,9 +18,16 @@ pub fn history_entry(
     let outcome = if let Some(message) = log.first_failure() {
         Outcome::Error(message.to_owned())
     } else if log.timed_out() {
-        Outcome::Error(crate::i18n::gettext(
-            "The statement ran past the time limit set in Preferences.",
-        ))
+        let message = match log.timeout_source() {
+            Some(TimeoutSource::Connection) => {
+                crate::i18n::gettext("The statement ran past this connection's time limit.")
+            }
+            Some(TimeoutSource::Preferences) => {
+                crate::i18n::gettext("The statement ran past the time limit set in Preferences.")
+            }
+            None => crate::i18n::gettext("The statement ran past its time limit."),
+        };
+        Outcome::Error(message)
     } else if log.was_stopped() {
         Outcome::Cancelled
     } else {
@@ -137,6 +144,29 @@ mod tests {
             history_entry(String::new(), &metadata, SystemTime::now(), &never_sent, None).outcome,
             Outcome::Cancelled,
             "a run stopped before it began is remembered as a success"
+        );
+    }
+
+    #[test]
+    fn a_timeout_names_the_setting_that_set_the_limit() {
+        let metadata = metadata();
+        let outcome = |source| {
+            let log = log_of(vec![EntryKind::TimedOut { server_cancelled: true }], Verdict::Stopped)
+                .with_timeout_source(source);
+            history_entry(String::new(), &metadata, SystemTime::now(), &log, None).outcome
+        };
+
+        assert_eq!(
+            outcome(Some(TimeoutSource::Connection)),
+            Outcome::Error("The statement ran past this connection's time limit.".to_owned())
+        );
+        assert_eq!(
+            outcome(Some(TimeoutSource::Preferences)),
+            Outcome::Error("The statement ran past the time limit set in Preferences.".to_owned())
+        );
+        assert_eq!(
+            outcome(None),
+            Outcome::Error("The statement ran past its time limit.".to_owned())
         );
     }
 }
