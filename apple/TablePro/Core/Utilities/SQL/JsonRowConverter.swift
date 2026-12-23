@@ -5,12 +5,9 @@ internal struct JsonRowConverter {
     internal let columns: [String]
     internal let columnTypes: [ColumnType]
 
-    static let maxRows = 50_000
-
     // A cancelled call stops within 256 rows and returns what it wrote, which the caller drops.
     func generateJson(rows: [[PluginCellValue]], isCancelled: () -> Bool = { false }) -> String {
-        let cappedRows = rows.prefix(Self.maxRows)
-        let rowCount = cappedRows.count
+        let rowCount = rows.count
 
         if rowCount == 0 {
             return "[]"
@@ -19,7 +16,7 @@ internal struct JsonRowConverter {
         var result = String()
         result.append("[\n")
 
-        for (rowIdx, row) in cappedRows.enumerated() {
+        for (rowIdx, row) in rows.enumerated() {
             if rowIdx & 255 == 0, isCancelled() {
                 return result
             }

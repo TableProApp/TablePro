@@ -123,6 +123,25 @@ struct RedisQueryBuilderTests {
         #expect(query == "KEYBROWSE LIMIT 200 OFFSET 0")
     }
 
+    @Test("A filter SCAN has no form for is not honored, so it is refused rather than answered with every key", arguments: [
+        ("Key", "REGEX", "^session"), ("Key", "!=", "a"), ("Value", "CONTAINS", "a"), ("Type", "CONTAINS", "ha"),
+    ])
+    func unsupportedFilterIsNotHonored(column: String, op: String, value: String) {
+        #expect(!builder.honors([(column: column, op: op, value: value)], logicMode: "and"))
+    }
+
+    @Test("A key glob, a type and both together are honored, joined by and only")
+    func browseFiltersAreHonored() {
+        let key = (column: "Key", op: "MATCH", value: "user:*")
+        let type = (column: "Type", op: "=", value: "hash")
+        #expect(builder.honors([], logicMode: "and"))
+        #expect(builder.honors([key], logicMode: "or"))
+        #expect(builder.honors([(column: "Key", op: "CONTAINS", value: "user")], logicMode: "and"))
+        #expect(builder.honors([key, type], logicMode: "and"))
+        #expect(!builder.honors([key, type], logicMode: "or"))
+        #expect(!builder.honors([key, key], logicMode: "and"))
+    }
+
     // MARK: - Count Query
 
     @Test("Count with empty namespace uses DBSIZE")

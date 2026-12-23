@@ -460,7 +460,7 @@ final class MainContentCommandActions: ObservableObject {
             return canPasteSchemaRows
         case .dataGrid:
             return tab.tabType == .table && currentTabAllows(.insert) && isCurrentTabSchemaResolved
-                && ClipboardService.shared.hasText
+                && ClipboardService.shared.hasText && !GridRowsCopy.isPending
         case .none:
             return false
         }

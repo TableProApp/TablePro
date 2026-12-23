@@ -71,7 +71,14 @@ public enum KafkaQL {
             case "FROM":
                 query.start = try parseStart(&tokens)
             case "LIMIT":
-                query.limit = try intValue(&tokens, keyword: "LIMIT")
+                if tokens.peek()?.uppercased() == "ALL" {
+                    _ = tokens.next()
+                    query.takesEveryMessage = true
+                    query.limit = maximumLimit
+                } else {
+                    query.takesEveryMessage = false
+                    query.limit = try intValue(&tokens, keyword: "LIMIT")
+                }
             case "SKIP", "OFFSET":
                 query.skip = try intValue(&tokens, keyword: keyword)
             case "PARTITION", "PARTITIONS":
@@ -101,7 +108,15 @@ public enum KafkaQL {
                 maximumLimit
             ))
         }
+        guard !query.takesEveryMessage || query.skip == 0 else {
+            throw KafkaQLSyntaxError(String(localized: "LIMIT ALL takes no SKIP. Start from an OFFSET or a TIME instead."))
+        }
         return query
+    }
+
+    // Every message the topic holds, which is what an export of it reads.
+    public static func everyMessage(in topic: String) -> String {
+        "CONSUME \(quote(topic)) FROM OLDEST LIMIT ALL"
     }
 
     private static func parseStart(_ tokens: inout Tokenizer) throws -> KafkaStartMode {

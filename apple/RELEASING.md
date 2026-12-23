@@ -121,7 +121,7 @@ gh pr merge --auto --squash
 
 - A newer open line gets the same PR from `origin/release/<line>`, with `--base release/<line>`.
 - A conflict on a fragment: `git rm` it. On `CHANGELOG.md`: keep both sections, in version order.
-- Once the release publishes, `python3 apple/scripts/release/notes.py docs X.Y.Z --ref vX.Y.Z --mdx ../tablepro-docs/changelog.mdx` goes into a `docs(changelog): vX.Y.Z` PR in TableProApp/docs, merged by hand once green.
+- Once the release publishes, `python3 apple/scripts/release/notes.py docs X.Y.Z --ref vX.Y.Z --mdx ../tablepro-docs/changelog.mdx` goes into a `docs(changelog): vX.Y.Z` PR in TableProApp/docs, merged by hand once green. A version without a lead gets one to three sentences above its **All changes** link, written by hand.
 
 ## Homebrew
 

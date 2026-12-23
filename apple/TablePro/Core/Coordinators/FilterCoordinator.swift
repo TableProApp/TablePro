@@ -611,6 +611,7 @@ final class FilterCoordinator: ObservableObject {
         guard let whereClause = generator.generateWhereClause(from: filtersToPreview, logicMode: application.logicMode)
         else {
             let message = FilterSQLGenerator.refusalMessage(for: filtersToPreview, databaseType: databaseType)
+                ?? driverRegexPreviewMessage(for: filtersToPreview, databaseType: databaseType)
                 ?? String(localized: "This database cannot filter rows with these conditions.")
             return "-- \(message)"
         }
@@ -618,6 +619,13 @@ final class FilterCoordinator: ObservableObject {
     }
 
     // MARK: - Private
+
+    private func driverRegexPreviewMessage(for filters: [TableFilter], databaseType: DatabaseType) -> String? {
+        guard PluginManager.shared.supportsRegexFilters(for: databaseType),
+              !PluginManager.shared.hostWritesRegexFilters(for: databaseType),
+              filters.contains(where: { !$0.isRawSQL && $0.filterOperator == .regex }) else { return nil }
+        return String(localized: "The database driver writes a pattern (regex) condition when the filter runs, so it can't be shown here.")
+    }
 
     private func existingTab(_ tabId: UUID) -> QueryTab? {
         parent.tabManager.tabs.first { $0.id == tabId }

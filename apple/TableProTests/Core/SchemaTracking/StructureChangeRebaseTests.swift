@@ -77,6 +77,32 @@ struct StructureChangeRebaseTests {
         #expect(shown == ["id", "b", "x", "c"])
     }
 
+    @Test("A column that was added without its comment keeps the comment staged")
+    func commentOfAnAddedColumnIsStillOwed() throws {
+        let manager = manager()
+        var added = try workingColumn("x", in: manager)
+        added.id = UUID()
+        added.name = "c"
+        added.comment = "note"
+        manager.addColumn(added)
+
+        manager.rebaseStagedChanges(
+            onto: StructureRebase.Baseline(
+                columns: ["id", "a", "x", "c"].map { column($0) }, indexes: [], foreignKeys: [], primaryKey: ["id"]
+            )
+        )
+
+        let changes = manager.getChangesArray()
+        #expect(changes.count == 1)
+        guard case .modifyColumn(let old, let new)? = changes.first else {
+            Issue.record("The comment should be the one change left")
+            return
+        }
+        #expect(old.comment == nil)
+        #expect(new.comment == "note")
+        #expect(new.name == "c")
+    }
+
     @Test("A save that wrote nothing keeps every staged edit and its undo history")
     func unchangedBaselineIsLeftAlone() throws {
         let manager = manager()

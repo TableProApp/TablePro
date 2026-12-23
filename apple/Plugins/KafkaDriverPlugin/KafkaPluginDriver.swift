@@ -221,9 +221,21 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         try await executeUserQuery(query: query, rowCap: rowCap, parameters: nil)
     }
 
+    func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        streamRows(query: query, context: PluginStatementContext())
+    }
+
     // The default stream runs the context-free `execute`, which would drop a read-only context. An export or a copy reads
     // here: it leaves the grid's window alone and takes no page the read limit cut short.
     func streamRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        if case .consume(let consume)? = try? KafkaQL.parse(query), consume.takesEveryMessage {
+            let messages = KafkaTopicStream(query: consume, cluster: cluster)
+            return AsyncThrowingStream(unfolding: { try await messages.next() })
+        }
+        return pageStream(query: query, context: context)
+    }
+
+    private func pageStream(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -244,6 +256,15 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    // The app's `SELECT * FROM` reads as a page of the newest messages.
+    func defaultExportQuery(table: String, schema: String?) -> String? {
+        KafkaQL.everyMessage(in: table)
+    }
+
+    func defaultExportQuery(table: String) -> String? {
+        defaultExportQuery(table: table, schema: nil)
     }
 
     private static func parse(_ query: String) throws -> KafkaStatement {

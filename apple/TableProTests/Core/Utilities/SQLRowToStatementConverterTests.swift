@@ -405,16 +405,15 @@ struct SQLRowToStatementConverterTests {
         #expect(converter.generateUpdates(rows: plain([])) == "")
     }
 
-    @Test("Row cap at 50,000: 50,001 rows produces exactly 50,000 lines")
-    func rowCapAt50k() throws {
+    @Test("Every row gets its INSERT and its UPDATE, however many there are")
+    func everyRowIsWritten() throws {
         let converter = try makeConverter(
             columns: ["id", "name"],
             primaryKeyColumn: "id"
         )
         let rows: [[PluginCellValue]] = (1...50_001).map { i in [.text("\(i)"), .text("name\(i)")] }
-        let result = converter.generateInserts(rows: plain(rows))
-        let lines = result.components(separatedBy: "\n")
-        #expect(lines.count == 50_000)
+        #expect(converter.generateInserts(rows: plain(rows)).components(separatedBy: "\n").count == 50_001)
+        #expect(converter.generateUpdates(rows: plain(rows)).components(separatedBy: "\n").count == 50_001)
     }
 
     // `'\x…'::bytea` reads its backslash by `standard_conforming_strings`; `decode` means the same bytes either way.

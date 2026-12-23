@@ -479,6 +479,14 @@ extension PluginManager {
         PluginMetadataRegistry.shared.snapshot(for: databaseType)?.capabilities.supportsMatchAnyFilters ?? true
     }
 
+    func supportsRegexFilters(for databaseType: DatabaseType) -> Bool {
+        PluginMetadataRegistry.shared.snapshot(for: databaseType)?.supportsRegexFilters ?? true
+    }
+
+    func hostWritesRegexFilters(for databaseType: DatabaseType) -> Bool {
+        PluginMetadataRegistry.shared.snapshot(for: databaseType)?.hostWritesRegexFilters ?? true
+    }
+
     func supportsRawFilter(for databaseType: DatabaseType) -> Bool {
         PluginMetadataRegistry.shared.snapshot(for: databaseType)?.capabilities.supportsRawFilter ?? true
     }
@@ -671,6 +679,11 @@ extension PluginManager {
     func supportsPrincipalConnectionLimit(for databaseType: DatabaseType) -> Bool {
         PluginMetadataRegistry.shared.snapshot(for: databaseType)?
             .capabilities.supportsPrincipalConnectionLimit ?? true
+    }
+
+    func supportsPrincipalPassword(for databaseType: DatabaseType) -> Bool {
+        PluginMetadataRegistry.shared.snapshot(for: databaseType)?
+            .capabilities.supportsPrincipalPassword ?? true
     }
 
     func supportsRoleLogin(for databaseType: DatabaseType) -> Bool {

@@ -103,11 +103,13 @@ struct DatabendCatalogTests {
         let renamed = PluginColumnDefinition(name: "b", dataType: "INT", isNullable: true, comment: "c")
         let retyped = PluginColumnDefinition(name: "b", dataType: "BIGINT", isNullable: false, comment: "c")
 
-        #expect(DatabendCatalog.modifyColumnSQL(table: "t", oldColumn: old, newColumn: renamed)
-            == "ALTER TABLE `t` RENAME COLUMN `a` TO `b`")
-        #expect(DatabendCatalog.modifyColumnSQL(table: "t", oldColumn: old, newColumn: retyped)
-            == "ALTER TABLE `t` RENAME COLUMN `a` TO `b`;\nALTER TABLE `t` MODIFY COLUMN `b` BIGINT NOT NULL COMMENT 'c'")
-        #expect(DatabendCatalog.modifyColumnSQL(table: "t", oldColumn: old, newColumn: old) == nil)
+        #expect(DatabendCatalog.modifyColumnStatements(table: "t", oldColumn: old, newColumn: renamed)
+            == ["ALTER TABLE `t` RENAME COLUMN `a` TO `b`"])
+        #expect(DatabendCatalog.modifyColumnStatements(table: "t", oldColumn: old, newColumn: retyped) == [
+            "ALTER TABLE `t` RENAME COLUMN `a` TO `b`",
+            "ALTER TABLE `t` MODIFY COLUMN `b` BIGINT NOT NULL COMMENT 'c'",
+        ])
+        #expect(DatabendCatalog.modifyColumnStatements(table: "t", oldColumn: old, newColumn: old) == nil)
     }
 
     @Test("Table metadata reads information_schema.tables by name")

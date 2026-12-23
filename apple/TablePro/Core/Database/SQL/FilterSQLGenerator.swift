@@ -37,6 +37,7 @@ struct FilterSQLGenerator {
     private let readsEmptyStringAsNull: Bool
     private let stringEscapes: SQLStringEscapes
     private let databaseType: DatabaseType?
+    private let regexFilters: RegexFilterSyntax
 
     init(
         dialect: SQLDialectDescriptor,
@@ -49,6 +50,8 @@ struct FilterSQLGenerator {
     ) {
         self.dialect = dialect
         self.databaseType = databaseType
+        self.regexFilters = databaseType
+            .flatMap { PluginMetadataRegistry.shared.snapshot(for: $0) }?.capabilities.regexFilters ?? .dialect
         self.quoteIdentifierFn = quoteIdentifier ?? quoteIdentifierFromDialect(dialect, databaseType: databaseType)
         self.columnTypesByName = ColumnTypeSQLQuoting.lookupByName(columns: columns, columnTypes: columnTypes)
         self.stringLiteralPrefix = stringLiteralPrefix
@@ -95,21 +98,38 @@ struct FilterSQLGenerator {
         return !SQLExpressionFragment.isSingleExpression(filter.value, readings: readings)
     }
 
-    /// Whether a count may not hand these filters to a driver: a raw condition the page would refuse,
+    /// Whether a complete regex runs on an engine with no regex of its own. Written as a `LIKE` it would match other
+    /// rows than the pattern names, so it is refused before a driver that would do that is asked.
+    static func refusesRegex(_ filter: TableFilter, databaseType: DatabaseType?) -> Bool {
+        guard filter.isValid, !filter.isRawSQL, filter.filterOperator == .regex, let databaseType else { return false }
+        return PluginMetadataRegistry.shared.snapshot(for: databaseType)?.supportsRegexFilters == false
+    }
+
+    static func refuses(_ filter: TableFilter, databaseType: DatabaseType?) -> Bool {
+        refusesRawCondition(filter, databaseType: databaseType) || refusesRegex(filter, databaseType: databaseType)
+    }
+
+    /// Whether a count may not hand these filters to a driver: a condition the page would refuse,
     /// or a comparison on a column named like the raw row, which a driver would read as a raw condition.
     static func withholdsFromDriver(_ filters: [TableFilter], databaseType: DatabaseType) -> Bool {
         let speaksSQL = PluginMetadataRegistry.shared.snapshot(for: databaseType)?.editor.sqlDialect != nil
         return filters.contains { filter in
             guard filter.isEnabled else { return false }
             if filter.namesRawConditionColumn { return true }
-            return speaksSQL && refusesRawCondition(filter, databaseType: databaseType)
+            return speaksSQL && refuses(filter, databaseType: databaseType)
         }
     }
 
-    /// What the reader is told when a raw condition is refused, or nil when none is.
+    /// What the reader is told when a condition is refused, or nil when none is.
     static func refusalMessage(for filters: [TableFilter], databaseType: DatabaseType?) -> String? {
-        guard filters.contains(where: { refusesRawCondition($0, databaseType: databaseType) }) else { return nil }
-        return String(localized: "A raw SQL filter must be one condition: no comment, no second statement, and every quote and parenthesis closed.")
+        if filters.contains(where: { refusesRawCondition($0, databaseType: databaseType) }) {
+            return String(localized: "A raw SQL filter must be one condition: no comment, no second statement, and every quote and parenthesis closed.")
+        }
+        guard let databaseType, filters.contains(where: { refusesRegex($0, databaseType: databaseType) }) else { return nil }
+        return String(
+            format: String(localized: "%@ can't match a pattern (regex). Choose another operator, such as contains."),
+            databaseType.displayName
+        )
     }
 
     /// Generate just the conditions (without WHERE keyword)
@@ -204,15 +224,6 @@ struct FilterSQLGenerator {
 
         case .regex:
             let operand = patternOperand(quotedColumn, columnType: columnType)
-            guard dialect.regexSyntax != .unsupported else {
-                if SQLSubstringMatch.exceeds(filter.value, wildcards: 2, limit: dialect.likePatternByteLimit) {
-                    let literal = quotedLiteral(escapeStringValue(filter.value))
-                    return SQLSubstringMatch.contains(operand, literal: literal, fold: dialect.caseFoldFunction)
-                }
-                let pattern = quotedLiteral("%\(escapeStringValue(filter.value))%")
-                return "\(folding.foldingLikeOperand(operand)) \(folding.likeKeyword) "
-                    + folding.foldingLikeOperand(pattern)
-            }
             return generateRegexCondition(
                 column: operand, pattern: filter.value, ignoresCase: !filter.isCaseSensitive
             )
@@ -382,7 +393,7 @@ struct FilterSQLGenerator {
         column: String,
         filter: TableFilter,
         folding: PluginSQLCaseFolding
-    ) -> String {
+    ) -> String? {
         let negated = filter.filterOperator == .notContains
         if folding.usesRegexForLike {
             let pattern = PluginSQLRegexPattern.pattern(
@@ -390,7 +401,7 @@ struct FilterSQLGenerator {
                 anchoring: regexAnchoring(for: filter.filterOperator),
                 ignoresCase: false
             )
-            let condition = generateRegexCondition(column: column, pattern: pattern, ignoresCase: true)
+            guard let condition = generateRegexCondition(column: column, pattern: pattern, ignoresCase: true) else { return nil }
             return negated ? "NOT (\(condition))" : condition
         }
         let escaped = escapeLikeWildcards(filter.value)
@@ -446,14 +457,14 @@ struct FilterSQLGenerator {
         rawValue: String,
         negated: Bool,
         folding: PluginSQLCaseFolding
-    ) -> String {
+    ) -> String? {
         if folding.usesRegexForLike {
             let pattern = PluginSQLRegexPattern.pattern(
                 matchingLiteral: rawValue, anchoring: .exact, ignoresCase: false
             )
-            let condition = generateRegexCondition(
+            guard let condition = generateRegexCondition(
                 column: patternOperand(column, columnType: columnType), pattern: pattern, ignoresCase: true
-            )
+            ) else { return nil }
             return negated ? "NOT (\(condition))" : condition
         }
         let operatorText = negated ? "!=" : "="
@@ -479,7 +490,8 @@ struct FilterSQLGenerator {
 
     // MARK: - REGEX Conditions
 
-    private func generateRegexCondition(column: String, pattern: String, ignoresCase: Bool) -> String {
+    // Nil where nothing here can spell a regex: no other condition matches the same rows.
+    private func generateRegexCondition(column: String, pattern: String, ignoresCase: Bool) -> String? {
         let escapedPattern = escapeStringValue(pattern)
 
         switch dialect.regexSyntax {
@@ -502,7 +514,8 @@ struct FilterSQLGenerator {
             guard ignoresCase else { return "match(\(column), '\(escapedPattern)')" }
             return "match(\(column), '(?i)\(escapedPattern)')"
         case .unsupported:
-            return "\(column) LIKE \(quotedLiteral("%\(escapedPattern)%"))"
+            guard regexFilters == .regexpContains else { return nil }
+            return "REGEXP_CONTAINS(CAST(\(column) AS STRING), '\(ignoresCase ? "(?i)" : "")\(escapedPattern)')"
         }
     }
 

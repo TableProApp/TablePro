@@ -175,9 +175,9 @@ struct MSSQLSchemaQueriesTests {
 
     @Test func testAllColumnsQueryCarriesTheTableNameAfterTheParsedColumns() {
         let sql = MSSQLSchemaQueries.allColumns(schema: "dbo")
-        #expect(sql.contains("AS IDENTITY_INCREMENT,\n    c.TABLE_NAME"))
+        #expect(sql.contains("AS COLUMN_COMMENT,\n    c.TABLE_NAME"))
         #expect(sql.contains("c.TABLE_SCHEMA = N'dbo'"))
-        #expect(MSSQLSchemaQueries.allColumnsTableNameIndex == 16)
+        #expect(MSSQLSchemaQueries.allColumnsTableNameIndex == 17)
     }
 
     // Without COLLATION_NAME the Structure editor never knew a column's collation, and ALTER COLUMN reset it.
@@ -220,6 +220,16 @@ struct MSSQLSchemaQueriesTests {
         ))
         #expect(computed.computedDefinition == "([qty]*[price])")
         #expect(computed.isPersisted)
+    }
+
+    @Test func testColumnReadsCarryTheDescriptionOfEachColumn() throws {
+        for sql in [MSSQLSchemaQueries.columns(schema: "dbo", table: "t"), MSSQLSchemaQueries.allColumns(schema: "dbo")] {
+            #expect(sql.contains("ep.minor_id = sc.column_id AND ep.name = 'MS_Description'"))
+        }
+        var cells: [String?] = ["code", "varchar", "20"] + Array(repeating: nil, count: 13)
+        #expect(try #require(MSSQLSchemaQueries.parseColumnRow(cells + ["the code"])).comment == "the code")
+        cells.append("")
+        #expect(try #require(MSSQLSchemaQueries.parseColumnRow(cells)).comment == nil)
     }
 
     @Test func testParseColumnRowOfTheShorterShapeHasNoDefinitionParts() throws {

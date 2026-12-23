@@ -12,6 +12,7 @@ struct FilterRowView: View {
     let columnMenu: FilterColumnMenu
     let completions: [String]
     var caseMatching: FilterCaseMatching = .engine(.unsupported)
+    var operators: [FilterOperator] = FilterOperator.allCases
     var enumValuesByColumn: [String: [String]] = [:]
     var fieldPaths: [PluginFieldPath] = []
     var columnOrder: FilterColumnOrder = .table
@@ -323,7 +324,7 @@ struct FilterRowView: View {
 
     private var operatorMenu: some View {
         Menu {
-            FilterOperatorChoices(selection: operatorSelection)
+            FilterOperatorChoices(selection: operatorSelection, operators: operators)
 
             if casePresentation.showsControl {
                 Divider()

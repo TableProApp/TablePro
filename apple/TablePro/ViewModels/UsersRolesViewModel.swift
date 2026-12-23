@@ -42,6 +42,7 @@ final class UsersRolesViewModel: ObservableObject {
         case roleMembership(PluginPrincipalRef)
         case copyPrivileges(PluginPrincipalRef)
         case review
+        case issuedSecrets([IssuedPrincipalSecret], failure: String?)
 
         var id: String {
             switch self {
@@ -52,6 +53,7 @@ final class UsersRolesViewModel: ObservableObject {
             case let .roleMembership(ref): "membership:\(ref.displayName)"
             case let .copyPrivileges(ref): "copy:\(ref.displayName)"
             case .review: "review"
+            case .issuedSecrets: "issuedSecrets"
             }
         }
     }
@@ -63,6 +65,9 @@ final class UsersRolesViewModel: ObservableObject {
         var scopeSearch = false
         var restrictsBrowsing = false
         var connectionLimit = true
+        var password = true
+        // False for a plugin too old to hand over the secret the server makes in place of a password.
+        var issuedSecretIsShown = true
         var roleLogin = true
     }
 
@@ -218,6 +223,9 @@ final class UsersRolesViewModel: ObservableObject {
             scopeSearch: driver.supportsGrantableScopeSearch,
             restrictsBrowsing: driver.restrictsGrantBrowsingToCurrentDatabase,
             connectionLimit: PluginManager.shared.supportsPrincipalConnectionLimit(for: databaseType),
+            password: PluginManager.shared.supportsPrincipalPassword(for: databaseType),
+            issuedSecretIsShown: driver.returnsIssuedSecrets
+                || PluginManager.shared.supportsPrincipalPassword(for: databaseType),
             roleLogin: PluginManager.shared.supportsRoleLogin(for: databaseType)
         )
         changeManager.cascades = { driver.privilegeCascades(from: $0, to: $1) }
@@ -265,7 +273,7 @@ final class UsersRolesViewModel: ObservableObject {
         }
         if moved {
             // A sheet opened on the old list names an account of the old place, which may share a name with one here.
-            activeSheet = nil
+            if !showsIssuedSecrets { activeSheet = nil }
             review = .empty
             selectedScopes = []
             scopeFilter = ""

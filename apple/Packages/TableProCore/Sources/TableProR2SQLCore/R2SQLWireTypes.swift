@@ -1,4 +1,5 @@
 import Foundation
+import TableProWireIO
 
 public struct R2SQLRequestBody: Encodable, Sendable, Equatable {
     public let query: String
@@ -101,14 +102,18 @@ public struct R2SQLHTTPRequest: Sendable, Equatable {
 public struct R2SQLHTTPResponse: Sendable, Equatable {
     public let statusCode: Int
     public let body: Data
+    // The read stopped at its row or byte limit, so the body ends after the last row kept.
+    public let isCut: Bool
 
-    public init(statusCode: Int, body: Data) {
+    public init(statusCode: Int, body: Data, isCut: Bool = false) {
         self.statusCode = statusCode
         self.body = body
+        self.isCut = isCut
     }
 }
 
 public protocol R2SQLTransport: Sendable {
-    func send(_ request: R2SQLHTTPRequest) async throws -> R2SQLHTTPResponse
+    // `limit` nil reads the whole reply.
+    func send(_ request: R2SQLHTTPRequest, limit: JSONReplyLimit?) async throws -> R2SQLHTTPResponse
     func cancelAll()
 }

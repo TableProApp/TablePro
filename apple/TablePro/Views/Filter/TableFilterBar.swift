@@ -82,6 +82,7 @@ internal struct TableFilterBar: View {
             rawSQLCompletionProvider: rawSQLCompletionProvider,
             rawClauseError: rawClauseError,
             caseMatching: .engine(PluginManager.shared.caseSensitivityStyle(for: databaseType)),
+            operators: FilterOperator.choices(offeringRegex: PluginManager.shared.supportsRegexFilters(for: databaseType)),
             offersMatchAny: PluginManager.shared.supportsMatchAnyFilters(for: databaseType),
             sqlPreview: coordinator.filterCoordinator,
             presetStore: FilterPresetStorage.shared,

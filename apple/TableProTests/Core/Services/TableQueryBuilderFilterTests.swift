@@ -8,6 +8,7 @@
 import Foundation
 @testable import TablePro
 import TableProPluginKit
+import TableProSQLQuoting
 import Testing
 
 struct TableQueryBuilderViewQueryTests {
@@ -596,6 +597,62 @@ struct TableQueryBuilderRefusedConditionTests {
         let count = try await adapter.fetchFilteredRowCount(table: "notes", filters: [cell], logicMode: .and)
         #expect(count == nil)
         #expect(!driver.wasCounted)
+    }
+
+    // A SQL Server driver from before this rule answers a regex with `LIKE '%…%'`, other rows than the pattern names.
+    @Test("A regex on an engine without one is refused before the driver could write it as contains", arguments: [
+        DatabaseType.mssql, .sqlite,
+    ])
+    func unsupportedRegexNeverReachesDriver(databaseType: DatabaseType) async throws {
+        let driver = SQLWritingDriver()
+        let dialect = try #require(PluginMetadataRegistry.shared.snapshot(for: databaseType)?.editor.sqlDialect)
+        let builder = TableQueryBuilder(
+            databaseType: databaseType, pluginDriver: driver, dialect: dialect,
+            pagination: .offset, dialectQuote: SQLEscaping.quoteIdentifier
+        )
+        let regex = TableFilter(columnName: "name", filterOperator: .regex, value: "^a.c$")
+
+        #expect(builder.buildFilteredQuery(tableName: "users", filters: [Self.column, regex]) == nil)
+        #expect(!driver.wasAsked)
+        #expect(builder.buildFilteredCountQuery(tableName: "users", filters: [regex]) == nil)
+        let message = try #require(FilterSQLGenerator.refusalMessage(for: [regex], databaseType: databaseType))
+        #expect(message.contains(databaseType.displayName))
+
+        let adapter = PluginDriverAdapter(connection: TestFixtures.makeConnection(type: databaseType), pluginDriver: driver)
+        #expect(try await adapter.fetchFilteredRowCount(table: "users", filters: [regex], logicMode: .and) == nil)
+        #expect(!driver.wasCounted)
+
+        var off = regex
+        off.isEnabled = false
+        #expect(builder.buildFilteredQuery(tableName: "users", filters: [Self.column, off]) == "plugin")
+    }
+
+    @Test("A regex still reaches a driver that writes one", arguments: ["PostgreSQL", "BigQuery", "Spanner", "SurrealDB"])
+    func supportedRegexReachesDriver(typeId: String) {
+        let regex = TableFilter(columnName: "name", filterOperator: .regex, value: "^a.c$")
+        let builder = TableQueryBuilder(
+            databaseType: DatabaseType(rawValue: typeId), pluginDriver: SQLWritingDriver(), dialect: Self.mysqlDialect,
+            pagination: .offset, dialectQuote: SQLEscaping.quoteIdentifier
+        )
+
+        #expect(builder.buildFilteredQuery(tableName: "users", filters: [regex]) == "plugin")
+        #expect(FilterSQLGenerator.refusalMessage(for: [regex], databaseType: DatabaseType(rawValue: typeId)) == nil)
+    }
+
+    @Test("BigQuery's regex reads the column as text and folds case with a flag")
+    func bigQueryRegexSpelling() throws {
+        let type = DatabaseType(rawValue: "BigQuery")
+        let generator = FilterSQLGenerator(
+            dialect: try #require(PluginMetadataRegistry.shared.snapshot(for: type)?.editor.sqlDialect), databaseType: type, stringEscapes: .googleSQL
+        )
+        func condition(_ isCaseSensitive: Bool) -> String? {
+            generator.generateCondition(from: TableFilter(
+                columnName: "code", filterOperator: .regex, value: #"^\d'"#, isCaseSensitive: isCaseSensitive
+            ))
+        }
+
+        #expect(condition(true) == #"REGEXP_CONTAINS(CAST(`code` AS STRING), '^\\d\'')"#)
+        #expect(condition(false) == #"REGEXP_CONTAINS(CAST(`code` AS STRING), '(?i)^\\d\'')"#)
     }
 
     @Test("A count never hands a SQL driver a raw condition the page would refuse")

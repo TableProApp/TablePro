@@ -46,6 +46,18 @@ struct AIChatViewModelImageGateTests {
         #expect(AIChatViewModel.acceptsImages(config: local, model: "llava", catalog: catalog))
     }
 
+    @Test("ChatGPT takes an image when its model list says the model does")
+    func chatGPTFollowsItsModelList() {
+        let catalog = AIModelCatalog()
+        let account = AIProviderConfig(type: .chatgptCodex)
+        catalog.store(providerID: account.id, models: [
+            AIModelInfo(id: "sees", modalities: [.text, .image]),
+            AIModelInfo(id: "reads", modalities: [.text])
+        ])
+        #expect(AIChatViewModel.acceptsImages(config: account, model: "sees", catalog: catalog))
+        #expect(!AIChatViewModel.acceptsImages(config: account, model: "reads", catalog: catalog))
+    }
+
     @Test("A provider that takes no images refuses them whatever its model list says")
     func imagelessProviderRefuses() {
         let catalog = AIModelCatalog()

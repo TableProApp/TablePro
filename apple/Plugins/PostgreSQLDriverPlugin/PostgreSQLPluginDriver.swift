@@ -775,19 +775,14 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
 
     /// PostgreSQL 17 added ALTER COLUMN ... SET EXPRESSION AS, which rewrites the column in place.
     /// Nothing else is expressible: making a plain column generated, or a generated one plain, needs
-    /// the column dropped and re-added, so those return nil and the operation is refused rather than
-    /// silently applying the rest of the edit.
+    /// the column dropped and re-added, so `schemaOperationRefusal` refuses the whole edit.
     private func pgGenerationChangeSQL(
         qt: String,
         colName: String,
         old: PluginColumnDefinition,
         new: PluginColumnDefinition
     ) -> String? {
-        let oldExpression = old.generationExpression?.nilIfEmpty
-        let newExpression = new.generationExpression?.nilIfEmpty
-        guard oldExpression != newExpression || old.generationKind != new.generationKind else { return nil }
-        guard newExpression != nil, oldExpression != nil else { return nil }
-        guard versionedCapabilities.hasSetGeneratedExpression,
+        guard old.generationExpression?.nilIfEmpty != new.generationExpression?.nilIfEmpty,
               let expression = PostgreSQLColumnClauses.generationExpression(for: new) else { return nil }
         return "ALTER TABLE \(qt) ALTER COLUMN \(colName) SET EXPRESSION AS (\(expression))"
     }

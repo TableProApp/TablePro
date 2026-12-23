@@ -16,6 +16,14 @@ public extension FirestoreQueryBuilder {
     }
 }
 
+extension FirestoreDocument {
+    // Nil for a result that carries a read time or a count of skipped documents alone.
+    init?(queryResult item: FirebaseJSON, documentRoot: String) throws {
+        guard let document = item["document"] else { return nil }
+        try self.init(rest: document, documentRoot: documentRoot)
+    }
+}
+
 public extension FirestoreDocument {
     // The bytes of the cells the document shows as a row of `target`, as a read budget counts them.
     func cellBytes(in target: FirestoreCollectionTarget) -> Int {

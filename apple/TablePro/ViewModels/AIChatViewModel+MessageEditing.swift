@@ -16,6 +16,12 @@ extension AIChatViewModel {
             if case .queryContext = item { return nil }
             return item
         }
+        attachedImages.forEach(deleteDraftFile(of:))
+        attachedImages = message.blocks.compactMap { block in
+            guard case .image(let input) = block.kind else { return nil }
+            return input
+        }
+        imagesFromTranscript.formUnion(attachedImages.compactMap(\.cacheFilename))
         messages.removeSubrange(idx...)
         persistCurrentConversation()
     }
@@ -44,10 +50,16 @@ extension AIChatViewModel {
         if resolved.isEmpty { return snapshot }
 
         let combined = typed.isEmpty ? resolved : typed + "\n\n---\n\n" + resolved
+        let others = snapshot.blocks.filter { block in
+            switch block.kind {
+            case .text, .attachment: return false
+            case .image, .toolUse, .toolResult, .reasoning, .sqlWalkthrough: return true
+            }
+        }
         return ChatTurnWire(
             id: snapshot.id,
             role: snapshot.role,
-            blocks: [.text(combined)],
+            blocks: [.text(combined)] + others,
             timestamp: snapshot.timestamp,
             usage: snapshot.usage,
             modelId: snapshot.modelId,

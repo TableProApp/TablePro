@@ -1421,6 +1421,9 @@
     "%1$@ is a collection of type %2$@. Its fields cannot be renamed or removed." : {
 
     },
+    "%1$@ is a column of the kind %2$@, so it cannot also have a default." : {
+
+    },
     "%1$@ of %2$@" : {
 
     },
@@ -5298,6 +5301,9 @@
         }
       }
     },
+    "Auto Increment on %@ cannot be changed, because the column already exists." : {
+
+    },
     "AUTO_INCREMENT and DEFINER apply to MySQL and MariaDB." : {
 
     },
@@ -6452,6 +6458,9 @@
           }
         }
       }
+    },
+    "Changing the expression of a generated column needs PostgreSQL 17 or later." : {
+
     },
     "Charset" : {
       "extractionState" : "manual",
@@ -15749,6 +15758,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "How %@ is calculated cannot be changed, because the column already exists." : {
+
+    },
     "IAM Identity Center" : {
 
     },
@@ -21083,6 +21095,9 @@
 
     },
     "Only folders available in all connections can hold a global query." : {
+
+    },
+    "Only the name of %@ can be changed here. The rest needs the table to be created again." : {
 
     },
     "open" : {
@@ -34190,6 +34205,9 @@
 
     },
     "The transaction on this connection is still open. Commit or roll it back." : {
+
+    },
+    "The type of %@ allows NULL, but the column does not. Change one of them." : {
 
     },
     "The type of column %@ cannot be written as SQL." : {

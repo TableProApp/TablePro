@@ -52,7 +52,8 @@ extension TeradataPluginDriver {
                     dbcColumnType: dbcType, length: length,
                     totalDigits: totalDigits, fractionalDigits: fractionalDigits),
                 isNullable: nullable,
-                defaultValue: defaultValue?.trimmingCharacters(in: .whitespaces).isEmpty == true ? nil : defaultValue)
+                defaultValue: defaultValue?.trimmingCharacters(in: .whitespaces).isEmpty == true ? nil : defaultValue,
+                comment: text(row.count > 8 ? row[8] : nil)?.nilIfEmpty)
         }
     }
 

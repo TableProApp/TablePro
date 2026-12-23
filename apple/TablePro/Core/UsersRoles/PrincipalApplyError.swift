@@ -28,6 +28,8 @@ struct PrincipalApplyError: LocalizedError {
     // The connection went before the server answered, so the failed statement may have run.
     let failedMayHaveRun: Bool
     let notRun: [String]
+    // What the statements that ran left behind, which nobody can read again.
+    var issuedSecrets: [IssuedPrincipalSecret] = []
 
     var errorDescription: String? {
         reason

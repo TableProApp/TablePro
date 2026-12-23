@@ -97,7 +97,8 @@ extension MCPConnectionBridge {
                 offset: request.offset
             ) else {
                 throw DatabaseAccessError.dataSourceError(
-                    String(localized: "This engine cannot filter that table with those conditions.")
+                    FilterSQLGenerator.refusalMessage(for: request.filters, databaseType: databaseType)
+                        ?? String(localized: "This engine cannot filter that table with those conditions.")
                 )
             }
             return (query, requested)

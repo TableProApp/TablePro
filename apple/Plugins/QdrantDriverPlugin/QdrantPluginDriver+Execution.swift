@@ -2,6 +2,7 @@ import Foundation
 import TableProPluginKit
 import TableProQdrantClient
 import TableProQdrantCore
+import TableProWireIO
 
 extension QdrantPluginDriver {
     static let exportPageSize = 500
@@ -51,7 +52,8 @@ extension QdrantPluginDriver {
     // MARK: - Byte-Limited Reads
 
     // A plain scroll under a byte limit is read a page at a time by the id each answer names next, and stops at the
-    // point that crosses it. Any other request is answered in one reply, which is read whole and cut.
+    // point that crosses it. A grid page and any other request for points take one reply, which is read only up to that
+    // point. A reply of another shape is read whole.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -73,12 +75,28 @@ extension QdrantPluginDriver {
         byteLimit: Int
     ) async throws -> PluginQueryResult {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if parameters == nil, let client = try? requireClient(), QdrantInsertCheck.decode(trimmed) == nil,
-           let request = QdrantConsoleParser.parse(trimmed),
-           let paging = QdrantScrollPaging(request) {
-            return try await boundedScroll(
-                request, paging: paging, client: client, rowCap: rowCap, byteLimit: byteLimit, started: Date()
-            )
+        if parameters == nil, let client = try? requireClient(), QdrantInsertCheck.decode(trimmed) == nil {
+            let started = Date()
+            if let request = QdrantBrowseQuery.parse(trimmed) {
+                let result = try await executeBrowse(request, client: client, started: started) { columns in
+                    QdrantReplyLimit.points(rowCap: rowCap, byteLimit: byteLimit, columns: columns)
+                }
+                return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+            }
+            if let request = QdrantConsoleParser.parse(trimmed) {
+                if let paging = QdrantScrollPaging(request) {
+                    return try await boundedScroll(
+                        request, paging: paging, client: client, rowCap: rowCap, byteLimit: byteLimit, started: started
+                    )
+                }
+                if QdrantReplyLimit.answersPoints(request) {
+                    let result = try await executeConsole(
+                        request, client: client, started: started,
+                        limit: QdrantReplyLimit.points(rowCap: rowCap, byteLimit: byteLimit)
+                    )
+                    return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+                }
+            }
         }
         let whole = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
         return PluginBoundedStream.trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
@@ -129,36 +147,42 @@ extension QdrantPluginDriver {
     private func executeBrowse(
         _ request: QdrantBrowseRequest,
         client: QdrantClient,
-        started: Date
+        started: Date,
+        limitedTo limit: (_ columns: [String]) -> JSONReplyLimit? = { _ in nil }
     ) async throws -> PluginQueryResult {
         let collection = try await collection(request.collection)
+        let replyLimit = limit(QdrantSchema.columns(for: collection).map(\.name))
         let filter = try QdrantFilterBuilder.filter(request.filters, logicMode: request.logicMode)
-        let points: [QdrantPoint]
+        let page: QdrantPointPage
         switch try QdrantSortPlan.resolve(request.sorts) {
         case .byID:
-            points = try await client.pointPage(
-                collection: request.collection, filter: filter, offset: request.offset, limit: request.limit
+            page = try await client.pointPage(
+                collection: request.collection, filter: filter, offset: request.offset, limit: request.limit,
+                replyLimit: replyLimit
             )
         case .byPayload(let column, let key, let ascending):
-            points = try await client.sortedPage(
+            page = try await client.sortedPage(
                 collection: request.collection, filter: filter, column: column, key: key, ascending: ascending,
-                offset: request.offset, limit: request.limit, cache: paging
+                offset: request.offset, limit: request.limit, cache: paging, replyLimit: replyLimit
             )
         }
-        let typed = collection.including(points, addingKeys: false)
+        let typed = collection.including(page.points, addingKeys: false)
         if typed != collection {
             remember(typed)
         }
         let columns = QdrantSchema.columns(for: typed).map(\.name)
-        return render(points, columns: columns, collection: typed, started: started)
+        return render(
+            page.points, columns: columns, collection: typed, started: started, isTruncated: page.isCut
+        )
     }
 
     private func executeConsole(
         _ request: QdrantConsoleRequest,
         client: QdrantClient,
-        started: Date
+        started: Date,
+        limit: JSONReplyLimit? = nil
     ) async throws -> PluginQueryResult {
-        let response = try await client.execute(request)
+        let response = try await client.execute(request, limit: limit)
         if request.kind.tier != .read {
             forgetAfterWrite()
         }
@@ -173,7 +197,8 @@ extension QdrantPluginDriver {
                 points,
                 columns: QdrantPoint.columns(of: points, collection: known),
                 collection: typed,
-                started: started
+                started: started,
+                isTruncated: response.limited?.isCut ?? false
             )
         }
         return renderJSON(response, started: started)

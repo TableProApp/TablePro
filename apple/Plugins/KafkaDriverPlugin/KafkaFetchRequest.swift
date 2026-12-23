@@ -102,7 +102,9 @@ enum KafkaFetchRequest {
                 bytes: page.bytesRead,
                 lastStableOffset: page.lastStableOffset
             )
-            if let byteBudget, bytesRead > byteBudget {
+            // A reply with no whole batch in it is asked for again with more room below, so it is not where the read stops.
+            let hasProgressed = !page.records.isEmpty || page.nextOffset.map { $0 > from } == true
+            if let byteBudget, bytesRead > byteBudget, hasProgressed || budget >= maximumPartitionBudget {
                 empty.close()
                 collected.append(contentsOf: endOffset.map { end in page.records.filter { $0.offset < end } } ?? page.records)
                 if let keepingNewest {
