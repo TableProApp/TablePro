@@ -4,7 +4,8 @@ import Foundation
 public struct ElasticsearchBulkFailure: Equatable, Sendable {
     private static let reasonLimit = 5
 
-    // Nil when `filter_path` left some operations out of the reply, so neither the total nor a position can be told.
+    // Nil when the request has a `filter_path`, which can leave operations out, so neither the total nor a position is
+    // sure.
     public let operationCount: Int?
     // Every failed operation, counted from 1, as ranges: "2, 5-9". Empty when the positions can't be told.
     public let positions: String
@@ -20,20 +21,31 @@ public struct ElasticsearchBulkFailure: Equatable, Sendable {
     // Nil when the request is not a bulk one, or when nothing in the reply says that an operation failed.
     public init?(path: String, reply: Any?) {
         guard Self.isBulk(path: path), let reply = reply as? [String: Any] else { return nil }
-        let operations = (reply["items"] as? [[String: Any]] ?? []).map { $0.values.first as? [String: Any] ?? [:] }
-        let failed = operations.enumerated().filter { $0.element["error"] != nil }
+        let items = reply["items"] as? [[String: Any]] ?? []
+        let failed = items.enumerated().compactMap { offset, item -> (offset: Int, operation: [String: Any])? in
+            guard let (action, value) = item.first, let operation = value as? [String: Any],
+                  Self.failed(action: action, operation: operation)
+            else { return nil }
+            return (offset, operation)
+        }
         guard !failed.isEmpty || reply["errors"] as? Bool == true else { return nil }
 
-        // An unfiltered item always carries its status.
-        let isComplete = !failed.isEmpty && operations.allSatisfy { $0["status"] != nil }
-        operationCount = isComplete ? operations.count : nil
+        let isComplete = !failed.isEmpty && !path.contains("filter_path")
+        operationCount = isComplete ? items.count : nil
         positions = isComplete ? Self.ranges(failed.map { $0.offset + 1 }) : ""
         failedCount = failed.count
-        reasons = failed.prefix(Self.reasonLimit).map { offset, operation in
+        reasons = failed.prefix(Self.reasonLimit).compactMap { offset, operation in
             let target = [operation["_index"], operation["_id"]].compactMap { $0 as? String }.joined(separator: "/")
             let text = [target, Self.reason(from: operation["error"])].filter { !$0.isEmpty }.joined(separator: ": ")
-            return isComplete ? "\(offset + 1). \(text)" : text
+            return isComplete ? "\(offset + 1). \(text)" : text.isEmpty ? nil : text
         }
+    }
+
+    // A filter can drop the error and leave the status. Deleting a document that isn't there answers 404 without failing.
+    private static func failed(action: String, operation: [String: Any]) -> Bool {
+        if operation["error"] != nil { return true }
+        guard let status = operation["status"] as? Int, status >= 400 else { return false }
+        return !(action == "delete" && status == 404)
     }
 
     private static func reason(from error: Any?) -> String {

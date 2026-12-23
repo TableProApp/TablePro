@@ -55,6 +55,22 @@ struct ElasticsearchBulkFailureTests {
         #expect(errorsOnly.operationCount == nil)
         #expect(errorsOnly.positions.isEmpty)
         #expect(errorsOnly.reasons == ["t: r"])
+
+        let statusOnly = try #require(try failure(
+            #"{"items": [{"index": {"status": 201}}, {"index": {"status": 400}}]}"#,
+            path: "/_bulk?filter_path=items.*.status"
+        ))
+        #expect(statusOnly.failedCount == 1)
+        #expect(statusOnly.reasons.isEmpty)
+
+        // The filter dropped an update that came first, so this was not operation 1.
+        let oneAction = try #require(try failure(
+            #"{"items": [{"index": {"_index": "a", "_id": "2", "status": 400, "error": {"type": "t", "reason": "r"}}}]}"#,
+            path: "/_bulk?filter_path=items.index"
+        ))
+        #expect(oneAction.operationCount == nil)
+        #expect(oneAction.positions.isEmpty)
+        #expect(oneAction.reasons == ["a/2: t: r"])
     }
 
     @Test("A bulk reply with no failed operation is not a failure", arguments: [
