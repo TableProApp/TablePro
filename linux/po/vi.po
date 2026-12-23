@@ -52,17 +52,46 @@ msgstr ""
 #: crates/app/src/application/open_links.rs
 #: crates/app/src/application/open_share_link.rs
 #: crates/app/src/ui/assistant/assistant_access.rs
-#: crates/app/src/ui/form_dialog.rs
+#: crates/app/src/ui/credential_prompt/prompt_form.rs
+#: crates/app/src/ui/data_grid/edit/deletion.rs
+#: crates/app/src/ui/data_grid/edit/paste.rs
+#: crates/app/src/ui/delete_connection_dialog.rs
+#: crates/app/src/ui/discard_alert.rs
+#: crates/app/src/ui/editor/editor_actions.rs crates/app/src/ui/editor/mod.rs
+#: crates/app/src/ui/form_dialog.rs crates/app/src/ui/history_dialog/mod.rs
+#: crates/app/src/ui/host_key_review.rs crates/app/src/ui/import_preview.rs
+#: crates/app/src/ui/picker/delete_group_dialog.rs
+#: crates/app/src/ui/picker/new_group_dialog.rs
+#: crates/app/src/ui/picker/rename_group_dialog.rs
 #: crates/app/src/ui/preferences_dialog/account_page.rs
+#: crates/app/src/ui/preferences_dialog/account_server.rs
 #: crates/app/src/ui/preferences_dialog/device_limit_dialog.rs
+#: crates/app/src/ui/preferences_dialog/history_group.rs
 #: crates/app/src/ui/preferences_dialog/mcp_page.rs
+#: crates/app/src/ui/projects/manage_projects_dialog.rs
+#: crates/app/src/ui/projects/project_name_dialog.rs
+#: crates/app/src/ui/saved_query_commands/keyword_prompt.rs
+#: crates/app/src/ui/saved_query_commands/prompts.rs
+#: crates/app/src/ui/session_window/connections.rs
 #: crates/app/src/ui/session_window/file_location_dialog.rs
 #: crates/app/src/ui/session_window/locate_file.rs
+#: crates/app/src/ui/session_window/other_databases.rs
+#: crates/app/src/ui/share_dialog/mod.rs
 #: crates/app/src/ui/structure_tab/review_dialog.rs
+#: crates/app/src/ui/structure_tab/save_handlers.rs
+#: crates/app/src/ui/tags/manage_tags_dialog.rs
+#: crates/app/src/ui/tags/tag_dialog.rs crates/app/src/ui/terminal/paste.rs
 #: crates/app/src/ui/workspace/catalog_ops.rs
+#: crates/app/src/ui/workspace/favorite_folders.rs
+#: crates/app/src/ui/workspace/status_pages.rs
+#: crates/app/src/ui/workspace/structure.rs
+#: crates/app/src/ui/workspace/terminal.rs
+#: crates/app/src/ui/workspace/terminal_ssh.rs
+#: crates/app/src/ui/workspace/workspace_tabs.rs
 #: crates/app/src/ui/write_confirmation.rs
 #: crates/app/src/workspace/open_transaction_dialog.rs
 #: crates/app/src/workspace/save_changes_dialog.rs
+#: data/resources/ui/connect-dialog.ui data/resources/ui/picker-page.ui
 msgid "_Cancel"
 msgstr "_Hủy"
 
@@ -1219,6 +1248,11 @@ msgstr "Không sao chép được vào bảng nhớ tạm"
 msgid "New Tag…"
 msgstr "Thẻ mới…"
 
+#: crates/app/src/ui/connect_dialog/appearance.rs
+msgctxt "no group"
+msgid "None"
+msgstr "Không"
+
 #: crates/app/src/ui/tags/manage_tags_dialog.rs
 msgid "_New Tag"
 msgstr "_Thẻ mới"
@@ -1228,9 +1262,11 @@ msgctxt "no tags"
 msgid "None"
 msgstr "Không"
 
+#: crates/app/src/services/setup_guide.rs
 #: crates/app/src/ui/connect_dialog/appearance.rs
 #: crates/app/src/ui/connection_appearance.rs
 #: crates/app/src/ui/export/export_scope.rs
+#: crates/app/src/ui/setup_guide/mod.rs
 msgctxt "list separator"
 msgid ", "
 msgstr ", "
@@ -1240,6 +1276,11 @@ msgstr ", "
 #, rust-format
 msgid "The tag could not be created. {reason}"
 msgstr "Không tạo được thẻ. {reason}"
+
+#: crates/app/src/ui/connect_dialog/appearance.rs
+msgctxt "no color"
+msgid "None"
+msgstr "Không"
 
 #: crates/app/src/ui/connect_dialog/appearance.rs
 msgctxt "no icon"
@@ -1284,6 +1325,10 @@ msgid "{engine} databases"
 msgstr "Cơ sở dữ liệu {engine}"
 
 #: crates/app/src/ui/connect_dialog/mod.rs
+msgid "Safe Mode, MCP clients and AI assistant"
+msgstr "Chế độ an toàn, client MCP và trợ lý AI"
+
+#: crates/app/src/ui/connect_dialog/mod.rs
 msgid "Leave password fields empty to keep the saved passwords."
 msgstr "Để trống các ô mật khẩu để giữ các mật khẩu đã lưu."
 
@@ -1324,13 +1369,19 @@ msgid "Username (optional)"
 msgstr "Tên người dùng (không bắt buộc)"
 
 #: crates/app/src/ui/connect_dialog/mod.rs
+#: crates/app/src/ui/connect_dialog/pages.rs
 msgid "Edit Connection"
 msgstr "Sửa kết nối"
 
-#: crates/app/src/ui/connect_dialog/mod.rs
+#: crates/app/src/ui/connect_dialog/pages.rs
 #, rust-format
 msgid "Connect to {name}"
 msgstr "Kết nối tới {name}"
+
+#: crates/app/src/ui/connect_dialog/pages.rs
+#: data/resources/ui/connect-dialog.ui
+msgid "Encryption and SSH tunnel"
+msgstr "Mã hóa và đường hầm SSH"
 
 #: crates/app/src/ui/connect_dialog/mod.rs
 msgid "this database"
@@ -1352,14 +1403,14 @@ msgstr "Máy chủ"
 msgid "Checking the certificate files…"
 msgstr "Đang kiểm tra các tệp chứng chỉ…"
 
+#: crates/app/src/ui/connect_dialog/mod.rs
+msgid "Sto_p Test"
+msgstr "_Dừng kiểm tra"
+
 #: crates/app/src/ui/connect_dialog/mod.rs crates/app/src/ui/diagram/tab.rs
 #: data/resources/ui/diagram-tab.ui data/resources/ui/sql-editor.ui
 msgid "Stop"
 msgstr "Dừng"
-
-#: crates/app/src/ui/connect_dialog/mod.rs
-msgid "St_op"
-msgstr "_Dừng"
 
 #: crates/app/src/ui/connect_dialog/mod.rs
 msgid "Stop the Test"
@@ -1370,8 +1421,8 @@ msgid "Connection works"
 msgstr "Kết nối hoạt động"
 
 #: crates/app/src/ui/connect_dialog/mod.rs data/resources/ui/connect-dialog.ui
-msgid "_Test"
-msgstr "Kiểm _tra"
+msgid "_Test Connection"
+msgstr "Kiểm _tra kết nối"
 
 #: crates/app/src/ui/connect_dialog/mod.rs data/resources/ui/connect-dialog.ui
 msgid "Connect Once to Check the Settings"
@@ -1411,22 +1462,27 @@ msgstr "Chọn chứng chỉ máy khách"
 msgid "Choose Client Key"
 msgstr "Chọn khóa máy khách"
 
+#: crates/app/src/services/terminal/launch.rs
 #: crates/app/src/ui/connect_dialog/tls_section.rs
 msgid "Disable"
 msgstr "Tắt"
 
+#: crates/app/src/services/terminal/launch.rs
 #: crates/app/src/ui/connect_dialog/tls_section.rs
 msgid "Prefer"
 msgstr "Ưu tiên"
 
+#: crates/app/src/services/terminal/launch.rs
 #: crates/app/src/ui/connect_dialog/tls_section.rs
 msgid "Require"
 msgstr "Bắt buộc"
 
+#: crates/app/src/services/terminal/launch.rs
 #: crates/app/src/ui/connect_dialog/tls_section.rs
 msgid "Verify full"
 msgstr "Xác minh đầy đủ"
 
+#: crates/app/src/services/terminal/launch.rs
 #: crates/app/src/ui/connect_dialog/tls_section.rs
 msgid "Strict"
 msgstr "Nghiêm ngặt"
@@ -1644,11 +1700,6 @@ msgstr "Nhập mật khẩu cơ sở dữ liệu cho {target}."
 
 #: crates/app/src/ui/credential_prompt/prompt_text.rs
 #: crates/app/src/ui/host_key_review.rs data/resources/ui/connect-dialog.ui
-msgid "Connect"
-msgstr "Kết nối"
-
-#: crates/app/src/ui/credential_prompt/prompt_text.rs
-#: crates/app/src/ui/host_key_review.rs
 msgid "C_onnect"
 msgstr "_Kết nối"
 
@@ -2249,7 +2300,7 @@ msgid "Condition"
 msgstr "Điều kiện"
 
 #: crates/app/src/ui/data_grid/highlight_dialog.rs
-#: crates/app/src/ui/tags/tag_dialog.rs
+#: crates/app/src/ui/tags/tag_dialog.rs data/resources/ui/connect-dialog.ui
 msgid "Color"
 msgstr "Màu"
 
@@ -5341,7 +5392,7 @@ msgid "C_hoose CA Certificate…"
 msgstr "Chọn chứng chỉ C_A…"
 
 #: crates/app/src/ui/error_text/tls_remedy.rs
-msgid "_Set TLS Server Name"
+msgid "Set TLS Server _Name"
 msgstr "Đặt tên _máy chủ TLS"
 
 #: crates/app/src/ui/error_text/tls_remedy.rs
@@ -6749,6 +6800,8 @@ msgstr "Không giữ lại: {fields}"
 msgid "Preferred"
 msgstr "Ưu tiên"
 
+#: crates/app/src/services/terminal/launch.rs
+#: crates/app/src/ui/connect_dialog/tls_section.rs
 #: crates/app/src/ui/import_from_app/wording.rs
 msgid "Verify CA"
 msgstr "Xác minh CA"
@@ -8910,7 +8963,9 @@ msgstr "Xóa cơ sở dữ liệu"
 msgid "Nothing is dropped until you confirm on the next step."
 msgstr "Chưa xóa gì cho đến khi bạn xác nhận ở bước tiếp theo."
 
+#: crates/app/src/application/keymap.rs
 #: crates/app/src/ui/session_window/picker_page.rs
+#: data/resources/ui/connect-dialog.ui data/resources/ui/setup-guide.ui
 msgid "New Connection"
 msgstr "Kết nối mới"
 
@@ -9395,8 +9450,7 @@ msgstr "Dòng {line}"
 msgid "Every statement in the file runs on “{connection}”."
 msgstr "Mọi câu lệnh trong tệp đều chạy trên “{connection}”."
 
-#: crates/app/src/ui/sql_import_dialog.rs data/resources/ui/connect-dialog.ui
-#: data/resources/ui/structure-tab.ui
+#: crates/app/src/ui/sql_import_dialog.rs data/resources/ui/structure-tab.ui
 msgid "Options"
 msgstr "Tùy chọn"
 
@@ -11447,9 +11501,12 @@ msgstr "Giá trị: {values}"
 msgid "Save Changes to “{table}”?"
 msgstr "Lưu thay đổi vào “{table}”?"
 
+#: crates/app/src/ui/connect_dialog/mod.rs crates/app/src/ui/tags/tag_dialog.rs
+#: crates/app/src/ui/workspace/status_pages.rs
 #: crates/app/src/ui/write_confirmation.rs
 #: crates/app/src/workspace/save_changes_dialog.rs
-#: data/resources/ui/sql-editor.ui
+#: data/resources/ui/pending-changes-bar.ui data/resources/ui/sql-editor.ui
+#: data/resources/ui/structure-tab.ui
 msgid "_Save"
 msgstr "_Lưu"
 
@@ -12744,18 +12801,20 @@ msgstr "Đặt _lại cột"
 
 #: data/resources/ui/connect-dialog.ui
 msgid ""
-"Paste a URL such as postgresql://user@host:5432/database to fill in the "
-"fields below"
-msgstr ""
-"Dán URL như postgresql://user@host:5432/database để điền các trường bên dưới"
+"Paste a URL such as postgresql://user@host:5432/database to fill in the form"
+msgstr "Dán URL như postgresql://user@host:5432/database để điền biểu mẫu"
 
 #: data/resources/ui/connect-dialog.ui
 msgid "Connection URL"
 msgstr "URL kết nối"
 
 #: data/resources/ui/connect-dialog.ui
-msgid "Driver"
-msgstr "Trình điều khiển"
+msgid "Database Type"
+msgstr "Loại cơ sở dữ liệu"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Database type"
+msgstr "Loại cơ sở dữ liệu"
 
 #: data/resources/ui/connect-dialog.ui
 msgid "Unix Socket"
@@ -12851,9 +12910,37 @@ msgstr "Biểu tượng"
 msgid "Tags"
 msgstr "Thẻ"
 
-#: data/resources/ui/connect-failed-page.ui
+#: data/resources/ui/connect-dialog.ui
+msgid "Group"
+msgstr "Nhóm"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Network"
+msgstr "Mạng"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Safety"
+msgstr "An toàn"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Safe Mode and MCP clients"
+msgstr "Chế độ an toàn và client MCP"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Advanced"
+msgstr "Nâng cao"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Query timeout"
+msgstr "Thời gian chờ truy vấn"
+
+#: data/resources/ui/connect-dialog.ui data/resources/ui/connect-failed-page.ui
 msgid "Could Not Connect"
 msgstr "Không kết nối được"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Replica Set"
+msgstr "Replica set"
 
 #: data/resources/ui/connect-failed-page.ui
 msgid "_Choose Connection"
@@ -13432,6 +13519,7 @@ msgstr "Các chế độ normal, insert, visual và các lệnh như :w, :q"
 msgid "Running Queries"
 msgstr "Chạy truy vấn"
 
+#: data/resources/ui/connect-dialog.ui
 #: data/resources/ui/preferences-editor-page.ui
 msgid "Query timeout (seconds)"
 msgstr "Thời gian chờ truy vấn (giây)"

@@ -1261,7 +1261,7 @@ fn cancel_closes_the_dialog_and_submits_nothing() {
     let window = present(&harness.dialog);
     pick_engine(&harness.dialog, "postgres");
     fill_network(&harness.dialog);
-    let shown = || crate::workspace::visible_dialog(&*window).is_some();
+    let shown = || window.visible_dialog().is_some();
     wait_until(WAIT, shown).expect("the dialog");
 
     harness.dialog.imp().cancel_button.emit_clicked();

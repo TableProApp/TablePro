@@ -523,7 +523,7 @@ says where the realm, the KDC and the tickets come from there.
 ## SQL Server with strict encryption
 
 A server set to Force Strict Encryption takes only TDS 8.0 logins, which
-start with TLS. Pick **Encryption → Strict** in the connect dialog. It
+start with TLS. Pick **Network → Encryption → Strict** in the connect dialog. It
 needs SQL Server 2022 or later on Windows, or 2025 or later on Linux, and
 checks the server's certificate as Verify full does, so a self-signed
 certificate works once you choose it as the connection's CA certificate.
@@ -545,7 +545,7 @@ Each request bills to your own account with that provider. The key is kept in th
 
 **Suggest While Typing**, off by default, asks for a completion when you pause at the end of a line and shows it dimmed after the cursor: Tab accepts it, Escape or typing on drops it. Each pause sends the text around the cursor.
 
-Each connection's **AI Assistant** setting, under Options in its connect dialog, decides what leaves it:
+Each connection's **AI Assistant** setting, on the Safety page of its connect dialog, decides what leaves it:
 
 | Setting | The assistant |
 |---|---|
@@ -577,7 +577,7 @@ claude mcp add --scope user --transport http tablepro http://127.0.0.1:23508/mcp
 
 **Regenerate Access Token** on that page, with the server on or off, turns the old token away from the next request. While the server runs, the clients set up with the old token show **Update**.
 
-Each connection's **MCP Clients** level, under Options in its connect dialog, decides what a client may do there:
+Each connection's **MCP Clients** level, on the Safety page of its connect dialog, decides what a client may do there:
 
 | Level | A client |
 |---|---|
