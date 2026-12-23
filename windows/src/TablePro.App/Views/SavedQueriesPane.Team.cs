@@ -34,7 +34,14 @@ public sealed partial class SavedQueriesPane
             ShowTeams();
             workbench.RefreshTeamLibrary();
         };
-        Unloaded += (_, _) => workbench.TeamLibraryChanged -= OnTeamLibraryChanged;
+        // Showing the pane again, or moving its tab to another window, can raise this after Loaded.
+        Unloaded += (_, _) =>
+        {
+            if (!IsLoaded)
+            {
+                workbench.TeamLibraryChanged -= OnTeamLibraryChanged;
+            }
+        };
         // A publish's outcome stays until closed; the bar below it then shows what still waits.
         TeamBar.Closed += (_, args) =>
         {

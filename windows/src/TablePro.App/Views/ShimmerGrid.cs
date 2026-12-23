@@ -41,6 +41,12 @@ internal sealed partial class ShimmerGrid : Control
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        // A tab moved to another window can hear its old window's Unloaded after the new one's Loaded.
+        if (IsLoaded)
+        {
+            return;
+        }
+
         if (_container is not null)
         {
             ElementCompositionPreview.SetElementChildVisual(this, null);

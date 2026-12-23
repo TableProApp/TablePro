@@ -58,6 +58,9 @@ internal sealed partial class RowsLayout(IGridWindow grid, bool frozen, LayoutCo
 
     public Dictionary<int, UIElement> Realized => _realized;
 
+    // Let go of by Forget and not handed back yet: neither realized nor pooled.
+    public IReadOnlyCollection<UIElement> Replaced => _replaced;
+
     // A new source leaves SuppressAutoRecycle elements drawing the old rows; the next measure hands them back.
     public void Forget()
     {

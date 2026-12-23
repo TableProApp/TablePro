@@ -209,7 +209,11 @@ public sealed partial class WorkspaceView : UserControl
     {
         if (_tabManager.SelectedItem is { } item && _tabManager.ContentOf(item) is UIElement view)
         {
-            TabContentHost.Child = view;
+            // Setting the child it already has takes the view out of the window and puts it back.
+            if (!ReferenceEquals(TabContentHost.Child, view))
+            {
+                TabContentHost.Child = view;
+            }
         }
         else
         {

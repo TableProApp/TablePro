@@ -161,7 +161,14 @@ internal static class DisplaySettings
             Changed += OnChanged;
             apply();
         };
-        element.Unloaded += (_, _) => Changed -= OnChanged;
+        // A tab moved to another window can hear its old window's Unloaded after the new one's Loaded.
+        element.Unloaded += (_, _) =>
+        {
+            if (!element.IsLoaded)
+            {
+                Changed -= OnChanged;
+            }
+        };
         apply();
     }
 }
