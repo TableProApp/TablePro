@@ -92,6 +92,8 @@ final class ScenePresenter {
     var holdsConnectionRestore: Bool { !restoreHolds.isEmpty }
 
     var isHeldByEditor: Bool { !editorHolds.isEmpty }
+    // The open connection and its database, for the window's title.
+    var windowTitle: String?
 
     @ObservationIgnored private var hasBegunLaunch = false
     @ObservationIgnored private var presentedLaunchSheet = false

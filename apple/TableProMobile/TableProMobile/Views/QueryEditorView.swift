@@ -269,6 +269,9 @@ struct QueryEditorView: View {
             .navigationTitle(isSelecting && !placesResultsInSheet ? selectionTitle : Text("Query"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if !isSelecting || placesResultsInSheet {
+                    SafeModeToolbarItem(level: safeModeLevel)
+                }
                 if !placesResultsInSheet {
                     selectionToolbar
                 }
