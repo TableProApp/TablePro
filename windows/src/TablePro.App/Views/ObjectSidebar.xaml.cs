@@ -332,11 +332,7 @@ public sealed partial class ObjectSidebar : UserControl
         }
 
         OpenRows(node.Children);
-        // Only for a row that just came in, or opening one schema would jump to the shown tab's in another.
-        if (Followed is { } shown && node.Children.Any(folder => folder.Folder?.Objects.Any(shown.Is) == true))
-        {
-            SelectFollowed();
-        }
+        SelectFollowedIn(node);
     }
 
     // A schema can hold tens of thousands of objects, and a culture-aware sort of them would stall the UI thread.
@@ -417,6 +413,7 @@ public sealed partial class ObjectSidebar : UserControl
 
         if (!node.HasUnrealizedChildren)
         {
+            SelectFollowedSoon(node);
             return;
         }
 
@@ -439,6 +436,7 @@ public sealed partial class ObjectSidebar : UserControl
         else
         {
             RealizeFolder(node);
+            SelectFollowedSoon(node);
         }
     }
 

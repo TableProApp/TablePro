@@ -168,7 +168,8 @@ public sealed partial class WorkspaceView : UserControl
             TabContentHost.Child = null;
         }
 
-        Sidebar.Follow(ShownObject.InTree(ActiveTab));
+        // A tab moved here can show another server's rows than the tree lists.
+        Sidebar.Follow(ActiveTab is IPaneContent pane && ReferenceEquals(pane.Share, _share) ? ShownObject.InTree(pane) : null);
     }
 
     // The tab this connection shows when it next comes to the front.
@@ -702,6 +703,8 @@ public sealed partial class WorkspaceView : UserControl
     internal bool CanDuplicate(TabViewItem item) =>
         _tabManager.ContentOf(item) is IPaneContent { Share: { } share } content
         && ReferenceEquals(share, _share)
+        // Until its page is read, a table's page and order are of two reads.
+        && content is not TableTabView { IsRunning: true }
         && content is QueryTabView or TableTabView or DefinitionTabView or KeyTabView or DiagramTabView;
 
     internal void DuplicateTab(TabViewItem item)

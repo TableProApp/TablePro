@@ -223,8 +223,10 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
         // Read once: a later change of the setting is for new tabs, not this one.
         WrapsText = restore?.WrapText ?? settings().GridWrapText;
         var first = TablePage.First(PageSize);
-        _page = first.At((restore?.Offset ?? 0) / first.Size * first.Size);
         _sort = restore?.Sort ?? GridSort.None;
+        // A page cut short leaves the next one between two sizes, where a copy of the tab starts too.
+        var offset = restore?.Offset ?? 0;
+        _page = first.At(restore?.Sort is null ? offset / first.Size * first.Size : offset);
         _filters = filters;
         // A restored filter stays until the user changes it, even when the first read refuses it. A table opened again
         // reads with the filter it last had, as macOS restores and applies it.

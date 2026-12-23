@@ -289,11 +289,12 @@ public sealed class TableTabTests
     public async Task ACopiedTabReadsItsPageInTheOrderOfTheFirst()
     {
         var sort = new GridSort(1, SortDirection.Descending);
-        var copy = New(new SessionTab { Kind = TabKind.Table, Title = "Artist", Table = "Artist", Sort = sort });
+        var copy = New(new SessionTab { Kind = TabKind.Table, Title = "Artist", Table = "Artist", Offset = 200, Sort = sort });
 
         await copy.ShowAsync();
 
         Assert.Equal(new ColumnSort(1, false), _session.Queries[^1].Sort);
+        Assert.Equal(200, _session.Queries[^1].Offset);
         Assert.Equal(sort, copy.ShownSort);
     }
 

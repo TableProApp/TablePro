@@ -152,6 +152,7 @@ public sealed partial class ObjectSidebar
 
         _followed = null;
         ObjectTree.SelectedItem = node;
+        ShowPath(PathOf(node));
         if (ObjectTree.ContainerFromItem(node) is TreeViewItem row)
         {
             row.IsExpanded = true;

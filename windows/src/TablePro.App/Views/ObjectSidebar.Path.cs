@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml.Controls;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using TablePro.Interop;
 
 namespace TablePro.App.Views;
@@ -51,6 +52,20 @@ public sealed partial class ObjectSidebar
         path.Add(new BreadcrumbItem(shown.Name, BreadcrumbPlace.Object, shown.Schema, null));
         ShowPath(path);
     }
+
+    // Only for what just opened, or opening one schema would jump to the shown tab's object in another.
+    private void SelectFollowedIn(ObjectNode opened)
+    {
+        if (Followed is { } shown && FolderOf(shown) is { } folder
+            && (ReferenceEquals(folder, opened) || opened.Children.Contains(folder)))
+        {
+            SelectFollowed();
+        }
+    }
+
+    // The tree makes the rows after it says one is opening.
+    private void SelectFollowedSoon(ObjectNode opened) =>
+        DispatcherQueue.TryEnqueueUi(() => SelectFollowedIn(opened));
 
     private ObjectNode? RowOf(ShownObject shown)
     {
@@ -149,7 +164,9 @@ public sealed partial class ObjectSidebar
             case BreadcrumbItem { Row: { } row }:
                 ObjectFilter.Text = string.Empty;
                 ShowTree();
+                _followed = null;
                 Select(row);
+                ShowPath(PathOf(row));
                 break;
             default:
                 break;
