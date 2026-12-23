@@ -2,48 +2,29 @@ import SwiftUI
 import TableProModels
 import TableProUIModels
 
+// Neutral, as the state is no warning. A bar shows the symbol alone, so a tap says what it means. A menu and not a
+// popover: a popover would close the results sheet that stands over the query editor.
 struct SafeModeToolbarItem: ToolbarContent {
     let level: SafeModeLevel
 
     var body: some ToolbarContent {
         if let badge = SafeModeBadge(level: level, proof: .current) {
             ToolbarItem(placement: .topBarTrailing) {
-                SafeModeBadgeButton(badge: badge, detail: level.presentation.detail)
+                Menu {
+                    Section("Safe Mode") {
+                        // The level in use, checked. A plain Text in a menu is dimmed until it's hard to read.
+                        Toggle(isOn: .constant(true)) {
+                            Text(verbatim: badge.title)
+                            Text(verbatim: level.presentation.detail)
+                        }
+                    }
+                } label: {
+                    Label(badge.title, systemImage: badge.symbolName)
+                }
+                .tint(.primary)
+                // In the label, as a bar button drops an accessibility value.
+                .accessibilityLabel(Text(verbatim: "\(String(localized: "Safe Mode")), \(badge.title)"))
             }
-        }
-    }
-}
-
-// Neutral, as the state is no warning. A bar shows the symbol alone, so a tap says what it means.
-private struct SafeModeBadgeButton: View {
-    let badge: SafeModeBadge
-    let detail: String
-
-    @State private var showsExplanation = false
-
-    var body: some View {
-        Button {
-            showsExplanation = true
-        } label: {
-            Label(badge.title, systemImage: badge.symbolName)
-        }
-        .tint(.primary)
-        .accessibilityLabel(Text("Safe Mode"))
-        .accessibilityValue(Text(verbatim: badge.title))
-        .popover(isPresented: $showsExplanation) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Safe Mode")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text(verbatim: badge.title)
-                    .font(.headline)
-                Text(verbatim: detail)
-                    .font(.subheadline)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(width: 280, alignment: .leading)
-            .padding()
-            .presentationCompactAdaptation(.popover)
         }
     }
 }

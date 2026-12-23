@@ -423,7 +423,8 @@ struct RowGridLineStyle {
 }
 
 // Mixed rather than see-through: a pinned cell in it covers the columns scrolled under it.
-private let selectedRowFill = Color(.systemBackground).mix(with: .accentColor, by: 0.2)
+// In the device space, as the perceptual one leaves a selected row almost black in Dark Mode.
+private let selectedRowFill = Color(.systemBackground).mix(with: .accentColor, by: 0.3, in: .device)
 
 struct RowGridLine<CellMenu: View, RowPreview: View>: View {
     let columns: [ColumnInfo]
