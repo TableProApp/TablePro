@@ -221,6 +221,8 @@ struct InsertRowView: View {
         .menuStyle(.button)
         .buttonStyle(.bordered)
         .accessibilityLabel(Text(String(format: String(localized: "Value for %@"), column.name)))
+        // The label replaces the title, which is where the choice shows.
+        .accessibilityValue(Text(verbatim: stateBadge(for: column)))
     }
 
     @ViewBuilder
