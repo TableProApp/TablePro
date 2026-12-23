@@ -24120,6 +24120,9 @@
     "A profile not on this Mac" : {
 
     },
+    "a program in a terminal" : {
+
+    },
     "A project named “%@” already exists." : {
 
     },
@@ -102316,6 +102319,9 @@
         }
       }
     },
+    "Editing a Sent Message" : {
+
+    },
     "Editor" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -179122,6 +179128,9 @@
     "Open SSH Shell" : {
 
     },
+    "Open SSH shell “%@”" : {
+
+    },
     "Open Structure" : {
       "localizations" : {
         "fr" : {
@@ -192467,6 +192476,9 @@
           }
         }
       }
+    },
+    "Program running in the terminal “%@”" : {
+
     },
     "Progress estimated (%d table(s) could not be counted)" : {
       "extractionState" : "stale",
@@ -224565,6 +224577,9 @@
 
     },
     "Send Values" : {
+
+    },
+    "Sending it replaces the message and the replies after it." : {
 
     },
     "Sending this Mac's environment variables to the server was not approved." : {

@@ -13,6 +13,7 @@ struct ChatComposerView: View {
     let focusRequest: Int
     let mentionCandidates: (String) -> [MentionCandidate]
     let onSubmit: () -> Void
+    var onCancel: () -> Void = {}
     let onAttach: (ContextItem) -> Void
     var acceptsImages = false
     var onAttachImages: ([ChatImageInput]) -> Void = { _ in }
@@ -27,6 +28,7 @@ struct ChatComposerView: View {
             focusRequest: focusRequest,
             mentionCandidates: mentionCandidates,
             onSubmit: onSubmit,
+            onCancel: onCancel,
             onAttach: onAttach,
             onPasteImageData: handlePastedImageData,
             onPasteImageFailed: onImageAttachmentFailed
