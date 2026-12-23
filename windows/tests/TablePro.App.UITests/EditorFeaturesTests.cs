@@ -24,7 +24,7 @@ public sealed partial class ShellTests
         using var app = AppSession.Launch(theme);
 
         app.Find("SettingsButton").AsButton().Invoke();
-        app.Find("SettingsPage");
+        app.ShowSettingsPage("Editor");
         Assert.Equal(ToggleState.Off, app.Find("WordWrapSwitch").Patterns.Toggle.Pattern.ToggleState.Value);
         Assert.Equal(ToggleState.On, app.Find("StatementSwitch").Patterns.Toggle.Pattern.ToggleState.Value);
         Assert.Equal(ToggleState.On, app.Find("FoldingSwitch").Patterns.Toggle.Pattern.ToggleState.Value);

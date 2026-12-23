@@ -48,7 +48,7 @@ public sealed partial class ShellTests
         using var app = AppSession.Launch(theme);
 
         app.Find("SettingsButton").AsButton().Invoke();
-        app.Find("SettingsPage");
+        app.ShowSettingsPage("Assistant");
         var provider = app.Find("AiProviderBox").AsComboBox();
         Assert.Equal("Off", provider.SelectedItem?.Text);
         Assert.True(app.TryFind("AiKeyBox") is null or { IsOffscreen: true });

@@ -133,6 +133,28 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
+    public void TheSettingsListSitsOverThePageInANarrowWindow(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.Find("SettingsButton").AsButton().Invoke();
+        app.ShowSettingsPage("Appearance");
+        var title = app.Find("SettingsPageTitle");
+        Assert.True(title.BoundingRectangle.Left >= app.Find("SettingsPage_Appearance").BoundingRectangle.Right);
+
+        Resize(app.Window, NarrowWidth, 760);
+
+        var over = Retry.WhileFalse(
+            () => AppSession.Holds(() => app.Find("SettingsPageTitle").BoundingRectangle.Top
+                >= app.Find("SettingsPage_Appearance").BoundingRectangle.Bottom),
+            AppSession.Wait,
+            throwOnTimeout: false).Success;
+        app.Screenshot("439-narrow-settings");
+        Assert.True(over);
+        AssertInside(app.Window, app.Find("SettingsPageTitle"), app.Find("ThemeBox"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
     public void TheConnectionFormFitsItsNarrowestWidth(string theme)
     {
         using var app = AppSession.Launch(theme);

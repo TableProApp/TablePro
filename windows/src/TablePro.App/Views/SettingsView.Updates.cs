@@ -18,10 +18,10 @@ public sealed partial class SettingsView
         ShowUpdateState();
     }
 
-    // The Help menu's Check for updates: the section in view, and a check unless one is running or found something.
+    // The Help menu's Check for updates: its page in view, and a check unless one is running or found something.
     public void ShowUpdates(bool check)
     {
-        UpdatesHeader.StartBringIntoView();
+        BringIntoView(UpdatesHeader);
         if (check && _workbench.Updates.State is UpdateState.NotChecked or UpdateState.Current or UpdateState.Failed)
         {
             _ = _workbench.Updates.CheckAsync(_workbench.Settings.UpdateChannel);

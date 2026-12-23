@@ -32,6 +32,13 @@ public sealed class AdaptiveLayoutTests
         Assert.Equal(most, AdaptiveLayout.FilterRulesHeight(height));
 
     [Theory]
+    [InlineData(452, false)]
+    [InlineData(500, false)]
+    [InlineData(976, true)]
+    public void TheSettingsListSitsBesideItsPageOnlyInAWideWindow(double width, bool beside) =>
+        Assert.Equal(beside, AdaptiveLayout.SettingsListBeside(width));
+
+    [Theory]
     [InlineData(544, false)]
     [InlineData(744, true)]
     public void TheFormStatusTakesItsOwnRowInANarrowForm(double width, bool beside) =>
