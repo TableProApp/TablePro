@@ -2,8 +2,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gtk4 as gtk;
-use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::{gio, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use tablepro_storage::{ConnectionTag, SavedConnection};
@@ -133,26 +133,47 @@ impl ManageTagsDialog {
             .activatable(true)
             .build();
         row.add_prefix(&color_dot(tag.color));
-        let delete = gtk::Button::builder()
-            .icon_name(crate::ui::icons::USER_TRASH)
-            .valign(gtk::Align::Center)
-            .build();
-        delete.add_css_class("flat");
-        describe_icon_button(&delete, &crate::i18n::gettext("Delete Tag"), None);
-        row.add_suffix(&delete);
         let (weak, id) = (Rc::downgrade(self), tag.id);
         row.connect_activated(move |_| {
             if let Some(this) = weak.upgrade() {
                 this.edit(id);
             }
         });
-        let (weak, id) = (Rc::downgrade(self), tag.id);
-        delete.connect_clicked(move |_| {
-            if let Some(this) = weak.upgrade() {
-                this.delete(id);
-            }
-        });
+        self.add_menu(&row, tag.id);
         row
+    }
+
+    // No moves: tags are listed by name.
+    fn add_menu(self: &Rc<Self>, row: &adw::ActionRow, id: uuid::Uuid) {
+        let changes = gio::Menu::new();
+        changes.append(Some(&crate::i18n::gettext("_Edit…")), Some("tag.edit"));
+        let removal = gio::Menu::new();
+        removal.append(Some(&crate::i18n::gettext("_Delete…")), Some("tag.delete"));
+        let menu = gio::Menu::new();
+        for section in [&changes, &removal] {
+            menu.append_section(None, section);
+        }
+        let actions = gio::SimpleActionGroup::new();
+        let offered: [(&str, fn(&Rc<Self>, uuid::Uuid)); 2] = [("edit", Self::edit), ("delete", Self::delete)];
+        for (name, run) in offered {
+            let action = gio::SimpleAction::new(name, None);
+            let weak = Rc::downgrade(self);
+            action.connect_activate(move |_, _| {
+                if let Some(this) = weak.upgrade() {
+                    run(&this, id);
+                }
+            });
+            actions.add_action(&action);
+        }
+        row.insert_action_group("tag", Some(&actions));
+        let button = gtk::MenuButton::builder()
+            .icon_name(crate::ui::icons::VIEW_MORE)
+            .menu_model(&menu)
+            .valign(gtk::Align::Center)
+            .build();
+        button.add_css_class("flat");
+        describe_icon_button(&button, &crate::i18n::gettext("Tag Actions"), None);
+        row.add_suffix(&button);
     }
 
     fn create(self: &Rc<Self>) {
@@ -257,6 +278,8 @@ mod tests {
 
     use super::*;
 
+    const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
     fn tag(name: &str) -> ConnectionTag {
         ConnectionTag::new(ConnectionTagName::new(name).expect("a tag name"), ConnectionColor::Red)
     }
@@ -344,6 +367,36 @@ mod tests {
         list.apply(ready(Vec::new(), vec![tag("acme")]));
 
         assert!(manage.rows().is_empty(), "a closed dialog still followed the list");
+    }
+
+    #[gtk4::test]
+    fn a_tags_menu_asks_before_it_deletes() {
+        let _ = adw::init();
+        let (list, _dir) = list();
+        let production = tag("production");
+        list.apply(ready(Vec::new(), vec![production.clone()]));
+        let (sender, mut receiver) = crate::runtime::input_queue::<SessionWindowInput>();
+        let manage = ManageTagsDialog::new(list, sender);
+        let window = crate::test_support::OwnedWindow::presented(adw::Window::new());
+        manage.dialog.present(Some(&*window));
+
+        let row = manage.rows.borrow()[0].clone();
+        WidgetExt::activate_action(&row, "tag.delete", None).expect("Delete… in the menu");
+        let mut asking = None;
+        crate::test_support::wait_until(WAIT, || {
+            asking = crate::workspace::visible_alert(&*window);
+            asking.is_some()
+        })
+        .expect("the question");
+        crate::test_support::respond(&asking.expect("the question"), DELETE);
+
+        let mut sent = None;
+        crate::test_support::wait_until(WAIT, || {
+            sent = receiver.try_recv().ok();
+            sent.is_some()
+        })
+        .expect("the delete");
+        assert!(matches!(sent, Some(SessionWindowInput::DeleteTag(id)) if id == production.id));
     }
 
     #[gtk4::test]

@@ -38,7 +38,7 @@ fn template_classes() -> Vec<glib::Type> {
         session_window::ConnectingPage::static_type(),
         session_window::PickerPage::static_type(),
         PreferencesDialog::static_type(),
-        preferences_dialog::DataBrowserGroup::static_type(),
+        preferences_dialog::AiPage::static_type(),
         preferences_dialog::EditorPage::static_type(),
         preferences_dialog::GeneralPage::static_type(),
         preferences_dialog::GridPage::static_type(),

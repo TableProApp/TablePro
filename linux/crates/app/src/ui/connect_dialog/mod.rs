@@ -446,6 +446,7 @@ impl ConnectDialog {
                 FormField::DnsSeedList => imp.seed_list_row.get().upcast(),
                 FormField::MoreHosts => imp.more_hosts_row.get().upcast(),
                 FormField::AuthDatabase => imp.auth_database_row.get().upcast(),
+                FormField::AiPolicy => imp.ai_policy_row.get().upcast(),
                 _ => imp.host_row.get().upcast(),
             };
             row.grab_focus();

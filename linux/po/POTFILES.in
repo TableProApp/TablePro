@@ -510,6 +510,7 @@ crates/app/src/ui/key_tab/key_summary.rs
 crates/app/src/ui/key_tab/mod.rs
 crates/app/src/ui/key_tab/tests.rs
 crates/app/src/ui/library_drag.rs
+crates/app/src/ui/loading_page.rs
 crates/app/src/ui/menu_label.rs
 crates/app/src/ui/mod.rs
 crates/app/src/ui/name_entry.rs
@@ -528,14 +529,13 @@ crates/app/src/ui/preferences_dialog/account_page.rs
 crates/app/src/ui/preferences_dialog/account_server.rs
 crates/app/src/ui/preferences_dialog/account_view.rs
 crates/app/src/ui/preferences_dialog/ai_page.rs
-crates/app/src/ui/preferences_dialog/data_browser_group.rs
 crates/app/src/ui/preferences_dialog/device_limit_dialog.rs
 crates/app/src/ui/preferences_dialog/editor_page.rs
 crates/app/src/ui/preferences_dialog/general_page.rs
 crates/app/src/ui/preferences_dialog/grid_page.rs
 crates/app/src/ui/preferences_dialog/history_group.rs
 crates/app/src/ui/preferences_dialog/imp.rs
-crates/app/src/ui/preferences_dialog/mcp_page.rs
+crates/app/src/ui/preferences_dialog/mcp_group.rs
 crates/app/src/ui/preferences_dialog/mod.rs
 crates/app/src/ui/projects/manage_projects_dialog.rs
 crates/app/src/ui/projects/mod.rs
@@ -548,6 +548,7 @@ crates/app/src/ui/quick_open/query_source.rs
 crates/app/src/ui/quick_open/search_index.rs
 crates/app/src/ui/quick_open/tests.rs
 crates/app/src/ui/quick_open/tests/queries.rs
+crates/app/src/ui/reorder.rs
 crates/app/src/ui/result_pane/mod.rs
 crates/app/src/ui/result_pane/result_limit_banner.rs
 crates/app/src/ui/result_pane/result_set_view.rs
@@ -880,13 +881,12 @@ data/resources/ui/pending-changes-bar.ui
 data/resources/ui/picker-page.ui
 data/resources/ui/preferences-account-page.ui
 data/resources/ui/preferences-ai-page.ui
-data/resources/ui/preferences-data-browser-group.ui
 data/resources/ui/preferences-dialog.ui
 data/resources/ui/preferences-editor-page.ui
 data/resources/ui/preferences-general-page.ui
 data/resources/ui/preferences-grid-page.ui
 data/resources/ui/preferences-history-group.ui
-data/resources/ui/preferences-mcp-page.ui
+data/resources/ui/preferences-mcp-group.ui
 data/resources/ui/results-pane.ui
 data/resources/ui/row-detail-pane.ui
 data/resources/ui/saved-queries-dialog.ui

@@ -23,34 +23,24 @@
               <object class="GtkStackPage">
                 <property name="name">loading</property>
                 <property name="child">
-                  <object class="GtkBox">
-                    <property name="orientation">vertical</property>
-                    <property name="spacing">12</property>
-                    <property name="halign">center</property>
-                    <property name="valign">center</property>
-                    <property name="vexpand">true</property>
-                    <child>
-                      <object class="AdwSpinner">
-                        <property name="width-request">48</property>
-                        <property name="height-request">48</property>
+                  <object class="AdwStatusPage" id="loading_page">
+                    <property name="paintable">
+                      <object class="AdwSpinnerPaintable">
+                        <property name="widget">loading_page</property>
                       </object>
-                    </child>
-                    <child>
-                      <object class="GtkLabel">
-                        <property name="label" translatable="yes">Loading structure…</property>
+                    </property>
+                    <property name="title" translatable="yes">Loading Structure</property>
+                    <property name="description" translatable="yes">Reading columns, indexes, and foreign keys…</property>
+                    <property name="child">
+                      <object class="GtkButton" id="stop_loading_button">
+                        <property name="label" translatable="yes">_Stop</property>
+                        <property name="use-underline">true</property>
+                        <property name="halign">center</property>
                         <style>
-                          <class name="title-2"/>
+                          <class name="pill"/>
                         </style>
                       </object>
-                    </child>
-                    <child>
-                      <object class="GtkLabel">
-                        <property name="label" translatable="yes">Reading columns, indexes, and foreign keys…</property>
-                        <style>
-                          <class name="dim-label"/>
-                        </style>
-                      </object>
-                    </child>
+                    </property>
                   </object>
                 </property>
               </object>

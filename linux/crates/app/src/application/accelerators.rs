@@ -107,7 +107,7 @@ pub const ACCELERATORS: &[Accelerator] = &[
     application("win.quick-open", &["<Primary><Shift>o"], General),
     component(QuickOpen, "quick-open.next", &["Down"], Unlisted),
     component(QuickOpen, "quick-open.previous", &["Up"], Unlisted),
-    component(QuickOpen, "quick-open.structure", &["<Primary>Return"], Unlisted),
+    component(QuickOpen, "quick-open.structure", &["<Primary>Return"], Listed(General)),
     // As in GIMP and Inkscape.
     application("win.export-results", &["<Primary><Shift>e"], General),
     // As in GNOME Files.
@@ -177,21 +177,22 @@ pub const ACCELERATORS: &[Accelerator] = &[
         &["<Primary><Shift>z", "<Primary>y"],
         Listed(BrowseTable),
     ),
-    // GtkListBase binds Page Up and Page Down with no modifier, Ctrl,
-    // Shift and Ctrl+Shift to move within the rows on screen, so paging
-    // takes Alt, which no widget in the tab binds.
+    // GtkListBase and AdwTabView bind Page Up and Page Down with every
+    // modifier but Alt, which an application leaves to the desktop, and
+    // Shift changes the key a comma or a bracket sends. B and M lie on
+    // either side of N, back and forward.
     local(
         BrowseTab,
         BUBBLE,
         "browse.previous-page",
-        &["<Alt>Page_Up"],
+        &["<Primary><Shift>b"],
         Listed(BrowseTable),
     ),
     local(
         BrowseTab,
         BUBBLE,
         "browse.next-page",
-        &["<Alt>Page_Down"],
+        &["<Primary><Shift>m"],
         Listed(BrowseTable),
     ),
     stock("list.select-all", &["<Primary>a"], Listed(BrowseTable)),
@@ -252,18 +253,20 @@ pub const ACCELERATORS: &[Accelerator] = &[
         &["<Shift><Alt>Left"],
         Listed(DataGrid),
     ),
+    // Taken before GtkListBase, which extends the selection to a cell with
+    // them. An open editor turns the action off and keeps the keys for text.
     local(
         GridCell,
         CAPTURE,
         "grid.move-column-left",
-        &["<Alt>Left"],
+        &["<Primary><Shift>Left"],
         Listed(DataGrid),
     ),
     local(
         GridCell,
         CAPTURE,
         "grid.move-column-right",
-        &["<Alt>Right"],
+        &["<Primary><Shift>Right"],
         Listed(DataGrid),
     ),
     local(Grid, BUBBLE, "grid.insert-row", &["<Primary>n"], Listed(DataGrid)),
@@ -852,6 +855,25 @@ mod tests {
                         panic!("{accel} is both {other} and {}", entry.action);
                     }
                 }
+            }
+        }
+    }
+
+    #[gtk4::test]
+    fn moving_a_column_and_a_page_leave_alt_to_the_desktop() {
+        let ctrl_shift = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
+        for action in [
+            "grid.move-column-left",
+            "grid.move-column-right",
+            "browse.previous-page",
+            "browse.next-page",
+        ] {
+            let entry = ACCELERATORS
+                .iter()
+                .find(|entry| entry.action == action)
+                .unwrap_or_else(|| panic!("{action} is not in the table"));
+            for accel in entry.triggers {
+                assert_eq!(keystroke(accel).1, ctrl_shift, "{accel} of {action}");
             }
         }
     }

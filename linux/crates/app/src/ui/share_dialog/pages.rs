@@ -11,6 +11,7 @@ use super::form::add_targets;
 use super::sheet_view::{self, SheetPage};
 use crate::i18n::{gettext, gettext_f};
 use crate::ui::icons;
+use crate::ui::loading_page::loading_page;
 
 // The page, and what takes the focus when it shows.
 pub(super) fn page_widget(dialog: &ShareDialog, page: &SheetPage) -> (gtk::Widget, Option<gtk::Widget>) {
@@ -37,14 +38,12 @@ pub(super) fn page_widget(dialog: &ShareDialog, page: &SheetPage) -> (gtk::Widge
                 Some(waiting.upcast()),
             )
         }
-        SheetPage::Loading | SheetPage::Form => adw::Spinner::builder()
-            .width_request(32)
-            .height_request(32)
-            .halign(gtk::Align::Center)
-            .valign(gtk::Align::Center)
-            .vexpand(true)
-            .build()
-            .upcast(),
+        SheetPage::Loading | SheetPage::Form => {
+            let loading = loading_page(&gettext("Loading Share Options"));
+            loading.set_vexpand(true);
+            loading.add_css_class("compact");
+            loading.upcast()
+        }
         SheetPage::Failed(message) => status(
             icons::NETWORK_ERROR,
             "",

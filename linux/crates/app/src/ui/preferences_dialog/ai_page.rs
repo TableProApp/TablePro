@@ -12,6 +12,7 @@ use secrecy::SecretString;
 use tablepro_core::AiProvider;
 use tablepro_linux_platform::settings::keys;
 
+use super::mcp_group::McpGroup;
 use crate::services::ai_service::{AiService, AiSetupError, ModelListing};
 use crate::services::secret_save_report::SecretSaveReport;
 
@@ -63,6 +64,8 @@ mod imp {
         pub editor_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
         pub suggestions_row: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub mcp_group: TemplateChild<McpGroup>,
         pub(super) service: RefCell<Option<AiService>>,
         /// Set while the page writes its own rows, so their change
         /// handlers do not write the value back.
@@ -83,6 +86,7 @@ mod imp {
         type ParentType = adw::PreferencesPage;
 
         fn class_init(klass: &mut Self::Class) {
+            McpGroup::ensure_type();
             klass.bind_template();
         }
 
@@ -92,6 +96,13 @@ mod imp {
     }
 
     impl ObjectImpl for AiPage {
+        fn constructed(&self) {
+            self.parent_constructed();
+            for group in self.mcp_group.client_groups() {
+                self.obj().add(&group);
+            }
+        }
+
         fn dispose(&self) {
             for work in [self.key_work.take(), self.models_work.take()].into_iter().flatten() {
                 work.abort();
@@ -115,8 +126,8 @@ mod imp {
 }
 
 glib::wrapper! {
-    /// The AI page: the provider, its address, key and model, and the
-    /// editor's suggestions.
+    /// The AI page: the provider, its address, key and model, the
+    /// editor's suggestions, and the MCP server for other AI clients.
     pub struct AiPage(ObjectSubclass<imp::AiPage>)
         @extends adw::PreferencesPage, gtk4::Widget,
         @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
@@ -143,6 +154,10 @@ impl AiPage {
         imp.service.replace(Some(service));
         self.show_settings();
         self.connect_rows();
+    }
+
+    pub(super) fn mcp_group(&self) -> McpGroup {
+        self.imp().mcp_group.get()
     }
 
     /// AdwPreferencesDialog owns the toast overlay, so the page hands its

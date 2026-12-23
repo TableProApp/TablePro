@@ -165,5 +165,8 @@
         </child>
       </object>
     </child>
+    <child>
+      <object class="TableProMcpGroup" id="mcp_group"/>
+    </child>
   </template>
 </interface>
