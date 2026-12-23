@@ -92145,6 +92145,9 @@
         }
       }
     },
+    "Delete Profile…" : {
+
+    },
     "Delete Project…" : {
 
     },
@@ -105130,6 +105133,9 @@
           }
         }
       }
+    },
+    "Enter Here" : {
+
     },
     "Enter it again" : {
       "localizations" : {
@@ -161660,6 +161666,9 @@
         }
       }
     },
+    "No Address" : {
+
+    },
     "No AI Provider" : {
 
     },
@@ -204832,6 +204841,9 @@
         }
       }
     },
+    "Remove the selected jump hosts" : {
+
+    },
     "Remove Their Seats First" : {
 
     },
@@ -205428,6 +205440,9 @@
 
     },
     "Rename Tab" : {
+
+    },
+    "Rename Tag" : {
 
     },
     "Rename Tag “%@”" : {
@@ -259096,6 +259111,9 @@
 
     },
     "The changes to “%@” can't be saved yet." : {
+
+    },
+    "The changes to this profile aren't saved." : {
 
     },
     "The changes were edited while the save was checking other tables. Save again to include them." : {
