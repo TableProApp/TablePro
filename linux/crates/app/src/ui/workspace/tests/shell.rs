@@ -475,11 +475,17 @@ fn primary_menu_has_no_quit() {
         "app.manage-shared-links",
         "app.preferences",
         "app.shortcuts",
+        "app.help",
         "app.support",
         "app.about",
     ] {
         assert!(actions.iter().any(|action| action == expected), "{expected} is missing");
     }
+    assert_eq!(
+        &actions[actions.len().saturating_sub(4)..],
+        ["app.preferences", "app.shortcuts", "app.help", "app.about"],
+        "the main menu does not end with Preferences, Keyboard Shortcuts, Help and About TablePro"
+    );
     assert!(!actions.iter().any(|action| action == "app.quit"), "the menu has Quit");
     assert!(
         test.app.menu_by_id("tab_overview_menu").is_some(),
@@ -518,8 +524,8 @@ fn application_and_session_commands_have_separate_native_menus() {
     let primary = test.app.menu_by_id("primary_menu").expect("the primary menu");
     let mut app_actions = Vec::new();
     collect_actions(primary.upcast_ref(), &mut app_actions);
-    // New Project… and Manage Projects…, and the radio item of All Connections above them.
-    assert_eq!(app_actions.len(), 16);
+    // The Project submenu's New Project…, and the radio item of All Connections above it, are two of them.
+    assert_eq!(app_actions.len(), 17);
     assert!(
         app_actions.iter().any(|action| action == "win.setup-guide"),
         "the menu has the Setup Guide"

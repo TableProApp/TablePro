@@ -82,6 +82,7 @@ fn more_menu(page_sizes: &[u64]) -> gio::Menu {
     actions.append(Some(&gettext("Col_umns…")), Some("grid.columns"));
     actions.append(Some(&gettext("_Highlight Rules…")), Some("grid.highlight-rules"));
     actions.append_item(&export_item());
+    actions.append(Some(&gettext("_Share Result…")), Some("grid.share"));
     actions.append(Some(&gettext("_Count Rows")), Some("browse.count-rows"));
     let rows = gio::Menu::new();
     rows.append(Some(&gettext("_Insert Row")), Some("grid.insert-row"));
@@ -106,6 +107,7 @@ fn options_menu(page_sizes: &[u64]) -> gio::Menu {
     actions.append(Some(&gettext("Col_umns…")), Some("grid.columns"));
     actions.append(Some(&gettext("_Highlight Rules…")), Some("grid.highlight-rules"));
     actions.append_item(&export_item());
+    actions.append(Some(&gettext("_Share Result…")), Some("grid.share"));
     let view = gio::Menu::new();
     view.append(Some(&gettext("_Wrap Text")), Some("grid.wrap-text"));
     let menu = gio::Menu::new();
@@ -382,6 +384,7 @@ mod tests {
             "grid.columns",
             "grid.highlight-rules",
             "browse.export",
+            "grid.share",
             "grid.wrap-text",
             "browse.page-size",
         ] {

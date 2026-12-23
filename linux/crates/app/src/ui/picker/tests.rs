@@ -494,7 +494,7 @@ fn move_to_project_is_offered_to_an_ungrouped_connection_and_a_top_level_group_o
             .collect()
     };
     let choices = vec![
-        ("_No Project".to_owned(), Some(String::new())),
+        ("No Proje_ct".to_owned(), Some(String::new())),
         ("Acme".to_owned(), Some(acme.id.to_string())),
     ];
 

@@ -2012,6 +2012,10 @@ msgid "Highlighted gray"
 msgstr "Tô sáng màu xám"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
+msgid "Set _Value"
+msgstr "Đặt g_iá trị"
+
+#: crates/app/src/ui/data_grid/grid_menu.rs
 #: data/resources/ui/row-detail-pane.ui
 msgid "Set _to Empty"
 msgstr "Đặt thành rỗn_g"
@@ -2035,6 +2039,10 @@ msgid "_Edit Cell"
 msgstr "Sử_a ô"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
+msgid "For a Spreadsheet"
+msgstr "Cho bảng tính"
+
+#: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "_Rows"
 msgstr "Dòn_g"
 
@@ -2051,6 +2059,10 @@ msgid "CSV With _Headers"
 msgstr "C_SV kèm tiêu đề"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
+msgid "For Code"
+msgstr "Cho mã nguồn"
+
+#: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "_JSON"
 msgstr "_JSON"
 
@@ -2059,12 +2071,20 @@ msgid "JSON _Lines"
 msgstr "JSON _Lines"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
+msgid "For a Document"
+msgstr "Cho tài liệu"
+
+#: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "_Markdown"
 msgstr "Ma_rkdown"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "_Text Table"
 msgstr "Bảng _văn bản"
+
+#: crates/app/src/ui/data_grid/grid_menu.rs
+msgid "For SQL"
+msgstr "Cho SQL"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "_IN Clause"
@@ -2083,10 +2103,6 @@ msgid "INSERT Without Generated _Keys"
 msgstr "INSERT không có _khóa tự sinh"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
-msgid "Column _Name"
-msgstr "_Tên cột"
-
-#: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "_Copy"
 msgstr "Sao c_hép"
 
@@ -2099,20 +2115,16 @@ msgid "_Filter by Value"
 msgstr "_Lọc theo giá trị"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
-msgid "Exclude _Value"
-msgstr "Loại trừ _giá trị"
+msgid "E_xclude Value"
+msgstr "Loại t_rừ giá trị"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "Show Row as _JSON"
 msgstr "Hiện dòng dạng _JSON"
 
-#: crates/app/src/ui/data_grid/grid_menu.rs
-msgid "E_xport…"
-msgstr "Xuấ_t…"
-
-#: crates/app/src/ui/data_grid/grid_menu.rs
+#: crates/app/src/ui/browse_tab/layout.rs
 msgid "_Share Result…"
-msgstr "Chia sẻ kết _quả…"
+msgstr "Chia _sẻ kết quả…"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
 #: crates/app/src/ui/picker/connection_menu.rs
@@ -2159,7 +2171,7 @@ msgstr "_Cột"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "Copy Column _Name"
-msgstr "Sao chép tên _cột"
+msgstr "S_ao chép tên cột"
 
 #: crates/app/src/ui/data_grid/grid_menu.rs
 msgid "Select _All Rows"
@@ -7066,20 +7078,20 @@ msgid "_Edit…"
 msgstr "Sử_a…"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "Colo_r"
-msgstr "_Màu"
+msgid "O_rganize"
+msgstr "_Sắp xếp"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "Tag_s"
-msgstr "_Thẻ"
+msgid "Move to Project"
+msgstr "Chuyển vào dự án"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "_Move to Group"
-msgstr "_Di chuyển vào nhóm"
+msgid "Move to Group"
+msgstr "Chuyển vào nhóm"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "Dele_te…"
-msgstr "_Xóa…"
+msgid "Dele_te Connection…"
+msgstr "_Xóa kết nối…"
 
 #: crates/app/src/ui/picker/connection_menu.rs
 msgid "Remove from F_avorites"
@@ -7090,20 +7102,20 @@ msgid "_Add to Favorites"
 msgstr "_Thêm vào yêu thích"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "Move U_p"
-msgstr "Chuyển _lên"
+msgid "Mo_ve Up"
+msgstr "Chu_yển lên"
 
 #: crates/app/src/ui/picker/connection_menu.rs
 msgid "Move Do_wn"
-msgstr "Chuyển _xuống"
+msgstr "Chuyển x_uống"
 
 #: crates/app/src/ui/picker/connection_menu.rs
 msgid "_No Color"
 msgstr "_Không màu"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "_No Group"
-msgstr "_Không nhóm"
+msgid "No Gro_up"
+msgstr "Không _nhóm"
 
 #: crates/app/src/ui/picker/connection_menu.rs
 #: crates/app/src/ui/picker/group_menu.rs data/resources/gtk/menus.ui
@@ -7111,8 +7123,12 @@ msgid "New _Group…"
 msgstr "_Nhóm mới…"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "_New Tag…"
-msgstr "_Thẻ mới…"
+msgid "New T_ag…"
+msgstr "Thẻ _mới…"
+
+#: crates/app/src/ui/picker/connection_menu.rs
+msgid "N_ew Group…"
+msgstr "Nhóm mớ_i…"
 
 #: crates/app/src/ui/picker/connection_menu.rs data/resources/gtk/menus.ui
 msgid "_Manage Tags…"
@@ -11095,6 +11111,10 @@ msgid "New _Keyspace…"
 msgstr "_Keyspace mới…"
 
 #: crates/app/src/ui/workspace/sidebar/tree_menu.rs
+msgid "_New"
+msgstr "Mớ_i"
+
+#: crates/app/src/ui/workspace/sidebar/tree_menu.rs
 #, rust-format
 msgid "Open _in {client}"
 msgstr "Mở t_rong {client}"
@@ -12528,6 +12548,10 @@ msgid "_Export Connections…"
 msgstr "_Xuất kết nối…"
 
 #: data/resources/gtk/menus.ui
+msgid "Manage Pr_ojects…"
+msgstr "Q_uản lý dự án…"
+
+#: data/resources/gtk/menus.ui
 msgid "Manage Shared _Links…"
 msgstr "Quản lý _liên kết chia sẻ…"
 
@@ -12538,6 +12562,10 @@ msgstr "_Tùy chỉnh"
 #: data/resources/gtk/menus.ui
 msgid "_Keyboard Shortcuts"
 msgstr "_Phím tắt"
+
+#: data/resources/gtk/menus.ui
+msgid "_Help"
+msgstr "T_rợ giúp"
 
 #: data/resources/gtk/menus.ui
 msgid "_About TablePro"
@@ -13962,12 +13990,16 @@ msgid "_Open SQL File…"
 msgstr "Mở tệp _SQL…"
 
 #: data/resources/ui/sql-editor.ui
-msgid "Save _As…"
-msgstr "Lư_u thành…"
+msgid "_Save to File"
+msgstr "_Lưu vào tệp"
 
 #: data/resources/ui/sql-editor.ui
-msgid "Save _Query…"
-msgstr "Lưu t_ruy vấn…"
+msgid "Save to File _As…"
+msgstr "Lư_u vào tệp khác…"
+
+#: data/resources/ui/sql-editor.ui
+msgid "Save as Saved _Query…"
+msgstr "Lưu thành truy _vấn đã lưu…"
 
 #: data/resources/ui/sql-editor.ui
 msgid "E_xport Results…"
@@ -14583,8 +14615,8 @@ msgid "Move to Pro_ject"
 msgstr "Chuyển vào _dự án"
 
 #: crates/app/src/ui/picker/connection_menu.rs
-msgid "_No Project"
-msgstr "_Không có dự án"
+msgid "No Proje_ct"
+msgstr "Không thuộc dự án nà_o"
 
 #: crates/app/src/ui/projects/manage_projects_dialog.rs
 #: crates/app/src/ui/projects/project_name_dialog.rs
