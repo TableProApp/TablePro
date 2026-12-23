@@ -7,6 +7,7 @@ use gtk4::subclass::prelude::ObjectSubclassIsExt;
 use libadwaita as adw;
 use tablepro_core::{ColumnInfo, DriverError, LossPhase, QueryResult, Value};
 use tablepro_test_support::{CallCounters, FakeReply};
+use tokio_util::sync::CancellationToken;
 
 use super::super::{GridInput, PagingInput};
 use super::{
@@ -175,6 +176,43 @@ fn first_load_failure_shows_error_page_with_try_again() {
 
     wait_until(WAIT, || harness.shown() == text(&["back"])).expect("Try Again read the page");
     assert_eq!(harness.visible_page().as_deref(), Some("grid"));
+}
+
+#[gtk4::test]
+fn stop_ends_the_first_read_and_try_again_reads_the_page() {
+    let mut script = serving_table();
+    let release = CancellationToken::new();
+    script
+        .query_bound
+        .once(FakeReply::UntilReleased {
+            release: release.clone(),
+            outcome: Ok(rows(&["late"])),
+        })
+        .always(FakeReply::ok(rows(&["back"])));
+    let harness = Harness::open(script, []);
+    wait_until(WAIT, || {
+        CallCounters::get(&harness.connection.counters().query_bound) == 1
+    })
+    .expect("the page asked for");
+    assert_eq!(harness.visible_page().as_deref(), Some("loading"));
+    let imp = harness.tab().imp();
+
+    imp.stop_button.emit_clicked();
+
+    wait_until(WAIT, || harness.visible_page().as_deref() == Some("error")).expect("the tab says the read stopped");
+    assert_eq!(imp.error_page.title(), "Reading Stopped");
+    assert!(!harness.tab().is_loading());
+    release.cancel();
+    drain_main_context();
+    assert_eq!(
+        harness.visible_page().as_deref(),
+        Some("error"),
+        "a stopped read landed"
+    );
+
+    imp.retry_button.emit_clicked();
+
+    wait_until(WAIT, || harness.shown() == text(&["back"])).expect("Try Again read the page");
 }
 
 #[gtk4::test]

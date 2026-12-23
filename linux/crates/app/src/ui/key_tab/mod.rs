@@ -139,13 +139,8 @@ impl KeyTab {
         let stack = gtk::Stack::new();
         stack.set_vexpand(true);
         root.append(&stack);
-        let spinner = adw::Spinner::builder()
-            .halign(gtk::Align::Center)
-            .valign(gtk::Align::Center)
-            .width_request(32)
-            .height_request(32)
-            .build();
-        stack.add_named(&spinner, Some(LOADING));
+        let loading = crate::ui::loading_page::loading_page(&crate::i18n::gettext("Loading Key"));
+        stack.add_named(&loading, Some(LOADING));
         let error = adw::StatusPage::builder()
             .icon_name(crate::ui::icons::DIALOG_ERROR)
             .title(crate::i18n::gettext("Could Not Read the Key"))

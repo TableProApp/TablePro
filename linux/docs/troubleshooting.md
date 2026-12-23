@@ -30,7 +30,7 @@ Saved passwords are listed in Seahorse as `TablePro database password for …`, 
 
 ### MCP and AI keys cannot be saved or loaded
 
-**Preferences > MCP > Enable MCP Server** needs a saved access token. **Preferences > AI** needs the saved API key for a provider that requires one. Entering a database password at each connect does not restore either feature.
+**Preferences > AI > Enable MCP Server** needs a saved access token. The assistant's provider, set in **Preferences > AI**, needs its saved API key where it requires one. Entering a database password at each connect does not restore either feature.
 
 - If no keyring service is available, set one up as above. Inside Flatpak, check the [Secret portal](#flatpak-connections). Quit and reopen TablePro after fixing the service.
 - If the keyring is locked, unlock it in the desktop's keyring manager. Retry the setting and accept the unlock prompt. A dismissed prompt does not mean the key was deleted.

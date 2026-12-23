@@ -339,7 +339,7 @@ fn a_safe_mode_level_goes_to_the_session_it_was_picked_for() {
         .expect("the header to keep naming the other session");
     shell.tab_view().set_selected_page(&first_tab);
     wait_until(WAIT, || {
-        button.tooltip_text().as_deref() == Some("Safe Mode: Confirm Writes")
+        button.tooltip_text().as_deref() == Some("Safe Mode: Ask First")
     })
     .expect("the header to follow the selected session");
     assert_eq!(super::ticked_level(&test).as_deref(), Some("confirm-writes"));

@@ -15,7 +15,9 @@ use tablepro_session::runtime::Tasks;
 use super::browse_tab_widgets::BrowseTabWidgets;
 use super::pager_bar::PagerRequest;
 use super::pending_changes_bar::PendingChangesRequest;
-use super::{BrowseTab, BrowseTabInput, GridInput, PAGE_SIZE_OPTIONS, PagingInput, SaveInput, loading_description};
+use super::{
+    BrowseTab, BrowseTabInput, DataInput, GridInput, PAGE_SIZE_OPTIONS, PagingInput, SaveInput, loading_description,
+};
 use crate::i18n::gettext;
 use crate::persistence::ColumnLayoutStore;
 use crate::services::tab_tracker_handle::TabTrackerHandle;
@@ -295,6 +297,8 @@ fn connect_controls(tab: &BrowseTab) {
     }
     let retry = sender(tab, || PagingInput::Refresh);
     imp.retry_button.connect_clicked(move |_| retry());
+    let stop = sender(tab, || DataInput::Stop);
+    imp.stop_button.connect_clicked(move |_| stop());
 }
 
 /// The top-bar slot draws a thin strip even when every banner in it is

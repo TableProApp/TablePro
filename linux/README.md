@@ -557,7 +557,7 @@ The assistant reads no rows: the structure comes from the catalog, and a stateme
 
 ## MCP server
 
-MCP clients on this computer, such as Claude Code, can use your saved connections through TablePro ([ADR 0022](docs/decisions/0022-ai-assistant-and-mcp-server.md)). The server is off until you turn on **Preferences > MCP > Enable MCP Server**, and runs while TablePro is open. It listens on `127.0.0.1` only, on port 23508 unless you change it there, and answers only programs running as your user: another account on the computer is refused even with the access token.
+MCP clients on this computer, such as Claude Code, can use your saved connections through TablePro ([ADR 0022](docs/decisions/0022-ai-assistant-and-mcp-server.md)). The server is off until you turn on **Preferences > AI > Enable MCP Server**, and runs while TablePro is open. It listens on `127.0.0.1` only, on port 23508 unless you change it there, and answers only programs running as your user: another account on the computer is refused even with the access token.
 
 **Clients** on that page lists the clients TablePro knows, the ones set up or found on this computer first, each with its state, such as Not set up, Set up, or set up with an old access token:
 

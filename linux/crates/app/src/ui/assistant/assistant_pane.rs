@@ -11,6 +11,7 @@ use gtk4::subclass::prelude::*;
 use libadwaita as adw;
 use tablepro_ai::{ChatRequest, ReplyEnd, ReplyEvent, StopReason};
 use tablepro_linux_platform::settings::keys;
+use tablepro_session::SessionKey;
 use tokio_util::sync::CancellationToken;
 
 use super::AssistantRequest;
@@ -48,6 +49,8 @@ mod imp {
         pub stack: TemplateChild<gtk::Stack>,
         #[template_child]
         pub conversation_stack: TemplateChild<gtk::Stack>,
+        #[template_child]
+        pub edit_connection_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub empty_page: TemplateChild<adw::StatusPage>,
         #[template_child]
@@ -193,6 +196,14 @@ impl AssistantPane {
         self.imp().settings_watch.replace(watches);
         self.imp().hooks.replace(Some(hooks));
         self.refresh();
+    }
+
+    /// What the button beside "Off for This Connection" edits.
+    pub(crate) fn set_connection(&self, key: &SessionKey) {
+        let button = &self.imp().edit_connection_button;
+        // The target first, or GTK warns that the action takes one.
+        button.set_action_target_value(Some(&crate::ui::session_target::to_variant(key)));
+        button.set_action_name(Some("win.edit-assistant-setting"));
     }
 
     /// Show what the assistant can do here now: off, kept from this

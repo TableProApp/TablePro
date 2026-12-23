@@ -69,6 +69,8 @@ pub struct StructureTab {
     #[template_child]
     pub error_status: TemplateChild<adw::StatusPage>,
     #[template_child]
+    pub stop_loading_button: TemplateChild<gtk::Button>,
+    #[template_child]
     pub retry_button: TemplateChild<gtk::Button>,
     #[template_child]
     pub pending_label: TemplateChild<gtk::Label>,

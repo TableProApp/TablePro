@@ -18,6 +18,7 @@ use tablepro_core::meta::{ObjectInfo, ObjectKind, TableRef};
 use tablepro_core::{ColumnInfo, DriverError, LossPhase, ServerInfo};
 use tablepro_session::fakes::FakeEstablish;
 use tablepro_test_support::{CallCounters, ConnectionScript, FakeReply};
+use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::test_support::{
@@ -656,6 +657,28 @@ fn structure_first_load_failure_shows_error_page() {
     assert!(imp.retry_button.is_visible());
     assert!(!banner(&harness).is_revealed());
     assert!(!harness.tab().is_loading());
+}
+
+#[gtk4::test]
+fn stop_ends_the_first_read_of_the_structure() {
+    let mut script = ConnectionScript::default();
+    let release = CancellationToken::new();
+    script.fetch_table_definition.always(FakeReply::UntilReleased {
+        release: release.clone(),
+        outcome: Ok(definition("id")),
+    });
+    let harness = Harness::open(StructureMode::Edit, script, []);
+    wait_until(WAIT, || harness.tab().is_loading()).expect("the read to start");
+    let imp = harness.tab().imp();
+
+    imp.stop_loading_button.emit_clicked();
+
+    wait_until(WAIT, || harness.page().as_deref() == Some("error")).expect("the tab says the read stopped");
+    assert_eq!(imp.error_status.title(), "Reading Stopped");
+    assert!(!harness.tab().is_loading());
+    release.cancel();
+    drain_main_context();
+    assert_eq!(harness.page().as_deref(), Some("error"), "a stopped read landed");
 }
 
 #[gtk4::test]

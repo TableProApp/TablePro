@@ -67,6 +67,7 @@ pub(super) fn build(
     StructureTabWidgets {
         inner_stack: imp.inner_stack.get(),
         error_status: imp.error_status.get(),
+        retry_button: imp.retry_button.get(),
         stale_banner,
         name_entry: imp.name_entry.get(),
         name_row: imp.name_row.get(),
@@ -165,6 +166,9 @@ fn load_pages(tab: &StructureTab, mode: StructureMode) -> StaleBanner {
     let sender = tab.sender();
     imp.retry_button
         .connect_clicked(move |_| sender.input(LoadInput::Retry));
+    let sender = tab.sender();
+    imp.stop_loading_button
+        .connect_clicked(move |_| sender.input(LoadInput::Stop));
     let sender = tab.sender();
     StaleBanner::new(imp.stale_banner.get(), move || sender.input(LoadInput::Retry))
 }

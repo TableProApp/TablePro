@@ -582,7 +582,7 @@ fn the_session_menu_changes_safe_mode_through_its_radio_item() {
     button.popup();
     let menu = button.popover().expect("the session menu");
     click_menu_item(&menu, "Safe Mode");
-    click_menu_item(&menu, "Confirm Writes");
+    click_menu_item(&menu, "Ask First");
     wait_until(WAIT, || {
         test.window
             .front_session()

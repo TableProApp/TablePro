@@ -40,8 +40,8 @@ mod imp {
     use super::*;
 
     #[derive(Default, gtk4::CompositeTemplate)]
-    #[template(resource = "/app/tablepro/TablePro/ui/preferences-mcp-page.ui")]
-    pub struct McpPage {
+    #[template(resource = "/app/tablepro/TablePro/ui/preferences-mcp-group.ui")]
+    pub struct McpGroup {
         #[template_child]
         pub enabled_row: TemplateChild<adw::SwitchRow>,
         #[template_child]
@@ -80,10 +80,10 @@ mod imp {
     }
 
     #[glib::object_subclass]
-    impl ObjectSubclass for McpPage {
-        const NAME: &'static str = "TableProMcpPage";
-        type Type = super::McpPage;
-        type ParentType = adw::PreferencesPage;
+    impl ObjectSubclass for McpGroup {
+        const NAME: &'static str = "TableProMcpGroup";
+        type Type = super::McpGroup;
+        type ParentType = adw::PreferencesGroup;
 
         fn class_init(klass: &mut Self::Class) {
             klass.bind_template();
@@ -94,7 +94,7 @@ mod imp {
         }
     }
 
-    impl ObjectImpl for McpPage {
+    impl ObjectImpl for McpGroup {
         fn dispose(&self) {
             for handle in [&self.following, &self.following_clients, &self.surveying] {
                 if let Some(running) = handle.take() {
@@ -115,17 +115,17 @@ mod imp {
         }
     }
 
-    impl WidgetImpl for McpPage {}
-    impl PreferencesPageImpl for McpPage {}
+    impl WidgetImpl for McpGroup {}
+    impl PreferencesGroupImpl for McpGroup {}
 }
 
 glib::wrapper! {
-    pub struct McpPage(ObjectSubclass<imp::McpPage>)
-        @extends adw::PreferencesPage, gtk4::Widget,
+    pub struct McpGroup(ObjectSubclass<imp::McpGroup>)
+        @extends adw::PreferencesGroup, gtk4::Widget,
         @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
 }
 
-impl Default for McpPage {
+impl Default for McpGroup {
     fn default() -> Self {
         glib::Object::new()
     }
@@ -172,7 +172,14 @@ pub struct ClientRow {
     button: gtk4::Button,
 }
 
-impl McpPage {
+impl McpGroup {
+    /// The groups that follow this one on its page: a group cannot hold
+    /// another, and the search finds only what sits on the page itself.
+    pub(super) fn client_groups(&self) -> [adw::PreferencesGroup; 2] {
+        let imp = self.imp();
+        [imp.client_group.get(), imp.clients_group.get()]
+    }
+
     // `service` is `None` where no server can run, such as a test that
     // brings none; the page then only edits the preferences.
     pub(super) fn bind(&self, settings: &AppSettings, service: Option<McpService>) {
@@ -207,39 +214,39 @@ impl McpPage {
             self.refresh_clients();
         }
         // Another program may have changed a client's file since.
-        self.connect_map(|page| page.refresh_clients());
+        self.connect_map(|mcp| mcp.refresh_clients());
     }
 
     fn connect_controls(&self) {
         let imp = self.imp();
-        let page = self.downgrade();
+        let mcp = self.downgrade();
         imp.port_row.connect_value_notify(move |_| {
-            if let Some(page) = page.upgrade() {
-                page.refresh();
-                page.refresh_clients();
+            if let Some(mcp) = mcp.upgrade() {
+                mcp.refresh();
+                mcp.refresh_clients();
             }
         });
-        let page = self.downgrade();
+        let mcp = self.downgrade();
         imp.copy_address_button.connect_clicked(move |_| {
-            if let Some(page) = page.upgrade() {
-                page.copy_address();
+            if let Some(mcp) = mcp.upgrade() {
+                mcp.copy_address();
             }
         });
-        let page = self.downgrade();
+        let mcp = self.downgrade();
         imp.copy_token_button.connect_clicked(move |_| {
-            if let Some(page) = page.upgrade() {
-                page.copy_authorization();
+            if let Some(mcp) = mcp.upgrade() {
+                mcp.copy_authorization();
             }
         });
-        let page = self.downgrade();
+        let mcp = self.downgrade();
         imp.regenerate_row.connect_activated(move |_| {
-            if let Some(page) = page.upgrade() {
-                page.confirm_regenerate();
+            if let Some(mcp) = mcp.upgrade() {
+                mcp.confirm_regenerate();
             }
         });
-        let page = self.downgrade();
+        let mcp = self.downgrade();
         imp.retry_button.connect_clicked(move |_| {
-            if let Some(service) = page.upgrade().and_then(|page| page.service()) {
+            if let Some(service) = mcp.upgrade().and_then(|mcp| mcp.service()) {
                 service.retry();
             }
         });
@@ -251,7 +258,7 @@ impl McpPage {
         self.connect_closure(
             "toast",
             false,
-            glib::closure_local!(move |page: &Self, toast: adw::Toast| f(page, &toast)),
+            glib::closure_local!(move |mcp: &Self, toast: adw::Toast| f(mcp, &toast)),
         )
     }
 
@@ -260,16 +267,16 @@ impl McpPage {
     }
 
     fn follow(&self, mut status: watch::Receiver<McpStatus>) {
-        let page = self.downgrade();
+        let mcp = self.downgrade();
         let following = glib::spawn_future_local(async move {
             loop {
                 let shown = status.borrow_and_update().clone();
-                let Some(page) = page.upgrade() else {
+                let Some(mcp) = mcp.upgrade() else {
                     return;
                 };
-                page.show_status(shown);
-                page.refresh_clients();
-                drop(page);
+                mcp.show_status(shown);
+                mcp.refresh_clients();
+                drop(mcp);
                 if status.changed().await.is_err() {
                     return;
                 }
@@ -306,10 +313,10 @@ impl McpPage {
     }
 
     fn copy_authorization(&self) {
-        let page = self.clone();
+        let mcp = self.clone();
         glib::spawn_future_local(async move {
-            if let Some(header) = page.authorization().await {
-                crate::ui::clipboard::copy_text(&page, header, |message| page.toast(message));
+            if let Some(header) = mcp.authorization().await {
+                crate::ui::clipboard::copy_text(&mcp, header, |message| mcp.toast(message));
             }
         });
     }
@@ -339,29 +346,29 @@ impl McpPage {
         alert.set_response_appearance(REGENERATE, adw::ResponseAppearance::Destructive);
         alert.set_default_response(Some(CANCEL));
         alert.set_close_response(CANCEL);
-        let page = self.clone();
+        let mcp = self.clone();
         glib::spawn_future_local(async move {
-            let parent: gtk4::Widget = page.clone().upcast();
+            let parent: gtk4::Widget = mcp.clone().upcast();
             if crate::workspace::respond(&alert, &parent).await != REGENERATE {
                 return;
             }
-            let Some(service) = page.service() else {
+            let Some(service) = mcp.service() else {
                 return;
             };
             match service.regenerate_token().await {
                 Ok(()) => {
-                    page.imp().unsaved_token.dismiss();
-                    page.toast(&gettext("New access token made. Copy it to your clients."));
-                    page.refresh_clients();
+                    mcp.imp().unsaved_token.dismiss();
+                    mcp.toast(&gettext("New access token made. Copy it to your clients."));
+                    mcp.refresh_clients();
                 }
                 Err(McpFailure::Keyring(error)) => {
-                    let toast = page
+                    let toast = mcp
                         .imp()
                         .unsaved_token
-                        .replace(SecretSaveReport::access_token(error), &page);
-                    page.emit_by_name::<()>("toast", &[&toast]);
+                        .replace(SecretSaveReport::access_token(error), &mcp);
+                    mcp.emit_by_name::<()>("toast", &[&toast]);
                 }
-                Err(failure) => page.toast(&failure_text(&failure)),
+                Err(failure) => mcp.toast(&failure_text(&failure)),
             }
         });
     }
@@ -384,17 +391,17 @@ impl McpPage {
         let surveying = service
             .tasks()
             .spawn_blocking_task(move || mcp_clients::survey(&host, &url, authorization.as_deref()));
-        let page = self.downgrade();
+        let mcp = self.downgrade();
         let delivering = glib::spawn_future_local(async move {
             let surveyed = surveying.await;
-            let Some(page) = page.upgrade() else {
+            let Some(mcp) = mcp.upgrade() else {
                 return;
             };
-            if page.imp().survey_generation.get() != generation {
+            if mcp.imp().survey_generation.get() != generation {
                 return;
             }
             match surveyed {
-                Ok(states) => page.show_clients(states),
+                Ok(states) => mcp.show_clients(states),
                 Err(failure) => tracing::warn!(%failure, "reading the MCP clients' files failed"),
             }
         });
@@ -481,20 +488,20 @@ impl McpPage {
             .valign(gtk4::Align::Center)
             .visible(false)
             .build();
-        let (page, id) = (self.downgrade(), client.id.clone());
+        let (mcp, id) = (self.downgrade(), client.id.clone());
         button.connect_clicked(move |_| {
-            if let Some(page) = page.upgrade()
-                && let Some(state) = page.state(&id)
+            if let Some(mcp) = mcp.upgrade()
+                && let Some(state) = mcp.state(&id)
             {
-                page.run_action(&id, state.action);
+                mcp.run_action(&id, state.action);
             }
         });
         row.add_suffix(&button);
         row.add_suffix(&gtk4::Image::from_icon_name(crate::ui::icons::GO_NEXT));
-        let (page, id) = (self.downgrade(), client.id.clone());
+        let (mcp, id) = (self.downgrade(), client.id.clone());
         row.connect_activated(move |_| {
-            if let Some(page) = page.upgrade() {
-                page.open_client(&id);
+            if let Some(mcp) = mcp.upgrade() {
+                mcp.open_client(&id);
             }
         });
         ClientRow {
@@ -544,14 +551,14 @@ impl McpPage {
     }
 
     fn copy_setup(&self, id: &str) {
-        let (page, id) = (self.clone(), id.to_owned());
+        let (mcp, id) = (self.clone(), id.to_owned());
         glib::spawn_future_local(async move {
-            let Some(header) = page.authorization().await else {
+            let Some(header) = mcp.authorization().await else {
                 return;
             };
-            match mcp_clients::setup_text(&id, &address(page.port()), &header) {
-                Ok(setup) => crate::ui::clipboard::copy_text(&page, setup, |message| page.toast(message)),
-                Err(error) => page.toast(&setup_error_text(&error, &page.home())),
+            match mcp_clients::setup_text(&id, &address(mcp.port()), &header) {
+                Ok(setup) => crate::ui::clipboard::copy_text(&mcp, setup, |message| mcp.toast(message)),
+                Err(error) => mcp.toast(&setup_error_text(&error, &mcp.home())),
             }
         });
     }
@@ -570,33 +577,33 @@ impl McpPage {
     }
 
     fn install_client(&self, id: &str) {
-        let (page, id) = (self.clone(), id.to_owned());
+        let (mcp, id) = (self.clone(), id.to_owned());
         glib::spawn_future_local(async move {
-            let (Some(service), Some(host)) = (page.service(), page.imp().host.borrow().clone()) else {
+            let (Some(service), Some(host)) = (mcp.service(), mcp.imp().host.borrow().clone()) else {
                 return;
             };
-            let Some(header) = page.authorization().await else {
+            let Some(header) = mcp.authorization().await else {
                 return;
             };
-            let (client, url) = (id.clone(), address(page.port()));
+            let (client, url) = (id.clone(), address(mcp.port()));
             let installing = service
                 .tasks()
                 .spawn_blocking_task(move || mcp_clients::install(&host, &client, &url, &header));
             let outcome = installing.await;
-            page.report(&id, outcome, Done::Installed);
+            mcp.report(&id, outcome, Done::Installed);
         });
     }
 
     fn remove_client(&self, id: &str) {
-        let (page, id) = (self.clone(), id.to_owned());
+        let (mcp, id) = (self.clone(), id.to_owned());
         glib::spawn_future_local(async move {
             let (Some(service), Some(host), Some(state)) =
-                (page.service(), page.imp().host.borrow().clone(), page.state(&id))
+                (mcp.service(), mcp.imp().host.borrow().clone(), mcp.state(&id))
             else {
                 return;
             };
             let alert = removal_alert(&state, &host);
-            let parent: gtk4::Widget = page.clone().upcast();
+            let parent: gtk4::Widget = mcp.clone().upcast();
             if crate::workspace::respond(&alert, &parent).await != REMOVE {
                 return;
             }
@@ -605,7 +612,7 @@ impl McpPage {
                 .tasks()
                 .spawn_blocking_task(move || mcp_clients::remove(&host, &client));
             let outcome = removing.await;
-            page.report(&id, outcome, Done::Removed);
+            mcp.report(&id, outcome, Done::Removed);
         });
     }
 
@@ -654,19 +661,14 @@ impl McpPage {
         view.add_top_bar(&adw::HeaderBar::new());
         view.set_content(Some(&self.client_content(&state)));
         let subpage = adw::NavigationPage::new(&view, &state.client.name);
-        let page = self.downgrade();
+        let mcp = self.downgrade();
         subpage.connect_hidden(move |hidden| {
-            let Some(page) = page.upgrade() else {
+            let Some(mcp) = mcp.upgrade() else {
                 return;
             };
-            let open = page
-                .imp()
-                .subpage
-                .borrow()
-                .as_ref()
-                .and_then(|open| open.page.upgrade());
+            let open = mcp.imp().subpage.borrow().as_ref().and_then(|open| open.page.upgrade());
             if open.as_ref() == Some(hidden) {
-                page.imp().subpage.replace(None);
+                mcp.imp().subpage.replace(None);
             }
         });
         self.imp().subpage.replace(Some(OpenSubpage {
@@ -767,10 +769,10 @@ impl McpPage {
         copy.set_valign(gtk4::Align::Center);
         copy.add_css_class("flat");
         copy.update_property(&[gtk4::accessible::Property::Label(&gettext("Copy the Setup"))]);
-        let (page, client) = (self.downgrade(), id.to_owned());
+        let (mcp, client) = (self.downgrade(), id.to_owned());
         copy.connect_clicked(move |_| {
-            if let Some(page) = page.upgrade() {
-                page.copy_setup(&client);
+            if let Some(mcp) = mcp.upgrade() {
+                mcp.copy_setup(&client);
             }
         });
         group.set_header_suffix(Some(&copy));
@@ -799,10 +801,10 @@ impl McpPage {
         if let Some(label) = label {
             let row = adw::ButtonRow::builder().title(label).build();
             row.add_css_class("suggested-action");
-            let (page, id, action) = (self.downgrade(), state.client.id.clone(), state.action);
+            let (mcp, id, action) = (self.downgrade(), state.client.id.clone(), state.action);
             row.connect_activated(move |_| {
-                if let Some(page) = page.upgrade() {
-                    page.run_action(&id, action);
+                if let Some(mcp) = mcp.upgrade() {
+                    mcp.run_action(&id, action);
                 }
             });
             group.add(&row);
@@ -811,10 +813,10 @@ impl McpPage {
         if state.removable {
             let row = adw::ButtonRow::builder().title(gettext("Remove…")).build();
             row.add_css_class("destructive-action");
-            let (page, id) = (self.downgrade(), state.client.id.clone());
+            let (mcp, id) = (self.downgrade(), state.client.id.clone());
             row.connect_activated(move |_| {
-                if let Some(page) = page.upgrade() {
-                    page.remove_client(&id);
+                if let Some(mcp) = mcp.upgrade() {
+                    mcp.remove_client(&id);
                 }
             });
             group.add(&row);
@@ -830,14 +832,14 @@ impl McpPage {
             .map(|client| (client.name.clone(), client.seen_at))
             .collect();
         self.imp().sightings.replace(known);
-        let page = self.downgrade();
+        let mcp = self.downgrade();
         let following = glib::spawn_future_local(async move {
             while seen.changed().await.is_ok() {
                 let clients = seen.borrow_and_update().clone();
-                let Some(page) = page.upgrade() else {
+                let Some(mcp) = mcp.upgrade() else {
                     return;
                 };
-                page.announce(clients);
+                mcp.announce(clients);
             }
         });
         if let Some(previous) = self.imp().following_clients.replace(Some(following)) {
@@ -1155,22 +1157,22 @@ mod tests {
 
     const WAIT: Duration = Duration::from_secs(10);
 
-    fn bound_page(settings: &MemorySettings, service: Option<McpService>) -> McpPage {
+    fn bound_page(settings: &MemorySettings, service: Option<McpService>) -> McpGroup {
         crate::register_test_resources();
-        let page = McpPage::default();
-        page.bind(settings.get(), service);
-        page
+        let mcp = McpGroup::default();
+        mcp.bind(settings.get(), service);
+        mcp
     }
 
-    fn page_on(settings: &MemorySettings, service: McpService, home: &Path) -> McpPage {
+    fn page_on(settings: &MemorySettings, service: McpService, home: &Path) -> McpGroup {
         crate::register_test_resources();
-        let page = McpPage::default();
-        page.bind_on(settings.get(), Some(service), ClientHost::under(home));
-        page
+        let mcp = McpGroup::default();
+        mcp.bind_on(settings.get(), Some(service), ClientHost::under(home));
+        mcp
     }
 
-    fn subtitle(page: &McpPage, name: &str) -> Option<String> {
-        page.imp()
+    fn subtitle(mcp: &McpGroup, name: &str) -> Option<String> {
+        mcp.imp()
             .client_rows
             .borrow()
             .iter()
@@ -1179,8 +1181,8 @@ mod tests {
             .map(|text| text.to_string())
     }
 
-    fn client_row(page: &McpPage, id: &str) -> ClientRow {
-        page.imp()
+    fn client_row(mcp: &McpGroup, id: &str) -> ClientRow {
+        mcp.imp()
             .client_rows
             .borrow()
             .iter()
@@ -1189,9 +1191,19 @@ mod tests {
             .expect("the client's row")
     }
 
-    fn shown_on_a_window(page: &McpPage) -> OwnedWindow<adw::Window> {
+    // As the AI page holds them.
+    fn on_a_page(mcp: &McpGroup) -> adw::PreferencesPage {
+        let page = adw::PreferencesPage::new();
+        page.add(mcp);
+        for group in mcp.client_groups() {
+            page.add(&group);
+        }
+        page
+    }
+
+    fn shown_on_a_window(mcp: &McpGroup) -> OwnedWindow<adw::Window> {
         let window = OwnedWindow::presented(adw::Window::builder().default_width(900).default_height(700).build());
-        window.set_content(Some(page));
+        window.set_content(Some(&on_a_page(mcp)));
         window
     }
 
@@ -1208,10 +1220,10 @@ mod tests {
     #[gtk4::test]
     fn the_switch_and_port_edit_the_preferences() {
         let settings = MemorySettings::new();
-        let page = bound_page(&settings, None);
-        let imp = page.imp();
+        let mcp = bound_page(&settings, None);
+        let imp = mcp.imp();
 
-        assert_eq!(page.title(), "MCP");
+        assert_eq!(mcp.title(), "MCP Server");
         assert!(!imp.enabled_row.is_active(), "the server starts off");
         assert_eq!(imp.port_row.value(), 23508.0);
         assert_eq!(imp.status_row.subtitle().as_deref(), Some("Off"));
@@ -1241,8 +1253,8 @@ mod tests {
         let home = tempfile::tempdir().expect("tempdir");
         let service = stopped_service(&settings, &runtime, root.path());
         let port = settings.get().mcp_server_port();
-        let page = page_on(&settings, service.clone(), home.path());
-        let imp = page.imp();
+        let mcp = page_on(&settings, service.clone(), home.path());
+        let imp = mcp.imp();
 
         imp.enabled_row.set_active(true);
 
@@ -1276,10 +1288,10 @@ mod tests {
         std::fs::create_dir_all(home.path().join(".cursor")).expect("a folder");
         std::fs::write(home.path().join(".cursor/mcp.json"), cursor).expect("a config");
 
-        let page = page_on(&settings, service.clone(), home.path());
+        let mcp = page_on(&settings, service.clone(), home.path());
 
-        wait_until(WAIT, || subtitle(&page, "Cursor").as_deref() == Some("Set up")).expect("Cursor read as set up");
-        let rows: Vec<adw::ActionRow> = page
+        wait_until(WAIT, || subtitle(&mcp, "Cursor").as_deref() == Some("Set up")).expect("Cursor read as set up");
+        let rows: Vec<adw::ActionRow> = mcp
             .imp()
             .client_rows
             .borrow()
@@ -1289,15 +1301,15 @@ mod tests {
         assert_eq!(rows.len(), mcp_clients::linux_clients().count());
         assert_eq!(rows[0].title(), "Cursor");
         assert_eq!(
-            subtitle(&page, "Claude Desktop").as_deref(),
+            subtitle(&mcp, "Claude Desktop").as_deref(),
             Some("Cannot connect to an address")
         );
-        assert_eq!(subtitle(&page, "Zed").as_deref(), Some("Not set up"));
+        assert_eq!(subtitle(&mcp, "Zed").as_deref(), Some("Not set up"));
         for row in &rows {
             assert_labelled(row).unwrap_or_else(|problem| panic!("{}: {problem}", row.title()));
         }
         assert_eq!(
-            crate::test_support::unlabelled_icon_buttons(&page),
+            crate::test_support::unlabelled_icon_buttons(&on_a_page(&mcp)),
             Vec::<String>::new()
         );
         service.stop();
@@ -1313,30 +1325,30 @@ mod tests {
             tempfile::tempdir().expect("tempdir"),
         );
         let service = stopped_service(&settings, &runtime, root.path());
-        let page = page_on(&settings, service.clone(), home.path());
-        let window = shown_on_a_window(&page);
-        wait_until(WAIT, || subtitle(&page, "Cursor").as_deref() == Some("Not set up")).expect("the survey");
-        let order = |page: &McpPage| -> Vec<String> {
-            page.imp()
+        let mcp = page_on(&settings, service.clone(), home.path());
+        let window = shown_on_a_window(&mcp);
+        wait_until(WAIT, || subtitle(&mcp, "Cursor").as_deref() == Some("Not set up")).expect("the survey");
+        let order = |mcp: &McpGroup| -> Vec<String> {
+            mcp.imp()
                 .client_rows
                 .borrow()
                 .iter()
                 .map(|client| client.id.clone())
                 .collect()
         };
-        let before = order(&page);
-        let cursor = client_row(&page, "cursor");
+        let before = order(&mcp);
+        let cursor = client_row(&mcp, "cursor");
         cursor.row.grab_focus();
         assert!(cursor.row.is_focus(), "the row takes the focus");
 
         let host = ClientHost::under(home.path());
-        mcp_clients::install(&host, "cursor", &address(page.port()), "Bearer tp_x").expect("installed");
-        page.refresh_clients();
+        mcp_clients::install(&host, "cursor", &address(mcp.port()), "Bearer tp_x").expect("installed");
+        mcp.refresh_clients();
 
-        wait_until(WAIT, || subtitle(&page, "Cursor").as_deref() == Some("Set up")).expect("Cursor set up");
-        assert_eq!(client_row(&page, "cursor").row, cursor.row, "the row was built again");
+        wait_until(WAIT, || subtitle(&mcp, "Cursor").as_deref() == Some("Set up")).expect("Cursor set up");
+        assert_eq!(client_row(&mcp, "cursor").row, cursor.row, "the row was built again");
         assert!(cursor.row.is_focus(), "the refresh took the focus off the row");
-        assert_eq!(order(&page), before, "a row moved while the page was open");
+        assert_eq!(order(&mcp), before, "a row moved while the page was open");
         drop(window);
         service.stop();
         runtime.shutdown();
@@ -1351,20 +1363,20 @@ mod tests {
             tempfile::tempdir().expect("tempdir"),
         );
         let service = stopped_service(&settings, &runtime, root.path());
-        let page = page_on(&settings, service.clone(), home.path());
-        let window = shown_on_a_window(&page);
-        wait_until(WAIT, || subtitle(&page, "Zed").as_deref() == Some("Not set up")).expect("the survey");
-        let zed = client_row(&page, "zed");
+        let mcp = page_on(&settings, service.clone(), home.path());
+        let window = shown_on_a_window(&mcp);
+        wait_until(WAIT, || subtitle(&mcp, "Zed").as_deref() == Some("Not set up")).expect("the survey");
+        let zed = client_row(&mcp, "zed");
         zed.row.grab_focus();
         // As before the first survey, which sorts the rows.
-        page.imp().rows_placed.set(false);
+        mcp.imp().rows_placed.set(false);
 
         let host = ClientHost::under(home.path());
-        mcp_clients::install(&host, "cursor", &address(page.port()), "Bearer tp_x").expect("installed");
-        page.refresh_clients();
+        mcp_clients::install(&host, "cursor", &address(mcp.port()), "Bearer tp_x").expect("installed");
+        mcp.refresh_clients();
 
         wait_until(WAIT, || {
-            page.imp()
+            mcp.imp()
                 .client_rows
                 .borrow()
                 .first()
@@ -1386,17 +1398,17 @@ mod tests {
             tempfile::tempdir().expect("tempdir"),
         );
         let service = stopped_service(&settings, &runtime, root.path());
-        let page = page_on(&settings, service.clone(), home.path());
-        let window = shown_on_a_window(&page);
-        wait_until(WAIT, || subtitle(&page, "Zed").as_deref() == Some("Not set up")).expect("Zed listed");
-        let zed = client_row(&page, "zed");
+        let mcp = page_on(&settings, service.clone(), home.path());
+        let window = shown_on_a_window(&mcp);
+        wait_until(WAIT, || subtitle(&mcp, "Zed").as_deref() == Some("Not set up")).expect("Zed listed");
+        let zed = client_row(&mcp, "zed");
         assert_eq!(zed.button.label().as_deref(), Some("Install"));
         zed.button.grab_focus();
         assert!(zed.button.is_focus(), "Install takes the focus");
 
-        page.install_client("zed");
+        mcp.install_client("zed");
 
-        wait_until(WAIT, || subtitle(&page, "Zed").as_deref() == Some("Set up")).expect("Zed set up");
+        wait_until(WAIT, || subtitle(&mcp, "Zed").as_deref() == Some("Set up")).expect("Zed set up");
         assert!(!zed.button.is_visible(), "a set up client has nothing to install");
         assert!(zed.row.is_focus(), "the focus went with the hidden button");
         drop(window);
@@ -1413,10 +1425,10 @@ mod tests {
             tempfile::tempdir().expect("tempdir"),
         );
         let service = stopped_service(&settings, &runtime, root.path());
-        let page = page_on(&settings, service.clone(), home.path());
-        wait_until(WAIT, || subtitle(&page, "Zed").as_deref() == Some("Not set up")).expect("Zed listed");
-        page.open_client("zed");
-        let view = page
+        let mcp = page_on(&settings, service.clone(), home.path());
+        wait_until(WAIT, || subtitle(&mcp, "Zed").as_deref() == Some("Not set up")).expect("Zed listed");
+        mcp.open_client("zed");
+        let view = mcp
             .imp()
             .subpage
             .borrow()
@@ -1426,12 +1438,12 @@ mod tests {
         let content = view.content();
 
         let host = ClientHost::under(home.path());
-        mcp_clients::install(&host, "cursor", &address(page.port()), "Bearer tp_x").expect("installed");
-        page.refresh_clients();
-        wait_until(WAIT, || subtitle(&page, "Cursor").as_deref() == Some("Set up")).expect("Cursor set up");
+        mcp_clients::install(&host, "cursor", &address(mcp.port()), "Bearer tp_x").expect("installed");
+        mcp.refresh_clients();
+        wait_until(WAIT, || subtitle(&mcp, "Cursor").as_deref() == Some("Set up")).expect("Cursor set up");
 
         assert_eq!(view.content(), content, "a change to another client rebuilt Zed's page");
-        page.imp().port_row.set_value(40_000.0);
+        mcp.imp().port_row.set_value(40_000.0);
         wait_until(WAIT, || view.content() != content).expect("a new port shows a new address");
         service.stop();
         runtime.shutdown();
@@ -1453,12 +1465,12 @@ mod tests {
             tokens.clone(),
             context(root.path()),
         );
-        let page = page_on(&settings, service.clone(), home.path());
-        wait_until(WAIT, || subtitle(&page, "Zed").as_deref() == Some("Not set up")).expect("Zed listed");
+        let mcp = page_on(&settings, service.clone(), home.path());
+        wait_until(WAIT, || subtitle(&mcp, "Zed").as_deref() == Some("Not set up")).expect("Zed listed");
 
-        page.install_client("zed");
+        mcp.install_client("zed");
 
-        wait_until(WAIT, || subtitle(&page, "Zed").as_deref() == Some("Set up")).expect("Zed set up");
+        wait_until(WAIT, || subtitle(&mcp, "Zed").as_deref() == Some("Set up")).expect("Zed set up");
         let written = std::fs::read_to_string(home.path().join(".config/zed/settings.json")).expect("the file");
         let token = tokens
             .0
@@ -1483,17 +1495,17 @@ mod tests {
             tempfile::tempdir().expect("tempdir"),
         );
         let service = stopped_service(&settings, &runtime, root.path());
-        let page = page_on(&settings, service.clone(), home.path());
+        let mcp = page_on(&settings, service.clone(), home.path());
         wait_until(WAIT, || {
-            subtitle(&page, "Cursor").is_some_and(|text| text != "Checking…")
+            subtitle(&mcp, "Cursor").is_some_and(|text| text != "Checking…")
         })
         .expect("the survey");
         let host = ClientHost::under(home.path());
-        mcp_clients::install(&host, "cursor", &address(page.port()), "Bearer tp_secret").expect("installed");
-        page.refresh_clients();
-        wait_until(WAIT, || subtitle(&page, "Cursor").as_deref() == Some("Set up")).expect("Cursor set up");
+        mcp_clients::install(&host, "cursor", &address(mcp.port()), "Bearer tp_secret").expect("installed");
+        mcp.refresh_clients();
+        wait_until(WAIT, || subtitle(&mcp, "Cursor").as_deref() == Some("Set up")).expect("Cursor set up");
 
-        let content = page.client_content(&page.state("cursor").expect("Cursor"));
+        let content = mcp.client_content(&mcp.state("cursor").expect("Cursor"));
 
         let labels: Vec<String> = descendants(&content)
             .into_iter()
@@ -1523,10 +1535,10 @@ mod tests {
     #[gtk4::test]
     fn a_client_that_connects_is_announced_once_by_its_catalog_name() {
         let settings = MemorySettings::new();
-        let page = bound_page(&settings, None);
+        let mcp = bound_page(&settings, None);
         let toasts = Rc::new(RefCell::new(Vec::<String>::new()));
         let sink = toasts.clone();
-        page.connect_toast(move |_, toast| {
+        mcp.connect_toast(move |_, toast| {
             sink.borrow_mut()
                 .push(toast.title().map(|title| title.to_string()).unwrap_or_default());
         });
@@ -1537,9 +1549,9 @@ mod tests {
             seen_at: SystemTime::UNIX_EPOCH + Duration::from_secs(second),
         };
 
-        page.announce(vec![seen("claude-code", 1)]);
-        page.announce(vec![seen("claude-code", 1), seen("my-agent", 2)]);
-        page.announce(vec![seen("my-agent", 2), seen("claude-code", 3)]);
+        mcp.announce(vec![seen("claude-code", 1)]);
+        mcp.announce(vec![seen("claude-code", 1), seen("my-agent", 2)]);
+        mcp.announce(vec![seen("my-agent", 2), seen("claude-code", 3)]);
 
         assert_eq!(
             *toasts.borrow(),
@@ -1567,14 +1579,14 @@ mod tests {
         std::fs::create_dir_all(home.path().join(".kiro/settings")).expect("a folder");
         std::fs::write(home.path().join(".kiro/settings/mcp.json"), kiro).expect("a config");
 
-        let page = page_on(&settings, service.clone(), home.path());
+        let mcp = page_on(&settings, service.clone(), home.path());
 
         wait_until(WAIT, || {
-            subtitle(&page, "Kiro").as_deref() == Some("Set up but turned off in the client")
+            subtitle(&mcp, "Kiro").as_deref() == Some("Set up but turned off in the client")
         })
         .expect("Kiro read as turned off");
-        assert!(!client_row(&page, "kiro").button.is_visible());
-        let content = page.client_content(&page.state("kiro").expect("Kiro"));
+        assert!(!client_row(&mcp, "kiro").button.is_visible());
+        let content = mcp.client_content(&mcp.state("kiro").expect("Kiro"));
         let descriptions: Vec<String> = descendants(&content)
             .into_iter()
             .filter_map(|widget| widget.downcast::<adw::PreferencesGroup>().ok())
@@ -1605,9 +1617,9 @@ mod tests {
     #[gtk4::test]
     fn a_file_path_with_markup_characters_is_shown_as_written() {
         let settings = MemorySettings::new();
-        let page = bound_page(&settings, None);
+        let mcp = bound_page(&settings, None);
 
-        let group = page.manual_group(&cursor_state(PathBuf::from("/srv/Tom & <Jerry>/mcp.json")));
+        let group = mcp.manual_group(&cursor_state(PathBuf::from("/srv/Tom & <Jerry>/mcp.json")));
 
         let description = group.description().expect("a description");
         let (_, text, _) = gtk4::pango::parse_markup(&description, '\0').expect("valid markup");
@@ -1705,17 +1717,17 @@ mod tests {
     #[gtk4::test]
     fn locked_token_row_shows_recovery_and_retry() {
         let settings = MemorySettings::new();
-        let page = bound_page(&settings, None);
-        let imp = page.imp();
+        let mcp = bound_page(&settings, None);
+        let imp = mcp.imp();
 
         for error in [SecretError::Locked, SecretError::UnlockDismissed] {
-            page.show_status(McpStatus::Failed(McpFailure::Keyring(error)));
+            mcp.show_status(McpStatus::Failed(McpFailure::Keyring(error)));
 
             let subtitle = imp.status_row.subtitle().expect("the failure status");
             assert!(subtitle.contains("create one in Passwords and Keys and make it the default."));
             assert!(imp.retry_button.is_visible());
 
-            page.show_status(McpStatus::Off);
+            mcp.show_status(McpStatus::Off);
 
             assert_eq!(imp.status_row.subtitle().as_deref(), Some("Off"));
             assert!(!imp.retry_button.is_visible());

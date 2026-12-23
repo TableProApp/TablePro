@@ -160,9 +160,7 @@ impl QuickOpen {
             .vexpand(true)
             .child(&list)
             .build();
-        let status = adw::StatusPage::builder()
-            .title(gettext("Loading Tables and Views"))
-            .build();
+        let status = crate::ui::loading_page::loading_page(&gettext("Loading Tables and Views"));
         status.add_css_class("compact");
         let stack = gtk::Stack::new();
         stack.set_vexpand(true);
@@ -427,6 +425,7 @@ impl QuickOpen {
         self.refresh_notice();
         if snapshot.generation == 0 {
             if snapshot.last_error.is_some() {
+                crate::ui::loading_page::show_spinner(&widgets.status, false);
                 widgets.status.set_title(&gettext("Could Not Load Tables and Views"));
                 widgets
                     .status
@@ -558,6 +557,7 @@ impl QuickOpen {
         });
         if items.is_empty() {
             let loading = self.loading();
+            crate::ui::loading_page::show_spinner(&widgets.status, loading);
             widgets.status.set_title(&if loading {
                 gettext("Loading Results")
             } else {

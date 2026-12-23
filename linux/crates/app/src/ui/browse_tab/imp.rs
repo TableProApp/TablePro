@@ -65,6 +65,8 @@ pub struct BrowseTab {
     #[template_child]
     pub loading_page: TemplateChild<adw::StatusPage>,
     #[template_child]
+    pub stop_button: TemplateChild<gtk::Button>,
+    #[template_child]
     pub grid_holder: TemplateChild<gtk::Box>,
     #[template_child]
     pub error_page: TemplateChild<adw::StatusPage>,

@@ -216,7 +216,7 @@ fn show_plan(form: &FormDialog, name: &str, planned: &Result<DdlPlan, BuildDdlEr
     form.show_state(planned.is_ok(), problem);
 }
 
-/// Under Confirm Writes the statements are asked about first.
+/// Under Ask First the statements are asked about first.
 fn confirm_then(
     parent: Option<gtk::Widget>,
     asks_first: Option<String>,

@@ -667,7 +667,7 @@ fn the_header_lock_follows_the_front_connections_level() {
 
     pick_level(&test, "confirm-writes");
     wait_until(WAIT, || {
-        button.tooltip_text().as_deref() == Some("Safe Mode: Confirm Writes")
+        button.tooltip_text().as_deref() == Some("Safe Mode: Ask First")
     })
     .expect("the lock to name the new level");
     assert_eq!(button.icon_name().as_deref(), Some("changes-prevent-symbolic"));
