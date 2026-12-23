@@ -157,6 +157,32 @@ struct TerminalSessionsTests {
         #expect(controller.view.subviews.count == 1, "nothing covers the output")
     }
 
+    @Test("Find Next looks for the last term again once the bar closed, and does nothing before the first search")
+    func findNextWithTheBarClosed() async throws {
+        let session = TerminalTabSession(
+            tabId: UUID(), kind: .sshShell(connectionId: UUID(), server: "deploy@bastion"),
+            core: try await FakeSSHShellChannel().opened(), wake: TerminalWake()
+        )
+        defer { session.end() }
+        let controller = TerminalTabController(session: session, onReopen: {}, onClose: {})
+        let stack = try #require(controller.view.subviews.first as? NSStackView)
+        let finder = try #require(session.finder)
+
+        finder.stepFind(older: false)
+        #expect(!stack.arrangedSubviews.contains { $0 is TerminalFindBar })
+
+        session.findTerm = "error"
+        finder.stepFind(older: true)
+        let bar = try #require(stack.arrangedSubviews.first as? TerminalFindBar)
+        #expect(!bar.isEmpty)
+        bar.close()
+        #expect(!stack.arrangedSubviews.contains { $0 is TerminalFindBar })
+        #expect(session.findTerm == "error")
+
+        controller.teardown()
+        #expect(session.finder == nil, "a tab off screen answers no find command")
+    }
+
     @Test("A shell's exit code is its last command's, so only a client's or a death it did not choose reads as an error")
     func exitSeverity() {
         let client = TerminalTabSession.Kind.client(TerminalCLIRegistry.psql, connectionId: UUID(), database: "shop")
