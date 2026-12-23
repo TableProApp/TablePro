@@ -139,7 +139,7 @@ fn selected_text_is_the_only_sql_sent() {
     buffer.select_range(&start, &end);
     assert_eq!(
         harness.editor.imp().run_button.label().as_deref(),
-        Some("Run Selection")
+        Some("_Run Selection")
     );
 
     run_and_wait(&harness);
@@ -418,10 +418,13 @@ fn commit_runs_on_the_tabs_session_and_keeps_the_script() {
     let _window = InWindow::new(&harness.editor);
     run_and_wait(&harness);
     let before = sent(&harness.fake);
-    let commit = button_labelled(&harness, "Commit");
+    let commit = button_labelled(&harness, "Co_mmit");
     assert_eq!(hidden_ancestor(&harness, &commit), None);
     assert!(commit.is_sensitive(), "Commit is off with a transaction open");
-    assert_eq!(hidden_ancestor(&harness, &button_labelled(&harness, "Roll Back")), None);
+    assert_eq!(
+        hidden_ancestor(&harness, &button_labelled(&harness, "Roll _Back")),
+        None
+    );
 
     commit.emit_clicked();
     assert!(harness.editor.is_running(), "Commit did not start a run");
@@ -450,12 +453,15 @@ fn a_failed_transaction_offers_only_roll_back() {
     run_and_wait(&harness);
 
     assert_eq!(harness.editor.open_transaction(), Some(OpenTransaction::Failed));
-    assert_eq!(hidden_ancestor(&harness, &button_labelled(&harness, "Roll Back")), None);
-    assert!(!widget_shown(&harness, &button_labelled(&harness, "Commit")));
+    assert_eq!(
+        hidden_ancestor(&harness, &button_labelled(&harness, "Roll _Back")),
+        None
+    );
+    assert!(!widget_shown(&harness, &button_labelled(&harness, "Co_mmit")));
 }
 
 fn roll_back_prompt(harness: &Harness, window: &crate::test_support::OwnedWindow<adw::Window>) -> adw::AlertDialog {
-    button_labelled(harness, "Roll Back").emit_clicked();
+    button_labelled(harness, "Roll _Back").emit_clicked();
     let mut alert = None;
     wait_until(WAIT, || {
         alert = crate::workspace::visible_alert(window);
@@ -506,7 +512,7 @@ fn roll_back_once_confirmed_runs_on_the_tabs_session() {
 
     assert_eq!(buffer_text(&harness.editor.buffer()), OPENS_A_TRANSACTION);
     assert!(!harness.editor.has_open_transaction());
-    assert!(!widget_shown(&harness, &button_labelled(&harness, "Roll Back")));
+    assert!(!widget_shown(&harness, &button_labelled(&harness, "Roll _Back")));
 }
 
 #[gtk4::test]
@@ -932,7 +938,7 @@ fn truncated_result_reveals_banner_and_complete_result_hides_it() {
         capped.title(),
         "Showing the first 3 rows: the server stopped the statement at the row limit, before its end"
     );
-    assert_eq!(capped.button_label().as_deref(), Some("Export All…"));
+    assert_eq!(capped.button_label().as_deref(), Some("_Export All…"));
     assert!(!complete.is_revealed(), "a complete result shows a banner");
 }
 
@@ -2051,7 +2057,7 @@ fn nothing_to_replace_leaves_the_buffer_alone() {
     let harness = editor_with(answering(), "SELECT 1");
     let _window = InWindow::new(&harness.editor);
     let bar = search(&harness, "orders");
-    assert_eq!(bar.count_text(), "No results");
+    assert_eq!(bar.count_text(), "No Matches");
 
     let actions = bar.actions().expect("the find actions");
     assert!(

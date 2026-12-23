@@ -68,7 +68,8 @@
                 <property name="child">
                   <!-- Shown inside a project only: the same search over every connection. -->
                   <object class="GtkButton" id="search_all_button">
-                    <property name="label" translatable="yes">Search All Connections</property>
+                    <property name="label" translatable="yes">Search _All Connections</property>
+                    <property name="use-underline">true</property>
                     <property name="action-name">win.project</property>
                     <property name="action-target">''</property>
                     <property name="halign">center</property>
@@ -91,7 +92,8 @@
                 <property name="description" translatable="yes">Add a connection, or move one here from All Connections.</property>
                 <property name="child">
                   <object class="GtkButton">
-                    <property name="label" translatable="yes">New Connection</property>
+                    <property name="label" translatable="yes">_New Connection</property>
+                    <property name="use-underline">true</property>
                     <property name="action-name">win.new-connection</property>
                     <property name="halign">center</property>
                     <style>
@@ -119,7 +121,8 @@
                     <property name="halign">center</property>
                     <child>
                       <object class="GtkButton">
-                        <property name="label" translatable="yes">Add Connection</property>
+                        <property name="label" translatable="yes">_New Connection</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">win.new-connection</property>
                         <style>
                           <class name="suggested-action"/>
@@ -129,7 +132,8 @@
                     </child>
                     <child>
                       <object class="GtkButton">
-                        <property name="label" translatable="yes">Set Up…</property>
+                        <property name="label" translatable="yes">Setup _Guide</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">win.setup-guide</property>
                         <style>
                           <class name="pill"/>

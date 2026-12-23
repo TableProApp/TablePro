@@ -100,13 +100,13 @@ pub(super) async fn write_history_export(parent: &gtk::Widget, file: &gio::File,
 /// is logged; its text is not translated.
 pub(super) fn history_export_failure_text(error: &StorageError) -> String {
     match error {
-        StorageError::Encode(_) => gettext("The selected entries couldn't be written as CSV."),
-        _ => gettext("The selected entries couldn't be read from the query history."),
+        StorageError::Encode(_) => gettext("The selected entries couldn’t be written as CSV."),
+        _ => gettext("The selected entries couldn’t be read from the query history."),
     }
 }
 
 pub(super) fn show_export_failure(parent: &gtk::Widget, body: &str) {
-    let alert = adw::AlertDialog::new(Some(&gettext("Couldn't Export")), Some(body));
+    let alert = adw::AlertDialog::new(Some(&gettext("Could Not Export")), Some(body));
     alert.add_response("close", &gettext("_Close"));
     alert.set_default_response(Some("close"));
     alert.set_close_response("close");
@@ -135,7 +135,7 @@ mod tests {
         .expect("the write to end");
 
         let alert = visible_alert(&window).expect("an alert");
-        assert_eq!(alert.heading().as_deref(), Some("Couldn't Export"));
+        assert_eq!(alert.heading().as_deref(), Some("Could Not Export"));
         assert!(
             alert.body().contains("history.csv"),
             "the alert does not name the file: {}",

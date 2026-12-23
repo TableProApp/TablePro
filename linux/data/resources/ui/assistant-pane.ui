@@ -45,7 +45,8 @@
                     <property name="description" translatable="yes">Choose a provider in Preferences to ask about this connection, and to explain, review and fix its SQL.</property>
                     <property name="child">
                       <object class="GtkButton">
-                        <property name="label" translatable="yes">Open Preferences</property>
+                        <property name="label" translatable="yes">Open _Preferences</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">app.preferences</property>
                         <property name="halign">center</property>
                         <style>

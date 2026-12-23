@@ -53,7 +53,7 @@ mod imp {
 }
 
 glib::wrapper! {
-    /// A connect that failed: why, and Enter Password, Retry, Edit
+    /// A connect that failed: why, and Enter Password, Try Again, Edit
     /// Connection and Choose Connection as the ways on.
     pub struct ConnectFailedPage(ObjectSubclass<imp::ConnectFailedPage>)
         @extends adw::Bin, gtk::Widget,
@@ -116,8 +116,8 @@ impl ConnectFailedPage {
         imp.status_page.announce(&announcement, priority);
     }
 
-    /// Enter Password when the server refused one, which Retry would
-    /// only send again; Retry otherwise.
+    /// Enter Password when the server refused one, which Try Again would
+    /// only send again; Try Again otherwise.
     fn suggested_button(&self) -> gtk::Button {
         let imp = self.imp();
         if imp.reenter_button.is_visible() {
@@ -149,7 +149,7 @@ impl ConnectFailedPage {
         self.imp().status_page.get()
     }
 
-    /// Retry, Edit Connection and Choose Connection, in that order.
+    /// Try Again, Edit Connection and Choose Connection, in that order.
     #[cfg(test)]
     pub fn buttons(&self) -> [gtk::Button; 3] {
         let imp = self.imp();

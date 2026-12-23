@@ -70,7 +70,8 @@
                     </child>
                     <child>
                       <object class="GtkButton" id="roll_back_button">
-                        <property name="label" translatable="yes">Roll Back</property>
+                        <property name="label" translatable="yes">Roll _Back</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">editor.roll-back</property>
                         <style>
                           <class name="flat"/>
@@ -79,7 +80,8 @@
                     </child>
                     <child>
                       <object class="GtkButton" id="commit_button">
-                        <property name="label" translatable="yes">Commit</property>
+                        <property name="label" translatable="yes">Co_mmit</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">editor.commit</property>
                         <style>
                           <class name="flat"/>
@@ -105,7 +107,7 @@
                 <child>
                   <object class="GtkButton" id="columns_button">
                     <property name="icon-name">view-reveal-symbolic</property>
-                    <property name="tooltip-text" translatable="yes">Choose which columns the grid shows</property>
+                    <property name="tooltip-text" translatable="yes">Choose Columns</property>
                     <property name="action-name">grid.columns</property>
                     <property name="visible">false</property>
                     <style>

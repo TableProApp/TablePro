@@ -17,7 +17,7 @@
     <p>It can:</p>
     <ul>
       <li>Edit cells in place, with primary-key safety and an undo history</li>
-      <li>Run SQL scripts statement by statement and cancel a slow query</li>
+      <li>Run SQL scripts statement by statement and stop a slow query</li>
       <li>Tunnel through an SSH jump host using your own OpenSSH client</li>
       <li>Verify TLS, keep connections read-only, and reconnect on drop</li>
       <li>Export results to CSV, JSON, SQL, Excel, Markdown, HTML and XML</li>
@@ -56,7 +56,7 @@
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/TableProApp/TablePro/@screenshots-ref@/linux/data/screenshots/03-structure.png</image>
-      <caption>Change a table's columns and indexes</caption>
+      <caption>Change a table’s columns and indexes</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/TableProApp/TablePro/@screenshots-ref@/linux/data/screenshots/04-connect.png</image>

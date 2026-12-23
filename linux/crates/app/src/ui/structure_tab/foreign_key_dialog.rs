@@ -316,7 +316,7 @@ impl Inner {
             }
             Err(error) => {
                 self.load_error.replace(Some(crate::i18n::gettext_f(
-                    "Couldn't read the tables: {error}",
+                    "Couldn’t read the tables: {error}",
                     &[("error", &error)],
                 )));
             }
@@ -370,7 +370,7 @@ impl Inner {
             }
             Err(error) => {
                 self.load_error.replace(Some(crate::i18n::gettext_f(
-                    "Couldn't read the columns of {table}: {error}",
+                    "Couldn’t read the columns of {table}: {error}",
                     &[("table", &table.name), ("error", &error)],
                 )));
             }
@@ -784,7 +784,7 @@ mod tests {
             inner
                 .form
                 .caption()
-                .is_some_and(|caption| caption.starts_with("Couldn't read the tables:")),
+                .is_some_and(|caption| caption.starts_with("Couldn’t read the tables:")),
             "{:?}",
             inner.form.caption()
         );

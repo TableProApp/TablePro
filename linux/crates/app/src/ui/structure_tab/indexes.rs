@@ -50,7 +50,7 @@ pub(super) fn build_index_row(
     if idx.primary {
         remove_button.set_sensitive(false);
         remove_button.set_tooltip_text(Some(&crate::i18n::gettext(
-            "Primary-key index can't be dropped here; clear the PK on the column.",
+            "Primary-key index can’t be dropped here; clear the PK on the column.",
         )));
     } else {
         gate(&remove_button, removable);

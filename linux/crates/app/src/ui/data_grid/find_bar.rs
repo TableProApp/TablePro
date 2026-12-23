@@ -50,7 +50,7 @@ impl Found {
             return String::new();
         }
         match self.matches.len() {
-            0 => gettext("No results"),
+            0 => gettext("No Matches"),
             count => gettext_f(
                 "{position} of {count}",
                 &[
@@ -536,7 +536,7 @@ mod tests {
         wait_for_label(&grid, "2 of 4");
         assert_eq!(on_match(&grid), Some((2, 2)));
         grid.grid.imp().search_entry.set_text("nothing like it");
-        wait_for_label(&grid, "No results");
+        wait_for_label(&grid, "No Matches");
         assert!(!grid.is_enabled("find-next") && !grid.is_enabled("find-previous"));
     }
 
@@ -677,7 +677,7 @@ mod tests {
         assert_eq!(on_match(&grid), Some((1, 1)));
 
         settings.set_date_format("iso").expect("ISO dates");
-        wait_for_label(&grid, "No results");
+        wait_for_label(&grid, "No Matches");
         assert_eq!(grid.grid.imp().search_entry.text(), "08/11/2026");
         settings.set_date_format("eu-short").expect("European dates again");
         wait_for_label(&grid, "1 of 1");

@@ -250,7 +250,7 @@ impl FavoritesPane {
 }
 
 fn status_pages(list: &gtk::ListView, retry: Rc<dyn Fn()>) -> (gtk::Stack, adw::StatusPage, gtk::Button, adw::Banner) {
-    let retry_button = gtk::Button::with_label(&gettext("Try Again"));
+    let retry_button = gtk::Button::with_mnemonic(&gettext("_Try Again"));
     retry_button.set_halign(gtk::Align::Center);
     retry_button.connect_clicked({
         let retry = retry.clone();
@@ -264,7 +264,7 @@ fn status_pages(list: &gtk::ListView, retry: Rc<dyn Fn()>) -> (gtk::Stack, adw::
     error.add_css_class("compact");
     let stale = adw::Banner::builder()
         .title(gettext("Saved queries could not be refreshed."))
-        .button_label(gettext("Try Again"))
+        .button_label(gettext("_Try Again"))
         .build();
     stale.connect_button_clicked(move |_| retry());
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);

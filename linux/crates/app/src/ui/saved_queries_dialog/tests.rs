@@ -639,7 +639,7 @@ fn a_list_that_cannot_be_read_says_so_and_offers_try_again() {
         .child()
         .and_downcast::<gtk::Button>()
         .expect("a Try Again button");
-    assert_eq!(retry.label().as_deref(), Some("Try Again"));
+    assert_eq!(retry.label().as_deref(), Some("_Try Again"));
 
     imp.search_entry.set_text("orders");
     dialog.apply_matches(Some(HashSet::new()));

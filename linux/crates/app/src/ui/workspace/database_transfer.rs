@@ -67,7 +67,7 @@ impl WorkspaceModel {
         };
         if !dumps(&session) {
             self.show_error_alert(
-                &crate::i18n::gettext("Couldn't Export"),
+                &crate::i18n::gettext("Could Not Export"),
                 &crate::i18n::gettext("This database cannot be exported as a SQL file."),
             );
             return;
@@ -122,7 +122,7 @@ impl WorkspaceModel {
                 true => crate::i18n::gettext("This connection is read-only."),
                 false => crate::i18n::gettext("This database cannot run a SQL file."),
             };
-            self.show_error_alert(&crate::i18n::gettext("Couldn't Import"), &message);
+            self.show_error_alert(&crate::i18n::gettext("Could Not Import"), &message);
             return;
         }
         let filter = gtk::FileFilter::new();
@@ -178,7 +178,7 @@ impl WorkspaceModel {
             // never come.
             Some(_) if special => {
                 self.show_error_alert(
-                    &crate::i18n::gettext("Couldn't Import"),
+                    &crate::i18n::gettext("Could Not Import"),
                     &crate::i18n::gettext("Choose a file, not a pipe or a device."),
                 );
                 return;
@@ -186,7 +186,7 @@ impl WorkspaceModel {
             Some(path) => path,
             None => {
                 self.show_error_alert(
-                    &crate::i18n::gettext("Couldn't Import"),
+                    &crate::i18n::gettext("Could Not Import"),
                     &crate::i18n::gettext("Choose a file on this computer."),
                 );
                 return;

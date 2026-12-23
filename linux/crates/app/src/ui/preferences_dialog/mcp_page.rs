@@ -746,7 +746,7 @@ impl McpPage {
             group.add(&row);
         }
         if let Some(path) = &state.config_path {
-            let row = property_row(&gettext("Configuration File"), &display_path(path, &self.home()));
+            let row = property_row(&gettext("Configuration file"), &display_path(path, &self.home()));
             row.set_subtitle_selectable(true);
             group.add(&row);
         }

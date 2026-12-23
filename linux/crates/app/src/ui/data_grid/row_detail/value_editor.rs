@@ -136,7 +136,7 @@ fn typed_form(column: &GridColumn, value: &Value) -> (String, Option<String>) {
     let refusal = match edit_text(value, column.value_type()) {
         // A text buffer holds the text only up to a NUL, and committing
         // it would cut the value there.
-        EditText::Editable(text) if text.contains('\0') => gettext("Values with a NUL character can't be edited here"),
+        EditText::Editable(text) if text.contains('\0') => gettext("Values with a NUL character can’t be edited here"),
         // Laid out whole on the GTK thread, it would stall the window.
         EditText::Editable(text) if text.len() > EDIT_MAX_BYTES => too_large_to_edit(),
         EditText::Editable(text) => return (text, None),
@@ -155,7 +155,7 @@ fn typed_form(column: &GridColumn, value: &Value) -> (String, Option<String>) {
 
 fn too_large_to_edit() -> String {
     let size = glib::format_size(EDIT_MAX_BYTES as u64);
-    gettext_f("Values over {size} can't be edited here", &[("size", size.as_str())])
+    gettext_f("Values over {size} can’t be edited here", &[("size", size.as_str())])
 }
 
 fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {

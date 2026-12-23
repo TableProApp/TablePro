@@ -846,7 +846,7 @@ fn a_column_change_beside_a_convert_says_to_save_it_first() {
 
     assert_eq!(
         text,
-        "Column email can't be changed this way. Save column and primary key changes before converting existing \
+        "Column email can’t be changed this way. Save column and primary key changes before converting existing \
          columns."
     );
 }

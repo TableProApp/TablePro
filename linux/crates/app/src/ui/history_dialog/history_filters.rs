@@ -44,7 +44,7 @@ impl HistoryFilters {
             gettext("All"),
             gettext("Succeeded"),
             gettext("Failed"),
-            gettext("Cancelled"),
+            gettext("Stopped"),
         ]) {
             status.add(adw::Toggle::builder().name(name).label(text).build());
         }

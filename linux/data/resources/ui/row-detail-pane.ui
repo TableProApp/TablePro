@@ -136,7 +136,7 @@
                             <child>
                               <object class="GtkSearchEntry" id="field_search">
                                 <property name="hexpand">true</property>
-                                <property name="placeholder-text" translatable="yes">Search fields</property>
+                                <property name="placeholder-text" translatable="yes">Search fields…</property>
                                 <accessibility>
                                   <property name="label" translatable="yes">Search fields</property>
                                 </accessibility>
@@ -145,9 +145,9 @@
                             <child>
                               <object class="GtkToggleButton" id="edited_toggle">
                                 <property name="icon-name">document-edit-symbolic</property>
-                                <property name="tooltip-text" translatable="yes">Show edited fields only</property>
+                                <property name="tooltip-text" translatable="yes">Show Edited Fields Only</property>
                                 <accessibility>
-                                  <property name="label" translatable="yes">Show edited fields only</property>
+                                  <property name="label" translatable="yes">Show Edited Fields Only</property>
                                 </accessibility>
                               </object>
                             </child>
@@ -332,7 +332,8 @@
                                         </child>
                                         <child>
                                           <object class="GtkButton" id="clock_set">
-                                            <property name="label" translatable="yes" context="clock">Set</property>
+                                            <property name="label" translatable="yes" context="clock">_Set</property>
+                                            <property name="use-underline">true</property>
                                             <property name="valign">center</property>
                                             <property name="margin-start">6</property>
                                             <style>

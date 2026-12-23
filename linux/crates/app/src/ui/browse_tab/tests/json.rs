@@ -105,7 +105,7 @@ fn json_replaces_failed_filter_results_with_error_and_retry() {
         json_widgets(tab).iter().any(|widget| {
             widget
                 .downcast_ref::<adw::StatusPage>()
-                .is_some_and(|page| page.is_mapped() && page.title() == "Couldn't Load Rows")
+                .is_some_and(|page| page.is_mapped() && page.title() == "Could Not Load Rows")
         })
     })
     .expect("the JSON error page");
@@ -146,7 +146,7 @@ fn json_keeps_failed_refresh_visible_under_its_stale_banner() {
         json_widgets(tab)
             .into_iter()
             .filter_map(|widget| widget.downcast::<adw::Banner>().ok())
-            .find(|banner| banner.is_revealed() && banner.title().starts_with("Couldn't refresh rows."))
+            .find(|banner| banner.is_revealed() && banner.title().starts_with("Couldn’t refresh rows."))
     };
     wait_until(WAIT, || stale().is_some()).expect("the JSON stale banner");
     wait_until(WAIT, || json_rows(tab).is_some_and(|rows| rows[0]["name"] == "kept")).expect("last good rows remain");

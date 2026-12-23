@@ -182,7 +182,7 @@ fn refusal(connection: &SavedConnection, reason: ExternalRefusal) -> ToolError {
     match reason {
         ExternalRefusal::Blocked => ToolError::NotFound(format!("no connection has the id {}", connection.id)),
         ExternalRefusal::ReadOnlyAccess => ToolError::Denied(format!(
-            "“{}” lets MCP clients read only; the user can allow writes under External Clients in the connection's settings",
+            "“{}” lets MCP clients read only; the user can allow writes in the connection's settings",
             connection.name
         )),
         ExternalRefusal::SafeModeReadOnly => ToolError::Denied(format!(

@@ -1212,12 +1212,13 @@ fn test_button_stop_cancels_establish() {
     let imp = harness.dialog.imp();
 
     imp.test_button.emit_clicked();
-    assert_eq!(imp.test_button.label().as_deref(), Some("Stop"));
+    assert_eq!(imp.test_button.label().as_deref(), Some("St_op"));
+    crate::test_support::assert_button_access_keys(&harness.dialog);
     wait_until(WAIT, || harness.connector.calls().len() == 1).expect("the test connect");
 
     imp.test_button.emit_clicked();
 
-    assert_eq!(imp.test_button.label().as_deref(), Some("Test"));
+    assert_eq!(imp.test_button.label().as_deref(), Some("_Test"));
     crate::test_support::drain_main_context();
     assert!(imp.toasts.borrow().is_empty(), "a stopped test reported something");
 }
@@ -1235,7 +1236,7 @@ fn test_success_toast_has_no_count() {
     wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the test result");
 
     assert_eq!(imp.toasts.borrow().as_slice(), ["Connection works"]);
-    assert_eq!(imp.test_button.label().as_deref(), Some("Test"));
+    assert_eq!(imp.test_button.label().as_deref(), Some("_Test"));
     let connections = harness.connector.connections();
     assert_eq!(connections.len(), 1);
     assert_eq!(harness.connector.calls()[0].request.metadata.driver_id, "postgres");
@@ -1505,7 +1506,8 @@ fn edit_dialog_prefills_and_saves_same_id() {
     let _window = present(&harness.dialog);
     let imp = harness.dialog.imp();
     assert_eq!(harness.dialog.title(), "Edit Connection");
-    assert_eq!(imp.connect_button.label().as_deref(), Some("Save"));
+    assert_eq!(imp.connect_button.label().as_deref(), Some("_Save"));
+    crate::test_support::assert_button_access_keys(&harness.dialog);
     assert_eq!(imp.name_row.text(), "Shop");
     assert_eq!(imp.host_row.text(), "db.example.com");
     assert_eq!(imp.password_row.text(), "", "a secret reached the form");
@@ -1934,7 +1936,7 @@ fn the_socket_switch_trades_the_host_for_the_socket_and_back() {
     imp.socket_row.set_active(true);
 
     assert!(imp.host_row.text().starts_with('/'), "{}", imp.host_row.text());
-    assert_eq!(imp.host_row.title(), "Socket File");
+    assert_eq!(imp.host_row.title(), "Socket file");
     assert!(!imp.port_row.is_visible(), "a socket file takes no port");
     assert!(!imp.ssh_section.is_visible());
     assert!(imp.tls_section.is_visible(), "MySQL speaks TLS over its socket");
@@ -1965,7 +1967,7 @@ fn a_path_typed_as_the_host_is_a_socket_folder() {
     imp.host_row.set_text("/var/run/postgresql");
 
     assert!(imp.socket_row.is_active());
-    assert_eq!(imp.host_row.title(), "Socket Folder");
+    assert_eq!(imp.host_row.title(), "Socket folder");
     assert!(imp.port_row.is_visible(), "the port names the socket in the folder");
     assert!(!imp.tls_section.is_visible(), "PostgreSQL takes no TLS on a socket");
 

@@ -13,10 +13,13 @@ pub(crate) fn respond(dialog: &adw::AlertDialog, response: &str) {
 }
 
 /// Click the button for `response` in `dialog`. False when it has none.
+/// Every alert a test answers comes through here, so its access keys are
+/// checked here too.
 pub(crate) fn click_response(dialog: &adw::AlertDialog, response: &str) -> bool {
     if !dialog.has_response(response) {
         return false;
     }
+    super::assert_button_access_keys(dialog);
     let label = dialog.response_label(response);
     let Some(button) = super::descendants(dialog)
         .into_iter()

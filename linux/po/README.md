@@ -23,6 +23,27 @@ stays in the string rather than disappearing, which makes a typo visible.
 
 Do not translate symbols, SQL keywords, or the word TablePro.
 
+## Words the app uses
+
+`po/check-wording.py` refuses a source string that breaks one of these. It
+runs in the `po` Meson suite, over the template CI's Translations job
+generates and the labels in `data/resources`.
+
+- **Spelling** is US English: color, favorite, center. An apostrophe is ’.
+- **Running work** is stopped. Cancel only closes a dialog.
+- **Errors** offer Try Again, and a heading over one reads "Could Not Load
+  Rows". A sentence under it may say "couldn’t". What a run ended as, such as
+  Query Failed, is a status and stays.
+- **Case**: a button, its tooltip and a switch use header capitalization, and
+  a field uses sentence case.
+- **A search field's placeholder** ends with "…".
+
+A test in `crates/app/src/ui/plain_toast.rs` holds that a toast of one
+sentence has no period, and tests in `crates/app/src/ui/a11y/tests.rs` and
+`crates/app/src/test_support/access_keys.rs` hold the access keys. A
+translation needs its own: put the `_` before a Latin letter no other button
+of the dialog or bar uses.
+
 ## Where translators work
 
 Translations come in as pull requests against `po/<locale>.po`, one

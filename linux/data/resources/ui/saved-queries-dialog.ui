@@ -21,7 +21,7 @@
                 <property name="margin-bottom">6</property>
                 <child>
                   <object class="GtkSearchEntry" id="search_entry">
-                    <property name="placeholder-text" translatable="yes">Search saved queries</property>
+                    <property name="placeholder-text" translatable="yes">Search saved queries…</property>
                     <property name="hexpand">true</property>
                     <!-- A placeholder is gone once text is typed, so it names nothing. -->
                     <accessibility>
@@ -77,7 +77,8 @@
                         <property name="title" translatable="yes">Could Not Read Saved Queries</property>
                         <property name="child">
                           <object class="GtkButton" id="retry_button">
-                            <property name="label" translatable="yes">Try Again</property>
+                            <property name="label" translatable="yes">_Try Again</property>
+                            <property name="use-underline">true</property>
                             <property name="halign">center</property>
                             <style>
                               <class name="pill"/>

@@ -577,7 +577,7 @@ claude mcp add --scope user --transport http tablepro http://127.0.0.1:23508/mcp
 
 **Regenerate Access Token** on that page, with the server on or off, turns the old token away from the next request. While the server runs, the clients set up with the old token show **Update**.
 
-Each connection's **External Clients** level, under Options in its connect dialog, decides what a client may do there:
+Each connection's **MCP Clients** level, under Options in its connect dialog, decides what a client may do there:
 
 | Level | A client |
 |---|---|
@@ -585,7 +585,7 @@ Each connection's **External Clients** level, under Options in its connect dialo
 | Read Only, the default | reads the schema and the data |
 | Read & Write | also writes, each statement after you approve it |
 
-Two settings hide a connection from clients and from the `tablepro` command: **External Clients** on **Blocked**, and **AI Assistant** on **Never**. The other **AI Assistant** choices are for the assistant alone, and a client is not asked about under **Ask Each Time**.
+Two settings hide a connection from clients and from the `tablepro` command: **MCP Clients** on **Blocked**, and **AI Assistant** on **Never**. The other **AI Assistant** choices are for the assistant alone, and a client is not asked about under **Ask Each Time**.
 
 Read Only stops statements that write. A function the connection's login may call that reads files on the server still runs, so give such a connection a login without that privilege.
 

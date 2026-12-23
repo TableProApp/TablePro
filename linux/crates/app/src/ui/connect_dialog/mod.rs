@@ -263,7 +263,7 @@ impl ConnectDialog {
         }
         // A URL describes a new connection, as on macOS and Windows.
         imp.url_group.set_visible(false);
-        imp.connect_button.set_label(&crate::i18n::gettext("Save"));
+        imp.connect_button.set_label(&crate::i18n::gettext("_Save"));
         imp.auth_group.set_description(Some(&crate::i18n::gettext(
             "Leave password fields empty to keep the saved passwords.",
         )));
@@ -838,7 +838,7 @@ impl ConnectDialog {
         imp.database_row.set_visible(!file_based);
         imp.database_row
             .set_title(&match (caps.is_key_value(), caps.database_required) {
-                (true, _) => crate::i18n::gettext("Database Number (optional)"),
+                (true, _) => crate::i18n::gettext("Database number (optional)"),
                 (false, true) => crate::i18n::gettext("Database"),
                 (false, false) => crate::i18n::gettext("Database (optional)"),
             });
@@ -941,8 +941,8 @@ impl ConnectDialog {
             imp.updating.set(false);
         }
         imp.host_row.set_title(&match socket.filter(|_| on) {
-            Some(LocalSocket::Folder { .. }) => crate::i18n::gettext("Socket Folder"),
-            Some(LocalSocket::File { .. }) => crate::i18n::gettext("Socket File"),
+            Some(LocalSocket::Folder { .. }) => crate::i18n::gettext("Socket folder"),
+            Some(LocalSocket::File { .. }) => crate::i18n::gettext("Socket file"),
             None => crate::i18n::gettext("Host"),
         });
         imp.ssh_section.set_visible(!caps.is_file_based() && !on);
@@ -1275,7 +1275,7 @@ impl ConnectDialog {
         let ticket = imp.tests.begin();
         let generation = ticket.generation();
         imp.testing.set(true);
-        imp.test_button.set_label(&crate::i18n::gettext("Stop"));
+        imp.test_button.set_label(&crate::i18n::gettext("St_op"));
         imp.test_button
             .set_tooltip_text(Some(&crate::i18n::gettext("Stop the Test")));
         self.refresh();
@@ -1346,7 +1346,7 @@ impl ConnectDialog {
         if !imp.testing.replace(false) {
             return;
         }
-        imp.test_button.set_label(&crate::i18n::gettext("Test"));
+        imp.test_button.set_label(&crate::i18n::gettext("_Test"));
         imp.test_button
             .set_tooltip_text(Some(&crate::i18n::gettext("Connect Once to Check the Settings")));
         self.refresh();

@@ -20,7 +20,7 @@ impl DeleteBlock {
         match self {
             Self::NoRows => None,
             Self::UnkeyedRows => Some(crate::i18n::gettext(
-                "Rows without a primary key or unique key can't be deleted here",
+                "Rows without a primary key or unique key can’t be deleted here",
             )),
             Self::ReadOnlySession => Some(crate::i18n::gettext("This connection is read-only")),
         }

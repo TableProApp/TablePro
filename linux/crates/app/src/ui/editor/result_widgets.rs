@@ -110,10 +110,10 @@ where
 fn timed_out_text(limit: TimeLimit, server_cancelled: bool) -> String {
     match (limit, server_cancelled) {
         (TimeLimit::Connection, true) => crate::i18n::gettext(
-            "The statement ran past this connection's Custom Query Timeout, so the server stopped it.",
+            "The statement ran past this connection’s Custom Query Timeout, so the server stopped it.",
         ),
         (TimeLimit::Connection, false) => crate::i18n::gettext(
-            "The statement ran past this connection's Custom Query Timeout. The server may still be running it.",
+            "The statement ran past this connection’s Custom Query Timeout. The server may still be running it.",
         ),
         (TimeLimit::Preferences, true) => {
             crate::i18n::gettext("The statement ran past the query timeout in Preferences, so the server stopped it.")
@@ -147,12 +147,12 @@ where
     let page = status_page(&crate::i18n::gettext("Statement Failed"), message, icons::DIALOG_ERROR);
     let mut buttons = Vec::new();
     if let Some(position) = error_char {
-        let button = pill(&crate::i18n::gettext("Go to Error"));
+        let button = pill(&crate::i18n::gettext("_Go to Error"));
         button.connect_clicked(move |_| go_to_error(position));
         buttons.push(button);
     }
     if let Some(FixHook { run, available }) = fix {
-        let button = pill(&crate::i18n::gettext("Fix with AI"));
+        let button = pill(&crate::i18n::gettext("_Fix with AI"));
         available
             .bind_property("enabled", &button, "visible")
             .sync_create()
@@ -161,7 +161,7 @@ where
         buttons.push(button);
     }
     if file_access_off {
-        let button = pill(&crate::i18n::gettext("Allow File Access…"));
+        let button = pill(&crate::i18n::gettext("_Allow File Access…"));
         button.set_action_name(Some("win.allow-file-access"));
         buttons.push(button);
     }
@@ -181,7 +181,11 @@ where
 }
 
 fn pill(label: &str) -> gtk4::Button {
-    let button = gtk4::Button::builder().label(label).halign(gtk4::Align::Center).build();
+    let button = gtk4::Button::builder()
+        .label(label)
+        .use_underline(true)
+        .halign(gtk4::Align::Center)
+        .build();
     button.add_css_class("pill");
     button
 }
@@ -207,7 +211,7 @@ mod tests {
     #[test]
     fn a_timeout_names_the_limit_and_says_stopped_only_when_the_server_confirmed() {
         for (limit, names) in [
-            (TimeLimit::Connection, "past this connection's Custom Query Timeout"),
+            (TimeLimit::Connection, "past this connection’s Custom Query Timeout"),
             (TimeLimit::Preferences, "past the query timeout in Preferences"),
             (TimeLimit::Other, "past its time limit"),
         ] {
@@ -390,7 +394,7 @@ mod tests {
         let fix = crate::test_support::descendants(&widget)
             .into_iter()
             .filter_map(|widget| widget.downcast::<gtk4::Button>().ok())
-            .find(|button| button.label().as_deref() == Some("Fix with AI"))
+            .find(|button| button.label().as_deref() == Some("_Fix with AI"))
             .expect("Fix with AI");
         fix.emit_clicked();
 
@@ -402,7 +406,7 @@ mod tests {
             crate::test_support::descendants(&widget)
                 .into_iter()
                 .filter_map(|widget| widget.downcast::<gtk4::Button>().ok())
-                .any(|button| button.label().as_deref() == Some("Go to Error"))
+                .any(|button| button.label().as_deref() == Some("_Go to Error"))
         );
     }
 }

@@ -58,7 +58,7 @@ impl SessionWindow {
     }
 
     /// Every connect starts here, whatever asked for it: the picker, the
-    /// tree, the connect dialog, a file, a restore, a Retry or MCP.
+    /// tree, the connect dialog, a file, a restore, a Try Again or MCP.
     fn connect(&self, source: ConnectSource, demand: CredentialDemand) {
         if let Some(claim) = self.claim_for(&source_key(&source)) {
             self.start_connect(claim, source, None, demand);
@@ -385,7 +385,7 @@ impl SessionWindow {
         });
     }
 
-    /// The connecting page's Cancel stops every connect, since the window
+    /// The connecting page's Stop stops every connect, since the window
     /// has nothing else; the failed page's Choose Connection leaves it.
     pub(super) fn on_cancel_connect(&self) {
         match self.page() {

@@ -142,7 +142,7 @@ fn setup_guide() -> Result<Vec<Finding>, String> {
     Ok(findings)
 }
 
-// The empty library the guide leaves after Skip, with its Add Connection and Set Up… buttons.
+// The empty library the guide leaves after Skip, with its New Connection and Setup Guide buttons.
 fn empty_library() -> Result<Vec<Finding>, String> {
     let world = World::start_empty("EmptyLibrary", fake_driver(), FakeConnector::new([]))?;
     let window = world.open(WindowLaunch::Picker)?;

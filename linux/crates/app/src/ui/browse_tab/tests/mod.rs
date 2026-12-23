@@ -1925,7 +1925,7 @@ fn the_bottom_bar_offers_the_column_chooser() {
     .expect("the wide window is allocated");
     assert!(tab.current_breakpoint().is_none());
     assert!(button.is_visible(), "the wide bar shows Columns");
-    assert_eq!(button.label().as_deref(), Some("Columns"));
+    assert_eq!(button.label().as_deref(), Some("_Columns"));
     assert!(button.is_focusable());
     button.emit_clicked();
     wait_until(WAIT, || window.visible_dialog().is_some()).expect("Columns opens a dialog");

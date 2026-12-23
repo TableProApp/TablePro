@@ -53,12 +53,12 @@ pub(crate) enum SessionWindowInput {
     /// The connect dialog's Connect: connect, then save the entry.
     ConnectFromDialog(Box<ConnectSubmission>),
     DialogClosed,
-    /// The connecting page's Cancel, which stops every connect, or the
+    /// The connecting page's Stop, which stops every connect, or the
     /// failed page's Choose Connection.
     CancelConnect,
     /// Stop the connect running for the key.
     StopConnecting(SessionKey),
-    /// The failed page's Retry: connect again from where the failed
+    /// The failed page's Try Again: connect again from where the failed
     /// connect came from, reading the keyring again.
     RetryConnect,
     /// The failed page's Enter Password: connect again, asking for this
@@ -153,7 +153,7 @@ pub(crate) enum SessionWindowInput {
     ReopenApproved(Uuid),
     /// Close the current tab, or the window when it shows no tab.
     CloseCurrent,
-    /// The health banner's Retry: ask the session to reconnect now.
+    /// The health banner's Try Again: ask the session to reconnect now.
     Reconnect,
     /// A statement failed because the connection in front keeps SQL from files outside its database: ask to allow
     /// it, save that and connect again.
@@ -193,7 +193,7 @@ pub(crate) enum SessionWindowInput {
     LoadConnections,
     ResetConnectionList,
     /// The keyring kept a deleted connection's secrets, so the entry
-    /// was kept too. The toast's Retry runs the same delete again.
+    /// was kept too. The toast's Try Again runs the same delete again.
     SecretDeleteFailed(Uuid, DeletionOptions),
     /// Ask whether to delete a saved connection.
     DeleteConnection(Uuid),

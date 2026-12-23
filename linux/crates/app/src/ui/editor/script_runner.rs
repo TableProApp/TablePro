@@ -160,7 +160,7 @@ pub async fn run_in_tab(
         }
         Err(AcquireError::TransactionRolledBack) => {
             let message = crate::i18n::gettext(
-                "This tab's connection was lost, so the server rolled back its open transaction. Nothing was run; run again to open a new connection.",
+                "This tab’s connection was lost, so the server rolled back its open transaction. Nothing was run; run again to open a new connection.",
             );
             refuse(&events, message, true).await;
             return;

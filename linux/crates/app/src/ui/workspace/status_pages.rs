@@ -46,7 +46,7 @@ impl WorkspaceModel {
         // GNOME HIG dismiss-only alert: "Close" reads cleaner than "OK"
         // (which implies acknowledgement of an action the user took)
         // and matches GNOME Settings' info-alert convention.
-        dialog.add_response("close", &crate::i18n::gettext("Close"));
+        dialog.add_response("close", &crate::i18n::gettext("_Close"));
         dialog.set_default_response(Some("close"));
         dialog.set_close_response("close");
         dialog.present(self.dialog_parent().as_ref());
@@ -186,8 +186,8 @@ impl WorkspaceModel {
         let group = adw::PreferencesGroup::new();
         group.add(&entry);
         dialog.set_extra_child(Some(&group));
-        dialog.add_response("cancel", &crate::i18n::gettext("Cancel"));
-        dialog.add_response("save", &crate::i18n::gettext("Save"));
+        dialog.add_response("cancel", &crate::i18n::gettext("_Cancel"));
+        dialog.add_response("save", &crate::i18n::gettext("_Save"));
         dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("save"));
         dialog.set_close_response("cancel");
@@ -236,8 +236,8 @@ impl WorkspaceModel {
                 "A saved query already uses this name. Replacing it will overwrite its SQL.",
             )),
         );
-        dialog.add_response("cancel", &crate::i18n::gettext("Cancel"));
-        dialog.add_response("replace", &crate::i18n::gettext("Replace"));
+        dialog.add_response("cancel", &crate::i18n::gettext("_Cancel"));
+        dialog.add_response("replace", &crate::i18n::gettext("_Replace"));
         dialog.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
