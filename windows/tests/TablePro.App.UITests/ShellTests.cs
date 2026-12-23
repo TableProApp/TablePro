@@ -331,6 +331,14 @@ public sealed partial class ShellTests
         Assert.True(Retry.WhileFalse(() => Reads("Test"), AppSession.Wait, throwOnTimeout: false).Success);
         Assert.True(app.HasWindow("New connection"));
         Assert.Equal("192.0.2.1", app.Find("HostBox", form).AsTextBox().Text);
+
+        // Another engine starts without the test of the one before.
+        app.Find("TestButton", form).AsButton().Invoke();
+        Assert.True(Retry.WhileFalse(() => Reads("Cancel test"), AppSession.Wait, throwOnTimeout: false).Success);
+        app.Click(app.Find("ChangeEngineButton", form), () => app.TryFind("Engine_mssql", form) is not null, form);
+        app.Click(app.Find("Engine_mssql", form), () => app.TryFind("HostBox", form) is not null, form);
+        Assert.True(Retry.WhileFalse(() => Reads("Test"), AppSession.Wait, throwOnTimeout: false).Success);
+        Assert.Null(app.TryFind("FormFailureBar", form));
     }
 
     [Theory]

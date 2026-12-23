@@ -251,10 +251,12 @@ public sealed partial class ConnectionFormWindow : Window
 
     private void ShowChooser()
     {
+        // Its result would land under the next engine picked.
+        _testing?.Cancel();
         ChooserPage.Visibility = Visibility.Visible;
         DetailsPage.Visibility = Visibility.Collapsed;
         Footer.Visibility = Visibility.Collapsed;
-        FailurePanel.Visibility = Visibility.Collapsed;
+        HideFailure();
         FormTitleBar.IsBackButtonVisible = false;
         EngineSearch.Focus(FocusState.Programmatic);
     }
@@ -267,7 +269,6 @@ public sealed partial class ConnectionFormWindow : Window
         ChooserPage.Visibility = Visibility.Collapsed;
         DetailsPage.Visibility = Visibility.Visible;
         Footer.Visibility = Visibility.Visible;
-        FailurePanel.Visibility = Visibility.Visible;
         FormTitleBar.IsBackButtonVisible = _isNew;
         ChangeEngineButton.Visibility = _isNew ? Visibility.Visible : Visibility.Collapsed;
         EngineText.Text = engine.DisplayName;
@@ -496,7 +497,7 @@ public sealed partial class ConnectionFormWindow : Window
 
     private void SetStatus(string text, bool? success)
     {
-        FailureBar.IsOpen = false;
+        HideFailure();
         StatusText.Text = text;
         StatusText.Style = (Style)Root.Resources[success switch
         {
@@ -536,7 +537,16 @@ public sealed partial class ConnectionFormWindow : Window
         TlsRemedyButton.Visibility = remedy is null ? Visibility.Collapsed : Visibility.Visible;
         FailureBar.Message = message;
         FailureBar.IsOpen = true;
+        FailurePanel.Visibility = Visibility.Visible;
+        // The bar has no template to look in until its first layout.
+        FailureBar.UpdateLayout();
         LetMessageBeSelected(FailureBar);
+    }
+
+    private void HideFailure()
+    {
+        FailureBar.IsOpen = false;
+        FailurePanel.Visibility = Visibility.Collapsed;
     }
 
     // InfoBar draws its message in its template and has no setting to let people select it.
