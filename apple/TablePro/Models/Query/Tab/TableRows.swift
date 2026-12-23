@@ -444,11 +444,21 @@ struct TableRows: Sendable {
 
     /// Writes a value into a cell, or with `isAbsent` takes the field out of the row. A value
     /// written into a missing field puts the field back.
+    ///
+    /// A masked column takes no edit. `isRestoring` puts back a value an undo or a discard kept from before the mask,
+    /// under the mask.
     @discardableResult
-    mutating func edit(row: Int, column: Int, value: PluginCellValue, isAbsent: Bool = false) -> Delta {
+    mutating func edit(
+        row: Int,
+        column: Int,
+        value: PluginCellValue,
+        isAbsent: Bool = false,
+        isRestoring: Bool = false
+    ) -> Delta {
         guard row >= 0, row < rows.count else { return .none }
         guard column >= 0, column < columns.count else { return .none }
-        guard write(isAbsent ? .null : value, isAbsent: isAbsent, row: row, column: column) else { return .none }
+        guard isRestoring || !masks.isMasked(column),
+              write(isAbsent ? .null : value, isAbsent: isAbsent, row: row, column: column) else { return .none }
         return .cellChanged(row: row, column: column)
     }
 
@@ -456,10 +466,11 @@ struct TableRows: Sendable {
     @discardableResult
     mutating func editMany(
         _ edits: [(row: Int, column: Int, value: PluginCellValue)],
-        absentCells: Set<CellPosition> = []
+        absentCells: Set<CellPosition> = [],
+        isRestoring: Bool = false
     ) -> Delta {
         var changed: Set<CellPosition> = []
-        for edit in edits {
+        for edit in edits where isRestoring || !masks.isMasked(edit.column) {
             guard edit.row >= 0, edit.row < rows.count else { continue }
             guard edit.column >= 0, edit.column < columns.count else { continue }
             let position = CellPosition(row: edit.row, column: edit.column)
@@ -474,8 +485,8 @@ struct TableRows: Sendable {
     }
 
     private mutating func write(_ value: PluginCellValue, isAbsent: Bool, row: Int, column: Int) -> Bool {
-        guard !masks.isMasked(column) else { return false }
         guard let id = rowID(at: row) else { return false }
+        let value = masks.value(value, column: column)
         let wasAbsent = sparse.absentColumns[id]?.contains(column) == true
         let wasUnloaded = sparse.removeUnloadedColumn(column, for: id)
         guard self.value(at: row, column: column) != value || wasAbsent != isAbsent || wasUnloaded else { return false }
@@ -499,7 +510,8 @@ struct TableRows: Sendable {
         absentColumns: Set<Int> = []
     ) -> Delta {
         guard positions[id] == nil else { return .none }
-        let normalized = Self.normalize(values: values, toCount: columns.count)
+        // Undo and redo bring back rows staged before a rule masked one of their columns.
+        let normalized = Self.normalize(values: masks.row(values), toCount: columns.count)
         let newIndex = rows.count
         rows.append(Row(id: id, values: store == nil ? normalized : []))
         positions.append(id, at: newIndex)
@@ -516,7 +528,7 @@ struct TableRows: Sendable {
         absentColumns: Set<Int> = []
     ) -> Delta {
         guard index >= 0, index <= rows.count, positions[id] == nil else { return .none }
-        let normalized = Self.normalize(values: values, toCount: columns.count)
+        let normalized = Self.normalize(values: masks.row(values), toCount: columns.count)
         rows.insert(Row(id: id, values: store == nil ? normalized : []), at: index)
         positions.reindex(from: index, in: rows)
         overlay.appendInserted(id: id, values: normalized)

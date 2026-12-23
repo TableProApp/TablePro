@@ -101,7 +101,7 @@ struct UnloadedValueReaderTests {
     }
 }
 
-private final class BlobAnsweringDriver: DatabaseDriver, @unchecked Sendable {
+final class BlobAnsweringDriver: DatabaseDriver, @unchecked Sendable {
     let connection: DatabaseConnection
     var status: ConnectionStatus = .connected
     var serverVersion: String? { nil }

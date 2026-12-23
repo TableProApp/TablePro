@@ -190,7 +190,7 @@ final class RecordingSQLExporter: DataGridSQLExporting {
     private(set) var requests: [(update: Bool, rowIDs: [RowID], columns: [String])] = []
 
     func canCopyAsInsert(_ rows: TableRows) -> Bool { allowsInsert }
-    func canCopyAsUpdate(_ rows: TableRows) -> Bool { allowsUpdate }
+    func canCopyAsUpdate(_ rows: TableRows, columns: [DataGridColumn]) -> Bool { allowsUpdate }
 
     func insertStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> DataGridStatementBuilder? {
         requests.append((false, rowIDs, columns.map { $0.name }))
@@ -1208,6 +1208,95 @@ extension GlobalStateSuites {
             grid.owner.finishLoads()
 
             #expect(clipboard.text == "copied since")
+        }
+
+        @Test("A copy that has to fetch its values first takes the clipboard at once, and keeps it when the fetch fails")
+        func fetchingCopyTakesTheClipboardAtOnce() throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            clipboard.writeText("copied before")
+            let grid = CommandGrid(TableRows.from(
+                queryRows: [[.text("1"), .null], [.text("2"), .null]],
+                columns: ["id", "body"],
+                columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")],
+                unloadedCells: [0: [1: 2_000_000], 1: [1: 2_000_000]]
+            ))
+            grid.owner.defersLoads = true
+            grid.selectCell(0, 1)
+
+            grid.controller.copy(nil)
+            #expect(clipboard.text == nil)
+            grid.owner.finishLoads()
+            #expect(clipboard.text == nil)
+
+            clipboard.writeText("copied before")
+            grid.owner.loadableValues = [.existing(0): [1: .text("the whole body")]]
+            grid.controller.copy(nil)
+            #expect(clipboard.text == nil)
+            grid.owner.finishLoads()
+            #expect(clipboard.text == "the whole body")
+        }
+
+        @Test("Columns moved while a copy fetches its values are not copied in place of the ones it was asked for")
+        func fetchingCopyIsDroppedWhenTheColumnsMove() throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            let grid = CommandGrid(TableRows.from(
+                queryRows: [[.text("1"), .null, .text("private")]],
+                columns: ["id", "body", "note"],
+                columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT"), .text(rawType: "TEXT")],
+                unloadedCells: [0: [1: 2_000_000]]
+            ))
+            grid.owner.loadableValues = [.existing(0): [1: .text("the whole body")]]
+            grid.owner.defersLoads = true
+            grid.select(rows: 0...0, columns: 0...1)
+            grid.controller.copy(nil)
+
+            grid.model.updateColumnLayout { $0.columnOrder = ["id", "note", "body"] }
+            grid.owner.finishLoads()
+
+            #expect(clipboard.text == nil)
+        }
+
+        @Test("A column copy that fetches its values never takes in rows a cleared filter brings back meanwhile")
+        func fetchingColumnCopyKeepsToTheFilteredRows() throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            let grid = CommandGrid(TableRows.from(
+                queryRows: [[.text("1"), .text("alice"), .null], [.text("2"), .text("bob"), .text("private")]],
+                columns: ["id", "name", "body"],
+                columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT"), .text(rawType: "TEXT")],
+                unloadedCells: [0: [2: 2_000_000]]
+            ))
+            grid.owner.loadableValues = [.existing(0): [2: .text("the whole body")]]
+            grid.owner.defersLoads = true
+            grid.model.setValueFilter(GridFixtureRows.nameFilter(["alice"]))
+            #expect(grid.model.rowCount == 1)
+            grid.commands.copyColumnValues(try #require(grid.model.columns.column(at: 2)))
+
+            grid.model.setValueFilter(GridValueFilterState())
+            grid.owner.finishLoads()
+
+            #expect(grid.model.rowCount == 2)
+            #expect(clipboard.text == nil)
+        }
+
+        @Test("A copy refused before any value is fetched leaves the clipboard as it was")
+        func refusedCopyKeepsTheClipboard() throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            clipboard.writeText("copied before")
+            let grid = CommandGrid(
+                TableRows.from(
+                    queryRows: [[.text("1"), .null]],
+                    columns: ["id", "body"],
+                    columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")],
+                    unloadedCells: [0: [1: 2_000_000]]
+                ),
+                configuration: CommandGrid.editable(commands: [])
+            )
+            grid.selectCell(0, 1)
+
+            grid.controller.copy(nil)
+
+            #expect(grid.owner.loadRequests.isEmpty)
+            #expect(clipboard.text == "copied before")
         }
 
         // The grid reuses one controller across tabs (G4b), so a load in flight when the user switches would otherwise

@@ -62,6 +62,8 @@ struct GridCellsClipboardPayload: Codable, Equatable, Sendable {
 }
 
 protocol ClipboardProvider {
+    // Leaves nothing to paste, for a copy whose content is not ready yet, and gives the change count it left.
+    func clear() -> Int
     func readText() -> String?
     func readGridRows() -> GridRowsClipboardPayload?
     func readGridCells() -> GridCellsClipboardPayload?
@@ -126,6 +128,10 @@ struct NSPasteboardClipboardProvider: ClipboardProvider {
     func readGridCells() -> GridCellsClipboardPayload? {
         guard let data = NSPasteboard.general.data(forType: Self.gridCellsType) else { return nil }
         return try? JSONDecoder().decode(GridCellsClipboardPayload.self, from: data)
+    }
+
+    func clear() -> Int {
+        NSPasteboard.general.clearContents()
     }
 
     func writeText(_ text: String) {

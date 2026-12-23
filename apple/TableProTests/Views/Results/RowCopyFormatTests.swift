@@ -227,6 +227,20 @@ extension GlobalStateSuites {
             #expect(clipboard.text?.components(separatedBy: "MARK").count == rowCount + 1)
         }
 
+        @Test("A long column's values take the clipboard at once and all arrive")
+        func columnCopyTakesEveryRow() async throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            clipboard.writeText("copied before")
+            let rowCount = 3_000
+            let grid = Self.longGrid(rowCount: rowCount)
+
+            grid.commands.copyColumnValues(try #require(grid.model.columns.column(at: 1)))
+            #expect(clipboard.text == nil)
+            await GridRowsCopy.drainForTesting()
+
+            #expect(clipboard.text?.components(separatedBy: "\n").count == rowCount)
+        }
+
         @Test("A long copy still being written gives way to one made after it")
         func laterCopyWins() async throws {
             let clipboard = try #require(RecordingClipboard.current)
@@ -241,8 +255,8 @@ extension GlobalStateSuites {
             #expect(clipboard.text == "0,MARK0\n")
         }
 
-        @Test("While a long copy is being written, a grid does not paste what the clipboard held before it")
-        func pasteRefusesTheContentBeforeTheCopy() async throws {
+        @Test("While a long copy is being written, the clipboard no longer holds what was copied before it")
+        func longCopyTakesTheClipboardAtOnce() async throws {
             let clipboard = try #require(RecordingClipboard.current)
             clipboard.writeText("copied before")
             let source = Self.longGrid(rowCount: 3_000)
@@ -259,6 +273,8 @@ extension GlobalStateSuites {
             let scope = DataGridCommandScope.current(target.model.selection)
 
             source.commands.copy(.current(source.model.selection))
+            #expect(clipboard.text == nil)
+            #expect(!clipboard.hasText)
             #expect(!target.commands.canPaste(scope))
             target.commands.paste(scope)
             #expect(target.owner.commits.isEmpty)
@@ -275,13 +291,39 @@ extension GlobalStateSuites {
             let grid = Self.longGrid(rowCount: 3_000)
             grid.selectRows(0...2_999)
             grid.commands.copyRows(.current(grid.model.selection), as: .csv)
-            #expect(GridRowsCopy.isPending)
+            #expect(clipboard.text == nil)
 
             clipboard.writeText("copied since")
-            #expect(!GridRowsCopy.isPending)
             await GridRowsCopy.drainForTesting()
 
             #expect(clipboard.text == "copied since")
+        }
+
+        @Test("A long copy that ends up with nothing to copy leaves the clipboard empty, not holding the content before it")
+        func longCopyWithNoContentLeavesNothing() async throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            clipboard.writeText("copied before")
+
+            GridRowsCopy.write(
+                rowCount: GridRowsCopy.inlineRowLimit + 1,
+                building: { String?.none },
+                commit: { ClipboardService.shared.writeText($0) }
+            )
+            await GridRowsCopy.drainForTesting()
+
+            #expect(clipboard.text == nil)
+        }
+
+        @Test("A short copy with nothing to copy leaves the clipboard as it was")
+        func shortCopyWithNoContentKeepsTheClipboard() throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            clipboard.writeText("copied before")
+
+            GridRowsCopy.write(
+                rowCount: 1, building: { String?.none }, commit: { ClipboardService.shared.writeText($0) }
+            )
+
+            #expect(clipboard.text == "copied before")
         }
 
         private static func longGrid(rowCount: Int) -> CommandGrid {

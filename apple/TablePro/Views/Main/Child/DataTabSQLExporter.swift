@@ -54,12 +54,40 @@ final class DataTabSQLExporter: DataGridSQLExporting {
         return rows.hasAuthoritativeSchema
     }
 
-    // A row is found by its key, or by every column without one, so a column no match can compare among them leaves
-    // nothing to find the row by.
-    func canCopyAsUpdate(_ rows: TableRows) -> Bool {
+    // A row is found by its key, or by every column without one that names a single row, so a column no match can
+    // name among them leaves nothing to find the row by.
+    func canCopyAsUpdate(_ rows: TableRows, columns: [DataGridColumn]) -> Bool {
         guard canCopyAsInsert(rows), let target else { return false }
-        let excluded = rows.rowMatchPolicy.excludedColumns
-        return target.primaryKeyColumns.isEmpty ? excluded.isEmpty : !target.primaryKeyColumns.contains(where: excluded.contains)
+        let unassignable = unassignableColumns(in: rows, target: target)
+        let edited = target.changeManager.modifiedCells.values.reduce(into: Set<Int>()) { $0.formUnion($1) }
+        guard columns.contains(where: { column in
+            // A key is assigned only where an edit changed it.
+            !unassignable.contains(column.name)
+                && (!target.primaryKeyColumns.contains(column.name) || edited.contains(column.dataIndex))
+        }) else { return false }
+        let excluded = rowMatchPolicy(for: rows).excludedColumns
+        guard target.primaryKeyColumns.isEmpty || target.driver?.primaryKeyNamesOneRow == false else {
+            return !target.primaryKeyColumns.contains(where: excluded.contains)
+        }
+        return excluded.isEmpty && readsEveryStoredColumn(rows)
+    }
+
+    // A page leaves a hidden column unread and a query can select only some, yet rows can differ in just those. A
+    // computed column follows from the others, and ClickHouse leaves one out of `SELECT *`.
+    private func readsEveryStoredColumn(_ rows: TableRows) -> Bool {
+        let read = Set(rows.columns)
+        return rows.columnDeclaredTypes.keys.allSatisfy { name in
+            read.contains(name) || (rows.generatedColumns.contains(name) && rows.columnIdentity[name] != .always)
+        }
+    }
+
+    // The rows hold a mask in place of a masked value, which finds no row, and an unsaved edit still holds the value
+    // itself, which must not leave the app.
+    private func rowMatchPolicy(for rows: TableRows) -> RowMatchPolicy {
+        RowMatchPolicy(
+            excludedColumns: rows.rowMatchPolicy.excludedColumns.union(rows.maskedColumnNames),
+            textColumns: rows.rowMatchPolicy.textColumns
+        )
     }
 
     func insertStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> DataGridStatementBuilder? {
@@ -98,7 +126,8 @@ final class DataTabSQLExporter: DataGridSQLExporting {
     // SET covers the columns asked for; the row is found by all of its key, or every stored column, hidden ones included.
     func updateStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> DataGridStatementBuilder? {
         guard let target else { return nil }
-        let unwritable = unwritableColumns(in: rows, target: target)
+        let unassignable = unassignableColumns(in: rows, target: target)
+        let matchPolicy = rowMatchPolicy(for: rows)
         let spelling = identifierSpelling(for: target)
         let edits = StagedEdits(target.changeManager)
         let (tableName, schemaName, keys) = (target.tableName, target.schemaName, target.primaryKeyColumns)
@@ -111,8 +140,8 @@ final class DataTabSQLExporter: DataGridSQLExporting {
                     columns: rows.columns,
                     primaryKeyColumns: keys,
                     databaseType: databaseType,
-                    unwritableColumns: unwritable,
-                    rowMatchPolicy: rows.rowMatchPolicy,
+                    unwritableColumns: unassignable,
+                    rowMatchPolicy: matchPolicy,
                     settableColumns: columns.map(\.name),
                     quoteIdentifier: driver?.quoteIdentifier,
                     escapeStringLiteral: driver?.escapeStringLiteral,
@@ -159,6 +188,11 @@ final class DataTabSQLExporter: DataGridSQLExporting {
     private func identifierSpelling(for target: Target) -> SQLIdentifierSpelling? {
         guard let rules = target.databaseType.identifierRules else { return nil }
         return SQLIdentifierSpelling(rules: rules, policy: SQLIdentifierCase.stored(for: target.connectionId))
+    }
+
+    // A mask written back would replace the stored value.
+    private func unassignableColumns(in rows: TableRows, target: Target) -> Set<String> {
+        unwritableColumns(in: rows, target: target).union(rows.maskedColumnNames)
     }
 
     private func unwritableColumns(in rows: TableRows, target: Target) -> Set<String> {
