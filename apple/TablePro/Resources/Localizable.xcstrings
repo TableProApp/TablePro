@@ -25999,6 +25999,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "A user with this name and host already exists." : {
+
+    },
     "A Value" : {
       "localizations" : {
         "fr" : {
@@ -72298,6 +72301,9 @@
         }
       }
     },
+    "Copy key" : {
+
+    },
     "Copy Key" : {
       "localizations" : {
         "fr" : {
@@ -73312,6 +73318,12 @@
       }
     },
     "Copy the setup into %@" : {
+
+    },
+    "Copy these keys now. The server won't show them again." : {
+
+    },
+    "Copy this key now. The server won't show it again." : {
 
     },
     "Copy this token now. TablePro won't show it again." : {
@@ -125307,6 +125319,9 @@
         }
       }
     },
+    "Hide key" : {
+
+    },
     "Hide Others" : {
       "localizations" : {
         "fr" : {
@@ -139016,6 +139031,9 @@
         }
       }
     },
+    "Key Created" : {
+
+    },
     "Key File" : {
       "localizations" : {
         "fr" : {
@@ -139540,6 +139558,9 @@
 
     },
     "Keys Couldn't Be Restored" : {
+
+    },
+    "Keys Created" : {
 
     },
     "Keys listed with lru_crawler metadump" : {
@@ -210001,6 +210022,9 @@
           }
         }
       }
+    },
+    "Reveal key" : {
+
     },
     "Reveal Masked Values…" : {
 
@@ -290842,6 +290866,9 @@
           }
         }
       }
+    },
+    "Update this plugin in Settings > Plugins first. This version can't show you the new key." : {
+
     },
     "Update…" : {
 
