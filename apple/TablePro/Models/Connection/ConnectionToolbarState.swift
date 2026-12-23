@@ -163,6 +163,9 @@ final class ConnectionToolbarState: ObservableObject {
     /// SQL statements listed in the Review Changes sheet
     @Published var previewStatements: [String] = []
 
+    /// The rows behind `previewStatements`, nil where the review has none
+    @Published var previewChanges: ChangeReview?
+
     /// Why some or all of the statements couldn't be built. Such a review offers no Save Changes.
     @Published var previewFailure: String?
 

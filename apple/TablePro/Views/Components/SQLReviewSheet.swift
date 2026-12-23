@@ -61,6 +61,8 @@ struct SQLReviewSheet: View {
 
     let statements: [String]
     let databaseType: DatabaseType
+    // The rows behind the statements, where the review has them. Everything else lists its SQL alone.
+    var changes: ChangeReview?
 
     var title: String?
     var subtitle: String?
@@ -124,13 +126,20 @@ struct SQLReviewSheet: View {
         } actions: {
             actions
         }
-        .fittedSheet(minWidth: Self.width, idealWidth: Self.width)
+        .fittedSheet(
+            minWidth: showsRows ? ChangeReviewBrowser.minWidth : Self.width,
+            idealWidth: showsRows ? ChangeReviewBrowser.idealWidth : Self.width
+        )
         // Cancel is off while the statements run, and so is Escape: what they answer shows up here.
         .onExitCommand {
             guard !isExecuting else { return }
             isPresented = false
         }
         .task { await prepare() }
+    }
+
+    private var showsRows: Bool {
+        changes != nil && !statements.isEmpty
     }
 
     @ViewBuilder
@@ -145,8 +154,12 @@ struct SQLReviewSheet: View {
             .controlSize(.small)
             .disabled(prepared == nil)
         }
-        statementArea
-            .statementPreviewHeight(for: statements, width: Self.width - 2 * Self.contentPadding)
+        if let changes {
+            ChangeReviewBrowser(review: changes, databaseType: databaseType, script: prepared)
+        } else {
+            statementArea
+                .statementPreviewHeight(for: statements, width: Self.width - 2 * Self.contentPadding)
+        }
         if prepared?.mode == .truncated {
             note(String(localized: "Output truncated for display"), systemImage: "info.circle")
         }
@@ -354,6 +367,7 @@ extension SQLReviewSheet {
             isPresented: isPresented,
             statements: state.previewStatements,
             databaseType: state.databaseType,
+            changes: state.previewChanges,
             failure: state.previewFailure,
             failureTitle: String(localized: "Couldn't Build the Statements"),
             primaryAction: state.previewFailure == nil ? save : nil
