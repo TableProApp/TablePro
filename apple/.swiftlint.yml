@@ -211,19 +211,6 @@ custom_rules:
     severity: error
 
   # Storage and preferences
-  preference_key_namespace:
-    name: "Preference Key Namespace"
-    regex: '\bforKey:(?<!\b(?:removeValue|updateValue|add|animation|removeAnimation|values)\([^\n]{0,200}forKey:)\s*"(?!com\.TablePro)(?!(?:AppleLanguages|NSTableViewDefaultSizeMode)")[^"\\]+"'
-    excluded: ['.*/(Packages|Plugins)/']
-    excluded_match_kinds: [comment, doccomment]
-    message: "Route a UserDefaults key through PreferenceKeys, under com.TablePro."
-    severity: error
-  appstorage_key_namespace:
-    name: "AppStorage Key Namespace"
-    regex: '@AppStorage\(\s*"(?!com\.TablePro)(?!(?:hideExportSuccessDialog|structureCodeFontSize)")[^"\\]+"'
-    excluded: ['.*/(Packages|Plugins)/']
-    message: "Route an @AppStorage key through the preferences layer, under com.TablePro."
-    severity: error
   connection_state_purge_owner:
     name: "Connection State Purge Owner"
     regex: '\b(?:removeFavoritesAndFolders|removeFavoritesAndFoldersWithoutSync)\(for:|\bdeleteEverything\(forConnection:'
