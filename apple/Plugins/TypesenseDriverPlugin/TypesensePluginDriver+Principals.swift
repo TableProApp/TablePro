@@ -27,7 +27,7 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
     }
 
     func fetchPrivilegeCatalog() async throws -> PluginPrivilegeCatalog {
-        TypesenseApiKeys.catalog
+        TypesenseApiKeys.catalog(for: try await apiKeys())
     }
 
     func fetchGrants(for principal: PluginPrincipalRef) async throws -> [PluginGrantInfo] {

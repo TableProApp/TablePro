@@ -128,9 +128,12 @@ enum TypesenseApiKeys {
             let held = ignoresCollections(action) ? [.server] : scopes
             grants += held.map { PluginGrantInfo(privilege: action, scope: $0, isGrantable: false) }
         }
-        guard scopes != [.server], key.actions.contains("*") else { return grants }
-        // `*` in one collection still reaches every request that ignores collections.
-        let everywhere = actionCatalog.map(\.name).filter { ignoresCollections($0) && !key.actions.contains($0) }
+        guard scopes != [.server] else { return grants }
+        // A wildcard limited to some collections still reaches the requests that ignore collections.
+        let everywhere = actionCatalog.map(\.name).filter { action in
+            ignoresCollections(action) && !key.actions.contains(action)
+                && (key.actions.contains("*") || (action == "collections:list" && key.actions.contains("collections:*")))
+        }
         return grants + everywhere.map { PluginGrantInfo(privilege: $0, scope: .server, isGrantable: false) }
     }
 
@@ -140,8 +143,10 @@ enum TypesenseApiKeys {
         return listed + named.sorted()
     }
 
-    static var catalog: PluginPrivilegeCatalog {
-        let descriptors = actionCatalog.map {
+    // An action a key holds and the list above lacks, `keys:delete` for one, is offered too, so that it shows.
+    static func catalog(for keys: [TypesenseApiKey]) -> PluginPrivilegeCatalog {
+        let others = Set(keys.flatMap(\.actions)).subtracting(actionCatalog.map(\.name)).sorted()
+        let descriptors = (actionCatalog + others.map { (name: $0, label: $0, category: "Other") }).map {
             PluginPrivilegeDescriptor(name: $0.name, label: $0.label, category: $0.category)
         }
         return PluginPrivilegeCatalog(
