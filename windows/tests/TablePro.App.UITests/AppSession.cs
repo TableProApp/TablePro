@@ -18,6 +18,7 @@ internal sealed class AppSession : IDisposable
 {
     public static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
     private const int ElementNotAvailable = unchecked((int)0x80040201);
+    private const int OperationTimedOut = unchecked((int)0x80131505);
     private static readonly PackageTestState _packageState = new();
 
     private readonly UIA3Automation _automation = new();
@@ -443,7 +444,7 @@ internal sealed class AppSession : IDisposable
 
     public AutomationElement Find(string automationId, Window? window = null) =>
         Retry.WhileNull(
-                () => (window ?? Window).FindFirstDescendant(condition => condition.ByAutomationId(automationId)),
+                () => Answered(() => (window ?? Window).FindFirstDescendant(condition => condition.ByAutomationId(automationId))),
                 Wait,
                 throwOnTimeout: false).Result
             ?? throw Failure($"No element {automationId} appeared.");
@@ -457,18 +458,32 @@ internal sealed class AppSession : IDisposable
 
     public AutomationElement FindByName(string name, AutomationElement? scope = null) =>
         Retry.WhileNull(
-                () => (scope ?? Window).FindFirstDescendant(condition => condition.ByName(name)),
+                () => Answered(() => (scope ?? Window).FindFirstDescendant(condition => condition.ByName(name))),
                 Wait,
                 throwOnTimeout: false).Result
             ?? throw Failure($"No element named {name} appeared.");
 
     public AutomationElement FindByNamePrefix(string prefix, AutomationElement scope) =>
         Retry.WhileNull(
-                () => scope.FindAllDescendants().FirstOrDefault(element => Holds(() =>
-                    element.Properties.Name.TryGetValue(out var name) && name.StartsWith(prefix, StringComparison.Ordinal))),
+                () => Answered(() => scope.FindAllDescendants().FirstOrDefault(element => Holds(() =>
+                    element.Properties.Name.TryGetValue(out var name) && name.StartsWith(prefix, StringComparison.Ordinal)))),
                 Wait,
                 throwOnTimeout: false).Result
             ?? throw Failure($"No element named {prefix}... appeared.");
+
+    // UI Automation gives up on a window that is busy for a moment. The wait around the search has its own limit, so it
+    // asks again until then.
+    private static AutomationElement? Answered(Func<AutomationElement?> search)
+    {
+        try
+        {
+            return search();
+        }
+        catch (COMException exception) when (exception.HResult == OperationTimedOut)
+        {
+            return null;
+        }
+    }
 
     // A list built again after a change drops the row just found, which WinUI then reports gone or, for a tree row's state, not supported.
     public static bool Holds(Func<bool> check)
