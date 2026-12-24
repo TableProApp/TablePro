@@ -88,7 +88,17 @@ struct FilterBar: View {
 
     // MARK: - Conditions
 
+    // The end of the sentence goes before a narrow pane cuts it to a sliver.
     private var conditionsHeader: some View {
+        ViewThatFits(in: .horizontal) {
+            conditionsHeader(endsSentence: true)
+            conditionsHeader(endsSentence: false)
+        }
+        .padding(.horizontal, FilterRowView.horizontalInset)
+        .padding(.vertical, 6)
+    }
+
+    private func conditionsHeader(endsSentence: Bool) -> some View {
         HStack(spacing: FilterRowView.spacing) {
             if !state.conditionRows.isEmpty {
                 // Holds the rows' drag handle column, so this checkbox sits over the rows' checkboxes.
@@ -104,18 +114,16 @@ struct FilterBar: View {
                 .accessibilityLabel(String(localized: "Check or uncheck all conditions"))
             }
 
-            matchSentence
+            matchSentence(endsSentence: endsSentence)
 
             Spacer(minLength: FilterRowView.spacing)
 
             trailingControls
         }
-        .padding(.horizontal, FilterRowView.horizontalInset)
-        .padding(.vertical, 6)
     }
 
     @ViewBuilder
-    private var matchSentence: some View {
+    private func matchSentence(endsSentence: Bool) -> some View {
         Text("Show rows where")
             .font(.subheadline)
             .fixedSize()
@@ -137,10 +145,11 @@ struct FilterBar: View {
                 .fixedSize()
         }
 
-        Text("of the following are true")
-            .font(.subheadline)
-            .lineLimit(1)
-            .layoutPriority(-1)
+        if endsSentence {
+            Text("of the following are true")
+                .font(.subheadline)
+                .fixedSize()
+        }
     }
 
     private var matchBinding: Binding<ConditionMatch> {
