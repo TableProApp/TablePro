@@ -538,8 +538,10 @@ final class RowEditingCoordinator: ObservableObject {
 
     func copyRowsToClipboard(_ rowIDs: [RowID], includeHeaders: Bool = false) {
         guard let (tab, _) = parent.tabManager.selectedTabAndIndex, !rowIDs.isEmpty else { return }
-        guard parent.unloadedValuesAreLoaded(rowIDs: rowIDs, retry: { [weak self] in
-            self?.copyRowsToClipboard(rowIDs, includeHeaders: includeHeaders)
+        guard parent.unloadedValuesAreLoaded(rowIDs: rowIDs, whenLoading: {
+            GridRowsCopy.whenLoaded { [weak self] in
+                self?.copyRowsToClipboard(rowIDs, includeHeaders: includeHeaders)
+            }
         }) else { return }
         parent.rowOperations(forTab: tab.id).copyRowsToClipboard(
             rowIDs,
@@ -551,8 +553,8 @@ final class RowEditingCoordinator: ObservableObject {
 
     func copyRowsAsJson(_ rowIDs: [RowID]) {
         guard let (tab, _) = parent.tabManager.selectedTabAndIndex, !rowIDs.isEmpty else { return }
-        guard parent.unloadedValuesAreLoaded(rowIDs: rowIDs, retry: { [weak self] in
-            self?.copyRowsAsJson(rowIDs)
+        guard parent.unloadedValuesAreLoaded(rowIDs: rowIDs, whenLoading: {
+            GridRowsCopy.whenLoaded { [weak self] in self?.copyRowsAsJson(rowIDs) }
         }) else { return }
         let model = parent.gridModel(forTab: tab.id)
         let tableRows = parent.tabSessionRegistry.tableRows(for: tab.id)
@@ -575,7 +577,7 @@ final class RowEditingCoordinator: ObservableObject {
     }
 
     func pasteRows() {
-        guard !GridRowsCopy.isPending, parent.canEditActiveResult(.insert),
+        guard parent.canEditActiveResult(.insert),
               let (tab, tabIndex) = parent.tabManager.selectedTabAndIndex,
               tab.tabType == .table else { return }
 

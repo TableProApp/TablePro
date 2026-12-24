@@ -93,7 +93,9 @@ extension RowEditingCoordinator {
             }
         }
         if !edits.isEmpty {
-            parent.mutateActiveTableRows(for: tabId) { rows in rows.editMany(edits, absentCells: absentCells) }
+            parent.mutateActiveTableRows(for: tabId) { rows in
+                rows.editMany(edits, absentCells: absentCells, isRestoring: true)
+            }
         }
         if !insertedIDs.isEmpty {
             parent.mutateActiveTableRows(for: tabId) { rows in rows.remove(rowIDs: insertedIDs) }

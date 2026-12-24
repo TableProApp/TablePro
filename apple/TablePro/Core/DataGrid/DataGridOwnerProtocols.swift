@@ -169,7 +169,7 @@ typealias DataGridStatementBuilder = @Sendable () -> String?
 @MainActor
 protocol DataGridSQLExporting: AnyObject {
     func canCopyAsInsert(_ rows: TableRows) -> Bool
-    func canCopyAsUpdate(_ rows: TableRows) -> Bool
+    func canCopyAsUpdate(_ rows: TableRows, columns: [DataGridColumn]) -> Bool
     func insertStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> DataGridStatementBuilder?
     func updateStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> DataGridStatementBuilder?
     func inClause(values: [PluginCellValue], column: DataGridColumn) -> DataGridStatementBuilder?
