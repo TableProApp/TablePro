@@ -228,6 +228,10 @@ impl FavoritesPane {
         self.index.borrow().destinations(owner)
     }
 
+    pub(crate) fn folder_names(&self, owner: Option<Uuid>, parent: Option<Uuid>, except: Option<Uuid>) -> Vec<String> {
+        self.index.borrow().folder_names(owner, parent, except)
+    }
+
     #[cfg(test)]
     pub(crate) fn ids(&self) -> Vec<Uuid> {
         self.index.borrow().queries().iter().map(|query| query.id).collect()

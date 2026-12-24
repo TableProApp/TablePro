@@ -15,6 +15,20 @@ fn places(folders: &[SavedQueryFolder], parent: Option<Uuid>) -> Vec<(Uuid, i64)
         .collect()
 }
 
+#[test]
+fn a_typed_name_is_checked_as_the_store_checks_it() {
+    let siblings = ["État", "Monthly"];
+    let check = |typed: &str| SavedQueryFolder::check_name(typed, siblings);
+    assert!(check("Reports").is_ok());
+    assert!(matches!(check("  e\u{301}tat "), Err(StorageError::FolderNameTaken)));
+    assert!(matches!(check("  "), Err(StorageError::EmptyName)));
+    assert!(matches!(check("a\u{7}b"), Err(StorageError::FolderNameInvalid)));
+    assert!(matches!(
+        check(&"x".repeat(MAX_NAME_CHARS + 1)),
+        Err(StorageError::TooLarge { .. })
+    ));
+}
+
 #[tokio::test]
 async fn folder_names_are_visible_normalized_and_unique_within_their_parent() {
     let root = tempfile::tempdir().expect("tempdir");

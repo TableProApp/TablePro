@@ -76,7 +76,17 @@ impl WorkspaceShell {
             gettext("C_reate")
         };
         let current = rename.as_ref().map_or("", |folder| folder.name.as_str());
-        let prompt = NamePrompt::new(&title, &verb, current, NameCheck::not_blank);
+        let (owner, beside) = match &rename {
+            Some(folder) => (folder.connection_id, folder.parent_id),
+            None => (Some(connection), parent.as_ref().map(|folder| folder.id)),
+        };
+        let taken = self.imp().favorites.get().map_or_else(Vec::new, |pane| {
+            pane.folder_names(owner, beside, rename.as_ref().map(|folder| folder.id))
+        });
+        let unchanged = rename.as_ref().map(|folder| folder.name.clone());
+        let prompt = NamePrompt::new(&title, &verb, current, move |typed| {
+            folder_name_check(typed, &taken, unchanged.as_deref())
+        });
         let shell = self.downgrade();
         prompt.present(self.imp().window.upgrade().as_ref(), move |name| {
             let Some(shell) = shell.upgrade() else {
@@ -127,6 +137,18 @@ impl WorkspaceShell {
                 }
             },
         );
+    }
+}
+
+// Refuses what the store would, so the prompt never closes on such a name. `taken` holds the folders beside this one.
+fn folder_name_check(typed: &str, taken: &[String], current: Option<&str>) -> NameCheck {
+    if current == Some(typed.trim()) {
+        return NameCheck::Waiting;
+    }
+    match SavedQueryFolder::check_name(typed, taken.iter().map(String::as_str)) {
+        Ok(()) => NameCheck::Usable,
+        Err(StorageError::EmptyName) => NameCheck::Waiting,
+        Err(error) => NameCheck::Refused(folder_failure_text(&error, "")),
     }
 }
 
@@ -219,6 +241,48 @@ mod tests {
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].name, "Reports");
         assert_eq!(saved[0].connection_id, Some(owner));
+    }
+
+    #[gtk4::test]
+    fn a_taken_folder_name_is_refused_while_the_prompt_is_open() {
+        let test = TestWindow::connected("FolderNameTaken");
+        let history = ready(&test);
+        let owner = test.workspace().connection_id().expect("owner");
+        let task = test.services.tasks.spawn_task(async move {
+            let folders = history.saved_query_folders();
+            folders.create(Some(owner), "Reports", None).await.expect("folder");
+            folders.create(Some(owner), "Archive", None).await.expect("folder");
+            history.saved_queries().snapshot(owner).await.expect("snapshot")
+        });
+        let snapshot = finish_on_main(WAIT, task).expect("read finished").expect("task");
+        let archive = snapshot
+            .folders
+            .iter()
+            .find(|folder| folder.name == "Archive")
+            .expect("archive")
+            .clone();
+        let shell = test.window.shell().expect("shell");
+        shell.imp().favorites.get().expect("pane").show(snapshot);
+
+        shell.ask_folder_name(None, None);
+        let prompt = ShownPrompt::wait(&test.window);
+        prompt.entry.set_text("reports");
+        assert!(!prompt.can_submit(), "a taken name can be submitted");
+        assert!(prompt.entry.has_css_class("error"));
+        prompt.entry.set_text("Reports 2");
+        assert!(prompt.can_submit());
+        prompt.cancel();
+        wait_until(WAIT, || ShownPrompt::find(&test.window).is_none()).expect("the prompt to close");
+
+        shell.ask_folder_name(None, Some(archive));
+        let prompt = ShownPrompt::wait(&test.window);
+        assert!(!prompt.can_submit(), "the name it has can be submitted");
+        assert!(!prompt.entry.has_css_class("error"));
+        prompt.entry.set_text("Reports");
+        assert!(!prompt.can_submit(), "a taken name can be submitted");
+        prompt.entry.set_text("ARCHIVE");
+        assert!(prompt.can_submit(), "a folder cannot change the case of its own name");
+        prompt.cancel();
     }
 
     #[gtk4::test]
