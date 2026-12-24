@@ -919,12 +919,13 @@ final class DataChangeManager: ObservableObject, ChangeManaging {
     ) throws -> RowWriteBuild {
         var factory = try statementFactory(rowLocators: rowLocators, database: database)
         factory.holdsKeyedWritesToOneRow = writesThroughView
+        let target = DataWriteTarget(database: database, schema: schema, table: tableName)
         let operations = RowWriteOperationBuilder.operations(
             from: pending.changes,
             insertedRowData: pending.insertedRowData,
             deletedRowIDs: pending.deletedRowIDs,
             insertedRowIDs: pending.insertedRowIDs,
-            target: DataWriteTarget(database: database, schema: schema, table: tableName),
+            target: target,
             columns: columns,
             primaryKeyColumns: primaryKeyColumns,
             generatedColumns: generatedColumns,
@@ -942,7 +943,11 @@ final class DataChangeManager: ObservableObject, ChangeManaging {
             insertedRowIDs: pending.insertedRowIDs,
             factory: factory
         )
-        return RowWriteBuild(steps: steps, operations: operations)
+        return RowWriteBuild(
+            steps: steps,
+            operations: operations,
+            table: RowWriteTable(target: target, columns: columns, primaryKeyColumns: primaryKeyColumns)
+        )
     }
 
     /// The statements for these changes, each held to the rows it should touch.

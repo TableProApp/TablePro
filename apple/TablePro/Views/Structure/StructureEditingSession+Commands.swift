@@ -112,6 +112,7 @@ internal extension StructureEditingSession {
         editor.commitPendingEdits()
         guard hasChanges, let coordinator else {
             coordinator?.toolbarState.previewStatements = []
+            coordinator?.toolbarState.previewChanges = nil
             return
         }
         guard changeManager.canCommit else {

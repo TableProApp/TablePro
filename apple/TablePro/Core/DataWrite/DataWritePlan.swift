@@ -202,6 +202,20 @@ struct RowLookup: Sendable {
     }
 }
 
+// One change as the save writes it: a step of a row edited in several, and the values of a new row as they are sent.
+struct RowWriteSource: Sendable, Equatable {
+    let change: RowChange
+    // Nil for an update or a delete, and for a new row written from its edited cells alone.
+    let insertedValues: [PluginCellValue]?
+}
+
+// The table the rows of a plan belong to, in the order its change set holds the columns.
+struct RowWriteTable: Sendable, Equatable {
+    let target: DataWriteTarget
+    let columns: [String]
+    let primaryKeyColumns: [String]
+}
+
 // One statement, and how many rows it is allowed to touch.
 struct DataWriteStep: Sendable {
     enum Kind: Sendable, Equatable {
@@ -228,6 +242,8 @@ struct DataWriteStep: Sendable {
     let lookup: RowLookup?
     // The driver vouched for `expectedRowCount` as the rows the statement matches, whatever engine it runs on.
     let countsMatchedRows: Bool
+    // The changes this statement writes, kept from its build so Review Changes never pairs a row with other SQL.
+    let rows: [RowWriteSource]
 
     init(
         kind: Kind,
@@ -238,7 +254,8 @@ struct DataWriteStep: Sendable {
         refusesSharedKey: Bool = false,
         rowKind: RowWriteKind? = nil,
         lookup: RowLookup? = nil,
-        countsMatchedRows: Bool = false
+        countsMatchedRows: Bool = false,
+        rows: [RowWriteSource] = []
     ) {
         self.kind = kind
         self.statement = statement
@@ -249,6 +266,7 @@ struct DataWriteStep: Sendable {
         self.rowKind = rowKind
         self.lookup = lookup
         self.countsMatchedRows = countsMatchedRows
+        self.rows = rows
     }
 }
 
@@ -268,7 +286,8 @@ extension DataWriteStep {
                     tableName: tableName,
                     matchesRowsWithoutKey: primaryKeyColumns.isEmpty && $0.kind != .insert,
                     refusesSharedKey: $0.refusesSharedKey,
-                    rowKind: $0.kind
+                    rowKind: $0.kind,
+                    rows: $0.rows
                 )
             }
         case .driverWritten(let statements):
@@ -282,7 +301,8 @@ extension DataWriteStep {
                     matchesRowsWithoutKey: $0.keylessRowCount != nil,
                     rowKind: $0.kind,
                     lookup: $0.lookup,
-                    countsMatchedRows: $0.matchedRowCount != nil
+                    countsMatchedRows: $0.matchedRowCount != nil,
+                    rows: $0.rows
                 )
             }
         }
@@ -293,6 +313,7 @@ extension DataWriteStep {
 struct RowWriteBuild: Sendable {
     let steps: [DataWriteStep]
     let operations: [RowWriteOperation]
+    let table: RowWriteTable
 }
 
 struct DataWritePlan: Sendable {
@@ -321,6 +342,9 @@ struct DataWritePlan: Sendable {
 
     // Rows written through a view land in its table, which cascade preview, rewind and other tabs reason about.
     var viewTarget: PluginViewWriteTarget?
+
+    // Nil when the plan writes no rows.
+    var rowTable: RowWriteTable?
 
     // The session's literal rules for the shown values; the MySQL family is shown in its own set instead.
     var sessionLexicalState: PluginSessionLexicalState?
@@ -363,9 +387,12 @@ struct DataWritePlan: Sendable {
     // What the Review Changes sheet, the Safe Mode confirmation and the authorization gate show: `WHERE "id" = ?`
     // names no row at all.
     var displayStatements: [String] {
-        prologue
-            + steps.flatMap { SQLParameterInliner.inline($0, databaseType: databaseType, session: sessionLexicalState) }
-            + epilogue
+        prologue + stepDisplayStatements.flatMap { $0 } + epilogue
+    }
+
+    // One entry per step, which is what lets Review Changes show a row beside its own statements.
+    var stepDisplayStatements: [[String]] {
+        steps.map { SQLParameterInliner.inline($0, databaseType: databaseType, session: sessionLexicalState) }
     }
 
     var displaySQL: String {

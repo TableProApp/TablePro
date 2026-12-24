@@ -55,6 +55,8 @@ struct DriverWrittenStatement {
     var keyedRowCount: Int?
     // The driver's own count of the rows the statement matches.
     var matchedRowCount: Int?
+    // The changes the driver says the statement writes, as the host staged them.
+    var rows: [RowWriteSource] = []
 }
 
 @MainActor
@@ -391,7 +393,7 @@ struct RowChangeStatementFactory {
         deletedRowIDs: Set<RowID>,
         insertedRowIDs: Set<RowID>
     ) throws -> [AttributedStatement] {
-        let statements = try hostGenerator(schemaName: savedSchemaName).generateAttributedStatements(
+        var statements = try hostGenerator(schemaName: savedSchemaName).generateAttributedStatements(
             from: changes,
             insertedRowData: insertedRowData,
             deletedRowIDs: deletedRowIDs,
@@ -406,7 +408,26 @@ struct RowChangeStatementFactory {
         if let kind = UnwrittenRowCounts(unwritten).leadingKind {
             throw DataWriteError.rowsNotIdentifiable(tableName, kind)
         }
+        let sources = Self.sources(of: changes, insertedRowData: insertedRowData)
+        for index in statements.indices {
+            statements[index].rows = statements[index].changeIDs.compactMap { sources[$0] }
+        }
         return statements
+    }
+
+    private static func sources(
+        of changes: [RowChange],
+        insertedRowData: [RowID: [PluginCellValue]]
+    ) -> [UUID: RowWriteSource] {
+        Dictionary(
+            changes.map { change in
+                (change.id, RowWriteSource(
+                    change: change,
+                    insertedValues: change.type == .insert ? insertedRowData[change.rowID] : nil
+                ))
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 
     // Restores a row the user deleted, keeping the identity it had.
@@ -591,6 +612,8 @@ struct RowChangeStatementFactory {
         guard unwritten.isEmpty else {
             throw DataWriteError.changesNotWritable(table: tableName, unwritten: UnwrittenRowCounts(unwritten))
         }
+        // By id from the host's own changes: the driver's copies spell a default as text.
+        let sources = Self.sources(of: changes, insertedRowData: insertedRowData)
         return writes.map { write in
             DriverWrittenStatement(
                 statement: ParameterizedStatement(sql: write.statement, parameters: write.parameters.map(\.asAny)),
@@ -600,7 +623,8 @@ struct RowChangeStatementFactory {
                 keyedRowCount: write.lookup == nil && holdsKeyedWritesToOneRow
                     ? oneRowCount(of: write, keyed: keyed)
                     : nil,
-                matchedRowCount: write.expectedRowCount
+                matchedRowCount: write.expectedRowCount,
+                rows: write.rowIndices.compactMap { keyed.change(forIndex: $0).flatMap { sources[$0.id] } }
             )
         }
     }

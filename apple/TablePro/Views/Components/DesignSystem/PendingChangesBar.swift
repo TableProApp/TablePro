@@ -18,17 +18,25 @@ struct PendingChangeSummary: Equatable {
             localized: "^[\(total) unsaved change](inflect: true)",
             locale: locale
         ).characters)
-        let parts = [
-            added > 0 ? String(format: String(localized: "%lld added"), added) : nil,
-            edited > 0 ? String(format: String(localized: "%lld edited"), edited) : nil,
-            deleted > 0 ? String(format: String(localized: "%lld deleted"), deleted) : nil
-        ].compactMap { $0 }
         guard parts.count > 1 else { return count }
         return String(
             format: String(localized: "%1$@: %2$@", comment: "A change count and its breakdown, as in 3 changes: 2 edited, 1 deleted"),
             count,
-            parts.formatted(.list(type: .and, width: .narrow).locale(locale))
+            breakdown(locale: locale)
         )
+    }
+
+    // "2 edited, 1 deleted"
+    func breakdown(locale: Locale = .current) -> String {
+        parts.formatted(.list(type: .and, width: .narrow).locale(locale))
+    }
+
+    private var parts: [String] {
+        [
+            added > 0 ? String(format: String(localized: "%lld added"), added) : nil,
+            edited > 0 ? String(format: String(localized: "%lld edited"), edited) : nil,
+            deleted > 0 ? String(format: String(localized: "%lld deleted"), deleted) : nil
+        ].compactMap { $0 }
     }
 }
 
