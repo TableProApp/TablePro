@@ -107,6 +107,11 @@ final class DataBrowserViewModel {
     var canGoToPreviousPage: Bool { pagination.currentPage > 0 && !isLoading }
     var canGoToNextPage: Bool { pagination.hasNextPage && !isLoading && !isPastTheEnd }
 
+    // Changes with each page that finished loading. Nil while one is read and after one failed.
+    var settledPage: Int? {
+        isLoading || isPageLoading || loadError != nil ? nil : window.clears
+    }
+
     // An empty page after the first: Next or Go to Page went past the last row before the count said where it was.
     var isPastTheEnd: Bool { buffer.isEmpty && pagination.currentPage > 0 }
 
@@ -769,6 +774,19 @@ final class DataBrowserViewModel {
             cells: rows[index].cells, columns: columns, columnDetails: columnDetails, identity: rowIdentity,
             databaseType: databaseType, documentLocator: rows[index].locator
         )
+    }
+
+    // Where an open row is on the page that replaced the one it was opened from. A table without a key gives it no
+    // locator, so there it is found by its values. The same key in another schema or database names another row.
+    func index(ofRowIn detail: RowDetailViewModel) -> Int? {
+        guard detail.schema == schema, detail.database == database else { return nil }
+        let rows = window.rows
+        if let locator = detail.currentLocator {
+            return rows.indices.first { rowLocator(forRowAt: $0)?.locatesSameRow(as: locator) == true }
+        }
+        guard detail.rows.indices.contains(detail.currentIndex) else { return nil }
+        let values = detail.rows[detail.currentIndex].legacyValues
+        return rows.firstIndex { $0.legacyValues == values }
     }
 
     // MARK: - Lazy Cell Loading

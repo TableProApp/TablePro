@@ -5,7 +5,6 @@ import TableProModels
 struct RowDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(ScenePresenter.self) private var presenter: ScenePresenter?
-    @State private var viewModel: RowDetailViewModel
     @State private var fkPreviewItem: FKPreviewItem?
     @State private var hapticSuccess = false
     @State private var hapticError = false
@@ -15,44 +14,14 @@ struct RowDetailView: View {
     @State private var jsonViewerRoute: JSONValueViewer.Route?
     @State private var fullValueRoute: FullValueRoute?
     @State private var sharedRow: SharedText?
+    let viewModel: RowDetailViewModel
     // Passed in, not read from the environment: on iPhone the collapsed split view pushes this screen without the
     // objects set on the detail column's stack (scripts/probes/check-collapsed-split-environment.sh).
-    private let coordinator: ConnectionCoordinator
-
-    init(
-        columns: [ColumnInfo],
-        rows: [Row],
-        initialIndex: Int,
-        table: TableInfo? = nil,
-        session: ConnectionSession? = nil,
-        columnDetails: [ColumnInfo] = [],
-        databaseType: DatabaseType = .sqlite,
-        schema: String? = nil,
-        database: String? = nil,
-        safeModeLevel: @escaping () -> SafeModeLevel = { .off },
-        foreignKeys: @escaping @autoclosure () -> [ForeignKeyInfo] = [],
-        onSaved: (() -> Void)? = nil,
-        loadFullValue: ((CellRef) async throws -> String?)? = nil,
-        coordinator: ConnectionCoordinator
-    ) {
-        self.coordinator = coordinator
-        _viewModel = State(wrappedValue: RowDetailViewModel(
-            columns: columns,
-            rows: rows,
-            initialIndex: initialIndex,
-            table: table,
-            session: session,
-            columnDetails: columnDetails,
-            databaseType: databaseType,
-            schema: schema,
-            database: database,
-            safeModeLevel: safeModeLevel,
-            foreignKeys: foreignKeys(),
-            onSaved: onSaved,
-            loadFullValue: loadFullValue,
-            liveSession: table == nil ? nil : { coordinator.writableSession }
-        ))
-    }
+    let coordinator: ConnectionCoordinator
+    var hold: SceneEditorHold?
+    // Set where the row shares the screen with its grid, which already shows the connection's state and transaction.
+    var beside: RowBesideGrid?
+    var sharedJSONEditor: Binding<IndexedRow<String>?>?
 
     var body: some View {
         @Bindable var viewModel = viewModel
@@ -72,7 +41,10 @@ struct RowDetailView: View {
         .background(Color(.systemGroupedBackground))
         .onChange(of: viewModel.currentIndex) {
             hapticSelection += 1
+            closeValueScreens()
         }
+        // Beside the grid another page's row can take this one's place.
+        .onChange(of: ObjectIdentifier(viewModel)) { closeValueScreens() }
         // The saved values in the fields and the success haptic say it; VoiceOver hears it.
         .onChange(of: viewModel.showSaveSuccess) { _, saved in
             guard saved else { return }
@@ -85,26 +57,19 @@ struct RowDetailView: View {
                 rowNavigator
             }
         }
-        .transactionBar(for: coordinator)
-        .leavesAfterRollBack(of: coordinator, isTableRow: viewModel.table != nil, isEditing: viewModel.isEditing)
-        .navigationBarBackButtonHidden(viewModel.isEditing)
-        .holdsScene(withUnsavedChanges: viewModel.hasUnsavedEdits)
-        .navigationTitle(viewModel.table?.name ?? String(format: String(localized: "Row %d of %d"), viewModel.currentIndex + 1, viewModel.rows.count))
-        .navigationBarTitleDisplayMode(.inline)
+        .transactionBar(for: coordinator, isEnabled: beside == nil)
+        // Beside the grid the row follows the page the grid reads again.
+        .leavesAfterRollBack(
+            of: coordinator, isTableRow: viewModel.table != nil && beside == nil, isEditing: viewModel.isEditing
+        )
+        .holdsScene(withUnsavedChanges: viewModel.hasUnsavedEdits, using: hold)
+        .modifier(RowDetailChrome(
+            isBeside: beside != nil, isEditing: viewModel.isEditing,
+            title: beside == nil ? viewModel.table?.name ?? placeInPage : placeInPage,
+            coordinator: coordinator, leading: leadingButton, actions: actionButtons,
+            jsonViewerRoute: $jsonViewerRoute, fullValueRoute: $fullValueRoute, fullValue: fullValueScreen(_:)
+        ))
         .onAppear { presenter?.noteUse(of: .detail) }
-        // A NavigationLink inside the paged TabView cannot reach the stack: it pushes a blank screen.
-        .navigationDestination(item: $jsonViewerRoute) { route in
-            JSONValueViewer(route: route)
-        }
-        .navigationDestination(item: $fullValueRoute) { route in
-            FullValueScreen(
-                title: viewModel.columns.indices.contains(route.column) ? viewModel.columns[route.column].name : "",
-                text: viewModel.completeValue(forRow: route.row, at: route.column) ?? ""
-            )
-        }
-        .toolbar { rowDetailToolbar }
-        // This screen stays up over a lost session, so the state and Reconnect show here.
-        .connectionStatusToolbar(for: coordinator)
         .shareSheet(for: $sharedRow)
         .sensoryFeedback(.success, trigger: hapticSuccess)
         .sensoryFeedback(.error, trigger: hapticError)
@@ -140,48 +105,67 @@ struct RowDetailView: View {
             databaseType: viewModel.databaseType,
             allowsOpen: !viewModel.isEditing
         )
-        .sheet(item: $jsonEditorField) { field in
-            JSONValueEditorSheet(title: viewModel.columns[field.id].name, text: field.values, onDone: { text in
-                guard text != field.values else { return }
-                viewModel.setEditedValue(text, at: field.id)
-            })
+        .sheet(item: sharedJSONEditor ?? $jsonEditorField) { field in
+            JSONValueEditorSheet(field: field, of: viewModel)
         }
         .environment(coordinator)
     }
 
-    @ToolbarContentBuilder
-    private var rowDetailToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                CopyShareMenu(
-                    databaseType: viewModel.databaseType, arrangement: .sections, shared: $sharedRow
-                ) { format in
-                    guard let text = viewModel.exportCurrentRow(as: format) else {
-                        hapticError.toggle()
-                        throw CancellationError()
-                    }
-                    return text
-                }
-            } label: {
-                Label("Share", systemImage: "square.and.arrow.up")
-            }
-        }
+    private var placeInPage: String {
+        String(format: String(localized: "Row %d of %d"), viewModel.currentIndex + 1, viewModel.rows.count)
+    }
 
+    @ViewBuilder
+    private var actionButtons: some View {
+        Menu {
+            CopyShareMenu(databaseType: viewModel.databaseType, arrangement: .sections, shared: $sharedRow) { format in
+                guard let text = viewModel.exportCurrentRow(as: format) else {
+                    hapticError.toggle()
+                    throw CancellationError()
+                }
+                return text
+            }
+        } label: {
+            Label("Share", systemImage: "square.and.arrow.up")
+        }
         if viewModel.canEdit, !viewModel.isEditing {
-            ToolbarItem(placement: .primaryAction) {
-                Button { viewModel.startEditing() } label: {
-                    Label("Edit", systemImage: "pencil")
-                }
+            Button { viewModel.startEditing() } label: {
+                Label("Edit", systemImage: "pencil")
             }
         }
+    }
 
+    @ViewBuilder
+    private var leadingButton: some View {
         if viewModel.isEditing {
-            ToolbarItem(placement: .cancellationAction) {
-                DiscardChangesCancelButton(hasChanges: viewModel.hasUnsavedEdits) {
-                    viewModel.cancelEditing()
-                }
-                .disabled(viewModel.isSaving)
+            DiscardChangesCancelButton(hasChanges: viewModel.hasUnsavedEdits) {
+                viewModel.cancelEditing()
             }
+            .disabled(viewModel.isSaving)
+        } else if let beside {
+            CloseButton(action: beside.close)
+        }
+    }
+
+    private func fullValueScreen(_ route: FullValueRoute) -> FullValueScreen {
+        FullValueScreen(
+            title: viewModel.columns.indices.contains(route.column) ? viewModel.columns[route.column].name : "",
+            text: viewModel.completeValue(forRow: route.row, at: route.column) ?? ""
+        )
+    }
+
+    // What they show belongs to the row that was here.
+    private func closeValueScreens() {
+        jsonViewerRoute = nil
+        fullValueRoute = nil
+    }
+
+    // Beside the grid the referenced table opens on the grid's own stack, not in the narrow column.
+    private func preview(_ reference: ForeignKeyReference) {
+        if let previewReference = beside?.previewReference {
+            previewReference(reference)
+        } else {
+            fkPreviewItem = FKPreviewItem(reference: reference)
         }
     }
 
@@ -301,7 +285,7 @@ struct RowDetailView: View {
                                sourceDatabase: viewModel.database
                            ) {
                             Button {
-                                fkPreviewItem = FKPreviewItem(reference: reference)
+                                preview(reference)
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "arrow.right.circle.fill")
@@ -337,6 +321,8 @@ struct RowDetailView: View {
             }
         }
         .listStyle(.insetGrouped)
+        // Off the window's edge the list keeps no leading margin of its own.
+        .contentMargins(.horizontal, beside == nil ? nil : 20, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
     }
 
@@ -409,7 +395,14 @@ struct RowDetailView: View {
     private func editJSONButton(index: Int) -> some View {
         Button {
             let text = index < viewModel.editedValues.count ? viewModel.editedValues[index] : nil
-            jsonEditorField = IndexedRow(id: index, values: text ?? "")
+            let field = IndexedRow(id: index, values: text ?? "")
+            if let beside {
+                beside.editJSON(field)
+            } else if let sharedJSONEditor {
+                sharedJSONEditor.wrappedValue = field
+            } else {
+                jsonEditorField = field
+            }
         } label: {
             Label("Edit JSON", systemImage: "pencil")
         }
@@ -474,11 +467,95 @@ struct RowDetailView: View {
         viewModel.operationError = ConnectionCoordinator.refusal(for: error)
         hapticError.toggle()
     }
+}
 
-    // Names the cell rather than carrying its text, so the route stays cheap to compare.
-    private struct FullValueRoute: Hashable {
-        let row: Int
-        let column: Int
+// Names the cell rather than carrying its text, so the route stays cheap to compare.
+private struct FullValueRoute: Hashable, Identifiable {
+    let row: Int
+    let column: Int
+
+    var id: Self { self }
+}
+
+// The title, the buttons and the screens for a long value. On its own screen the row has the navigation bar. Beside the
+// grid that bar is the grid's, so the row draws its buttons above itself and opens a long value in a sheet.
+private struct RowDetailChrome<Leading: View, Actions: View>: ViewModifier {
+    let isBeside: Bool
+    let isEditing: Bool
+    let title: String
+    let coordinator: ConnectionCoordinator
+    let leading: Leading
+    let actions: Actions
+    @Binding var jsonViewerRoute: JSONValueViewer.Route?
+    @Binding var fullValueRoute: FullValueRoute?
+    let fullValue: (FullValueRoute) -> FullValueScreen
+
+    func body(content: Content) -> some View {
+        if isBeside {
+            content
+                .topSafeAreaBar { header }
+                .sheet(item: $jsonViewerRoute) { route in
+                    ValueSheet { JSONValueViewer(route: route) }
+                }
+                .sheet(item: $fullValueRoute) { route in
+                    ValueSheet { fullValue(route) }
+                }
+        } else {
+            content
+                .navigationBarBackButtonHidden(isEditing)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                // A NavigationLink inside the paged TabView cannot reach the stack: it pushes a blank screen.
+                .navigationDestination(item: $jsonViewerRoute) { route in
+                    JSONValueViewer(route: route)
+                }
+                .navigationDestination(item: $fullValueRoute) { route in
+                    fullValue(route)
+                }
+                .toolbar {
+                    ToolbarItemGroup(placement: .primaryAction) { actions }
+                    if isEditing {
+                        ToolbarItem(placement: .cancellationAction) { leading }
+                    }
+                }
+                // This screen stays up over a lost session, so the state and Reconnect show here.
+                .connectionStatusToolbar(for: coordinator)
+        }
+    }
+
+    // As the bar's own buttons do, these stop growing where the bar would push the row away.
+    private var header: some View {
+        HStack(spacing: 20) {
+            leading
+            Text(title)
+                .font(.headline)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+            actions
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .imageScale(.large)
+        .padding(.horizontal, 20)
+        .frame(minHeight: 44)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+}
+
+private struct ValueSheet<Screen: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    @ViewBuilder let screen: Screen
+
+    var body: some View {
+        NavigationStack {
+            screen
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        CloseButton { dismiss() }
+                    }
+                }
+        }
     }
 }
 

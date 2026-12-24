@@ -34,6 +34,7 @@ struct DataBrowserViewModelTests {
 
         #expect(vm.loadError != nil)
         #expect(vm.isLoading == false)
+        #expect(vm.settledPage == nil, "a page that failed says nothing about where an open row went")
     }
 
     @Test("load with session populates columns and rows")
@@ -86,6 +87,46 @@ struct DataBrowserViewModelTests {
         #expect(log.callsInside == driver.fetchColumnsCalls + driver.executedQueries.count)
         #expect(log.callsInside > 0)
         #expect(vm.window.shownValues.count == 1)
+    }
+
+    @Test("An open row is found on the next page by its key, whatever its other values are now")
+    func openRowIsFoundByItsKey() async {
+        let vm = await loadedUsers(rows: [["2", "Bob"], ["1", "Alicia"]], columnDetails: makeColumns())
+        let row = openRow(["1", "Alice"], columnDetails: makeColumns())
+
+        #expect(vm.settledPage == vm.window.clears)
+        #expect(vm.index(ofRowIn: row) == 1)
+        #expect(vm.index(ofRowIn: openRow(["3", "Alice"], columnDetails: makeColumns())) == nil)
+        #expect(vm.index(ofRowIn: openRow(["1", "Alice"], columnDetails: makeColumns(), schema: "archive")) == nil)
+    }
+
+    @Test("An open row of a table without a key is found by its values")
+    func openRowWithoutKeyIsFoundByItsValues() async {
+        let columns = [ColumnInfo(name: "id", typeName: "INT"), ColumnInfo(name: "name", typeName: "VARCHAR(64)")]
+        let vm = await loadedUsers(rows: [["2", "Bob"], ["1", "Alice"]], columnDetails: columns)
+
+        #expect(vm.index(ofRowIn: openRow(["1", "Alice"], columnDetails: columns)) == 1)
+        #expect(vm.index(ofRowIn: openRow(["1", "Alicia"], columnDetails: columns)) == nil)
+    }
+
+    private func loadedUsers(rows: [[String?]], columnDetails: [ColumnInfo]) async -> DataBrowserViewModel {
+        let driver = MockDatabaseDriver()
+        driver.scriptedColumns = columnDetails
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: columnDetails, rows: rows, rowsAffected: 0, executionTime: 0)),
+            .success(QueryResult(columns: [], rows: [["\(rows.count)"]], rowsAffected: 0, executionTime: 0))
+        ]
+        let vm = DataBrowserViewModel()
+        vm.attach(session: makeSession(driver: driver), table: TableInfo(name: "users"), databaseType: .mysql, host: "localhost")
+        await vm.load(isInitial: true)
+        return vm
+    }
+
+    private func openRow(_ values: [String], columnDetails: [ColumnInfo], schema: String? = nil) -> RowDetailViewModel {
+        RowDetailViewModel(
+            columns: columnDetails, rows: [Row(cells: values.map { .text($0) })], initialIndex: 0,
+            table: TableInfo(name: "users"), columnDetails: columnDetails, databaseType: .mysql, schema: schema
+        )
     }
 
     @Test("A page load an import refused says so, reads nothing, and is marked to load again once the import ends")

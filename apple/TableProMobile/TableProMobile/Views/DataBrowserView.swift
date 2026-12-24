@@ -34,6 +34,11 @@ struct DataBrowserView: View {
     // Lives here, not in the grid, so a page turn, which rebuilds the grid, keeps the widths the person dragged.
     @State private var columnWidths: [String: CGFloat] = [:]
     @State private var showMatchedRow = false
+    // Lives here, not in the column, so a resize keeps the open row and its edit.
+    @State private var rowInspector = RowInspectorModel()
+    // The width the rows are laid out for. A row pushed over them keeps the one it was opened at: swapping the layout
+    // would take away the link that pushed it, and the edit with it.
+    @State private var settledWidthClass: UserInterfaceSizeClass?
     @State private var showGoToPage = false
     @State private var deleteTarget: PendingRowDelete?
     @State private var fkPreviewItem: FKPreviewItem?
@@ -155,6 +160,10 @@ struct DataBrowserView: View {
     }
 
     var body: some View {
+        openingRows(browser)
+    }
+
+    private var browser: some View {
         @Bindable var viewModel = viewModel
         return searchableContent
             // The root browser stays mounted under this one; SwiftUI leaves two advertisers of one type unspecified.
@@ -168,7 +177,7 @@ struct DataBrowserView: View {
             }
             .toolbar { topToolbar }
             .toolbar { selectionBar }
-            .navigationBarBackButtonHidden(isSelecting)
+            .navigationBarBackButtonHidden(isSelecting || rowInspector.hasUnsavedEdits)
             .bottomSafeAreaBar {
                 if page == .data, showsPaginationBar, !isSelecting {
                     paginationBar
@@ -204,10 +213,14 @@ struct DataBrowserView: View {
             } message: {
                 Text("This connection's Safe Mode asks before every statement.")
             }
-            // Pushed when the one row lands, not after the key read and the count that follow it.
+            // Opened when the one row lands, not after the key read and the count that follow it.
             .onChange(of: viewModel.hasSingleRowMatch) { _, found in
                 guard found, reference != nil, viewModel.takeSingleRowMatch() else { return }
-                showMatchedRow = true
+                if opensRowsBeside {
+                    openRow(0)
+                } else {
+                    showMatchedRow = true
+                }
             }
             // A redial or another window's switch hands this table a new session; a referenced table keeps its schema and database.
             .onChange(of: BrowseSource(session: session, schema: browserSchema, database: browserDatabase)) { _, source in
@@ -293,6 +306,7 @@ struct DataBrowserView: View {
             }
             .onAppear {
                 isOnScreen = true
+                settledWidthClass = horizontalSizeClass
                 publishTableMenu()
             }
             .onDisappear {
@@ -316,7 +330,7 @@ struct DataBrowserView: View {
                 session: session,
                 coordinator: coordinator,
                 databaseType: connection.type,
-                allowsOpen: true
+                allowsOpen: !rowInspector.isEditing
             )
             .shareSheet(for: $sharedRow)
             .confirmationDialog(
@@ -367,7 +381,7 @@ struct DataBrowserView: View {
             .sensoryFeedback(.success, trigger: hapticSuccess)
             .sensoryFeedback(.error, trigger: hapticError)
             .navigationDestination(isPresented: $showMatchedRow) {
-                rowDetail(index: 0)
+                pushedRow(index: 0)
             }
             .sheet(isPresented: $showGoToPage) {
                 GoToPageSheet(range: viewModel.pageRange) { page in
@@ -514,7 +528,7 @@ struct DataBrowserView: View {
     }
 
     private var rowLayout: RowLayout {
-        RowLayout.resolved(preferred: preferredLayout, idiom: UIDevice.current.userInterfaceIdiom)
+        RowLayout.resolved(preferred: preferredLayout, widthClass: rowsWidthClass)
     }
 
     @ViewBuilder
@@ -529,10 +543,11 @@ struct DataBrowserView: View {
 
     private var rowList: some View {
         let rows = rows
+        let highlightedRow = highlightedRow
         @Bindable var viewModel = viewModel
         return List(selection: RowSelectionBinding.rows($viewModel.selection)) {
             ForEach(rows.indices, id: \.self) { index in
-                rowLink(index: index, row: rows[index].displayValues())
+                rowLink(index: index, row: rows[index].displayValues(), isOpen: index == highlightedRow)
             }
         }
         .listStyle(.plain)
@@ -541,11 +556,13 @@ struct DataBrowserView: View {
 
     private var rowGrid: some View {
         let primaryKeys = primaryKeyNames
+        let highlightedRow = highlightedRow
         return RowGrid(
             columns: columns,
             window: viewModel.window,
             keyColumn: RowKey.columnIndex(columns: columns, primaryKeys: primaryKeys),
             selectedRows: isSelecting ? viewModel.selection.rows : nil,
+            openRow: highlightedRow,
             sort: gridSort,
             firstRowNumber: viewModel.firstRowNumber,
             columnWidths: $columnWidths
@@ -570,8 +587,8 @@ struct DataBrowserView: View {
                 }
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             } else {
-                NavigationLink {
-                    rowDetail(index: index)
+                RowOpener(isOpen: index == highlightedRow, openBeside: opensRowsBeside ? { openRow(index) } : nil) {
+                    pushedRow(index: index)
                 } label: {
                     line
                 }
@@ -595,42 +612,8 @@ struct DataBrowserView: View {
             .refreshable { await refresh() }
     }
 
-    private func rowDetail(index: Int) -> some View {
-        let viewModel = viewModel
-        return RowDetailView(
-            columns: columns,
-            rows: viewModel.window.rows,
-            initialIndex: index,
-            table: table,
-            session: session,
-            columnDetails: viewModel.columnDetails,
-            databaseType: connection.type,
-            schema: viewModel.schema,
-            database: viewModel.database,
-            safeModeLevel: { [coordinator] in coordinator.connection.safeModeLevel },
-            foreignKeys: viewModel.foreignKeys,
-            onSaved: { Task { await viewModel.load() } },
-            loadFullValue: { [schema = viewModel.schema, database = viewModel.database] ref in
-                guard let session else { return nil }
-                // With autocommit off, a MySQL read opens a transaction; a failed read refreshes too, and never redials.
-                do {
-                    let value = try await viewModel.loadFullValue(
-                        driver: session.driver, ref: ref, databaseType: connection.type, schema: schema,
-                        database: database
-                    )
-                    await coordinator.refreshTransaction()
-                    return value
-                } catch {
-                    await coordinator.refreshTransaction()
-                    throw error
-                }
-            },
-            coordinator: coordinator
-        )
-    }
-
     // In Select mode the row is the card alone, which the list's edit mode picks; a disabled link would draw it dimmed.
-    private func rowLink(index: Int, row: [String?]) -> some View {
+    private func rowLink(index: Int, row: [String?], isOpen: Bool) -> some View {
         let deleteKeys = deletableRow(at: index)
         let card = RowCard(
             columns: columns,
@@ -640,8 +623,8 @@ struct DataBrowserView: View {
         )
         return Group {
             if viewModel.selection.opensRowDetail {
-                NavigationLink {
-                    rowDetail(index: index)
+                RowOpener(isOpen: isOpen, openBeside: opensRowsBeside ? { openRow(index) } : nil) {
+                    pushedRow(index: index)
                 } label: {
                     card
                 }
@@ -649,6 +632,7 @@ struct DataBrowserView: View {
                 card
             }
         }
+        .listRowBackground(isOpen ? selectedRowFill : nil)
         .hoverEffect()
         .contextMenu { rowContextMenu(index: index) }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -792,6 +776,8 @@ struct DataBrowserView: View {
                     } label: {
                         Label("New Query from Table", systemImage: "square.and.pencil")
                     }
+                    // The editor takes this screen's place, and an unsaved edit beside the grid would go with it.
+                    .disabled(rowInspector.hasUnsavedEdits)
                     Divider()
                 }
                 if browsesSQLRows, page == .data {
@@ -823,7 +809,7 @@ struct DataBrowserView: View {
                     Label("Select Rows", systemImage: "checklist")
                 }
                 .disabled(rows.isEmpty || page != .data)
-                RowLayoutPicker()
+                RowLayoutPicker(widthClass: rowsWidthClass)
                 Divider()
                 if canExportTable || canImportRows {
                     Section {
@@ -1243,6 +1229,95 @@ struct DataBrowserView: View {
         } else {
             hapticError.toggle()
         }
+    }
+}
+
+// Outside the struct's body, which is long enough already.
+fileprivate extension DataBrowserView {
+    // MARK: - Open Row
+
+    var rowsWidthClass: UserInterfaceSizeClass? { settledWidthClass ?? horizontalSizeClass }
+
+    var opensRowsBeside: Bool { rowsWidthClass == .regular }
+
+    // In Select mode the highlight is for the picked rows.
+    var highlightedRow: Int? {
+        isSelecting ? nil : rowInspector.openIndex(in: viewModel.window)
+    }
+
+    func pushedRow(index: Int) -> some View {
+        PushedRowDetail(viewModel: rowDetail(index: index), coordinator: coordinator)
+    }
+
+    func rowDetail(index: Int) -> RowDetailViewModel {
+        let viewModel = viewModel
+        let coordinator = coordinator
+        return RowDetailViewModel(
+            columns: columns,
+            rows: viewModel.window.rows,
+            initialIndex: index,
+            table: table,
+            session: session,
+            columnDetails: viewModel.columnDetails,
+            databaseType: connection.type,
+            schema: viewModel.schema,
+            database: viewModel.database,
+            safeModeLevel: { coordinator.connection.safeModeLevel },
+            foreignKeys: viewModel.foreignKeys,
+            onSaved: { Task { await viewModel.load() } },
+            loadFullValue: { [schema = viewModel.schema, database = viewModel.database] ref in
+                guard let session else { return nil }
+                // With autocommit off, a MySQL read opens a transaction; a failed read refreshes too, and never redials.
+                do {
+                    let value = try await viewModel.loadFullValue(
+                        driver: session.driver, ref: ref, databaseType: connection.type, schema: schema,
+                        database: database
+                    )
+                    await coordinator.refreshTransaction()
+                    return value
+                } catch {
+                    await coordinator.refreshTransaction()
+                    throw error
+                }
+            },
+            liveSession: { coordinator.writableSession }
+        )
+    }
+
+    func openRow(_ index: Int) {
+        // The column may already show another row, so its appearing does not say this.
+        presenter?.noteUse(of: .detail)
+        rowInspector.open(index, of: viewModel.window, makeDetail: rowDetail(index:))
+    }
+
+    // A page that failed to load keeps the row, which the next page can still hold. Off screen, a cancelled load can
+    // leave part of a page; the browser loads again when it comes back.
+    func followPage() {
+        guard isOnScreen, viewModel.settledPage != nil else { return }
+        rowInspector.follow(viewModel.window, indexOfRow: viewModel.index(ofRowIn:), makeDetail: rowDetail(index:))
+    }
+
+    func openingRows(_ content: some View) -> some View {
+        content
+            .modifier(RowInspector(
+                model: rowInspector, coordinator: coordinator,
+                previewReference: { fkPreviewItem = FKPreviewItem(reference: $0) }
+            ) {
+                rowInspector.discardAndOpenRequested(in: viewModel.window, makeDetail: rowDetail(index:))
+            })
+            .onChange(of: horizontalSizeClass) { _, widthClass in
+                guard isOnScreen else { return }
+                settledWidthClass = widthClass
+            }
+            .onChange(of: viewModel.settledPage) { followPage() }
+            // A saved row waits for the reload its save starts: until then the page holds its old values.
+            .onChange(of: rowInspector.isEditing) { _, isEditing in
+                guard !isEditing, rowInspector.detail?.showSaveSuccess != true else { return }
+                followPage()
+            }
+            .onChange(of: page) { _, page in
+                if page == .structure { rowInspector.close() }
+            }
     }
 }
 
