@@ -12,8 +12,8 @@ nonisolated enum RowKey {
     }
 
     static func accessibilityLabel(column: String, value: String?, rowNumber: Int) -> String {
-        String(
-            format: String(localized: "%1$@ %2$@, row %3$lld"),
+        String.localizedStringWithFormat(
+            String(localized: "%1$@ %2$@, row %3$lld"),
             column, RowGridLayout.measuredText(value ?? "NULL"), rowNumber
         )
     }
@@ -43,13 +43,19 @@ struct RowCard: View {
             }
 
             if columns.count > shown.count {
-                Text("+\(columns.count - shown.count) more columns")
+                Text(verbatim: Self.moreColumns(columns.count - shown.count))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+    }
+
+    static func moreColumns(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "+1 more column")
+            : CountText.plural(String(localized: "+%lld more columns"), count)
     }
 
     private func field(_ column: Int, isTitle: Bool) -> some View {

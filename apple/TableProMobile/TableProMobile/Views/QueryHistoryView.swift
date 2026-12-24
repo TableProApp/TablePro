@@ -61,7 +61,7 @@ struct QueryHistoryView: View {
 
             if searchText.isEmpty, !coordinator.queryHistory.isEmpty || coordinator.keepsDamagedHistoryCopy {
                 Section {
-                    Button(String(localized: "Clear All History"), role: .destructive) {
+                    Button(String(localized: "Clear All History…"), role: .destructive) {
                         showClearConfirmation = true
                     }
                 } footer: {
@@ -89,7 +89,7 @@ struct QueryHistoryView: View {
                 ContentUnavailableView(
                     "No History",
                     systemImage: "clock",
-                    description: Text("Executed queries will appear here.")
+                    description: Text("Queries you run appear here.")
                 )
             } else if shown.isEmpty, !searchText.isEmpty {
                 ContentUnavailableView.search(text: searchText)

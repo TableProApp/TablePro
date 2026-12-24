@@ -33,9 +33,9 @@ nonisolated enum DatabaseObjectNoun: Equatable, Sendable {
 
     var searchPrompt: String {
         switch self {
-        case .table: String(localized: "Search tables")
-        case .collection: String(localized: "Search collections")
-        case .key: String(localized: "Search keys")
+        case .table: String(localized: "Search Tables")
+        case .collection: String(localized: "Search Collections")
+        case .key: String(localized: "Search Keys")
         }
     }
 

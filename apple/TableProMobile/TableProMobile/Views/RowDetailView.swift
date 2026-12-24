@@ -112,7 +112,7 @@ struct RowDetailView: View {
     }
 
     private var placeInPage: String {
-        String(format: String(localized: "Row %d of %d"), viewModel.currentIndex + 1, viewModel.rows.count)
+        String.localizedStringWithFormat(String(localized: "Row %d of %d"), viewModel.currentIndex + 1, viewModel.rows.count)
     }
 
     @ViewBuilder
@@ -308,7 +308,7 @@ struct RowDetailView: View {
                         Text(column.name)
 
                         if viewModel.isEditing && !takesEdits {
-                            Text("read-only")
+                            Text("Read-Only")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -339,7 +339,7 @@ struct RowDetailView: View {
                         Image(systemName: "arrow.down.circle")
                             .font(.footnote)
                     }
-                    Text("Load full value")
+                    Text("Load Full Value")
                         .font(.footnote)
                 }
                 .foregroundStyle(.tint)
@@ -404,7 +404,7 @@ struct RowDetailView: View {
                 jsonEditorField = field
             }
         } label: {
-            Label("Edit JSON", systemImage: "pencil")
+            Label("Edit JSON…", systemImage: "pencil")
         }
     }
 

@@ -26,7 +26,7 @@ enum QueryResultsExport {
             return ExportScopeOption(
                 kind: .result,
                 source: .rows(rows),
-                detail: String(format: String(localized: "Exports the %d rows shown."), viewModel.bufferedRowCount)
+                detail: shownRowsDetail(viewModel.bufferedRowCount)
             )
         }
     }
@@ -39,6 +39,12 @@ enum QueryResultsExport {
         let picked = indices.filter(rows.indices.contains).map { rows[$0].cells }
         let rowSet = try ExportRowSet(columns: columns, cells: picked)
         return ExportScopeOption(kind: .selectedRows, source: .rows(rowSet), detail: selectedRowsDetail(picked.count))
+    }
+
+    static func shownRowsDetail(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "Exports the 1 row shown.")
+            : CountText.plural(String(localized: "Exports the %d rows shown."), count)
     }
 
     static func selectedRowsDetail(_ count: Int) -> String {

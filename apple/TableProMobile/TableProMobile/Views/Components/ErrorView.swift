@@ -69,7 +69,7 @@ struct ErrorView: View {
                 Task { await onRetry?() }
             }
         case .editConnection:
-            Button("Edit Connection") { onEditConnection?() }
+            Button("Edit Connection…") { onEditConnection?() }
         case .openSettings:
             OpenSettingsButton()
         }

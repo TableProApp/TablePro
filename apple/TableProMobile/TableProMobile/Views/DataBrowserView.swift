@@ -6,6 +6,7 @@ import TableProQuery
 struct DataBrowserView: View {
     @Environment(AppState.self) private var appState
     @Environment(ConnectionCoordinator.self) private var coordinator
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(SceneMenuState.self) private var menuState: SceneMenuState?
     @Environment(ScenePresenter.self) private var presenter: ScenePresenter?
@@ -411,7 +412,7 @@ struct DataBrowserView: View {
                             .padding(.top, 6)
                         }
                         if page == .data {
-                            LiteralSearchField("Search all columns", text: $searchText, isEditing: $searchFocused) {
+                            LiteralSearchField("Search All Columns", text: $searchText, isEditing: $searchFocused) {
                                 Task { await viewModel.applySearch(searchText) }
                             }
                             .disabled(!canRead)
@@ -436,7 +437,7 @@ struct DataBrowserView: View {
             } description: {
                 Text("This connection's Safe Mode asks before every statement.")
             } actions: {
-                Button("Load Rows") { showFirstLoadConfirmation = true }
+                Button("Load Rows…") { showFirstLoadConfirmation = true }
                     .mainActionButton()
             }
         } else if viewModel.isLoading {
@@ -483,7 +484,7 @@ struct DataBrowserView: View {
                 Text(verbatim: coordinator.objectNoun.emptyMessage)
             } actions: {
                 if canInsertRow {
-                    Button("Add Row") { showInsertSheet = true }
+                    Button("Add Row…") { showInsertSheet = true }
                         .mainActionButton()
                 }
             }
@@ -504,7 +505,7 @@ struct DataBrowserView: View {
                 // The field's own clear button does the same: emptying the text ends the search.
                 Button("Clear Search") { searchText = "" }
             }
-            Button("Edit Filter") { showFilterSheet = true }
+            Button("Edit Filter…") { showFilterSheet = true }
         }
         .disabled(!canRead)
     }
@@ -690,7 +691,7 @@ struct DataBrowserView: View {
         }
         if let locator = deletableRow(at: index) {
             Divider()
-            Button("Delete Row", systemImage: "trash", role: .destructive) { confirmDelete(locator) }
+            Button("Delete Row…", systemImage: "trash", role: .destructive) { confirmDelete(locator) }
         }
     }
 
@@ -725,7 +726,7 @@ struct DataBrowserView: View {
             Button {
                 fkPreviewItem = FKPreviewItem(reference: entry.reference)
             } label: {
-                Label("\(entry.column) -> \(entry.reference.table)", systemImage: "arrow.right.circle")
+                Label("\(entry.column) → \(entry.reference.table)", systemImage: "arrow.right.circle")
             }
         }
     }
@@ -838,7 +839,7 @@ struct DataBrowserView: View {
         if canInsertRow {
             ToolbarItem(placement: .primaryAction) {
                 Button { showInsertSheet = true } label: {
-                    Label("Add Row", systemImage: "plus")
+                    Label("Add Row…", systemImage: "plus")
                 }
             }
         }
@@ -931,7 +932,7 @@ struct DataBrowserView: View {
                 Button {
                     showGoToPage = true
                 } label: {
-                    Label("Go to Page...", systemImage: "arrow.right.to.line")
+                    Label("Go to Page…", systemImage: "arrow.right.to.line")
                 }
             }
         } label: {
@@ -939,7 +940,10 @@ struct DataBrowserView: View {
                 .font(.footnote)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .fixedSize()
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                // At the largest sizes the range is wider than the bar, and would push the rows off the screen.
+                .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
         }
         .disabled(!canRead)
     }

@@ -67,7 +67,7 @@ struct LabeledFormField: View {
         switch input {
         case .name:
             textField
-                .textInputAutocapitalization(.never)
+                .textInputAutocapitalization(.words)
         case .identifier(let keyboard):
             textField
                 .textInputAutocapitalization(.never)

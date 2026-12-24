@@ -82,7 +82,7 @@ struct AccountDevicesPage: View {
         }
         .contextMenu {
             if !device.isThisDevice {
-                removeButton(device)
+                removeButton(device, title: String(localized: "Remove…"))
             }
         }
         .accessibilityActions {
@@ -92,8 +92,8 @@ struct AccountDevicesPage: View {
         }
     }
 
-    private func removeButton(_ device: AccountDevice) -> some View {
-        Button(String(localized: "Remove"), role: .destructive) {
+    private func removeButton(_ device: AccountDevice, title: String = String(localized: "Remove")) -> some View {
+        Button(title, role: .destructive) {
             pendingRemoval = device
         }
     }
@@ -101,10 +101,10 @@ struct AccountDevicesPage: View {
     private func detail(_ device: AccountDevice) -> String {
         let system = AccountCodes.systemName(platform: device.platform, osVersion: device.osVersion)
         guard !device.isThisDevice else {
-            return String(format: String(localized: "%@ · %@"), String(localized: "This Device"), system)
+            return String(format: String(localized: "%1$@, %2$@"), String(localized: "This Device"), system)
         }
         let lastSeen = device.lastSeenAt.formatted(.relative(presentation: .named))
-        return String(format: String(localized: "%@ · Last seen %@"), system, lastSeen)
+        return String(format: String(localized: "%1$@, last seen %2$@"), system, lastSeen)
     }
 
     private func load() async {

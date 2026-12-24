@@ -109,8 +109,8 @@ struct ConnectionAuthenticationSection: View {
 
     private func serviceAccountKeyRow(removable: Bool) -> some View {
         Menu {
-            Button(String(localized: "Paste")) { onPasteKey() }
-            Button(String(localized: "Choose File")) { onChooseKeyFile() }
+            Button(String(localized: "Paste…")) { onPasteKey() }
+            Button(String(localized: "Choose File…")) { onChooseKeyFile() }
             if removable, !viewModel.activeServiceAccountKey.isEmpty {
                 Button(String(localized: "Remove"), role: .destructive) {
                     viewModel.removeDeviceServiceAccountKey()

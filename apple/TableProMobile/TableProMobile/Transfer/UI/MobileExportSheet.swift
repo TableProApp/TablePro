@@ -163,9 +163,9 @@ struct MobileExportSheet: View {
             if let finished = model.finished {
                 Section {
                     Label {
-                        Text(verbatim: String(
-                            format: String(localized: "%@ rows written."), finished.rowsWritten.formatted()
-                        ))
+                        Text(verbatim: finished.rowsWritten == 1
+                            ? String(localized: "1 row written.")
+                            : String(format: String(localized: "%@ rows written."), finished.rowsWritten.formatted()))
                     } icon: {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(.green)

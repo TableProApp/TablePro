@@ -28,7 +28,7 @@ struct DataImportConnectionChooser: View {
                     } description: {
                         Text("Add a connection to import this file into.")
                     } actions: {
-                        Button("New Connection") { isAddingConnection = true }
+                        Button("New Connection…") { isAddingConnection = true }
                             .mainActionButton()
                             .disabled(!appState.isLibraryWritable)
                     }

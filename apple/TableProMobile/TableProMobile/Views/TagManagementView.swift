@@ -40,7 +40,7 @@ struct TagManagementView: View {
                     } description: {
                         Text("Create a tag to organize your connections.")
                     } actions: {
-                        Button("Create Tag") { showingAddTag = true }
+                        Button("Create Tag…") { showingAddTag = true }
                             .mainActionButton()
                     }
                 }
@@ -52,7 +52,7 @@ struct TagManagementView: View {
                     Button {
                         showingAddTag = true
                     } label: {
-                        Label("Add Tag", systemImage: "plus")
+                        Label("Add Tag…", systemImage: "plus")
                     }
                     CloseButton { dismiss() }
                 }
@@ -85,13 +85,13 @@ struct TagManagementView: View {
             Button {
                 editingTag = tag
             } label: {
-                Label("Edit Tag", systemImage: "pencil")
+                Label("Edit Tag…", systemImage: "pencil")
             }
             Divider()
             Button(role: .destructive) {
                 requestDeletion(of: tag)
             } label: {
-                Label("Delete Tag", systemImage: "trash")
+                Label("Delete Tag…", systemImage: "trash")
             }
         }
         .accessibilityActions {

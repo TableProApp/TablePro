@@ -44,7 +44,7 @@ struct ConnectionStateView: View {
             Button(String(localized: "Connect")) { presenter.retryConnect() }
                 .mainActionButton()
             if let editConnection = presenter.editAction(for: connection, in: appState) {
-                Button("Edit Connection", action: editConnection)
+                Button("Edit Connection…", action: editConnection)
                     .secondaryActionButton()
             }
         }
@@ -53,7 +53,7 @@ struct ConnectionStateView: View {
     private var connectingView: some View {
         VStack(spacing: 16) {
             ProgressView {
-                Text(String(format: String(localized: "Connecting to %@..."), displayTitle))
+                Text(String(format: String(localized: "Connecting to %@…"), displayTitle))
             }
             Button(String(localized: "Cancel"), role: .cancel) {
                 coordinator?.cancelConnect()
