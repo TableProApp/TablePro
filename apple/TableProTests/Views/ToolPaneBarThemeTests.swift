@@ -83,8 +83,8 @@ struct ToolPaneBarThemeTests {
         try expectDropsFill(view, at: CGPoint(x: 0.004, y: 0.008), native: Color(nsColor: .controlBackgroundColor))
     }
 
-    @Test("The unparsed plan banner keeps its control background until the theme colors the window")
-    func queryPlanBanner() throws {
+    @Test("The unparsed plan notice has no fill of its own, whether or not the theme colors the window")
+    func queryPlanNotice() throws {
         let view = QueryPlanResultView(
             rawText: "not a plan",
             databaseType: .postgresql,
@@ -93,36 +93,30 @@ struct ToolPaneBarThemeTests {
             tabState: QueryPlanTabState(),
             planState: QueryPlanViewState()
         )
-        let banner = try bannerPoint(in: view)
-        try expectDropsFill(view, at: banner, native: Color(nsColor: .controlBackgroundColor))
+        try ThemeTestFixture.adopting(.builtIn, appearance: .dark) {
+            let notice = try noticePoint(in: view)
+            let unthemed = try color(of: view, at: notice)
+            #expect(unthemed.alphaComponent < 0.05, "the notice drew \(unthemed)")
+
+            try ThemeTestFixture.adopt([.windowBackdrop: ThemeTestFixture.windowHex], appearance: .dark)
+            let themed = try color(of: view, at: notice)
+            #expect(themed.alphaComponent < 0.05, "the notice drew \(themed) over a themed window")
+        }
     }
 
-    /// The banner sits under the bar and a divider; the first row below them that the default pair
-    /// fills with the control background is inside it.
-    private func bannerPoint(in view: QueryPlanResultView) throws -> CGPoint {
-        try ThemeTestFixture.adopting(.builtIn, appearance: .dark) {
-            let control = try ThemeTestFixture.filled(Color(nsColor: .controlBackgroundColor), colorScheme: .dark)
-            let rep = try ThemeTestFixture.bitmap(
-                of: view.frame(width: Self.size.width, height: Self.size.height),
-                colorScheme: .dark
-            )
-            // Runs down the leading edge: the bar's fill, the divider, then the banner's fill.
-            var runs = 0
-            var wasControl = false
-            for y in 0 ..< rep.pixelsHigh {
-                guard let pixel = ThemeTestFixture.pixel(rep, x: 2, y: y) else { continue }
-                let isControl = ThemeTestFixture.matches(pixel, control)
-                if isControl, !wasControl {
-                    runs += 1
-                    if runs == 2 {
-                        return CGPoint(x: 2.5 / CGFloat(rep.pixelsWide), y: (CGFloat(y) + 4.5) / CGFloat(rep.pixelsHigh))
-                    }
-                }
-                wasControl = isControl
-            }
-            Issue.record("no banner under the plan bar")
-            return CGPoint(x: 0.004, y: 0.2)
-        }
+    // The notice starts under the bar's fill and a divider, and is taller than the 8 pt this goes down.
+    private func noticePoint(in view: QueryPlanResultView) throws -> CGPoint {
+        let control = try ThemeTestFixture.filled(Color(nsColor: .controlBackgroundColor), colorScheme: .dark)
+        let rep = try ThemeTestFixture.bitmap(
+            of: view.frame(width: Self.size.width, height: Self.size.height),
+            colorScheme: .dark
+        )
+        let scale = CGFloat(rep.pixelsHigh) / Self.size.height
+        let barEnd = try #require((0 ..< rep.pixelsHigh).first { y in
+            ThemeTestFixture.pixel(rep, x: 2, y: y).map { !ThemeTestFixture.matches($0, control) } ?? false
+        })
+        try #require(barEnd > 0)
+        return CGPoint(x: 0.004, y: (CGFloat(barEnd) + 8 * scale) / CGFloat(rep.pixelsHigh))
     }
 
     @Test("The version history header keeps its control background until the theme colors the window")
