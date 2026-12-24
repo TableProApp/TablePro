@@ -62,7 +62,7 @@ struct StructureInspectorTextField: View {
                 draft = latest
                 base = latest
             }
-            .onChange(of: resetToken) { _ in
+            .onValueChange(of: resetToken) { _, _ in
                 draft = value
                 base = value
                 latest = value

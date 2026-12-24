@@ -59,12 +59,12 @@ struct FilterBar: View {
         .focusSection()
         .onExitCommand(perform: cancelEdit)
         .onAppear { prepareForEditing() }
-        .onChange(of: configuration.focusRequests) { _ in prepareForEditing(keepingMode: true) }
-        .onChange(of: configuration.columns) { _ in
+        .onValueChange(of: configuration.focusRequests) { _, _ in prepareForEditing(keepingMode: true) }
+        .onValueChange(of: configuration.columns) { _, _ in
             guard state.isVisible else { return }
             prepareForEditing()
         }
-        .onChange(of: state.filters.isEmpty) { isEmpty in
+        .onValueChange(of: state.filters.isEmpty) { _, isEmpty in
             guard isEmpty, state.isVisible else { return }
             prepareForEditing()
         }

@@ -52,6 +52,7 @@ Don't pass `SWIFT_VERSION=`, or turn on parallel testing or retries. Don't run `
 - **Nothing in the Mac app may depend on the `TableProPluginKit` package**: `.claude/rules/plugin-system.md`.
 - **A `switch` over `DatabaseType` keeps a `default`.** Plugins add their own types.
 - **Don't write `ForEach($items)` over an `@Observable` list that can shrink.** It crashes. Use `ForEach(items)` with a binding you make yourself.
+- **Use `onValueChange(of:)` when the action reads a value the view was given.** The one-parameter `onChange(of:)`, all macOS 13 has, still sees the value from before the change.
 - **Log with `Logger(subsystem: "com.TablePro", category: ...)`**, not `print()`.
 
 ## Every change

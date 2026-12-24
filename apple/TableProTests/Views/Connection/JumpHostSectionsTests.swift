@@ -25,10 +25,10 @@ struct JumpHostSectionsTests {
 
     @Test("A list with hops opens on the first, keeps a selection that still exists and drops one that is gone")
     func settledSelection() {
-        #expect(JumpHostSelection.settled([], in: hops) == [hops[0].id])
-        #expect(JumpHostSelection.settled([hops[2].id], in: hops) == [hops[2].id])
-        #expect(JumpHostSelection.settled([hops[2].id, UUID()], in: hops) == [hops[2].id])
-        #expect(JumpHostSelection.settled([UUID()], in: hops) == [hops[0].id])
+        #expect(JumpHostSelection.settled([], in: hops.map(\.id)) == [hops[0].id])
+        #expect(JumpHostSelection.settled([hops[2].id], in: hops.map(\.id)) == [hops[2].id])
+        #expect(JumpHostSelection.settled([hops[2].id, UUID()], in: hops.map(\.id)) == [hops[2].id])
+        #expect(JumpHostSelection.settled([UUID()], in: hops.map(\.id)) == [hops[0].id])
         #expect(JumpHostSelection.settled([UUID()], in: []).isEmpty)
     }
 

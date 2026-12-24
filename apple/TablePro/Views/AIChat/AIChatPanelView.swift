@@ -63,7 +63,7 @@ struct AIChatPanelView: View {
             viewModel.connection = connection
             viewModel.trackTableMentions()
         }
-        .onChange(of: connection.id) { _ in
+        .onValueChange(of: connection.id) { _, _ in
             viewModel.connection = connection
         }
         .task(id: ModelListTrigger(

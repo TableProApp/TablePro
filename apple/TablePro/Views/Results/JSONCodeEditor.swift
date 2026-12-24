@@ -45,7 +45,7 @@ internal struct JSONCodeEditor: View {
             editorState.cursorPositions = [CursorPosition(range: NSRange(location: 0, length: 0))]
             editorState.scrollPosition = .zero
         }
-        .onChange(of: isEditable) { _ in
+        .onValueChange(of: isEditable) { _, _ in
             rebuildConfiguration()
         }
         .onChange(of: editorSettings.value) { _ in

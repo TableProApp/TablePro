@@ -88,12 +88,12 @@ struct JumpHostSections<HostRow: ViewModifier>: View {
                 Button(String(localized: "Remove")) { onRemove(ids) }
             }
         }
-        .onAppear(perform: settleSelection)
-        .onChange(of: hops.map(\.id)) { _ in settleSelection() }
+        .onAppear { settleSelection(in: hops.map(\.id)) }
+        .onValueChange(of: hops.map(\.id)) { _, ids in settleSelection(in: ids) }
     }
 
-    private func settleSelection() {
-        let settled = JumpHostSelection.settled(selection, in: hops)
+    private func settleSelection(in ids: [UUID]) {
+        let settled = JumpHostSelection.settled(selection, in: ids)
         guard settled != selection else { return }
         selection = settled
     }
@@ -111,10 +111,10 @@ enum JumpHostSelection {
     }
 
     // A list with hops opens on one, and a hop that is gone leaves the selection, so the fields are never lost to view.
-    static func settled(_ selection: Set<UUID>, in hops: [SSHJumpHost]) -> Set<UUID> {
-        let kept = selection.intersection(hops.map(\.id))
-        guard kept.isEmpty, let first = hops.first else { return kept }
-        return [first.id]
+    static func settled(_ selection: Set<UUID>, in ids: [UUID]) -> Set<UUID> {
+        let kept = selection.intersection(ids)
+        guard kept.isEmpty, let first = ids.first else { return kept }
+        return [first]
     }
 }
 
