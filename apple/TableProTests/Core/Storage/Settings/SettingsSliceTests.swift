@@ -143,9 +143,9 @@ struct SettingsSliceTests {
         #expect(fixture.tracker.dirtyIds(for: .settings).isEmpty)
     }
 
-    @Test("Cyan follows green and replaces a previously selected red Dock icon")
+    @Test("Cyan follows green and restores as a saved Dock icon")
     func cyanDockIcon() throws {
-        let fixture = try ManagerFixture(savedDockIcon: "red")
+        let fixture = try ManagerFixture(savedDockIcon: "cyan")
         #expect(fixture.manager.dockIconSlice.value == .cyan)
         #expect(fixture.effects.dockIcons == [.cyan])
         #expect(DockIcon.allCases.suffix(2) == [.green, .cyan])

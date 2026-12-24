@@ -23,10 +23,7 @@ enum DockIcon: String, CaseIterable, Codable, Sendable {
     }
 
     static func savedChoice(in defaults: UserDefaults?) -> DockIcon {
-        let value = defaults?.string(forKey: preferenceKey)
-        // Both the app and the Dock can read a selection saved before cyan replaced red.
-        if value == "red" { return .cyan }
-        return value.flatMap(DockIcon.init(rawValue:)) ?? .system
+        defaults?.string(forKey: preferenceKey).flatMap(DockIcon.init(rawValue:)) ?? .system
     }
 
     // AppKit restores the system icon on nil, including any appearance chosen in macOS.

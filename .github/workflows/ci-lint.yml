@@ -152,6 +152,10 @@ jobs:
       - name: Check the string catalogs
         run: python3 apple/scripts/ci/check-string-catalogs.py
 
+      # actool emits split, lightly compressed PNGs with eXIf metadata inside .icns files.
+      - name: Check bundled .icns files are losslessly optimized
+        run: python3 apple/scripts/ci/optimize-icns.py --check
+
       - name: Check the license inventory against what the build ships
         run: python3 apple/scripts/ci/check-license-inventory.py
 
