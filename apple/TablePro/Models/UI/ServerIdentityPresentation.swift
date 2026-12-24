@@ -1,7 +1,7 @@
 import Foundation
 import TableProPluginKit
 
-// One server as every surface words it: "PostgreSQL 17.2" under Server, "SQLite 3.53.4" under Library.
+// One server as every surface words it: "PostgreSQL 17.2" under Server, "SQLite 3.53.4" under Database Engine.
 struct ServerIdentityPresentation: Equatable {
     let title: String
     let text: String
@@ -13,7 +13,7 @@ struct ServerIdentityPresentation: Equatable {
     init(_ identity: PluginServerIdentity) {
         switch identity.kind {
         case .library:
-            title = String(localized: "Library")
+            title = String(localized: "Database Engine")
         case .server:
             title = String(localized: "Server")
         @unknown default:

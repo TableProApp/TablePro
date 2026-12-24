@@ -182,7 +182,7 @@ struct QueryPlanDiagramNodeView: View {
             HStack(spacing: 4) {
                 if let severity = node.severity {
                     Image(systemName: severity.symbolName)
-                        .font(.system(size: 7))
+                        .font(.caption)
                         .foregroundStyle(tint)
                 }
                 Text(node.operation)
@@ -210,20 +210,20 @@ struct QueryPlanDiagramNodeView: View {
             HStack(spacing: 6) {
                 if let cost = node.costRangeText(fractionDigits: 1) {
                     Text(cost)
-                        .font(.system(.caption2, design: .monospaced))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
                 }
                 if let rows = node.estimatedRows {
                     Text("^[\(rows) row](inflect: true)")
-                        .font(.system(.caption2, design: .monospaced))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
                 }
             }
 
             if let time = node.actualTotalTime {
                 Text(QueryPlanLabels.milliseconds(time))
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(.quaternary)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(QueryPlanDiagramMetrics.nodePadding)

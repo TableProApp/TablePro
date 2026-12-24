@@ -18,7 +18,7 @@ struct QueryPlanOperationCellView: View {
             // operation text keeps one left edge down the column. A plan can report a cost for
             // some nodes and not others: MySQL prices a "never executed" branch at nothing.
             Image(systemName: node.severity?.symbolName ?? QueryPlanSeverity.low.symbolName)
-                .font(.system(size: 8))
+                .font(.caption)
                 .foregroundStyle(tint)
                 .opacity(node.severity == nil ? 0 : 1)
                 .accessibilityHidden(true)

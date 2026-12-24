@@ -93,7 +93,14 @@ internal final class ResultComparisonModel: ObservableObject {
         chooseRight(preferredRightId ?? self.candidates.first?.id)
     }
 
-    internal var groupedCandidates: [(group: String, candidates: [ResultComparisonCandidate])] {
+    // The candidates a pane with nothing to compare can still offer.
+    internal var otherCandidates: [ResultComparisonCandidate] {
+        candidates.filter { $0.id != rightId }
+    }
+
+    internal static func grouped(
+        _ candidates: [ResultComparisonCandidate]
+    ) -> [(group: String, candidates: [ResultComparisonCandidate])] {
         var groups: [(group: String, candidates: [ResultComparisonCandidate])] = []
         for candidate in candidates {
             if let index = groups.firstIndex(where: { $0.group == candidate.group }) {
