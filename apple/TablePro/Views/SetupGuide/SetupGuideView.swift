@@ -1,12 +1,10 @@
 import SwiftUI
 
 internal enum SetupGuideImportSheet: Identifiable {
-    case notice(KeychainNotice)
     case review(ForeignAppRead, UUID)
 
     var id: String {
         switch self {
-        case .notice(let notice): "notice-\(notice.id)"
         case .review(_, let id): "review-\(id.uuidString)"
         }
     }
@@ -14,7 +12,6 @@ internal enum SetupGuideImportSheet: Identifiable {
     init?(step: SetupGuideStep, phase: SetupGuideImportPhase) {
         guard step == .import else { return nil }
         switch phase {
-        case .notice(let notice): self = .notice(notice)
         case .review(let read, let id): self = .review(read, id)
         case .scanning, .choosing, .pickingFile, .reading: return nil
         }
@@ -159,13 +156,6 @@ internal struct SetupGuideView: View {
     @ViewBuilder
     private func sheetContent(_ sheet: SetupGuideImportSheet) -> some View {
         switch sheet {
-        case .notice(let notice):
-            KeychainNoticeView(
-                notice: notice,
-                onContinue: { model.confirmKeychainNotice() },
-                onCancel: { model.skipCurrentSource() }
-            )
-            .frame(width: 480)
         case .review(let read, let id):
             ImportReviewStep(
                 title: read.title,

@@ -16,6 +16,9 @@ internal enum SignInCopy {
 // Sign in to tablepro.app or a company server, over Settings > Account or the setup guide's Sign In page. The
 // company server address and the device list are steps of this sheet, never a sheet on it (HIG Sheets).
 internal struct SignInSheet: View {
+    // One width for every step, the device list too, so the sheet never changes width between them.
+    static let width: CGFloat = 460
+
     @StateObject private var model: SignInModel
     @Environment(\.dismiss) private var dismiss
     @FocusState private var addressFocused: Bool
@@ -53,7 +56,7 @@ internal struct SignInSheet: View {
             } else {
                 // On the steps, not the ZStack: a container around the device list would take its identifier.
                 step
-                    .frame(width: 460)
+                    .frame(width: Self.width)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("sign-in-sheet")
             }

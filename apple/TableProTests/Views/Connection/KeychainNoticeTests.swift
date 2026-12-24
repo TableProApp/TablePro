@@ -16,9 +16,9 @@ struct KeychainNoticeTests {
     func keychainSourceWithPasswords() throws {
         let notice = try #require(KeychainNotice.needed(for: TablePlusImporter(), request: withPasswords, inventory: inventory))
 
-        #expect(notice == KeychainNotice(id: "tableplus", appName: "TablePlus", promptCount: 9))
-        #expect(notice.message.contains("9"))
-        #expect(notice.message.contains("TablePlus"))
+        #expect(notice == KeychainNotice(appName: "TablePlus", promptCount: 9))
+        #expect(notice.footnote.contains("9"))
+        #expect(notice.footnote.contains("TablePlus"))
     }
 
     @Test("No notice without passwords, for a source that decrypts its own file, or with no item to ask for")
@@ -31,8 +31,8 @@ struct KeychainNoticeTests {
         #expect(KeychainNotice.needed(for: SequelAceImporter(), request: withPasswords, inventory: nothingStored) == nil)
     }
 
-    @Test("Every importer that reads the Keychain asks first")
-    func everyKeychainImporterAsks() {
+    @Test("Every importer that reads the Keychain says so before the import")
+    func everyKeychainImporterSaysSo() {
         for importer in ForeignAppImporterRegistry.all {
             let notice = KeychainNotice.needed(for: importer, request: withPasswords, inventory: inventory)
             #expect((notice != nil) == importer.readsPasswordsFromKeychain, "\(importer.id)")

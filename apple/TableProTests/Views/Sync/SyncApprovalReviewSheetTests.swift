@@ -65,7 +65,7 @@ struct SyncApprovalReviewSheetTests {
         )
         defer { window.orderOut(nil) }
 
-        let intro = try #require(HostedAccessibility.element("sync-approvals-intro", in: window))
+        let intro = try #require(HostedAccessibility.element("dialog-lead", in: window))
         #expect(HostedAccessibility.value(of: intro) == SyncApprovalPresentation.intro)
         #expect(HostedAccessibility.element("sync-approval-title-\(SyncApprovalFixture.personalID)", in: window) == nil)
         let count = try #require(HostedAccessibility.element("sync-approvals-count", in: window))

@@ -47,11 +47,10 @@ internal struct DeviceLimitView: View {
     }
 
     private var deviceList: some View {
-        VStack(spacing: 0) {
-            header
-
-            Divider()
-
+        DialogScaffold(
+            AccountDeviceText.inUseElsewhere(count: model.rows.count),
+            lead: String(localized: "Remove one to use your plan on this Mac. Until then, TablePro works on the Free plan here.")
+        ) {
             Form {
                 Section {
                     ForEach(model.rows) { row in
@@ -75,25 +74,23 @@ internal struct DeviceLimitView: View {
             .formStyle(.grouped)
             // A grouped Form answers any proposal with the whole height, so it alone is capped.
             .frame(height: 260)
-
-            Divider()
-
-            DialogFooter {
-                Button(String(localized: "Manage Devices…")) {
-                    Task { await manageDevices() }
-                }
-            } actions: {
-                if let step {
-                    Button(String(localized: "Back"), action: step.back)
-                        .accessibilityIdentifier("device-limit-back")
-                }
-                Button(String(localized: "Not Now"), action: leave)
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("device-limit-not-now")
+        } auxiliary: {
+            Button(String(localized: "Manage Devices…")) {
+                Task { await manageDevices() }
             }
-            .padding(16)
+            .secondaryActionStyle()
+        } actions: {
+            if let step {
+                Button(String(localized: "Back"), action: step.back)
+                    .secondaryActionStyle()
+                    .accessibilityIdentifier("device-limit-back")
+            }
+            Button(String(localized: "Not Now"), action: leave)
+                .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
+                .accessibilityIdentifier("device-limit-not-now")
         }
-        .frame(width: 480)
+        .frame(width: SignInSheet.width)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("device-limit-sheet")
     }
@@ -110,27 +107,6 @@ internal struct DeviceLimitView: View {
             leave()
             WindowOpener.shared.openSettings(SettingsLocation(page: .accountDevices))
         }
-    }
-
-    private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "desktopcomputer")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: AccountDeviceText.inUseElsewhere(count: model.rows.count))
-                    .font(.headline)
-
-                Text("Remove one to use your plan on this Mac. Until then, TablePro works on the Free plan here.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(20)
     }
 }
 

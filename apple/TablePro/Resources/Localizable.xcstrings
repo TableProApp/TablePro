@@ -33582,6 +33582,9 @@
         }
       }
     },
+    "Allow “%@” to Connect?" : {
+
+    },
     "Allow “%1$@” to Access “%2$@”?" : {
       "localizations" : {
         "fr" : {
@@ -33917,6 +33920,9 @@
           }
         }
       }
+    },
+    "Allow and Connect" : {
+
     },
     "Allow apps to list connections hidden from AI" : {
       "localizations" : {
@@ -68991,6 +68997,9 @@
         }
       }
     },
+    "Connection Not Allowed" : {
+
+    },
     "Connection not found" : {
       "localizations" : {
         "fr" : {
@@ -81533,6 +81542,9 @@
     "Couldn't Save the Script" : {
 
     },
+    "Couldn't Search AWS" : {
+
+    },
     "Couldn't Send to “%@”" : {
       "localizations" : {
         "fr" : {
@@ -88554,6 +88566,16 @@
       }
     },
     "Databases found in AWS" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bases de données trouvées dans AWS"
+          }
+        }
+      }
+    },
+    "Databases Found in AWS" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -147218,6 +147240,9 @@
         }
       }
     },
+    "Load SQLite Extensions" : {
+
+    },
     "Load Table" : {
 
     },
@@ -177828,6 +177853,9 @@
           }
         }
       }
+    },
+    "Open a Database File on This Mac" : {
+
     },
     "Open a Database File on This Mac?" : {
 
@@ -214870,6 +214898,9 @@
     "Run a saved query on the Server Dashboard" : {
 
     },
+    "Run a Script" : {
+
+    },
     "Run a Script Before Connecting to “%@”?" : {
       "localizations" : {
         "fr" : {
@@ -216014,6 +216045,9 @@
           }
         }
       }
+    },
+    "Run Two Scripts" : {
+
     },
     "Run WATCH again before starting the block." : {
       "extractionState" : "manual",
@@ -225261,6 +225295,9 @@
           }
         }
       }
+    },
+    "Send Environment Variables" : {
+
     },
     "Send Environment Variables?" : {
 
@@ -235646,6 +235683,9 @@
           }
         }
       }
+    },
+    "Sign In with Credentials from This Mac" : {
+
     },
     "Sign In with Credentials from This Mac?" : {
 
@@ -275074,6 +275114,9 @@
     "This connection arrived through iCloud from another device." : {
 
     },
+    "This connection asks for %lld permissions before it connects. Allow them only if you trust it." : {
+
+    },
     "This connection asks for TLS, which the Dameng driver does not support. Add the connection again without an SSL mode, and use an SSH, SOCKS or Cloudflare tunnel on a network you do not trust." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -303612,6 +303655,9 @@
       }
     },
     "You changed the same fields of this item on this Mac while sync was off and on your other devices. Choose the version to keep." : {
+
+    },
+    "You chose not to allow what this connection asks for, so TablePro did not connect." : {
 
     },
     "You chose not to let this connection read environment variables, so TablePro did not connect." : {

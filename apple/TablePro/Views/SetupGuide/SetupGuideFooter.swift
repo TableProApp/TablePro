@@ -17,7 +17,7 @@ internal struct SetupGuideFooter: View {
         case .scanning, .choosing: return .steps
         case .pickingFile(let row): return .pickingFile(row)
         case .reading: return .reading
-        case .notice, .review: return .sheet
+        case .review: return .sheet
         }
     }
 

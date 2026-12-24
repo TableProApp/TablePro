@@ -31,6 +31,11 @@ internal enum ConnectTrigger: Sendable, Equatable {
     case background
 }
 
+internal struct PreConnectScriptQuestion: Equatable, Sendable {
+    let script: String
+    let postDisconnectScript: String?
+}
+
 @MainActor
 internal protocol PreConnectScriptAsking {
     func ask(connectionName: String, script: String, postDisconnectScript: String?) async -> ConsentAnswer
@@ -95,20 +100,29 @@ internal final class PreConnectScriptConsent {
         self.now = now
     }
 
+    // Every connect asks, so this never looks at an approval.
+    internal static func question(for connection: DatabaseConnection) -> PreConnectScriptQuestion? {
+        guard let script = connection.trimmedPreConnectScript else { return nil }
+        return PreConnectScriptQuestion(script: script, postDisconnectScript: connection.trimmedPostDisconnectScript)
+    }
+
     internal func confirm(_ connection: DatabaseConnection) async -> Bool {
-        guard let script = connection.trimmedPreConnectScript else { return true }
-        let postDisconnectScript = connection.trimmedPostDisconnectScript
+        guard let question = Self.question(for: connection) else { return true }
         guard await asker.ask(
             connectionName: connection.name,
-            script: script,
-            postDisconnectScript: postDisconnectScript
+            script: question.script,
+            postDisconnectScript: question.postDisconnectScript
         ) == .approved else { return false }
-        approvals[connection.id] = Approval(
-            script: script,
-            postDisconnectScript: postDisconnectScript,
+        approve(question, for: connection.id)
+        return true
+    }
+
+    internal func approve(_ question: PreConnectScriptQuestion, for connectionId: UUID) {
+        approvals[connectionId] = Approval(
+            script: question.script,
+            postDisconnectScript: question.postDisconnectScript,
             expiresAt: now() + Self.approvalLifetime
         )
-        return true
     }
 
     internal func withdrawApproval(for connectionId: UUID) {

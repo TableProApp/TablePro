@@ -8,28 +8,24 @@ struct AWSDiscoveryProgressStep: View {
     let onCancel: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
+        DialogScaffold(
+            String(localized: "Import from AWS"),
+            lead: String(localized: "Looking for RDS instances and Aurora clusters")
+        ) {
             List(session.selectedRegionIds, id: \.self) { region in
                 regionRow(region)
             }
-            .listStyle(.inset)
-            Divider()
-            footer
-        }
-    }
-
-    private var header: some View {
-        HStack {
+            .listStyle(.bordered(alternatesRowBackgrounds: false))
+        } auxiliary: {
             ProgressView()
                 .controlSize(.small)
-            Text("Looking for RDS instances and Aurora clusters")
-                .font(.body.weight(.semibold))
-            Spacer()
+                .accessibilityLabel(String(localized: "Looking for RDS instances and Aurora clusters"))
+        } actions: {
+            Button(String(localized: "Cancel")) { onCancel() }
+                .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
+                .accessibilityIdentifier("aws-import-cancel-search")
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 16)
     }
 
     private func regionRow(_ region: String) -> some View {
@@ -48,24 +44,25 @@ struct AWSDiscoveryProgressStep: View {
         .padding(.vertical, 2)
     }
 
+    // Told apart by shape: a finished region is no more important than a waiting one, and a failed one says why.
     @ViewBuilder
     private func statusIcon(for progress: AWSDiscoverySession.RegionProgress) -> some View {
         switch progress {
         case .pending:
             Image(systemName: "circle.dotted")
                 .foregroundStyle(.secondary)
-               .accessibilityLabel(String(localized: "Not started"))
+                .accessibilityLabel(String(localized: "Not started"))
         case .loading:
             ProgressView()
                 .controlSize(.small)
         case .loaded:
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-               .accessibilityLabel(String(localized: "Done"))
+            Image(systemName: "checkmark.circle")
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(String(localized: "Done"))
         case .failed:
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-               .accessibilityLabel(String(localized: "Failed"))
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(String(localized: "Failed"))
         }
     }
 
@@ -82,14 +79,5 @@ struct AWSDiscoveryProgressStep: View {
         case .failed(let message):
             return message
         }
-    }
-
-    private var footer: some View {
-        HStack {
-            Spacer()
-            Button(String(localized: "Cancel")) { onCancel() }
-                .keyboardShortcut(.cancelAction)
-        }
-        .padding(12)
     }
 }

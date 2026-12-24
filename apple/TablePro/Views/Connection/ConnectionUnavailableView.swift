@@ -362,6 +362,7 @@ extension ConnectConsentKind {
         case .envVarReferences: String(localized: "Environment Variables Not Read")
         case .preConnectScript: String(localized: "Pre-Connect Script Not Run")
         case .extensions: String(localized: "Extensions Not Loaded")
+        case .several: String(localized: "Connection Not Allowed")
         }
     }
 
@@ -375,6 +376,8 @@ extension ConnectConsentKind {
             String(localized: "You chose not to run this connection’s pre-connect script, so TablePro did not connect.")
         case .extensions:
             String(localized: "You chose not to load this connection’s extensions, so TablePro did not connect.")
+        case .several:
+            String(localized: "You chose not to allow what this connection asks for, so TablePro did not connect.")
         }
     }
 
@@ -384,13 +387,14 @@ extension ConnectConsentKind {
         case .envVarReferences: "terminal"
         case .preConnectScript: "applescript"
         case .extensions: "puzzlepiece.extension"
+        case .several: "hand.raised"
         }
     }
 
     // The editor page that holds what the person declined.
     var settingsFacet: ConnectionFacet {
         switch self {
-        case .localCredential, .envVarReferences: .general
+        case .localCredential, .envVarReferences, .several: .general
         case .preConnectScript: .startup
         case .extensions: .advanced
         }

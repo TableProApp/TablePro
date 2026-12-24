@@ -33,7 +33,7 @@ struct ImportFromAWSSheet: View {
 
             case .review(let preview, let notice):
                 ImportReviewStep(
-                    title: String(localized: "Databases found in AWS"),
+                    title: String(localized: "Databases Found in AWS"),
                     banner: notice.map(ImportReviewBanner.notice),
                     preview: preview,
                     onBack: { step = .configure },
@@ -42,10 +42,21 @@ struct ImportFromAWSSheet: View {
                 )
 
             case .empty(let notice):
-                messageView(emptyMessage, symbol: "magnifyingglass", notice: notice)
+                StatePane(.empty(PaneState.Empty(
+                    title: emptyMessage,
+                    message: notice,
+                    systemImage: "magnifyingglass",
+                    primary: changeRegions,
+                    secondary: [done]
+                )))
 
             case .failed(let message):
-                messageView(message, symbol: "exclamationmark.triangle", notice: nil)
+                StatePane(.failed(PaneState.Failure(
+                    title: String(localized: "Couldn't Search AWS"),
+                    message: message,
+                    primary: changeRegions,
+                    secondary: [done]
+                )))
             }
         }
         .importSheetFrame()
@@ -59,16 +70,19 @@ struct ImportFromAWSSheet: View {
     }
 
     // Nothing found and a failed discovery both lead back to the regions, the one thing to change.
-    private func messageView(_ message: String, symbol: String, notice: String?) -> some View {
-        StatePane(.empty(PaneState.Empty(
-            title: message,
-            message: notice,
-            systemImage: symbol,
-            primary: PaneAction(String(localized: "Change Regions"), identifier: "aws-import-change-regions") {
-                step = .configure
-            },
-            secondary: [PaneAction(String(localized: "Done"), identifier: "aws-import-done") { onCancel() }]
-        )))
+    private var changeRegions: PaneAction {
+        PaneAction(String(localized: "Change Regions"), identifier: "aws-import-change-regions") { step = .configure }
+    }
+
+    private var done: PaneAction {
+        PaneAction(String(localized: "Done"), identifier: "aws-import-done") { onCancel() }
+    }
+
+    // Nil while any region answered: then finding nothing is a result, and the failed regions are a note under it.
+    static func searchFailure(regions: [String], failures: [(region: String, message: String)]) -> String? {
+        guard !failures.isEmpty, failures.count == regions.count else { return nil }
+        var seen: Set<String> = []
+        return failures.map(\.message).filter { seen.insert($0).inserted }.joined(separator: "\n")
     }
 
     private var emptyMessage: String {
@@ -119,6 +133,10 @@ struct ImportFromAWSSheet: View {
     private func finishDiscovery() async {
         guard session.credentialFailure == nil else {
             step = .configure
+            return
+        }
+        if let failure = Self.searchFailure(regions: session.selectedRegionIds, failures: session.failedRegions) {
+            step = .failed(failure)
             return
         }
         let notice = notice()
