@@ -582,12 +582,12 @@ Each connection's **MCP Clients** level, on the Safety page of its connect dialo
 | Level | A client |
 |---|---|
 | Blocked | does not see the connection |
-| Read Only, the default | reads the schema and the data |
+| Read-Only, the default | reads the schema and the data |
 | Read & Write | also writes, each statement after you approve it |
 
 Two settings hide a connection from clients and from the `tablepro` command: **MCP Clients** on **Blocked**, and **AI Assistant** on **Never**. The other **AI Assistant** choices are for the assistant alone, and a client is not asked about under **Ask Each Time**.
 
-Read Only stops statements that write. A function the connection's login may call that reads files on the server still runs, so give such a connection a login without that privilege.
+Read-Only stops statements that write. A function the connection's login may call that reads files on the server still runs, so give such a connection a login without that privilege.
 
 A client works on a connection open in a TablePro window; its `connect` tool opens one there, and anything the connect needs, such as a password, is asked in that window. A read runs on a read-only connection. A write runs one statement per call, never under Safe Mode Read-Only, and only after you click **Run** in Safe Mode's dialog in the connection's window, whatever the Safe Mode level. What a client runs with `execute_query` goes into the query history as the editor's runs do.
 

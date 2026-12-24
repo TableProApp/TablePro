@@ -1,7 +1,10 @@
 //! Why the last Test failed, kept in the form with the button that opens
 //! the setting to change.
 
+use std::cell::Cell;
+
 use gtk4 as gtk;
+use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita::prelude::*;
@@ -41,6 +44,25 @@ impl ConnectDialog {
             &format!("{}. {message}", imp.test_result_row.title()),
             gtk::AccessibleAnnouncementPriority::Medium,
         );
+        self.show_test_rows();
+    }
+
+    /// Scroll to the end of the form, where the result and the Test button are. The rows have no
+    /// place until the next layout, which comes after that frame's tick.
+    fn show_test_rows(&self) {
+        let laid_out = Cell::new(false);
+        self.imp().test_row.add_tick_callback(move |row, _| {
+            if !laid_out.replace(true) {
+                return glib::ControlFlow::Continue;
+            }
+            if let Some(viewport) = row
+                .ancestor(gtk::Viewport::static_type())
+                .and_downcast::<gtk::Viewport>()
+            {
+                viewport.scroll_to(row, None);
+            }
+            glib::ControlFlow::Break
+        });
     }
 
     pub(super) fn clear_test_result(&self) {

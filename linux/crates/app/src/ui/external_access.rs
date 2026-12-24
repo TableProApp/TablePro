@@ -3,7 +3,7 @@ use tablepro_core::ExternalAccess;
 pub(crate) fn label(access: ExternalAccess) -> String {
     match access {
         ExternalAccess::Blocked => crate::i18n::gettext("Blocked"),
-        ExternalAccess::ReadOnly => crate::i18n::gettext("Read Only"),
+        ExternalAccess::ReadOnly => crate::i18n::gettext("Read-Only"),
         ExternalAccess::ReadWrite => crate::i18n::gettext("Read & Write"),
     }
 }

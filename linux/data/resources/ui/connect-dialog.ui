@@ -18,7 +18,16 @@
                 <property name="child">
                   <object class="AdwToolbarView">
                     <child type="top">
-                      <object class="AdwHeaderBar"/>
+                      <object class="AdwHeaderBar">
+                        <property name="show-start-title-buttons">false</property>
+                        <property name="show-end-title-buttons">false</property>
+                        <child type="start">
+                          <object class="GtkButton" id="engine_cancel_button">
+                            <property name="label" translatable="yes">_Cancel</property>
+                            <property name="use-underline">true</property>
+                          </object>
+                        </child>
+                      </object>
                     </child>
                     <property name="content">
                       <object class="AdwPreferencesPage">
