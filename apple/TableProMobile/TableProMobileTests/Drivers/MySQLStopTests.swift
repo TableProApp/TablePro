@@ -59,7 +59,7 @@ struct MySQLStopTests {
     func stopLeavesAnotherReadersStatement() async throws {
         let server = try FakeMySQLServer(identity: nil, holdsQueriesStarting: Self.held, holdSeconds: 2)
         defer { server.close() }
-        async let sessions = server.serveConcurrently(sessions: 2, acceptingWithin: 5_000)
+        async let sessions = server.serveConcurrently(sessions: 2)
         let driver = Self.driver(port: server.port)
         try await driver.connect()
 
@@ -71,6 +71,7 @@ struct MySQLStopTests {
         try await browsing.value
         _ = try await driver.execute(query: "SELECT 2")
         try await driver.disconnect()
+        server.stopAccepting()
 
         let served = await sessions
         #expect(served[1].queries.isEmpty)
@@ -81,7 +82,7 @@ struct MySQLStopTests {
     func tidbReaderExitSendsNoKill() async throws {
         let server = try FakeMySQLServer(identity: nil, holdsQueriesStarting: Self.held, holdSeconds: 2)
         defer { server.close() }
-        async let sessions = server.serveConcurrently(sessions: 2, acceptingWithin: 5_000)
+        async let sessions = server.serveConcurrently(sessions: 2)
         let driver = Self.driver(port: server.port, databaseType: .tidb)
         try await driver.connect()
 
@@ -91,6 +92,7 @@ struct MySQLStopTests {
 
         _ = try await driver.execute(query: "SELECT 2")
         try await driver.disconnect()
+        server.stopAccepting()
 
         let served = await sessions
         #expect(served[1].queries.isEmpty)
@@ -217,7 +219,7 @@ struct MySQLStopTests {
     func refusedMintedTokenIsNotRetried() async throws {
         let mints = OSAllocatedUnfairLock(initialState: 0)
         let served = try await Self.killTokenSessions(
-            sessionAge: .seconds(601), refusing: "kill-token", sessions: 3, acceptingWithin: 5_000
+            sessionAge: .seconds(601), refusing: "kill-token", sessions: 3
         ) {
             mints.withLock { $0 += 1 }
             return "kill-token"
@@ -236,12 +238,11 @@ struct MySQLStopTests {
         sessionAge: Duration,
         refusing refusedPassword: String? = nil,
         sessions count: Int = 2,
-        acceptingWithin milliseconds: Int32? = nil,
         refresh: @escaping @Sendable () async throws -> String?
     ) async throws -> [FakeMySQLServer.Session] {
         let server = try FakeMySQLServer(identity: .localhost, asksForCleartext: true, holdsQueriesStarting: Self.held)
         defer { server.close() }
-        async let sessions = server.serveConcurrently(sessions: count, acceptingWithin: milliseconds)
+        async let sessions = server.serveConcurrently(sessions: count)
         let clock = ManualClock()
         let driver = MySQLDriver(
             host: "127.0.0.1", port: server.port, user: "iam_user", password: "connect-token", database: "",
@@ -260,6 +261,7 @@ struct MySQLStopTests {
 
         _ = try await driver.execute(query: "SELECT 2")
         try await driver.disconnect()
+        server.stopAccepting()
         return await sessions
     }
 

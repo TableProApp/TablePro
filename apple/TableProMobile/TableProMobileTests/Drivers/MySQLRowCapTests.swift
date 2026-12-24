@@ -53,13 +53,14 @@ struct MySQLRowCapTests {
     func tidbRowCapSendsNoKill() async throws {
         let server = try FakeMySQLServer(identity: nil, streamsRowsStarting: Self.scan, streamedRows: 300)
         defer { server.close() }
-        async let sessions = server.serveConcurrently(sessions: 2, acceptingWithin: 2_000)
+        async let sessions = server.serveConcurrently(sessions: 2)
         let driver = Self.driver(port: server.port, databaseType: .tidb)
         try await driver.connect()
 
         let read = try await Self.read(driver.executeStreaming(query: Self.scan, options: StreamOptions(maxRows: 100)))
         _ = try await driver.execute(query: "SELECT 2")
         try await driver.disconnect()
+        server.stopAccepting()
 
         let served = await sessions
         #expect(read.rows == 100)
@@ -110,13 +111,14 @@ struct MySQLRowCapTests {
     private static func expectReadToEnd(_ statement: String, databaseType: DatabaseType) async throws {
         let server = try FakeMySQLServer(identity: nil, streamsRowsStarting: statement, streamedRows: 300)
         defer { server.close() }
-        async let sessions = server.serveConcurrently(sessions: 2, acceptingWithin: 2_000)
+        async let sessions = server.serveConcurrently(sessions: 2)
         let driver = Self.driver(port: server.port, databaseType: databaseType)
         try await driver.connect()
 
         let read = try await Self.read(driver.executeStreaming(query: statement, options: StreamOptions(maxRows: 100)))
         _ = try await driver.execute(query: "SELECT 2")
         try await driver.disconnect()
+        server.stopAccepting()
 
         let served = await sessions
         #expect(read.rows == 100)
