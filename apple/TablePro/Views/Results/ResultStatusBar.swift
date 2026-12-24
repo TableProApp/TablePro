@@ -172,7 +172,7 @@ struct ResultStatusBar: View {
     private var paginationControls: some View {
         PaginationControlsView(
             pagination: snapshot.pagination,
-            loadedRowCount: snapshot.rowCount,
+            loadedRowCount: snapshot.fetchedRowCount,
             tabId: snapshot.tabId,
             showsPageNavigation: model.controls.showsPageNavigation,
             maximumPageSize: snapshot.paginationCapability.maximumRows,

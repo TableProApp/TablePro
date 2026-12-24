@@ -8,6 +8,8 @@ import TableProPluginKit
 
 struct TableRows: Sendable {
     var rows: ContiguousArray<Row>
+    // The rows that came from the server: a row waiting for Save is in `rows` but on no page.
+    var fetchedRowCount: Int { rows.count - overlay.insertedCount }
     private var positions: RowPositions
     private var sparse = SparseRowState()
     // The fetched values held columnar in the core store (ADR 0063), original (pre-mask): masks and edits apply at

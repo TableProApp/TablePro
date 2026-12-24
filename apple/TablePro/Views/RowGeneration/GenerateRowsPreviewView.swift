@@ -9,6 +9,9 @@ import TableProPluginKit
 internal struct GenerateRowsPreviewView: View {
     @ObservedObject internal var session: RowGenerationSession
 
+    // The heading, the column names and every previewed row, with nothing cut.
+    internal static let fittingHeight: CGFloat = 236
+
     internal var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(String(localized: "Preview"))
@@ -22,8 +25,7 @@ internal struct GenerateRowsPreviewView: View {
                 message(String(localized: "Fix the settings above to see the first rows."))
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.top, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 

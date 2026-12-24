@@ -11,8 +11,7 @@ internal struct GenerateRowsConfigureView: View {
     internal var body: some View {
         VStack(spacing: 0) {
             runSettings
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
+                .padding(.bottom, 12)
             Divider()
             HStack(spacing: 0) {
                 GenerateRowsColumnList(session: session)
@@ -33,7 +32,8 @@ internal struct GenerateRowsConfigureView: View {
             .frame(maxHeight: .infinity)
             Divider()
             GenerateRowsPreviewView(session: session)
-                .frame(minHeight: 120, idealHeight: 170)
+                .frame(minHeight: 120, idealHeight: GenerateRowsPreviewView.fittingHeight)
+                .frame(maxHeight: GenerateRowsPreviewView.fittingHeight)
         }
     }
 
@@ -69,7 +69,8 @@ internal struct GenerateRowsConfigureView: View {
             Text(String(localized: "The same seed and settings give the same rows."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
     }
