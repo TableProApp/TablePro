@@ -3132,6 +3132,34 @@
         }
       }
     },
+    "Add a connection to import this file into." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 파일을 가져올 연결을 추가하세요."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thêm một kết nối để nhập tệp này vào."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加一个连接，以便将此文件导入其中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增一個連線，以便將此檔案匯入其中。"
+          }
+        }
+      }
+    },
     "Add a connection to your database, or explore TablePro with the sample database." : {
       "localizations" : {
         "ko" : {
@@ -6529,7 +6557,32 @@
 
     },
     "Change Options" : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "옵션 변경"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thay đổi tùy chọn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改选项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改選項"
+          }
+        }
+      }
     },
     "Changes" : {
       "extractionState" : "manual",
@@ -7034,6 +7087,34 @@
     },
     "Choose a destination table to map fields." : {
 
+    },
+    "Choose Another File" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 파일 선택"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chọn tệp khác"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择其他文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇其他檔案"
+          }
+        }
+      }
     },
     "Choose another SSL mode in the connection's settings, or open it on the Mac." : {
 
@@ -9075,6 +9156,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "複製 %@"
+          }
+        }
+      }
+    },
+    "Copy as" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다음 형식으로 복사"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sao chép dưới dạng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制为"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製為"
           }
         }
       }
@@ -23673,6 +23782,34 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trang"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頁"
+          }
+        }
+      }
+    },
     "Page number" : {
       "localizations" : {
         "ko" : {
@@ -27058,6 +27195,34 @@
         }
       }
     },
+    "Row" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "행"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dòng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列"
+          }
+        }
+      }
+    },
     "Row (JSON or CSV)" : {
       "localizations" : {
         "ko" : {
@@ -29042,6 +29207,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分享匿名使用資料"
+          }
+        }
+      }
+    },
+    "Share as" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다음 형식으로 공유"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chia sẻ dưới dạng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享为"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享為"
           }
         }
       }
@@ -34109,6 +34302,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此檔案中沒有名為 %@ 的函式。"
+          }
+        }
+      }
+    },
+    "The file is deleted when you close this." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 화면을 닫으면 파일이 삭제됩니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tệp sẽ bị xóa khi bạn đóng màn hình này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭此页面后，文件将被删除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉此頁面後，檔案將被刪除。"
           }
         }
       }

@@ -73,8 +73,7 @@ struct QueryEditorView: View {
     @State private var showFunctionBlockedAlert = false
     @State private var pendingQuery: ConfirmedQuery?
     @State private var showClearConfirmation = false
-    @State private var showShareSheet = false
-    @State private var shareText = ""
+    @State private var sharedRow: SharedText?
     @State private var resultsExportError: (any Error)?
     @State private var isExportingResults = false
     @State private var hapticSuccess = false
@@ -469,9 +468,7 @@ struct QueryEditorView: View {
     // The results and what they present travel together, below the editor or in the sheet.
     private var resultsPane: some View {
         resultSection
-            .sheet(isPresented: $showShareSheet) {
-                ActivityViewController(items: [shareText])
-            }
+            .shareSheet(for: $sharedRow)
             .sheet(item: $exportItem) { item in
                 MobileExportSheet(
                     input: item.input,
@@ -676,7 +673,7 @@ struct QueryEditorView: View {
             canRun: canRun,
             isExecuting: isExecuting,
             canSave: canSaveQuery,
-            isCovered: presentsResultsSheet || savedQuerySQL != nil || showShareSheet || exportItem != nil,
+            isCovered: presentsResultsSheet || savedQuerySQL != nil || sharedRow != nil || exportItem != nil,
             run: { runAtCursor(dismissingKeyboard: false) },
             runAll: { runAllStatements(dismissingKeyboard: false) },
             stop: { stop() },
@@ -933,7 +930,7 @@ struct QueryEditorView: View {
                     line
                 }
                 .hoverEffect()
-                .accessibilityActions { copyRowActions(columns: columns, rowIndex: index) }
+                .accessibilityActions { copyShareRowActions(columns: columns, rowIndex: index) }
             }
         }
     }
@@ -1009,7 +1006,7 @@ struct QueryEditorView: View {
         }
     }
 
-    // No table, so nothing to edit; the engine's type and session decide how Copy Row quotes and escapes.
+    // No table, so nothing to edit; the engine's type and session decide how a copied row quotes and escapes.
     private func resultRowDetail(columns: [ColumnInfo], initialIndex: Int) -> some View {
         RowDetailView(
             columns: columns,
@@ -1036,7 +1033,7 @@ struct QueryEditorView: View {
         let cells = rows.indices.contains(rowIndex) ? rows[rowIndex].cells : []
         RowGridCellCommands.buttons(columns: columns, cells: cells, column: column)
         Divider()
-        copyRowMenu(columns: columns, cells: cells)
+        copyShareRowMenu(columns: columns, cells: cells)
     }
 
     @ViewBuilder
@@ -1049,39 +1046,47 @@ struct QueryEditorView: View {
                 ClipboardExporter.copyToClipboard(value)
             }
         }
-        copyRowMenu(columns: columns, cells: cells)
+        copyShareRowMenu(columns: columns, cells: cells)
     }
 
     @ViewBuilder
-    private func copyRowMenu(columns: [ColumnInfo], cells: [Cell]) -> some View {
+    private func copyShareRowMenu(columns: [ColumnInfo], cells: [Cell]) -> some View {
         if ClipboardExporter.incompleteColumns(columns: columns, cells: cells).isEmpty {
-            Menu("Copy Row") {
-                ForEach(ExportFormat.offered(for: databaseType)) { format in
-                    Button(format.rawValue) { copyRow(columns: columns, cells: cells, as: format) }
+            Section("Row") {
+                CopyShareMenu(databaseType: databaseType, shared: $sharedRow) { format in
+                    try rowText(columns: columns, cells: cells, as: format)
                 }
             }
         }
     }
 
-    // Copy Row, flat: a list of actions has no submenus.
+    // The same commands, flat: a list of actions has no submenus.
     @ViewBuilder
-    private func copyRowActions(columns: [ColumnInfo], rowIndex: Int) -> some View {
+    private func copyShareRowActions(columns: [ColumnInfo], rowIndex: Int) -> some View {
         let rows = viewModel.window.rows
         let cells = rows.indices.contains(rowIndex) ? rows[rowIndex].cells : []
         if ClipboardExporter.incompleteColumns(columns: columns, cells: cells).isEmpty {
-            ForEach(ExportFormat.offered(for: databaseType)) { format in
-                Button(format.copyRowTitle) { copyRow(columns: columns, cells: cells, as: format) }
+            let formats = ExportFormat.offered(for: databaseType)
+            ForEach(formats) { format in
+                Button(format.copyRowTitle) {
+                    guard let text = try? rowText(columns: columns, cells: cells, as: format) else { return }
+                    ClipboardExporter.copyToClipboard(text)
+                }
+            }
+            ForEach(formats) { format in
+                Button(format.shareRowTitle) {
+                    sharedRow = (try? rowText(columns: columns, cells: cells, as: format)).map { SharedText(text: $0) }
+                }
             }
         }
     }
 
-    private func copyRow(columns: [ColumnInfo], cells: [Cell], as format: ExportFormat) {
-        guard let text = try? ClipboardExporter.exportRow(
+    private func rowText(columns: [ColumnInfo], cells: [Cell], as format: ExportFormat) throws -> String {
+        try ClipboardExporter.exportRow(
             columns: columns, cells: cells,
             format: format,
             databaseType: databaseType, driver: coordinator.session?.driver
-        ) else { return }
-        ClipboardExporter.copyToClipboard(text)
+        )
     }
 
     // MARK: - Query Menu
@@ -1142,49 +1147,26 @@ struct QueryEditorView: View {
             }
             .disabled(isExecuting)
         }
-        Menu {
-            ForEach(ExportFormat.offered(for: databaseType)) { format in
-                Button(format.rawValue) {
-                    exportResults(as: format) { text in
-                        shareText = text
-                        showShareSheet = true
-                    }
-                }
-                .disabled(isExportingResults)
-            }
-        } label: {
-            Label("Share Results", systemImage: "square.and.arrow.up")
+        CopyShareMenu(databaseType: databaseType, shared: $sharedRow) { format in
+            try await exportedResults(as: format)
         }
-        Menu {
-            ForEach(ExportFormat.offered(for: databaseType)) { format in
-                Button(format.rawValue) {
-                    exportResults(as: format) { text in
-                        ClipboardExporter.copyToClipboard(text)
-                    }
-                }
-                .disabled(isExportingResults)
-            }
-        } label: {
-            Label("Copy Results", systemImage: "doc.on.clipboard")
-        }
+        .disabled(isExportingResults)
     }
 
-    private func exportResults(as format: ExportFormat, deliver: @escaping (String) -> Void) {
-        guard !isExportingResults else { return }
+    // Shows why on the screen before it throws.
+    private func exportedResults(as format: ExportFormat) async throws -> String {
         isExportingResults = true
-        let viewModel = viewModel
-        let databaseType = databaseType
-        let driver = coordinator.session?.driver
-        let availableBytes = MemoryPressureMonitor.shared.availableMemoryBytes()
-        Task {
-            defer { isExportingResults = false }
-            do {
-                deliver(try await viewModel.exportResults(
-                    as: format, databaseType: databaseType, driver: driver, availableBytes: availableBytes
-                ))
-            } catch {
-                resultsExportError = error
-            }
+        defer { isExportingResults = false }
+        do {
+            return try await viewModel.exportResults(
+                as: format, databaseType: databaseType, driver: coordinator.session?.driver,
+                availableBytes: MemoryPressureMonitor.shared.availableMemoryBytes()
+            )
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            resultsExportError = error
+            throw error
         }
     }
 

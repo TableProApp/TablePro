@@ -7,8 +7,6 @@ struct RowDetailView: View {
     @Environment(ScenePresenter.self) private var presenter: ScenePresenter?
     @State private var viewModel: RowDetailViewModel
     @State private var fkPreviewItem: FKPreviewItem?
-    @State private var showShareSheet = false
-    @State private var shareText = ""
     @State private var hapticSuccess = false
     @State private var hapticError = false
     @State private var hapticSelection = 0
@@ -16,6 +14,7 @@ struct RowDetailView: View {
     @State private var jsonEditorField: IndexedRow<String>?
     @State private var jsonViewerRoute: JSONValueViewer.Route?
     @State private var fullValueRoute: FullValueRoute?
+    @State private var sharedRow: SharedText?
     // Passed in, not read from the environment: on iPhone the collapsed split view pushes this screen without the
     // objects set on the detail column's stack (scripts/probes/check-collapsed-split-environment.sh).
     private let coordinator: ConnectionCoordinator
@@ -106,6 +105,7 @@ struct RowDetailView: View {
         .toolbar { rowDetailToolbar }
         // This screen stays up over a lost session, so the state and Reconnect show here.
         .connectionStatusToolbar(for: coordinator)
+        .shareSheet(for: $sharedRow)
         .sensoryFeedback(.success, trigger: hapticSuccess)
         .sensoryFeedback(.error, trigger: hapticError)
         .sensoryFeedback(.selection, trigger: hapticSelection)
@@ -140,9 +140,6 @@ struct RowDetailView: View {
             databaseType: viewModel.databaseType,
             allowsOpen: !viewModel.isEditing
         )
-        .sheet(isPresented: $showShareSheet) {
-            ActivityViewController(items: [shareText])
-        }
         .sheet(item: $jsonEditorField) { field in
             JSONValueEditorSheet(title: viewModel.columns[field.id].name, text: field.values, onDone: { text in
                 guard text != field.values else { return }
@@ -156,7 +153,15 @@ struct RowDetailView: View {
     private var rowDetailToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                shareMenuContent
+                CopyShareMenu(
+                    databaseType: viewModel.databaseType, arrangement: .sections, shared: $sharedRow
+                ) { format in
+                    guard let text = viewModel.exportCurrentRow(as: format) else {
+                        hapticError.toggle()
+                        throw CancellationError()
+                    }
+                    return text
+                }
             } label: {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
@@ -226,37 +231,6 @@ struct RowDetailView: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .fixedSize()
-        }
-    }
-
-    @ViewBuilder
-    private var shareMenuContent: some View {
-        Section("Share") {
-            ForEach(ExportFormat.offered(for: viewModel.databaseType)) { format in
-                Button {
-                    guard let text = viewModel.exportCurrentRow(as: format) else {
-                        hapticError.toggle()
-                        return
-                    }
-                    shareText = text
-                    showShareSheet = true
-                } label: {
-                    Label(format.rawValue, systemImage: "square.and.arrow.up")
-                }
-            }
-        }
-        Section("Copy to Clipboard") {
-            ForEach(ExportFormat.offered(for: viewModel.databaseType)) { format in
-                Button {
-                    guard let text = viewModel.exportCurrentRow(as: format) else {
-                        hapticError.toggle()
-                        return
-                    }
-                    ClipboardExporter.copyToClipboard(text)
-                } label: {
-                    Label(format.rawValue, systemImage: "doc.on.clipboard")
-                }
-            }
         }
     }
 
