@@ -13,7 +13,7 @@ struct JSONTreeView: View {
                     JSONTreeRow(node: node, expanded: $expanded)
                 }
                 if omitted > 0 {
-                    Text(String(format: String(localized: "%lld more not shown"), Int64(omitted)))
+                    Text(String.localizedStringWithFormat(String(localized: "%lld more not shown"), Int64(omitted)))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -123,12 +123,12 @@ private struct JSONTreeLabel: View {
         case .object(let count):
             let summary = count == 1
                 ? String(localized: "1 key")
-                : String(format: String(localized: "%lld keys"), Int64(count))
+                : String.localizedStringWithFormat(String(localized: "%lld keys"), Int64(count))
             return "{\(summary)}"
         case .array(let count):
             let summary = count == 1
                 ? String(localized: "1 item")
-                : String(format: String(localized: "%lld items"), Int64(count))
+                : String.localizedStringWithFormat(String(localized: "%lld items"), Int64(count))
             return "[\(summary)]"
         case .string(let string):
             return "\"\(string)\""

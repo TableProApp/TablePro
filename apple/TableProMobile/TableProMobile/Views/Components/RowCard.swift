@@ -12,8 +12,8 @@ nonisolated enum RowKey {
     }
 
     static func accessibilityLabel(column: String, value: String?, rowNumber: Int) -> String {
-        String(
-            format: String(localized: "%1$@ %2$@, row %3$lld"),
+        String.localizedStringWithFormat(
+            String(localized: "%1$@ %2$@, row %3$lld"),
             column, RowGridLayout.measuredText(value ?? "NULL"), rowNumber
         )
     }

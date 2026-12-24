@@ -1,3 +1,4 @@
+import Foundation
 @testable import TableProMobile
 import TableProModels
 import TableProUIModels
