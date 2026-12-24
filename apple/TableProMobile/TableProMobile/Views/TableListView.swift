@@ -185,7 +185,7 @@ struct TableListView: View {
                                     Button(role: .destructive) {
                                         tableToTruncate = PendingTableAction(table: table, placement: coordinator.tablePlacement)
                                     } label: {
-                                        Label("Truncate Table", systemImage: "trash.slash")
+                                        Label("Delete All Rows…", systemImage: "trash.slash")
                                     }
                                     .disabled(session == nil)
                                 }
@@ -194,7 +194,7 @@ struct TableListView: View {
                                     Button(role: .destructive) {
                                         tableToDrop = PendingTableAction(table: table, placement: coordinator.tablePlacement)
                                     } label: {
-                                        Label("Drop Table", systemImage: "trash")
+                                        Label("Drop Table…", systemImage: "trash")
                                     }
                                     .disabled(session == nil)
                                 }
@@ -260,7 +260,7 @@ struct TableListView: View {
             isPresented: showTruncateConfirmation,
             titleVisibility: .visible
         ) {
-            Button(String(localized: "Truncate"), role: .destructive) {
+            Button(String(localized: "Delete All Rows"), role: .destructive) {
                 if let action = tableToTruncate {
                     Task {
                         let title = TableActionFailure.truncateTitle(action.table.name)
@@ -516,7 +516,7 @@ nonisolated struct TableActionFailure: Equatable, Sendable {
     }
 
     static func truncateTitle(_ table: String) -> String {
-        String(format: String(localized: "Couldn't Truncate “%@”"), table)
+        String(format: String(localized: "Couldn't Delete All Rows from “%@”"), table)
     }
 }
 
@@ -531,7 +531,7 @@ private struct TableRow: View {
                 .frame(width: 24)
         } trailing: {
             if let rowCount = table.rowCount {
-                MetadataBadge(formatRowCount(rowCount))
+                MetadataBadge(CountText.compact(rowCount))
             }
         }
         .accessibilityElement(children: .combine)
@@ -542,17 +542,8 @@ private struct TableRow: View {
     private var accessibilityLabel: Text {
         let kind = TableKindPresentation.accessibilityKind(for: table.type, noun: noun)
         if let rowCount = table.rowCount {
-            return Text("\(kind), \(table.name), \(rowCount) rows")
+            return Text("\(kind), \(table.name), \(CountText.rows(rowCount))")
         }
         return Text("\(kind), \(table.name)")
-    }
-
-    private func formatRowCount(_ count: Int) -> String {
-        if count >= 1_000_000 {
-            return String(format: "%.1fM", Double(count) / 1_000_000)
-        } else if count >= 1_000 {
-            return String(format: "%.1fK", Double(count) / 1_000)
-        }
-        return "\(count)"
     }
 }

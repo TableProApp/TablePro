@@ -531,7 +531,7 @@ extension TerminalLaunchFailure {
         switch mode {
         case .disable: String(localized: "Disabled")
         case .prefer: String(localized: "Preferred")
-        case .require: String(localized: "Required")
+        case .require: String(localized: "sslMode.required", defaultValue: "Required", comment: "An SSL or encryption mode")
         case .verifyCa: String(localized: "Verify CA")
         case .verifyFull: String(localized: "Verify Identity")
         case .strict: String(localized: "Strict")

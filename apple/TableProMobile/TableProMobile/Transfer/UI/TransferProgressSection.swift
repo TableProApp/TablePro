@@ -67,7 +67,6 @@ nonisolated enum TransferProgressText {
     }
 
     static func counts(_ progress: TransferProgress) -> String {
-        let completed = progress.completedUnits.formatted()
         guard let total = progress.totalUnits else {
             if progress.completedUnits == 0, let read = progress.bytesRead, let size = progress.totalBytes, size > 0 {
                 return String(
@@ -77,14 +76,14 @@ nonisolated enum TransferProgressText {
                 )
             }
             switch progress.unit {
-            case .rows: return String(format: String(localized: "%@ rows"), completed)
-            case .statements: return String(format: String(localized: "%@ statements"), completed)
+            case .rows: return CountText.rows(progress.completedUnits)
+            case .statements: return CountText.statements(progress.completedUnits)
             }
         }
-        let shownTotal = max(total, progress.completedUnits).formatted()
+        let shownTotal = max(total, progress.completedUnits)
         switch progress.unit {
-        case .rows: return String(format: String(localized: "%1$@ of %2$@ rows"), completed, shownTotal)
-        case .statements: return String(format: String(localized: "%1$@ of %2$@ statements"), completed, shownTotal)
+        case .rows: return CountText.rows(progress.completedUnits, of: shownTotal)
+        case .statements: return CountText.statements(progress.completedUnits, of: shownTotal)
         }
     }
 }

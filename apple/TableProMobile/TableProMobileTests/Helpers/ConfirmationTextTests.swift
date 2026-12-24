@@ -14,12 +14,12 @@ struct ConfirmationTextTests {
     @Test("Every title names what it acts on, in curly quotes")
     func titlesNameTheObject() {
         #expect(ConfirmationText.deleteTitle("Staging") == "Delete “Staging”?")
-        #expect(ConfirmationText.truncateTitle("orders") == "Truncate “orders”?")
+        #expect(ConfirmationText.truncateTitle("orders") == "Delete All Rows from “orders”?")
         #expect(ConfirmationText.dropTitle("orders") == "Drop “orders”?")
         #expect(ConfirmationText.disconnectTitle("Billing") == "Disconnect from “Billing”?")
         #expect(ConfirmationText.clearHistoryTitle("Billing") == "Clear History for “Billing”?")
         #expect(ConfirmationText.deleteRowTitle(table: "orders") == "Delete Row from “orders”?")
-        #expect(ConfirmationText.writeQueryTitle("Billing") == "Execute Write Query on “Billing”?")
+        #expect(ConfirmationText.writeQueryTitle("Billing") == "Run Write Query on “Billing”?")
     }
 
     @Test("One connection is named, several are counted")

@@ -36,7 +36,7 @@ struct StructureView: View {
     var body: some View {
         Group {
             if isLoading {
-                ProgressView("Loading structure...")
+                ProgressView("Loading structure…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let appError {
                 // Over a lost session the banner has the way back.

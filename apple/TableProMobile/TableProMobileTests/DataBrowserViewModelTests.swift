@@ -236,12 +236,12 @@ struct DataBrowserViewModelTests {
 
     @Test("The page range reads in the app's language")
     func pageRangeLabelIsLocalized() throws {
-        #expect(DataBrowserViewModel.pageRangeLabel(start: 1, end: 100, total: 3_503) == "1-100 of 3503")
+        #expect(DataBrowserViewModel.pageRangeLabel(start: 1, end: 100, total: 3_503) == "1-100 of \(3_503.formatted())")
 
         let path = try #require(Bundle.main.path(forResource: "vi", ofType: "lproj"))
         let vietnamese = try #require(Bundle(path: path))
         let label = DataBrowserViewModel.pageRangeLabel(start: 1, end: 100, total: 3_503, bundle: vietnamese)
-        #expect(label == "1-100 trên 3503")
+        #expect(label == "1-100 trên \(3_503.formatted())")
     }
 
     @Test("A row locator holds only the key columns of the row")

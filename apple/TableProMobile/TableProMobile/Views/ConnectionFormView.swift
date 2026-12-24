@@ -388,13 +388,13 @@ struct ConnectionFormView: View {
                 pendingFilePicker = .sqliteDatabase
                 activeFilePicker = .sqliteDatabase
             } label: {
-                Label("Open Database File", systemImage: "folder")
+                Label("Open Database File…", systemImage: "folder")
             }
 
             Button {
                 showNewDatabaseAlert = true
             } label: {
-                Label("Create New Database", systemImage: "plus.circle")
+                Label("Create New Database…", systemImage: "plus.circle")
             }
             .id(FormAnchor.databaseFile)
         } header: {
@@ -436,13 +436,13 @@ struct ConnectionFormView: View {
                     pendingFilePicker = .duckdbDatabase
                     activeFilePicker = .duckdbDatabase
                 } label: {
-                    Label("Open Database File", systemImage: "folder")
+                    Label("Open Database File…", systemImage: "folder")
                 }
 
                 Button {
                     showNewDatabaseAlert = true
                 } label: {
-                    Label("Create New Database", systemImage: "plus.circle")
+                    Label("Create New Database…", systemImage: "plus.circle")
                 }
                 .id(FormAnchor.databaseFile)
             } header: {
@@ -529,7 +529,7 @@ struct ConnectionFormView: View {
                 Text(String(localized: "Accepted")).tag(OracleConnectionOptions.NetworkEncryption.accepted)
                 Text(String(localized: "Rejected")).tag(OracleConnectionOptions.NetworkEncryption.rejected)
                 Text(String(localized: "Requested")).tag(OracleConnectionOptions.NetworkEncryption.requested)
-                Text(String(localized: "Required")).tag(OracleConnectionOptions.NetworkEncryption.required)
+                Text(SSLModeChoice.require.title).tag(OracleConnectionOptions.NetworkEncryption.required)
             }
         }
     }
@@ -787,7 +787,7 @@ struct ConnectionFormView: View {
                 } label: {
                     HStack {
                         if viewModel.sshKeyPath.isEmpty {
-                            Text("Select Private Key")
+                            Text("Select Private Key…")
                         } else {
                             Text(verbatim: URL(fileURLWithPath: viewModel.sshKeyPath).lastPathComponent)
                         }

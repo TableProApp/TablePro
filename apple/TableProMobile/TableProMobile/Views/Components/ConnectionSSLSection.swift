@@ -70,10 +70,10 @@ struct ConnectionSSLSection: View {
             }
         } else {
             Menu {
-                Button(String(localized: "Choose File")) { onChooseFile(role) }
-                Button(String(localized: "Paste")) { onPaste(role) }
+                Button(String(localized: "Choose File…")) { onChooseFile(role) }
+                Button(String(localized: "Paste…")) { onPaste(role) }
                 if offersPKCS12 {
-                    Button(String(localized: "Import PKCS#12")) { onChoosePKCS12() }
+                    Button(String(localized: "Import PKCS#12…")) { onChoosePKCS12() }
                 }
             } label: {
                 HStack {

@@ -131,7 +131,7 @@ final class DataBrowserViewModel {
     }
 
     nonisolated static func pageRangeLabel(start: Int, end: Int, total: Int, bundle: Bundle = .main) -> String {
-        String(format: String(localized: "%1$lld-%2$lld of %3$lld", bundle: bundle), start, end, total)
+        String.localizedStringWithFormat(String(localized: "%1$lld-%2$lld of %3$lld", bundle: bundle), start, end, total)
     }
 
     // MARK: - Attach

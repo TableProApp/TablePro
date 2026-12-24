@@ -171,7 +171,7 @@ struct InsertRowView: View {
                 guard let index = columnDetails.firstIndex(where: { $0.name == column.name }) else { return }
                 jsonEditorColumn = IndexedRow(id: index, values: column)
             } label: {
-                Label("Edit JSON", systemImage: "pencil")
+                Label("Edit JSON…", systemImage: "pencil")
             }
         }
     }
@@ -254,9 +254,9 @@ struct InsertRowView: View {
 
             Group {
                 if column.isAutoIncrement {
-                    Text("auto-increment")
+                    Text("Auto Increment")
                 } else if column.isPrimaryKey {
-                    Text("primary key")
+                    Text("Primary Key")
                 }
             }
             .font(.caption2)

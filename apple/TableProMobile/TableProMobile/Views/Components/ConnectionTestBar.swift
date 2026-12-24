@@ -38,7 +38,7 @@ struct ConnectionTestBar: View {
                 if viewModel.isTesting {
                     ProgressView()
                         .controlSize(.small)
-                    Text("Testing...")
+                    Text("Testing…")
                 } else if dynamicTypeSize.isAccessibilitySize {
                     // The symbol would cost the name a line, and the form the room of one.
                     Text("Test Connection")
