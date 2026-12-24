@@ -256,7 +256,7 @@ struct TableListView: View {
             }
         }
         .confirmationDialog(
-            String(localized: "Truncate Table"),
+            ConfirmationText.truncateTitle(tableToTruncate?.table.name ?? ""),
             isPresented: showTruncateConfirmation,
             titleVisibility: .visible
         ) {
@@ -291,7 +291,7 @@ struct TableListView: View {
             }
         }
         .confirmationDialog(
-            String(localized: "Drop Table"),
+            ConfirmationText.dropTitle(tableToDrop?.table.name ?? ""),
             isPresented: showDropConfirmation,
             titleVisibility: .visible
         ) {
