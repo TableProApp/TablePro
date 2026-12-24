@@ -68,7 +68,6 @@ struct AIChatToolUseBlockView: View {
                     toolName: block.name,
                     callTitle: title,
                     allowsStandingGrant: allowsStandingGrant,
-                    standingGrantCoversLaterCalls: standingGrantCoversLaterCalls,
                     standingGrantUnavailableReason: standingGrantUnavailableReason,
                     isDestructive: isDestructive
                 )
@@ -165,18 +164,22 @@ struct AIChatToolUseBlockView: View {
     }
 
     private var allowsStandingGrant: Bool {
-        !isDestructive
+        Self.allowsStandingGrant(toolNamed: block.name, in: .shared)
     }
 
     // A tool on an outside server asks every time whatever is granted (`computeInitialApprovalState`), so its card
-    // doesn't say what Always Allow covers.
-    private var standingGrantCoversLaterCalls: Bool {
-        !ChatToolRegistry.shared.isRemoteTool(named: block.name)
+    // offers no Always Allow.
+    static func allowsStandingGrant(toolNamed name: String, in registry: ChatToolRegistry) -> Bool {
+        !isDestructive(toolNamed: name, in: registry) && !registry.isRemoteTool(named: name)
+    }
+
+    private var isDestructive: Bool {
+        Self.isDestructive(toolNamed: block.name, in: .shared)
     }
 
     // confirm_destructive_operation, the one path a DROP, a TRUNCATE or a DELETE with no WHERE takes.
-    private var isDestructive: Bool {
-        ChatToolRegistry.shared.tool(named: block.name)?.mode == .agentOnly
+    private static func isDestructive(toolNamed name: String, in registry: ChatToolRegistry) -> Bool {
+        registry.tool(named: name)?.mode == .agentOnly
     }
 
     private var standingGrantUnavailableReason: String? {

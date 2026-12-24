@@ -46,23 +46,6 @@ struct ToolApprovalActionsRowTests {
         }
     }
 
-    @Test("An outside server's tool keeps Always Allow without the line on what it covers, since it asks every time")
-    func outsideToolsShowNoScope() {
-        for connectionName in ["Shop", nil] {
-            let builtIn = ToolApprovalActionsRow.alwaysAllowTexts(
-                toolName: "execute_query", connectionName: connectionName, coversLaterCalls: true
-            )
-            #expect(builtIn.scope != nil)
-
-            let outside = ToolApprovalActionsRow.alwaysAllowTexts(
-                toolName: "search_issues", connectionName: connectionName, coversLaterCalls: false
-            )
-            #expect(outside.scope == nil)
-            #expect(outside.help.contains("search_issues"))
-            #expect(outside.label == outside.help)
-        }
-    }
-
     @Test("Reject is recorded as Rejected and the model hears the person rejected the call")
     func rejectIsRecordedAsRejected() async throws {
         let registry = ChatToolRegistry()
