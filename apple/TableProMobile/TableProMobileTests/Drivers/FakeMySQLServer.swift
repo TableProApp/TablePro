@@ -94,6 +94,9 @@ final class FakeMySQLServer: @unchecked Sendable {
     private static let comQuit: UInt8 = 0x01
     private static let comQuery: UInt8 = 0x03
     private static let sslRequestLength = 32
+    // How long a session waits for the driver's next packet before it hangs up. At 10 s, a loaded CI runner lost the
+    // session between a statement and the one after it.
+    private static let sessionTimeoutSeconds = 30
     private static let acceptPollMilliseconds: Int32 = 20
     // Only ends a test whose connection never comes. A loaded CI runner has taken over 5 s to make one.
     private static let acceptLimit = Duration.seconds(20)
@@ -470,7 +473,7 @@ final class FakeMySQLServer: @unchecked Sendable {
         guard client >= 0 else { return nil }
         var noSignal: Int32 = 1
         setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
-        var timeout = timeval(tv_sec: 10, tv_usec: 0)
+        var timeout = timeval(tv_sec: Self.sessionTimeoutSeconds, tv_usec: 0)
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         return client
