@@ -158,7 +158,7 @@ struct ServerDashboardGridTests {
 
         // Longest first: the idle session, then the two active ones.
         #expect(textColor(row: 0, column: state) == .secondaryLabelColor)
-        #expect(textColor(row: 1, column: state) == .systemGreen)
+        #expect(textColor(row: 1, column: state) == NativeThemeColors.greenText)
         #expect(textColor(row: 1, column: state, selected: true) == palette.selectionText)
         #expect(textColor(row: 1, column: 0) == palette.text)
         #expect(textColor(row: 1, column: SessionGridColumns.durationColumn) == palette.text)
