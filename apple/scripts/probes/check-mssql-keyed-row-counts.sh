@@ -301,7 +301,7 @@ enum Check {
     }
 
     // What the row holds, the text typed over it, then the type and the text it holds after the save. A type with no
-    // collation here takes the database's.
+    // collation here takes the database's, and a time reads with as many fraction digits as its scale.
     static let variantEdits: [(held: String, typed: String, type: String, text: String)] = [
         ("CAST(1 AS INT)", "42", "int|10|0|4|", "42"),
         ("CAST(1 AS INT)", "abc", "nvarchar|0|0|8000|", "abc"),
@@ -319,9 +319,9 @@ enum Check {
         ("CONVERT(DATETIME, '2026-10-20', 121)", "2026-10-20T23:59:59.9970000", "datetime|23|3|8|", "2026-10-20 23:59:59.997"),
         ("CONVERT(DATETIME, '2026-10-20', 121)", "2026-10-20 23:59:59.999", "nvarchar|0|0|8000|", "2026-10-20 23:59:59.999"),
         ("CONVERT(SMALLDATETIME, '2026-10-20 15:22:00', 121)", "2000-01-12 12:30:00.000", "smalldatetime|16|0|4|", "2000-01-12 12:30:00.000"),
-        ("CAST('2026-10-20 15:22:20.123' AS DATETIME2(3))", "2000-01-01 00:00:00.5", "datetime2|23|3|7|", "2000-01-01 00:00:00.5000000"),
-        ("CAST('2026-10-20 15:22:20 +05:30' AS DATETIMEOFFSET(0))", "2000-01-01T00:00:00-08:00", "datetimeoffset|26|0|8|", "2000-01-01T00:00:00.0000000-08:00"),
-        ("CAST('12:00' AS TIME(2))", "23:59:59", "time|11|2|3|", "23:59:59.0000000"),
+        ("CAST('2026-10-20 15:22:20.123' AS DATETIME2(3))", "2000-01-01 00:00:00.5", "datetime2|23|3|7|", "2000-01-01 00:00:00.500"),
+        ("CAST('2026-10-20 15:22:20 +05:30' AS DATETIMEOFFSET(0))", "2000-01-01T00:00:00-08:00", "datetimeoffset|26|0|8|", "2000-01-01T00:00:00-08:00"),
+        ("CAST('12:00' AS TIME(2))", "23:59:59", "time|11|2|3|", "23:59:59.00"),
         ("CAST('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' AS UNIQUEIDENTIFIER)", "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A12",
          "uniqueidentifier|0|0|16|", "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A12"),
         ("CAST(N'text' AS NVARCHAR(4))", "longer", "nvarchar|0|0|12|", "longer"),
