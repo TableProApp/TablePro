@@ -86,12 +86,7 @@ jobs:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |
           set -o pipefail
-          xcodebuild test-without-building \
-            -project TableProMobile/TableProMobile.xcodeproj -scheme TableProMobile \
-            -destination "id=$UDID" -only-testing:TableProMobileTests \
-            -parallel-testing-enabled NO -clonedSourcePackagesDirPath ~/.spm-cache-ios \
-            -skipPackagePluginValidation -resultBundlePath iOS.xcresult \
-            | xcbeautify --renderer github-actions
+          PYTHONUNBUFFERED=1 python3 scripts/ci/run-ios-tests.py "$UDID" | xcbeautify --renderer github-actions
 
       # Only Xcode adds a new string to the catalog. A command-line build extracts it and moves on.
       # The widget extension has its own catalog.
