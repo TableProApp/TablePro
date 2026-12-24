@@ -49,6 +49,7 @@ internal final class QuickSwitcherPanel: NSPanel {
         identifier = NSUserInterfaceItemIdentifier(accessibilityIdentifier)
         // Never drawn on a borderless panel; VoiceOver says it when the panel takes focus.
         self.title = title
+        isExcludedFromWindowsMenu = true
         isFloatingPanel = true
         level = .floating
         collectionBehavior.insert(.fullScreenAuxiliary)
