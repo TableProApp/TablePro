@@ -91,14 +91,13 @@ mod tests {
         menu.set_menu_model(Some(&model));
         popup_at(&menu, Some(gdk::Rectangle::new(10, 10, 1, 1)));
 
-        crate::test_support::wait_until(WAIT, || menu.is_mapped() && menu.height() > 0).expect("the menu opens");
-        crate::test_support::after_next_frame(&*window);
-        let wanted = menu.measure(gtk::Orientation::Vertical, menu.width()).1;
-        assert!(
-            menu.height() >= wanted,
-            "the menu needs {wanted} and has {}",
-            menu.height()
-        );
+        let shown = crate::test_support::first_descendant_of_type::<gtk::ScrolledWindow>(&menu)
+            .expect("a popover menu scrolls what it has no room for")
+            .vadjustment();
+        crate::test_support::wait_until(WAIT, || {
+            menu.is_mapped() && shown.page_size() > 0.0 && shown.page_size() >= shown.upper()
+        })
+        .unwrap_or_else(|_| panic!("the items need {} and have {}", shown.upper(), shown.page_size()));
         menu.unparent();
     }
 
