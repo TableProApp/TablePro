@@ -1282,6 +1282,44 @@ fn cancel_closes_the_dialog_and_submits_nothing() {
 }
 
 #[gtk4::test]
+fn cancel_on_the_first_page_closes_the_dialog() {
+    let harness = dialog();
+    let window = present(&harness.dialog);
+    let cancel = harness.dialog.imp().engine_cancel_button.get();
+    wait_until(WAIT, || cancel.is_mapped()).expect("the page of database types");
+
+    cancel.emit_clicked();
+
+    wait_until(WAIT, || window.visible_dialog().is_none()).expect("the dialog to close");
+}
+
+#[gtk4::test]
+fn a_failed_test_scrolls_its_reason_into_view() {
+    let harness = open(Options {
+        connector: FakeConnector::new([failing_tls(TlsFailure::UnknownIssuer)]),
+        ..Options::default()
+    });
+    let window = present(&harness.dialog);
+    window.set_default_size(700, 500);
+    pick_engine(&harness.dialog, "postgres");
+    fill_network(&harness.dialog);
+    let imp = harness.dialog.imp();
+    wait_until(WAIT, || imp.test_row.is_mapped()).expect("the form");
+
+    press_test(&harness.dialog);
+
+    let in_view = |row: &gtk4::Widget| {
+        let viewport = row.ancestor(gtk4::Viewport::static_type()).expect("the form scrolls");
+        row.compute_bounds(&viewport)
+            .is_some_and(|at| at.height() > 0.0 && at.y() >= 0.0 && at.y() + at.height() <= viewport.height() as f32)
+    };
+    wait_until(WAIT, || {
+        in_view(imp.test_result_row.upcast_ref()) && in_view(imp.test_row.upcast_ref())
+    })
+    .expect("the reason and the Test button in view");
+}
+
+#[gtk4::test]
 fn test_success_toast_has_no_count() {
     let harness = open(Options {
         connector: FakeConnector::new([FakeEstablish::Connect(ConnectionScript::default())]),
@@ -1654,7 +1692,7 @@ fn the_safety_and_advanced_rows_follow_their_pages() {
     let advanced = || summary(&harness.dialog, Page::Advanced);
     assert_eq!(
         safety(),
-        "Safe Mode: Off · MCP clients: Read Only · AI assistant: Ask Each Time"
+        "Safe Mode: Off · MCP clients: Read-Only · AI assistant: Ask Each Time"
     );
     assert_eq!(advanced(), "Query timeout from Preferences");
 
@@ -1683,14 +1721,14 @@ fn the_safety_row_says_whether_a_file_may_reach_others() {
         .adopt_choice(root.path().join("sales.duckdb"), FileOpenMode::OpenExisting);
     assert_eq!(
         summary(&harness.dialog, Page::Safety),
-        "Safe Mode: Off · File access off · MCP clients: Read Only"
+        "Safe Mode: Off · File access off · MCP clients: Read-Only"
     );
 
     imp.file_access_row.set_active(true);
 
     assert_eq!(
         summary(&harness.dialog, Page::Safety),
-        "Safe Mode: Off · File access on · MCP clients: Read Only"
+        "Safe Mode: Off · File access on · MCP clients: Read-Only"
     );
 }
 

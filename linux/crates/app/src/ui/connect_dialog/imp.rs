@@ -31,6 +31,8 @@ pub struct ConnectDialog {
     #[template_child]
     pub cancel_button: TemplateChild<gtk4::Button>,
     #[template_child]
+    pub engine_cancel_button: TemplateChild<gtk4::Button>,
+    #[template_child]
     pub connect_button: TemplateChild<gtk4::Button>,
     #[template_child]
     pub network_row: TemplateChild<adw::ActionRow>,

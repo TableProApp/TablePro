@@ -60,6 +60,8 @@ pub(crate) struct FormDialog {
     pub page: adw::PreferencesPage,
     pub submit: gtk::Button,
     caption: gtk::Label,
+    /// As tall as its rows, which `prompt` asks for.
+    fits_rows: bool,
 }
 
 impl FormDialog {
@@ -98,14 +100,17 @@ impl FormDialog {
             page,
             submit,
             caption,
+            fits_rows: false,
         };
         (form, dialog)
     }
 
     /// A form of a row or two, as tall as its rows.
     pub(crate) fn prompt(title: &str, submit_label: &str) -> (Self, adw::Dialog) {
-        let (form, dialog) = Self::new(title, submit_label);
-        dialog.set_content_height(-1);
+        let (mut form, dialog) = Self::new(title, submit_label);
+        form.fits_rows = true;
+        // The rows come after this, and -1 measures the dialog as it is set.
+        dialog.connect_map(fit_height);
         (form, dialog)
     }
 
@@ -126,7 +131,10 @@ impl FormDialog {
         self.submit.set_sensitive(valid);
         match problem {
             Some(problem) => self.show_caption(&problem, "error"),
-            None => self.caption.set_visible(false),
+            None => {
+                self.caption.set_visible(false);
+                self.fit_rows();
+            }
         }
     }
 
@@ -141,8 +149,18 @@ impl FormDialog {
         self.caption.set_css_classes(&["caption", class]);
         self.caption.set_label(text);
         self.caption.set_visible(true);
+        self.fit_rows();
         if news {
             crate::ui::a11y::announce(&self.caption, text, gtk::AccessibleAnnouncementPriority::Medium);
+        }
+    }
+
+    /// The problem under the fields takes room of its own.
+    fn fit_rows(&self) {
+        if self.fits_rows
+            && let Some(dialog) = self.dialog.upgrade()
+        {
+            fit_height(&dialog);
         }
     }
 
@@ -181,6 +199,11 @@ impl FormDialog {
             dialog.close();
         }
     }
+}
+
+/// Takes the height of what the dialog holds now.
+fn fit_height(dialog: &adw::Dialog) {
+    dialog.set_content_height(-1);
 }
 
 /// The dialog keeps `state` until GTK lets the dialog go, once it closes
@@ -238,6 +261,33 @@ pub(crate) mod tests {
         dialog.present(Some(window.upcast_ref::<gtk::Widget>()));
         crate::test_support::drain_main_context();
         (dialog.downgrade(), held)
+    }
+
+    #[gtk4::test]
+    fn a_prompt_shows_its_row_and_its_problem_whole() {
+        let window = window();
+        window.set_default_size(800, 600);
+        let (form, dialog) = FormDialog::prompt("New Group", "_Create");
+        let group = adw::PreferencesGroup::new();
+        group.add(&FormDialog::entry_row("Name"));
+        form.page.add(&group);
+        dialog.present(Some(window.upcast_ref::<gtk::Widget>()));
+        let wanted = |form: &FormDialog| form.page.measure(gtk::Orientation::Vertical, form.page.width()).1;
+        let whole = |form: &FormDialog| form.page.height() > 0 && form.page.height() >= wanted(form);
+
+        crate::test_support::wait_until(WAIT, || whole(&form)).unwrap_or_else(|_| {
+            panic!("the row needs {} and has {}", wanted(&form), form.page.height());
+        });
+
+        form.show_state(false, Some("This name is taken.".to_owned()));
+        crate::test_support::wait_until(WAIT, || form.caption.height() > 0 && whole(&form)).unwrap_or_else(|_| {
+            panic!(
+                "with a problem the row needs {} and has {}",
+                wanted(&form),
+                form.page.height()
+            );
+        });
+        dialog.force_close();
     }
 
     #[gtk4::test]

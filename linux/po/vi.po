@@ -6084,10 +6084,6 @@ msgid "Blocked"
 msgstr "Đã chặn"
 
 #: crates/app/src/ui/external_access.rs
-msgid "Read Only"
-msgstr "Chỉ đọc"
-
-#: crates/app/src/ui/external_access.rs
 msgid "Read & Write"
 msgstr "Đọc & ghi"
 
@@ -8430,6 +8426,7 @@ msgstr "Kết quả {n} ({rows})"
 msgid "Ask First"
 msgstr "Hỏi trước"
 
+#: crates/app/src/ui/external_access.rs
 #: crates/app/src/ui/safe_mode.rs
 msgid "Read-Only"
 msgstr "Chỉ đọc"

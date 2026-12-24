@@ -64,6 +64,10 @@ mod imp {
         pub count_label: TemplateChild<gtk::Label>,
         #[property(get, set = Self::set_compact)]
         compact: Cell<bool>,
+        /// No room for the rows on the page beside the count of selected ones.
+        #[property(get, set = Self::set_tight)]
+        tight: Cell<bool>,
+        selecting: Cell<bool>,
         count_offered: Cell<bool>,
     }
 
@@ -73,6 +77,21 @@ mod imp {
             self.first_button.set_visible(!compact);
             self.last_button.set_visible(!compact);
             self.show_count_button();
+        }
+
+        fn set_tight(&self, tight: bool) {
+            self.tight.set(tight);
+            self.show_paginator_label();
+        }
+
+        pub(super) fn set_selecting(&self, selecting: bool) {
+            self.selecting.set(selecting);
+            self.show_paginator_label();
+        }
+
+        fn show_paginator_label(&self) {
+            self.paginator_label
+                .set_visible(!(self.tight.get() && self.selecting.get()));
         }
 
         pub(super) fn offer_count(&self, offered: bool) {
@@ -141,6 +160,11 @@ impl Default for PagerBar {
 }
 
 impl PagerBar {
+    /// Whether the tab counts selected rows beside this bar.
+    pub(super) fn set_selecting(&self, selecting: bool) {
+        self.imp().set_selecting(selecting);
+    }
+
     pub(super) fn connect_request<F: Fn(&Self) + 'static>(&self, request: PagerRequest, f: F) -> glib::SignalHandlerId {
         self.connect_closure(request.signal(), false, glib::closure_local!(move |bar: &Self| f(bar)))
     }
@@ -540,6 +564,19 @@ mod tests {
         assert!(bar.imp().first_button.is_visible());
         assert!(bar.imp().last_button.is_visible());
         assert!(count.is_visible());
+    }
+
+    #[gtk4::test]
+    fn a_tight_bar_gives_the_range_up_for_the_count_of_selected_rows() {
+        let bar = bar();
+        let range = bar.imp().paginator_label.get();
+
+        bar.set_selecting(true);
+        assert!(range.is_visible(), "a wide bar has room for both");
+        bar.set_tight(true);
+        assert!(!range.is_visible());
+        bar.set_selecting(false);
+        assert!(range.is_visible(), "the range did not come back");
     }
 
     #[gtk4::test]

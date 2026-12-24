@@ -645,12 +645,14 @@ impl ConnectDialog {
                 dialog.submit();
             }
         });
-        let weak = self.downgrade();
-        imp.cancel_button.connect_clicked(move |_| {
-            if let Some(dialog) = weak.upgrade() {
-                dialog.close();
-            }
-        });
+        for cancel in [&imp.cancel_button, &imp.engine_cancel_button] {
+            let weak = self.downgrade();
+            cancel.connect_clicked(move |_| {
+                if let Some(dialog) = weak.upgrade() {
+                    dialog.close();
+                }
+            });
+        }
         self.connect_test_rows();
         self.connect_pages();
     }
