@@ -819,8 +819,8 @@ struct ConnectionEditorStoreSecretStateTests {
         #expect(store.issue(for: .builtIn(.password))?.message == Self.clearedNote)
     }
 
-    @Test("A move that comes while the SSH profile sheet is open clears the read password once the sheet closes unsaved")
-    func moveDuringTheProfileSheetWaitsForItToClose() throws {
+    @Test("A move that comes while the SSH profile page is open clears the read password once Back leaves it")
+    func moveDuringTheProfilePageWaitsForItToClose() throws {
         let fixture = try ConnectionEditorStoreFixture()
         let (connection, _) = behindBastion(fixture)
         let store = fixture.makeStore(.edit(connectionId: connection.id))
@@ -831,8 +831,7 @@ struct ConnectionEditorStoreSecretStateTests {
         fixture.events.connectionUpdated.send(nil)
 
         let whileOpen = store.draft.credentials.password
-        store.sshProfileSheet = nil
-        store.clearSecretsReadingAsMissing()
+        store.closeProfilePage()
 
         #expect(whileOpen == "loaded")
         #expect(store.draft.credentials.password.isEmpty)

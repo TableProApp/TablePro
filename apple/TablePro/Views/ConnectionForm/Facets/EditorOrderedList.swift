@@ -6,7 +6,7 @@
 import AppKit
 import SwiftUI
 
-// An ordered list of files as System Settings shows one in a form: a bordered list sized to its rows, drag to reorder,
+// An ordered list as System Settings shows one in a form: a bordered list sized to its rows, drag to reorder,
 // Delete or − to remove, + to add, and the row's commands in its context menu. Double-click runs the row's primary
 // action, which renames where an entry has a name.
 struct EditorOrderedList<Entry: Identifiable, Row: View, Menu: View>: View where Entry.ID == UUID {

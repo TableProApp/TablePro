@@ -7,24 +7,12 @@ import SwiftUI
 import TableProUIModels
 
 // Every sheet and alert the form raises over the editor sheet, each bound to the store state that asks for it. The
-// engine step is the editor sheet's own, not one of these.
+// engine step and a profile are pages of the editor sheet, not one of these.
 struct ConnectionEditorPresentations: ViewModifier {
     @ObservedObject var store: ConnectionEditorStore
 
     func body(content: Content) -> some View {
         content
-            // A move that came while the sheet was open is checked once it closes, saved or not.
-            .sheet(item: $store.sshProfileSheet, onDismiss: { store.clearSecretsReadingAsMissing() }) { sheet in
-                sshProfileEditor(sheet)
-            }
-            .sheet(item: $store.credentialProfileToSave) { profile in
-                CredentialProfileEditorSheet(
-                    existingProfile: profile,
-                    initialPassword: store.draft.credentials.password,
-                    initialDatabaseType: store.draft.type,
-                    onSave: { store.didSaveCredentialProfile($0) }
-                )
-            }
             .sheet(item: $store.pluginDiagnostic) { item in
                 PluginDiagnosticSheet(item: item) {
                     store.pluginDiagnostic = nil
@@ -97,27 +85,5 @@ struct ConnectionEditorPresentations: ViewModifier {
     private var retypeTitle: String {
         guard let proposal = store.pendingRetype else { return "" }
         return String(format: String(localized: "Changing to %@ removes:"), proposal.to.displayName)
-    }
-
-    @ViewBuilder
-    private func sshProfileEditor(_ sheet: ConnectionEditorStore.SSHProfileSheet) -> some View {
-        switch sheet {
-        case .create:
-            SSHProfileEditorView(existingProfile: nil, onSave: { store.didSaveSSHProfile($0) })
-        case .edit(let profile):
-            SSHProfileEditorView(
-                existingProfile: profile,
-                onSave: { store.didSaveSSHProfile($0) },
-                onDelete: { store.didDeleteSSHProfile() }
-            )
-        case .saveCurrent(let profile):
-            SSHProfileEditorView(
-                existingProfile: profile,
-                initialPassword: store.draft.ssh.password,
-                initialKeyPassphrase: store.draft.ssh.keyPassphrase,
-                initialTOTPSecret: store.draft.ssh.totpSecret,
-                onSave: { store.didSaveSSHProfile($0) }
-            )
-        }
     }
 }
