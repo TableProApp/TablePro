@@ -10,6 +10,9 @@ internal abstract record UpdateState
     // Only an installed package has a package version and an App Installer file to follow.
     public sealed record Unsupported : UpdateState;
 
+    // The Microsoft Store installs its updates, and no App Installer file names its package (ADR 0061).
+    public sealed record FromStore : UpdateState;
+
     // The organization's UpdateChecksAllowed turned this app's own checks off (core ADR 0055).
     public sealed record Managed : UpdateState;
 
@@ -42,7 +45,9 @@ internal sealed class Updater
     private CancellationTokenSource? _checking;
 
     public UpdateState State { get; private set; } =
-        AppStorage.IsPackaged ? new UpdateState.NotChecked() : new UpdateState.Unsupported();
+        AppStorage.IsFromStore ? new UpdateState.FromStore()
+        : AppStorage.IsPackaged ? new UpdateState.NotChecked()
+        : new UpdateState.Unsupported();
 
     // Raised on the UI thread after State changed.
     public event EventHandler? Changed;
@@ -71,7 +76,7 @@ internal sealed class Updater
         new PackageManager().FindPackageForUser(string.Empty, Package.Current.Id.FullName);
 
     public static Uri ReleaseNotes(string version) =>
-        new($"https://github.com/TableProApp/TablePro/releases/tag/windows-v{version}");
+        AppStorage.IsFromStore ? StoreListing.Page : UpdateFeeds.ReleaseNotes(version);
 
     public static Version PackageVersion()
     {
@@ -85,7 +90,8 @@ internal sealed class Updater
         _checksAllowed = checksAllowed;
         switch (State)
         {
-            case UpdateState.Unsupported or UpdateState.Installing or UpdateState.ReadyToRestart:
+            case UpdateState.Unsupported or UpdateState.FromStore or UpdateState.Installing
+                or UpdateState.ReadyToRestart:
                 return;
             case UpdateState.Managed when checksAllowed:
                 Set(new UpdateState.NotChecked());
@@ -102,7 +108,7 @@ internal sealed class Updater
     // A check started while another runs replaces it, so a channel changed mid-check reads the new channel's file.
     public async Task CheckAsync(UpdateChannel? channel)
     {
-        if (!_checksAllowed || State is UpdateState.Unsupported or UpdateState.Managed
+        if (!_checksAllowed || State is UpdateState.Unsupported or UpdateState.FromStore or UpdateState.Managed
             or UpdateState.Installing or UpdateState.ReadyToRestart)
         {
             return;

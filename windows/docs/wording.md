@@ -44,6 +44,7 @@ Our own names, and the products and formats a short label names:
 - `Credential Manager`
 - `AWS SSM Session`
 - `GitHub`
+- `Microsoft Store`
 - `Google`
 - `Slack`
 - `Stripe`

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using Windows.ApplicationModel;
 
 namespace TablePro.App.Services;
 
@@ -9,6 +10,9 @@ internal static partial class AppStorage
     private const int AppModelErrorNoPackage = 15700;
 
     public static bool IsPackaged { get; } = DetectPackage();
+
+    // The Store signs what it installs again, so a bundle built for it and installed by hand is not from the Store.
+    public static bool IsFromStore { get; } = IsPackaged && Package.Current.SignatureKind == PackageSignatureKind.Store;
 
     public static string DataFolder { get; } = Resolve();
 

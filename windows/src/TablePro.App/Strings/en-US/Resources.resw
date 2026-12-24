@@ -7252,6 +7252,12 @@ New fingerprint: {2}</value>
   <data name="UpdateUnsupported" xml:space="preserve">
     <value>Only TablePro installed from its package checks for updates.</value>
   </data>
+  <data name="UpdateFromStore" xml:space="preserve">
+    <value>The Microsoft Store updates this app.</value>
+  </data>
+  <data name="UpdateOpenStoreButton" xml:space="preserve">
+    <value>Open Microsoft Store</value>
+  </data>
   <data name="UpdateChecking" xml:space="preserve">
     <value>Checking for updates...</value>
   </data>

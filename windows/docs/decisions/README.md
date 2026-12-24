@@ -68,3 +68,4 @@ The Status line of each page says what later decisions changed.
 | [0058](0058-the-million-row-cases-bounds-on-windows.md) | The million-row case's bounds on Windows |
 | [0059](0059-dropping-a-schema-or-database-waits-for-save.md) | Dropping a schema or database waits for Save |
 | [0060](0060-settings-has-pages-with-their-own-list.md) | Settings has pages with their own list |
+| [0061](0061-the-store-updates-a-store-install.md) | The Microsoft Store updates a Store install |
