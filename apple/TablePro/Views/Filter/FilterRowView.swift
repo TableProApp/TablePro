@@ -42,7 +42,7 @@ struct FilterRowView: View {
     static let horizontalInset: CGFloat = 12
 
     private let rowButtonGlyphSize: CGFloat = 14
-    private let rowButtonSize: CGFloat = 18
+    private let rowButtonSize: CGFloat = 20
     private static let columnPickerMaximumWidth: CGFloat = 160
     static let valueFieldMinimumWidth: CGFloat = 28
 
@@ -456,7 +456,7 @@ struct FilterRowView: View {
     // NSRuleEditor's order, remove then add. Borderless, as in an accessory bar, so the busiest row
     // still fits the narrowest detail pane.
     private var rowButtons: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             appliesAloneToggle
 
             Button(action: onRemove) {

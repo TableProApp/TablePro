@@ -77,6 +77,7 @@ internal struct TableListingTabView: View {
 
     static func gridConfiguration(databaseType: DatabaseType) -> DataGridConfiguration {
         var configuration = DataGridConfiguration()
+        configuration.accessibilityLabel = String(localized: "Tables")
         configuration.traits = DataGridEngineTraits(databaseType: databaseType)
         configuration.showRowNumbers = true
         configuration.supportsValueFilter = false

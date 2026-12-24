@@ -140,7 +140,10 @@ internal final class SidebarContainerViewController: NSViewController {
         ]
         // A margin, not an invariant: it yields when the window narrows the sidebar to the rail.
         for inset in rowInsets { inset.priority = .defaultHigh }
+        // Borderless, it would otherwise shrink to the symbol.
         NSLayoutConstraint.activate(rowInsets + [
+            recentButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 20),
+            recentButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 20),
             filterRow.topAnchor.constraint(equalTo: filterBar.topAnchor, constant: 6),
             filterRow.bottomAnchor.constraint(equalTo: filterBar.bottomAnchor, constant: -6),
         ])

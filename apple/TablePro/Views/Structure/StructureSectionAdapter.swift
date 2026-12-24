@@ -177,6 +177,7 @@ final class StructureSectionAdapter {
         var configuration = DataGridConfiguration()
         let checkboxes = provider.booleanColumns
         let options = provider.customDropdownOptions.filter { !checkboxes.contains($0.key) }
+        configuration.accessibilityLabel = section.displayName
         configuration.checkboxColumns = checkboxes
         configuration.dropdownColumns = provider.dropdownColumns.subtracting(checkboxes)
         configuration.typePickerColumns = provider.typePickerColumns
