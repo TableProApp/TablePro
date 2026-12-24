@@ -28,7 +28,7 @@ internal struct GenerateRowsSheet: View {
         } actions: {
             actionButtons
         }
-        .fittedSheet(minWidth: 760, idealWidth: 820, minHeight: 480, idealHeight: 640)
+        .fittedSheet(minWidth: 760, idealWidth: 820, minHeight: 480, idealHeight: 700)
         .interactiveDismissDisabled(session.phase == .running)
         .task { await session.loadIfNeeded() }
         .errorAlert($scriptError)

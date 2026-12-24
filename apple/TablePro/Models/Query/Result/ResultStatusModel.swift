@@ -192,9 +192,9 @@ struct ResultStatusModel: Equatable {
         }
         guard snapshot.tabType == .table else { return false }
         if pagination.hasExactRowCount, let total = pagination.totalRowCount {
-            return total > snapshot.rowCount
+            return total > snapshot.fetchedRowCount
         }
-        return pagination.hasPreviousPage || pagination.canGoToNextPage(loadedRowCount: snapshot.rowCount)
+        return pagination.hasPreviousPage || pagination.canGoToNextPage(loadedRowCount: snapshot.fetchedRowCount)
     }
 
     private static func resolveReadout(snapshot: StatusBarSnapshot, selectedRowCount: Int) -> ResultStatusReadout {
@@ -220,11 +220,12 @@ struct ResultStatusModel: Equatable {
             return .partialLoad(displayed)
         }
 
-        if snapshot.tabType == .table {
+        // With nothing fetched, only unsaved rows are on screen and there is no range to name.
+        if snapshot.tabType == .table, snapshot.fetchedRowCount > 0 {
             if let total = pagination.totalRowCount, total > 0 {
                 return .range(
                     start: pagination.rangeStart,
-                    end: pagination.rangeEnd(loadedRowCount: snapshot.rowCount),
+                    end: pagination.rangeEnd(loadedRowCount: snapshot.fetchedRowCount),
                     total: total,
                     isEstimate: pagination.isApproximateRowCount
                 )
@@ -233,7 +234,7 @@ struct ResultStatusModel: Equatable {
             if snapshot.isPagedWithUnknownTotal || pagination.isCountPending {
                 return .rangeOfUnknownTotal(
                     start: pagination.rangeStart,
-                    end: pagination.rangeEnd(loadedRowCount: snapshot.rowCount)
+                    end: pagination.rangeEnd(loadedRowCount: snapshot.fetchedRowCount)
                 )
             }
         }

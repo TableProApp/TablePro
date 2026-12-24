@@ -13,6 +13,7 @@ struct ResultStatusModelTests {
     private func makeSnapshot(
         tabType: TabType? = .table,
         rowCount: Int = 0,
+        fetchedRowCount: Int? = nil,
         displayRowCount: Int? = nil,
         isValueFiltered: Bool = false,
         hasColumns: Bool? = nil,
@@ -26,6 +27,7 @@ struct ResultStatusModelTests {
             hasRows: rowCount > 0,
             hasColumns: hasColumns ?? (rowCount > 0),
             rowCount: rowCount,
+            fetchedRowCount: fetchedRowCount,
             displayRowCount: displayRowCount,
             isValueFiltered: isValueFiltered,
             hasTableName: hasTableName,
@@ -184,6 +186,23 @@ struct ResultStatusModelTests {
         pagination.isApproximateRowCount = true
         let snapshot = makeSnapshot(rowCount: 1_000, pagination: pagination)
         #expect(model(snapshot).readout == .range(start: 1, end: 1_000, total: 5_000_000, isEstimate: true))
+    }
+
+    @Test("A row waiting for Save is in neither the range nor the total")
+    func unsavedRowIsOutsideTheRange() throws {
+        var pagination = PaginationState()
+        pagination.totalRowCount = 10
+        #expect(model(makeSnapshot(rowCount: 11, fetchedRowCount: 10, pagination: pagination)).readout
+            == .range(start: 1, end: 10, total: 10, isEstimate: false))
+        #expect(model(makeSnapshot(rowCount: 1, fetchedRowCount: 0, pagination: pagination)).readout == .rowCount(1))
+
+        var rows = Self.resultRows
+        let fetched = rows.rows.count
+        rows.appendInsertedRow(values: Array(repeating: .null, count: rows.columns.count))
+        #expect(rows.rows.count == fetched + 1)
+        #expect(rows.fetchedRowCount == fetched)
+        rows.remove(at: IndexSet(integer: fetched))
+        #expect(rows.fetchedRowCount == fetched)
     }
 
     @Test("The range stops at the rows the page actually returned")

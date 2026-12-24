@@ -12,6 +12,9 @@ struct StatusBarSnapshot: Equatable {
     let hasColumns: Bool
     /// Rows held in the loaded page buffer.
     let rowCount: Int
+    /// Rows of the page that came from the server. Kept apart from `rowCount` because a row waiting for Save is in no
+    /// total: counting it gave "1-11 of 10 rows".
+    let fetchedRowCount: Int
     /// Rows the grid is actually showing, which a per-column value filter narrows without re-querying.
     ///
     /// Kept apart from `rowCount` because selection indices are display positions: counting a
@@ -34,6 +37,7 @@ struct StatusBarSnapshot: Equatable {
         hasRows: Bool,
         hasColumns: Bool,
         rowCount: Int,
+        fetchedRowCount: Int? = nil,
         displayRowCount: Int? = nil,
         isValueFiltered: Bool = false,
         hasTableName: Bool,
@@ -48,6 +52,7 @@ struct StatusBarSnapshot: Equatable {
         self.hasRows = hasRows
         self.hasColumns = hasColumns
         self.rowCount = rowCount
+        self.fetchedRowCount = fetchedRowCount ?? rowCount
         self.displayRowCount = displayRowCount ?? rowCount
         self.isValueFiltered = isValueFiltered
         self.hasTableName = hasTableName
@@ -83,6 +88,7 @@ struct StatusBarSnapshot: Equatable {
             hasRows: !(tableRows?.rows.isEmpty ?? true),
             hasColumns: !(tableRows?.columns.isEmpty ?? true),
             rowCount: loaded,
+            fetchedRowCount: tableRows?.fetchedRowCount,
             displayRowCount: displayed,
             isValueFiltered: displayed != loaded,
             hasTableName: tab?.tableContext.tableName != nil,
