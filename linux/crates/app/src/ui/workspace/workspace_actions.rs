@@ -24,7 +24,7 @@ type ActionInput = fn() -> WorkspaceInput;
 /// they are not left greyed out with no reason.
 const HISTORY_ACTIONS: [&str; 2] = ["show-history", "show-saved-queries"];
 
-const ENTRIES: [(&str, ActionInput); 10] = [
+const ENTRIES: [(&str, ActionInput); 11] = [
     ("new-editor-tab", || WorkspaceInput::NewEditorTab),
     (EXPORT_DATABASE, || {
         WorkspaceInput::Transfer(TransferInput::ExportDatabase)
@@ -43,7 +43,15 @@ const ENTRIES: [(&str, ActionInput); 10] = [
     }),
     ("quick-open", || WorkspaceInput::Search(super::SearchInput::QuickOpen)),
     (super::health_banner::REVIEW_HOST_KEY, || WorkspaceInput::ReviewHostKey),
+    (SAVE_PENDING, || {
+        WorkspaceInput::Catalog(super::catalog_ops::CatalogInput::SavePending)
+    }),
 ];
+
+/// Save the drops and truncates the session in front has waiting. It has
+/// no button of its own: the bar that lists them has Save, and this takes
+/// Ctrl+S where the tab in front has nothing to save.
+pub(super) const SAVE_PENDING: &str = "save-pending-changes";
 
 const EXPORT_DATABASE: &str = "export-database";
 const IMPORT_SQL_FILE: &str = "import-sql-file";

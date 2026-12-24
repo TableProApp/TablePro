@@ -437,6 +437,7 @@ impl WorkspaceShell {
                 (SHOW_ASSISTANT, "assistant-available"),
                 (REVIEW_HOST_KEY, "can-review-host-key"),
                 ("refresh-page", "can-refresh"),
+                (super::workspace_actions::SAVE_PENDING, "can-save-pending"),
             ] {
                 if let Some(action) = window.lookup_action(name).and_downcast::<gio::SimpleAction>() {
                     // Off until a session is in front to say.
@@ -493,6 +494,7 @@ impl WorkspaceShell {
         let handlers = self.follow_session(workspace);
         imp.session_banners.add_child(workspace);
         imp.list_banners.add_child(&workspace.imp().list_banners.get());
+        imp.pending_bars.append(&workspace.imp().pending_bar.get());
         if let Some(pane) = workspace.assistant_pane() {
             imp.assistant_stack.add_child(&pane);
         }
@@ -581,6 +583,10 @@ impl WorkspaceShell {
         let banners = workspace.imp().list_banners.get();
         if holds_child(&imp.list_banners, &banners) {
             imp.list_banners.remove(&banners);
+        }
+        let pending = workspace.imp().pending_bar.get();
+        if pending.parent().as_ref() == Some(imp.pending_bars.upcast_ref()) {
+            imp.pending_bars.remove(&pending);
         }
         if let Some(pane) = workspace.assistant_pane()
             && holds_child(&imp.assistant_stack, &pane)

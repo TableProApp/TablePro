@@ -717,6 +717,7 @@ crates/app/src/ui/workspace/imp.rs
 crates/app/src/ui/workspace/import.rs
 crates/app/src/ui/workspace/import_ledger.rs
 crates/app/src/ui/workspace/mod.rs
+crates/app/src/ui/workspace/pending_catalog_bar.rs
 crates/app/src/ui/workspace/recent_tabs.rs
 crates/app/src/ui/workspace/references.rs
 crates/app/src/ui/workspace/saves.rs
@@ -793,6 +794,7 @@ crates/app/src/ui/workspace/workspace_tab.rs
 crates/app/src/ui/workspace/workspace_tab_view.rs
 crates/app/src/ui/workspace/workspace_tabs.rs
 crates/app/src/ui/write_confirmation.rs
+crates/app/src/workspace/catalog_run.rs
 crates/app/src/workspace/close_blocker.rs
 crates/app/src/workspace/close_blocker_dialog.rs
 crates/app/src/workspace/close_decision.rs
@@ -815,6 +817,7 @@ crates/app/src/workspace/open_sessions.rs
 crates/app/src/workspace/open_sessions_load.rs
 crates/app/src/workspace/open_sessions_record.rs
 crates/app/src/workspace/open_transaction_dialog.rs
+crates/app/src/workspace/pending_catalog.rs
 crates/app/src/workspace/pending_state.rs
 crates/app/src/workspace/persist_debouncer.rs
 crates/app/src/workspace/ran_statements.rs
@@ -880,6 +883,7 @@ data/resources/ui/history-row.ui
 data/resources/ui/import-csv-dialog.ui
 data/resources/ui/import-from-app-dialog.ui
 data/resources/ui/pager-bar.ui
+data/resources/ui/pending-catalog-bar.ui
 data/resources/ui/pending-changes-bar.ui
 data/resources/ui/picker-page.ui
 data/resources/ui/preferences-account-page.ui

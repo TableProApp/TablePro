@@ -97,6 +97,9 @@ fn workspace_input(event: SidebarEvent) -> WorkspaceInput {
             schema: table.schema,
             table: table.name,
         },
+        SidebarEvent::CancelCatalogChange(table) => {
+            WorkspaceInput::Catalog(super::catalog_ops::CatalogInput::CancelPending(table))
+        }
         SidebarEvent::NewTable(schema) => WorkspaceInput::NewTableTab { schema },
         SidebarEvent::NewSchema => WorkspaceInput::NewSchemaPrompt,
         SidebarEvent::DropSchema(schema) => WorkspaceInput::DropSchemaPrompt(schema),

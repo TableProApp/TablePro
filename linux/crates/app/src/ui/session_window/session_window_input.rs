@@ -4,7 +4,6 @@ use libadwaita as adw;
 use tablepro_core::SafeModeLevel;
 use tablepro_core::connection_url::ConnectionUrl;
 use tablepro_core::credentials::SecretKind;
-use tablepro_core::ddl::DropDatabaseOptions;
 use tablepro_session::SessionKey;
 use tablepro_storage::{
     ConnectionColor, ConnectionGroupName, ConnectionProjectName, ConnectionTag, ConnectionTagName, SavedConnection,
@@ -21,7 +20,7 @@ use super::session_window_command::SessionWindowCommand;
 use crate::services::connection_deletion::DeletionOptions;
 use crate::ui::connect_dialog::ConnectSubmission;
 use crate::ui::workspace::DatabaseDrop;
-use crate::workspace::{CloseReason, CompletedWork};
+use crate::workspace::{CatalogRun, CloseReason, CompletedWork, PendingContainerDrop};
 
 #[derive(Debug)]
 pub(crate) enum SessionWindowInput {
@@ -104,7 +103,9 @@ pub(crate) enum SessionWindowInput {
     /// to no other (0034).
     ReleaseDatabase {
         target: DatabaseDrop,
-        options: DropDatabaseOptions,
+        container: PendingContainerDrop,
+        /// The save that runs the drop, which ends when it is let go of.
+        run: Box<CatalogRun>,
     },
     /// The drop the window let go of a database for ran or failed, so the
     /// database may open again.

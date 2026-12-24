@@ -11,6 +11,7 @@ use super::sidebar_list::SidebarList;
 use super::sidebar_object::SidebarObject;
 use super::tree_menu::DISCONNECT_SESSION;
 use super::tree_node::{NodeKind, TreeNode};
+use crate::workspace::PendingCatalogKind;
 
 /// The class every connection's icon carries, which its colour's rule
 /// in style.css needs beside the colour's class.
@@ -40,6 +41,7 @@ mod imp {
         pub(super) counted: RefCell<Option<(SidebarList, glib::SignalHandlerId)>>,
         // The expander still says open or folded from an earlier row, which GTK leaves on it.
         pub(super) stated: Cell<bool>,
+        pub(super) pending: Cell<Option<PendingCatalogKind>>,
     }
 
     // A widget's accessible role is fixed once it is made, so the parts a
@@ -66,6 +68,7 @@ mod imp {
                 emptiness: RefCell::new(None),
                 counted: RefCell::new(None),
                 stated: Cell::new(false),
+                pending: Cell::new(None),
             }
         }
     }
@@ -89,7 +92,12 @@ mod imp {
                 let Some(object) = row.shown().and_downcast::<SidebarObject>() else {
                     return false;
                 };
-                tooltip.set_text(Some(&object.qualified_name()));
+                let name = object.qualified_name();
+                let text = match row.imp().pending.get() {
+                    Some(pending) => when_saved(&name, pending),
+                    None => name,
+                };
+                tooltip.set_text(Some(&text));
                 true
             });
             row.append(&self.icon);
@@ -236,6 +244,34 @@ impl TreeRow {
         }
         if let Some((rows, watch)) = imp.counted.take() {
             rows.disconnect(watch);
+        }
+        if imp.pending.replace(None).is_some() {
+            set_classes(&imp.name, &[]);
+        }
+    }
+
+    /// Mark the table or the schema the row shows as waiting for Save, or
+    /// take the mark off.
+    pub(super) fn set_pending(&self, pending: Option<PendingCatalogKind>) {
+        let imp = self.imp();
+        let Some(kind) = self.shown().as_ref().and_then(markable_kind) else {
+            return;
+        };
+        if imp.pending.replace(pending) == pending {
+            return;
+        }
+        let classes: &[&str] = match pending {
+            Some(PendingCatalogKind::Drop) => &["tp-pending-drop"],
+            Some(PendingCatalogKind::Truncate) => &["tp-pending-truncate"],
+            None => &[],
+        };
+        set_classes(&imp.name, classes);
+        let description = match pending {
+            Some(pending) => when_saved(&kind, pending),
+            None => kind,
+        };
+        if let Some(item) = imp.item.upgrade() {
+            describe(&item, &description);
         }
     }
 
@@ -451,6 +487,26 @@ impl TreeRow {
         if let Some(kind) = self.imp().kind.get() {
             kind.set_visible(false);
         }
+    }
+}
+
+/// What a screen reader calls a row that can wait for Save: a table or a
+/// schema.
+fn markable_kind(shown: &glib::Object) -> Option<String> {
+    if let Some(object) = shown.downcast_ref::<SidebarObject>() {
+        return Some(object.kind_name());
+    }
+    let node = shown.downcast_ref::<TreeNode>()?;
+    (node.kind() == NodeKind::Schema).then(|| crate::i18n::gettext("Schema"))
+}
+
+fn when_saved(what: &str, pending: PendingCatalogKind) -> String {
+    let args = [("what", what)];
+    match pending {
+        // Translators: a table's or a schema's name, or its kind, in a row whose drop waits for Save.
+        PendingCatalogKind::Drop => crate::i18n::gettext_f("{what}, dropped when you save", &args),
+        // Translators: a table's name, or its kind, in a row whose truncate waits for Save.
+        PendingCatalogKind::Truncate => crate::i18n::gettext_f("{what}, emptied when you save", &args),
     }
 }
 

@@ -12,8 +12,8 @@ use libadwaita::subclass::prelude::*;
 use tablepro_core::DataModel;
 use tablepro_session::SessionKey;
 
-use super::WorkspaceModel;
 use super::tab_index::TabIndex;
+use super::{PendingCatalogBar, WorkspaceModel};
 use crate::ui::assistant::AssistantPane;
 
 #[derive(Default, gtk::CompositeTemplate, glib::Properties)]
@@ -34,6 +34,8 @@ pub struct Workspace {
     pub schema_filter_banner: TemplateChild<adw::Banner>,
     #[template_child]
     pub key_limit_banner: TemplateChild<adw::Banner>,
+    #[template_child]
+    pub pending_bar: TemplateChild<PendingCatalogBar>,
 
     /// The content header's title while the session is in front: the
     /// tab it was left on, or the connection. The shell reads these
@@ -58,6 +60,9 @@ pub struct Workspace {
     pub(super) assistant_available: Cell<bool>,
     #[property(get)]
     pub(super) can_refresh: Cell<bool>,
+    /// A drop or a truncate waits, and Save would run it.
+    #[property(get)]
+    pub(super) can_save_pending: Cell<bool>,
     #[property(get)]
     pub(super) creation_menu: RefCell<Option<gio::MenuModel>>,
     // Empty while the session's sidebar has no schemas to choose among.
@@ -98,6 +103,7 @@ impl ObjectSubclass for Workspace {
     type ParentType = adw::Bin;
 
     fn class_init(klass: &mut Self::Class) {
+        PendingCatalogBar::ensure_type();
         klass.bind_template();
     }
 

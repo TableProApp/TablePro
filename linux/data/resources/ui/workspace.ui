@@ -64,4 +64,7 @@
       </object>
     </child>
   </object>
+  <!-- The session's drops and truncates that wait for Save, which the
+       shell shows above the tabs whichever session is in front. -->
+  <object class="TableProPendingCatalogBar" id="pending_bar"/>
 </interface>

@@ -1,6 +1,6 @@
 # 0034: Dropping a database the window holds open
 
-- **Status**: Accepted
+- **Status**: Accepted; the drop waits for Save since 0059
 - **Date**: 2026-11-05
 
 ## Context

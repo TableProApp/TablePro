@@ -38,6 +38,8 @@ pub enum SaveRejection {
     NoConnection,
     /// An editor tab's file could not be written; the sentence says why.
     FileNotSaved(String),
+    /// The table drops and truncates that wait cannot run as one write.
+    Catalog(String),
 }
 
 impl SaveRejection {
@@ -72,6 +74,7 @@ impl SaveRejection {
             Self::InReview => crate::i18n::gettext("The review of these changes is still open."),
             Self::NoConnection => crate::i18n::gettext("No active connection."),
             Self::FileNotSaved(message) => message.clone(),
+            Self::Catalog(message) => message.clone(),
         }
     }
 

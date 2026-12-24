@@ -6,13 +6,16 @@ use gtk4::{gio, glib};
 use tablepro_session::SessionKey;
 use uuid::Uuid;
 
-use super::super::tree_node::TreeNode;
+use super::super::object_target::ObjectTarget;
+use super::super::sidebar_object::SidebarObject;
+use super::super::tree_node::{NodeKind, TreeNode};
 use super::factories::connection_icon;
 use super::rows::{focused_row, index_in, row_in};
-use super::{Heading, TreeInner, sibling_title};
+use super::{Heading, TreeInner, Which, sibling_title};
 use crate::services::library_outline::{LibraryItem, LibraryOutline};
 use crate::services::saved_connection_object::SavedConnectionObject;
 use crate::ui::store_sync;
+use crate::workspace::PendingCatalogKind;
 
 // What a rebuild laid out from the library, in its order.
 #[derive(Default)]
@@ -213,6 +216,35 @@ impl TreeInner {
                 row.recount();
             }
             child = widget.next_sibling();
+        }
+    }
+
+    pub(super) fn pending_for_item(&self, item: &glib::Object, key: Option<SessionKey>) -> Option<PendingCatalogKind> {
+        let view = self.view_of(&key?)?;
+        if let Some(node) = item.downcast_ref::<TreeNode>() {
+            let schema = node.schema_name().filter(|_| node.kind() == NodeKind::Schema)?;
+            return view.schema_waits(&schema).then_some(PendingCatalogKind::Drop);
+        }
+        match item.downcast_ref::<SidebarObject>()?.target() {
+            ObjectTarget::Rows(table) => view.pending_for(&table),
+            ObjectTarget::Definition(_) => None,
+        }
+    }
+
+    pub(super) fn refresh_pending_rows(&self) {
+        for (which, pane) in [(Which::Tree, &self.tree), (Which::Found, &self.found)] {
+            let mut child = pane.list_view.first_child();
+            while let Some(widget) = child {
+                if let Some(row) = row_in(&widget)
+                    && let Some(position) = row.position()
+                {
+                    let pending = self
+                        .item_at(which, position)
+                        .and_then(|(item, key)| self.pending_for_item(&item, key));
+                    row.set_pending(pending);
+                }
+                child = widget.next_sibling();
+            }
         }
     }
 

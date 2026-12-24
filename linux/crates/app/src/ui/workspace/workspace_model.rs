@@ -46,6 +46,7 @@ impl WorkspaceModel {
         self.open_sidebar();
         self.refresh_title();
         self.restore_workspace_tabs(self.key.clone());
+        self.refresh_pending_bar();
         self.refresh_unsaved();
     }
 
@@ -75,6 +76,7 @@ impl WorkspaceModel {
         }
         if replace_text(&imp.connection_name, &name) {
             workspace.notify_connection_name();
+            self.refresh_pending_bar();
         }
         let icon = match &self.key {
             SessionKey::Saved(id) | SessionKey::SavedIn { id, .. } => self
@@ -284,13 +286,14 @@ impl WorkspaceModel {
             WorkspaceInput::DropTablePrompt { schema, table } => self.on_drop_table_prompt(schema, table),
             WorkspaceInput::DropTableChecked { table, referencing } => self.on_drop_table_checked(table, &referencing),
             WorkspaceInput::DropTableConfirmed { schema, table } => self.on_drop_table_confirmed(schema, table),
-            WorkspaceInput::DropTableSucceeded(table) => self.on_drop_table_succeeded(table),
             WorkspaceInput::TruncateTablePrompt(table) => self.on_truncate_table_prompt(table),
             WorkspaceInput::NewSchemaPrompt => self.on_new_schema_prompt(),
             WorkspaceInput::DropSchemaPrompt(schema) => self.on_drop_schema_prompt(schema),
             WorkspaceInput::NewDatabasePrompt => self.on_new_database_prompt(),
             WorkspaceInput::DropDatabasePrompt(database) => self.on_drop_database_prompt(database),
-            WorkspaceInput::DropDatabaseReleased { target, options } => self.on_database_released(target, options),
+            WorkspaceInput::DropDatabaseReleased { target, container, run } => {
+                self.on_database_released(target, container, run);
+            }
             WorkspaceInput::DatabasesChanged => self.on_databases_changed(),
             WorkspaceInput::Catalog(input) => self.on_catalog_input(input),
             WorkspaceInput::FollowReference { tab, reference } => self.on_follow_reference(tab, *reference),

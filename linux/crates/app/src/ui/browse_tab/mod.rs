@@ -511,8 +511,14 @@ impl BrowseTab {
     }
 
     fn save_selected_view(&self) {
-        if let Some(action) = self.shown_save_action() {
-            action.activate(None);
+        match self.shown_save_action().filter(gio::SimpleAction::is_enabled) {
+            Some(action) => action.activate(None),
+            // The session may still have drops and truncates that wait.
+            None => {
+                if let Err(error) = self.activate_action("win.save-pending-changes", None) {
+                    tracing::debug!(%error, "no window to save from");
+                }
+            }
         }
     }
 

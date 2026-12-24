@@ -406,7 +406,7 @@ async fn a_schema_drops_after_the_objects_held_with_it_in_the_same_write() {
     let (_core, session) = open(dir.path(), "app.duckdb", Some("duckdb")).await;
     run(
         &session,
-        "CREATE SCHEMA sales; \
+        "CREATE SCHEMA sales; CREATE SEQUENCE sales.ids; \
          CREATE TABLE sales.orders (id INTEGER); \
          CREATE TABLE kept (id INTEGER); INSERT INTO kept VALUES (1)",
     )
@@ -419,6 +419,14 @@ async fn a_schema_drops_after_the_objects_held_with_it_in_the_same_write() {
         table: TableName {
             schema: Some("sales".to_owned()),
             name: "orders".to_owned(),
+        },
+        cascade: false,
+    };
+    let drop_ids = CatalogOperation::DropObject {
+        object: DroppableObjectTag::Sequence,
+        table: TableName {
+            schema: Some("sales".to_owned()),
+            name: "ids".to_owned(),
         },
         cascade: false,
     };
@@ -435,7 +443,12 @@ async fn a_schema_drops_after_the_objects_held_with_it_in_the_same_write() {
     let refused_outcome = refused.run(true, None).await.unwrap();
     let kept = count(&session, "kept").await;
     let change = session
-        .plan_catalog_changes(vec![drop_schema.clone(), drop_orders.clone(), empty_kept.clone()])
+        .plan_catalog_changes(vec![
+            drop_schema.clone(),
+            drop_ids.clone(),
+            drop_orders.clone(),
+            empty_kept.clone(),
+        ])
         .unwrap();
     let outcome = change.run(true, None).await.unwrap();
 
@@ -444,11 +457,14 @@ async fn a_schema_drops_after_the_objects_held_with_it_in_the_same_write() {
         "the schema still holds a table: {refused_outcome:?}"
     );
     assert_eq!(kept.as_deref(), Some("1"), "the refused drop undid the empty before it");
-    assert_eq!(change.operations(), [empty_kept, drop_orders, drop_schema]);
-    assert_eq!(change.order(), [2, 1, 0]);
+    assert_eq!(change.operations(), [empty_kept, drop_orders, drop_ids, drop_schema]);
+    assert_eq!(change.order(), [3, 2, 1, 0]);
     assert_eq!(
-        change.statements().last().map(String::as_str),
-        Some("DROP SCHEMA \"sales\"")
+        change.statements()[2..],
+        [
+            "DROP SEQUENCE IF EXISTS \"app\".\"sales\".\"ids\"",
+            "DROP SCHEMA \"sales\"",
+        ]
     );
     assert_eq!(change.gate(), SaveGate::Confirm);
     assert_eq!(outcome, CatalogChangeOutcome::Done);

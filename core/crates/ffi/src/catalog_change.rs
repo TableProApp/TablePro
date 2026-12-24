@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tablepro_core::ddl::{
-    self, BuildDdlError, CatalogCapabilities, DatabaseChoices, DatabaseDraft, DatabaseNoun, DdlPlan,
-    DropDatabaseOptions, DropSchemaOptions, DropTableOptions, DroppableObject, KeyspaceReplication, SchemaDraft,
+    self, BuildDdlError, CatalogBatchKind, CatalogBatchOp, CatalogCapabilities, DatabaseChoices, DatabaseDraft,
+    DatabaseNoun, DdlPlan, DropDatabaseOptions, DropSchemaOptions, DroppableObject, KeyspaceReplication, SchemaDraft,
     TruncateTableOptions,
 };
 use tablepro_core::dialect::SqlDialect;
@@ -231,17 +231,8 @@ impl DatabaseSession {
         if operations.is_empty() {
             return Err(CoreError::failed("catalog.nothing_to_run", "no change was given"));
         }
-        let mut ordered = operations
-            .into_iter()
-            .zip(0_u32..)
-            .map(|(operation, given)| operation.batch_rank().map(|rank| (rank, given, operation)))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(not_batchable)?;
-        ordered.sort_by_key(|(rank, _, _)| *rank);
-        let (order, operations) = ordered
-            .into_iter()
-            .map(|(_, given, operation)| (given, operation))
-            .unzip();
+        let (order, operations) =
+            ddl::order_catalog_batch(operations, CatalogOperation::batch_rank).ok_or_else(not_batchable)?;
         self.plan_changes(operations, order)
     }
 
@@ -442,39 +433,55 @@ impl CatalogChange {
 }
 
 impl CatalogOperation {
-    // `after_drop`: an earlier drop in the same write can take this object with it.
-    fn plan(&self, dialect: &dyn SqlDialect, after_drop: bool) -> Result<DdlPlan, BuildDdlError> {
+    fn as_batch_op(&self) -> Option<CatalogBatchOp> {
         match self {
             Self::TruncateTable {
                 table,
                 cascade,
                 restart_identity,
                 cluster,
-            } => {
-                let options = TruncateTableOptions {
+            } => Some(CatalogBatchOp::TruncateTable {
+                table: table.clone().into(),
+                options: TruncateTableOptions {
                     cascade: *cascade,
                     restart_identity: *restart_identity,
                     cluster: cluster.clone(),
-                };
-                ddl::plan_truncate_table(dialect, &table.clone().into(), &options)
-            }
-            Self::DropTable { table, cascade } => {
-                let options = DropTableOptions {
-                    if_exists: after_drop,
-                    cascade: *cascade,
-                };
-                dialect
-                    .ddl()
-                    .ok_or(BuildDdlError::Unsupported(ddl::DdlOperation::DropTable))?
-                    .plan_drop_table(&table.clone().into(), options)
-            }
-            Self::DropObject { object, table, cascade } => {
-                let options = DropTableOptions {
-                    if_exists: after_drop,
-                    cascade: *cascade,
-                };
-                ddl::plan_drop_object(dialect, (*object).into(), &table.clone().into(), options)
-            }
+                },
+            }),
+            Self::DropTable { table, cascade } => Some(CatalogBatchOp::DropTable {
+                table: table.clone().into(),
+                cascade: *cascade,
+            }),
+            Self::DropObject { object, table, cascade } => Some(CatalogBatchOp::DropObject {
+                object: (*object).into(),
+                table: table.clone().into(),
+                cascade: *cascade,
+            }),
+            Self::CreateSchema { .. }
+            | Self::DropSchema { .. }
+            | Self::CreateDatabase { .. }
+            | Self::DropDatabase { .. } => None,
+        }
+    }
+
+    fn batch_kind(&self) -> Option<CatalogBatchKind> {
+        match self {
+            Self::TruncateTable { .. } => Some(CatalogBatchKind::TruncateTable),
+            Self::DropTable { .. } => Some(CatalogBatchKind::DropTable),
+            Self::DropObject { object, .. } => Some(CatalogBatchKind::DropObject((*object).into())),
+            Self::CreateSchema { .. }
+            | Self::DropSchema { .. }
+            | Self::CreateDatabase { .. }
+            | Self::DropDatabase { .. } => None,
+        }
+    }
+
+    // `after_drop`: an earlier drop in the same write can take this object with it.
+    fn plan(&self, dialect: &dyn SqlDialect, after_drop: bool) -> Result<DdlPlan, BuildDdlError> {
+        if let Some(batch_op) = self.as_batch_op() {
+            return batch_op.plan(dialect, after_drop);
+        }
+        match self {
             Self::CreateSchema { name, owner } => ddl::plan_create_schema(
                 dialect,
                 &SchemaDraft {
@@ -494,6 +501,9 @@ impl CatalogOperation {
                     cluster: cluster.clone(),
                 },
             ),
+            Self::TruncateTable { .. } | Self::DropTable { .. } | Self::DropObject { .. } => {
+                Err(BuildDdlError::Unsupported(ddl::DdlOperation::DropTable))
+            }
         }
     }
 
@@ -524,20 +534,9 @@ impl CatalogOperation {
     // Where it runs among changes held until Save; None for a change that runs on its own.
     fn batch_rank(&self) -> Option<u8> {
         match self {
-            Self::TruncateTable { .. } => Some(0),
-            Self::DropObject {
-                object:
-                    DroppableObjectTag::View | DroppableObjectTag::MaterializedView | DroppableObjectTag::ForeignTable,
-                ..
-            } => Some(1),
-            Self::DropTable { .. } => Some(2),
-            Self::DropObject {
-                object: DroppableObjectTag::Sequence,
-                ..
-            } => Some(3),
             Self::DropSchema { .. } => Some(4),
             Self::DropDatabase { .. } => Some(5),
-            Self::CreateSchema { .. } | Self::CreateDatabase { .. } => None,
+            _ => self.batch_kind().map(CatalogBatchKind::rank),
         }
     }
 }
@@ -560,10 +559,7 @@ fn plan_all(operations: &[CatalogOperation], dialect: &dyn SqlDialect) -> Result
     operations
         .iter()
         .map(|operation| {
-            let drops = matches!(
-                operation,
-                CatalogOperation::DropTable { .. } | CatalogOperation::DropObject { .. }
-            );
+            let drops = operation.batch_kind().is_some_and(CatalogBatchKind::is_drop);
             let plan = operation.plan(dialect, dropped && drops);
             dropped |= drops;
             plan
@@ -745,10 +741,12 @@ fn outcome(
                 Some(Ok(CommitResolution::NotApplied)) if confirmed == 0 => {
                     CatalogChangeOutcome::Failed { error: info() }
                 }
-                _ => unknown(landed(sizes, confirmed)),
+                _ => unknown(ddl::landed_operations(sizes, confirmed)),
             }
         }
-        OperationError::Driver(DriverError::PartiallyApplied { applied, .. }) => unknown(landed(sizes, *applied)),
+        OperationError::Driver(DriverError::PartiallyApplied { applied, .. }) => {
+            unknown(ddl::landed_operations(sizes, *applied))
+        }
         OperationError::Driver(driver)
             if matches!(
                 driver.category(),
@@ -773,19 +771,6 @@ fn after_landed(outcome: CatalogChangeOutcome, before: usize) -> CatalogChangeOu
         },
         outcome => outcome,
     }
-}
-
-// The operations whose every statement is among the first `applied`.
-fn landed(sizes: &[usize], applied: usize) -> u32 {
-    let mut sent = 0;
-    let count = sizes
-        .iter()
-        .take_while(|size| {
-            sent += **size;
-            sent <= applied
-        })
-        .count();
-    u32::try_from(count).unwrap_or(u32::MAX)
 }
 
 fn safe_mode_changed() -> CoreError {

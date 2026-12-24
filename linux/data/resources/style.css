@@ -281,3 +281,16 @@ columnview.data-table.row-comfortable > listview > row > cell > * {
 columnview.data-table.row-spacious > listview > row > cell > * {
   padding: 6px 6px;
 }
+
+/* Tables and schemas whose drop or truncate waits for Save. */
+label.tp-pending-drop {
+  text-decoration: line-through;
+}
+
+row:not(:selected) label.tp-pending-drop {
+  color: var(--error-color);
+}
+
+row:not(:selected) label.tp-pending-truncate {
+  color: var(--warning-color);
+}
