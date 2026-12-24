@@ -31,6 +31,11 @@ public sealed partial class MainWindow
         }
 
         NoteLaunch();
+        if (AppStorage.IsFromStore)
+        {
+            return;
+        }
+
         _ = _workbench.Updates.CheckAsync(_workbench.Settings.UpdateChannel);
         var timer = DispatcherQueue.CreateTimer();
         timer.Interval = CheckEvery;

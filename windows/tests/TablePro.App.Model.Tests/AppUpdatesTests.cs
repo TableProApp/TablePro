@@ -110,6 +110,15 @@ public sealed class AppUpdatesTests
     }
 
     [Fact]
+    public void WhatsNewOpensTheReleaseOrTheStoresPageOfTheApp()
+    {
+        Assert.Equal(
+            "https://github.com/TableProApp/TablePro/releases/tag/windows-v0.3.0-beta.1",
+            UpdateFeeds.ReleaseNotes("0.3.0-beta.1").AbsoluteUri);
+        Assert.Equal("ms-windows-store://pdp/?ProductId=9NP29CB9L13X", StoreListing.Page.AbsoluteUri);
+    }
+
+    [Fact]
     public void OnlyTheFirstStartOfANewerVersionIsAnUpdate()
     {
         var current = new Version(0, 3, 0, 1);

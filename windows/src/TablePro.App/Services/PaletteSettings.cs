@@ -95,11 +95,12 @@ internal static class PaletteSettings
         settings.ShowCard(Entries.First(entry => entry.CardKey == cardKey).Page, cardKey);
     }
 
-    // Settings hides the cards the chosen provider has no use for.
+    // Settings hides the cards the chosen provider has no use for, and the channel of an app the Store updates.
     private static bool IsShown(string cardKey, AiProvider? provider) => cardKey switch
     {
         "AiAddressCard" => provider == AiProvider.OpenAICompatible,
         "AiKeyCard" or "AiModelCard" => provider is not null,
+        "UpdateChannelCard" => !AppStorage.IsFromStore,
         _ => true,
     };
 }
