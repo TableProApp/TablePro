@@ -102,19 +102,27 @@ nonisolated final class MobileSQLFileImportSource: PluginImportSource, @unchecke
         let expanded = SQLImportFile.expandedURL(for: url)
         let source = url
         let expand = expand
-        let task = Task { try await expand(source, expanded) }
-        let stopped = lock.withLock { () -> Bool in
+        let task = try lock.withLock { () -> Task<Void, any Error> in
+            guard !stopped else { throw CancellationError() }
+            let task = Task { try await expand(source, expanded) }
             expansion = task
-            return self.stopped
+            return task
         }
-        if stopped { task.cancel() }
         defer { lock.withLock { expansion = nil } }
         try await withTaskCancellationHandler {
             try await task.value
         } onCancel: {
             task.cancel()
         }
-        lock.withLock { expandedURL = expanded }
+        // The expansion can finish before the cancel reaches it, and then a Stop still ends the read.
+        let wasStopped = lock.withLock { () -> Bool in
+            if !stopped { expandedURL = expanded }
+            return stopped
+        }
+        if wasStopped {
+            try? FileManager.default.removeItem(at: expanded)
+            throw CancellationError()
+        }
         return expanded
     }
 }
