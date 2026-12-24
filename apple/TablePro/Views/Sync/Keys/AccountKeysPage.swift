@@ -276,9 +276,11 @@ private struct AccountKeysRequestsSection: View {
         } header: {
             Text("Waiting for Approval")
         } footer: {
-            Text("Approve only a device you're signing in to right now.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            FormFooter {
+                Text("Approve only a device you're signing in to right now.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

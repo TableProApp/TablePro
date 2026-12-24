@@ -88,12 +88,14 @@ internal struct AccountRemovalSheet: View {
                     } header: {
                         Text(verbatim: group.team.name ?? String(localized: "Unnamed team"))
                     } footer: {
-                        Text(String(
-                            format: String(localized: "Confirmed while “%@” had your keys. Turn off anyone you didn't mean to confirm."),
-                            flow.deviceName
-                        ))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        FormFooter {
+                            Text(String(
+                                format: String(localized: "Confirmed while “%@” had your keys. Turn off anyone you didn't mean to confirm."),
+                                flow.deviceName
+                            ))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        }
                     }
                 }
 

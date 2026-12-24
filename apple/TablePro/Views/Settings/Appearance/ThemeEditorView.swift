@@ -93,7 +93,9 @@ internal struct ThemeEditorView: View {
         } header: {
             Text(section.label)
         } footer: {
-            sectionFooter(section)
+            FormFooter {
+                sectionFooter(section)
+            }
         }
     }
 

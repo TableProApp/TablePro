@@ -357,6 +357,7 @@ struct FilterBar: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .help(statusText)
                 .accessibilityIdentifier("filter-status")
         }
 

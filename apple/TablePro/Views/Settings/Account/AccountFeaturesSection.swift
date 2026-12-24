@@ -16,8 +16,10 @@ internal struct AccountFeaturesPage: View {
                     AccountFeatureRow(feature: feature, gate: LicensePresentation.gate(for: feature, state: access.state))
                 }
             } footer: {
-                if let footnote = LicensePresentation.featuresFootnote(state: access.state) {
-                    Text(footnote)
+                FormFooter {
+                    if let footnote = LicensePresentation.featuresFootnote(state: access.state) {
+                        Text(footnote)
+                    }
                 }
             }
 

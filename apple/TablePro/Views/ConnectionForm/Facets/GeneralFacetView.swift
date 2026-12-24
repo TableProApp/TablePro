@@ -29,11 +29,13 @@ struct GeneralFacetView: View {
                         Text(verbatim: title)
                     }
                 } footer: {
-                    if let footer = section.footer {
-                        Text(verbatim: footer)
-                    } else if let status = socketStatus(for: section) {
-                        Text(verbatim: status)
-                            .accessibilityIdentifier("connection-form-socket-status")
+                    FormFooter {
+                        if let footer = section.footer {
+                            Text(verbatim: footer)
+                        } else if let status = socketStatus(for: section) {
+                            Text(verbatim: status)
+                                .accessibilityIdentifier("connection-form-socket-status")
+                        }
                     }
                 }
             }

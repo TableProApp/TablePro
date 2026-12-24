@@ -25,6 +25,34 @@ struct UnavailableStateViewLayoutTests {
         #expect(NSHostingView(rootView: view).fittingSize.width >= 560)
     }
 
+    // The least height a results pane takes cut the symbol off at the top edge.
+    @Test("On macOS 13 a pane too short for the whole state leaves its symbol out", arguments: [(150, false), (400, true)])
+    func fallbackDropsTheSymbolWhenTight(height: CGFloat, showsSymbol: Bool) {
+        var isSymbolShown = false
+        let view = StatePaneFallbackLayout(
+            label: Label {
+                Text("Run a Query to See Results")
+            } icon: {
+                Color.clear
+                    .frame(width: 40, height: 40)
+                    .onAppear { isSymbolShown = true }
+            },
+            description: Text("To browse a table without writing a query, click it in the sidebar."),
+            actions: Color.clear.frame(width: 90, height: 28)
+        )
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: height), styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+
+        #expect(isSymbolShown == showsSymbol)
+    }
+
     @Test("The description still wraps at the text column")
     func descriptionStaysInTheTextColumn() {
         let view = UnavailableStateView {

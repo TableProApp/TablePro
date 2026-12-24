@@ -29,16 +29,14 @@ struct TableListView: View {
 
     /// Scoped to the connection: one shared key leaves a filter from another connection applied
     /// to a list that never shows it.
-    @SceneStorage private var storedSearch: String
-    // What the field edits. Handed the scene's stored text, a focusable field made the list lay out without end.
-    @State private var searchText = ""
+    @SceneStorage private var searchText: String
 
     // Asks first where the switch ends an open transaction, as the title menu does.
     private let switchDatabase: (String) -> Void
 
     init(connectionId: UUID, switchDatabase: @escaping (String) -> Void) {
         self.switchDatabase = switchDatabase
-        _storedSearch = SceneStorage(wrappedValue: "", "tableList.searchText.\(connectionId.uuidString)")
+        _searchText = SceneStorage(wrappedValue: "", "tableList.searchText.\(connectionId.uuidString)")
     }
 
     @State private var tableToTruncate: PendingTableAction?
@@ -241,8 +239,6 @@ struct TableListView: View {
             isCovered: exportItem != nil || importFile != nil || showFilePicker
         )
         .textInputAutocapitalization(.never)
-        .onAppear { searchText = storedSearch }
-        .onChange(of: searchText) { storedSearch = searchText }
         .refreshable {
             await coordinator.refreshTables()
         }

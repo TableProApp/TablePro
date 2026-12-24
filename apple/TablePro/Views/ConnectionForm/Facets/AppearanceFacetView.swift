@@ -26,8 +26,10 @@ struct AppearanceFacetView: View {
                         Text(verbatim: title)
                     }
                 } footer: {
-                    if let footer = section.footer {
-                        Text(verbatim: footer)
+                    FormFooter {
+                        if let footer = section.footer {
+                            Text(verbatim: footer)
+                        }
                     }
                 }
             }

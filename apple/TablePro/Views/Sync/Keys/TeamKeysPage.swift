@@ -356,10 +356,12 @@ private struct TeamStoppedDevicesSection: View {
         } header: {
             Text("Stopped Devices")
         } footer: {
-            Text("""
-                These devices couldn't verify a newer team key and stopped using it. An owner or admin who held the version a \
-                device stopped at confirms it again by rotating the key.
-                """)
+            FormFooter {
+                Text("""
+                    These devices couldn't verify a newer team key and stopped using it. An owner or admin who held the version a \
+                    device stopped at confirms it again by rotating the key.
+                    """)
+            }
         }
     }
 
@@ -402,7 +404,9 @@ private struct TeamCredentialsSection: View {
         } header: {
             Text("Credentials to Rotate")
         } footer: {
-            Text("Someone who left this team could read these before they left. Change them on the database servers, then save the new ones in TablePro.")
+            FormFooter {
+                Text("Someone who left this team could read these before they left. Change them on the database servers, then save the new ones in TablePro.")
+            }
         }
     }
 }
