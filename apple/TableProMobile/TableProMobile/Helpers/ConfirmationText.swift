@@ -30,7 +30,7 @@ nonisolated enum ConfirmationText {
     }
 
     static func truncateTitle(_ table: String) -> String {
-        String(format: String(localized: "Truncate “%@”?"), table)
+        String(format: String(localized: "Delete All Rows from “%@”?"), table)
     }
 
     static func dropTitle(_ table: String) -> String {
@@ -60,7 +60,7 @@ nonisolated enum ConfirmationText {
     static func deleteRowsTitle(count: Int, table: String) -> String {
         count == 1
             ? deleteRowTitle(table: table)
-            : String(format: String(localized: "Delete %d Rows from “%@”?"), count, table)
+            : String.localizedStringWithFormat(String(localized: "Delete %d Rows from “%@”?"), count, table)
     }
 
     // A table without a key matches a row on every column, so there is no key to name.
@@ -71,7 +71,7 @@ nonisolated enum ConfirmationText {
     }
 
     static func writeQueryTitle(_ connectionName: String) -> String {
-        String(format: String(localized: "Execute Write Query on “%@”?"), connectionName)
+        String(format: String(localized: "Run Write Query on “%@”?"), connectionName)
     }
 
     // The first statement that writes, not a SELECT that runs before it. The ellipsis says more runs than the line shows.

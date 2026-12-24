@@ -71,7 +71,7 @@ struct FilterSheetView: View {
 
                 if sheet.hasAnything || !filters.isEmpty {
                     Section {
-                        Button("Clear", role: .destructive) {
+                        Button("Clear…", role: .destructive) {
                             showClearConfirmation = true
                         }
                     } footer: {
@@ -266,24 +266,26 @@ nonisolated struct FilterSheetDraft {
 // MARK: - Filter Operator Display
 
 extension FilterOperator {
-    var displayName: LocalizedStringResource {
+    var displayName: String { title.text }
+
+    var title: FilterOperatorTitle {
         switch self {
-        case .equal: return LocalizedStringResource("equals")
-        case .notEqual: return LocalizedStringResource("not equals")
-        case .greaterThan: return LocalizedStringResource("greater than")
-        case .greaterThanOrEqual: return LocalizedStringResource("≥")
-        case .lessThan: return LocalizedStringResource("less than")
-        case .lessThanOrEqual: return LocalizedStringResource("≤")
-        case .like: return LocalizedStringResource("like")
-        case .notLike: return LocalizedStringResource("not like")
-        case .isNull: return LocalizedStringResource("is null")
-        case .isNotNull: return LocalizedStringResource("is not null")
-        case .in: return LocalizedStringResource("in")
-        case .notIn: return LocalizedStringResource("not in")
-        case .between: return LocalizedStringResource("between")
-        case .contains: return LocalizedStringResource("contains")
-        case .startsWith: return LocalizedStringResource("starts with")
-        case .endsWith: return LocalizedStringResource("ends with")
+        case .equal: .equal
+        case .notEqual: .notEqual
+        case .greaterThan: .greaterThan
+        case .greaterThanOrEqual: .greaterOrEqual
+        case .lessThan: .lessThan
+        case .lessThanOrEqual: .lessOrEqual
+        case .like: .like
+        case .notLike: .notLike
+        case .isNull: .isNull
+        case .isNotNull: .isNotNull
+        case .in: .inList
+        case .notIn: .notInList
+        case .between: .between
+        case .contains: .contains
+        case .startsWith: .startsWith
+        case .endsWith: .endsWith
         }
     }
 

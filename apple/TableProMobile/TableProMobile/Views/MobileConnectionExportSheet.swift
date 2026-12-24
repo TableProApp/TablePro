@@ -114,7 +114,7 @@ struct MobileConnectionExportSheet: View {
             savedQueriesSection(savedQueryCounts)
 
             Section {
-                Toggle(String(localized: "Include passwords"), isOn: $includePasswords)
+                Toggle(String(localized: "Include Passwords"), isOn: $includePasswords)
             } footer: {
                 Text("Passwords are excluded by default. To include them, set a passphrase. The file is encrypted with it.")
             }
@@ -152,7 +152,7 @@ struct MobileConnectionExportSheet: View {
             Section {
                 Toggle(String(localized: "Include Saved Queries"), isOn: $includeSavedQueries)
                 if let counts, counts.global > 0 {
-                    Toggle(String(localized: "Also include global saved queries"), isOn: $includeGlobalSavedQueries)
+                    Toggle(String(localized: "Also Include Global Saved Queries"), isOn: $includeGlobalSavedQueries)
                         .disabled(!includeSavedQueries)
                 }
             } footer: {

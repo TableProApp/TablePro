@@ -388,13 +388,13 @@ struct ConnectionFormView: View {
                 pendingFilePicker = .sqliteDatabase
                 activeFilePicker = .sqliteDatabase
             } label: {
-                Label("Open Database File", systemImage: "folder")
+                Label("Open Database File…", systemImage: "folder")
             }
 
             Button {
                 showNewDatabaseAlert = true
             } label: {
-                Label("Create New Database", systemImage: "plus.circle")
+                Label("Create New Database…", systemImage: "plus.circle")
             }
             .id(FormAnchor.databaseFile)
         } header: {
@@ -436,13 +436,13 @@ struct ConnectionFormView: View {
                     pendingFilePicker = .duckdbDatabase
                     activeFilePicker = .duckdbDatabase
                 } label: {
-                    Label("Open Database File", systemImage: "folder")
+                    Label("Open Database File…", systemImage: "folder")
                 }
 
                 Button {
                     showNewDatabaseAlert = true
                 } label: {
-                    Label("Create New Database", systemImage: "plus.circle")
+                    Label("Create New Database…", systemImage: "plus.circle")
                 }
                 .id(FormAnchor.databaseFile)
             } header: {
@@ -787,7 +787,7 @@ struct ConnectionFormView: View {
                 } label: {
                     HStack {
                         if viewModel.sshKeyPath.isEmpty {
-                            Text("Select Private Key")
+                            Text("Select Private Key…")
                         } else {
                             Text(verbatim: URL(fileURLWithPath: viewModel.sshKeyPath).lastPathComponent)
                         }

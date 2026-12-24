@@ -94,7 +94,7 @@ struct JumpHostEditorView: View {
                         showKeyImporter = true
                     } label: {
                         HStack {
-                            Text("Select Private Key")
+                            Text("Select Private Key…")
                             Spacer()
                             Image(systemName: "folder")
                         }

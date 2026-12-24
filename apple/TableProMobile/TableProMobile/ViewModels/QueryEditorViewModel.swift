@@ -100,13 +100,21 @@ final class QueryEditorViewModel {
         let shown = buffer.count
         switch truncationReason {
         case .rowCap:
-            return String(format: String(localized: "Showing the first %d rows. Add LIMIT to fetch more."), shown)
+            return CountText.plural(String(localized: "Showing the first %d rows. Add LIMIT to fetch more."), shown)
         case .memoryPressure:
-            return String(format: String(localized: "Stopped at %d rows to stay within memory limits. Add LIMIT to fetch fewer."), shown)
+            return shown == 1
+                ? String(localized: "Stopped at 1 row to stay within memory limits. Add LIMIT to fetch fewer.")
+                : CountText.plural(
+                    String(localized: "Stopped at %d rows to stay within memory limits. Add LIMIT to fetch fewer."), shown
+                )
         case .cancelled:
-            return String(format: String(localized: "Stopped. Showing %d rows."), shown)
+            return shown == 1
+                ? String(localized: "Stopped. Showing 1 row.")
+                : CountText.plural(String(localized: "Stopped. Showing %d rows."), shown)
         case .driverLimit:
-            return String(format: String(localized: "The database limited the result. Showing %d rows."), shown)
+            return shown == 1
+                ? String(localized: "The database limited the result. Showing 1 row.")
+                : CountText.plural(String(localized: "The database limited the result. Showing %d rows."), shown)
         }
     }
 
@@ -188,7 +196,7 @@ final class QueryEditorViewModel {
     }
 
     var progressMessage: String {
-        guard requestCount > 1 else { return String(localized: "Executing...") }
+        guard requestCount > 1 else { return String(localized: "Running query…") }
         switch unitKind {
         case .statement:
             return String(format: String(localized: "Running statement %1$d of %2$d"), currentRequest, requestCount)
@@ -200,12 +208,12 @@ final class QueryEditorViewModel {
     /// The result of a statement that returns no rows: what it changed, or that it ran.
     var commandMessage: String {
         if rowsAffectedTotal > 0 {
-            return String(format: String(localized: "%d row(s) affected"), rowsAffectedTotal)
+            return CountText.rowsAffected(rowsAffectedTotal)
         }
         if let statusMessage, !statusMessage.isEmpty {
             return statusMessage
         }
-        return String(localized: "Query executed successfully")
+        return String(localized: "Query ran successfully")
     }
 
     /// Only the last request's result is on screen, so a script that ran to the end says how many ran before it.

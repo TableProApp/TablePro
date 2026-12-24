@@ -65,7 +65,7 @@ struct ConnectionLostBanner: View {
                 Task { await coordinator.reconnect() }
             }
             if let onEditConnection {
-                Button("Edit Connection", action: onEditConnection)
+                Button("Edit Connection…", action: onEditConnection)
             }
             if error.localNetwork != nil {
                 OpenSettingsButton()

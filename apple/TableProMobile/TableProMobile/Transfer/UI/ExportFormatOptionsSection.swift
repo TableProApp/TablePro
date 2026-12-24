@@ -53,8 +53,8 @@ private struct CSVExportOptionsForm: View {
                 }
             }
             .pickerStyle(.menu)
-            Toggle("Put field names in the first row", isOn: $plugin.settings.includeFieldNames)
-            Toggle("Convert NULL to EMPTY", isOn: $plugin.settings.convertNullToEmpty)
+            Toggle("Include column headers", isOn: $plugin.settings.includeFieldNames)
+            Toggle("Convert NULL to empty", isOn: $plugin.settings.convertNullToEmpty)
             Toggle("Convert line break to space", isOn: $plugin.settings.convertLineBreakToSpace)
         } header: {
             Text("CSV")

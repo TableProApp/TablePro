@@ -347,7 +347,7 @@ struct QueryEditorView: View {
                 presenting: pendingQuery
             ) { pending in
                 if pending.writes {
-                    Button(String(localized: "Execute"), role: .destructive) { runConfirmed(pending) }
+                    Button(String(localized: "Run"), role: .destructive) { runConfirmed(pending) }
                 } else {
                     Button(String(localized: "Run")) { runConfirmed(pending) }
                 }
@@ -588,13 +588,13 @@ struct QueryEditorView: View {
             } else if isExecuting, let startTime = executionStartTime {
                 TimelineView(.periodic(from: startTime, by: 0.1)) { context in
                     let elapsed = context.date.timeIntervalSince(startTime)
-                    Text(String(format: "%.1fs", elapsed))
+                    Text(verbatim: CountText.elapsed(elapsed))
                 }
             } else if let time = executionTime {
                 if resultRowCount > 0 {
-                    Text("\(resultRowCount) rows in \(String(format: "%.1fms", time * 1_000))")
+                    Text(verbatim: CountText.rows(resultRowCount, took: time))
                 } else {
-                    Text(String(format: "%.1fms", time * 1_000))
+                    Text(verbatim: CountText.duration(time))
                 }
             }
         }
@@ -1100,7 +1100,7 @@ struct QueryEditorView: View {
             Button(role: .destructive) {
                 showClearConfirmation = true
             } label: {
-                Label("Clear Query", systemImage: "trash")
+                Label("Clear Query…", systemImage: "trash")
             }
 
             // The run bar offers it only on an empty editor; here it adds after the text already written.

@@ -65,7 +65,7 @@ struct SavedQueryListView: View {
                 Button {
                     route = .newFolder(parentId: nil)
                 } label: {
-                    Label("New Folder", systemImage: "folder.badge.plus")
+                    Label("New Folder…", systemImage: "folder.badge.plus")
                 }
                 .disabled(appState.savedQueries.status != .ready)
             }
@@ -175,7 +175,7 @@ struct SavedQueryListView: View {
         Button(role: .destructive) {
             queryPendingDeletion = query
         } label: {
-            Label("Delete", systemImage: "trash")
+            Label("Delete…", systemImage: "trash")
         }
     }
 
@@ -214,7 +214,7 @@ struct SavedQueryListView: View {
         Button {
             route = .newFolder(parentId: folder.id)
         } label: {
-            Label("New Subfolder", systemImage: "folder.badge.plus")
+            Label("New Subfolder…", systemImage: "folder.badge.plus")
         }
         Divider()
         RenameButton()
@@ -228,7 +228,7 @@ struct SavedQueryListView: View {
         Button(role: .destructive) {
             folderPendingDeletion = folder
         } label: {
-            Label("Delete Folder", systemImage: "trash")
+            Label("Delete Folder…", systemImage: "trash")
         }
     }
 

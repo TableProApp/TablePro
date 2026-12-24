@@ -130,7 +130,7 @@ struct MobileConnectionImportSheet: View {
                 Text(failure.message)
             } actions: {
                 if failure.isInFile {
-                    Button("Choose Another File") { isChoosingFile = true }
+                    Button("Choose Another File…") { isChoosingFile = true }
                         .mainActionButton()
                 }
             }

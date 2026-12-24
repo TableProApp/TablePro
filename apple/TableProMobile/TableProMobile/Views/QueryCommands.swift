@@ -221,14 +221,14 @@ struct QueryCommands: Commands {
             Divider()
             Button("Save Query…") { editor?.save() }
                 .disabled(!(editor?.canSave ?? false))
-            Button("Clear Query") { editor?.clear() }
+            Button("Clear Query…") { editor?.clear() }
                 .disabled(editor == nil)
         }
         CommandMenu("Data") {
-            Button("Add Row") { table?.addRow() }
+            Button("Add Row…") { table?.addRow() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(!(table?.canAddRow ?? false))
-            Button("Delete Row") { table?.deleteSelection() }
+            Button("Delete Row…") { table?.deleteSelection() }
                 .keyboardShortcut(.delete, modifiers: .command)
                 .disabled(!(table?.canDeleteSelection ?? false))
             Divider()

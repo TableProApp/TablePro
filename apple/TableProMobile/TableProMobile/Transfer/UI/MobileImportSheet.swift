@@ -154,7 +154,7 @@ private struct UnsupportedImportFileView: View {
                 ))
             } actions: {
                 if let chooseAnotherFile {
-                    Button("Choose Another File", action: chooseAnotherFile)
+                    Button("Choose Another File…", action: chooseAnotherFile)
                         .mainActionButton()
                 }
             }
@@ -284,7 +284,7 @@ private struct ImportRunStateView: View {
         case .chooseAnotherFile:
             if let chooseAnotherFile {
                 Section {
-                    Button("Choose Another File", action: chooseAnotherFile)
+                    Button("Choose Another File…", action: chooseAnotherFile)
                 }
             }
         case nil:

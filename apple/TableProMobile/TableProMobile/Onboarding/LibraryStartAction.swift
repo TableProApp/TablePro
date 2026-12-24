@@ -10,8 +10,8 @@ nonisolated enum LibraryStartAction: Hashable, Sendable {
     var title: LocalizedStringResource {
         switch self {
         case .turnOnICloud: "Turn On iCloud Sync"
-        case .importConnections: "Import Connections"
-        case .addConnection: "Add Connection"
+        case .importConnections: "Import Connections…"
+        case .addConnection: "New Connection…"
         case .openSample: "Open Sample Database"
         }
     }
