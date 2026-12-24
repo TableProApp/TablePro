@@ -323,7 +323,7 @@ struct ConnectionFormView: View {
 
             // A new connection chose its engine on the step before; Back returns there.
             if viewModel.isEditing, DatabaseType.mobileSupportedTypes.contains(viewModel.type) {
-                Picker("Database Type", selection: $viewModel.type) {
+                Picker(selection: $viewModel.type) {
                     ForEach(DatabaseType.mobileSupportedTypes, id: \.rawValue) { dbType in
                         Label {
                             Text(dbType.mobileDisplayName)
@@ -336,6 +336,11 @@ struct ConnectionFormView: View {
                         }
                         .tag(dbType)
                     }
+                } label: {
+                    Text("Database Type")
+                } currentValueLabel: {
+                    // Without the icon, which a menu's closed button draws right against the name.
+                    Text(verbatim: viewModel.type.mobileDisplayName)
                 }
             } else if viewModel.isEditing {
                 LabeledContent("Database Type", value: viewModel.type.mobileDisplayName)

@@ -78,6 +78,7 @@ final class ScenePresenter {
     // The column a collapsed split view shows; the split view writes it back as the person navigates. Side by side it is
     // the column last used, which Find searches.
     var compactColumn: NavigationSplitViewColumn = .sidebar
+    var isCollapsed = false
     // Side by side, the library shows until a connection opens; after that the split view fits the columns to its width.
     // The split view writes back what it shows, so this reads `.doubleColumn` once a portrait iPad has launched.
     var columnVisibility: NavigationSplitViewVisibility = .all
@@ -200,8 +201,10 @@ final class ScenePresenter {
         compactColumn = .detail
     }
 
+    // Collapsed, only the split view knows which column shows: a screen on its way out would claim its column again, and
+    // asking for that column later would then push nothing.
     func noteUse(of column: NavigationSplitViewColumn) {
-        guard compactColumn != column else { return }
+        guard !isCollapsed, compactColumn != column else { return }
         compactColumn = column
     }
 

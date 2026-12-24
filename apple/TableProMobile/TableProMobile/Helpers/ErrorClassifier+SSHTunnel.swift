@@ -11,12 +11,14 @@ nonisolated extension ErrorClassifier {
         case .usernameMissing:
             return tunnelFailed(
                 error,
-                recovery: String(localized: "Edit the connection and enter the username under SSH Server or Jump Hosts.")
+                recovery: String(localized: "Edit the connection and enter the username under SSH Server or Jump Hosts."),
+                opensEditor: true
             )
         case .jumpHostNeedsKey, .jumpHostSharedKeyMissing:
             return tunnelFailed(
                 error,
-                recovery: String(localized: "Edit the connection and set a key for this jump host under Jump Hosts.")
+                recovery: String(localized: "Edit the connection and set a key for this jump host under Jump Hosts."),
+                opensEditor: true
             )
         case .jumpHostFailed:
             return tunnelFailed(
@@ -51,12 +53,14 @@ nonisolated extension ErrorClassifier {
         case .passphraseRequired:
             return signInRejected(
                 error,
-                recovery: String(localized: "Edit the connection and enter the key's passphrase under Private Key.")
+                recovery: String(localized: "Edit the connection and enter the key's passphrase under Private Key."),
+                opensEditor: true
             )
         case .passphraseIncorrect:
             return signInRejected(
                 error,
-                recovery: String(localized: "Edit the connection and check the key's passphrase under Private Key.")
+                recovery: String(localized: "Edit the connection and check the key's passphrase under Private Key."),
+                opensEditor: true
             )
         case .connectionFailed, .handshakeFailed, .authenticationFailed, .noAvailablePort, .channelOpenFailed,
              .hostKeyRejected, .hostKeyUnverified, .tunnelClosed:
@@ -64,13 +68,14 @@ nonisolated extension ErrorClassifier {
         }
     }
 
-    private static func tunnelFailed(_ error: SSHTunnelError, recovery: String) -> AppError {
+    private static func tunnelFailed(_ error: SSHTunnelError, recovery: String, opensEditor: Bool = false) -> AppError {
         AppError(
             category: .ssh,
             title: String(localized: "SSH Tunnel Failed"),
             message: error.localizedDescription,
             recovery: recovery,
-            underlying: error
+            underlying: error,
+            opensEditor: opensEditor
         )
     }
 
@@ -84,13 +89,14 @@ nonisolated extension ErrorClassifier {
         )
     }
 
-    private static func signInRejected(_ error: SSHTunnelError, recovery: String) -> AppError {
+    private static func signInRejected(_ error: SSHTunnelError, recovery: String, opensEditor: Bool = false) -> AppError {
         AppError(
             category: .auth,
             title: String(localized: "SSH Authentication Failed"),
             message: error.localizedDescription,
             recovery: recovery,
-            underlying: error
+            underlying: error,
+            opensEditor: opensEditor
         )
     }
 }

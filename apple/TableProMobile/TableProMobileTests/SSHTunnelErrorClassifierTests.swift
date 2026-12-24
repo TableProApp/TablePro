@@ -117,6 +117,30 @@ struct SSHTunnelErrorClassifierTests {
         #expect(error.recovery == String(localized: "Open this connection in TablePro and connect from there to answer the question."))
     }
 
+    @Test("What only the connection form can fix offers Edit Connection first", arguments: [
+        SSHTunnelError.usernameMissing(host: "bastion.internal"),
+        .jumpHostNeedsKey(host: "bastion.internal"),
+        .jumpHostSharedKeyMissing(host: "bastion.internal"),
+        .passphraseRequired,
+        .passphraseIncorrect,
+    ])
+    func formOnlyFailuresOfferTheFormFirst(failure: SSHTunnelError) {
+        let error = ErrorClassifier.classify(failure, context: Self.context)
+
+        #expect(ErrorRecoveryAction.actions(for: error, canRetry: true, canEdit: true).first == .editConnection)
+    }
+
+    @Test("What can pass on its own offers Try Again first", arguments: [
+        SSHTunnelError.jumpHostFailed(host: "bastion.internal", reason: "Connection timed out"),
+        .jumpHostKeysUnreadable("The device is locked."),
+        .verificationCodeRejected,
+    ])
+    func passingFailuresOfferRetryFirst(failure: SSHTunnelError) {
+        let error = ErrorClassifier.classify(failure, context: Self.context)
+
+        #expect(ErrorRecoveryAction.actions(for: error, canRetry: true, canEdit: true).first == .retry)
+    }
+
     @Test("A missing passphrase names the key's passphrase")
     func missingPassphrase() {
         let error = ErrorClassifier.classify(SSHTunnelError.passphraseRequired, context: Self.context)
