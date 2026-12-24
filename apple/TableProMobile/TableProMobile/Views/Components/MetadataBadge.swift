@@ -12,7 +12,7 @@ struct MetadataBadge: View {
         Text(verbatim: text)
             .font(.caption2)
             .fontWeight(.medium)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.secondary)
             .lineLimit(1)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }

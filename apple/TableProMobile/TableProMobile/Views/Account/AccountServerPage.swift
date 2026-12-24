@@ -24,7 +24,7 @@ struct AccountServerPage: View {
                         }
                     } label: {
                         Text(verbatim: defaultHost)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.primary)
                     }
                 }
                 .disabled(account.isBusy)

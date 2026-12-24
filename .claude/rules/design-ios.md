@@ -20,6 +20,7 @@ Use the SwiftUI control as Apple documents it. When you're not sure, open the cl
 - **A swipe or a long press is never the only way.** The same command has a button, a menu item or an Edit mode.
 - **A choice about something the person just asked for** is a `confirmationDialog`, with the destructive button first. An alert is for something they didn't expect.
 - **A sheet with unsaved changes** asks before it closes, on a swipe too. It has Cancel, and a button that names what it does.
+- **In a button's label and in a section's header, write `Color.secondary`**, not `.secondary`. The short form fades the color around it, which is already blue or gray.
 - **A field asks for the keyboard that fits it**, and capitals and correction are off for names, hosts and SQL.
 
 ## Messages

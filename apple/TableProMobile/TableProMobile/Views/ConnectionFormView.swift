@@ -477,7 +477,7 @@ struct ConnectionFormView: View {
                 viewModel.clearSelectedFile()
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }

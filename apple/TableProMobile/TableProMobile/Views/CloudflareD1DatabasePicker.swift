@@ -114,7 +114,7 @@ struct CloudflareD1DatabasePicker: View {
                         .foregroundStyle(Color.primary)
                     Text(verbatim: database.uuid)
                         .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }

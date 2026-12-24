@@ -25,7 +25,7 @@ struct ProjectManagementView: View {
                             Text(verbatim: project.name)
                                 .foregroundStyle(.primary)
                             Spacer()
-                            Text("\(counts[project.id] ?? 0)")
+                            Text(verbatim: TagRow.usage(connectionCount: counts[project.id] ?? 0))
                                 .foregroundStyle(.secondary)
                                 .font(.subheadline)
                         }

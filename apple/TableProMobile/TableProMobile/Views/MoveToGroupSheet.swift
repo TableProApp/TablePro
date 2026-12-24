@@ -90,7 +90,7 @@ struct MoveToGroupSheet: View {
                     .foregroundStyle(color == .none ? Color.secondary : ConnectionColorPicker.swiftUIColor(for: color))
                     .accessibilityHidden(true)
                 Text(title)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.primary)
                 Spacer()
                 if isCurrent {
                     Image(systemName: "checkmark")
