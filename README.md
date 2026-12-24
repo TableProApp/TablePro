@@ -5,7 +5,7 @@
 <h1 align="center">TablePro</h1>
 
 <p align="center">
-  Native database apps for macOS, iPhone, iPad and Linux.<br>
+  Native database apps for macOS, Windows, Linux, iPhone and iPad.<br>
   Free and open source.
 </p>
 
@@ -47,7 +47,7 @@ TablePro is what I wanted TablePlus to be: native, fast, open source.
 
 TablePro is a free, open-source database client with a native app for each platform. Browse data, write queries and edit rows in SQL and NoSQL databases.
 
-Apple apps use Swift and native frameworks. Linux uses Rust, GTK 4 and libadwaita. Windows uses C# and WinUI 3 and is in development. Linux and Windows build on the shared Rust core, and the Apple apps are moving to it.
+Apple apps use Swift and native frameworks. Linux uses Rust, GTK 4 and libadwaita. Windows uses C# and WinUI 3. Linux and Windows build on the shared Rust core, and the Apple apps are moving to it.
 
 ## Why TablePro
 
@@ -66,7 +66,7 @@ TablePro is the missing fourth: native on every platform, multi-database, and op
 | macOS 13+ | Stable | `brew install --cask tablepro` or [GitHub Releases](https://github.com/TableProApp/TablePro/releases) |
 | iPhone / iPad, iOS / iPadOS 18+ | Stable | [iPhone and iPad guide](https://docs.tablepro.app/ios) |
 | Linux, amd64 / arm64 | Stable | [Ubuntu PPA, Fedora COPR or Flatpak repository](https://docs.tablepro.app/linux/install) |
-| Windows | In development | [Source and build guide](windows/CONTRIBUTING.md) |
+| Windows 10 (1809)+, x64 / Arm64 | Stable | [Microsoft Store](https://apps.microsoft.com/detail/9NP29CB9L13X) |
 
 Linux native packages need GNOME 50 libraries: Ubuntu 26.04 / 26.10 uses `ppa:tablepro/tablepro`, and Fedora 44 / 45 uses `@tablepro/tablepro`. Other distributions use the Flatpak repository. Follow the [Linux install guide](https://docs.tablepro.app/linux/install) for setup and updates. Packages are also on [GitHub Releases](https://github.com/TableProApp/TablePro/releases).
 
@@ -79,23 +79,23 @@ Support differs by platform. The linked guides own the full lists and limits.
 | macOS | PostgreSQL, MySQL, MariaDB, SQLite, Redis, MongoDB, SQL Server and more. Built-in drivers and signed plugins; see the [database catalog](https://tablepro.app/databases) and [plugin guide](https://docs.tablepro.app/features/plugins). |
 | iPhone / iPad | Includes PostgreSQL, MySQL, MariaDB, SQLite, DuckDB, Redis, MongoDB and SQL Server. Drivers ship with the app; see [mobile database support](https://docs.tablepro.app/ios#supported-databases). |
 | Linux | 11 engines: PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis and MongoDB. See [supported servers and versions](linux/README.md#supported-servers). |
-| Windows | In development over the [shared core's drivers](core/ARCHITECTURE.md#crate-layout). No released app yet. |
+| Windows | PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis, Valkey, MongoDB and SAP HANA. See [what works with each](https://docs.tablepro.app/windows/connections#which-databases-work). |
 
 ## Features
 
 - Query editors, data browsing and row editing.
 - SSH tunnels and SSL/TLS connections.
 - Saved queries and query history.
-- On Mac and Linux: autocomplete, multi-cursor editing and Vim mode.
+- On Mac, Windows and Linux: autocomplete, multi-cursor editing and Vim mode.
 - On Mac: split panes and driver plugins.
-- On Mac and Linux: AI assistance with your own provider or Ollama, and an MCP server for local clients.
+- On Mac, Windows and Linux: AI assistance with your own provider or Ollama, and an MCP server for local clients.
 - On iPhone and iPad: browse and edit data, with optional iCloud sync for connections and saved queries.
 
-See the [Mac feature guide](https://docs.tablepro.app/features/overview), [Linux guide](linux/README.md) and [iPhone and iPad guide](https://docs.tablepro.app/ios) for what each app supports.
+See the [Mac feature guide](https://docs.tablepro.app/features/overview), [Windows guide](https://docs.tablepro.app/windows/quickstart), [Linux guide](linux/README.md) and [iPhone and iPad guide](https://docs.tablepro.app/ios) for what each app supports.
 
 ## Free and paid
 
-The database tools above are free on every supported database, with no trial period or time limit. Pro and Team add paid features on the Mac. Linux uses the same plans and account; a license covers up to 3 computers, Mac or Linux. Features differ by platform: see [plans and prices](https://tablepro.app/pricing) and [Linux accounts](linux/README.md#tablepro-account). The iPhone and iPad app needs no license.
+The database tools above are free on every supported database, with no trial period or time limit. Pro and Team add paid features on Mac and Windows. Linux uses the same plans and account; a license covers up to 3 computers, whether Mac, Windows or Linux. Features differ by platform: see [plans and prices](https://tablepro.app/pricing) and [Linux accounts](linux/README.md#tablepro-account). The iPhone and iPad app needs no license.
 
 ## Build and contribute
 
