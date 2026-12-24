@@ -472,7 +472,7 @@ final class TableHealthViewModel: ObservableObject {
         )
     }
 
-    // One fix as it is; several as the script, so the preview, Copy and Open in Editor show the same text.
+    // One fix as it is; several as the script, so the preview, Copy and Open in New Tab show the same text.
     func fixText(for findings: [TableHealthFinding], databaseType: DatabaseType) -> String? {
         let fixes = findings.filter(Self.hasFix)
         if fixes.count == 1 { return fixes[0].fixSQL }

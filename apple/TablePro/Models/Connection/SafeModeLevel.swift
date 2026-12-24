@@ -100,4 +100,13 @@ internal extension SafeModeLevel {
     init(_ presentation: SafeModePresentation) {
         self = SafeModeLevel(rawValue: presentation.storedValue) ?? .readOnly
     }
+
+    // The switch's one name, in the Safe Mode menu and in the connection editor.
+    static var everyStatementTitle: String {
+        String(localized: "Ask for Every Statement")
+    }
+
+    static var everyStatementDetail: String {
+        String(localized: "Not only for changes.")
+    }
 }

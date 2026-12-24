@@ -196,7 +196,7 @@ internal final class SetupGuideModel: ObservableObject {
         case .sample: String(localized: "Open Sample")
         case .newConnection: String(localized: "Add Connection")
         case .handOff(.open): String(localized: "Open Connection")
-        case .handOff(.select): String(localized: "Show Connections")
+        case .handOff(.select): String(localized: "Manage Connections")
         case .handOff(.stay), .command: String(localized: "Done")
         }
     }

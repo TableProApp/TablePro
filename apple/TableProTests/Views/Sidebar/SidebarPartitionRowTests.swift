@@ -66,6 +66,12 @@ struct SidebarPartitionRowTests {
         #expect(label.contains("3 partitions"))
     }
 
+    @Test("A table with one partition says so in the singular")
+    func onePartitionIsSingular() {
+        #expect(SidebarPartitionRow.tableAccessibilitySuffix(partitionCount: 1) == "1 partition")
+        #expect(SidebarPartitionRow.tableAccessibilitySuffix(partitionCount: 2) == "2 partitions")
+    }
+
     @Test("A table the engine reports no count for gains no partition clause")
     func tableLabelOmitsAbsentCount() {
         let table = TableInfo(name: "orders", type: .table, rowCount: nil, schema: "public")

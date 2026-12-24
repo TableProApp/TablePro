@@ -112,7 +112,7 @@ struct RewindReviewSheet: View {
 
     private var countSummary: String {
         if plan.skippedCount == 0 {
-            return String(format: String(localized: "%d rows will be restored"), plan.restorableCount)
+            return ItemCountPhrase.rowsToRestore(plan.restorableCount)
         }
         return String(
             format: String(localized: "%1$d will be restored, %2$d left alone"),

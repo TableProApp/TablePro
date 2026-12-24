@@ -13,7 +13,7 @@ struct AIChatInsertQueryTests {
 
         coordinator.tabManager.addTab(databaseName: "db")
 
-        #expect(coordinator.aiInsertReusesSelectedQueryTab == true)
+        #expect(coordinator.isSelectedQueryTabEmpty == true)
     }
 
     @Test("Does not reuse a query tab that already has content")
@@ -24,7 +24,7 @@ struct AIChatInsertQueryTests {
 
         coordinator.tabManager.addTab(initialQuery: "SELECT 1", databaseName: "db")
 
-        #expect(coordinator.aiInsertReusesSelectedQueryTab == false)
+        #expect(coordinator.isSelectedQueryTabEmpty == false)
     }
 
     @Test("Does not reuse a table tab")
@@ -35,7 +35,7 @@ struct AIChatInsertQueryTests {
 
         try coordinator.tabManager.addTableTab(tableName: "users", databaseType: .mysql, databaseName: "db")
 
-        #expect(coordinator.aiInsertReusesSelectedQueryTab == false)
+        #expect(coordinator.isSelectedQueryTabEmpty == false)
     }
 
     @Test("Insert fills an empty query tab in place")

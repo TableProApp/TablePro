@@ -44,7 +44,7 @@ struct TableHealthPreviewPane: View {
                     if let fix { ClipboardService.shared.writeText(fix) }
                 }
                 .disabled(fix == nil)
-                Button(String(localized: "Open in Editor")) {
+                Button(String(localized: "Open in New Tab")) {
                     if let fix { actions.openInEditor(fix) }
                 }
                 .disabled(fix == nil)
@@ -168,7 +168,7 @@ struct TableHealthPreviewPane: View {
                     if let script { ClipboardService.shared.writeText(script) }
                 }
                 .disabled(script == nil)
-                Button(String(localized: "Open in Editor")) {
+                Button(String(localized: "Open in New Tab")) {
                     if let script { actions.openInEditor(script) }
                 }
                 .disabled(script == nil)

@@ -86,6 +86,20 @@ class CopyRuleTests(unittest.TestCase):
         self.assertEqual(check.copy_offences("The export failed."), [])
         self.assertEqual(check.copy_offences("Could not export the schema"), [])
 
+    def test_a_count_has_words_for_one(self) -> None:
+        def flags(strings: dict) -> bool:
+            return any("words for one" in line for line in check.offenders("TablePro", {"sourceLanguage": "en", "strings": strings}))
+
+        plural = {"localizations": {"en": {"variations": {"plural": {}}}}}
+        self.assertTrue(flags({"%d messages": {}}))
+        self.assertTrue(flags({"…and %d more lines": {}, "1 more line": {}}))
+        self.assertFalse(flags({"%d messages": {}, "1 message": {}}))
+        self.assertFalse(flags({"%lld loaded queries.": {}, "1 loaded query.": {}}))
+        self.assertFalse(flags({"%lld matches": {}, "1 match": {}}))
+        self.assertFalse(flags({"%d changes": plural}))
+        self.assertFalse(flags({"%d messages": {"extractionState": "stale"}}))
+        self.assertFalse(flags({"Stopped after %d seconds, the query timeout": {}}))
+
     def test_stale_keys_are_skipped(self) -> None:
         payload = {"sourceLanguage": "en", "strings": {"Export Failed": {"extractionState": "stale"}}}
         self.assertEqual(check.offenders("TablePro", payload), [])

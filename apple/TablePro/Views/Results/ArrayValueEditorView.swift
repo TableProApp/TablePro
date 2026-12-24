@@ -341,7 +341,7 @@ struct ArrayValueEditorView: View {
             ? (PostgresArrayLiteralCodec.parse(rawText, delimiter: delimiter)?.count ?? rows.count)
             : rows.count
         guard count > 0 else { return String(localized: "Empty array") }
-        return String(format: String(localized: "%d elements"), count)
+        return ItemCountPhrase.elements(count)
     }
 
     private func commitAndDismiss() {

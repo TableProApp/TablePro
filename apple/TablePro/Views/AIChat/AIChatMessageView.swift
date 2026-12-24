@@ -195,7 +195,7 @@ struct AIChatMessageView: View, Equatable {
     private var toolLimitPauseRow: some View {
         if let onContinue, let onAdjustToolLimit, let pausedToolCallCount {
             VStack(alignment: .leading, spacing: 6) {
-                Label(pausedDescription(count: pausedToolCallCount), systemImage: "pause.circle")
+                Label(ItemCountPhrase.pausedAfterToolCalls(pausedToolCallCount), systemImage: "pause.circle")
                     .foregroundStyle(.secondary)
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
@@ -212,10 +212,6 @@ struct AIChatMessageView: View, Equatable {
             .padding(.horizontal, 8)
             .padding(.top, 2)
         }
-    }
-
-    private func pausedDescription(count: Int) -> String {
-        String(format: String(localized: "Paused after %d tool calls."), count)
     }
 
     @ViewBuilder

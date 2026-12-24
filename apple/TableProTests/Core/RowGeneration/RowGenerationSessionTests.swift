@@ -316,7 +316,7 @@ struct RowGenerationSessionTests {
         #expect(unconfirmed.actions.isEmpty)
     }
 
-    @Test("Open in Query Editor hands over the statements, and only up to its row limit")
+    @Test("Open in New Tab hands over the statements, and only up to its row limit")
     func scriptGoesToTheEditor() async throws {
         var opened: String?
         let session = await makeSession(RecordingRowSource(table: Self.table)) { opened = $0 }

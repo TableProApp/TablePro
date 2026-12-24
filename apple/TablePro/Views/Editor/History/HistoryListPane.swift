@@ -22,7 +22,7 @@ struct HistoryListPane: View {
         }
     }
 
-    // A history is read by arrowing through it, so the list owns the keyboard: Return loads the query and
+    // A history is read by arrowing through it, so the list owns the keyboard: Return opens the query and
     // Command-Return runs it, as in the spec for every navigator that holds SQL.
     private var entryList: some View {
         FieldDrivenList(
@@ -133,7 +133,7 @@ struct HistoryListPane: View {
 
     private func menuItems(for ids: Set<UUID>) -> [FieldDrivenMenuItem] {
         guard let id = ids.first, let entry = entry(id) else { return [] }
-        var items = [FieldDrivenMenuItem(title: String(localized: "Load in Editor")) { actions.load(entry) }]
+        var items = [FieldDrivenMenuItem(title: String(localized: "Open in New Tab")) { actions.load(entry) }]
         if actions.canRun(entry) {
             items.append(FieldDrivenMenuItem(title: String(localized: "Run in New Tab")) { actions.runInNewTab(entry) })
         }

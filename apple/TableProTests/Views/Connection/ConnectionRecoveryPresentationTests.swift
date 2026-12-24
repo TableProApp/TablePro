@@ -117,7 +117,7 @@ struct ConnectionRecoveryPresentationTests {
         #expect(ConnectionUnavailableView.offersRetry(for: reason))
         #expect(
             ConnectionUnavailableView.headline(for: reason, connectionName: "Shop")
-                == String(format: String(localized: "Could not connect to %@"), "Shop")
+                == String(format: String(localized: "Couldn't Connect to “%@”"), "Shop")
         )
         #expect(ConnectionUnavailableView.symbolName(for: reason) == "exclamationmark.triangle")
     }
@@ -141,7 +141,7 @@ struct ConnectionRecoveryPresentationTests {
         )
         #expect(
             ConnectionUnavailableView.headline(for: .failed(Self.failure), connectionName: "Prod")
-                == String(format: String(localized: "Could not connect to %@"), "Prod")
+                == String(format: String(localized: "Couldn't Connect to “%@”"), "Prod")
         )
     }
 

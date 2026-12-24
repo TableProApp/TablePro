@@ -56,7 +56,7 @@ internal struct DatabaseSearchTableListView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let message):
             UnavailableStateView {
-                Label(String(localized: "Cannot Read the Tables"), systemImage: "exclamationmark.triangle")
+                Label(String(localized: "Couldn't Load Tables"), systemImage: "exclamationmark.triangle")
             } description: {
                 RevealedTextView(message)
             } actions: {

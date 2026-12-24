@@ -38,13 +38,13 @@ extension MainContentCoordinator {
         return .focusedElsewhere
     }
 
-    var aiInsertReusesSelectedQueryTab: Bool {
+    var isSelectedQueryTabEmpty: Bool {
         guard let (tab, _) = tabManager.selectedTabAndIndex, tab.tabType == .query else { return false }
         return tab.content.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     func insertQueryFromAI(_ query: String) {
-        if aiInsertReusesSelectedQueryTab, let (tab, tabIndex) = tabManager.selectedTabAndIndex {
+        if isSelectedQueryTabEmpty, let (tab, tabIndex) = tabManager.selectedTabAndIndex {
             replaceQueryText(inTab: tab.id, with: query)
             tabManager.mutate(at: tabIndex) { $0.hasUserInteraction = true }
         } else if tabManager.tabs.isEmpty {

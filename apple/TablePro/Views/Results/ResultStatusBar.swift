@@ -93,7 +93,7 @@ struct ResultStatusBar: View {
     @ViewBuilder
     private var readoutSentence: some View {
         if model.controls.showsLoadingMore {
-            StatusLine(String(localized: "Loading…"))
+            StatusLine(String(localized: "Loading more rows…"))
         } else if model.readoutOffers.isEmpty {
             ResultStatusReadoutView(readout: model.readout, showsLoadingIndicator: !executionOwnsSpinner)
         } else {

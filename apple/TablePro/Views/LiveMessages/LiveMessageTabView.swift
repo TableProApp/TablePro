@@ -153,7 +153,7 @@ internal struct LiveMessageTabView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            Text(String(format: String(localized: "%d messages"), controller.shown.count))
+            Text(ItemCountPhrase.messages(controller.shown.count))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()

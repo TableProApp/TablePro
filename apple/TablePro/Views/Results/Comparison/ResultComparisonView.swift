@@ -88,7 +88,7 @@ internal struct ResultComparisonView: View {
                 .gridStandInBackground()
         case .failed(let message):
             StatePane(.unavailable(PaneState.Unavailable(
-                title: String(localized: "Cannot Compare"),
+                title: String(localized: "Couldn't Compare"),
                 message: message,
                 systemImage: "exclamationmark.triangle",
                 action: PaneAction(String(localized: "Match Whole Rows")) { model.matchWholeRows() }

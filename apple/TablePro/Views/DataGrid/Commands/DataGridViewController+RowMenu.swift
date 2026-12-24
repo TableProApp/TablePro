@@ -116,13 +116,13 @@ extension DataGridViewController {
         if commands.canCopyAsInsert(scope) {
             submenu.addItem(.separator())
             submenu.addItem(menuItem(
-                String(localized: "INSERT Statement(s)"),
+                String(localized: "INSERT Statements"),
                 #selector(GridCopyCommandResponding.copyRowsAsInsertStatements(_:)),
                 context
             ))
             if commands.canCopyAsUpdate(scope) {
                 submenu.addItem(menuItem(
-                    String(localized: "UPDATE Statement(s)"),
+                    String(localized: "UPDATE Statements"),
                     #selector(GridCopyCommandResponding.copyRowsAsUpdateStatements(_:)),
                     context
                 ))

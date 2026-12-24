@@ -175,7 +175,7 @@ struct QuickSwitcherPanelContent: View {
         } else if viewModel.isLoadingResults {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Loading…").foregroundStyle(.secondary)
+                Text("Loading results…").foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 20)

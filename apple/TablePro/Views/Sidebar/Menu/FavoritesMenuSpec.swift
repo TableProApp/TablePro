@@ -197,7 +197,7 @@ internal enum FavoritesMenuSpec {
     ) -> [FavoritesMenuSection] {
         [
             FavoritesMenuSection([
-                .command(String(localized: "Open in Editor"), .openLinkedFavorite(favorite)),
+                .command(String(localized: "Open in New Tab"), .openLinkedFavorite(favorite)),
                 .command(String(localized: "Edit Metadata…"), .editLinkedMetadata(favorite))
             ]),
             FavoritesMenuSection(gitItems(favorite, gitState: gitState, folderGitState: folderGitState)),

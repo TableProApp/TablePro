@@ -20,7 +20,7 @@ internal struct JoinBuilderSheet: View {
             Button(String(localized: "Cancel")) { dismiss() }
                 .keyboardShortcut(.cancelAction)
                 .secondaryActionStyle()
-            Button(String(localized: "Open in Query Tab")) {
+            Button(String(localized: "Open in New Tab")) {
                 guard let sql = model.sql else { return }
                 onOpen(sql)
             }

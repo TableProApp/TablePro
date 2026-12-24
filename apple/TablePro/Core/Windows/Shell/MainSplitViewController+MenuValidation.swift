@@ -604,7 +604,7 @@ extension MainSplitViewController: NSMenuItemValidation {
     }
 
     // Fallback only: a focused editor or grid claims and validates Find itself, so this decides the result grid's find bar.
-    // Read-only code a tab shows needs no connection: Save As writes the text and Open in New Query Tab copies it.
+    // Read-only code a tab shows needs no connection: Save As writes the text and Open in New Tab copies it.
     private static func isFileCommandEnabled(_ selector: Selector, context: MenuValidationContext) -> Bool? {
         switch selector {
         case #selector(saveDocumentAs(_:)):

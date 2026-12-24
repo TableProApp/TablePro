@@ -86,7 +86,7 @@ struct ImportFromAppSourcePicker: View {
     // Apps on this Mac first; the ones not installed fold into one line under the list instead of dimmed rows.
     var body: some View {
         DialogScaffold(
-            String(localized: "Import from Other App"),
+            String(localized: "Import from Another App"),
             lead: String(localized: "Choose the app to read connections from.")
         ) {
             VStack(alignment: .leading, spacing: 10) {

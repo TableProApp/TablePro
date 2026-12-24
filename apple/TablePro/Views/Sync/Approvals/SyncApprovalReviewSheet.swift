@@ -104,7 +104,7 @@ internal struct SyncApprovalReviewSheet: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("sync-approvals-read-failed")
         } else if !model.hasRead {
-            ProgressView(String(localized: "Loading…"))
+            ProgressView(String(localized: "Loading changes…"))
                 .controlSize(.small)
                 .accessibilityIdentifier("sync-approvals-loading")
         } else {

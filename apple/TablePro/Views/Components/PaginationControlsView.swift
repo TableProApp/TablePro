@@ -150,7 +150,7 @@ struct PaginationControlsView: View {
         Divider()
 
         if showsPageNavigation {
-            Button(String(localized: "All rows…")) { callbacks.onShowAll() }
+            Button(String(localized: "All Rows…")) { callbacks.onShowAll() }
                 .disabled(!pagination.hasExactRowCount)
         }
         Button(String(localized: "Custom…")) {

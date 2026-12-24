@@ -107,7 +107,9 @@ struct DatabaseSwitcherList: View {
     @ViewBuilder
     private var content: some View {
         if viewModel.isLoading {
-            StatePane(.loading(PaneState.Loading(title: String(localized: "Loading…"))))
+            StatePane(.loading(PaneState.Loading(
+                title: String(format: String(localized: "Loading %@…"), containerNamePlural)
+            )))
                 .frame(height: DatabaseSwitcherSizing.stateHeight)
         } else if let error = viewModel.errorMessage {
             StatePane(.failed(PaneState.Failure(
@@ -124,7 +126,7 @@ struct DatabaseSwitcherList: View {
                 title: String(localized: "One Database per File"),
                 message: String(localized: "To open another file, use the Welcome window."),
                 systemImage: "doc",
-                action: PaneAction(String(localized: "Show Welcome Window"), identifier: "database-switcher-welcome") {
+                action: PaneAction(String(localized: "Manage Connections"), identifier: "database-switcher-welcome") {
                     dismiss()
                     WindowOpener.shared.openWelcome()
                 }
