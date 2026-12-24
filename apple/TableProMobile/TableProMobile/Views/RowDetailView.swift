@@ -65,7 +65,7 @@ struct RowDetailView: View {
         .holdsScene(withUnsavedChanges: viewModel.hasUnsavedEdits, using: hold)
         .modifier(RowDetailChrome(
             isBeside: beside != nil, isEditing: viewModel.isEditing,
-            title: beside == nil ? viewModel.table?.name ?? placeInPage : placeInPage,
+            title: beside == nil ? viewModel.table?.name ?? Self.rowTitle : Self.rowTitle,
             coordinator: coordinator, leading: leadingButton, actions: actionButtons,
             jsonViewerRoute: $jsonViewerRoute, fullValueRoute: $fullValueRoute, fullValue: fullValueScreen(_:)
         ))
@@ -111,9 +111,8 @@ struct RowDetailView: View {
         .environment(coordinator)
     }
 
-    private var placeInPage: String {
-        String.localizedStringWithFormat(String(localized: "Row %d of %d"), viewModel.currentIndex + 1, viewModel.rows.count)
-    }
+    // The row navigator at the foot says which row of the page it is.
+    private static let rowTitle = String(localized: "Row")
 
     @ViewBuilder
     private var actionButtons: some View {
@@ -299,24 +298,9 @@ struct RowDetailView: View {
                         }
                     }
                 } header: {
-                    HStack(spacing: 6) {
-                        if isPK {
-                            Image(systemName: "key.fill")
-                                .font(.caption2)
-                                .foregroundStyle(.orange)
-                        }
-                        Text(column.name)
-
-                        if viewModel.isEditing && !takesEdits {
-                            Text("Read-Only")
-                                .font(.caption2)
-                                .foregroundStyle(Color.secondary)
-                        }
-
-                        Spacer()
-
-                        MetadataBadge(column.typeName)
-                    }
+                    FieldHeader(
+                        column: column, isPrimaryKey: isPK, isReadOnly: viewModel.isEditing && !takesEdits
+                    )
                 }
             }
         }
@@ -466,6 +450,44 @@ struct RowDetailView: View {
     private func refused(_ error: any Error) {
         viewModel.operationError = ConnectionCoordinator.refusal(for: error)
         hapticError.toggle()
+    }
+}
+
+// The type goes under a name that would wrap beside it.
+private struct FieldHeader: View {
+    let column: ColumnInfo
+    let isPrimaryKey: Bool
+    let isReadOnly: Bool
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                name
+                Spacer()
+                MetadataBadge(column.typeName)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                name
+                MetadataBadge(column.typeName)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var name: some View {
+        HStack(spacing: 6) {
+            if isPrimaryKey {
+                Image(systemName: "key.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+            }
+            Text(column.name)
+            if isReadOnly {
+                Text("Read-Only")
+                    .font(.caption2)
+                    .foregroundStyle(Color.secondary)
+            }
+        }
     }
 }
 

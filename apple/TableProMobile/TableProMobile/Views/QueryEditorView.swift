@@ -1573,21 +1573,22 @@ fileprivate extension QueryEditorView {
         rowInspector.open(index, of: viewModel.window, makeDetail: resultRowDetail(index:))
     }
 
-    // The results sheet of a compact window pushes the row on its own stack; below the editor it opens beside both.
+    // The results sheet of a compact window pushes the row on its own stack. Below the editor it opens beside both, or
+    // over both where there is no room.
     func resultRowOpener(index: Int, isOpen: Bool, label: @escaping () -> some View) -> some View {
         RowOpener(
             isOpen: isOpen,
-            openBeside: placesResultsInSheet ? nil : { openRow(index) },
+            openBeside: rowInspector.opensBeside ? { openRow(index) } : nil,
             destination: { PushedRowDetail(viewModel: resultRowDetail(index: index), coordinator: coordinator) },
             label: label
         )
     }
 
-    // A result's row takes no edits, so a new result or a narrower window, which shows results in a sheet, closes it.
+    // A result's row takes no edits, so a new result or a compact window, which shows results in a sheet, closes it.
     func openingRows(_ content: some View) -> some View {
         content
             .modifier(RowInspector(
-                model: rowInspector, coordinator: coordinator, pushesWhenNarrow: false
+                model: rowInspector, coordinator: coordinator, pushesWhenNarrow: !placesResultsInSheet
             ) {
                 rowInspector.discardAndOpenRequested(in: viewModel.window, makeDetail: resultRowDetail(index:))
             })

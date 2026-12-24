@@ -89,6 +89,31 @@ struct DataBrowserViewModelTests {
         #expect(vm.window.shownValues.count == 1)
     }
 
+    @Test("Coming back to a loaded page reads it again with its rows still on screen")
+    func returnKeepsRowsOnScreen() async {
+        let driver = MockDatabaseDriver()
+        driver.scriptedColumns = makeColumns()
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: makeColumns(), rows: [["1", "Alice"]], rowsAffected: 0, executionTime: 0)),
+            .success(QueryResult(columns: makeColumns(), rows: [["1", "Alicia"]], rowsAffected: 0, executionTime: 0))
+        ]
+        let vm = DataBrowserViewModel()
+        var showedSpinner: [Bool] = []
+        vm.attach(
+            session: makeSession(driver: driver), table: TableInfo(name: "users"), databaseType: .mysql,
+            host: "localhost", trackRead: { read in
+                showedSpinner.append(vm.isLoading)
+                await read()
+            }
+        )
+
+        await vm.load(isInitial: true)
+        await vm.load(isInitial: true, keepsRows: true)
+
+        #expect(showedSpinner == [true, false])
+        #expect(vm.window.shownValues.first?.last == "Alicia")
+    }
+
     @Test("An open row is found on the next page by its key, whatever its other values are now")
     func openRowIsFoundByItsKey() async {
         let vm = await loadedUsers(rows: [["2", "Bob"], ["1", "Alicia"]], columnDetails: makeColumns())

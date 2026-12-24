@@ -8,13 +8,16 @@ struct RowBesideGrid {
     let editJSON: (IndexedRow<String>) -> Void
 }
 
-// Shows the open row in a trailing column on regular width. A window that narrows under it pushes the same row, edit
-// included, and a window that widens again brings it back beside the grid.
+// Shows the open row in a trailing column where there is room for both. A screen that loses the room, to a narrower
+// window, a rotation, the lists beside it or larger text, pushes the same row, edit included, and brings it back beside
+// the grid once there is room again.
 //
 // A plain column, not `.inspector`: on iOS 27.1 an inspector takes over the title and toolbar of the grid beside it,
 // and comes back empty when a window narrows and widens again.
 struct RowInspector: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var width: CGFloat = 0
     // A resize can take the push back before it happened, and that is not the person going back.
     @State private var isPushedRowShown = false
     let model: RowInspectorModel
@@ -23,16 +26,18 @@ struct RowInspector: ViewModifier {
     var previewReference: ((ForeignKeyReference) -> Void)?
     let discardAndOpen: () -> Void
 
-    private var isRegular: Bool { horizontalSizeClass == .regular }
+    private var hasRoom: Bool {
+        RowInspectorModel.hasRoom(width: width, widthClass: horizontalSizeClass, textSize: dynamicTypeSize)
+    }
 
-    private var isBeside: Bool { model.isOpen && isRegular && !model.staysPushed }
+    private var isBeside: Bool { model.isOpen && hasRoom && !model.staysPushed }
 
-    // The setter closes the row only on compact width: a resize takes the row out of one place to put it in the other,
-    // and that is not a close.
+    // The setter closes the row only where it has a screen of its own: a resize takes the row out of one place to put it
+    // in the other, and that is not a close.
     private var isPushed: Binding<Bool> {
         Binding(
-            get: { model.isOpen && pushesWhenNarrow && (!isRegular || model.staysPushed) },
-            set: { if !$0, !isRegular, isPushedRowShown { model.close() } }
+            get: { model.isOpen && pushesWhenNarrow && (!hasRoom || model.staysPushed) },
+            set: { if !$0, !hasRoom, isPushedRowShown { model.close() } }
         )
     }
 
@@ -42,8 +47,9 @@ struct RowInspector: ViewModifier {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if isBeside, let detail = model.detail {
+                // Not under the bar, whose centered title can reach over both columns.
                 Divider()
-                    .ignoresSafeArea()
+                    .ignoresSafeArea(edges: .bottom)
                 RowDetailView(
                     viewModel: detail,
                     coordinator: coordinator,
@@ -54,19 +60,27 @@ struct RowInspector: ViewModifier {
                         editJSON: { model.jsonEditorOverGrid = $0 }
                     )
                 )
-                .frame(minWidth: 280, maxWidth: 340)
+                .frame(
+                    minWidth: RowInspectorModel.rowWidth.lowerBound, maxWidth: RowInspectorModel.rowWidth.upperBound
+                )
                 .discardChangesDialog(
                     isPresented: $model.isAskingToDiscard, titleVisibility: .visible, discard: discardAndOpen
                 )
                 .onDisappear { model.forgetClosedRow() }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onChange(of: hasRoom, initial: true) { _, hasRoom in model.noteRoom(hasRoom) }
+        .onAppear { model.noteRows(onScreen: true) }
+        .onDisappear { model.noteRows(onScreen: false) }
         .navigationDestination(isPresented: isPushed) {
             if let detail = model.detail {
                 RowDetailView(
                     viewModel: detail, coordinator: coordinator, hold: model.hold,
                     sharedJSONEditor: $model.jsonEditorOverRow
                 )
+                // The rows under it are not laid out again until they come back.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .onAppear { isPushedRowShown = true }
                 .onDisappear {
                     isPushedRowShown = false
@@ -86,7 +100,7 @@ struct RowInspector: ViewModifier {
 // A row in the grid or the cards, opened beside them or on a screen of its own.
 struct RowOpener<Destination: View, Label: View>: View {
     let isOpen: Bool
-    // Nil where the window is too narrow for both.
+    // Nil where there is no room for both.
     let openBeside: (() -> Void)?
     @ViewBuilder let destination: () -> Destination
     @ViewBuilder let label: () -> Label

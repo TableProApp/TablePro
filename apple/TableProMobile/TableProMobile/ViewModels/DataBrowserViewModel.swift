@@ -186,7 +186,8 @@ final class DataBrowserViewModel {
 
     // MARK: - Load
 
-    func load(isInitial: Bool = false) async {
+    // `keepsRows` is for reading the same page again, so the rows on screen stay until the new ones arrive.
+    func load(isInitial: Bool = false, keepsRows: Bool = false) async {
         loadGeneration += 1
         let generation = loadGeneration
         selection.clearRows()
@@ -203,7 +204,7 @@ final class DataBrowserViewModel {
             return
         }
 
-        if isInitial || buffer.isEmpty {
+        if (isInitial && !keepsRows) || buffer.isEmpty {
             isLoading = true
         } else {
             isPageLoading = true
@@ -216,7 +217,9 @@ final class DataBrowserViewModel {
                 if let reader = TableBrowseMode.keyContentsReader(of: session.driver) {
                     await loadKeyContents(reader: reader, key: table.name, generation: generation)
                 } else {
-                    await loadRows(session: session, table: table, isInitial: isInitial, generation: generation)
+                    await loadRows(
+                        session: session, table: table, isInitial: isInitial, keepsRows: keepsRows, generation: generation
+                    )
                 }
             }
         } catch {
@@ -248,7 +251,9 @@ final class DataBrowserViewModel {
         singleRowMatch = loadError == nil && buffer.count == 1 ? .found : .inactive
     }
 
-    private func loadRows(session: ConnectionSession, table: TableInfo, isInitial: Bool, generation: Int) async {
+    private func loadRows(
+        session: ConnectionSession, table: TableInfo, isInitial: Bool, keepsRows: Bool, generation: Int
+    ) async {
         do {
             if columnDetails.isEmpty || isInitial {
                 let fetched = try await session.driver.fetchColumns(table: table.name, schema: schema, database: database)
@@ -268,7 +273,7 @@ final class DataBrowserViewModel {
             } ?? buildSelectQuery(table: table)
 
             await loadPage(
-                options: pageOptions(lazyContext: lazyContext), startedAt: Date(), generation: generation
+                options: pageOptions(lazyContext: lazyContext), startedAt: Date(), keepsRows: keepsRows, generation: generation
             ) { options in
                 builder?.pageRows(query, options: options) ?? driver.executeStreaming(query: query, options: options)
             }
@@ -955,12 +960,17 @@ final class DataBrowserViewModel {
     private func loadPage(
         options: StreamOptions,
         startedAt start: Date,
+        keepsRows: Bool = false,
         generation: Int,
         stream makeStream: @escaping @Sendable (StreamOptions) -> AsyncThrowingStream<StreamElement, Error>
     ) async {
         fetchTask?.cancel()
         phase = .loading
-        buffer.reset()
+        if keepsRows {
+            buffer.beginReplacing()
+        } else {
+            buffer.reset()
+        }
         pageEndedOnItsOwn = false
         pageWasTrimmed = false
         // The notice belongs to the page that was trimmed, not to the empty result of a later load.
@@ -975,6 +985,8 @@ final class DataBrowserViewModel {
                 }
                 guard self.isCurrent(generation) else { return }
                 self.buffer.flush()
+                // Stopped before a row came, it says nothing about the rows on screen.
+                if !Task.isCancelled { self.buffer.finishReplacing() }
                 self.executionTime = Date().timeIntervalSince(start)
                 self.pageEndedOnItsOwn = !Task.isCancelled && self.buffer.truncation == nil && !self.pageWasTrimmed
                 if let reason = self.buffer.truncation {

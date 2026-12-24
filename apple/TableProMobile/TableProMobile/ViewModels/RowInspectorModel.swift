@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import TableProModels
 
 // The row open beside the grid. The grid's screen keeps it, so a resize that moves the row between its column and
@@ -14,6 +14,12 @@ final class RowInspectorModel {
     // presents the JSON editor, and a pushed row stays pushed until its own is closed.
     var jsonEditorOverGrid: IndexedRow<String>?
     var jsonEditorOverRow: IndexedRow<String>?
+
+    // Where a tapped row opens. It changes only while the rows are on screen: another kind of row under a pushed one
+    // would take away the link that pushed it, and the edit with it.
+    private(set) var opensBeside = false
+    @ObservationIgnored private var hasRoom = false
+    @ObservationIgnored private var areRowsOnScreen = false
 
     // One hold for both places, so a resize never lets go of the scene in between.
     let hold = SceneEditorHold()
@@ -32,6 +38,31 @@ final class RowInspectorModel {
         let absoluteIndex: Int
     }
 
+    // The grid keeps at least the width the row takes. At the largest text sizes a column this narrow breaks names
+    // inside a word, so the row gets a screen of its own there too.
+    nonisolated static let rowWidth: ClosedRange<CGFloat> = 280...340
+
+    nonisolated static func hasRoom(
+        width: CGFloat, widthClass: UserInterfaceSizeClass?, textSize: DynamicTypeSize
+    ) -> Bool {
+        widthClass == .regular && !textSize.isAccessibilitySize && width >= 2 * rowWidth.lowerBound
+    }
+
+    func noteRoom(_ hasRoom: Bool) {
+        self.hasRoom = hasRoom
+        settlePlace()
+    }
+
+    func noteRows(onScreen: Bool) {
+        areRowsOnScreen = onScreen
+        settlePlace()
+    }
+
+    private func settlePlace() {
+        guard areRowsOnScreen, opensBeside != hasRoom else { return }
+        opensBeside = hasRoom
+    }
+
     var staysPushed: Bool { jsonEditorOverRow != nil }
 
     var isEditing: Bool { isOpen && detail?.isEditing == true }
@@ -42,6 +73,11 @@ final class RowInspectorModel {
         guard isOpen, let detail, page.clears == window.clears else { return nil }
         let index = page.firstAbsoluteIndex + detail.currentIndex - window.firstAbsoluteIndex
         return window.rows.indices.contains(index) ? index : nil
+    }
+
+    // The row a Delete command acts on. One being edited is kept until its edit ends.
+    func deletableIndex(in window: RowWindow) -> Int? {
+        isEditing ? nil : openIndex(in: window)
     }
 
     // A row with unsaved edits stays until the person agrees to discard them.

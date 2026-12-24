@@ -151,6 +151,7 @@ struct TableListView: View {
                     // By bytes: `id` is the name, which merges two Redis keys spelled é two ways.
                     ForEach(items, id: \.nameBytes) { table in
                         TableRow(table: table, noun: coordinator.objectNoun)
+                        .dimmedWhenDisabled()
                         .tag(table)
                         .contextMenu {
                             if let template = newQueryTemplate(for: table) {

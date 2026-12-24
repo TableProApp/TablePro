@@ -40,8 +40,8 @@ struct SavedQueryListView: View {
             SavedQueryTreeLevel(
                 nodes: shown,
                 isExpanded: { folderExpansion($0, isSearching: isSearching) },
-                queryRow: { queryRow($0, canMove: hasFolders || $0.folderId != nil) },
-                folderLabel: { folderRow($0) }
+                queryRow: { queryRow($0, canMove: hasFolders || $0.folderId != nil).dimmedWhenDisabled() },
+                folderLabel: { folderRow($0).dimmedWhenDisabled() }
             )
         }
         .listStyle(.insetGrouped)
