@@ -7629,6 +7629,9 @@ New fingerprint: {2}</value>
   <data name="ShortcutName_focusSidebarSearch" xml:space="preserve">
     <value>Filter objects</value>
   </data>
+  <data name="ShortcutName_quickSwitcher" xml:space="preserve">
+    <value>Command palette</value>
+  </data>
   <data name="ShortcutName_toggleHistory" xml:space="preserve">
     <value>Query history</value>
   </data>
