@@ -184,7 +184,7 @@ internal enum DatabaseTreeMenuSpec {
         }
         // One Copy To: the object copy needs a SQL source, and the row transfer reads any other engine's rows.
         if context.canCopyObjects {
-            let copyable = copySelections(for: sameScope)
+            let copyable = ObjectCopySidebarSelection.copyable(sameScope)
             if !copyable.isEmpty {
                 items.append(.command(String(localized: "Copy To…"), .copyObjectsTo(objects: copyable, ref: ref)))
             }
@@ -574,22 +574,6 @@ internal enum DatabaseTreeMenuSpec {
             items.append(.command(String(localized: "Duplicate Database…"), .duplicateDatabase(clicked)))
         }
         return items
-    }
-
-    private static func copySelections(for targets: [DatabaseTreeTableRef]) -> [ObjectCopySelection] {
-        targets.compactMap { target in
-            guard let kind = copyKind(for: target.table.type) else { return nil }
-            return ObjectCopySelection(kind: kind, name: target.table.name, schema: target.qualifyingSchema)
-        }
-    }
-
-    private static func copyKind(for type: TableInfo.TableType) -> CompareObjectKind? {
-        switch type {
-        case .table, .partitionedTable: return .table
-        case .view: return .view
-        case .materializedView: return .materializedView
-        case .foreignTable, .systemTable, .externalTable, .sequence: return nil
-        }
     }
 
     private static func isActive(_ container: DatabaseContainerRef, context: DatabaseTreeMenuContext) -> Bool {

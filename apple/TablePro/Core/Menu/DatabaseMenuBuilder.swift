@@ -304,7 +304,7 @@ enum DatabaseMenuBuilder {
                 keyboard: keyboard
             ),
             MenuItemFactory.separator,
-            // Mirrors the sidebar, acting on the browsed database; one command with two names reads as two.
+            // Mirrors the sidebar; one command with two names reads as two.
             MenuItemFactory.item(
                 String(localized: "Copy To…"),
                 action: #selector(MainSplitViewController.copyObjectsToDatabase(_:))

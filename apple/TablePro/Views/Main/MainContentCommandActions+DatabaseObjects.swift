@@ -160,9 +160,11 @@ extension MainContentCommandActions {
         coordinator?.createDatabase()
     }
 
-    // Without a clicked row, these commands use the browsed scope.
+    // The sidebar offers no copy out of a database attached beside the opened file.
     var canCopyObjects: Bool {
-        coordinator != nil && isConnected
+        guard let coordinator, isConnected else { return false }
+        let selection = coordinator.windowSidebarState.selectedTables
+        return !selection.contains { $0.isInAttachedDatabase(of: coordinator.connection.type) }
     }
 
     var canDuplicateDatabase: Bool {
@@ -176,9 +178,23 @@ extension MainContentCommandActions {
         )
     }
 
+    // The objects selected in the sidebar, as its own Copy To takes them, or everything browsed when none is.
     func copyObjectsToAnotherDatabase() {
-        guard coordinator?.admitsSheetCommand() == true else { return }
-        coordinator?.openCopyObjects(mode: .copyTo, database: nil, schema: nil, preselection: .wholeScope)
+        guard let coordinator, canCopyObjects, coordinator.admitsSheetCommand() else { return }
+        guard let selection = ObjectCopySidebarSelection(
+            coordinator.windowSidebarState.selectedTables,
+            browsedDatabase: coordinator.browseDatabaseName,
+            browsedSchema: coordinator.browseSchemaName
+        ) else {
+            coordinator.openCopyObjects(mode: .copyTo, database: nil, schema: nil, preselection: .wholeScope)
+            return
+        }
+        coordinator.openCopyObjects(
+            mode: .copyTo,
+            database: selection.database,
+            schema: selection.schema,
+            preselection: .objects(selection.objects)
+        )
     }
 
     func duplicateCurrentDatabase() {
