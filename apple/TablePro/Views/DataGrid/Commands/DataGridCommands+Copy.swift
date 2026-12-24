@@ -37,9 +37,18 @@ extension DataGridCommands {
         copyRange(selection)
     }
 
-    // Values fetched for a copy the reader has replaced meanwhile are not put on the clipboard.
     private func ensureLoadedForCopy(_ ids: [RowID], columns: IndexSet?, retry: @escaping @MainActor () -> Void) -> Bool {
-        loader.ensureLoaded(ids, columns: columns, in: model, retry: GridRowsCopy.unlessReplaced(retry))
+        // The scope names columns by position too, so the copy runs again only while the grid shows the same ones.
+        let shownColumns = model.columns.columns.map(\.id)
+        return loader.ensureLoaded(ids, columns: columns, in: model, whenLoading: {
+            GridRowsCopy.whenLoaded {
+                guard model.columns.columns.map(\.id) == shownColumns else {
+                    NSSound.beep()
+                    return
+                }
+                retry()
+            }
+        })
     }
 
     // MARK: - Rows
@@ -196,10 +205,9 @@ extension DataGridCommands {
 
     func canCopyAsUpdate(_ scope: DataGridCommandScope) -> Bool {
         guard canCopyAsInsert(scope), let exporter = model.actions?.gridSQLExporter else { return false }
-        return exporter.canCopyAsUpdate(model.rows)
+        return exporter.canCopyAsUpdate(model.rows, columns: selectedColumns(scope))
     }
 
-    // A copy that produced no statement leaves the clipboard as it was.
     func copyRowsAsStatements(_ scope: DataGridCommandScope, update: Bool) {
         guard update ? canCopyAsUpdate(scope) : canCopyAsInsert(scope),
               let exporter = model.actions?.gridSQLExporter else { return }
@@ -295,18 +303,25 @@ extension DataGridCommands {
         let tableRows = model.rows
         let ids = (0..<rowCount).compactMap { model.order.rowID(at: $0, in: tableRows) }
         guard ensureLoadedForCopy(ids, columns: IndexSet(integer: column.dataIndex), retry: {
+            // A filter changed meanwhile would copy rows the reader was not looking at.
+            let shown = model.rows
+            guard (0..<model.rowCount).compactMap({ model.order.rowID(at: $0, in: shown) }) == ids else {
+                NSSound.beep()
+                return
+            }
             copyColumnValues(column)
         }) else { return }
         let current = model.rows
-        var lines: [String] = []
-        lines.reserveCapacity(ids.count)
-        // Read the one column per row, not the whole row: a column copy of a large result would materialize every cell.
-        for rowID in ids {
-            guard let storageIndex = current.index(of: rowID) else { continue }
-            let cell = current.value(at: storageIndex, column: column.dataIndex)
-            lines.append(RowValueCopyFormatter.copyText(cell: cell, columnType: column.type) ?? "NULL")
-        }
-        guard !lines.isEmpty else { return }
-        ClipboardService.shared.writeText(lines.joined(separator: "\n"))
+        GridRowsCopy.write(rowCount: ids.count, building: {
+            var lines: [String] = []
+            lines.reserveCapacity(ids.count)
+            // Read the one column per row, not the whole row: a column copy of a large result would materialize every cell.
+            for rowID in ids {
+                guard let storageIndex = current.index(of: rowID) else { continue }
+                let cell = current.value(at: storageIndex, column: column.dataIndex)
+                lines.append(RowValueCopyFormatter.copyText(cell: cell, columnType: column.type) ?? "NULL")
+            }
+            return lines.isEmpty ? nil : lines.joined(separator: "\n")
+        }, commit: { ClipboardService.shared.writeText($0) })
     }
 }

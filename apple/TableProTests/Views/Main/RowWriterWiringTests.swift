@@ -115,6 +115,27 @@ struct RowWriterWiringTests {
         #expect(PluginDriverAdapter(connection: connection, pluginDriver: StubDriver()).primaryKeyNamesOneRow)
     }
 
+    @Test("Copy as UPDATE is refused where rows share the key and a stored column was not read", arguments: [
+        (["d", "id"], false),
+        (["d", "id", "v"], true),
+    ])
+    func updateNeedsEveryStoredColumnWhereTheKeyRepeats(read: [String], isOffered: Bool) throws {
+        let (coordinator, _) = coordinator(with: WriterOnlyDriver())
+        let tabId = try #require(coordinator.tabManager.selectedTabId)
+        coordinator.tabManager.mutate(tabId: tabId) { $0.tableContext.primaryKeyColumns = ["d"] }
+        // `day` is computed, so the server leaves it out of `SELECT *` and no row differs in it alone.
+        let rows = TableRows(
+            columns: read,
+            columnTypes: read.map { _ in .text(rawType: "String") },
+            columnDeclaredTypes: ["d": "Date", "id": "UInt64", "v": "String", "day": "UInt8"],
+            generatedColumns: ["day"],
+            hasAuthoritativeSchema: true
+        )
+        let id = DataGridColumn(id: DataGridColumnID(name: "id", occurrence: 0), dataIndex: 1, type: nil, comment: nil)
+
+        #expect(DataTabSQLExporter(tabId: tabId, coordinator: coordinator).canCopyAsUpdate(rows, columns: [id]) == isOffered)
+    }
+
     // Copy as UPDATE matches a ClickHouse row by every column once the sorting key no longer stands in for it.
     @Test("A ClickHouse JSON, Dynamic or float column is matched through its text")
     func clickHouseTextMatchedColumns() throws {

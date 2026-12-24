@@ -23,6 +23,11 @@ final class RecordingClipboard: ClipboardProvider {
     func readGridRows() -> GridRowsClipboardPayload? { gridRows }
     func readGridCells() -> GridCellsClipboardPayload? { gridCells }
 
+    func clear() -> Int {
+        replace(text: nil)
+        return changeCount
+    }
+
     func writeText(_ text: String) { replace(text: text) }
 
     func writeSecretText(_ text: String) {

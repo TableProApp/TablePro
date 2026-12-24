@@ -201,6 +201,16 @@ final class DataGridValueLoader {
         in model: DataGridModel,
         retry: @escaping @MainActor () -> Void
     ) -> Bool {
+        ensureLoaded(rowIDs, columns: columns, in: model, whenLoading: { retry })
+    }
+
+    // `whenLoading` gives the retry, and is asked only once a load begins.
+    func ensureLoaded(
+        _ rowIDs: [RowID],
+        columns: IndexSet?,
+        in model: DataGridModel,
+        whenLoading: () -> @MainActor () -> Void
+    ) -> Bool {
         let rows = model.rows
         let pending = rowIDs.filter { rowID in
             rows.unloadedColumns(of: rowID).keys.contains { columns?.contains($0) ?? true }
@@ -212,6 +222,7 @@ final class DataGridValueLoader {
             return false
         }
         let generation = generation
+        let retry = whenLoading()
         actions.gridLoadUnloadedValues(rowIDs: pending, columns: columns) { [weak self] loaded in
             guard let self, self.generation == generation else { return }
             guard loaded else {

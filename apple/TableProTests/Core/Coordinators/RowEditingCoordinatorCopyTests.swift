@@ -6,6 +6,7 @@
 import AppKit
 import Foundation
 import TableProPluginKit
+import TableProTestSupport
 import Testing
 
 @testable import TablePro
@@ -15,6 +16,11 @@ extension GlobalStateSuites {
     @MainActor
     struct RowEditingCoordinatorCopyTests {
         private let fixture = CoordinatorFixture()
+        private let fetching: CoordinatorFixture = {
+            let connection = TestFixtures.makeConnection(type: .mysql)
+            let driver = BlobAnsweringDriver(connection: connection, rows: [["1", .text("the whole body")]])
+            return CoordinatorFixture(connection: connection, driver: driver)
+        }()
 
         private func makeCoordinator(tableRows: TableRows? = nil) -> MainContentCoordinator {
             var tab = QueryTab(title: "Q1", query: "SELECT id, name FROM users", tabType: .query)
@@ -179,6 +185,54 @@ extension GlobalStateSuites {
             coordinator.copyRowsAsJson([.existing(0)])
 
             #expect(clipboard.text?.contains("\"value\": \(value)") == true)
+        }
+
+        @Test("Copying rows whose values are still on the server takes the clipboard at once", arguments: [true, false])
+        func copyThatFetchesTakesTheClipboardAtOnce(asJson: Bool) async throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            clipboard.writeText("copied before")
+            let coordinator = makeUnloadedTable()
+
+            copy(asJson: asJson, in: coordinator)
+            #expect(clipboard.text == nil)
+
+            try await waitUntil { clipboard.text != nil }
+            #expect(clipboard.text?.contains("the whole body") == true)
+        }
+
+        @Test("Rows still being fetched give way to a copy made meanwhile", arguments: [true, false])
+        func laterCopyWinsOverAFetch(asJson: Bool) async throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            let coordinator = makeUnloadedTable()
+            let tabId = try #require(coordinator.tabManager.selectedTabId)
+
+            copy(asJson: asJson, in: coordinator)
+            clipboard.writeText("copied since")
+            try await waitUntil { !coordinator.tabSessionRegistry.tableRows(for: tabId).hasUnloadedValues(.existing(0)) }
+            for _ in 0..<20 { await Task.yield() }
+            await GridRowsCopy.drainForTesting()
+
+            #expect(clipboard.text == "copied since")
+        }
+
+        private func copy(asJson: Bool, in coordinator: MainContentCoordinator) {
+            if asJson {
+                coordinator.copyRowsAsJson([.existing(0)])
+            } else {
+                coordinator.copyRowsToClipboard([.existing(0)])
+            }
+        }
+
+        private func makeUnloadedTable() -> MainContentCoordinator {
+            var tab = QueryTab(title: "notes", query: "", tabType: .table, tableName: "notes")
+            tab.tableContext.primaryKeyColumns = ["id"]
+            fetching.addTab(tab, rows: TableRows.from(
+                queryRows: [["1", .null]],
+                columns: ["id", "body"],
+                columnTypes: [.integer(rawType: "INT"), .text(rawType: "LONGTEXT")],
+                unloadedCells: [0: [1: 2_000_000]]
+            ))
+            return fetching.coordinator
         }
     }
 }

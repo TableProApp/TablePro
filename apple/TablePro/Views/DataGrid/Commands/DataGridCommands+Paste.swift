@@ -76,7 +76,7 @@ extension DataGridCommands {
     }
 
     func canPaste(_ scope: DataGridCommandScope) -> Bool {
-        guard configuration.isEditable, !GridRowsCopy.isPending else { return false }
+        guard configuration.isEditable else { return false }
         if offers(.pasteRows), model.actions?.gridCanPasteRows() == true { return true }
         guard let block = DataGridCellPasteBlock.fromClipboard() else { return false }
         return pasteFillTargets(scope, block: block) != nil || pasteAnchor(scope, block: block) != nil
@@ -85,10 +85,6 @@ extension DataGridCommands {
     // Menu and keyboard take this one path: fill the selection, else a block at the focus cell, else row paste.
     func paste(_ scope: DataGridCommandScope) {
         guard configuration.isEditable else { return }
-        guard !GridRowsCopy.isPending else {
-            NSSound.beep()
-            return
-        }
         if let block = DataGridCellPasteBlock.fromClipboard() {
             if let targets = pasteFillTargets(scope, block: block) {
                 pasteFill(block, into: targets, scope: scope)
