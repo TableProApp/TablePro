@@ -11686,6 +11686,34 @@
     "Database Alias" : {
 
     },
+    "Database and Schema in View" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한눈에 보이는 데이터베이스와 스키마"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Luôn thấy cơ sở dữ liệu và schema"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据库和模式一目了然"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "資料庫與綱要一目了然"
+          }
+        }
+      }
+    },
     "Database File" : {
       "localizations" : {
         "ko" : {
@@ -12787,6 +12815,34 @@
     },
     "Devices" : {
 
+    },
+    "Devices Unavailable" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기를 사용할 수 없음"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thiết bị không khả dụng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备不可用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "裝置無法使用"
+          }
+        }
+      }
     },
     "Diamond" : {
       "extractionState" : "manual",
@@ -20128,6 +20184,34 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Menu Bar and Shortcuts on iPad" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPad의 메뉴 막대와 단축키"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thanh menu và phím tắt trên iPad"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPad 上的菜单栏和快捷键"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPad 上的選單列與快速鍵"
+          }
+        }
+      }
+    },
     "Merge" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -22685,6 +22769,34 @@
     },
     "On existing rows" : {
 
+    },
+    "On iPhone, results open in a sheet below the editor, so you can read both." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone에서는 결과가 편집기 아래의 시트로 열려 둘 다 볼 수 있습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trên iPhone, kết quả mở trong một trang bên dưới trình soạn thảo để bạn đọc được cả hai."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iPhone 上，结果会在编辑器下方的面板中打开，两者可以同时查看。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iPhone 上，結果會在編輯器下方的面板中開啟，兩者可以同時查看。"
+          }
+        }
+      }
     },
     "On the connection's Network tab, choose the server's CA certificate under Verify Identity or Verify CA. Required (skip verify) also connects, but does not check the certificate." : {
       "extractionState" : "manual",
@@ -27048,6 +27160,34 @@
         }
       }
     },
+    "Results Under Your Query" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿼리 아래에 표시되는 결과"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết quả ngay dưới truy vấn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结果显示在查询下方"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果顯示在查詢下方"
+          }
+        }
+      }
+    },
     "Retry" : {
       "localizations" : {
         "ko" : {
@@ -27575,6 +27715,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "執行查詢，並在「歷程記錄」中找到你之前執行過的查詢。"
+          }
+        }
+      }
+    },
+    "Run queries, add rows, and change pages from the menu bar or a keyboard." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메뉴 막대나 키보드로 쿼리를 실행하고, 행을 추가하고, 페이지를 이동합니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chạy truy vấn, thêm dòng và chuyển trang từ thanh menu hoặc bàn phím."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过菜单栏或键盘运行查询、添加行和切换页面。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過選單列或鍵盤執行查詢、加入列和切換頁面。"
           }
         }
       }
@@ -29918,6 +30086,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "排序"
+          }
+        }
+      }
+    },
+    "Sort and Filter Tables" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테이블 정렬 및 필터"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sắp xếp và lọc bảng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对表进行排序和筛选"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序與篩選資料表"
           }
         }
       }
@@ -32840,6 +33036,34 @@
         }
       }
     },
+    "Tap a column header in the grid to sort. A filter can match all of its conditions or any of them." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그리드에서 열 머리글을 탭하여 정렬합니다. 필터는 모든 조건 또는 하나 이상의 조건과 일치하도록 설정할 수 있습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chạm vào tiêu đề cột trong lưới để sắp xếp. Bộ lọc có thể khớp tất cả điều kiện hoặc bất kỳ điều kiện nào."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在网格中轻点列标题即可排序。筛选可以匹配所有条件或任一条件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在格線中點一下欄位標題即可排序。篩選可以符合所有條件或任一條件。"
+          }
+        }
+      }
+    },
     "Tap Retry in a moment." : {
       "localizations" : {
         "ko" : {
@@ -34067,6 +34291,34 @@
     "The database and collection names together must be %ld bytes or fewer." : {
 
     },
+    "The database and schema show under the title of every table and query." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 테이블과 쿼리의 제목 아래에 데이터베이스와 스키마가 표시됩니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cơ sở dữ liệu và schema hiển thị dưới tiêu đề của mọi bảng và truy vấn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个表和查询的标题下方都会显示数据库和模式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每個資料表和查詢的標題下方都會顯示資料庫與綱要。"
+          }
+        }
+      }
+    },
     "The database assigns this column, so it is never written." : {
       "localizations" : {
         "ko" : {
@@ -34157,7 +34409,32 @@
       "generatesSymbol" : false
     },
     "The devices could not be loaded." : {
-
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 목록을 불러올 수 없습니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể tải danh sách thiết bị."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法載入裝置。"
+          }
+        }
+      }
     },
     "The document changed on the server after it was opened, so nothing was saved. Copy your text, then open it again." : {
 

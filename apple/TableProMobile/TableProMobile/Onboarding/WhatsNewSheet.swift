@@ -11,7 +11,7 @@ struct WhatsNewSheet: View {
                 Button("Continue") {
                     dismiss()
                 }
-                .onboardingProminentButton()
+                .mainActionButton(fillsWidth: true)
             }
             .toolbar(.hidden, for: .navigationBar)
         }

@@ -373,7 +373,7 @@ struct TableListView: View {
             ForEach(state.actions, id: \.self) { action in
                 if action == state.actions.first {
                     emptyObjectsButton(action)
-                        .buttonStyle(.borderedProminent)
+                        .mainActionButton()
                 } else {
                     emptyObjectsButton(action)
                 }

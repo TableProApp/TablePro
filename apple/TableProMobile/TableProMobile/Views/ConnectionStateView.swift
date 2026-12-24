@@ -42,10 +42,10 @@ struct ConnectionStateView: View {
             }
         } actions: {
             Button(String(localized: "Connect")) { presenter.retryConnect() }
-                .buttonStyle(.borderedProminent)
+                .mainActionButton()
             if let editConnection = presenter.editAction(for: connection, in: appState) {
                 Button("Edit Connection", action: editConnection)
-                    .buttonStyle(.bordered)
+                    .secondaryActionButton()
             }
         }
     }

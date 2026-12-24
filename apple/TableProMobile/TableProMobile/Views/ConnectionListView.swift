@@ -240,6 +240,7 @@ struct ConnectionListView: View {
                     // In portrait the split view opens with the library tucked away, whatever visibility it was given.
                     if presenter.columnVisibility != .all {
                         Button("Show Connections") { presenter.showLibrary() }
+                            .mainActionButton()
                     }
                 }
             }
@@ -398,6 +399,7 @@ struct ConnectionListView: View {
                         Button("Search All Connections") {
                             appState.setActiveProject(nil)
                         }
+                        .mainActionButton()
                     }
                 } else {
                     ContentUnavailableView.search(text: searchText)
@@ -414,7 +416,7 @@ struct ConnectionListView: View {
                     Button("New Connection") {
                         presenter.present(.addConnection)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .mainActionButton()
                     .disabled(!appState.isLibraryWritable)
                 }
             }

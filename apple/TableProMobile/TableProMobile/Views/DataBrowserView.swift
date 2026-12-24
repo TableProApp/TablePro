@@ -359,7 +359,7 @@ struct DataBrowserView: View {
                             viewModel.dismissMemoryWarning()
                             Task { await viewModel.load() }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .mainActionButton()
                         .disabled(!canRead)
                     }
                 }
@@ -423,7 +423,7 @@ struct DataBrowserView: View {
                 Text("This connection's Safe Mode asks before every statement.")
             } actions: {
                 Button("Load Rows") { showFirstLoadConfirmation = true }
-                    .buttonStyle(.borderedProminent)
+                    .mainActionButton()
             }
         } else if viewModel.isLoading {
             ProgressView()
@@ -443,7 +443,7 @@ struct DataBrowserView: View {
                 Button("Go to First Page") {
                     Task { await viewModel.goToPage(1) }
                 }
-                .buttonStyle(.borderedProminent)
+                .mainActionButton()
                 .disabled(!canRead)
             }
         } else if rows.isEmpty {
@@ -470,7 +470,7 @@ struct DataBrowserView: View {
             } actions: {
                 if canInsertRow {
                     Button("Add Row") { showInsertSheet = true }
-                        .buttonStyle(.borderedProminent)
+                        .mainActionButton()
                 }
             }
         }
@@ -485,7 +485,7 @@ struct DataBrowserView: View {
             Button("Clear Filter") {
                 Task { await viewModel.clearFilters() }
             }
-            .buttonStyle(.borderedProminent)
+            .mainActionButton()
             if clearsSearch {
                 // The field's own clear button does the same: emptying the text ends the search.
                 Button("Clear Search") { searchText = "" }

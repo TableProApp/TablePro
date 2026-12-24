@@ -186,7 +186,7 @@ private struct ICloudPage: View {
                 .multilineTextAlignment(.center)
         } actions: {
             Button("Use iCloud", action: onUse)
-                .onboardingProminentButton()
+                .mainActionButton(fillsWidth: true)
                 .accessibilityIdentifier("first-run-use-icloud")
             Button("Not Now", action: onNotNow)
                 .buttonStyle(.borderless)
@@ -210,7 +210,7 @@ private struct UsageDataPage: View {
             UsageDataDisclosure()
         } actions: {
             Button("Share Usage Data", action: onShare)
-                .onboardingProminentButton()
+                .mainActionButton(fillsWidth: true)
                 .accessibilityIdentifier("first-run-share-usage")
             Button("Don't Share", action: onDontShare)
                 .buttonStyle(.borderless)

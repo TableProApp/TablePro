@@ -4,6 +4,7 @@ struct LockScreenView: View {
     @Environment(AppLockState.self) private var lockState
     @State private var isAuthenticating = false
     @State private var didFail = false
+    @ScaledMetric(relativeTo: .largeTitle) private var symbolSize: CGFloat = 56
 
     var body: some View {
         ZStack {
@@ -11,34 +12,39 @@ struct LockScreenView: View {
                 .fill(.regularMaterial)
                 .ignoresSafeArea()
 
-            VStack(spacing: 24) {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 56))
-                    .foregroundStyle(.tint)
-                    .symbolRenderingMode(.hierarchical)
-                    .accessibilityHidden(true)
+            // Scrolls once the largest text sizes or a short window leave no room for the button.
+            ScrollView {
+                VStack(spacing: 24) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: symbolSize))
+                        .foregroundStyle(.tint)
+                        .symbolRenderingMode(.hierarchical)
+                        .accessibilityHidden(true)
 
-                VStack(spacing: 6) {
-                    Text("TablePro Is Locked")
-                        .font(.title2.weight(.semibold))
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Authenticate to access your database connections.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+                    VStack(spacing: 6) {
+                        Text("TablePro Is Locked")
+                            .font(.title2.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Authenticate to access your database connections.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .multilineTextAlignment(.center)
+
+                    Button {
+                        Task { await unlock() }
+                    } label: {
+                        Label(buttonTitle, systemImage: biometrySymbol)
+                    }
+                    .mainActionButton()
+                    .disabled(isAuthenticating)
                 }
                 .padding(.horizontal, 32)
-
-                Button {
-                    Task { await unlock() }
-                } label: {
-                    Label(buttonTitle, systemImage: biometrySymbol)
-                        .frame(minWidth: 220)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(isAuthenticating)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity)
             }
+            .defaultScrollAnchor(.center, for: .alignment)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .task { await unlock() }
     }
@@ -65,13 +71,15 @@ struct LockScreenView: View {
 }
 
 struct PrivacyCoverView: View {
+    @ScaledMetric(relativeTo: .largeTitle) private var symbolSize: CGFloat = 44
+
     var body: some View {
         Rectangle()
             .fill(.regularMaterial)
             .ignoresSafeArea()
             .overlay {
                 Image(systemName: "lock.fill")
-                    .font(.system(size: 44))
+                    .font(.system(size: symbolSize))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
