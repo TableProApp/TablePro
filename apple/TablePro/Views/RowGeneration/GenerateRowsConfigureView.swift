@@ -69,7 +69,8 @@ internal struct GenerateRowsConfigureView: View {
             Text(String(localized: "The same seed and settings give the same rows."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
     }
