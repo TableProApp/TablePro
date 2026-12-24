@@ -149,6 +149,7 @@ struct QueryInsightsView: View {
             }
         }
         .listStyle(.inset)
+        .accessibilityLabel(String(localized: "Query Insights"))
         .contextMenu(forSelectionType: QueryInsightsRowID.self) { rows in
             if let query = query(for: rows) {
                 Button(String(localized: "Copy Query")) { ClipboardService.shared.writeText(query) }

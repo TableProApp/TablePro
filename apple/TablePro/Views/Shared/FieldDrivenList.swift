@@ -90,6 +90,7 @@ internal struct FieldDrivenMenuItems: View {
 internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresentable where Item.ID: Hashable {
     internal let sections: [FieldDrivenListSection<Item>]
     @Binding internal var selection: Set<Item.ID>
+    internal let accessibilityLabel: String
     internal var allowsMultipleSelection: Bool = false
     internal var rowHeight: CGFloat = 28
     internal var usesSourceListStyle: Bool = false
@@ -192,6 +193,7 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
             self.owner = owner
             guard let tableView else { return }
             tableView.acceptsFocus = owner.acceptsFocus
+            tableView.setAccessibilityLabel(owner.accessibilityLabel)
             let next = FieldDrivenListEntry.flatten(owner.sections)
             let identityChanged = next.map(\.identity) != entries.map(\.identity)
             entries = next

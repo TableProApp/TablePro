@@ -120,6 +120,7 @@ internal struct InspectorFieldListView: View {
                     ))
             }
         }
+        .accessibilityLabel(String(localized: "Fields"))
         // `.plain`, not `.inset`: the inset style spends 16pt per side before `listRowInsets`, which no inset can undo.
         .listStyle(.plain)
         .splitItemGlassBackground()

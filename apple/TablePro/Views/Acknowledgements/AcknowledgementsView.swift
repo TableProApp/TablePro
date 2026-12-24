@@ -44,6 +44,7 @@ struct AcknowledgementsSidebar: View {
                 }
             }
             .listStyle(.sidebar)
+            .accessibilityLabel(String(localized: "Open Source Libraries"))
             .overlay {
                 if attributed.isEmpty, unresolved.isEmpty {
                     UnavailableStateView.search(text: search.text)

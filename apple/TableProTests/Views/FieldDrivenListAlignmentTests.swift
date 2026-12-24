@@ -58,6 +58,7 @@ struct FieldDrivenListAlignmentTests {
         let list = FieldDrivenList(
             sections: [FieldDrivenListSection(id: "day", title: "Friday", items: [Item(id: "one")])],
             selection: .constant([]),
+            accessibilityLabel: "Days",
             usesSourceListStyle: true,
             row: { Text(verbatim: $0.id) }
         )

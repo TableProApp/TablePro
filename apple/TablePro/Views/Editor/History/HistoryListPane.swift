@@ -34,6 +34,7 @@ struct HistoryListPane: View {
                 )
             },
             selection: selectionBinding,
+            accessibilityLabel: String(localized: "Query History"),
             rowHeight: 40,
             usesSourceListStyle: true,
             onPrimaryAction: { id in

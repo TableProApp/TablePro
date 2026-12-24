@@ -42,6 +42,7 @@ struct SchemaPrivilegeTable: View {
             }
         }
         .tableStyle(.inset)
+        .accessibilityLabel(String(localized: "Privileges"))
     }
 
     private var gridFallback: some View {

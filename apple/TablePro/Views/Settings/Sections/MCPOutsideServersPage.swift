@@ -33,6 +33,7 @@ internal struct MCPOutsideServersPage: View {
                     .accessibilityIdentifier("mcp-outside-server-\(server.id.uuidString)")
                 }
             }
+            .accessibilityLabel(String(localized: "Outside MCP Servers"))
             .accessibilityIdentifier("mcp-outside-servers-list")
             .settingsListCommands(
                 selection: selection,

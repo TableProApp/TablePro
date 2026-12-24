@@ -141,6 +141,7 @@ struct PrivilegeChecklistView: View {
                 }
             }
             .tableStyle(.inset)
+            .accessibilityLabel(String(localized: "Privileges"))
             .alternatingRowBackgroundsCompat()
             .accessibilityIdentifier("usersroles-privilege-table")
         } else {
@@ -154,6 +155,7 @@ struct PrivilegeChecklistView: View {
                 }
             }
             .tableStyle(.inset)
+            .accessibilityLabel(String(localized: "Privileges"))
             .accessibilityIdentifier("usersroles-privilege-table")
         }
     }

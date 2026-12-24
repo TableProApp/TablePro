@@ -139,6 +139,7 @@ struct ImportFromAppSourcePicker: View {
                     }
                 }
                 .listStyle(.bordered(alternatesRowBackgrounds: false))
+                .accessibilityLabel(String(localized: "App"))
             }
         }
         .frame(minHeight: 160, idealHeight: 220)

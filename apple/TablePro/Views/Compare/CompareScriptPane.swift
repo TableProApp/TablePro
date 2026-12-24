@@ -130,6 +130,7 @@ internal struct CompareScriptPane: View {
             }
         }
         .listStyle(.inset)
+        .accessibilityLabel(String(localized: "Held Back"))
     }
 
     private var heldBackStatements: [SyncStatement] {

@@ -13,6 +13,7 @@ struct EditorOrderedList<Entry: Identifiable, Row: View, Menu: View>: View where
     let entries: [Entry]
     @Binding var selection: Set<UUID>
     let identifier: String
+    let accessibilityLabel: String
     let addHelp: String
     let removeHelp: String
     let onAdd: () -> Void
@@ -52,6 +53,7 @@ struct EditorOrderedList<Entry: Identifiable, Row: View, Menu: View>: View where
                 .onMove(perform: onMove)
             }
             .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .accessibilityLabel(accessibilityLabel)
             .frame(height: listHeight)
             .contextMenu(forSelectionType: UUID.self) { ids in
                 menu(ids)

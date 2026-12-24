@@ -104,6 +104,7 @@ internal struct GenerateRowsColumnList: View {
             }
         }
         .listStyle(.inset)
+        .accessibilityLabel(String(localized: "Columns"))
         .accessibilityIdentifier("generate-rows-columns")
     }
 }

@@ -337,6 +337,7 @@ internal struct CompareApplySheetView: View {
                     }
                 }
                 .listStyle(.inset)
+                .accessibilityLabel(String(localized: "Warnings"))
             }
         }
     }

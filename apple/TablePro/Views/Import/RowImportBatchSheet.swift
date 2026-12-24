@@ -179,6 +179,7 @@ struct RowImportBatchSheet: View {
             }
             .width(min: 170, ideal: 230)
         }
+        .accessibilityLabel(String(localized: "Files"))
     }
 
     private func destinationPicker(_ file: RowImportBatch.File) -> some View {

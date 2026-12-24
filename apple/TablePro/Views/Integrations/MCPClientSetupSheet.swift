@@ -105,6 +105,7 @@ struct MCPClientSetupSheet: View {
             }
         }
         .listStyle(.inset(alternatesRowBackgrounds: false))
+        .accessibilityLabel(String(localized: "Clients"))
         .onDeleteCommand {
             if let row = selectedRow, row.removeRoute != nil {
                 removeCandidate = row

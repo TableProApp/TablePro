@@ -205,6 +205,7 @@ struct DataFileDuplicatesSheet: View {
                 CheckableObjectList(
                     searchText: $search,
                     searchPrompt: String(localized: "Search Columns"),
+                    listLabel: String(localized: "Columns"),
                     items: shown,
                     isChecked: { selected.contains($0.id) },
                     setChecked: { column, isOn in

@@ -38,6 +38,7 @@ struct ColumnValueFilterPopover: View {
             CheckableObjectList(
                 searchText: searchText,
                 searchPrompt: String(localized: "Search values"),
+                listLabel: String(localized: "Values"),
                 items: selection.visibleValues,
                 isChecked: { selection.isSelected($0) },
                 setChecked: { value, isOn in selection.setSelected(isOn, for: value) },

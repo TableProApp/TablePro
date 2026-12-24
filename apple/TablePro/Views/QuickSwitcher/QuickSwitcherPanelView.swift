@@ -203,6 +203,7 @@ struct QuickSwitcherPanelContent: View {
                 get: { viewModel.selectedItemId },
                 set: { viewModel.selectedItemId = $0 }
             ),
+            accessibilityLabel: String(localized: "Results"),
             search: viewModel.searchGeneration,
             onCommit: { item in onCommit(item, .open) },
             row: itemRow,

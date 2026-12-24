@@ -16,6 +16,7 @@ struct AWSDiscoveryProgressStep: View {
                 regionRow(region)
             }
             .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .accessibilityLabel(String(localized: "Regions"))
         } auxiliary: {
             ProgressView()
                 .controlSize(.small)

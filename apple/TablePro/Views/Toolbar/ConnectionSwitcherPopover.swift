@@ -325,6 +325,7 @@ struct ConnectionSwitcherPopover: View {
                 get: { selectedConnectionId.map { [$0] } ?? [] },
                 set: { selectedConnectionId = $0.first }
             ),
+            accessibilityLabel: String(localized: "Connections"),
             rowHeight: ConnectionSwitcherSizing.rowHeight,
             onSingleClickAction: { activate(connectionId: $0) },
             onPrimaryAction: { activate(connectionId: $0) },

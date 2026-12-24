@@ -84,6 +84,7 @@ struct DatabaseTreeFilterPopover: View {
             CheckableObjectList(
                 searchText: $searchText,
                 searchPrompt: searchPlaceholder,
+                listLabel: listLabel,
                 items: matchingCandidates.map(FilterName.init),
                 isChecked: { checklist.isShown($0.name) },
                 setChecked: { item, isOn in
@@ -136,6 +137,13 @@ struct DatabaseTreeFilterPopover: View {
         switch target {
         case .databases: return String(localized: "Search databases")
         case .schemas: return String(localized: "Search schemas")
+        }
+    }
+
+    private var listLabel: String {
+        switch target {
+        case .databases: return String(localized: "Databases")
+        case .schemas: return String(localized: "Schemas")
         }
     }
 

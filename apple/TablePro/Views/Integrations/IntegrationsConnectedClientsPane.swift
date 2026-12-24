@@ -241,6 +241,7 @@ private struct ConnectedClientsTable: View {
                     .contextMenu { contextMenu(for: row.session) }
             }
         }
+        .accessibilityLabel(String(localized: "Connected Clients"))
     }
 
     @ViewBuilder

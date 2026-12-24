@@ -221,6 +221,7 @@ internal struct LiveMessageTabView: View {
                 textColumn(.pattern)
                 textColumn(.payload)
             }
+            .accessibilityLabel(String(localized: "Live Messages"))
             .onCopyCommand { copyProviders() }
         case .topics:
             Table(rows, selection: selection) {
@@ -231,6 +232,7 @@ internal struct LiveMessageTabView: View {
                 textColumn(.key)
                 textColumn(.payload)
             }
+            .accessibilityLabel(String(localized: "Live Messages"))
             .onCopyCommand { copyProviders() }
         case .notifications:
             channelTable
@@ -245,6 +247,7 @@ internal struct LiveMessageTabView: View {
             textColumn(.channel)
             textColumn(.payload)
         }
+        .accessibilityLabel(String(localized: "Live Messages"))
         .onCopyCommand { copyProviders() }
     }
 

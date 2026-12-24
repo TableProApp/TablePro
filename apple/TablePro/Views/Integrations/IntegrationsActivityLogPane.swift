@@ -391,6 +391,7 @@ private struct ActivityLogTable: View {
                     .contextMenu { contextMenu(for: entry) }
             }
         }
+        .accessibilityLabel(String(localized: "Activity Log"))
         .onCopyCommand {
             guard let entry = entries.first(where: { $0.id == selection }) else { return [] }
             return [NSItemProvider(object: detailsText(for: entry) as NSString)]

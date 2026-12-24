@@ -108,6 +108,7 @@ private struct JoinBuilderTableList: View {
                 }
             }
             .listStyle(.inset)
+            .accessibilityLabel(String(localized: "Tables"))
         }
     }
 
