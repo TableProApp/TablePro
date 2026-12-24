@@ -72,7 +72,7 @@ internal final class CompareSyncWindowController: NSWindowController,
             self?.closeWithoutAsking()
         }
         applyPrefill(connectionId)
-        window.contentViewController = makeContentController()
+        Self.install(makeContentController(), in: window)
         window.delegate = self
         window.applyAutosaveName(WindowIdentifier.compareSync)
         installToolbar(on: window)
@@ -87,15 +87,23 @@ internal final class CompareSyncWindowController: NSWindowController,
         fatalError("init(coder:) not supported")
     }
 
+    private static let contentSize = NSSize(width: 1_100, height: 700)
+
     internal static func makeWindow() -> NSWindow {
         let window = SecondaryWindowShell.makeWindow(
             identifier: WindowIdentifier.compareSync,
-            size: NSSize(width: 1_100, height: 700),
+            size: contentSize,
             minSize: NSSize(width: 720, height: 460)
         )
         window.title = String(localized: "Compare & Sync")
         window.isRestorable = false
         return window
+    }
+
+    // Taking a content controller shrinks a window to that controller's view.
+    internal static func install(_ content: NSViewController, in window: NSWindow) {
+        window.contentViewController = content
+        window.setContentSize(contentSize)
     }
 
     private func makeContentController() -> NSViewController {
