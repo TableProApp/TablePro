@@ -61,8 +61,9 @@ extension DataGridViewController {
     }
 
     // AppKit already put the clicked key first; a plain click keeps only it, Option-click keeps AppKit's appended key.
+    // It also drops the key of a column that leaves the table, which is no click: the rebuild syncs the indicators after.
     func sortDescriptorsDidChange(in pane: DataGridPane) {
-        guard !isApplyingSortDescriptors, model.configuration.supportsColumnSort else { return }
+        guard !isApplyingSortDescriptors, !isRebuildingColumns, model.configuration.supportsColumnSort else { return }
         let column = clickedSortColumn(in: pane)
         pendingHeaderPress = nil
         guard let column else {

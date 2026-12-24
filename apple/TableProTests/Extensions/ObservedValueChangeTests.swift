@@ -67,6 +67,32 @@ struct ObservedValueChangeTests {
         }
     }
 
+    private struct GivenProbe: View {
+        let value: Int
+        let given: String
+        let seen: Seen
+
+        var body: some View {
+            Color.clear
+                .onValueChange(of: value) { _, _ in seen.given.append(given) }
+                .onAppear { seen.changes.appeared = true }
+        }
+    }
+
+    private final class Seen {
+        let changes = Changes()
+        var given: [String] = []
+    }
+
+    private struct GivingProbe: View {
+        @ObservedObject var child: Child
+        let seen: Seen
+
+        var body: some View {
+            GivenProbe(value: child.value, given: "table \(child.value)", seen: seen)
+        }
+    }
+
     private func host(_ view: some View, appeared: [Changes]) async throws -> NSWindow {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 40, height: 40),
@@ -101,6 +127,21 @@ struct ObservedValueChangeTests {
         try await settle(window) { changes.pairs.count == 2 }
 
         #expect(changes.pairs == [[0, 1], [1, 2]])
+    }
+
+    @Test("the action reads what the view was given with the change, not what it had before")
+    func actionReadsTheCurrentView() async throws {
+        let child = Child()
+        let seen = Seen()
+        let window = try await host(GivingProbe(child: child, seen: seen), appeared: [seen.changes])
+        defer { window.orderOut(nil) }
+
+        child.value = 1
+        try await settle(window) { seen.given.count == 1 }
+        child.value = 2
+        try await settle(window) { seen.given.count == 2 }
+
+        #expect(seen.given == ["table 1", "table 2"])
     }
 
     @Test("reading the value through the parent misses the change")

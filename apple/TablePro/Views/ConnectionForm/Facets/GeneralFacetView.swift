@@ -136,7 +136,7 @@ struct GeneralFacetView: View {
             EditorTextRow(
                 store.traits.containerEntityName,
                 text: store.binding(\.database),
-                prompt: String(format: String(localized: "%@_name"), store.traits.containerEntityName.lowercased()),
+                prompt: store.traits.databasePrompt,
                 subtitle: ConnectionFieldHelp.database,
                 row: .builtIn(.database),
                 store: store

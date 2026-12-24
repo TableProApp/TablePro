@@ -41,10 +41,10 @@ internal struct TableFilterBar: View {
         .onAppear {
             refreshRawSQLCompletionProvider()
         }
-        .onChange(of: columns) { _ in
+        .onValueChange(of: columns) { _, _ in
             refreshRawSQLCompletionProvider()
         }
-        .onChange(of: suggestionSource) { _ in
+        .onValueChange(of: suggestionSource) { _, _ in
             refreshRawSQLCompletionProvider()
         }
         .task(id: suggestionSource) {

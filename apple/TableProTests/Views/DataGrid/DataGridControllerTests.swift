@@ -200,6 +200,37 @@ struct DataGridControllerTests {
         #expect(grid.model.store.sortState.columns.map { $0.direction } == [.descending, .descending])
     }
 
+    // AppKit drops the key of a column that leaves the table and reports it the way it reports a click.
+    @Test("Another result's columns leave the sort alone when the last sort shares a column with it")
+    func swappingResultsKeepsTheSort() throws {
+        let store = InMemoryDataGridStateStore()
+        let grid = HostedDataGrid(rows: GridFixtureRows.people, store: store)
+        defer { grid.close() }
+        func sort(_ names: [String]) -> SortState {
+            var state = SortState()
+            state.columns = names.map { name in
+                SortColumn(columnIndex: grid.owner.tableRows.columns.firstIndex(of: name) ?? -1, direction: .ascending, columnName: name)
+            }
+            return state
+        }
+        grid.owner.tableRows = TableRows.from(
+            queryRows: [["7", "0"], ["7", "1"]],
+            columns: ["list_id", "id"],
+            columnTypes: [.integer(rawType: "INT"), .integer(rawType: "INT")]
+        )
+        store.sortState = sort(["list_id", "id"])
+        grid.model.reloadRows()
+        #expect(grid.main.sortDescriptors.count == 2)
+
+        grid.owner.tableRows = GridFixtureRows.people
+        store.sortState = sort(["id"])
+        grid.model.reloadRows()
+
+        #expect(grid.owner.sortChanges.isEmpty)
+        #expect(grid.model.store.sortState == sort(["id"]))
+        #expect(grid.main.sortDescriptors.map { $0.ascending } == [true])
+    }
+
     // MARK: - Columns
 
     @Test("Moving a column in the header keeps the cursor on that column")

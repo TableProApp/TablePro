@@ -77,7 +77,9 @@ struct ChoiceTileButton: View {
                 Image(systemName: symbol)
                     .frame(width: 20)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // The system button trims its side margins once its label would rather be wider than it is, so a tile with a
+            // wrapped detail started 7 pt before its neighbors. A small ideal width keeps the margins equal.
+            .frame(minWidth: 0, idealWidth: 200, maxWidth: .infinity, alignment: .leading)
         }
         .toggleStyle(.button)
         .buttonBorderShape(.roundedRectangle)

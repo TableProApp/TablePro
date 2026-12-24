@@ -92,13 +92,13 @@ internal struct CompareTableScopeEditor: View {
         .padding(.vertical, 8)
         .disabled(!session.canChangeSetup)
         .onAppear(perform: prepare)
-        .onChange(of: plan.id) { _ in
+        .onValueChange(of: plan.id) { _, _ in
             commitSourceFilter()
             commitTargetFilter()
             prepare()
         }
-        .onChange(of: plan.scope.sourceFilter) { _ in syncDraftsFromScope() }
-        .onChange(of: plan.scope.targetFilter) { _ in syncDraftsFromScope() }
+        .onValueChange(of: plan.scope.sourceFilter) { _, _ in syncDraftsFromScope() }
+        .onValueChange(of: plan.scope.targetFilter) { _, _ in syncDraftsFromScope() }
         .onValueChange(of: focusedField) { previous, current in
             if previous == sourceFieldIdentity, current != sourceFieldIdentity {
                 commitSourceFilter()

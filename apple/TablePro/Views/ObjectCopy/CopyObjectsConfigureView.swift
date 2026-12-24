@@ -64,7 +64,8 @@ internal struct CopyObjectsConfigureView: View {
             }
             .formStyle(.columns)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // A menu is as wide as its longest item, which in some languages is wider than the column.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 
     private static func tile(for choice: ObjectCopyChoice) -> ChoiceTile<ObjectCopyChoice> {
@@ -154,6 +155,7 @@ internal struct CopyObjectsConfigureView: View {
             .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 0, idealWidth: 160, maxWidth: .infinity, alignment: .leading)
         if session.existingPolicy == .appendData, session.content.includesData {
             Toggle(String(localized: "Delete existing rows first"), isOn: $session.emptiesExistingTables)
                 .toggleStyle(.checkbox)
@@ -202,6 +204,7 @@ internal struct CopyObjectsConfigureView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(minWidth: 0, idealWidth: 160, maxWidth: .infinity, alignment: .leading)
         }
         Toggle(String(localized: "Delete existing rows first"), isOn: $transfer.deletesExistingRows)
             .toggleStyle(.checkbox)

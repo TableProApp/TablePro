@@ -85,6 +85,9 @@ extension DataGridViewController {
         frozen.forgetColumns(except: Set(frozenColumns.map(\.id)))
         applyRowNumberWidth()
         container.frozenPaneWidth = desired.isEmpty ? 0 : frozen.columnsWidth
+        if !wasRebuilding {
+            syncSortIndicators()
+        }
     }
 
     func resolveEffectiveFrozenCount() -> Int {
