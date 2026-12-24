@@ -39,7 +39,9 @@ struct WorkspaceRailControllerTests {
         let outline = try #require(stage.scrollView.documentView as? WorkspaceRailOutlineView)
         let clip = stage.scrollView.contentView
 
-        let away = outline.rect(ofRow: 5).midY
+        // Not the middle of the row: a 1x screen rounds a half point, and the row's two edges are equally near there.
+        let row = outline.rect(ofRow: 5)
+        let away = (row.minY + row.height / 4).rounded()
         let settled = outline.scrollGeometry(viewportHeight: clip.bounds.height)
             .settledOrigin(proposed: away, selectedRow: outline.selectedRow >= 0 ? outline.selectedRow : nil)
         try #require(abs(settled - away) > 5)
