@@ -136996,6 +136996,9 @@
         }
       }
     },
+    "Its expression could not be read, so the column is created as an ordinary one and its values are copied." : {
+
+    },
     "Its indexes are left out, because the target is not known to take indexes on this kind of object." : {
       "localizations" : {
         "fr" : {
@@ -262215,6 +262218,9 @@
           }
         }
       }
+    },
+    "The expression of computed column %@ could not be read, so it was not compared." : {
+
     },
     "The expression of generated column %@ cannot be written as SQL." : {
       "extractionState" : "manual",
