@@ -9,6 +9,19 @@ import Foundation
 import TableProPluginKit
 import Testing
 
+// Writes a column's SQL as MySQL does, or writes none, as SQLite and SQL Server do.
+private final class ColumnDefinitionStubDriver: PluginDriverStub, @unchecked Sendable {
+    private let writesSQL: Bool
+
+    init(writesSQL: Bool) {
+        self.writesSQL = writesSQL
+    }
+
+    func generateColumnDefinitionSQL(column: PluginColumnDefinition) -> String? {
+        writesSQL ? "`\(column.name)` \(column.dataType)" : nil
+    }
+}
+
 // Edit > Copy Special over a Structure list: the row menu's copies, for the rows selected.
 extension GlobalStateSuites {
     @Suite(.recordingClipboard)
@@ -95,14 +108,61 @@ extension GlobalStateSuites {
             withExtendedLifetime(editor) {}
         }
 
-        @Test("Copy Definition needs the connection's driver, which writes the SQL")
-        func definitionNeedsADriver() {
+        private func connect(_ adapter: StructureSectionAdapter, writesSQL: Bool) {
+            let connection = adapter.context.connection
+            let driver = PluginDriverAdapter(
+                connection: connection, pluginDriver: ColumnDefinitionStubDriver(writesSQL: writesSQL)
+            )
+            DatabaseManager.shared.injectSession(
+                ConnectionSession(connection: connection, driver: driver), for: connection.id
+            )
+        }
+
+        private func rowMenuTitles(_ adapter: StructureSectionAdapter) throws -> (menu: [String], copySpecial: [String]) {
+            let rows = rowIDs(in: adapter)
+            let items = adapter.gridRowMenuItems(for: rows, clickedRow: rows[0])
+            let copySpecial = try #require(items.first { $0.title == String(localized: "Copy Special") }?.submenu)
+            return (items.map { $0.title }, copySpecial.items.map { $0.title })
+        }
+
+        @Test("Copy Definition copies the SQL the driver writes, one definition to a line")
+        func definitionsFromTheDriver() throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            let editor = makeEditor()
+            let adapter = editor.adapter(for: .columns)
+            connect(adapter, writesSQL: true)
+            defer { DatabaseManager.shared.removeSession(for: adapter.context.connection.id) }
+            let controller = DataGridViewController(model: adapter.model)
+            adapter.model.selectRows(rowIDs(in: adapter))
+
+            #expect(isEnabled(#selector(DefinitionCopyCommandResponding.copyDefinitionStatements(_:)), in: controller))
+            controller.copyDefinitionStatements(nil)
+            #expect(clipboard.text == "`id` INT\n`total` INT")
+
+            let titles = try rowMenuTitles(adapter)
+            #expect(titles.menu.contains(String(localized: "Copy Definition")))
+            #expect(titles.copySpecial.contains("SQL"))
+            withExtendedLifetime(editor) {}
+        }
+
+        // It used to be offered on SQLite and SQL Server, and copied nothing.
+        @Test("Copy Definition is dimmed in the menu bar and left out of the row menu where the driver writes no SQL")
+        func noDefinitionSQL() throws {
             let editor = makeEditor()
             let adapter = editor.adapter(for: .columns)
             let controller = DataGridViewController(model: adapter.model)
             adapter.model.selectRows(rowIDs(in: adapter))
+            let copyDefinition = #selector(DefinitionCopyCommandResponding.copyDefinitionStatements(_:))
+            #expect(!isEnabled(copyDefinition, in: controller), "no connection")
 
-            #expect(!isEnabled(#selector(DefinitionCopyCommandResponding.copyDefinitionStatements(_:)), in: controller))
+            connect(adapter, writesSQL: false)
+            defer { DatabaseManager.shared.removeSession(for: adapter.context.connection.id) }
+            #expect(!isEnabled(copyDefinition, in: controller))
+
+            let titles = try rowMenuTitles(adapter)
+            #expect(titles.menu.contains(String(localized: "Copy Name")))
+            #expect(!titles.menu.contains(String(localized: "Copy Definition")))
+            #expect(!titles.copySpecial.contains("SQL"))
             withExtendedLifetime(editor) {}
         }
 

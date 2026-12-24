@@ -485,8 +485,9 @@ extension StructureSectionAdapter: DataGridActions {
 
     // Edit > Copy Special acts on the selection, so rows pending deletion leave it only when nothing else is selected.
     func gridCanCopyDefinitions(_ rowIDs: [RowID], as form: DataGridDefinitionCopy) -> Bool {
-        guard form != .statements || DatabaseManager.shared.driver(for: context.connection.id) != nil else { return false }
-        return sourceIndices(of: rowIDs).contains { !manager.deleteInsertState(for: $0, tab: section).isDeleted }
+        let indices = sourceIndices(of: rowIDs)
+        guard indices.contains(where: { !manager.deleteInsertState(for: $0, tab: section).isDeleted }) else { return false }
+        return form != .statements || hasDefinitionSQL(indices)
     }
 
     func gridCopyDefinitions(_ rowIDs: [RowID], as form: DataGridDefinitionCopy) {
