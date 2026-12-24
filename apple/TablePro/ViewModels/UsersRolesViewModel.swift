@@ -204,7 +204,12 @@ final class UsersRolesViewModel: ObservableObject {
     var principalCountText: String {
         let users = changeManager.principals.count { !$0.isRole }
         let roles = changeManager.principals.count { $0.isRole }
-        return String(format: String(localized: "%1$lld users, %2$lld roles"), users, roles)
+        switch (users, roles) {
+        case (1, 1): return String(localized: "1 user, 1 role")
+        case (1, _): return String(format: String(localized: "1 user, %lld roles"), roles)
+        case (_, 1): return String(format: String(localized: "%lld users, 1 role"), users)
+        default: return String(format: String(localized: "%1$lld users, %2$lld roles"), users, roles)
+        }
     }
 
     var singleSelectedScope: PluginPrivilegeScope? {

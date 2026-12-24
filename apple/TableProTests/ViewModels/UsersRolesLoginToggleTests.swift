@@ -111,4 +111,23 @@ struct UsersRolesLoginToggleTests {
 
         #expect(viewModel.allowsLoginToggle(for: readers))
     }
+
+    @Test("The count line reads in the singular for one user or one role")
+    func countLineForOne() {
+        let bob = PluginPrincipalInfo(ref: PluginPrincipalRef(name: "bob"), canLogin: true)
+        let writers = PluginPrincipalInfo(ref: PluginPrincipalRef(name: "writers"), isRole: true, canLogin: false)
+        let viewModel = UsersRolesViewModel(connectionId: UUID(), databaseType: .mssql)
+        let counts: [([PluginPrincipalInfo], String)] = [
+            ([], "0 users, 0 roles"),
+            ([alice], "1 user, 0 roles"),
+            ([alice, readers], "1 user, 1 role"),
+            ([alice, bob, readers], "2 users, 1 role"),
+            ([alice, bob, readers, writers], "2 users, 2 roles")
+        ]
+
+        for (principals, text) in counts {
+            viewModel.changeManager.load(principals: principals, catalog: PluginPrivilegeCatalog())
+            #expect(viewModel.principalCountText == text)
+        }
+    }
 }

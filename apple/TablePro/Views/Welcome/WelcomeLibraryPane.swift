@@ -29,7 +29,7 @@ internal struct WelcomeLibraryPane: View {
             WelcomeOutlineView(viewModel: viewModel, revision: viewModel.outlineRevision)
         case .unreadable:
             StatePane(.failed(PaneState.Failure(
-                title: String(localized: "Can't Read Your Connections"),
+                title: String(localized: "Couldn't Read Your Connections"),
                 message: viewModel.libraryReadFailure?.message,
                 primary: PaneAction(String(localized: "Try Again"), identifier: "welcome-unreadable-retry") {
                     viewModel.retryLibraryRead()
@@ -103,7 +103,7 @@ internal struct WelcomeLibraryPane: View {
                 viewModel.openSampleDatabase()
             }
         case .importFromApp:
-            PaneAction(String(localized: "Import from Other App…"), identifier: action.identifier) {
+            PaneAction(String(localized: "Import from Another App…"), identifier: action.identifier) {
                 viewModel.importConnectionsFromApp()
             }
         }

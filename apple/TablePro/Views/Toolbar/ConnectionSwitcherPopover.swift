@@ -351,7 +351,7 @@ struct ConnectionSwitcherPopover: View {
     // The library's own command, as a borderless button in the bar under the list rather than a row drawn to look like one.
     private var manageButton: some View {
         HStack {
-            Button(String(localized: "Manage Connections…")) {
+            Button(String(localized: "Manage Connections")) {
                 dismiss()
                 WindowOpener.shared.openWelcome()
             }

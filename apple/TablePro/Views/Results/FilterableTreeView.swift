@@ -57,12 +57,16 @@ internal struct FilterableTreeView<Node: FilterableTreeNode>: View {
                 accessibilityIdentifier: "tree-filter"
             )
             if projection.isFiltered {
-                Text(String(format: String(localized: "%lld matches"), projection.matchCount))
+                Text(projection.matchCount == 1
+                    ? String(localized: "1 match")
+                    : String(format: String(localized: "%lld matches"), Int64(projection.matchCount)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                     .accessibilityLabel(
-                        String(format: String(localized: "%lld matching rows"), projection.matchCount)
+                        projection.matchCount == 1
+                            ? String(localized: "1 matching row")
+                            : String(format: String(localized: "%lld matching rows"), Int64(projection.matchCount))
                     )
             }
             Button(String(localized: "Expand All"), systemImage: "rectangle.expand.vertical") {

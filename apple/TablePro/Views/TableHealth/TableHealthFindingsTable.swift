@@ -80,7 +80,7 @@ struct TableHealthFindingsTable: View {
                 Button(String(localized: "Open Table")) { actions.openTable(finding) }
             }
             if fixCount > 0 {
-                Button(fixCount == 1 ? String(localized: "Open Fix in Editor") : String(localized: "Open Fixes in Editor")) {
+                Button(fixCount == 1 ? String(localized: "Open Fix in New Tab") : String(localized: "Open Fixes in New Tab")) {
                     if let text = viewModel.fixText(for: findings, databaseType: databaseType) {
                         actions.openInEditor(text)
                     }

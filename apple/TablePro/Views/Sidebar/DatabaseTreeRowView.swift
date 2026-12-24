@@ -331,7 +331,7 @@ struct DatabaseTreeRowView: View {
         case .loading:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text(String(localized: "Loading\u{2026}"))
+                Text(String(localized: "Loading items…"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

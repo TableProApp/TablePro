@@ -125,9 +125,9 @@ struct HistoryInspectorView: View {
                     .disabled(!actions.canRun(entry))
                     .help(actions.canRun(entry)
                         ? String(localized: "Open this query in a new tab and run it")
-                        : String(localized: "This query belongs to another connection. Load it in the editor to run it there."))
+                        : String(localized: "This query belongs to another connection. Open it in a new tab to run it there."))
                     .accessibilityIdentifier("query-history-run-in-new-tab")
-                Button(String(localized: "Load in Editor")) { actions.load(entry) }
+                Button(String(localized: "Open in New Tab")) { actions.load(entry) }
                     .primaryActionStyle()
                     .accessibilityIdentifier("query-history-load-in-editor")
             }

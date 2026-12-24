@@ -135,7 +135,7 @@ internal struct ConnectionUnavailableView: View {
         }
 
         Button(action: onShowConnections) {
-            Text(String(localized: "Show Connections"))
+            Text(String(localized: "Manage Connections"))
         }
         .secondaryActionStyle()
         .help(String(localized: "Open the Welcome window with every saved connection"))
@@ -221,7 +221,7 @@ internal struct ConnectionUnavailableView: View {
         case .declined(let kind):
             return kind.headline
         case .failed(let info), .actionRequired(let info, _):
-            return info.title ?? String(format: String(localized: "Could not connect to %@"), connectionName)
+            return info.title ?? ConnectionFailureClassifier.alertTitle(connectionName: connectionName)
         }
     }
 

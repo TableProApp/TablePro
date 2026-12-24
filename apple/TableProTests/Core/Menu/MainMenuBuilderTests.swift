@@ -1274,7 +1274,7 @@ struct MainMenuValidationTests {
         #expect(enabled(#selector(MainSplitViewController.showObjectDDL(_:)), context))
     }
 
-    @Test("Save As and Open in New Query Tab reach code a tab shows, with no connection needed")
+    @Test("Save As and Open in New Tab reach code a tab shows, with no connection needed")
     func shownCodeCommands() {
         var context = MenuValidationContext()
         #expect(!enabled(#selector(MainSplitViewController.saveDocumentAs(_:)), context))

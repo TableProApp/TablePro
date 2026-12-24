@@ -26,9 +26,9 @@ struct QueryInsightsView: View {
         ) {
             QueryInsightsFilterControls(viewModel: viewModel)
             if state == nil, isUnlocked {
-                Button(String(localized: "Load in Editor")) { loadSelection() }
+                Button(String(localized: "Open in New Tab")) { loadSelection() }
                     .disabled(selectedQuery == nil)
-                    .help(String(localized: "Load the selected query in the editor"))
+                    .help(String(localized: "Open the selected query in a new tab"))
                     .accessibilityIdentifier("query-insights-load-in-editor")
             }
         } content: {
@@ -152,7 +152,7 @@ struct QueryInsightsView: View {
         .contextMenu(forSelectionType: QueryInsightsRowID.self) { rows in
             if let query = query(for: rows) {
                 Button(String(localized: "Copy Query")) { ClipboardService.shared.writeText(query) }
-                Button(String(localized: "Load in Editor")) { load(query) }
+                Button(String(localized: "Open in New Tab")) { load(query) }
             }
         } primaryAction: { rows in
             if let query = query(for: rows) {
@@ -221,13 +221,13 @@ struct QueryInsightsView: View {
     }
 
     /// A shape can be aggregated across several connections, so there is no one connection it came
-    /// from. It loads into the window the user is looking at, which is the one they can run it in.
+    /// from. It opens in the window the user is looking at, which is the one they can run it in.
     private func load(_ query: String) {
         coordinator.openQuery(
             query,
             on: coordinator.connectionId,
             databaseName: coordinator.browseDatabaseName,
-            intent: .loadIntoFrontTab
+            intent: .openInNewTab
         )
     }
 }

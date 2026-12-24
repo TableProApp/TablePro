@@ -80,7 +80,7 @@ internal struct GenerateRowsSheet: View {
     @ViewBuilder
     private var leadingFooter: some View {
         if session.phase == .configuring {
-            Button(String(localized: "Open in Query Editor")) {
+            Button(String(localized: "Open in New Tab")) {
                 commitEditing()
                 openScript()
             }
@@ -95,7 +95,7 @@ internal struct GenerateRowsSheet: View {
                     .accessibilityIdentifier("generate-rows-issue")
             } else if !session.canOpenScript, session.canGenerate {
                 Text(String(
-                    format: String(localized: "Open in Query Editor takes up to %@ rows."),
+                    format: String(localized: "Open in New Tab takes up to %@ rows."),
                     RowGenerationSession.scriptRowLimit.formatted(.number.grouping(.automatic))
                 ))
                 .font(.callout)

@@ -46,7 +46,7 @@ struct NumberEntryPopover: View {
                     NoticeLabel(rangeHint, severity: .error)
                 }
             }
-            .font(.caption2)
+            .font(.caption)
         }
         .padding(12)
         .onAppear { isFocused.wrappedValue = true }

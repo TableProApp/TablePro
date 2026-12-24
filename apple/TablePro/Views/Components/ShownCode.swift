@@ -10,7 +10,7 @@ import TableProUIModels
 import TableProUtilities
 
 // The read-only code a tab shows (object source, a table's DDL, a trigger, a type's definition, a version). It has no
-// bar of its own (CC-8): File > Save As exports it and File > Open in New Query Tab copies it into an editor.
+// bar of its own (CC-8): File > Save As exports it and File > Open in New Tab copies it into an editor.
 struct ShownCode: Equatable {
     let text: String
     let fileName: String

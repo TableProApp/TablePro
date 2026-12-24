@@ -1,11 +1,10 @@
 import Foundation
 import TableProUIModels
 
-/// What the caller wants done with a query it already has. Two cases rather than two flags,
-/// because "run it, but in the tab already in front" is not a state any caller means, and a pair
-/// of Bools would let one ask for it.
+/// What the caller wants done with a query it already has.
 internal enum QueryOpenIntent {
-    case loadIntoFrontTab
+    /// A blank query tab in front takes the query, so opening one never leaves an empty tab behind.
+    case openInNewTab
     case runInNewTab
 }
 
@@ -36,22 +35,33 @@ extension MainContentCoordinator {
             return
         }
 
-        guard intent == .runInNewTab else {
-            guard loadQueryIntoEditor(query, databaseName: targetDatabase) == .currentCoordinator,
-                  let tabId = tabManager.selectedTabId else { return }
-            tabManager.pendingFocusTabId = tabId
-            return
+        switch intent {
+        case .openInNewTab:
+            if fillBlankFrontTab(with: query, databaseName: targetDatabase) { return }
+        case .runInNewTab:
+            guard !isShowingSafeModePrompt else { return }
         }
-
-        guard !isShowingSafeModePrompt else { return }
 
         tabManager.addTab(
             initialQuery: query,
             databaseName: targetDatabase ?? browseDatabaseName,
             claimFocus: true
         )
-        guard let tabId = tabManager.selectedTabId else { return }
+        guard intent == .runInNewTab, let tabId = tabManager.selectedTabId else { return }
         runAllStatements(onTab: tabId, extraCapabilities: .confirmsWrites)
+    }
+
+    private func fillBlankFrontTab(with query: String, databaseName: String?) -> Bool {
+        guard let frontTabId = tabManager.selectedTabId else { return false }
+        // On a large document the tab's text trails the editor, and text just typed is not empty.
+        flushEditorText(forTab: frontTabId)
+        guard let tab = tabManager.selectedTab, tab.isBlankQueryTab else { return false }
+        if let databaseName, tab.tableContext.resolvedDatabaseName(browsing: browseDatabaseName) != databaseName {
+            return false
+        }
+        loadQueryIntoEditor(query, databaseName: databaseName)
+        tabManager.pendingFocusTabId = frontTabId
+        return true
     }
 
     /// Deleting a connection deletes its query history with it, so an id that resolves to nothing

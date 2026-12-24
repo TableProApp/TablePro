@@ -32,6 +32,12 @@ STRAIGHT_QUOTED_NAME = re.compile(r"([\"'])%(?:\d+\$)?(?:@|ll[du]|l[du]|[du])\1"
 STATE_LABELS = {"Transaction Failed", "Sync Failed", "Check Failed", "Some Checks Failed", "Validation Failed"}
 FAILURE_TITLE = re.compile(r"^(?:Could Not|Failed to|Unable to|Error) [A-Z]|^[A-Z%][\w@%$-]*(?: [\w@%$-]+)* Failed$")
 
+# A label that is only a count: "%lld rows", "…and %d more lines". String(localized:) does not inflect, so it reads
+# "1 rows" unless English has a plural variation or the code picks a key for one, "1 row".
+COUNT_LABEL = re.compile(r"^(?P<lead>…and )?%(?:lld|ld|d) (?P<words>(?:[a-z][\w-]* ){0,2})(?P<noun>[a-z]+s)(?P<end>\.?)$")
+# The code shows these only for more than one, or no longer shows them.
+COUNT_LABELS_WITHOUT_ONE = {"%lld objects", "%lld privileges", "%lld pending changes", "%lld seconds", "%d rules", "%d spaces"}
+
 
 def specifiers(text: str) -> list[tuple[int | None, str]]:
     found = []
@@ -108,6 +114,17 @@ def copy_offences(key: str) -> list[str]:
     return found
 
 
+def lacks_a_key_for_one(key: str, strings: dict) -> bool:
+    match = COUNT_LABEL.match(key)
+    if match is None or key in COUNT_LABELS_WITHOUT_ONE:
+        return False
+    if "variations" in ((strings[key].get("localizations") or {}).get("en") or {}):
+        return False
+    noun = match["noun"]
+    singulars = [noun[:-1], noun.removesuffix("es"), noun.removesuffix("ies") + "y"]
+    return not any(f"{match['lead'] or ''}1 {match['words']}{singular}{match['end']}" in strings for singular in singulars)
+
+
 def offenders(name: str, payload: dict) -> list[str]:
     found = []
     for key, entry in sorted(payload["strings"].items()):
@@ -115,6 +132,8 @@ def offenders(name: str, payload: dict) -> list[str]:
             found.append(f'{name}: "{key}" spells its ellipsis with three periods, use …')
         if name == "TablePro" and entry.get("extractionState") != "stale":
             found += [f'{name}: "{key}" {offence}' for offence in copy_offences(key)]
+            if lacks_a_key_for_one(key, payload["strings"]):
+                found.append(f'{name}: "{key}" has no words for one, add a key such as "1 row" and pick it in the code')
     for key, source, source_subs, language, value, value_subs in translated_units(payload):
         where = f'{name}:{language}: "{key}" -> "{value}"'
         complaint = mismatch(source, source_subs, value, value_subs)

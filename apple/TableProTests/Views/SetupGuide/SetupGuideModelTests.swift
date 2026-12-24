@@ -628,7 +628,7 @@ struct SetupGuideModelTests {
 
         #expect(model.primaryTitle == (imported == 1
             ? String(localized: "Open Connection")
-            : String(localized: "Show Connections")))
+            : String(localized: "Manage Connections")))
     }
 
     private static func catalog() throws -> KeyboardPresetCatalog {

@@ -20,9 +20,12 @@ final class TableChangeReloadUITests: UITestCase {
         XCTAssertTrue(grid.waitForValue("Second", row: 1, column: 2), "Sorting id descending must put Second first")
 
         rightClickInObjectBrowser("document", in: window)
-        let openInNewTab = contextMenuItem("Open in New Tab", in: app)
-        XCTAssertTrue(openInNewTab.waitToExist(timeout: 15), "The object browser must offer Open in New Tab")
-        openInNewTab.click()
+        // The File menu has an item of this name too, so existing is not enough: the one on screen is the row's.
+        XCTAssertTrue(
+            waitForPredicate(timeout: 15) { self.contextMenuItem("Open in New Tab", in: app).isHittable },
+            "The object browser must offer Open in New Tab"
+        )
+        contextMenuItem("Open in New Tab", in: app).click()
         XCTAssertTrue(
             waitForPredicate(timeout: 20) { self.editorTabs(titled: "document", in: window).count == 2 },
             "Open in New Tab must add a second tab on the same table"

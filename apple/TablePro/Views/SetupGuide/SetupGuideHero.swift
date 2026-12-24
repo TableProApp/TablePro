@@ -62,7 +62,7 @@ internal struct SetupGuideHero: View {
     static func title(of step: SetupGuideStep) -> String {
         switch step {
         case .origin: String(localized: "Welcome to TablePro")
-        case .import: String(localized: "Import from Other Apps")
+        case .import: String(localized: "Import from Another App")
         case .firstConnection: String(localized: "First Connection")
         case .options: String(localized: "Appearance and Keys")
         case .signIn: String(localized: "Sign In to TablePro")

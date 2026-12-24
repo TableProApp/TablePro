@@ -174,7 +174,7 @@ struct AIChatWalkthroughBlockView: View {
     @ViewBuilder
     private func truncationFooter(hidden: Int) -> some View {
         if hidden > 0 {
-            Text(String(format: String(localized: "…and %d more lines"), hidden))
+            Text(ItemCountPhrase.moreLines(hidden))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

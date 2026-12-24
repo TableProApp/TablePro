@@ -38,7 +38,7 @@ private struct ResetKeysRows: View {
                     ProgressView()
                         .controlSize(.small)
                         .accessibilityHidden(true)
-                    Text("Loading")
+                    Text("Loading the reset status…")
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)

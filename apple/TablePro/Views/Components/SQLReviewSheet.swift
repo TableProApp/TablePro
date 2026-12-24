@@ -120,7 +120,7 @@ struct SQLReviewSheet: View {
             }
         } auxiliary: {
             if let onOpenInEditor {
-                Button(String(localized: "Open in Query Editor"), action: onOpenInEditor)
+                Button(String(localized: "Open in New Tab"), action: onOpenInEditor)
                     .disabled(statements.isEmpty || isExecuting)
             }
         } actions: {

@@ -19,6 +19,7 @@ struct TerminalFindBarTests {
         #expect(TerminalFindBar.countText(TerminalSearchState(total: 3, selected: nil)) == String(
             format: String(localized: "%lld matches"), Int64(3)
         ))
+        #expect(TerminalFindBar.countText(TerminalSearchState(total: 1, selected: nil)) == String(localized: "1 match"))
         #expect(TerminalFindBar.countText(TerminalSearchState(total: 0, selected: nil)) == String(localized: "Not found"))
     }
 

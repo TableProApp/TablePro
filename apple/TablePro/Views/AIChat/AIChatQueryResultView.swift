@@ -21,7 +21,7 @@ struct AIChatQueryResultView: View {
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 if let statement {
-                    Button(String(localized: "Open in Query Tab")) {
+                    Button(String(localized: "Open in New Tab")) {
                         actions?.newTab(initialQuery: statement)
                     }
                     .buttonStyle(.borderless)

@@ -142,7 +142,7 @@ final class ObjectSourceLoader: ObservableObject {
 }
 
 // The definition fills the tab with no bar of its own (CC-8): its facts are in the inspector, Copy is Edit > Copy,
-// export is File > Save As, editing starts with File > Open in New Query Tab, and View > Refresh reloads it.
+// export is File > Save As, editing starts with File > Open in New Tab, and View > Refresh reloads it.
 struct ObjectSourceTabView: View {
     let tabId: UUID
     let databaseType: DatabaseType

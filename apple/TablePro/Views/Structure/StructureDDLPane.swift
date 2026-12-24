@@ -6,7 +6,7 @@
 import SwiftUI
 
 // The table's CREATE statement as the database reports it, read-only, with no bar of its own (CC-8): Edit > Copy,
-// File > Save As and File > Open in New Query Tab take it elsewhere, View > Zoom sizes it.
+// File > Save As and File > Open in New Tab take it elsewhere, View > Zoom sizes it.
 struct StructureDDLPane: View {
     let ddl: String
     let tableName: String

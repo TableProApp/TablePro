@@ -195,7 +195,9 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
     nonisolated static func countText(_ state: TerminalSearchState) -> String {
         guard state.total > 0 else { return state.pending ? "" : String(localized: "Not found") }
         guard let selected = state.selected, selected < state.total else {
-            return String(format: String(localized: "%lld matches"), Int64(clamping: state.total))
+            return state.total == 1
+                ? String(localized: "1 match")
+                : String(format: String(localized: "%lld matches"), Int64(clamping: state.total))
         }
         return String(format: String(localized: "%1$lld of %2$lld"), Int64(clamping: state.total - selected), Int64(clamping: state.total))
     }
