@@ -3,7 +3,7 @@ import TableProUIModels
 
 /// What the caller wants done with a query it already has.
 internal enum QueryOpenIntent {
-    /// An empty query tab in front takes the query, so opening one never leaves a blank tab behind.
+    /// A blank query tab in front takes the query, so opening one never leaves an empty tab behind.
     case openInNewTab
     case runInNewTab
 }
@@ -37,7 +37,7 @@ extension MainContentCoordinator {
 
         switch intent {
         case .openInNewTab:
-            if fillEmptyFrontTab(with: query, databaseName: targetDatabase) { return }
+            if fillBlankFrontTab(with: query, databaseName: targetDatabase) { return }
         case .runInNewTab:
             guard !isShowingSafeModePrompt else { return }
         }
@@ -51,11 +51,11 @@ extension MainContentCoordinator {
         runAllStatements(onTab: tabId, extraCapabilities: .confirmsWrites)
     }
 
-    private func fillEmptyFrontTab(with query: String, databaseName: String?) -> Bool {
+    private func fillBlankFrontTab(with query: String, databaseName: String?) -> Bool {
         guard let frontTabId = tabManager.selectedTabId else { return false }
         // On a large document the tab's text trails the editor, and text just typed is not empty.
         flushEditorText(forTab: frontTabId)
-        guard isSelectedQueryTabEmpty, let tab = tabManager.selectedTab else { return false }
+        guard let tab = tabManager.selectedTab, tab.isBlankQueryTab else { return false }
         if let databaseName, tab.tableContext.resolvedDatabaseName(browsing: browseDatabaseName) != databaseName {
             return false
         }

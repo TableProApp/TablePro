@@ -76,6 +76,29 @@ struct CoordinatorQueryRoutingTests {
         #expect(tabManager.pendingFocusTabId == tabManager.tabs[0].id)
     }
 
+    @Test("Open in New Tab never writes into an empty linked file")
+    @MainActor
+    func leavesAnEmptyLinkedFileAlone() {
+        let (coordinator, tabManager) = makeCoordinator()
+        defer { coordinator.teardown() }
+
+        tabManager.addTab(
+            initialQuery: "",
+            databaseName: "testdb",
+            sourceFileURL: URL(fileURLWithPath: "/tmp/\(UUID().uuidString).sql")
+        )
+
+        coordinator.openQuery(
+            "SELECT * FROM Genre",
+            on: coordinator.connectionId,
+            databaseName: "testdb",
+            intent: .openInNewTab
+        )
+
+        #expect(tabManager.tabs.map { $0.content.query } == ["", "SELECT * FROM Genre"])
+        #expect(tabManager.tabs.last?.content.sourceFileURL == nil)
+    }
+
     @Test("Forcing a new tab leaves the front tab alone and carries the entry's database")
     @MainActor
     func opensASecondTab() {

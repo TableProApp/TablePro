@@ -68,7 +68,7 @@ struct SchemaEditorSheet: View {
         switch model.loadState {
         case .loading:
             StatePane(.loading(PaneState.Loading(
-                title: String(format: String(localized: "Loading %@…"), entityName)
+                title: String(format: String(localized: "Loading %@…"), entityName.lowercased())
             )))
         case .failed(let message):
             StatePane(.failed(PaneState.Failure(

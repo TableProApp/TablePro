@@ -108,7 +108,7 @@ struct DatabaseSwitcherList: View {
     private var content: some View {
         if viewModel.isLoading {
             StatePane(.loading(PaneState.Loading(
-                title: String(format: String(localized: "Loading %@…"), containerNamePlural)
+                title: String(format: String(localized: "Loading %@…"), containerNamePlural.lowercased())
             )))
                 .frame(height: DatabaseSwitcherSizing.stateHeight)
         } else if let error = viewModel.errorMessage {

@@ -63,7 +63,7 @@ extension MainContentCoordinator {
         }
 
         if let (tab, tabIndex) = tabManager.selectedTabAndIndex,
-           tab.canAdoptLinkedFile,
+           tab.isBlankQueryTab,
            !hasStagedRowEdits(inTab: tab.id) {
             tabManager.mutate(at: tabIndex) { tab in
                 tab.content.sourceFileURL = favorite.fileURL
