@@ -6,6 +6,7 @@ import TableProQuery
 struct DataBrowserView: View {
     @Environment(AppState.self) private var appState
     @Environment(ConnectionCoordinator.self) private var coordinator
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(SceneMenuState.self) private var menuState: SceneMenuState?
     @Environment(ScenePresenter.self) private var presenter: ScenePresenter?
@@ -939,7 +940,10 @@ struct DataBrowserView: View {
                 .font(.footnote)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .fixedSize()
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                // At the largest sizes the range is wider than the bar, and would push the rows off the screen.
+                .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
         }
         .disabled(!canRead)
     }

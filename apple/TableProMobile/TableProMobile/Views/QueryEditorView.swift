@@ -19,6 +19,7 @@ private struct ConfirmedQuery {
 struct QueryEditorView: View {
     @Environment(ConnectionCoordinator.self) private var coordinator
     @Environment(AppState.self) private var appState
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @Environment(SceneMenuState.self) private var menuState: SceneMenuState?
@@ -519,41 +520,67 @@ struct QueryEditorView: View {
     }
 
     private var runActionBar: some View {
-        HStack(spacing: 8) {
-            if showsInsertSelect {
-                insertSelectMenu
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    runBarLeading
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { runBarButtons(runShowsTitle: true) }
+                        // A title without the room for it breaks into letters.
+                        HStack(spacing: 8) { runBarButtons(runShowsTitle: false) }
+                    }
+                }
             } else {
-                runStatus
-            }
-
-            Spacer(minLength: 0)
-
-            if placesResultsInSheet, !showsResults, viewModel.hasOutcome || appError != nil || isExecuting {
-                Button {
-                    showsResults = true
-                } label: {
-                    Label("Show Results", systemImage: "tablecells")
+                HStack(spacing: 8) {
+                    runBarLeading
+                    runBarButtons(runShowsTitle: true)
                 }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.bordered)
             }
-
-            queryMenu
-
-            if isExecuting {
-                Button {
-                    stop()
-                } label: {
-                    Label(String(localized: "Stop"), systemImage: "stop.fill")
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.bordered)
-            }
-
-            runButton
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+
+    @ViewBuilder
+    private var runBarLeading: some View {
+        if showsInsertSelect {
+            insertSelectMenu
+        } else {
+            runStatus
+        }
+    }
+
+    @ViewBuilder
+    private func runBarButtons(runShowsTitle: Bool) -> some View {
+        Spacer(minLength: 0)
+
+        if placesResultsInSheet, !showsResults, viewModel.hasOutcome || appError != nil || isExecuting {
+            Button {
+                showsResults = true
+            } label: {
+                Label("Show Results", systemImage: "tablecells")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.bordered)
+        }
+
+        queryMenu
+
+        if isExecuting {
+            Button {
+                stop()
+            } label: {
+                Label(String(localized: "Stop"), systemImage: "stop.fill")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.bordered)
+        }
+
+        if runShowsTitle {
+            runButton
+        } else {
+            runButton.labelStyle(.iconOnly)
+        }
     }
 
     // Run runs the statement at the cursor; its menu holds Run All, the one other way to run.
@@ -601,7 +628,7 @@ struct QueryEditorView: View {
         .font(.footnote)
         .foregroundStyle(.secondary)
         .monospacedDigit()
-        .lineLimit(1)
+        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
     }
 
     // An empty buffer only: a template never lands over text the person wrote.
