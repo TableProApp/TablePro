@@ -151,6 +151,18 @@ internal final class LaunchIntentRouter {
         connectionId(for: intent) ?? (error as? TabRouterError)?.windowConnectionId
     }
 
+    // A database URL or file that failed before it had a connection has no name to give.
+    internal static func connectFailureTitle(
+        for intent: LaunchIntent,
+        error: Error,
+        among connections: [DatabaseConnection]
+    ) -> String {
+        let connectionId = intent.targetConnectionId ?? failedConnectionId(for: intent, error: error)
+        return ConnectionFailureClassifier.alertTitle(
+            connectionName: connections.first { $0.id == connectionId }?.name
+        )
+    }
+
     private func presentError(_ error: Error, for intent: LaunchIntent) async {
         if let connectionId = Self.failedConnectionId(for: intent, error: error),
            WindowManager.shared.hasOpenWindow(for: connectionId) {
@@ -168,7 +180,7 @@ internal final class LaunchIntentRouter {
             title = String(localized: "Couldn't Install the Plugin")
         case .openConnection, .openTable, .openQuery, .openAssistant, .openDatabaseURL,
              .openDatabaseFile, .reopenClosedTab:
-            title = String(localized: "Couldn't Connect")
+            title = Self.connectFailureTitle(for: intent, error: error, among: ConnectionStorage.shared.loadConnections())
         case .openSQLFile, .openDataFile:
             title = String(localized: "Couldn't Open the File")
         case .importConnection, .openConnectionShare, .openSharedLink, .startMCPServer, .openSettings,

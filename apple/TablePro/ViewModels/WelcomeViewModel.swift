@@ -876,7 +876,7 @@ final class WelcomeViewModel: ObservableObject {
     }
 
     private func presentConnectionFailure(_ error: Error, connection: DatabaseConnection) {
-        connectionErrorTitle = String(format: String(localized: "Couldn't Connect to “%@”"), connection.name)
+        connectionErrorTitle = ConnectionFailureClassifier.alertTitle(connectionName: connection.name)
         if let item = PluginDiagnosticItem.classify(
             error: error, connection: connection, username: connection.username
         ) {

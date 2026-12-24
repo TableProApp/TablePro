@@ -33,6 +33,26 @@ struct LaunchIntentFailureOwnershipTests {
         #expect(LaunchIntentRouter.failedConnectionId(for: .openConnection(connectionId), error: Self.underlying) == connectionId)
     }
 
+    @Test("The alert names the connection an intent opens, and only says it couldn't connect when there is none")
+    func alertNamesTheConnection() {
+        let shop = DatabaseConnection(name: "Shop", type: .postgresql)
+        let other = DatabaseConnection(name: "Other", type: .postgresql)
+        let naming: [LaunchIntent] = [
+            .openConnection(shop.id), .openQuery(connectionId: shop.id, sql: "SELECT 1"), .openAssistant(connectionId: shop.id),
+        ]
+        for intent in naming {
+            #expect(LaunchIntentRouter.connectFailureTitle(for: intent, error: Self.underlying, among: [other, shop])
+                == "Couldn't Connect to “Shop”")
+        }
+
+        let file = LaunchIntent.openDatabaseFile(URL(fileURLWithPath: "/tmp/empty.sqlite"), .sqlite)
+        #expect(LaunchIntentRouter.connectFailureTitle(for: file, error: Self.underlying, among: [other, shop])
+            == "Couldn't Connect")
+        let inWindow = TabRouterError.connectFailedInWindow(connectionId: shop.id, underlying: Self.underlying)
+        #expect(LaunchIntentRouter.connectFailureTitle(for: file, error: inWindow, among: [other, shop])
+            == "Couldn't Connect to “Shop”")
+    }
+
     @Test("A failure handed to a window still reads as the driver's own message")
     func windowFailureKeepsTheUnderlyingMessage() {
         let error = TabRouterError.connectFailedInWindow(connectionId: UUID(), underlying: Self.underlying)
