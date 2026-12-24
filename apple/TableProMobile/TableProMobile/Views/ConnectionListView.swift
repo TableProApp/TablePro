@@ -28,6 +28,7 @@ struct ConnectionListView: View {
 
     @State private var searchText = ""
     @State private var searchTokens: [ConnectionTagToken] = []
+    @FocusState private var searchFocused: Bool
     @State private var matchesAllTags = false
     @State private var editMode: EditMode = .inactive
     @State private var selection: Set<LibraryRowID> = []
@@ -180,8 +181,14 @@ struct ConnectionListView: View {
                 .toolbar { toolbarContent }
                 .onChange(of: libraryMenuSignature, initial: true) { publishLibraryMenu() }
                 .onChange(of: editMode) { _, mode in
-                    guard mode == .inactive else { return }
+                    guard mode == .inactive else {
+                        presenter.noteUse(of: .sidebar)
+                        return
+                    }
                     selection = []
+                }
+                .onChange(of: searchFocused) { _, focused in
+                    if focused { presenter.noteUse(of: .sidebar) }
                 }
                 .onChange(of: hasLibraryItems) { _, hasItems in
                     guard !hasItems else { return }
@@ -421,6 +428,7 @@ struct ConnectionListView: View {
         ) { token in
             Label(token.name, systemImage: "tag")
         }
+        .searchFocused($searchFocused)
         .modifier(SyncRefreshModifier(isEnabled: isSyncEnabled) {
             await appState.syncCoordinator.sync(.userRequest)
         })
@@ -1183,7 +1191,12 @@ struct ConnectionListView: View {
     // MARK: - Menu Bar
 
     private var libraryMenuSignature: [Bool] {
-        [appState.isLibraryWritable, appState.activeProject == nil, presenter.isHeldByEditor]
+        [appState.isLibraryWritable, appState.activeProject == nil, presenter.isHeldByEditor, showsLibraryList]
+    }
+
+    private var showsLibraryList: Bool {
+        guard case .content = listState else { return false }
+        return true
     }
 
     private func publishLibraryMenu() {
@@ -1193,10 +1206,16 @@ struct ConnectionListView: View {
             offersSample: appState.activeProject == nil,
             // A row with unsaved edits keeps the detail column, so no other connection opens over it.
             canOpenConnection: !presenter.isHeldByEditor,
+            canFind: showsLibraryList,
             newConnection: { perform(.addConnection) },
             openSample: { perform(.openSample) },
             welcomeTour: { presenter.presentSetupGuide() },
-            settings: { presenter.present(.settings) }
+            settings: { presenter.present(.settings) },
+            find: {
+                // A portrait iPad opens with the library tucked away.
+                if presenter.columnVisibility != .all { presenter.showLibrary() }
+                searchFocused = true
+            }
         ))
     }
 

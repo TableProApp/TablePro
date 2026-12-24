@@ -380,6 +380,18 @@ struct ScenePresenterTests {
         #expect(onTheSample == nil)
     }
 
+    @Test("Using a column makes it the one Find searches, and shows or hides none")
+    func notedUseKeepsTheColumnsInView() {
+        let presenter = ScenePresenter()
+        presenter.showConnection()
+
+        presenter.noteUse(of: .detail)
+        #expect(presenter.compactColumn == .detail)
+        presenter.noteUse(of: .sidebar)
+        #expect(presenter.compactColumn == .sidebar)
+        #expect(presenter.columnVisibility == .automatic)
+    }
+
     @Test("Connect and Try Again each ask for one more open")
     func retryConnectCountsAttempts() {
         let presenter = ScenePresenter()

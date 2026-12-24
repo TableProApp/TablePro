@@ -39,7 +39,6 @@ struct TableListView: View {
         _searchText = SceneStorage(wrappedValue: "", "tableList.searchText.\(connectionId.uuidString)")
     }
 
-    @FocusState private var searchFocused: Bool
     @State private var tableToTruncate: PendingTableAction?
     @State private var tableToDrop: PendingTableAction?
     @State private var failure: TableActionFailure?
@@ -100,6 +99,14 @@ struct TableListView: View {
         )
     }
 
+    // The same text as New Query from Table on the table's own screen.
+    private func newQueryTemplate(for table: TableInfo) -> String? {
+        QueryTemplate.selectAll(
+            table: table.name, schema: coordinator.tableQualifier, type: connection.type,
+            oracleRelease: SQLBuilder.oracleRelease(of: session?.driver)
+        )
+    }
+
     private var filteredTables: [TableInfo] {
         let filtered = searchText.isEmpty ? tables : tables.filter {
             $0.name.localizedCaseInsensitiveContains(searchText)
@@ -146,6 +153,16 @@ struct TableListView: View {
                         TableRow(table: table, noun: coordinator.objectNoun)
                         .tag(table)
                         .contextMenu {
+                            if let template = newQueryTemplate(for: table) {
+                                Button {
+                                    coordinator.openQueryEditor(with: template)
+                                    presenter.showDetail()
+                                } label: {
+                                    Label("New Query from Table", systemImage: "square.and.pencil")
+                                }
+                                Divider()
+                            }
+
                             Button {
                                 ClipboardExporter.copyToClipboard(table.name)
                             } label: {
@@ -215,8 +232,11 @@ struct TableListView: View {
             .environment(appState)
             .environment(coordinator)
         }
-        .searchable(text: $searchText, prompt: Text(verbatim: coordinator.objectNoun.searchPrompt))
-        .searchFocused($searchFocused)
+        .navigatorSearch(
+            text: $searchText,
+            prompt: Text(verbatim: coordinator.objectNoun.searchPrompt),
+            isCovered: exportItem != nil || importFile != nil || showFilePicker
+        )
         .textInputAutocapitalization(.never)
         .refreshable {
             await coordinator.refreshTables()
@@ -227,12 +247,6 @@ struct TableListView: View {
             if coordinator.pendingTableName == nil {
                 presenter.showDetail()
             }
-        }
-        .background {
-            Button("") { searchFocused = true }
-                .keyboardShortcut("f", modifiers: .command)
-                .accessibilityLabel(Text("Focus search"))
-                .hidden()
         }
         .overlay {
             if tables.isEmpty {

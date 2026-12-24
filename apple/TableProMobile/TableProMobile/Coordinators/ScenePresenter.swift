@@ -75,7 +75,8 @@ final class ScenePresenter {
     let sceneId = UUID()
 
     var sheet: SceneSheet?
-    // The column a collapsed split view shows; the split view writes it back as the person navigates.
+    // The column a collapsed split view shows; the split view writes it back as the person navigates. Side by side it is
+    // the column last used, which Find searches.
     var compactColumn: NavigationSplitViewColumn = .sidebar
     // Side by side, the library shows until a connection opens; after that the split view fits the columns to its width.
     // The split view writes back what it shows, so this reads `.doubleColumn` once a portrait iPad has launched.
@@ -197,6 +198,11 @@ final class ScenePresenter {
     // A collapsed split view pushes the detail column only when asked; side by side it is already there.
     func showDetail() {
         compactColumn = .detail
+    }
+
+    func noteUse(of column: NavigationSplitViewColumn) {
+        guard compactColumn != column else { return }
+        compactColumn = column
     }
 
     func showLibrary() {

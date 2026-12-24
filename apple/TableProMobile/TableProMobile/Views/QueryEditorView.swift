@@ -22,6 +22,7 @@ struct QueryEditorView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @Environment(SceneMenuState.self) private var menuState: SceneMenuState?
+    @Environment(ScenePresenter.self) private var presenter: ScenePresenter?
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "QueryEditorView")
 
@@ -232,6 +233,9 @@ struct QueryEditorView: View {
             }
             .task(id: session.map { ObjectIdentifier($0.driver) }) {
                 editorHandle.sessionFacts = await session?.driver.sessionLexicalFacts()
+            }
+            .onChange(of: editorFocused) { _, focused in
+                if focused { presenter?.noteUse(of: .detail) }
             }
             .onChange(of: query) { _, newValue in
                 sceneQuery = newValue
@@ -660,7 +664,7 @@ struct QueryEditorView: View {
     // The actions hold closures, so this is what decides when the menu needs them again.
     private var menuSignature: [String] {
         guard let menuActions else { return [] }
-        return [String(menuActions.canRun), String(menuActions.isExecuting), String(menuActions.canSave)]
+        return [menuActions.canRun, menuActions.isExecuting, menuActions.canSave, menuActions.isCovered].map { String($0) }
     }
 
     private var menuActions: QueryEditorActions? {
@@ -672,6 +676,7 @@ struct QueryEditorView: View {
             canRun: canRun,
             isExecuting: isExecuting,
             canSave: canSaveQuery,
+            isCovered: presentsResultsSheet || savedQuerySQL != nil || showShareSheet || exportItem != nil,
             run: { runAtCursor(dismissingKeyboard: false) },
             runAll: { runAllStatements(dismissingKeyboard: false) },
             stop: { stop() },

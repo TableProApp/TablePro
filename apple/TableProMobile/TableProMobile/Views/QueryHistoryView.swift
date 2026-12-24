@@ -83,7 +83,7 @@ struct QueryHistoryView: View {
         } message: {
             Text(ConfirmationText.clearHistoryMessage(deletesDamagedCopy: coordinator.keepsDamagedHistoryCopy))
         }
-        .searchable(text: $searchText, prompt: Text("Search History"))
+        .navigatorSearch(text: $searchText, prompt: Text("Search History"))
         .overlay {
             if coordinator.queryHistory.isEmpty, !coordinator.keepsDamagedHistoryCopy {
                 ContentUnavailableView(
