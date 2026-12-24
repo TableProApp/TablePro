@@ -621,7 +621,7 @@ private struct SharePreviewGrid: View {
         case .null:
             Text(verbatim: "NULL")
                 .font(.caption.monospaced())
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         default:
             Text(verbatim: Self.text(value))
                 .font(.caption.monospaced())

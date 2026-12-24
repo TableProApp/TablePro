@@ -128,7 +128,7 @@ struct QueryPlanArrowsView: View {
     let arrows: [QueryPlanDiagramLayout.Arrow]
     let size: CGSize
 
-    static let color = Color.secondary.opacity(0.4)
+    static let color = Color.secondary
 
     static func curve(_ arrow: QueryPlanDiagramLayout.Arrow) -> Path {
         var path = Path()

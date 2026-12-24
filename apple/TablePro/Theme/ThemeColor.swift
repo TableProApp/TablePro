@@ -100,8 +100,8 @@ internal enum NativeThemeColors {
         return colors.count > 1 ? colors[1] : .controlBackgroundColor
     }
 
-    static let modifiedRow = NSColor(name: NSColor.Name("tablepro.native.modifiedRow")) { _ in
-        NSColor.systemYellow.withAlphaComponent(0.3)
+    static let modifiedRow = NSColor(name: NSColor.Name("tablepro.native.modifiedRow")) { appearance in
+        NSColor.systemYellow.withAlphaComponent(appearance.isDarkTheme ? 0.15 : 0.3)
     }
 
     static let insertedRow = NSColor(name: NSColor.Name("tablepro.native.insertedRow")) { appearance in
@@ -112,8 +112,25 @@ internal enum NativeThemeColors {
         NSColor.systemRed.withAlphaComponent(appearance.isDarkTheme ? 0.15 : 0.3)
     }
 
-    static let deletedText = NSColor(name: NSColor.Name("tablepro.native.deletedText")) { _ in
-        NSColor.systemRed.withAlphaComponent(0.5)
+    // The strike already says deleted, so the text stays readable on its own red wash instead of fading.
+    static let deletedText = textHue(.systemRed, named: "deletedText", light: 0.42, dark: 0.25)
+
+    // A system hue is made for symbols: as text it reaches 2:1 to 3.6:1 on a white row. These stay readable on every
+    // row and on the inserted and modified washes, and `ThemeContrastTests` holds them there.
+    static let redText = textHue(.systemRed, named: "redText", light: 0.34, dark: 0.42)
+    static let orangeText = textHue(.systemOrange, named: "orangeText", light: 0.51, dark: 0.04)
+    static let greenText = textHue(.systemGreen, named: "greenText", light: 0.52, dark: 0)
+    static let blueText = textHue(.systemBlue, named: "blueText", light: 0.35, dark: 0.41)
+
+    // A symbol needs 3:1, and yellow is 1.4:1 on a white row.
+    static let keySymbol = textHue(.systemYellow, named: "keySymbol", light: 0.5, dark: 0)
+
+    // Mixes the hue with black in a light appearance and with white in a dark one, by the fraction given.
+    private static func textHue(_ hue: NSColor, named name: String, light: CGFloat, dark: CGFloat) -> NSColor {
+        NSColor(name: NSColor.Name("tablepro.native.\(name)")) { appearance in
+            let isDark = appearance.isDarkTheme
+            return hue.blended(withFraction: isDark ? dark : light, of: isDark ? .white : .black) ?? hue
+        }
     }
 }
 

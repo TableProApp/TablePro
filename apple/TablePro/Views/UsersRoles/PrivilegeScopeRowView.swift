@@ -51,7 +51,7 @@ struct ScopeSummaryView: View {
         switch summary {
         case .notGrantable, .none:
             Text("None")
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .accessibilityLabel(String(localized: "No privileges"))
 
         case let .all(count):

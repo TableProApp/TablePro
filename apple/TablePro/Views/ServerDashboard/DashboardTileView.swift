@@ -109,7 +109,7 @@ struct DashboardTileView: View {
         } else if tile.interval != .dashboard {
             Text(tile.interval.displayLabel)
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -196,7 +196,7 @@ private struct DashboardTileContentView: View {
                 if !notices.isEmpty {
                     Text(verbatim: notices.joined(separator: ", "))
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .help(notices.joined(separator: "\n"))
                 }
@@ -266,11 +266,11 @@ private struct DashboardTileTableView: View {
                 table.totalRowCount.formatted()
             ))
             .font(.caption2)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
         } else if shown < table.totalRowCount {
             Text("\(shown) of ^[\(table.totalRowCount) row](inflect: true)")
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         }
     }
 

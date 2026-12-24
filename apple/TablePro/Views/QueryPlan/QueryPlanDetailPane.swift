@@ -34,6 +34,7 @@ struct QueryPlanDetailPane: View {
                         ClipboardService.shared.writeText(QueryPlanNodeSummary.text(for: node))
                     } label: {
                         Image(systemName: "doc.on.doc")
+                            .iconControlArea()
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(String(localized: "Copy Node Details"))
@@ -120,6 +121,7 @@ struct QueryPlanDetailPane: View {
                                 ClipboardService.shared.writeText(index.createStatement)
                             } label: {
                                 Image(systemName: "doc.on.doc")
+                                    .iconControlArea()
                             }
                             .buttonStyle(.borderless)
                             .accessibilityLabel(QueryPlanLabels.copyCreateIndex)

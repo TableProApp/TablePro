@@ -119,7 +119,7 @@ struct AIChatMessageView: View, Equatable {
                 }
             }
         }
-        .labelStyle(.iconOnly)
+        .labelStyle(.iconControl)
         .buttonStyle(.borderless)
         .controlSize(.small)
         .padding(.horizontal, message.role == .user ? 0 : 4)

@@ -78,6 +78,7 @@ struct UserTypeTabView: View {
         HStack(spacing: 8) {
             Image(systemName: model.objectRef.kindIconName)
                 .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
             Text(model.objectRef.displayIdentity)
                 .font(.headline)
                 .textSelection(.enabled)
@@ -103,6 +104,7 @@ struct UserTypeTabView: View {
                 Task { await model.load() }
             } label: {
                 Image(systemName: "arrow.clockwise")
+                    .iconControlArea()
             }
             .buttonStyle(.borderless)
             .disabled(model.isSaving)

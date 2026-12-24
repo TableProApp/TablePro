@@ -138,6 +138,7 @@ struct EditorRevealableSecureRow: View {
                     Task { await reveal.setRevealed(!reveal.isRevealed, requiresAuthentication: requiresAuthentication) }
                 } label: {
                     Image(systemName: reveal.isRevealed ? "eye.slash" : "eye")
+                        .iconControlArea()
                 }
                 .buttonStyle(.borderless)
                 .help(revealTitle)

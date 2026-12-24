@@ -27,7 +27,7 @@ enum ERDiagramNodeRenderer {
     }
 
     private static var columnNamePointSize: CGFloat {
-        NSFont.preferredFont(forTextStyle: .caption1).pointSize * (11.0 / 12.0)
+        NSFont.preferredFont(forTextStyle: .caption1).pointSize
     }
 
     private static var columnTypePointSize: CGFloat {
@@ -133,7 +133,7 @@ enum ERDiagramNodeRenderer {
                 canvas.drawSymbol(
                     named: "key.fill",
                     pointSize: badgePointSize * scale,
-                    color: .systemYellow,
+                    color: NativeThemeColors.keySymbol,
                     at: CGPoint(x: rect.minX + badgeXOffset, y: rowY),
                     anchor: .center
                 )

@@ -18,7 +18,7 @@ internal struct ThemeSlotRow: View {
                 if presentation.hasExplicitColor, isEditable {
                     Button(action: onReset) {
                         Label(presentation.resetTitle, systemImage: "arrow.uturn.backward")
-                            .labelStyle(.iconOnly)
+                            .labelStyle(.iconControl)
                     }
                     .buttonStyle(.borderless)
                     .help(presentation.resetTitle)

@@ -60,6 +60,7 @@ struct UserTypePendingChangesView: View {
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(.secondary)
+                    .iconControlArea()
             }
             .buttonStyle(.borderless)
             .disabled(model.isSaving)

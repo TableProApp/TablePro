@@ -6,6 +6,7 @@
 import AppKit
 @testable import TablePro
 import TableProPluginKit
+import TableProTextEngine
 import Testing
 
 @MainActor
@@ -56,7 +57,7 @@ struct DataGridInvisibleCharacterTests {
 
     @Test("A value is marked in orange while the setting is on, and not at all while it is off")
     func markColorFollowsTheSetting() {
-        #expect(resolve("abc\u{200B}").specialCharacterColor == .systemOrange)
+        #expect(resolve("abc\u{200B}").specialCharacterColor == SpecialCharacterStyle.markColor)
         #expect(resolve("abc\u{200B}", reveals: false).specialCharacterColor == nil)
     }
 
@@ -179,7 +180,7 @@ struct DataGridInvisibleCharacterTests {
                 guard let pixel = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
                       pixel.redComponent < 0.9 || pixel.greenComponent < 0.9 || pixel.blueComponent < 0.9 else { continue }
                 reach = max(reach, x / scale)
-                if pixel.redComponent > 0.8, pixel.greenComponent > 0.3, pixel.greenComponent < 0.75, pixel.blueComponent < 0.3 {
+                if (0.03 ... 0.12).contains(pixel.hueComponent), pixel.saturationComponent > 0.5 {
                     orange += 1
                 }
             }

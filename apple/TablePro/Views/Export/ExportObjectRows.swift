@@ -106,6 +106,7 @@ internal struct ExportTreeObjectRow: View {
                 ? "line.3.horizontal.decrease.circle"
                 : "line.3.horizontal.decrease.circle.fill")
                 .foregroundStyle(object.rowScope.isUnrestricted ? Color.secondary : Color.accentColor)
+                .iconControlArea()
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(String(localized: "Row scope"))

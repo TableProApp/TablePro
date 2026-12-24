@@ -224,8 +224,8 @@ internal struct CompareResultsView: View {
                     .lineLimit(1)
             } icon: {
                 Image(systemName: symbolName(for: result))
+                    .selectionAwareTint(tint(for: result))
             }
-            .selectionAwareTint(tint(for: result))
         }
     }
 

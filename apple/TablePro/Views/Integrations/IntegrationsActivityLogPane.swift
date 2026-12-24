@@ -500,19 +500,19 @@ private struct ActivityLogInspector: View {
             Section(String(localized: "Source")) {
                 LabeledContent(String(localized: "Client")) {
                     Text(entry.clientName ?? String(localized: "None"))
-                        .foregroundStyle(entry.clientName == nil ? .tertiary : .primary)
+                        .foregroundStyle(entry.clientName == nil ? .secondary : .primary)
                         .textSelection(.enabled)
                 }
                 LabeledContent(String(localized: "Token")) {
                     let tokenText = entry.tokenName.map(IntegrationsFormatting.displayTokenName) ?? String(localized: "None")
                     Text(tokenText)
-                        .foregroundStyle(entry.tokenName == nil ? .tertiary : .primary)
+                        .foregroundStyle(entry.tokenName == nil ? .secondary : .primary)
                         .textSelection(.enabled)
                 }
                 LabeledContent(String(localized: "Connection")) {
                     HStack(spacing: 4) {
                         Text(connectionLabel(entry.connectionId) ?? String(localized: "None"))
-                            .foregroundStyle(entry.connectionId == nil ? .tertiary : .primary)
+                            .foregroundStyle(entry.connectionId == nil ? .secondary : .primary)
                             .textSelection(.enabled)
                         if let id = entry.connectionId {
                             copyConnectionIDButton(id)
@@ -548,6 +548,7 @@ private struct ActivityLogInspector: View {
             ClipboardService.shared.writeText(id.uuidString)
         } label: {
             Image(systemName: "doc.on.doc")
+                .iconControlArea()
         }
         .buttonStyle(.borderless)
         .help(String(localized: "Copy Connection ID"))

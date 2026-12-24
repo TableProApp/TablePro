@@ -295,7 +295,10 @@ internal final class EditorTabItemView: NSView {
 
         let titleSize = titleField.sizeThatFits(NSSize(width: CGFloat.greatestFiniteMagnitude, height: bounds.height))
         let layout = EditorTabContentLayout(bounds: bounds, titleSize: titleSize)
-        closeButton.frame = layout.leadingSlot
+        closeButton.frame = layout.leadingSlot.insetBy(
+            dx: -EditorTabStripLayout.closeButtonOutset,
+            dy: -EditorTabStripLayout.closeButtonOutset
+        )
         pendingDot.frame = layout.leadingSlot
         symbolView.frame = layout.symbol
         titleField.frame = layout.title

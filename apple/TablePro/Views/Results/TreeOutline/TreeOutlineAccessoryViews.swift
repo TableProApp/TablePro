@@ -98,8 +98,8 @@ internal final class TreeBadgeView: NSView {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: Self.font,
             .foregroundColor: isOnEmphasizedRow
-                ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.8)
-                : NSColor.tertiaryLabelColor
+                ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.9)
+                : NSColor.secondaryLabelColor
         ]
         let size = (text as NSString).size(withAttributes: attributes)
         let origin = NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2)

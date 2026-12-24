@@ -254,6 +254,7 @@ private struct JoinBuilderDetails: View {
                 model.removeFilter(filter.id)
             } label: {
                 Image(systemName: "minus.circle")
+                    .iconControlArea()
             }
             .buttonStyle(.borderless)
             .help(String(localized: "Remove Filter"))

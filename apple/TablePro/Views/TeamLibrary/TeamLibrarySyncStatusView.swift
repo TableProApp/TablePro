@@ -54,12 +54,16 @@ internal struct TeamLibrarySyncStatusContent: View {
             }
             if conflictCount > 0 {
                 Button(action: resolveConflicts) {
-                    Label(TeamLibrarySyncDescription.conflicts(conflictCount), systemImage: "exclamationmark.triangle.fill")
-                        .labelStyle(.titleAndIcon)
+                    Label {
+                        Text(TeamLibrarySyncDescription.conflicts(conflictCount))
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(NoticeSeverity.warning.tint)
+                    }
+                    .labelStyle(.titleAndIcon)
                 }
                 .buttonStyle(.borderless)
                 .controlSize(.small)
-                .foregroundStyle(NoticeSeverity.warning.tint)
                 .help(String(localized: "Choose which version the team library keeps"))
                 .accessibilityIdentifier("team-library-resolve-conflicts")
             }

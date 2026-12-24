@@ -160,7 +160,7 @@ private struct QueryPlanNodeChangeRow: View {
                         .accessibilityHidden(true)
                     Text(style.label)
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(differentiateWithoutColor ? Color.secondary : style.tint)
+                        .foregroundStyle(.secondary)
                     Text(change.operation)
                         .font(.callout.weight(.medium))
                     if let relationName = change.relationName {

@@ -19,7 +19,7 @@ internal struct SingleLineEditorView: View {
                     dateBaseline = context.value.wrappedValue
                     showsDatePicker = true
                 }
-                .labelStyle(.iconOnly)
+                .labelStyle(.iconControl)
                 .buttonStyle(.borderless)
                 .help(String(localized: "Choose Date"))
                 .accessibilityIdentifier("inspector-date-picker-button")
@@ -84,7 +84,7 @@ internal struct SingleLineEditorView: View {
         return Group {
             if let placeholder {
                 Text(placeholder)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             } else {
                 Text(value)
                     .themeForeground(.editorText, native: .primary)

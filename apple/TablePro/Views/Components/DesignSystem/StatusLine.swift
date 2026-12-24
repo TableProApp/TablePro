@@ -52,7 +52,7 @@ struct StatusLine: View {
                 Button(cancel.title, systemImage: "stop.circle.fill") {
                     cancel.perform()
                 }
-                .labelStyle(.iconOnly)
+                .labelStyle(.iconControl)
                 .foregroundStyle(.secondary)
                 .buttonStyle(.plain)
                 .disabled(!cancel.isEnabled)

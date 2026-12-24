@@ -43,7 +43,7 @@ struct QueryPlanOperationCellView: View {
                 if let index = node.properties["Index Name"] {
                     Text("using \(index)")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             } else if let index = node.properties["Index Name"] {

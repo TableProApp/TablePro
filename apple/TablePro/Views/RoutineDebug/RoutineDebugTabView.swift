@@ -115,13 +115,14 @@ internal struct RoutineDebugBar: View {
                 .help(String(localized: "Stop Debugging"))
                 .disabled(!controller.canStop)
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconControl)
             .buttonStyle(.borderless)
 
             Divider()
                 .frame(height: 16)
 
             statusIcon
+                .accessibilityHidden(true)
             Text(controller.statusText)
                 .lineLimit(1)
                 .truncationMode(.tail)

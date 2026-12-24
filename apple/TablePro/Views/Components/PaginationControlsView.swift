@@ -172,9 +172,8 @@ struct PaginationControlsView: View {
         shortcut: ShortcutAction
     ) -> some View {
         Button(label, systemImage: symbol, action: action)
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconControl)
             .imageScale(.small)
-            .frame(width: 20, height: 20)
             .buttonStyle(.borderless)
             .disabled(!enabled || pagination.isLoading)
             .help(keyboard.value.shortcutHint(label, for: shortcut))

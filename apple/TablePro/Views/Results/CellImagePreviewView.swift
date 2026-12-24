@@ -94,7 +94,7 @@ internal struct CellImagePreviewView: View {
             if case .rendered(_, let pixelSize) = render, let pixelSize {
                 Text("\(Int(pixelSize.width)) × \(Int(pixelSize.height))")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
 
             Spacer()

@@ -99,6 +99,20 @@ internal enum CompareStatusStyle {
         }
     }
 
+    /// The tint of a number or a word, which needs more contrast than the symbols `tint(for:)` colors.
+    internal static func textTint(for kind: RowDiffKind) -> Color {
+        switch kind {
+        case .insert:
+            return Color(nsColor: NativeThemeColors.greenText)
+        case .update, .conflict:
+            return Color(nsColor: NativeThemeColors.orangeText)
+        case .delete:
+            return Color(nsColor: NativeThemeColors.redText)
+        case .identical:
+            return .secondary
+        }
+    }
+
     // MARK: - Changed lines
 
     /// The grid's own row tints, so a changed line reads like the same row in the grid under any theme.

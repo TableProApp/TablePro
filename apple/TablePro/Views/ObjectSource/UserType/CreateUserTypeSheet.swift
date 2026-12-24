@@ -218,6 +218,7 @@ struct CreateUserTypeSheet: View {
             Button(action: remove) {
                 Image(systemName: "minus.circle.fill")
                     .foregroundStyle(.secondary)
+                    .iconControlArea()
             }
             .buttonStyle(.borderless)
             .help(String(localized: "Remove"))

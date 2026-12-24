@@ -64,7 +64,7 @@ internal struct GenerateRowsPreviewView: View {
         case .null:
             Text(verbatim: "NULL")
                 .font(.caption.monospaced())
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         case .text(let text):
             Text(verbatim: text)
                 .font(.caption.monospaced())

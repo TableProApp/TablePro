@@ -28,7 +28,7 @@ internal enum StructureListChange: Hashable {
     case removed
 }
 
-// Status hues stay system under every theme, and the text still turns to the selection text on an
+// Status hues stay the same under every theme, and the text still turns to the selection text on an
 // emphasized selection, like the rest of the row.
 internal enum StructureListTone: Hashable {
     case positive
@@ -38,9 +38,9 @@ internal enum StructureListTone: Hashable {
 
     internal var color: NSColor {
         switch self {
-        case .positive: return NoticeSeverity.success.nsTint
-        case .caution: return NoticeSeverity.warning.nsTint
-        case .critical: return NoticeSeverity.error.nsTint
+        case .positive: return NativeThemeColors.greenText
+        case .caution: return NativeThemeColors.orangeText
+        case .critical: return NativeThemeColors.redText
         case .secondary: return .secondaryLabelColor
         }
     }

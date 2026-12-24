@@ -140,7 +140,7 @@ struct NoticeBar: View {
     private var dismissButton: some View {
         if let onDismiss {
             Button(String(localized: "Dismiss"), systemImage: "xmark", action: onDismiss)
-                .labelStyle(.iconOnly)
+                .labelStyle(.iconControl)
                 .buttonStyle(.borderless)
                 .help(String(localized: "Dismiss"))
         }

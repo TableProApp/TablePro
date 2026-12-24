@@ -201,7 +201,7 @@ struct ArrayValueEditorView: View {
             }
             Spacer()
         }
-        .labelStyle(.iconOnly)
+        .labelStyle(.iconControl)
         .buttonStyle(.borderless)
         .padding(.vertical, 4)
     }

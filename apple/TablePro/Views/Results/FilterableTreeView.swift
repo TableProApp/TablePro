@@ -72,13 +72,13 @@ internal struct FilterableTreeView<Node: FilterableTreeNode>: View {
             Button(String(localized: "Expand All"), systemImage: "rectangle.expand.vertical") {
                 expandAll(isFiltered: projection.isFiltered)
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconControl)
             .buttonStyle(.borderless)
             .help(String(localized: "Expand All"))
             Button(String(localized: "Collapse All"), systemImage: "rectangle.compress.vertical") {
                 collapseAll(isFiltered: projection.isFiltered)
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconControl)
             .buttonStyle(.borderless)
             .help(String(localized: "Collapse All"))
         }

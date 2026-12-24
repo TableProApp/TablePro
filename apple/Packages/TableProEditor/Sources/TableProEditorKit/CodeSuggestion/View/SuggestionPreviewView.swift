@@ -40,12 +40,12 @@ struct SuggestionPreviewView: View {
         HStack(spacing: 2) {
             Image(systemName: "folder")
                 .foregroundStyle(.secondary)
-                .font(.system(size: font.pointSize - 2))
+                .font(.system(size: max(10, font.pointSize - 2)))
             ForEach(Array(components.enumerated()), id: \.offset) { index, component in
                 if index > 0 {
                     Image(systemName: "chevron.right")
                         .foregroundStyle(.tertiary)
-                        .font(.system(size: font.pointSize - 4))
+                        .font(.system(size: max(10, font.pointSize - 4)))
                 }
                 Text(component)
                     .font(Font(font))
@@ -55,7 +55,7 @@ struct SuggestionPreviewView: View {
             if let pos = item.targetPosition {
                 Text(":\(pos.start.line):\(pos.start.column)")
                     .font(Font(font))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
         }
     }
