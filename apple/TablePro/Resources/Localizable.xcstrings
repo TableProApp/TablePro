@@ -442,6 +442,9 @@
         }
       }
     },
+    "…and 1 more line" : {
+
+    },
     ".%@" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -4271,6 +4274,9 @@
           }
         }
       }
+    },
+    "%@ … 1 line" : {
+
     },
     "%@ · %@" : {
       "localizations" : {
@@ -12576,6 +12582,9 @@
         }
       }
     },
+    "%1$d of 1 row, %2$d marked for deletion" : {
+
+    },
     "%1$d only left, %2$d only right, %3$d changed, %4$d same" : {
 
     },
@@ -14652,6 +14661,9 @@
         }
       }
     },
+    "%d of 1 row" : {
+
+    },
     "%d of 1 table will be compared." : {
       "localizations" : {
         "fr" : {
@@ -15227,6 +15239,9 @@
           }
         }
       }
+    },
+    "%d shapes" : {
+
     },
     "%d skipped" : {
       "localizations" : {
@@ -18136,6 +18151,9 @@
     "%lld Team Library conflicts" : {
 
     },
+    "%lld users, 1 role" : {
+
+    },
     "%lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
 
     },
@@ -19926,6 +19944,9 @@
     "1 earlier result was dropped." : {
 
     },
+    "1 element" : {
+
+    },
     "1 field" : {
 
     },
@@ -20055,6 +20076,9 @@
     "1 key" : {
 
     },
+    "1 line" : {
+
+    },
     "1 line has unreadable characters" : {
       "localizations" : {
         "fr" : {
@@ -20077,6 +20101,12 @@
           }
         }
       }
+    },
+    "1 matching row" : {
+
+    },
+    "1 message" : {
+
     },
     "1 minute" : {
 
@@ -20120,6 +20150,9 @@
           }
         }
       }
+    },
+    "1 more line" : {
+
     },
     "1 more message." : {
 
@@ -20175,6 +20208,9 @@
 
     },
     "1 part of this geometry cannot be drawn and is left out." : {
+
+    },
+    "1 partition" : {
 
     },
     "1 password could not be kept in the Keychain." : {
@@ -20470,7 +20506,13 @@
     "1 row in %@ blocks the delete" : {
 
     },
+    "1 row selected." : {
+
+    },
     "1 row submitted in a completed write." : {
+
+    },
+    "1 row will be restored" : {
 
     },
     "1 saved query found" : {
@@ -20490,6 +20532,12 @@
     },
     "1 seat" : {
 
+    },
+    "1 shape" : {
+
+    },
+    "1 source" : {
+      "comment" : "Count of selected query history sources"
     },
     "1 statement" : {
       "localizations" : {
@@ -20685,6 +20733,12 @@
 
     },
     "1 Team Library conflict" : {
+
+    },
+    "1 user, %lld roles" : {
+
+    },
+    "1 user, 1 role" : {
 
     },
     "1 value holds text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
@@ -33181,6 +33235,46 @@
       }
     },
     "All rows…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toutes les lignes…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 행…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm satırlar…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tất cả các hàng…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有行…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有列…"
+          }
+        }
+      }
+    },
+    "All Rows…" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -80530,6 +80624,9 @@
           }
         }
       }
+    },
+    "Couldn't Read Your Connections" : {
+
     },
     "Couldn't Reconnect" : {
 
@@ -129888,7 +129985,84 @@
       }
     },
     "Import from Another App" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importer depuis une autre app"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 앱에서 가져오기"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer Uygulamadan İçe Aktar"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhập từ ứng dụng khác"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从其他应用导入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從其他 App 匯入"
+          }
+        }
+      }
+    },
+    "Import from Another App…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importer depuis une autre app…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 앱에서 가져오기…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer Uygulamadan İçe Aktar…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhập từ ứng dụng khác…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从其他应用导入…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從其他 App 匯入…"
+          }
+        }
+      }
     },
     "Import from AWS" : {
       "localizations" : {
@@ -133957,6 +134131,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "INSERT İfade(si)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Câu lệnh INSERT"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "INSERT 语句"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "INSERT 陳述式"
+          }
+        }
+      }
+    },
+    "INSERT Statements" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instructions INSERT"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "INSERT 문"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "INSERT İfadeleri"
           }
         },
         "vi" : {
@@ -147475,6 +147689,12 @@
         }
       }
     },
+    "Loading changes…" : {
+
+    },
+    "Loading character sets…" : {
+
+    },
     "Loading check constraints" : {
       "localizations" : {
         "fr" : {
@@ -147554,6 +147774,9 @@
           }
         }
       }
+    },
+    "Loading columns…" : {
+
     },
     "Loading dashboard…" : {
       "localizations" : {
@@ -147838,6 +148061,9 @@
         }
       }
     },
+    "Loading items…" : {
+
+    },
     "Loading metrics" : {
       "localizations" : {
         "fr" : {
@@ -147918,6 +148144,9 @@
         }
       }
     },
+    "Loading more rows…" : {
+
+    },
     "Loading objects" : {
       "localizations" : {
         "fr" : {
@@ -147957,6 +148186,9 @@
           }
         }
       }
+    },
+    "Loading objects…" : {
+
     },
     "Loading one sets the source, the target, the mode and these options. The Comparisons button in the toolbar lists them too." : {
       "localizations" : {
@@ -148012,6 +148244,9 @@
 
     },
     "Loading privileges" : {
+
+    },
+    "Loading results…" : {
 
     },
     "Loading rows…" : {
@@ -148187,6 +148422,9 @@
         }
       }
     },
+    "Loading tables…" : {
+
+    },
     "Loading team keys" : {
 
     },
@@ -148271,6 +148509,9 @@
       }
     },
     "Loading the plugin catalog…" : {
+
+    },
+    "Loading the reset status…" : {
 
     },
     "Loading triggers" : {
@@ -150728,6 +150969,9 @@
 
     },
     "Map a field to a column outside the key to have something to update." : {
+
+    },
+    "Map of %1$@ from %2$@." : {
 
     },
     "Map of %1$d shapes from %2$d rows." : {
@@ -172290,6 +172534,9 @@
         }
       }
     },
+    "Not only for changes." : {
+
+    },
     "Not published yet" : {
 
     },
@@ -178980,7 +179227,13 @@
     "Open Fix in Editor" : {
 
     },
+    "Open Fix in New Tab" : {
+
+    },
     "Open Fixes in Editor" : {
+
+    },
+    "Open Fixes in New Tab" : {
 
     },
     "Open in Agent Mode" : {
@@ -179212,6 +179465,9 @@
           }
         }
       }
+    },
+    "Open in New Tab takes up to %@ rows." : {
+
     },
     "Open in New Window" : {
       "comment" : "Text for a menu item that opens a connection in a new window.",
@@ -180301,6 +180557,9 @@
       }
     },
     "Open the Imported Connection" : {
+
+    },
+    "Open the selected query in a new tab" : {
 
     },
     "Open the sign-in page in your browser and enter this code. This sheet closes when you finish." : {
@@ -186199,6 +186458,9 @@
           }
         }
       }
+    },
+    "Paused after 1 tool call." : {
+
     },
     "Paused at line %d" : {
       "extractionState" : "manual",
@@ -232390,6 +232652,9 @@
         }
       }
     },
+    "Show saved queries" : {
+
+    },
     "Show saved queries and favorites" : {
       "localizations" : {
         "fr" : {
@@ -248642,6 +248907,9 @@
           }
         }
       }
+    },
+    "Sync connections, settings, and saved queries across your Macs." : {
+
     },
     "Sync Error" : {
       "extractionState" : "stale",
@@ -280486,6 +280754,9 @@
         }
       }
     },
+    "This query belongs to another connection. Open it in a new tab to run it there." : {
+
+    },
     "This query calls a function that can change data" : {
 
     },
@@ -292194,6 +292465,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "UPDATE Statement(s)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Câu lệnh UPDATE"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "UPDATE 语句"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "UPDATE 陳述式"
+          }
+        }
+      }
+    },
+    "UPDATE Statements" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instructions UPDATE"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "UPDATE 문"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "UPDATE İfadeleri"
           }
         },
         "vi" : {
