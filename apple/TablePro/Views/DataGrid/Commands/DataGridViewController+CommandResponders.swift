@@ -40,10 +40,41 @@ extension DataGridViewController: GridCopyCommandResponding {
         gridCommands.copyRowsAsStatements(commandScope(for: sender), update: true)
     }
 
-    // Structure grids list definitions, so only Copy Rows, which their owner answers, applies to them.
+    // Structure grids list definitions, so only Copy Rows and the formats their owner writes apply to them.
     private func copyRows(_ sender: Any?, as format: RowCopyFormat) {
-        guard format == .rows || model.configuration.appliesRowCopyFormat else { return }
+        guard format == .rows || model.configuration.appliesRowCopyFormat else {
+            if let form = DataGridDefinitionCopy(format) {
+                copyDefinitions(sender, as: form)
+            }
+            return
+        }
         gridCommands.copyRows(commandScope(for: sender), as: format)
+    }
+}
+
+extension DataGridViewController: DefinitionCopyCommandResponding {
+    func copyDefinitionNames(_ sender: Any?) {
+        copyDefinitions(sender, as: .names)
+    }
+
+    func copyDefinitionStatements(_ sender: Any?) {
+        copyDefinitions(sender, as: .statements)
+    }
+
+    func canCopyDefinitions(_ scope: DataGridCommandScope, as form: DataGridDefinitionCopy) -> Bool {
+        let commands = gridCommands
+        return commands.canCopy(scope) && model.actions?.gridCanCopyDefinitions(commands.rowIDs(scope), as: form) == true
+    }
+
+    func canCopyRows(_ scope: DataGridCommandScope, as format: RowCopyFormat) -> Bool {
+        guard !model.configuration.appliesRowCopyFormat else { return gridCommands.canCopy(scope) }
+        return DataGridDefinitionCopy(format).map { canCopyDefinitions(scope, as: $0) } ?? false
+    }
+
+    private func copyDefinitions(_ sender: Any?, as form: DataGridDefinitionCopy) {
+        let scope = commandScope(for: sender)
+        guard canCopyDefinitions(scope, as: form) else { return }
+        model.actions?.gridCopyDefinitions(gridCommands.rowIDs(scope), as: form)
     }
 }
 

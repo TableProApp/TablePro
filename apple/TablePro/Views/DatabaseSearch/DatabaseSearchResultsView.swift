@@ -87,6 +87,10 @@ internal struct DatabaseSearchResultsView: View {
                 onPrimaryAction: { id in act(on: id) },
                 menuItems: { ids in menuItems(for: ids) },
                 acceptsFocus: true,
+                onCopyCommand: {
+                    guard let id = session.selectedResultId, let result = result(id) else { return }
+                    ClipboardService.shared.writeText(result.copyText)
+                },
                 accessibilityIdentifier: "database-search-results",
                 row: { result in
                     DatabaseSearchResultRow(result: result, isRetrying: session.isRetrying(result.id))
@@ -130,9 +134,9 @@ internal struct DatabaseSearchResultsView: View {
 
     private func menuItems(for ids: Set<String>) -> [FieldDrivenMenuItem] {
         guard let id = ids.first, let result = result(id) else { return [] }
-        if let failure = result.failure {
+        if result.failure != nil {
             let copyError = FieldDrivenMenuItem(title: String(localized: "Copy Error")) {
-                ClipboardService.shared.writeText(failure)
+                ClipboardService.shared.writeText(result.copyText)
             }
             guard session.step == .finished, !session.isRetrying(id) else { return [copyError] }
             return [
@@ -145,9 +149,16 @@ internal struct DatabaseSearchResultsView: View {
             FieldDrivenMenuItem(title: String(localized: "Open")) { onOpen(result) },
             .separator,
             FieldDrivenMenuItem(title: String(localized: "Copy Name")) {
-                ClipboardService.shared.writeText(result.target.displayName)
+                ClipboardService.shared.writeText(result.copyText)
             },
         ]
+    }
+}
+
+extension DatabaseSearchTableResult {
+    // What Edit > Copy and the row's own copy command write: a match's table, or why a table could not be searched.
+    internal var copyText: String {
+        failure ?? target.displayName
     }
 }
 

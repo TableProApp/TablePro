@@ -24,3 +24,10 @@ import AppKit
     func copyRowsWithHeaders(_ sender: Any?)
     func copyRowsAsJson(_ sender: Any?)
 }
+
+// Copy Name and Copy Definition, for the columns, indexes, keys and constraints a Structure list has selected.
+@MainActor
+@objc protocol DefinitionCopyCommandResponding {
+    func copyDefinitionNames(_ sender: Any?)
+    func copyDefinitionStatements(_ sender: Any?)
+}

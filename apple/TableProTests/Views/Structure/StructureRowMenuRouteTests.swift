@@ -57,7 +57,7 @@ struct StructureRowMenuRouteTests {
         let items = titles(adapter.gridRowMenuItems(for: [row(0, in: adapter)], clickedRow: row(0, in: adapter)))
 
         #expect(items.contains(String(localized: "Copy Name")))
-        #expect(items.contains(String(localized: "Copy Definition")))
+        #expect(items.contains(String(localized: "Copy Special")))
         let commands = adapter.model.configuration.commands
         #expect(commands.isDisjoint(with: [.exportResults, .showRowsAsJSON, .clearResults, .copyAsSQL, .filterWithColumn]))
     }
@@ -170,8 +170,7 @@ struct StructureRowMenuRouteTests {
 
         let items = titles(adapter.gridRowMenuItems(for: rows, clickedRow: rows[0]))
         #expect(items.contains(String(localized: "Copy Name")))
-        #expect(items.contains(String(localized: "Copy Definition")))
-        #expect(items.contains(String(localized: "Copy As")))
+        #expect(items.contains(String(localized: "Copy Special")))
         #expect(titles(adapter.rowMenuItems(for: rows, clickedRow: rows[2])).contains(String(localized: "Copy Name")))
         #expect(adapter.rowMenuItems(for: rows, clickedRow: rows[1]).isEmpty)
     }

@@ -25,6 +25,23 @@ enum DataGridCommand: Hashable, CaseIterable {
     case wrapText
 }
 
+// What a grid of definitions copies besides its rows. The owner writes each, since only it knows the definitions.
+enum DataGridDefinitionCopy {
+    case names
+    case statements
+    case csvWithHeaders
+    case json
+
+    // The row formats a definition also has; the others apply to data only.
+    init?(_ format: RowCopyFormat) {
+        switch format {
+        case .csvWithHeaders: self = .csvWithHeaders
+        case .json: self = .json
+        case .rows, .rowsWithHeaders, .csv, .markdown: return nil
+        }
+    }
+}
+
 enum DataGridLayoutScope: Equatable {
     case table(ColumnLayoutTableKey)
     case ephemeral
@@ -90,6 +107,8 @@ protocol DataGridActions: AnyObject {
     func gridDeleteRows(_ rowIDs: [RowID])
     // True when the owner wrote the pasteboard itself (a format only it knows); false lets the grid copy.
     func gridCopyRows(_ rowIDs: [RowID]) -> Bool
+    func gridCanCopyDefinitions(_ rowIDs: [RowID], as form: DataGridDefinitionCopy) -> Bool
+    func gridCopyDefinitions(_ rowIDs: [RowID], as form: DataGridDefinitionCopy)
     // True when the owner ran its own Set Cells to Value over these cells (beyond the loaded page).
     func gridSetCellsToValue(_ cells: [(rowID: RowID, column: DataGridColumn)]) -> Bool
     func gridUndoDelete(_ rowIDs: [RowID])
@@ -129,6 +148,8 @@ extension DataGridActions {
     func gridOpenRows(_ rowIDs: [RowID]) -> Bool { false }
     func gridDeleteRows(_ rowIDs: [RowID]) {}
     func gridCopyRows(_ rowIDs: [RowID]) -> Bool { false }
+    func gridCanCopyDefinitions(_ rowIDs: [RowID], as form: DataGridDefinitionCopy) -> Bool { false }
+    func gridCopyDefinitions(_ rowIDs: [RowID], as form: DataGridDefinitionCopy) {}
     func gridSetCellsToValue(_ cells: [(rowID: RowID, column: DataGridColumn)]) -> Bool { false }
     func gridUndoDelete(_ rowIDs: [RowID]) {}
     func gridAddRow() {}

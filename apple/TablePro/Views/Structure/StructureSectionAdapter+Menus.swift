@@ -19,11 +19,13 @@ extension StructureSectionAdapter {
             return []
         }
 
-        var items = [
-            menuItem(String(localized: "Copy Name")) { [weak self] in self?.copyNames(indices) },
-            menuItem(String(localized: "Copy Definition")) { [weak self] in self?.copyDefinitions(indices) },
-            copyAsItem(indices),
-        ]
+        // Several drivers write no definition SQL, SQLite's and SQL Server's among them; the SQL copies are left out there.
+        let writesSQL = hasDefinitionSQL(indices)
+        var items = [menuItem(String(localized: "Copy Name")) { [weak self] in self?.copyNames(indices) }]
+        if writesSQL {
+            items.append(menuItem(String(localized: "Copy Definition")) { [weak self] in self?.copyDefinitions(indices) })
+        }
+        items.append(copySpecialItem(indices, writesSQL: writesSQL))
 
         if tab == .foreignKeys, let clicked, manager.workingForeignKeys.indices.contains(clicked) {
             let referenced = manager.workingForeignKeys[clicked].referencedTable
@@ -60,12 +62,15 @@ extension StructureSectionAdapter {
         }
     }
 
-    private func copyAsItem(_ indices: [Int]) -> NSMenuItem {
+    // Named as its main menu twin, Edit > Copy Special. The CSV starts with a header line.
+    private func copySpecialItem(_ indices: [Int], writesSQL: Bool) -> NSMenuItem {
         let submenu = NSMenu()
-        submenu.addItem(menuItem("CSV") { [weak self] in self?.copyAsCSV(indices) })
+        submenu.addItem(menuItem(String(localized: "CSV with Headers")) { [weak self] in self?.copyAsCSV(indices) })
         submenu.addItem(menuItem("JSON") { [weak self] in self?.copyAsJSON(indices) })
-        submenu.addItem(menuItem("SQL") { [weak self] in self?.copyDefinitions(indices) })
-        let item = NSMenuItem(title: String(localized: "Copy As"), action: nil, keyEquivalent: "")
+        if writesSQL {
+            submenu.addItem(menuItem("SQL") { [weak self] in self?.copyDefinitions(indices) })
+        }
+        let item = NSMenuItem(title: String(localized: "Copy Special"), action: nil, keyEquivalent: "")
         item.submenu = submenu
         return item
     }
@@ -99,36 +104,37 @@ extension StructureSectionAdapter {
 
     func copyDefinitions(_ indices: [Int]) {
         guard let driver = DatabaseManager.shared.driver(for: context.connection.id) else { return }
-        var definitions: [String] = []
-        for index in indices.sorted() {
-            switch section {
-            case .columns:
-                guard manager.workingColumns.indices.contains(index),
-                      let sql = driver.generateColumnDefinitionSQL(column: manager.workingColumns[index].toPlugin())
-                else { continue }
-                definitions.append(sql)
-            case .indexes:
-                guard manager.workingIndexes.indices.contains(index),
-                      let sql = driver.generateIndexDefinitionSQL(
-                          index: manager.workingIndexes[index].toPlugin(), tableName: context.tableName
-                      )
-                else { continue }
-                definitions.append(sql)
-            case .foreignKeys:
-                guard manager.workingForeignKeys.indices.contains(index),
-                      let sql = driver.generateForeignKeyDefinitionSQL(fk: manager.workingForeignKeys[index].toPlugin())
-                else { continue }
-                definitions.append(sql)
-            case .checkConstraints:
-                guard manager.workingCheckConstraints.indices.contains(index) else { continue }
-                let constraint = manager.workingCheckConstraints[index]
-                // Catalog text is copied as SQL only when it cannot close the CHECK's parentheses and run on.
-                guard Self.isCheckExpression(constraint.expression, databaseType: context.databaseType) else { continue }
-                definitions.append("CONSTRAINT \(driver.quoteIdentifier(constraint.name)) CHECK (\(constraint.expression))")
-            }
-        }
+        let definitions = indices.sorted().compactMap { definitionSQL(at: $0, driver: driver) }
         guard !definitions.isEmpty else { return }
         ClipboardService.shared.writeText(definitions.joined(separator: "\n"))
+    }
+
+    // Asked on every menu validation, so it stops at the first definition with SQL.
+    func hasDefinitionSQL(_ indices: [Int]) -> Bool {
+        guard let driver = DatabaseManager.shared.driver(for: context.connection.id) else { return false }
+        return indices.contains { definitionSQL(at: $0, driver: driver) != nil }
+    }
+
+    private func definitionSQL(at index: Int, driver: DatabaseDriver) -> String? {
+        switch section {
+        case .columns:
+            guard manager.workingColumns.indices.contains(index) else { return nil }
+            return driver.generateColumnDefinitionSQL(column: manager.workingColumns[index].toPlugin())
+        case .indexes:
+            guard manager.workingIndexes.indices.contains(index) else { return nil }
+            return driver.generateIndexDefinitionSQL(
+                index: manager.workingIndexes[index].toPlugin(), tableName: context.tableName
+            )
+        case .foreignKeys:
+            guard manager.workingForeignKeys.indices.contains(index) else { return nil }
+            return driver.generateForeignKeyDefinitionSQL(fk: manager.workingForeignKeys[index].toPlugin())
+        case .checkConstraints:
+            guard manager.workingCheckConstraints.indices.contains(index) else { return nil }
+            let constraint = manager.workingCheckConstraints[index]
+            // Catalog text is copied as SQL only when it cannot close the CHECK's parentheses and run on.
+            guard Self.isCheckExpression(constraint.expression, databaseType: context.databaseType) else { return nil }
+            return "CONSTRAINT \(driver.quoteIdentifier(constraint.name)) CHECK (\(constraint.expression))"
+        }
     }
 
     // The CHECK's own parentheses are the one group T-SQL asks for.

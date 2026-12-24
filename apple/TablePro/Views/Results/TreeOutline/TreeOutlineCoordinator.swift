@@ -230,6 +230,18 @@ internal final class TreeOutlineCoordinator<Node: FilterableTreeNode>: NSObject,
         return true
     }
 
+    internal var canExpandRows: Bool {
+        roots.contains { $0.node.isContainer }
+    }
+
+    internal func expandAllRows() {
+        perform(.expandAll, on: [])
+    }
+
+    internal func collapseAllRows() {
+        perform(.collapseAll, on: [])
+    }
+
     internal func perform(_ command: TreeOutlineMenuCommand, on items: [Item]) {
         let rows = items.map(\.node)
         switch command {

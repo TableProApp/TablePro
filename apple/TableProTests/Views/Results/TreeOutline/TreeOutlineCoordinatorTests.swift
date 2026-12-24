@@ -326,6 +326,28 @@ extension GlobalStateSuites {
             }
         }
 
+        @Test("View > Expand All and Collapse All reach the focused tree, and dim over a value with nothing to open")
+        func menuBarExpansion() throws {
+            let expand = NSMenuItem(
+                title: "", action: #selector(OutlineExpansionCommandResponding.expandAllRows(_:)), keyEquivalent: ""
+            )
+            let collapse = NSMenuItem(
+                title: "", action: #selector(OutlineExpansionCommandResponding.collapseAllRows(_:)), keyEquivalent: ""
+            )
+            let harness = try TreeOutlineHarness(json: TreeOutlineFixture.profile)
+            #expect(harness.outline.validateUserInterfaceItem(expand))
+            #expect(harness.outline.validateUserInterfaceItem(collapse))
+
+            harness.outline.expandAllRows(nil)
+            harness.outline.collapseAllRows(nil)
+            #expect(harness.expandAllCount == 1)
+            #expect(harness.collapseAllCount == 1)
+
+            let flat = try TreeOutlineHarness(json: #"{"a":1,"b":2}"#)
+            #expect(!flat.outline.validateUserInterfaceItem(expand))
+            #expect(!flat.outline.validateUserInterfaceItem(collapse))
+        }
+
         // MARK: - Expansion
 
         @Test("Closing a row in the outline is reported, and the row stays closed over a reload")

@@ -110,6 +110,25 @@ final class QueryPlanOutline: NSOutlineView {
         guard let node = coordinator?.clickedNode else { return }
         ClipboardService.shared.writeText(QueryPlanNodeSummary.text(for: node))
     }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(expandAllRows(_:)), #selector(collapseAllRows(_:)):
+            return coordinator?.canExpandRows ?? false
+        default:
+            return super.validateUserInterfaceItem(item)
+        }
+    }
+}
+
+extension QueryPlanOutline: OutlineExpansionCommandResponding {
+    func expandAllRows(_ sender: Any?) {
+        coordinator?.expandAll()
+    }
+
+    func collapseAllRows(_ sender: Any?) {
+        coordinator?.collapseAll()
+    }
 }
 
 extension QueryPlanOutlineCoordinator: NSMenuDelegate {

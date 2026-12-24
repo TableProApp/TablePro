@@ -140,4 +140,14 @@ struct DatabaseSearchQueryTests {
         let capped = try #require(DatabaseSearchQuery(sql: "", filters: query.filters, rowCap: 1).match(from: [["0", "1"], ["0", "1"]]))
         #expect(capped.filterState.filters.map(\.columnName) == ["email", "id"])
     }
+
+    @Test("Copy writes a match's table and a failed search's error")
+    func copyTextFollowsTheOutcome() {
+        let target = DatabaseSearchTarget(name: "orders", schema: "app")
+        let failed = DatabaseSearchTableResult(target: target, outcome: .failed("permission denied"))
+        let other = DatabaseSearchTableResult(target: target, outcome: .noMatch)
+
+        #expect(failed.copyText == "permission denied")
+        #expect(other.copyText == target.displayName)
+    }
 }

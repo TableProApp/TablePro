@@ -112,6 +112,15 @@ enum EditMenuBuilder {
                 .copyAsUpdate,
                 action: #selector(GridCopyCommandResponding.copyRowsAsUpdateStatements(_:)),
                 keyboard: keyboard
+            ),
+            MenuItemFactory.separator,
+            MenuItemFactory.item(
+                String(localized: "Copy Name"),
+                action: #selector(DefinitionCopyCommandResponding.copyDefinitionNames(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Copy Definition"),
+                action: #selector(DefinitionCopyCommandResponding.copyDefinitionStatements(_:))
             )
         ])
     }

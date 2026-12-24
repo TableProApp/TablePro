@@ -751,6 +751,41 @@ struct MainMenuValidationTests {
         #expect(displayAs.delegate is ColumnDisplayFormatMenuDelegate)
     }
 
+    @Test("Edit > Copy Special ends with the copies a Structure list answers")
+    func copySpecialHoldsTheDefinitionCopies() throws {
+        let edit = try #require(buildMenu().items.first { $0.title == EditMenuBuilder.title }?.submenu)
+        let copySpecial = try #require(edit.items.first { $0.title == String(localized: "Copy Special") }?.submenu)
+        let last = Array(copySpecial.items.suffix(2))
+        #expect(last.map(\.title) == [String(localized: "Copy Name"), String(localized: "Copy Definition")])
+        let expected: [Selector] = [
+            #selector(DefinitionCopyCommandResponding.copyDefinitionNames(_:)),
+            #selector(DefinitionCopyCommandResponding.copyDefinitionStatements(_:)),
+        ]
+        #expect(last.compactMap { $0.action } == expected)
+        for action in expected {
+            let name = NSStringFromSelector(action)
+            #expect(DataGridViewController.instancesRespond(to: action), "\(name) reaches no grid")
+            #expect(!MainSplitViewController.instancesRespond(to: action), "\(name) answered by the window")
+        }
+    }
+
+    @Test("View > Expand All and Collapse All go to the focused tree")
+    func viewHoldsTheExpansionCommands() throws {
+        let view = try #require(buildMenu().items.first { $0.title == ViewMenuBuilder.title }?.submenu)
+        let commands: [(title: String, action: Selector)] = [
+            (String(localized: "Expand All"), #selector(OutlineExpansionCommandResponding.expandAllRows(_:))),
+            (String(localized: "Collapse All"), #selector(OutlineExpansionCommandResponding.collapseAllRows(_:))),
+        ]
+        for command in commands {
+            let item = try #require(view.items.first { $0.title == command.title })
+            #expect(item.action == command.action)
+            #expect(item.target == nil)
+            #expect(QueryPlanOutline.instancesRespond(to: command.action))
+            #expect(TreeOutlineView.instancesRespond(to: command.action))
+            #expect(!MainSplitViewController.instancesRespond(to: command.action))
+        }
+    }
+
     @Test("The Query menu carries Show Parameters and Explain With")
     func queryMenuCarriesTheBarCommands() throws {
         let bar = MainMenuBuilder.build(keyboard: KeyboardSettings()).bar

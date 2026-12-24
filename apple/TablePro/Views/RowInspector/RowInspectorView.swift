@@ -241,7 +241,8 @@ internal struct InspectorPaneHeader: View {
         TrailingPaneHeaderView(
             surface: .inspector,
             paneState: paneState,
-            inspectorRendering: state.offeredRendering
+            inspectorRendering: state.offeredRendering,
+            showsQueryPlan: state.shownQueryPlan != nil
         ) { section in
             menuSection(section)
         }
@@ -252,6 +253,10 @@ internal struct InspectorPaneHeader: View {
         switch section {
         case .jsonReading:
             JSONReadingCommands(viewModel: state.jsonViewModel)
+        case .queryPlanStep:
+            if let source = state.shownQueryPlan {
+                QueryPlanStepCommands(source: source)
+            }
         case .conversations, .clearRecents:
             EmptyView()
         }
