@@ -73,3 +73,28 @@ internal struct FilterBarConfiguration {
     // A new number puts the keyboard in the bar.
     var focusRequests = 0
 }
+
+extension FilterBarConfiguration {
+    // The filter's name and, where it doesn't fit this table, what is wrong. It can still be picked.
+    func savedFilterMenuTitle(for preset: FilterPreset) -> String {
+        if !modes.available.contains(.raw), preset.filters.contains(where: { $0.isRawSQL }) {
+            return String(format: String(localized: "%@ (written condition can't run here)"), preset.name)
+        }
+        if !offersAnyColumn, preset.filters.contains(where: { $0.matchesAnyColumn }) {
+            return String(format: String(localized: "%@ (searches all columns, only in data files)"), preset.name)
+        }
+        let missing = missingColumns(of: preset)
+        guard let first = missing.first else { return preset.name }
+        guard missing.count > 1 else {
+            return String(format: String(localized: "%1$@ (no column “%2$@”)"), preset.name, first)
+        }
+        return String(format: String(localized: "%1$@ (%2$d missing columns)"), preset.name, missing.count)
+    }
+
+    private func missingColumns(of preset: FilterPreset) -> Set<String> {
+        // Until the table's columns are known, none of them is missing.
+        guard !columns.isEmpty else { return [] }
+        let named = preset.filters.filter { !$0.isRawSQL && !$0.matchesAnyColumn && !$0.columnName.isEmpty }
+        return Set(named.map(\.columnName)).subtracting(columns).subtracting(fieldPaths.map(\.path))
+    }
+}

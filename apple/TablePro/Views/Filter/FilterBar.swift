@@ -17,9 +17,8 @@ struct FilterBar: View {
     @State private var columnMenuCache = FilterColumnMenuCache()
     @State private var showSQLSheet = false
     @State private var generatedSQL = ""
-    @State private var showSavePresetAlert = false
-    @State private var newPresetName = ""
-    @State private var presetError: String?
+    @State private var showSaveFilterSheet = false
+    @State private var deleteError: ErrorPresentation?
     @State private var focusedFilterId: UUID?
     @State private var filterRowsHeight: CGFloat = 0
     @State private var patternDraft = BrowseSearchState()
@@ -75,20 +74,16 @@ struct FilterBar: View {
                 SQLPreviewSheet(sql: generatedSQL, databaseType: sqlPreview.filterPreviewDatabaseType)
             }
         }
-        .alert(String(localized: "Save Filter"), isPresented: $showSavePresetAlert) {
-            TextField(String(localized: "Filter Name"), text: $newPresetName)
-                .autocorrectionDisabled(true)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") {
-                savePreset(named: newPresetName)
+        .sheet(isPresented: $showSaveFilterSheet) {
+            if let presetStore = configuration.presetStore {
+                SaveFilterSheet { name in
+                    try presetStore.savePreset(
+                        FilterPreset(name: name, filters: presetRows, logicMode: state.filterLogicMode)
+                    )
+                }
             }
-        } message: {
-            Text("Saved filters appear in this menu for every table.")
         }
-        .errorAlert(Binding(
-            get: { presetError.map { ErrorPresentation(title: String(localized: "Couldn't Save Filters"), message: $0) } },
-            set: { if $0 == nil { presetError = nil } }
-        ))
+        .errorAlert($deleteError)
     }
 
     // MARK: - Conditions
@@ -414,7 +409,7 @@ struct FilterBar: View {
                     generatedSQL = sqlPreview.filterPreviewSQL()
                     showSQLSheet = true
                 } label: {
-                    Label(String(localized: "Preview Query"), systemImage: "text.magnifyingglass")
+                    Label(SQLPreviewSheet.title, systemImage: "text.magnifyingglass")
                 }
                 .disabled(state.checkedApplication == nil)
 
@@ -461,27 +456,13 @@ struct FilterBar: View {
         let presets = presetStore.loadAllPresets()
         if !presets.isEmpty {
             ForEach(presets) { preset in
-                Button(action: { loadPreset(preset) }) {
-                    HStack {
-                        Text(preset.name)
-                        if !presetColumnsMatch(preset) {
-                            Spacer()
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.yellow)
-                                .help(String(localized: "Some columns in this filter don't exist in the current table"))
-                                .accessibilityLabel(
-                                    String(localized: "Some columns in this filter don't exist in the current table")
-                                )
-                        }
-                    }
-                }
+                Button(configuration.savedFilterMenuTitle(for: preset)) { loadPreset(preset) }
             }
             Divider()
         }
 
         Button("Save Filter…") {
-            newPresetName = ""
-            showSavePresetAlert = true
+            showSaveFilterSheet = true
         }
         .disabled(presetRows.isEmpty)
 
@@ -489,7 +470,7 @@ struct FilterBar: View {
             Menu("Delete Saved Filter") {
                 ForEach(presets) { preset in
                     Button(preset.name, role: .destructive) {
-                        writePresets { try presetStore.deletePreset(preset) }
+                        deletePreset(preset, from: presetStore)
                     }
                 }
             }
@@ -640,26 +621,14 @@ struct FilterBar: View {
         }
     }
 
-    private func savePreset(named name: String) {
-        guard !name.isEmpty, let presetStore = configuration.presetStore else { return }
-        let preset = FilterPreset(name: name, filters: presetRows, logicMode: state.filterLogicMode)
-        writePresets { try presetStore.savePreset(preset) }
-    }
-
-    private func writePresets(_ write: () throws -> Void) {
+    private func deletePreset(_ preset: FilterPreset, from presetStore: any FilterPresetStoring) {
         do {
-            try write()
+            try presetStore.deletePreset(preset)
         } catch {
-            presetError = error.localizedDescription
-        }
-    }
-
-    private func presetColumnsMatch(_ preset: FilterPreset) -> Bool {
-        let knownPaths = Set(configuration.fieldPaths.map(\.path))
-        return preset.filters.allSatisfy { filter in
-            if filter.isRawSQL { return configuration.modes.available.contains(.raw) }
-            if filter.matchesAnyColumn { return configuration.offersAnyColumn }
-            return configuration.columns.contains(filter.columnName) || knownPaths.contains(filter.columnName)
+            deleteError = ErrorPresentation(
+                title: String(format: String(localized: "Couldn't Delete “%@”"), preset.name),
+                message: error.localizedDescription
+            )
         }
     }
 }
