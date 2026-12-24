@@ -31,12 +31,17 @@ final class SplitItemTopBar {
         bar: NSViewController,
         lowerBar: NSViewController? = nil,
         backdrop: NSView? = nil,
+        blendsIntoItem: Bool = false,
         makeItem: (NSViewController) -> NSSplitViewItem
     ) {
         self.bar = bar
         self.lowerBar = lowerBar
         if #available(macOS 26.0, *) {
             let accessory = Self.accessory(holding: bar)
+            // The automatic edge fills the bar with the window's background, a white band across an inspector's material.
+            if blendsIntoItem, #available(macOS 26.1, *) {
+                accessory.preferredScrollEdgeEffectStyle = .soft
+            }
             // The content keeps its own item, so `splitViewItem(for:)` still finds it.
             item = makeItem(backdrop.map { SplitItemTopBarColumn(content: content, backdrop: $0) } ?? content)
             item.addTopAlignedAccessoryViewController(accessory)

@@ -23,7 +23,7 @@ Use the control AppKit or SwiftUI already has, the way Apple documents it, in th
 
 - **Glass belongs to controls and navigation**: toolbars, sidebars, inspectors, floating bars. Content such as the grid, the editor, lists and forms sits on the window's background. Don't put glass on content or on other glass.
 - **Take glass from the system** (`.buttonStyle(.glass)`, `glassEffect` in a `GlassEffectContainer`, `NSGlassEffectView`). Don't imitate it with a blur.
-- **A bar over scrolling content goes in `SplitItemTopBar`**, and only on the window's own split view. On a nested split view AppKit draws an opaque band behind it, so stack the bar above the content there.
+- **A bar over scrolling content goes in `SplitItemTopBar`**, and only on the window's own split view. On a nested split view AppKit draws an opaque band behind it, so stack the bar above the content there. In an inspector, pass `blendsIntoItem`, or the bar is a white band across its material.
 - **A window or sheet takes its content's size**: `sizingOptions = .preferredContentSize`, or `.presentationSizing(.fitted)` for a SwiftUI sheet. A sheet that loads content after it opens needs a minimum height that fits it.
 - **A hosting controller inside a split item, a cell or a sized container sets `sizingOptions = []`.** Otherwise its content's minimum width locks the window's dividers.
 - **A split item's `holdingPriority` stays below 490**, or its divider can't be dragged. Use `.splitPaneHolding`.

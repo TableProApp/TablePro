@@ -295,7 +295,7 @@ internal final class MainSplitViewController: NSSplitViewController {
 
         inspectorPaneHost = WorkspacePaneHost()
         inspectorPaneHost.installBackdrop(SplitItemBackdrop.makeView())
-        inspectorSplitItem = SplitItemTopBar(content: inspectorPaneHost, bar: trailingPaneBar) {
+        inspectorSplitItem = SplitItemTopBar(content: inspectorPaneHost, bar: trailingPaneBar, blendsIntoItem: true) {
             NSSplitViewItem(inspectorWithViewController: $0)
         }.item
         inspectorSplitItem.canCollapse = true
