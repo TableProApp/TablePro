@@ -77,4 +77,12 @@ struct RowKeyTests {
         #expect(!label.contains("second line"))
         #expect(RowKey.accessibilityLabel(column: "id", value: nil, rowNumber: 1).contains("id NULL"))
     }
+
+    @MainActor
+    @Test("Only a narrow iPad window moves Add Row into More, to leave the table's name its place")
+    func addRowGivesWayToTheTitle() {
+        #expect(!DataBrowserView.addRowHasOwnButton(widthClass: .compact, idiom: .pad))
+        #expect(DataBrowserView.addRowHasOwnButton(widthClass: .regular, idiom: .pad))
+        #expect(DataBrowserView.addRowHasOwnButton(widthClass: .compact, idiom: .phone))
+    }
 }

@@ -200,8 +200,10 @@ struct DataBrowserView: View {
                     showFirstLoadConfirmation = true
                     return
                 }
+                // Coming back keeps the rows on screen while they are read again.
+                let isReturn = hasLoaded
                 hasLoaded = true
-                await viewModel.load(isInitial: true)
+                await viewModel.load(isInitial: true, keepsRows: isReturn)
             }
             .confirmationDialog(
                 String(localized: "Run Query?"),
@@ -771,6 +773,10 @@ struct DataBrowserView: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
+                if canInsertRow, !addRowHasOwnButton {
+                    addRowButton
+                    Divider()
+                }
                 if let newQueryTemplate {
                     Button {
                         coordinator.openQueryEditor(with: newQueryTemplate)
@@ -836,13 +842,25 @@ struct DataBrowserView: View {
                 Label("More", systemImage: ToolbarSymbols.more())
             }
         }
-        if canInsertRow {
-            ToolbarItem(placement: .primaryAction) {
-                Button { showInsertSheet = true } label: {
-                    Label("Add Row…", systemImage: "plus")
-                }
-            }
+        if canInsertRow, addRowHasOwnButton {
+            ToolbarItem(placement: .primaryAction) { addRowButton }
         }
+    }
+
+    private var addRowButton: some View {
+        Button { showInsertSheet = true } label: {
+            Label("Add Row…", systemImage: "plus")
+        }
+    }
+
+    private var addRowHasOwnButton: Bool {
+        Self.addRowHasOwnButton(widthClass: horizontalSizeClass, idiom: UIDevice.current.userInterfaceIdiom)
+    }
+
+    // A narrow iPad window keeps its own controls at the start of the bar, and three buttons at the end leave no room for
+    // the table's name.
+    static func addRowHasOwnButton(widthClass: UserInterfaceSizeClass?, idiom: UIUserInterfaceIdiom) -> Bool {
+        idiom != .pad || widthClass != .compact
     }
 
     @ToolbarContentBuilder
@@ -1120,8 +1138,23 @@ struct DataBrowserView: View {
         searchFocused || isSelecting || showFilterSheet || showInsertSheet
     }
 
+    // The picked rows, or the row open beside the grid.
     private var canDeleteSelection: Bool {
-        isSelecting && canDeleteRows && !viewModel.selection.indices(within: rows.count).isEmpty
+        guard isSelecting else { return openRowLocator != nil }
+        return canDeleteRows && !viewModel.selection.indices(within: rows.count).isEmpty
+    }
+
+    private var openRowLocator: RowLocator? {
+        guard page == .data else { return nil }
+        return rowInspector.deletableIndex(in: viewModel.window).flatMap { deletableRow(at: $0) }
+    }
+
+    private func deleteSelection() {
+        if isSelecting {
+            confirmSelectionDelete(viewModel.selection.indices(within: rows.count))
+        } else if let openRowLocator {
+            confirmDelete(openRowLocator)
+        }
     }
 
     private var canGoToPreviousPage: Bool {
@@ -1143,7 +1176,7 @@ struct DataBrowserView: View {
             canGoToNextPage: canGoToNextPage,
             canFind: canFind,
             addRow: { showInsertSheet = true },
-            deleteSelection: { confirmSelectionDelete(viewModel.selection.indices(within: rows.count)) },
+            deleteSelection: { deleteSelection() },
             refresh: {
                 guard canRefreshPage else { return }
                 Task { await viewModel.load() }
@@ -1241,7 +1274,7 @@ fileprivate extension DataBrowserView {
 
     var rowsWidthClass: UserInterfaceSizeClass? { settledWidthClass ?? horizontalSizeClass }
 
-    var opensRowsBeside: Bool { rowsWidthClass == .regular }
+    var opensRowsBeside: Bool { rowInspector.opensBeside }
 
     // In Select mode the highlight is for the picked rows.
     var highlightedRow: Int? {
@@ -1267,7 +1300,7 @@ fileprivate extension DataBrowserView {
             database: viewModel.database,
             safeModeLevel: { coordinator.connection.safeModeLevel },
             foreignKeys: viewModel.foreignKeys,
-            onSaved: { Task { await viewModel.load() } },
+            onSaved: { Task { await viewModel.load(keepsRows: true) } },
             loadFullValue: { [schema = viewModel.schema, database = viewModel.database] ref in
                 guard let session else { return nil }
                 // With autocommit off, a MySQL read opens a transaction; a failed read refreshes too, and never redials.

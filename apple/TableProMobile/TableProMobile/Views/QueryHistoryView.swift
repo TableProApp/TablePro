@@ -44,6 +44,7 @@ struct QueryHistoryView: View {
                             .font(.caption2)
                             .foregroundStyle(Color.secondary)
                     }
+                    .dimmedWhenDisabled()
                 }
                 .contextMenu {
                     Button {

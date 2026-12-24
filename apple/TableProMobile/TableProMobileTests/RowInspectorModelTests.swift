@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 @testable import TableProMobile
 import TableProModels
 import Testing
@@ -186,5 +186,47 @@ struct RowInspectorModelTests {
         #expect(model.detail?.currentRow == ["b", "b"])
         window.shrink(to: 1)
         #expect(model.openIndex(in: window) == nil)
+    }
+
+    @Test("The row opens beside the grid only where both fit at the current text size", arguments: [
+        (width: CGFloat(1_000), widthClass: UserInterfaceSizeClass.regular, textSize: DynamicTypeSize.large, fits: true),
+        (width: 560, widthClass: .regular, textSize: .xxxLarge, fits: true),
+        (width: 514, widthClass: .regular, textSize: .large, fits: false),
+        (width: 1_000, widthClass: .regular, textSize: .accessibility1, fits: false),
+        (width: 1_000, widthClass: .compact, textSize: .large, fits: false)
+    ])
+    func placeFollowsWidthAndTextSize(
+        width: CGFloat, widthClass: UserInterfaceSizeClass, textSize: DynamicTypeSize, fits: Bool
+    ) {
+        #expect(RowInspectorModel.hasRoom(width: width, widthClass: widthClass, textSize: textSize) == fits)
+    }
+
+    @Test("A tapped row keeps its way of opening while another screen covers the rows")
+    func placeSettlesWhileRowsShow() {
+        let model = RowInspectorModel()
+        model.noteRows(onScreen: true)
+        #expect(!model.opensBeside)
+
+        model.noteRows(onScreen: false)
+        model.noteRoom(true)
+        #expect(!model.opensBeside)
+
+        model.noteRows(onScreen: true)
+        #expect(model.opensBeside)
+        model.noteRoom(false)
+        #expect(!model.opensBeside)
+    }
+
+    @Test("Delete Row acts on the open row, and not on one being edited")
+    func deletesTheOpenRow() {
+        let window = page(["a", "b"])
+        let model = RowInspectorModel()
+        #expect(model.deletableIndex(in: window) == nil)
+
+        model.open(1, of: window, makeDetail: detail(of: window))
+        #expect(model.deletableIndex(in: window) == 1)
+
+        model.detail?.startEditing()
+        #expect(model.deletableIndex(in: window) == nil)
     }
 }
