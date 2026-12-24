@@ -89,10 +89,15 @@ internal struct DatabaseEndpointPicker: View {
 
     /// Each level filters its own list, so moving between them starts clean rather than arriving at a database list
     /// already narrowed by a connection's name.
-    private func show(_ newPath: [DatabaseEndpointRoute]) {
+    private func show(_ newPath: [DatabaseEndpointRoute], highlighting row: DatabaseEndpointPickerRow.ID? = nil) {
         path = newPath
         filter = ""
-        highlighted = nil
+        highlighted = row
+    }
+
+    // Back lands on the row that opened the level just left.
+    private func goBack() {
+        show(Array(path.dropLast()), highlighting: path.last?.rowID)
     }
 
     private func connection(_ id: UUID) -> DatabaseConnection? {
@@ -111,7 +116,7 @@ internal struct DatabaseEndpointPicker: View {
     private func levelHeader(_ title: String) -> some View {
         HStack(spacing: 6) {
             Button {
-                show(Array(path.dropLast()))
+                goBack()
             } label: {
                 Label(String(localized: "Back"), systemImage: "chevron.backward")
                     .labelStyle(.iconOnly)
@@ -396,6 +401,14 @@ internal enum DatabaseEndpointRoute: Hashable {
         switch self {
         case .databases(let connectionId), .schemas(_, let connectionId):
             return connectionId
+        }
+    }
+
+    // The row that opens this level, one level up.
+    internal var rowID: DatabaseEndpointPickerRow.ID {
+        switch self {
+        case .databases(let connectionId): return connectionId.uuidString
+        case .schemas(let endpoint, _): return endpoint.id
         }
     }
 

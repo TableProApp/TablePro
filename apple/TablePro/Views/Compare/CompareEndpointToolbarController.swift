@@ -20,7 +20,7 @@ internal final class CompareEndpointToolbarController: NSObject {
 
     private var identifiers: [DatabaseEndpointSide: NSToolbarItem.Identifier] = [:]
     private var popover: NSPopover?
-    private var closeObserver: (any NSObjectProtocol)?
+    private var closeObservers: [any NSObjectProtocol] = []
 
     internal init(
         session: CompareSyncSession,
@@ -106,18 +106,23 @@ internal final class CompareEndpointToolbarController: NSObject {
             dismiss()
             return
         }
+        let window = windowProvider()
+        let focusWasEmpty = window?.firstResponder === window
         guard let shown = showChooser(for: side) else { return }
         popover = shown
+        if let window, focusWasEmpty {
+            closeObservers.append(shown.leavesFocusEmpty(in: window))
+        }
         /// AppKit closes a transient popover by itself and reports it nowhere else. Without this
         /// the controller holds a closed popover, and through it the SwiftUI tree and every
         /// database list the chooser loaded, until the next presentation.
-        closeObserver = NotificationCenter.default.addObserver(
+        closeObservers.append(NotificationCenter.default.addObserver(
             forName: NSPopover.didCloseNotification,
             object: shown,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.forgetPopover() }
-        }
+        })
     }
 
     private func showChooser(for side: DatabaseEndpointSide) -> NSPopover? {
@@ -167,10 +172,8 @@ internal final class CompareEndpointToolbarController: NSObject {
     }
 
     private func forgetPopover() {
-        if let closeObserver {
-            NotificationCenter.default.removeObserver(closeObserver)
-        }
-        closeObserver = nil
+        closeObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        closeObservers = []
         popover = nil
     }
 

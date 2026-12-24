@@ -70,6 +70,20 @@ struct DatabaseEndpointPickerRowTests {
         #expect(schemas.map { $0.isPick(of: current) } == [false, true])
     }
 
+    @Test("Going back lands on the row that opened the level")
+    func backLandsOnTheRowThatOpened() {
+        let shop = connection("Shop")
+        let connections = DatabaseEndpointPickerRow.connections([connection("Music"), shop], side: .source)
+        #expect(DatabaseEndpointRoute.databases(shop.id).rowID == connections[1].id)
+
+        let databases = DatabaseEndpointPickerRow.databases(["app", "orders"], of: shop, opensSchemas: true)
+        guard case .open(let route) = databases[1].choice else {
+            Issue.record("a database with schemas should open them")
+            return
+        }
+        #expect(route.rowID == databases[1].id)
+    }
+
     @Test("A connection that lists no databases has itself to choose")
     func noDatabasesLeavesTheConnection() {
         let rows = DatabaseEndpointPickerRow.databases([], of: connection("Shop"), opensSchemas: true)
