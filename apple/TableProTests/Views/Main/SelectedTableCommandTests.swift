@@ -36,12 +36,13 @@ struct SelectedTableCommandTests {
             PluginMaintenanceOperation(name: "OPTIMIZE TABLE", appliesTo: [.table], scope: .object)
         )
 
-        guard case .maintenance(_, let table, let database, let schema) = try #require(coordinator.activeSheet) else {
+        guard case .maintenance(_, let table, let database, let schema, let isTemporary) = try #require(coordinator.activeSheet) else {
             Issue.record("Maintenance must present its sheet")
             return
         }
         #expect(table == "customers")
         #expect(database == "db2")
         #expect(schema == "sales")
+        #expect(!isTemporary)
     }
 }

@@ -17,6 +17,7 @@ private final class RecordingRowSource: RowGenerationDataSource {
     var uniqueNullsAreDistinct = true
     var gateAfterFirstBatch: AsyncGate?
     var failure: (any Error)?
+    var loadFailure: (any Error)?
     private(set) var inserted: [[PluginCellValue]] = []
     private(set) var insertedColumns: [String] = []
 
@@ -25,7 +26,8 @@ private final class RecordingRowSource: RowGenerationDataSource {
     }
 
     func loadTable() async throws -> RowGenerationTable {
-        table
+        if let loadFailure { throw loadFailure }
+        return table
     }
 
     func insert(
@@ -238,6 +240,80 @@ struct RowGenerationSessionTests {
         await session.runTask?.value
 
         #expect(session.phase == .finished(.failed(message: "duplicate key", keptRows: 0)))
+    }
+
+    @Test("A table that could not be read is read again")
+    func failedLoadIsReadAgain() async {
+        let source = RecordingRowSource(table: Self.table)
+        source.loadFailure = DatabaseError.queryFailed("connection lost")
+        let session = await makeSession(source)
+        #expect(session.phase == .loadFailed("connection lost"))
+
+        source.loadFailure = nil
+        await session.loadIfNeeded()
+
+        #expect(session.phase == .configuring)
+        #expect(session.selectedColumnName == "id")
+    }
+
+    @Test("A run that failed and kept nothing goes again as it was")
+    func failedRunGoesAgain() async {
+        let source = RecordingRowSource(table: Self.table)
+        source.failure = RowGenerationWriteError(underlying: DatabaseError.queryFailed("lost connection"), keptRows: 0)
+        let session = await makeSession(source)
+        session.settings.rowCount = 5
+        session.start()
+        await session.runTask?.value
+        #expect(session.canRunAgain)
+
+        source.failure = nil
+        session.runAgain()
+        await session.runTask?.value
+
+        #expect(session.phase == .finished(.inserted(5)))
+        #expect(!session.canRunAgain)
+    }
+
+    @Test("A run that kept rows or can't be confirmed is not offered again, since it could add them twice")
+    func runThatKeptRowsDoesNotGoAgain() async {
+        let source = RecordingRowSource(table: Self.table)
+        for failure in [
+            RowGenerationWriteError(underlying: DatabaseError.queryFailed("lost connection"), keptRows: 100),
+            RowGenerationWriteError(underlying: DatabaseError.queryFailed("lost connection"), keptRows: 0, unconfirmedRows: 100)
+        ] {
+            source.failure = failure
+            let session = await makeSession(source)
+            session.start()
+            await session.runTask?.value
+
+            #expect(!session.canRunAgain)
+            let finished = session.phase
+            session.runAgain()
+            #expect(session.phase == finished)
+        }
+    }
+
+    @Test("The result names what happened, and only a failure offers Try Again")
+    func resultPane() {
+        func content(_ outcome: RowGenerationOutcome, tryAgain: (@MainActor () -> Void)? = nil) -> StatePaneContent {
+            StatePaneContent(GenerateRowsResultView.state(for: outcome, tableName: "people", seed: 42, tryAgain: tryAgain))
+        }
+
+        let inserted = content(.inserted(100))
+        #expect(inserted.title == String(localized: "Rows Inserted"))
+        #expect(inserted.message?.contains("100") == true)
+        #expect(inserted.message?.contains("42") == true)
+        #expect(inserted.actions.isEmpty)
+
+        let failed = content(.failed(message: "duplicate key", keptRows: 0), tryAgain: {})
+        #expect(failed.title == String(localized: "Couldn't Insert the Rows"))
+        #expect(failed.message?.contains("duplicate key") == true)
+        #expect(failed.primary?.title == String(localized: "Try Again"))
+
+        let unconfirmed = content(.unconfirmed(message: "timeout", rows: 10))
+        #expect(unconfirmed.title == String(localized: "Couldn't Confirm the Insert"))
+        #expect(unconfirmed.message?.contains("timeout") == true)
+        #expect(unconfirmed.actions.isEmpty)
     }
 
     @Test("Open in Query Editor hands over the statements, and only up to its row limit")

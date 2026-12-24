@@ -5305,6 +5305,9 @@
     "%@ characters" : {
 
     },
+    "%@ checks could not run. Select one to see why." : {
+
+    },
     "%@ completed" : {
       "localizations" : {
         "fr" : {
@@ -6260,6 +6263,9 @@
       "generatesSymbol" : false
     },
     "%@ If you sign out anyway, the keys stay on this Mac until another account signs in here." : {
+
+    },
+    "%@ ignored findings hidden." : {
 
     },
     "%@ Import" : {
@@ -8466,6 +8472,9 @@
     "%@ Statements" : {
 
     },
+    "%@ Stopped" : {
+
+    },
     "%@ stops being a computed column" : {
       "localizations" : {
         "fr" : {
@@ -10042,6 +10051,9 @@
           }
         }
       }
+    },
+    "%1$@ “%2$@”" : {
+      "comment" : "A maintenance operation and its table, as in VACUUM “orders”"
     },
     "%1$@ (%2$@)" : {
       "extractionState" : "manual",
@@ -19636,6 +19648,9 @@
         }
       }
     },
+    "1 check could not run. Select it to see why." : {
+
+    },
     "1 column" : {
 
     },
@@ -19938,6 +19953,9 @@
           }
         }
       }
+    },
+    "1 ignored finding hidden." : {
+
     },
     "1 index" : {
       "localizations" : {
@@ -55424,6 +55442,9 @@
     "Choose a Result" : {
 
     },
+    "Choose a routine to debug it again." : {
+
+    },
     "Choose a SAP HANA schema first." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -70760,6 +70781,9 @@
         }
       }
     },
+    "Continue in Background" : {
+
+    },
     "Continue to add a connection or open the sample database." : {
 
     },
@@ -72549,6 +72573,9 @@
       }
     },
     "Copy Maximum" : {
+
+    },
+    "Copy Message" : {
 
     },
     "Copy Minimum" : {
@@ -77048,6 +77075,9 @@
     "Couldn't Confirm %@" : {
 
     },
+    "Couldn't Confirm the Insert" : {
+
+    },
     "Couldn't connect" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -78173,6 +78203,9 @@
           }
         }
       }
+    },
+    "Couldn't Insert the Rows" : {
+
     },
     "Couldn't install" : {
 
@@ -79965,6 +79998,9 @@
         }
       }
     },
+    "Couldn't Read the Document" : {
+
+    },
     "Couldn't Read the File" : {
       "localizations" : {
         "fr" : {
@@ -80273,6 +80309,12 @@
     "Couldn't Read the Triggers" : {
 
     },
+    "Couldn't Read the Version" : {
+
+    },
+    "Couldn't Read the Version History" : {
+
+    },
     "Couldn't Read Tokens" : {
       "localizations" : {
         "fr" : {
@@ -80365,6 +80407,9 @@
           }
         }
       }
+    },
+    "Couldn't Refresh Table Health" : {
+
     },
     "Couldn't Refresh the Diagram" : {
       "localizations" : {
@@ -80830,6 +80875,15 @@
           }
         }
       }
+    },
+    "Couldn't Run a Check" : {
+
+    },
+    "Couldn't Run Some Checks" : {
+
+    },
+    "Couldn't Run the Check" : {
+
     },
     "Couldn't Run the Statement" : {
       "localizations" : {
@@ -81843,6 +81897,12 @@
         }
       }
     },
+    "Couldn't Sync" : {
+      "comment" : "Title over the reason the team library's last sync failed"
+    },
+    "Couldn't Sync the Team Library" : {
+
+    },
     "Couldn't Terminate the Session" : {
 
     },
@@ -81887,6 +81947,9 @@
       }
     },
     "Couldn't update" : {
+
+    },
+    "Couldn't Update the Finding History" : {
 
     },
     "Couldn't Use the New Team Key" : {
@@ -88891,6 +88954,9 @@
     "Debug %@" : {
 
     },
+    "Debug Again" : {
+
+    },
     "Debug it from a routine that calls it with arguments only this overload takes." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -88926,6 +88992,9 @@
     "Debugging needs the DEBUG CONNECT SESSION privilege." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Debugging Stopped" : {
+
     },
     "Debugging through DBMS_DEBUG instead." : {
       "extractionState" : "manual",
@@ -96494,6 +96563,9 @@
           }
         }
       }
+    },
+    "Document Not Found" : {
+
     },
     "Documentation" : {
       "localizations" : {
@@ -133597,6 +133669,9 @@
         }
       }
     },
+    "Insert Stopped" : {
+
+    },
     "Insert, skip existing" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -133694,6 +133769,9 @@
         }
       }
     },
+    "Inserted %1$@ rows into “%2$@”." : {
+
+    },
     "Inserted %lld of ^[%lld row](inflect: true)…" : {
       "localizations" : {
         "en" : {
@@ -133713,6 +133791,9 @@
           }
         }
       }
+    },
+    "Inserted 1 row into “%@”." : {
+
     },
     "Inserted: %@" : {
 
@@ -136764,7 +136845,13 @@
     "It stays on this Mac and stops syncing to your other devices." : {
 
     },
+    "It stopped after adding %@ rows." : {
+
+    },
     "It stopped after adding ^[%lld row](inflect: true)." : {
+
+    },
+    "It stopped after adding 1 row." : {
 
     },
     "It supports these host key types: %@." : {
@@ -146915,6 +147002,9 @@
         }
       }
     },
+    "Load the selected query in the editor" : {
+
+    },
     "Loaded in this order each time the database file opens on this Mac. An extension runs with full access to your Mac, so add only files you trust." : {
       "localizations" : {
         "fr" : {
@@ -149529,6 +149619,9 @@
           }
         }
       }
+    },
+    "Maintenance finished" : {
+
     },
     "maintenance operation %@" : {
       "localizations" : {
@@ -161998,6 +162091,9 @@
           }
         }
       }
+    },
+    "No Column Selected" : {
+
     },
     "No Columns" : {
 
@@ -213201,6 +213297,9 @@
         }
       }
     },
+    "Rows Inserted" : {
+
+    },
     "Rows per batch" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -215654,6 +215753,9 @@
           }
         }
       }
+    },
+    "Running %1$@ on %2$@" : {
+
     },
     "Running on port %d" : {
       "localizations" : {
@@ -223228,6 +223330,9 @@
 
     },
     "Select a column" : {
+
+    },
+    "Select a column to choose how its values are made." : {
 
     },
     "Select a database before exporting view %@. With none selected, MySQL writes its definition for the source database." : {
@@ -244087,6 +244192,9 @@
         }
       }
     },
+    "Stop %@?" : {
+
+    },
     "Stop allowing explicit identity values in %@" : {
       "localizations" : {
         "fr" : {
@@ -245050,6 +245158,9 @@
     "Stopped Devices" : {
 
     },
+    "Stopped maintenance can leave a table unusable until it is repaired." : {
+
+    },
     "Stopped unexpectedly" : {
       "localizations" : {
         "fr" : {
@@ -245096,6 +245207,9 @@
     "Stopped. The routine's changes were rolled back." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Stopping %@" : {
+
     },
     "Stopping…" : {
       "localizations" : {
@@ -268898,6 +269012,9 @@
 
     },
     "The server lost your keys after a restore. Sign out, then use your recovery key or reset your account." : {
+
+    },
+    "The server may keep part of what it had already done." : {
 
     },
     "The server named an address the tunnel cannot forward to." : {

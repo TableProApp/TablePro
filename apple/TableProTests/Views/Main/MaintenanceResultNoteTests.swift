@@ -40,6 +40,20 @@ struct MaintenanceResultNoteTests {
             == "Table does not support optimize, doing recreate + analyze instead")
     }
 
+    @Test("A killed MySQL OPTIMIZE answers with an error row, which reads as an error")
+    func errorRowIsAnError() {
+        let killed = result(columns: mysqlColumns, rows: [
+            [.text("shop.orders"), .text("optimize"), .text("Error"), .text("Query execution was interrupted")],
+            [.text("shop.orders"), .text("optimize"), .text("status"), .text("Operation failed")]
+        ])
+        let fine = result(columns: mysqlColumns, rows: [
+            [.text("shop.orders"), .text("optimize"), .text("status"), .text("OK")]
+        ])
+
+        #expect(MaintenanceResultNote.reportsError([fine, killed]))
+        #expect(!MaintenanceResultNote.reportsError([fine]))
+    }
+
     @Test("A plain OK from the server is no note")
     func plainOKIsNoNote() {
         let analyze = result(columns: mysqlColumns, rows: [

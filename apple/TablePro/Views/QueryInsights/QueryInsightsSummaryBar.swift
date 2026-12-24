@@ -51,8 +51,7 @@ struct QueryInsightsSummaryBar: View {
                 tint: .secondary
             )
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 8)
     }
 
     private static var averageSymbol: String {

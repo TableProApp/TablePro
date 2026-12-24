@@ -129,26 +129,25 @@ struct QueryInsightsSection<Content: View>: View {
     }
 
     var body: some View {
-        GroupBox {
-            Group {
-                if isEmpty {
-                    Text(emptyMessage)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 16)
-                } else {
-                    content()
-                }
+        Section {
+            if isEmpty {
+                Text(emptyMessage)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 12)
+                    .listRowSeparator(.hidden)
+            } else {
+                content()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
+        } header: {
             HStack(spacing: 8) {
                 Label(title, systemImage: systemImage)
                     .font(.headline)
                 Spacer()
                 accessory
             }
+            .padding(.vertical, 4)
         }
-        .padding(.horizontal, 16)
     }
 }

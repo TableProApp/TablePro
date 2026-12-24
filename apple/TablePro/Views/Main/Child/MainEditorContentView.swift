@@ -178,8 +178,7 @@ struct MainEditorContentView: View {
         case .tableListing:
             tableListingContent(tab: tab)
         case .routineDebug:
-            RoutineDebugTabContent(tabId: tab.id, databaseType: connection.type)
-                .id(tab.id)
+            routineDebugContent(tab: tab)
         case .liveMessages:
             liveMessagesContent(tab: tab)
         case .terminal:
@@ -200,6 +199,18 @@ struct MainEditorContentView: View {
             )))
             .id(tabId)
         }
+    }
+
+    private func routineDebugContent(tab: QueryTab) -> some View {
+        let owner = coordinator
+        let tabId = tab.id
+        return RoutineDebugTabContent(
+            tabId: tabId,
+            databaseType: connection.type,
+            onDebugAgain: { owner.debugAgain(inTab: tabId) },
+            onChooseRoutine: owner.canChooseRoutineToDebug() ? { @MainActor in owner.chooseRoutineToDebug() } : nil
+        )
+        .id(tabId)
     }
 
     private func liveMessagesContent(tab: QueryTab) -> some View {

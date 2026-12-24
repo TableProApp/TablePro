@@ -44,7 +44,7 @@ struct RoutineDebugSessionsTests {
         #expect(session.stopCount == 1)
         #expect(drivers.closedCount == 2)
         #expect(drivers.closeInstants.allSatisfy { $0 >= asked.advanced(by: timeout) })
-        #expect(controller.statusText == RoutineDebugController.stopNotConfirmed)
+        #expect(controller.outcomeMessage == RoutineDebugController.stopNotConfirmed)
         await blocker.open()
     }
 

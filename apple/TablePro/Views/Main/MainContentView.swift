@@ -273,29 +273,9 @@ struct MainContentView: View {
         case .exportDialog, .exportQueryResults, .exportDataSource, .importDialog, .rowImport, .rowImportBatch,
              .transferTables, .backupDatabase, .restoreDatabase:
             transferSheetContent(for: sheet, dismiss: dismissBinding)
-        case .maintenance(let operation, let tableName, let database, let schema):
-            MaintenanceSheet(
-                operation: operation,
-                tableName: tableName,
-                databaseName: database ?? coordinator.browseDatabaseName,
-                databaseType: connection.type,
-                preview: { options in
-                    coordinator.maintenancePreview(
-                        operation: operation,
-                        tableName: tableName,
-                        schema: schema,
-                        options: options
-                    )
-                },
-                perform: { options in
-                    await coordinator.runMaintenance(
-                        operation: operation,
-                        tableName: tableName,
-                        options: options,
-                        database: database,
-                        schema: schema
-                    )
-                }
+        case .maintenance(let operation, let tableName, let database, let schema, let isTemporary):
+            maintenanceSheet(
+                operation, tableName: tableName, database: database, schema: schema, isTemporary: isTemporary
             )
         case .sqlPreview:
             sqlPreviewSheet(dismiss: dismissBinding)
@@ -332,6 +312,57 @@ struct MainContentView: View {
                 )
             }
         }
+    }
+
+    private func maintenanceSheet(
+        _ operation: PluginMaintenanceOperation,
+        tableName: String?,
+        database: String?,
+        schema: String?,
+        isTemporary: Bool
+    ) -> some View {
+        MaintenanceSheet(
+            operation: operation,
+            tableName: tableName,
+            databaseName: database ?? coordinator.browseDatabaseName,
+            databaseType: connection.type,
+            preview: { options in
+                coordinator.maintenancePreview(
+                    operation: operation,
+                    tableName: tableName,
+                    schema: schema,
+                    options: options
+                )
+            },
+            perform: { options in
+                await coordinator.runMaintenance(
+                    operation: operation,
+                    tableName: tableName,
+                    options: options,
+                    database: database,
+                    schema: schema,
+                    isTemporary: isTemporary
+                )
+            },
+            beginJob: { run, stop in
+                SheetJob(
+                    .maintenance,
+                    subject: run.title,
+                    connectionName: connection.name,
+                    connectionIds: [connection.id],
+                    scope: coordinator.sheetWork,
+                    stop: stop
+                )
+            },
+            continueInBackground: { run in
+                MaintenanceRuns.shared.continueInBackground(
+                    run,
+                    connectionId: connection.id,
+                    connectionName: connection.name,
+                    databaseName: database ?? coordinator.browseDatabaseName
+                )
+            }
+        )
     }
 
     private func sqlPreviewSheet(dismiss: Binding<Bool>) -> SQLReviewSheet {

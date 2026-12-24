@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 // The navigator's results: where the search stands, then each table that holds the value and each that could not be
-// searched, with its error. Return opens a match and retries a failure; Retry under the summary retries every failure.
-// A row's cells take no clicks (FieldDrivenList), so the Retry button lives outside the list.
+// searched, with its error. Return opens a match and retries a failure; Try Again under the summary retries every failure.
+// A row's cells take no clicks (FieldDrivenList), so the Try Again button lives outside the list.
 internal struct DatabaseSearchResultsView: View {
     @ObservedObject internal var session: DatabaseSearchSession
     internal let onOpen: (DatabaseSearchTableResult) -> Void
@@ -57,7 +57,7 @@ internal struct DatabaseSearchResultsView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("database-search-summary")
                 if session.step == .finished, !session.failedResults.isEmpty {
-                    Button(String(localized: "Retry")) { session.retryFailures() }
+                    Button(String(localized: "Try Again")) { session.retryFailures() }
                         .controlSize(.small)
                         .disabled(session.failedResults.allSatisfy { session.isRetrying($0.id) })
                         .accessibilityIdentifier("database-search-retry")
@@ -136,7 +136,7 @@ internal struct DatabaseSearchResultsView: View {
             }
             guard session.step == .finished, !session.isRetrying(id) else { return [copyError] }
             return [
-                FieldDrivenMenuItem(title: String(localized: "Retry")) { session.retry(id) },
+                FieldDrivenMenuItem(title: String(localized: "Try Again")) { session.retry(id) },
                 .separator,
                 copyError,
             ]

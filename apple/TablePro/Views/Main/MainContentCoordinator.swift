@@ -89,7 +89,8 @@ enum ActiveSheet: Identifiable {
         operation: PluginMaintenanceOperation,
         tableName: String,
         database: String?,
-        schema: String?
+        schema: String?,
+        isTemporary: Bool = false
     )
     case createDatabase
     // The right-clicked database, not wherever the object browser points by the time Create is pressed.
@@ -129,8 +130,8 @@ enum ActiveSheet: Identifiable {
                 + "\(launch.destination?.connectionId.uuidString ?? "")"
         case .backupDatabase: "backupDatabase"
         case .restoreDatabase(let fileURL): "restoreDatabase-\(fileURL.path)"
-        case .maintenance(let operation, let tableName, let database, let schema):
-            "maintenance-\(operation.name)-\(database ?? "")-\(schema ?? "")-\(tableName)"
+        case .maintenance(let operation, let tableName, let database, let schema, let isTemporary):
+            "maintenance-\(operation.name)-\(database ?? "")-\(schema ?? "")-\(tableName)\(isTemporary ? "-temporary" : "")"
         case .createDatabase: "createDatabase"
         case .createSchema(let database): "createSchema-\(database ?? "")"
         case .editSchema(let container): "editSchema-\(container.id)"

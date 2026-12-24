@@ -18,6 +18,7 @@ internal enum RunningWorkKind: Sendable, Hashable {
     case compareApply
     case terminalProgram
     case sshShell
+    case maintenance
 }
 
 internal struct RunningWork: Identifiable {

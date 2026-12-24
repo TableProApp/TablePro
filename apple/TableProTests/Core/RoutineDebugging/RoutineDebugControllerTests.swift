@@ -114,7 +114,7 @@ struct RoutineDebugControllerTests {
         try await waitUntil { controller.hasEnded }
 
         #expect(debugger.startWasCancelled)
-        #expect(controller.statusText == "Server process 4242 may still be running.")
+        #expect(controller.outcomeMessage == "Server process 4242 may still be running.")
     }
 
     @Test("A step that finishes as the stop arrives says the routine finished first")
@@ -127,9 +127,9 @@ struct RoutineDebugControllerTests {
         controller.perform(.continueExecution)
         try await waitUntil { session.performedCommands == [.continueExecution] }
         controller.stop()
-        try await waitUntil { controller.hasEnded && controller.statusText != String(localized: "Stopped") }
+        try await waitUntil { controller.hasEnded && controller.outcomeMessage != nil }
 
-        #expect(controller.statusText == String(localized: "The routine finished before the stop reached it."))
+        #expect(controller.outcomeMessage == String(localized: "The routine finished before the stop reached it."))
     }
 
     @Test("A start that ignores its cancellation loses its drivers at the limit, and a late session is still ended")
@@ -153,7 +153,7 @@ struct RoutineDebugControllerTests {
             Issue.record("expected stopped, got \(controller.state)")
             return
         }
-        #expect(controller.statusText == RoutineDebugController.stopNotConfirmed)
+        #expect(controller.outcomeMessage == RoutineDebugController.stopNotConfirmed)
 
         await late.open()
         try await waitUntil { session.stopCount == 1 }
@@ -172,9 +172,9 @@ struct RoutineDebugControllerTests {
         controller.perform(.continueExecution)
         try await waitUntil { session.performedCommands == [.continueExecution] }
         controller.stop()
-        try await waitUntil { controller.hasEnded && controller.statusText != String(localized: "Stopped") }
+        try await waitUntil { controller.hasEnded && controller.outcomeMessage != nil }
 
-        #expect(controller.statusText == "The routine is still running on the server.")
+        #expect(controller.outcomeMessage == "The routine is still running on the server.")
         guard case .stopped = controller.state else {
             Issue.record("expected stopped, got \(controller.state)")
             return
@@ -199,7 +199,7 @@ struct RoutineDebugControllerTests {
         controller.stop()
         try await waitUntil { controller.hasEnded }
 
-        #expect(controller.statusText == "Server process 4242 may still be running.\nEnd it with pg_terminate_backend(4242).")
+        #expect(controller.outcomeMessage == "Server process 4242 may still be running.\nEnd it with pg_terminate_backend(4242).")
     }
 
     @Test("A command is refused while a step runs")
@@ -268,7 +268,11 @@ struct RoutineDebugControllerTests {
 
         #expect(session.stopCount == 1)
         #expect(controller.unconfirmedStop == words)
-        #expect(controller.statusText == words)
+        #expect(controller.outcomeMessage == words)
+        #expect(controller.statusText == String(localized: "Failed"))
+        let notice = RoutineDebugNotice(controller)
+        #expect(notice?.severity == .error)
+        #expect(notice?.detail == words)
     }
 
     @Test("Stop while the gate is still asking withdraws its prompt and ends the run Stopped, opening nothing")
@@ -674,7 +678,7 @@ struct RoutineDebugControllerTests {
         #expect(drivers.closeInstants.allSatisfy { $0 >= asked.advanced(by: limit) })
         #expect(session.stackReadCount == 0)
         #expect(controller.inspectionError == nil)
-        #expect(controller.statusText == RoutineDebugController.stopNotConfirmed)
+        #expect(controller.outcomeMessage == RoutineDebugController.stopNotConfirmed)
         await blocker.open()
     }
 
@@ -788,7 +792,7 @@ struct RoutineDebugControllerTests {
 
         #expect(session.stopCount == 1)
         #expect(drivers.closedCount == 2)
-        #expect(controller.statusText == RoutineDebugController.stopNotConfirmed)
+        #expect(controller.outcomeMessage == RoutineDebugController.stopNotConfirmed)
         await blocker.open()
     }
 
