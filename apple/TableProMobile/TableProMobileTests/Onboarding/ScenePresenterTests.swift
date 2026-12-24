@@ -392,6 +392,19 @@ struct ScenePresenterTests {
         #expect(presenter.columnVisibility == .automatic)
     }
 
+    @Test("Collapsed, a screen on its way out does not claim its column back, so the detail can be pushed again")
+    func collapsedUseLeavesTheColumnToTheSplitView() {
+        let presenter = ScenePresenter()
+        presenter.isCollapsed = true
+        presenter.showDetail()
+        presenter.compactColumn = .content
+
+        presenter.noteUse(of: .detail)
+        #expect(presenter.compactColumn == .content)
+        presenter.showDetail()
+        #expect(presenter.compactColumn == .detail)
+    }
+
     @Test("Connect and Try Again each ask for one more open")
     func retryConnectCountsAttempts() {
         let presenter = ScenePresenter()

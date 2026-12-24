@@ -53,6 +53,9 @@ struct SceneRootView: View {
             .onChange(of: appState.redialRequests) { previous, current in
                 coordinatorStore.redial(from: previous, to: current)
             }
+            .onChange(of: horizontalSizeClass, initial: true) { _, widthClass in
+                presenter.isCollapsed = widthClass == .compact
+            }
             .onChange(of: presenter.isHeldByEditor, initial: true) { _, isHeld in
                 coordinatorStore.holdRebuilds(isHeld)
             }
