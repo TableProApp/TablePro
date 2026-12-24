@@ -102,6 +102,8 @@ extension DataGridViewController {
             return commands.canPaste(scope)
         case #selector(delete(_:)):
             return commands.canDelete(scope)
+        case #selector(undoDeleteFromMenu(_:)):
+            return commands.offers(.undoDelete) && !commands.deletedRowIDs(scope).isEmpty
         case #selector(NSTableView.selectAll(_:)):
             return !selectionContext.isEmpty
         case #selector(GridCopyCommandResponding.copyCellValue(_:)):

@@ -268,6 +268,15 @@ final class TableHealthViewModel: ObservableObject {
         }
     }
 
+    var isSelectionIgnored: Bool {
+        let rows = selectedRows
+        return !rows.isEmpty && rows.allSatisfy { $0.status == .ignored }
+    }
+
+    func setSelectionIgnored(_ ignored: Bool) {
+        setIgnored(Set(selectedRows.map(\.id)), ignored: ignored)
+    }
+
     func clearResolved() {
         updateLedger {
             try history.clearResolved(connectionId: connectionId, database: database())

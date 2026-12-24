@@ -29,6 +29,10 @@ enum DataMenuBuilder {
                 String(localized: "Delete Rows"),
                 action: #selector(RowDeleteCommandResponding.deleteSelectedRows(_:))
             ),
+            MenuItemFactory.item(
+                String(localized: "Undo Delete"),
+                action: #selector(DataGridViewController.undoDeleteFromMenu(_:))
+            ),
             setValueSubmenu(keyboard: keyboard),
             MenuItemFactory.item(
                 .openValueEditor,
@@ -174,6 +178,10 @@ enum DataMenuBuilder {
             ),
             MenuItemFactory.separator,
             displayAs,
+            MenuItemFactory.item(
+                String(localized: "Reveal Masked Values…"),
+                action: #selector(DataGridViewController.revealMaskedValuesFromMenu(_:))
+            ),
             MenuItemFactory.separator,
             MenuItemFactory.item(
                 String(localized: "Size to Fit"),

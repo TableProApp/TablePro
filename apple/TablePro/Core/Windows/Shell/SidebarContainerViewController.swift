@@ -30,14 +30,14 @@ internal final class SidebarContainerViewController: NSViewController {
         button.setAccessibilityIdentifier("sidebar-recent-filter")
         return button
     }()
-    private lazy var optionsButton = SidebarPullDownButton(
+    private lazy var actionsButton = SidebarPullDownButton(
         symbolName: "ellipsis.circle",
-        label: SidebarViewOptionsMenu.title,
-        identifier: "sidebar-view-options"
+        label: String(localized: "Actions"),
+        identifier: "sidebar-actions"
     ) { [weak self] menu in
-        self?.fillOptionsMenu(menu)
+        self?.fillActionsMenu(menu)
     }
-    private lazy var filterRow = NSStackView(views: [addButton, searchField, recentButton, optionsButton])
+    private lazy var filterRow = NSStackView(views: [addButton, searchField, recentButton, actionsButton])
     // Stacked under the list: as this split item's accessory AppKit backs it with the hard edge, a band over the glass.
     private let filterBar = NSView()
     private let listHost = WorkspacePaneHost()
@@ -122,8 +122,8 @@ internal final class SidebarContainerViewController: NSViewController {
 
         addButton.isEnabled = false
         recentButton.isHidden = true
-        optionsButton.isHidden = true
-        for button in [addButton, recentButton, optionsButton] as [NSView] {
+        actionsButton.isHidden = true
+        for button in [addButton, recentButton, actionsButton] as [NSView] {
             button.setContentHuggingPriority(.required, for: .horizontal)
         }
 
@@ -251,7 +251,7 @@ internal final class SidebarContainerViewController: NSViewController {
             searchField.setAccessibilityLabel(String(localized: "Filter Tables"))
             addButton.isEnabled = false
             recentButton.isHidden = true
-            optionsButton.isHidden = true
+            actionsButton.isHidden = true
             navigatorBar.isEnabled = false
             navigatorBar.selectedNavigator = nil
             applyFilterBarVisibility()
@@ -306,7 +306,7 @@ internal final class SidebarContainerViewController: NSViewController {
         }
         recentButton.isHidden = !isObjects
         recentButton.state = state.showsOnlyRecentTables ? .on : .off
-        optionsButton.isHidden = !isObjects
+        actionsButton.isHidden = false
         applyFilterBarVisibility()
 
         if searchField.stringValue != activeText {
@@ -342,16 +342,40 @@ internal final class SidebarContainerViewController: NSViewController {
         sidebarState.flatMap { DatabaseManager.shared.session(for: $0.connectionId)?.connection.type }
     }
 
-    private func fillOptionsMenu(_ menu: NSMenu) {
+    // The row menu's commands for a row that is only selected, so nothing in the list needs a right-click.
+    private func fillActionsMenu(_ menu: NSMenu) {
+        guard sidebarState?.selectedNavigator == .queries else {
+            mountedObjectTree?.fillActionsMenu(menu)
+            appendViewOptions(to: menu)
+            return
+        }
+        guard let queries = (mountedObjectList as? FavoritesNSOutlineView)?.favoritesCoordinator else {
+            // No list stands while there is nothing saved, so what is left to do is make something.
+            fillAddMenu(menu)
+            return
+        }
+        queries.fillActionsMenu(menu)
+    }
+
+    private func appendViewOptions(to menu: NSMenu) {
         let containers = sidebarState.flatMap { state in
             databaseType.flatMap { SidebarViewOptionsMenu.ContainerOption.resolve(databaseType: $0, sidebarState: state) }
         }
+        let options = NSMenu()
         SidebarMenuBuilder.fill(
-            menu,
+            options,
             with: SidebarViewOptionsMenu.currentSections(containers: containers),
             target: self,
             action: #selector(performViewOption(_:))
         )
+        if !menu.items.isEmpty {
+            menu.addItem(.separator())
+            menu.addItem(.sectionHeaderCompat(title: SidebarViewOptionsMenu.title))
+        }
+        for item in options.items {
+            options.removeItem(item)
+            menu.addItem(item)
+        }
     }
 
     @objc private func performViewOption(_ sender: NSMenuItem) {

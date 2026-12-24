@@ -149,7 +149,7 @@ extension DataGridViewController {
     // validateMenuItem asks this first; nil leaves the item to the other commands.
     func validateEditingCommand(_ item: NSValidatedUserInterfaceItem) -> Bool? {
         if item.action == #selector(openValueEditor(_:)) { return canOpenValueEditorForActiveCell }
-        if item.action == #selector(goToReferencedRow(_:)) {
+        if item.action == #selector(goToReferencedRow(_:)) || item.action == #selector(openForeignKeyInNewTabFromMenu(_:)) {
             return commandScope(for: item).focus.map { canFollowForeignKey(at: $0) } ?? false
         }
         guard item.action == #selector(previewFKReference(_:)) else { return nil }

@@ -350,6 +350,16 @@ extension ERDiagramViewModel {
         }
     }
 
+    // For the diagram's options menu, so the selected table or key needs no right-click.
+    var selectionMenuSections: [[ERDiagramMenuEntry]] {
+        if let edgeId = selectedEdgeId {
+            return menuSections(for: .edge(edgeId))
+        }
+        let tables = selectedTableNames
+        guard tables.count == 1, let table = tables.first else { return [] }
+        return menuSections(for: .table(table))
+    }
+
     private func tableSections(_ table: String) -> [[ERDiagramMenuEntry]] {
         [
             openItems(table),

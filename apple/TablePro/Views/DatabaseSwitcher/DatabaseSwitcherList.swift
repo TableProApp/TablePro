@@ -48,6 +48,9 @@ struct DatabaseSwitcherList: View {
         case .schema: return SchemaEditEligibility.canCreate(context: commands.schemaEditEligibility)
         }
     }
+    private var showsActions: Bool {
+        commands != nil && !viewModel.filteredDatabases.isEmpty
+    }
     private var containerName: String {
         switch switchTarget {
         case .database: PluginManager.shared.containerEntityName(for: databaseType)
@@ -69,9 +72,9 @@ struct DatabaseSwitcherList: View {
 
             content
 
-            if showsCreateRow {
+            if showsCreateRow || showsActions {
                 Divider()
-                createButton
+                footer
             }
         }
         .background(refreshShortcut)
@@ -366,22 +369,36 @@ struct DatabaseSwitcherList: View {
         )
     }
 
-    private var createButton: some View {
+    private var footer: some View {
         HStack {
-            Button {
-                dismiss()
-                commands?.onRequestCreate()
-            } label: {
-                Label(String(format: String(localized: "New %@…"), containerName), systemImage: "plus")
+            if showsCreateRow {
+                createButton
             }
-            .buttonStyle(.borderless)
-            .help(String(format: String(localized: "New %@ (⌘N)"), containerName))
-            .keyboardShortcut("n", modifiers: .command)
-
             Spacer()
+            if showsActions {
+                ListBarMenu(
+                    label: String(localized: "Actions"),
+                    systemImage: "ellipsis.circle",
+                    identifier: "database-switcher-actions"
+                ) {
+                    FieldDrivenMenuItems(items: contextMenuItems(for: viewModel.selectedDatabases))
+                }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+
+    private var createButton: some View {
+        Button {
+            dismiss()
+            commands?.onRequestCreate()
+        } label: {
+            Label(String(format: String(localized: "New %@…"), containerName), systemImage: "plus")
+        }
+        .buttonStyle(.borderless)
+        .help(String(format: String(localized: "New %@ (⌘N)"), containerName))
+        .keyboardShortcut("n", modifiers: .command)
     }
 
     private func commitSelection() {

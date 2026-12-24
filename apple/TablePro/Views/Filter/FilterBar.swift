@@ -421,6 +421,17 @@ struct FilterBar: View {
                 Divider()
             }
 
+            // Lists the rows: one that holds only pop-ups never has the focus that would name it.
+            if mode == .conditions, !state.conditionRows.isEmpty {
+                Menu(String(localized: "Duplicate Filter")) {
+                    ForEach(state.conditionRows) { filter in
+                        Button(FilterRowView.menuTitle(for: filter)) { duplicateFilter(filter) }
+                    }
+                }
+
+                Divider()
+            }
+
             Button(String(localized: "Turn Off Filter")) {
                 actions.turnOffFilters()
                 actions.focusGrid()

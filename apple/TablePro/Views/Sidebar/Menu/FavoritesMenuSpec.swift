@@ -62,6 +62,17 @@ internal enum FavoritesMenuSpec {
         }
     }
 
+    // The sidebar's Actions menu: the selected row's own commands, then the library's, which no row carries.
+    internal static func actionSections(for context: FavoritesMenuContext) -> [FavoritesMenuSection] {
+        guard let clicked = context.clicked else { return backgroundSections(context) }
+        switch clicked {
+        case .database, .table, .query:
+            return sections(for: context) + [teamSection(context)]
+        case .databaseEnvironment, .header, .teamQuery:
+            return backgroundSections(context)
+        }
+    }
+
     private static func databaseSections(
         _ entry: FavoriteDatabaseEntry,
         context: FavoritesMenuContext
@@ -310,6 +321,10 @@ internal enum FavoritesMenuSpec {
     }
 
     internal static func backgroundSections(_ context: FavoritesMenuContext) -> [FavoritesMenuSection] {
+        creationSections() + [teamSection(context)]
+    }
+
+    private static func teamSection(_ context: FavoritesMenuContext) -> FavoritesMenuSection {
         var team: [FavoritesMenuItem] = []
         if context.teamLibraryTeams.count == 1, let only = context.teamLibraryTeams.first {
             team.append(.command(
@@ -330,6 +345,6 @@ internal enum FavoritesMenuSpec {
                 .resolveTeamLibraryConflicts
             ))
         }
-        return creationSections() + [FavoritesMenuSection(team)]
+        return FavoritesMenuSection(team)
     }
 }

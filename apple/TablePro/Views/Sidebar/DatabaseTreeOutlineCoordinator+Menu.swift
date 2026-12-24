@@ -16,6 +16,25 @@ extension DatabaseTreeOutlineCoordinator: NSMenuDelegate {
         )
     }
 
+    internal func fillActionsMenu(_ menu: NSMenu) {
+        SidebarMenuBuilder.fill(
+            menu,
+            with: DatabaseTreeMenuSpec.actionSections(for: menuContext(for: selectedNodes().first), headers: shownObjectKinds),
+            target: self,
+            action: #selector(performMenuCommand(_:)),
+            showsShortcuts: false
+        )
+    }
+
+    private var shownObjectKinds: [SidebarObjectKind] {
+        guard let outlineView else { return [] }
+        return (0..<outlineView.numberOfChildren(ofItem: nil)).compactMap { index in
+            guard let node = outlineView.child(index, ofItem: nil) as? DatabaseTreeNode,
+                  case .objectKindSection(let kind) = node.kind else { return nil }
+            return kind
+        }
+    }
+
     private func clickedNode() -> DatabaseTreeNode? {
         guard let outlineView, outlineView.clickedRow >= 0 else { return nil }
         return outlineView.item(atRow: outlineView.clickedRow) as? DatabaseTreeNode

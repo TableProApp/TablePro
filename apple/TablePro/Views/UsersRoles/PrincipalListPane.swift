@@ -40,6 +40,14 @@ struct PrincipalListPane: View {
                     onAdd: { viewModel.activeSheet = .create },
                     onRemove: { onDrop(viewModel.selectedRefs) }
                 )
+                ListBarSeparator()
+                ListBarMenu(
+                    label: String(localized: "Actions"),
+                    systemImage: "ellipsis.circle",
+                    identifier: "usersroles-actions"
+                ) {
+                    selectionActions
+                }
             }
             .paneBarBackground(Color(nsColor: .controlBackgroundColor))
         }
@@ -169,6 +177,33 @@ struct PrincipalListPane: View {
             }
             dropButton(refs)
         }
+    }
+
+    // The row menu's commands for the selected rows, beside + and −, which drops them.
+    @ViewBuilder
+    private var selectionActions: some View {
+        let refs = viewModel.selectedRefs
+        let ref = refs.count == 1 ? refs.first : nil
+        let names = Self.names(of: refs, in: rows)
+        if viewModel.capabilities.password {
+            Button(String(localized: "Change Password…")) {
+                if let ref { viewModel.activeSheet = .changePassword(ref) }
+            }
+            .disabled(ref == nil)
+        }
+        Button(String(localized: "Copy Privileges From…")) {
+            if let ref { viewModel.activeSheet = .copyPrivileges(ref) }
+        }
+        .disabled(ref == nil)
+        Button(refs.count > 1 ? String(localized: "Copy Names") : String(localized: "Copy Name")) {
+            ClipboardService.shared.writeText(names)
+        }
+        .disabled(names.isEmpty)
+        Divider()
+        Button(String(localized: "Undo Staged Drop")) {
+            if let ref { viewModel.undoStagedDrop(ref) }
+        }
+        .disabled(ref.map { viewModel.changeManager.stage(of: $0) != .dropped } ?? true)
     }
 
     private func dropButton(_ refs: Set<PluginPrincipalRef>) -> some View {

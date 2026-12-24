@@ -301,6 +301,9 @@ private struct JSONReadingCommands: View {
 
     var body: some View {
         Button(String(localized: "Copy Visible")) { viewModel.copyVisible() }
+        // The lines take no selection, so the menu names the one to copy from.
+        copyMenu(String(localized: "Copy Key"), texts: viewModel.visibleKeys)
+        copyMenu(String(localized: "Copy Link"), texts: viewModel.visibleLinks)
         Divider()
         Button(String(localized: "Collapse All")) { viewModel.collapseAll() }
         Button(String(localized: "Expand All")) { viewModel.expandAll() }
@@ -313,4 +316,20 @@ private struct JSONReadingCommands: View {
             )
         )
     }
+
+    private func copyMenu(_ title: String, texts: [String]) -> some View {
+        Menu(title) {
+            ForEach(texts, id: \.self) { text in
+                Button(Self.itemTitle(text)) { ClipboardService.shared.writeText(text) }
+            }
+        }
+        .disabled(texts.isEmpty)
+    }
+
+    private static func itemTitle(_ text: String) -> String {
+        guard text.count > itemTitleLimit else { return text }
+        return String(text.prefix(itemTitleLimit)) + "…"
+    }
+
+    private static let itemTitleLimit = 60
 }

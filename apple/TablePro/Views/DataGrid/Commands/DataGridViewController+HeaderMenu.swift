@@ -200,6 +200,8 @@ extension DataGridViewController {
             return offersFreeze(throughDisplayPosition: position)
         case #selector(unfreezeColumnsFromMenu(_:)):
             return commands.offers(.freezeColumns) && model.columns.frozenCount > 0
+        case #selector(revealMaskedValuesFromMenu(_:)):
+            return activeColumn.map { model.rows.masks.isMasked($0.dataIndex) } ?? false
         default:
             return nil
         }
@@ -380,5 +382,10 @@ extension DataGridViewController {
 
     @objc func unfreezeColumnsFromMenu(_ sender: Any?) {
         model.updateColumnLayout { $0.frozenColumnCount = 0 }
+    }
+
+    // Data > Column's; the header's own item comes from the owner, which alone knows the tab.
+    @objc func revealMaskedValuesFromMenu(_ sender: Any?) {
+        model.actions?.gridRevealMaskedValues()
     }
 }

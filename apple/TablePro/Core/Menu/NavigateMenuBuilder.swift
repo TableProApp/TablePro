@@ -86,6 +86,10 @@ enum NavigateMenuBuilder {
             MenuItemFactory.item(
                 String(localized: "Go to Referenced Row"),
                 action: #selector(MainSplitViewController.goToReferencedRow(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Go to Referenced Row in New Tab"),
+                action: #selector(DataGridViewController.openForeignKeyInNewTabFromMenu(_:))
             )
         ]
         return MenuItemFactory.menu(title, items: history + tabItems(keyboard: keyboard) + connections)

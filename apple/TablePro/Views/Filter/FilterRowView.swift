@@ -69,6 +69,28 @@ struct FilterRowView: View {
         filter.matchesAnyColumn ? anyColumnLabel : filter.columnName
     }
 
+    // Names one row in a menu that lists them all, on one line however long its value is.
+    static func menuTitle(for filter: TableFilter) -> String {
+        let op = filter.filterOperator
+        var parts = [filter.matchesAnyColumn ? String(localized: "Any Column") : filter.columnName, op.displayName]
+        if op.requiresValue {
+            parts.append(filter.value)
+        }
+        if op.requiresSecondValue, let second = filter.secondValue, !second.isEmpty {
+            parts += [String(localized: "and"), second]
+        }
+        return parts
+            .map { menuText($0) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
+    private static func menuText(_ text: String) -> String {
+        let limit = 40
+        let line = text.prefix(limit + 1).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return text.count > limit ? "\(line.prefix(limit))\u{2026}" : line
+    }
+
     var body: some View {
         FilterRowLayout(spacing: Self.spacing, fillMinimum: Self.valueCellMinimumWidth(spacing: Self.spacing)) {
             dragHandle

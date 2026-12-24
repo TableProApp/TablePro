@@ -78,6 +78,22 @@ private final class FilterRowHost {
 
 @MainActor
 struct FilterRowViewTests {
+    @Test("A menu that lists the rows names each one by its condition, on one short line")
+    func menuTitles() {
+        let anyColumn = String(localized: "Any Column")
+        let and = String(localized: "and")
+        #expect(FilterRowView.menuTitle(for: TableFilter(columnName: "status", value: "paid"))
+            == "status \(FilterOperator.equal.displayName) paid")
+        #expect(FilterRowView.menuTitle(for: TableFilter(columnName: "email", filterOperator: .isNull, value: "left over"))
+            == "email \(FilterOperator.isNull.displayName)")
+        #expect(FilterRowView.menuTitle(for: TableFilter(columnName: "id", filterOperator: .between, value: "1", secondValue: "5"))
+            == "id \(FilterOperator.between.displayName) 1 \(and) 5")
+        #expect(FilterRowView.menuTitle(for: TableFilter.anyColumnSearch("two\nlines"))
+            == "\(anyColumn) \(FilterOperator.contains.displayName) two lines")
+        #expect(FilterRowView.menuTitle(for: TableFilter(columnName: "note", value: String(repeating: "a", count: 60)))
+            == "note \(FilterOperator.equal.displayName) \(String(repeating: "a", count: 40))\u{2026}")
+    }
+
     @Test("Text typed under Any Column is in the value field after picking a column")
     func searchTextFollowsTheSwitchToAColumn() throws {
         let host = FilterRowHost(TableFilter.anyColumnSearch(""))

@@ -99,6 +99,8 @@ struct MCPTokenListView: View {
                 removeIdentifier: "mcp-token-remove",
                 onAdd: { showsCreateSheet = true },
                 onRemove: { requestDelete(tokens(in: selection)) },
+                actionsIdentifier: "mcp-token-actions",
+                actions: { selectionActions },
                 leading: {
                     if !model.canManageTokens, !model.tokens.isEmpty {
                         Text("Turn on the MCP server to change tokens.")
@@ -192,6 +194,20 @@ struct MCPTokenListView: View {
                 }
             }
         }
+    }
+
+    // Delete is the bar's −.
+    @ViewBuilder
+    private var selectionActions: some View {
+        let targets = tokens(in: selection)
+        Button(String(localized: "Revoke…")) {
+            requestRevoke(targets)
+        }
+        .disabled(!model.canManageTokens || !targets.contains(where: { $0.isActive }))
+        Button(String(localized: "Copy ID")) {
+            if let token = targets.first { ClipboardService.shared.writeText(token.id.uuidString) }
+        }
+        .disabled(targets.count != 1)
     }
 
     private func requestRevoke(_ targets: [MCPAuthToken]) {
