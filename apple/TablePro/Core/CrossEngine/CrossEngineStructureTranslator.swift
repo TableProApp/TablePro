@@ -244,7 +244,7 @@ internal enum CrossEngineStructureTranslator {
             ))
         }
 
-        if let expression = column.generationExpression?.nilIfEmpty {
+        if column.isComputed {
             translated.generationExpression = nil
             translated.generationKind = nil
             notes.append(CrossEngineConversionNote(
@@ -253,11 +253,15 @@ internal enum CrossEngineStructureTranslator {
                 summary: String(
                     format: String(localized: "%@ stops being a computed column"), column.name
                 ),
-                reason: String(
-                    format: String(
-                        localized: "Its expression %@ is written in the source's own dialect, so the column is created as an ordinary one and its values are copied."
-                    ),
-                    expression
+                reason: column.generationExpression?.nilIfEmpty.map { expression in
+                    String(
+                        format: String(
+                            localized: "Its expression %@ is written in the source's own dialect, so the column is created as an ordinary one and its values are copied."
+                        ),
+                        expression
+                    )
+                } ?? String(
+                    localized: "Its expression could not be read, so the column is created as an ordinary one and its values are copied."
                 ),
                 fidelity: .approximated
             ))

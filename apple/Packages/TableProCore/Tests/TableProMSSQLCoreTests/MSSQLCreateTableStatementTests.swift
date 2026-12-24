@@ -351,10 +351,11 @@ struct MSSQLCreateTableStatementTests {
     }
 
     @Test("A computed expression that is not one expression, or cannot be read, fails the statement", arguments: [
-        "([qty]*[price])) DROP TABLE t; --", nil,
+        ("([qty]*[price])) DROP TABLE t; --", MSSQLDefinitionRefusal.computedColumn("total")),
+        (nil, MSSQLDefinitionRefusal.unreadComputedColumn("total")),
     ])
-    func unwritableComputedColumnIsRefused(definition: String?) {
-        #expect(throws: MSSQLDefinitionRefusal.computedColumn("total")) {
+    func unwritableComputedColumnIsRefused(definition: String?, refusal: MSSQLDefinitionRefusal) {
+        #expect(throws: refusal) {
             try Self.statement(columns: [Self.computed("total", definition: definition)])
         }
     }

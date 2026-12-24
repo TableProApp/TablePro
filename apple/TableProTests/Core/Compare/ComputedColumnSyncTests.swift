@@ -162,6 +162,54 @@ struct ComputedColumnSyncTests {
         #expect(!isHeldBack(stored, Self.info("m", kind: .stored, expression: "lower(a)")))
     }
 
+    /// SQL Server takes PERSISTED only on a deterministic formula, so the values stay what they were.
+    @Test("A SQL Server column that stops being PERSISTED loses nothing, and one that becomes computed does")
+    func sqlServerPersisted() {
+        func isHeldBack(_ old: PluginColumnInfo, _ new: PluginColumnInfo) -> Bool {
+            !SyncSafetyClassifier()
+                .hazards(for: .modifyColumn(old: Self.column(old), new: Self.column(new)), typeFamily: .mssql)
+                .isEmpty
+        }
+        let stored = Self.info("m", kind: .stored, expression: "[a]*[b]")
+        let virtual = Self.info("m", kind: .virtual, expression: "[a]*[b]")
+        #expect(!isHeldBack(stored, virtual))
+        #expect(!isHeldBack(virtual, stored))
+        #expect(isHeldBack(Self.info("m"), virtual))
+    }
+
+    // MARK: - An expression the login cannot read
+
+    @Test("An expression that was not read is noted, and changes nothing by itself")
+    func unreadExpressionIsNoted() throws {
+        let unread = try Self.snapshot([Self.info("m", kind: .virtual)])
+        let read = try Self.snapshot([Self.info("m", kind: .virtual, expression: "[a]*[b]")])
+        for (source, target) in [(unread, read), (read, unread), (unread, unread)] {
+            let result = StructureDiffEngine().compareTable(source: source, target: target)
+            #expect(result.status == .differs)
+            #expect(result.changes.isEmpty)
+            #expect(result.notes.count == 1)
+        }
+        #expect(StructureDiffEngine().compareTable(source: read, target: read).status == .identical)
+        #expect(TableDefinitionRenderer.lines(for: unread)[1] == "  COLUMN m String NOT NULL GENERATED ALWAYS VIRTUAL")
+
+        let ordinary = try Self.snapshot([Self.info("m")])
+        #expect(StructureDiffEngine().compareTable(source: unread, target: ordinary).changes.count == 1)
+    }
+
+    @Test("A computed column whose expression was not read is still neither read from nor written to")
+    func unreadColumnIsNotWritten() throws {
+        let columns = [Self.info("a"), Self.info("m", kind: .virtual)]
+        #expect(try self.draft(source: columns).targetColumns == ["a"])
+        let into = try self.draft(source: [Self.info("a"), Self.info("m")], target: columns)
+        #expect(into.targetColumns == ["a"])
+        #expect(into.columnChoices?.targetColumns == ["a"])
+
+        let elsewhere = try self.draft(source: columns, to: .postgresql)
+        #expect(elsewhere.targetStructure.columns.allSatisfy { !$0.isComputed })
+        #expect(elsewhere.sourceColumns == ["a", "m"])
+        #expect(elsewhere.conversionNotes.filter { $0.subject == "m" }.count == 1)
+    }
+
     // MARK: - Reading
 
     @Test("A column that cannot be selected is left out of the columns a query names")

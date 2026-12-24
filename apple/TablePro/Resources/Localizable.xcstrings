@@ -136996,6 +136996,9 @@
         }
       }
     },
+    "Its expression could not be read, so the column is created as an ordinary one and its values are copied." : {
+
+    },
     "Its indexes are left out, because the target is not known to take indexes on this kind of object." : {
       "localizations" : {
         "fr" : {
@@ -239795,7 +239798,27 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "SQL Server cannot change the formula of computed column %@. Drop the column and add it again." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "SQL Server cannot change the seed or increment of an existing IDENTITY column." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "SQL Server cannot change the type, nullability, collation or default of computed column %@. Drop the column and add it again." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "SQL Server cannot rename computed column %@. Drop the column and add it again." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "SQL Server cannot turn computed column %@ into an ordinary one. Drop the column and add it again." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "SQL Server cannot turn the existing column %@ into a computed one. Drop the column and add it again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -262196,6 +262219,9 @@
         }
       }
     },
+    "The expression of computed column %@ could not be read, so it was not compared." : {
+
+    },
     "The expression of generated column %@ cannot be written as SQL." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -263052,6 +263078,10 @@
           }
         }
       }
+    },
+    "The formula of computed column %@ could not be read, so the column cannot be written. Reading it needs the VIEW DEFINITION permission on the table." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The FreeTDS configuration could not be written: %@" : {
       "extractionState" : "manual",

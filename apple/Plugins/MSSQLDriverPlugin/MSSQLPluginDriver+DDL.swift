@@ -37,7 +37,11 @@ extension MSSQLPluginDriver {
             ) {
                 return refusal.reason
             }
-            let alteration = Self.columnAlteration(from: old, to: new)
+            if let refusal = MSSQLTableDefinitionSQL.computedChangeRefusal(from: old, to: new) {
+                return refusal.reason
+            }
+            guard MSSQLTableDefinitionSQL.computed(new) == nil else { return nil }
+            let alteration = MSSQLTableDefinitionSQL.columnAlteration(from: old, to: new)
             return MSSQLTableDefinitionSQL.refusal(
                 for: new,
                 writesType: alteration.writesType,
@@ -66,9 +70,14 @@ extension MSSQLPluginDriver {
         oldColumn: PluginColumnDefinition,
         newColumn: PluginColumnDefinition
     ) -> String? {
+        if MSSQLTableDefinitionSQL.computed(oldColumn) != nil || MSSQLTableDefinitionSQL.computed(newColumn) != nil {
+            return MSSQLTableDefinitionSQL.modifyComputedColumn(
+                from: oldColumn, to: newColumn, table: table, schema: effectiveSchema(schema)
+            )
+        }
         let qt = mssqlQualifiedTable(table, schema: schema)
         var stmts: [String] = []
-        let alteration = Self.columnAlteration(from: oldColumn, to: newColumn)
+        let alteration = MSSQLTableDefinitionSQL.columnAlteration(from: oldColumn, to: newColumn)
         let needsTypeChange = alteration.writesType
         let defaultChanged = oldColumn.defaultValue != newColumn.defaultValue
 
@@ -122,18 +131,6 @@ extension MSSQLPluginDriver {
         }
 
         return stmts.isEmpty ? nil : stmts.joined(separator: ";\n")
-    }
-
-    // ALTER COLUMN also runs when only the collation changes, since it is the one statement that sets it.
-    private static func columnAlteration(
-        from old: PluginColumnDefinition,
-        to new: PluginColumnDefinition
-    ) -> (writesType: Bool, collation: String?) {
-        let collation = MSSQLSchemaQueries.alterColumnCollation(
-            type: new.dataType, collation: new.collation, previous: old.collation
-        )
-        let changesCollation = collation.map { $0 != old.collation } ?? false
-        return (old.dataType != new.dataType || old.isNullable != new.isNullable || changesCollation, collation)
     }
 
     func generateDropColumnSQL(table: String, schema: String?, columnName: String) -> String? {
@@ -204,7 +201,7 @@ extension MSSQLPluginDriver {
             if let column = row[safe: 3]?.asText?.nilIfEmpty { columns.append(column) }
             byName[name] = PluginCheckConstraintInfo(
                 name: name,
-                expression: MSSQLCheckConstraintDefinition.expression(fromDefinition: definition),
+                expression: MSSQLDefinitionText.unwrappedExpression(definition),
                 columns: columns,
                 isValidated: row[safe: 2]?.asText != "1"
             )

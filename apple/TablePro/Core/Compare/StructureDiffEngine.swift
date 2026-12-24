@@ -84,6 +84,7 @@ internal struct StructureDiffEngine {
         var notes: [String] = []
 
         changes.append(contentsOf: columnChanges(source: source, target: target))
+        notes.append(contentsOf: unreadExpressionNotes(source: source, target: target))
         changes.append(contentsOf: primaryKeyChanges(source: source, target: target))
 
         let indexOutcome = indexChanges(source: source, target: target)
