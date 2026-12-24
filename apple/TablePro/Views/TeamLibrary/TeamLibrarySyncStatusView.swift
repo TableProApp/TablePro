@@ -59,7 +59,7 @@ internal struct TeamLibrarySyncStatusContent: View {
                 }
                 .buttonStyle(.borderless)
                 .controlSize(.small)
-                .foregroundStyle(.orange)
+                .foregroundStyle(NoticeSeverity.warning.tint)
                 .help(String(localized: "Choose which version the team library keeps"))
                 .accessibilityIdentifier("team-library-resolve-conflicts")
             }

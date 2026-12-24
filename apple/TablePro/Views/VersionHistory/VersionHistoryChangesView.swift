@@ -29,12 +29,11 @@ internal struct VersionHistoryChangesView: View {
                 )
             case .tooLarge:
                 VStack(spacing: 0) {
-                    Text("This version is too large to compare. Showing its content instead.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                    NoticeBar(
+                        severity: .info,
+                        message: String(localized: "Too Large to Compare"),
+                        detail: String(localized: "The whole version shows instead.")
+                    )
                     Divider()
                     VersionHistoryContentView(
                         content: detail.content,

@@ -28,7 +28,7 @@ internal struct SetupGuideCardBackground: ViewModifier {
     func body(content: Content) -> some View {
         let shape = size.shape
         content
-            .background { fill(in: shape) }
+            .background { shape.fill(fillColor) }
             .overlay {
                 shape
                     .strokeBorder(.tint, lineWidth: 2)
@@ -44,19 +44,9 @@ internal struct SetupGuideCardBackground: ViewModifier {
             .contentShape(.focusEffect, shape)
     }
 
-    @ViewBuilder
-    private func fill(in shape: RoundedRectangle) -> some View {
-        if #available(macOS 14.0, *) {
-            if isPressed {
-                shape.fill(.fill.secondary)
-            } else if isHovered {
-                shape.fill(.fill.tertiary)
-            } else {
-                shape.fill(.fill.quaternary)
-            }
-        } else {
-            shape.fill(Color.primary.opacity(isPressed ? 0.12 : isHovered ? 0.08 : 0.05))
-        }
+    private var fillColor: Color {
+        if isPressed { return Color(nsColor: .secondaryFill) }
+        return Color(nsColor: isHovered ? .tertiaryFill : .quaternaryFill)
     }
 }
 

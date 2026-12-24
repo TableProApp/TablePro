@@ -72,10 +72,10 @@ struct HighlightRuleRow: View {
     private var conditionEditor: some View {
         FilterRowLayout(spacing: 6, fillMinimum: FilterRowView.valueCellMinimumWidth(spacing: 6)) {
             columnPicker
-                .fillsReservedWidth()
+                .flexibleButtonSizing()
                 .filterRowRole(.reserved(columnCellWidth, minimum: FilterControlMetrics.popUpMinimumWidth))
             operatorMenu
-                .fillsReservedWidth()
+                .flexibleButtonSizing()
                 .filterRowRole(.reserved(
                     FilterControlMetrics.operatorWidth(reservesCaseIndicator: true),
                     minimum: FilterControlMetrics.operatorMinimumWidth(reservesCaseIndicator: true)

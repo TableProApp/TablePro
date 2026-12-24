@@ -31,7 +31,7 @@ struct SyncStatusRow<Accessory: View>: View {
                             .accessibilityHidden(true)
                     } else {
                         Image(systemName: symbolName)
-                            .foregroundStyle(isWarning ? Color.orange : Color.secondary)
+                            .foregroundStyle(isWarning ? NoticeSeverity.warning.tint : NoticeSeverity.info.tint)
                             .accessibilityHidden(true)
                     }
 

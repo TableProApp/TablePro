@@ -257,6 +257,29 @@ extension GlobalStateSuites {
             #expect(!columnsOnScreen(in: grid).contains(index))
         }
 
+        // The help tag over the row numbers reaches a pointer alone.
+        @Test("The reason rows can't be reordered is the help of the list and of each row number, and of no value")
+        func withheldReorderIsExplained() async throws {
+            let wasActive = DataGridAccessibility.isActive
+            DataGridAccessibility.isActive = true
+            defer { DataGridAccessibility.isActive = wasActive }
+            let reason = "SQLite cannot change the order of a table's columns."
+            var configuration = DataGridConfiguration()
+            configuration.rowReorder = DataGridRowReorder(unavailableReason: reason)
+            let grid = HostedDataGrid(rows: GridFixtureRows.people, configuration: configuration)
+            defer { grid.close() }
+            grid.controller.remountAccessibilityCells()
+            try await waitUntil { mountedColumns(in: grid).contains(integersIn: 0...1) }
+
+            #expect(grid.main.accessibilityHelp()?.contains(reason) == true)
+            #expect(grid.main.view(atColumn: 0, row: 0, makeIfNecessary: false)?.accessibilityHelp() == reason)
+            #expect(grid.main.view(atColumn: 1, row: 0, makeIfNecessary: false)?.accessibilityHelp() != reason)
+
+            grid.model.configuration.rowReorder = DataGridRowReorder(isEnabled: true)
+            #expect(grid.main.accessibilityHelp()?.contains(reason) != true)
+            #expect(grid.main.view(atColumn: 0, row: 0, makeIfNecessary: false)?.accessibilityHelp() != reason)
+        }
+
         @Test("Only the rows on the page get a stand-in, however many a client reads")
         func onlyRowsOnThePageMount() async throws {
             let wasActive = DataGridAccessibility.isActive

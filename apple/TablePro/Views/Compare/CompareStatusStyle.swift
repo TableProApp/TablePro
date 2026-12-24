@@ -155,9 +155,9 @@ internal enum CompareStatusStyle {
 
     // MARK: - Message tints
 
-    internal static let warning = Color.orange
-    internal static let error = Color.red
-    internal static let success = Color.green
+    internal static let warning = NoticeSeverity.warning.tint
+    internal static let error = NoticeSeverity.error.tint
+    internal static let success = NoticeSeverity.success.tint
 }
 
 private struct DiffLineForeground: ViewModifier {

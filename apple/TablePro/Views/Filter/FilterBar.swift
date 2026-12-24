@@ -240,9 +240,8 @@ struct FilterBar: View {
             }
 
             if let error = configuration.rawClauseError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
+                NoticeLabel(error, severity: .error)
                     .font(.subheadline)
-                    .foregroundStyle(.red)
                     .textSelection(.enabled)
                     .padding(.leading, rawClauseErrorInset)
                     .accessibilityIdentifier("filter-clause-error")

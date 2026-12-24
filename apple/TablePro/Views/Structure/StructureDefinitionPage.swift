@@ -31,8 +31,9 @@ struct StructureDefinitionPage: View {
 }
 
 struct StructureSectionNote: Equatable, Identifiable {
-    let systemImage: String
-    let text: String
+    let severity: NoticeSeverity
+    let title: String
+    let detail: String?
     let identifier: String
 
     var id: String { identifier }
@@ -96,13 +97,13 @@ private struct StructureSectionPage: View {
             StatePane(.failed(PaneState.Failure(
                 title: StructureSectionWording.failed(section),
                 message: failure,
-                primary: PaneAction(String(localized: "Try Again"), identifier: "structure-retry", perform: onRetry)
+                primary: retry
             )))
             .gridStandInBackground()
         } else {
             VStack(spacing: 0) {
                 if let failure {
-                    failureRow(failure)
+                    failureNotice(failure)
                     Divider()
                 }
                 if adapter.visibleRowCount > 0 {
@@ -138,35 +139,26 @@ private struct StructureSectionPage: View {
     }
 
     private var notesView: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(notes) { note in
-                Label(note.text, systemImage: note.systemImage)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier(note.identifier)
-            }
+        ForEach(notes) { note in
+            Divider()
+            NoticeBar(severity: note.severity, message: note.title, detail: note.detail, detailLineLimit: 4)
+                .accessibilityIdentifier(note.identifier)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
     }
 
-    private func failureRow(_ message: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text(message)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-            Spacer(minLength: 0)
-            Button(String(localized: "Try Again"), action: onRetry)
-                .controlSize(.small)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+    // The list under it is the last one read.
+    private func failureNotice(_ message: String) -> some View {
+        NoticeBar(
+            severity: .error,
+            message: StructureSectionWording.failed(section),
+            detail: RevealedText(message).plainText,
+            actions: [retry],
+            detailLineLimit: 3
+        )
+    }
+
+    private var retry: PaneAction {
+        PaneAction(String(localized: "Try Again"), identifier: "structure-retry", perform: onRetry)
     }
 
     private var footer: some View {

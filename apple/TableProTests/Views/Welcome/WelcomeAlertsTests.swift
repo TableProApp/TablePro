@@ -16,7 +16,7 @@ struct WelcomeAlertsTests {
         let fixture = try WelcomeLibraryFixture()
         let content = try #require(WelcomeAlerts.deleteConnections(viewModel(fixture, deleting: ["Billing"])).content)
         #expect(content.title == "Delete “Billing”?")
-        #expect(content.message == "This can’t be undone.")
+        #expect(content.message == "Its query history on this Mac is deleted too. This can’t be undone.")
         #expect(content.kind == .command("Delete"))
     }
 
@@ -27,7 +27,10 @@ struct WelcomeAlertsTests {
         viewModel.pendingDeleteHasFavorites = true
         let content = try #require(WelcomeAlerts.deleteConnections(viewModel).content)
         #expect(content.title == "Delete 3 Connections?")
-        #expect(content.message == "Saved queries linked to these connections are deleted too. This can’t be undone.")
+        #expect(
+            content.message
+                == "Their query history on this Mac and the saved queries linked to them are deleted too. This can’t be undone."
+        )
     }
 
     @Test("Deleting a group says its connections stay, and its subgroups do not")

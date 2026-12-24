@@ -189,7 +189,7 @@ internal extension ThemeEditorModel.Alert {
         case let .changedOnDisk(name), let .unreadableOnDisk(name):
             return String(format: String(localized: "“%@” Changed on Disk"), name)
         case let .deletedOnDisk(name):
-            return String(format: String(localized: "“%@” Was Deleted"), name)
+            return String(format: String(localized: "“%@” Can't Be Found"), name)
         case let .saveFailed(name, _):
             return String(format: String(localized: "Couldn't Save “%@”"), name)
         }

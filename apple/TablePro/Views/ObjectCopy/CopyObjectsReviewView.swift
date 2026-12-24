@@ -173,7 +173,7 @@ internal struct CopyObjectsReviewView: View {
                     .foregroundStyle(.secondary)
             } icon: {
                 Image(systemName: note.isLossy ? "exclamationmark.triangle" : "arrow.right.circle")
-                    .foregroundStyle(note.isLossy ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(note.isLossy ? NoticeSeverity.warning.tint : NoticeSeverity.info.tint)
             }
             .font(.callout)
             Text(verbatim: "\(note.table): \(note.reason)")

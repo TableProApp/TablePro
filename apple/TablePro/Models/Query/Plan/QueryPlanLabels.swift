@@ -20,6 +20,7 @@ enum QueryPlanLabels {
     static var loops: String { String(localized: "Loops") }
     static var details: String { String(localized: "Details") }
     static var operation: String { String(localized: "Operation") }
+    static var unreadablePlan: String { String(localized: "Couldn't Show the Plan as a Tree") }
     static var metric: String { String(localized: "Metric") }
     static var magnitude: String { String(localized: "Chart") }
     static var warning: String { String(localized: "Warning") }

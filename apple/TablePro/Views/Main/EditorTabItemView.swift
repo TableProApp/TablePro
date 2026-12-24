@@ -180,7 +180,7 @@ internal final class EditorTabItemView: NSView {
         case .finished:
             statusView.image = Self.status("checkmark.circle.fill", color: .controlAccentColor)
         case .failed:
-            statusView.image = Self.status("exclamationmark.triangle.fill", color: .systemRed)
+            statusView.image = Self.status("exclamationmark.triangle.fill", color: NoticeSeverity.error.nsTint)
         }
         if item.status == .running {
             spinner.startAnimation(nil)

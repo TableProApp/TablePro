@@ -89,8 +89,8 @@ private struct AccountFeatureRow: View {
                     Text("Included")
                         .foregroundStyle(.secondary)
                 } icon: {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                    Image(systemName: NoticeSeverity.success.symbolName)
+                        .foregroundStyle(NoticeSeverity.success.tint)
                 }
                 .fixedSize()
             }

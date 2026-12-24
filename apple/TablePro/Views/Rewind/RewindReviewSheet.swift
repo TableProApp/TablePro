@@ -141,7 +141,7 @@ struct RewindReviewSheet: View {
         case .alreadyRestored:
             return .secondary
         case .changedSinceSave, .rowAlreadyPresent:
-            return .orange
+            return NoticeSeverity.warning.tint
         case .rowMissing, .notReversible:
             return .secondary
         }

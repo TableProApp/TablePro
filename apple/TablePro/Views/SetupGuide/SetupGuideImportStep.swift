@@ -241,7 +241,7 @@ private struct SetupGuideSourceLabel: View {
                 .scaledToFit()
         } else {
             Image(systemName: row.importer.symbolName)
-                .font(.system(size: 22))
+                .font(.title)
                 .foregroundStyle(.secondary)
         }
     }

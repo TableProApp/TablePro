@@ -3,6 +3,7 @@
 //  TablePro
 //
 
+import AppKit
 import SwiftUI
 
 internal enum NoticeSeverity: Equatable, Sendable {
@@ -27,6 +28,16 @@ internal enum NoticeSeverity: Equatable, Sendable {
         case .error: .red
         case .success: .green
         case .info: .secondary
+        }
+    }
+
+    // The same hues for a mark AppKit draws.
+    internal var nsTint: NSColor {
+        switch self {
+        case .warning: .systemOrange
+        case .error: .systemRed
+        case .success: .systemGreen
+        case .info: .secondaryLabelColor
         }
     }
 }

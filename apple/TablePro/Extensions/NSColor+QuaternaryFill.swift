@@ -24,4 +24,11 @@ internal extension NSColor {
         }
         return .labelColor.withAlphaComponent(0.08)
     }
+
+    static var secondaryFill: NSColor {
+        if #available(macOS 14.0, *) {
+            return .secondarySystemFill
+        }
+        return .labelColor.withAlphaComponent(0.12)
+    }
 }

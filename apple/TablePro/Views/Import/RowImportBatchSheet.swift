@@ -212,8 +212,8 @@ struct RowImportBatchSheet: View {
     private func columnsCell(_ file: RowImportBatch.File) -> some View {
         HStack(spacing: 6) {
             if let problem = batch.problem(of: file), file.isIncluded {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                Image(systemName: NoticeSeverity.warning.symbolName)
+                    .foregroundStyle(NoticeSeverity.warning.tint)
                     .help(problem)
                     .accessibilityLabel(Text(problem))
             }

@@ -7,6 +7,7 @@ struct TableHealthFindingsPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            failureNotice
             if hasHeader {
                 header
                 Divider()
@@ -28,23 +29,46 @@ struct TableHealthFindingsPane: View {
     }
 
     private var hasHeader: Bool {
-        summary != nil || viewModel.checkFailure != nil || failedChecks > 0 || !viewModel.notes.isEmpty
+        summary != nil || !viewModel.notes.isEmpty
+    }
+
+    // The findings under it are the ones the last check that ran left.
+    @ViewBuilder
+    private var failureNotice: some View {
+        if let failure = viewModel.checkFailure {
+            NoticeBar(
+                severity: .error,
+                message: String(localized: "Couldn't Run the Check"),
+                detail: RevealedText(failure).plainText,
+                actions: [Self.tryAgain(retry)],
+                detailLineLimit: 3
+            )
+            .accessibilityIdentifier("table-health-check-failed")
+            Divider()
+        } else if failedChecks > 0 {
+            NoticeBar(
+                severity: .error,
+                message: Self.failedChecksTitle(failedChecks),
+                detail: Self.failedChecksText(failedChecks),
+                actions: [Self.tryAgain(retry)]
+            )
+            .accessibilityIdentifier("table-health-checks-failed")
+            Divider()
+        }
+    }
+
+    private func retry() {
+        Task { await viewModel.refresh() }
+    }
+
+    private static func tryAgain(_ perform: @escaping @MainActor () -> Void) -> PaneAction {
+        PaneAction(String(localized: "Try Again"), identifier: "table-health-checks-retry", perform: perform)
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let summary {
                 Text(verbatim: summary)
-            }
-            if let failure = viewModel.checkFailure {
-                Label(failure, systemImage: "exclamationmark.triangle")
-            }
-            if failedChecks > 0 {
-                Label {
-                    Text(Self.failedChecksText(failedChecks))
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle")
-                }
             }
             ForEach(viewModel.notes, id: \.self) { note in
                 Label(note, systemImage: "info.circle")
@@ -62,7 +86,7 @@ struct TableHealthFindingsPane: View {
     private var content: some View {
         if let state = Self.state(
             for: viewModel.listState,
-            tryAgain: { Task { await viewModel.refresh() } },
+            tryAgain: retry,
             showIgnored: { viewModel.showIgnored = true }
         ) {
             StatePane(state)
@@ -81,11 +105,7 @@ struct TableHealthFindingsPane: View {
         tryAgain: @escaping @MainActor () -> Void,
         showIgnored: @escaping @MainActor () -> Void
     ) -> PaneState? {
-        let tryAgainAction = PaneAction(
-            String(localized: "Try Again"),
-            identifier: "table-health-checks-retry",
-            perform: tryAgain
-        )
+        let tryAgainAction = Self.tryAgain(tryAgain)
         let showIgnoredAction = PaneAction(String(localized: "Show Ignored"), perform: showIgnored)
         switch listState {
         case .rows, .noResults:
@@ -118,7 +138,7 @@ struct TableHealthFindingsPane: View {
         case .someChecksFailed(let failed, let hiddenIgnored):
             let lines = [failedChecksText(failed)] + (hiddenIgnored > 0 ? [hiddenIgnoredText(hiddenIgnored)] : [])
             return .failed(PaneState.Failure(
-                title: failed == 1 ? String(localized: "Couldn't Run a Check") : String(localized: "Couldn't Run Some Checks"),
+                title: failedChecksTitle(failed),
                 message: lines.joined(separator: "\n"),
                 primary: tryAgainAction,
                 secondary: hiddenIgnored > 0 ? [showIgnoredAction] : []
@@ -130,6 +150,10 @@ struct TableHealthFindingsPane: View {
                 systemImage: "clock.arrow.circlepath"
             ))
         }
+    }
+
+    private static func failedChecksTitle(_ count: Int) -> String {
+        count == 1 ? String(localized: "Couldn't Run a Check") : String(localized: "Couldn't Run Some Checks")
     }
 
     // Two keys rather than inflection markup, which a plain String does not resolve.

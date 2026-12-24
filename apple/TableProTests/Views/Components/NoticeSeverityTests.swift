@@ -3,6 +3,7 @@
 //  TableProTests
 //
 
+import AppKit
 @testable import TablePro
 import Testing
 
@@ -15,6 +16,14 @@ struct NoticeSeverityTests {
         #expect(Set(symbols).count == symbols.count)
         #expect(NoticeSeverity.error.symbolName == "xmark.octagon.fill")
         #expect(NoticeSeverity.warning.symbolName == "exclamationmark.triangle.fill")
+    }
+
+    @Test("A mark AppKit draws takes the severity's hue too")
+    func appKitTint() {
+        #expect(NoticeSeverity.warning.nsTint == .systemOrange)
+        #expect(NoticeSeverity.error.nsTint == .systemRed)
+        #expect(NoticeSeverity.success.nsTint == .systemGreen)
+        #expect(NoticeSeverity.info.nsTint == .secondaryLabelColor)
     }
 
     @Test("A notice says its severity in words and keeps at most three actions")

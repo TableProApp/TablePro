@@ -374,6 +374,34 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "Ask with .messageAlert or AlertHelper, and say a failure with .errorAlert or AlertHelper.showError."
     severity: error
+  # A hue that carries data (a tag, a plan node, a change) has no notice symbol in front of it, so the symbol is the test.
+  # `exclamationmark.circle` marks a row's changes and `xmark.circle` stops a session, so both stay out.
+  notice_severity_color:
+    name: "Notice Severity Color"
+    regex: '\b(?:systemName|systemImage): "(?:exclamationmark\.triangle|xmark\.octagon|checkmark\.circle\.fill|exclamationmark\.triangle\.fill|xmark\.octagon\.fill)"\)(?:\s*\.(?!foregroundStyle|foregroundColor|selectionAwareTint|tint)\w+(?:\((?:[^()]|\([^()]*\))*\))?)*\s*\.(?:foregroundStyle|foregroundColor|selectionAwareTint|tint)\((?:Color)?\.(?:orange|yellow|red|green)\b'
+    excluded: ['.*/(Packages|Plugins|TableProMobile)/', '.*/[^/]*Tests/']
+    excluded_match_kinds: [comment, doccomment]
+    message: "Take a status color from NoticeSeverity (.tint, or .nsTint in AppKit), or show the text in a NoticeLabel or a NoticeBar."
+    severity: error
+  # SetupGuideHero draws art, not text: its glyph keeps the size of the picture around it.
+  fixed_font_size:
+    name: "Fixed Font Size"
+    regex: '\.font\(\s*\.system\(\s*size:\s*[0-9]|\bsystemFont\(\s*ofSize:\s*[0-9]'
+    excluded: ['.*/(Packages|Plugins|TableProMobile)/', '.*/[^/]*Tests/', '.*/SetupGuideHero\.swift$']
+    excluded_match_kinds: [comment, doccomment]
+    message: "Use a text style (.body, .callout), or a size read from the control or the system. A number is a size nobody can change."
+    severity: error
+  # The files left out are each the one helper for the surface they draw.
+  design_availability_in_view:
+    name: "Design Availability In A View"
+    regex: '#(?:un)?available\(macOS\s+(?:2[6-9]|[3-9][0-9])'
+    included: ['.*/TablePro/Views/']
+    excluded:
+      - '.*/Views/Components/DesignSystem/'
+      - '.*/(EditorTabSelectionSurface|EditorTabStripLayout|EditorTabTrack|QuickSwitcherPanel|QuickSwitcherSurface|ViewSwitcherStyle)\.swift$'
+    excluded_match_kinds: [comment, doccomment]
+    message: "Put the check in one helper under Views/Components/DesignSystem and call that, so each design API has one fallback."
+    severity: error
   # Also listed in Plugins/.swiftlint.yml and TableProMobile/.swiftlint.yml. The default search
   # compares grapheme clusters, so a quote a combining mark follows is not found.
   literal_quote_search:
