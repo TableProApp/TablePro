@@ -90,7 +90,7 @@ struct IAMErrorClassifierTests {
         #expect(error.opensEditor)
     }
 
-    @Test("IAM Identity Center not set up opens the connection; an expired sign-in asks for Retry")
+    @Test("IAM Identity Center not set up opens the connection; an expired sign-in asks to connect again")
     func identityCenterStates() {
         let notSetUp = classify(IAMSignInError.ssoNotSetUp)
         let expired = classify(IAMSignInError.ssoSignInRequired)
@@ -99,12 +99,12 @@ struct IAMErrorClassifierTests {
         #expect(notSetUp.opensEditor)
         #expect(expired.category == .auth)
         #expect(expired.title == String(localized: "AWS SSO Sign-In Required"))
-        #expect(expired.recovery == String(localized: "Tap Retry to sign in to IAM Identity Center."))
+        #expect(expired.recovery == String(localized: "Connect again to sign in to IAM Identity Center."))
         #expect(!expired.opensEditor)
     }
 
-    @Test("Test Connection's result never points at a Retry button it does not have")
-    func testConnectionHasNoRetry() {
+    @Test("Test Connection's result never asks to connect again")
+    func testConnectionAsksForNoRetry() {
         let signInErrors: [Error] = [
             IAMSignInError.ssoSignInRequired,
             AWSSSOError.sessionUnauthorized(profile: "default"),
@@ -116,7 +116,7 @@ struct IAMErrorClassifierTests {
         ]
 
         for error in signInErrors {
-            #expect(classify(error).recovery?.hasPrefix("Tap Retry") == true)
+            #expect(classify(error).recovery?.hasPrefix("Connect again") == true)
             #expect(classify(error, operation: "testConnection").recovery == nil)
         }
     }

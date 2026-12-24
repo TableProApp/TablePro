@@ -17,6 +17,10 @@ final class ConnectionCoordinator {
     // False until the window connects, and again once it walks away: it then shows no session, whatever the model
     // still holds for other windows.
     private(set) var isAttached = false
+    // The person stopped the open, rather than the session being closed under the window.
+    private var didCancelConnect = false
+    // The redial of a lost session this window stopped waiting on, while another window still does.
+    private var leftRedial: ConnectionAttempt?
     // What the window showed when the session moved under its unsaved edit; it stays there until the edit ends.
     private var pin: ConnectionSnapshot?
 
@@ -25,7 +29,7 @@ final class ConnectionCoordinator {
     var holdsRedialedRecord: Bool { model.holdsRedialedRecord }
     var session: ConnectionSession? { isAttached ? shownState.session : nil }
     var phase: ConnectionPhase { isAttached ? shownState.phase : .notConnected }
-    var isReconnecting: Bool { isAttached && shownState.isReconnecting }
+    var isReconnecting: Bool { isAttached && shownState.isReconnecting && shownState.attempt !== leftRedial }
     var tables: [TableInfo] { shownCatalog.tables }
     var tablesUnread: Bool { shownCatalog.tablesUnread }
     var databases: [String] { shownCatalog.databases }
@@ -106,9 +110,16 @@ final class ConnectionCoordinator {
         ConnectionDisplayStatus(phase: phase, isReconnecting: isReconnecting)
     }
 
-    private var isLost: Bool {
+    var isLost: Bool {
         if case .lost = phase { return true }
         return false
+    }
+
+    // Why a window with no session has none, while nothing failed.
+    var notConnectedReason: String {
+        didCancelConnect
+            ? String(localized: "The connection attempt was cancelled.")
+            : String(localized: "The connection was closed.")
     }
 
     // A screen opened on an older session writes on this, so a save after a redial reaches the live driver and one
@@ -183,6 +194,8 @@ final class ConnectionCoordinator {
     func connect() async {
         prompts.expectScreen()
         isAttached = true
+        didCancelConnect = false
+        leftRedial = nil
         let joiner = joiners.join()
         await withTaskCancellationHandler {
             await model.connect(from: self)
@@ -204,11 +217,16 @@ final class ConnectionCoordinator {
         isAttached = false
         pin = nil
         prompts.cancelAll()
+        leaveDial()
+        appState.setEditorHold(false, by: self, on: connection.id)
+        model.leave(self)
+    }
+
+    // The dial ends once no other window waits on it.
+    private func leaveDial() {
         if appState.sessionRedialer.leave(connection.id, consumer: self) {
             appState.connectionManager.invalidateAttempt(for: connection.id)
         }
-        appState.setEditorHold(false, by: self, on: connection.id)
-        model.leave(self)
     }
 
     // The record changed how it dials, so no window keeps the session.
@@ -220,8 +238,17 @@ final class ConnectionCoordinator {
     // database switch asks without being the open, and a suspended one holds its tunnel open.
     func cancelConnect() {
         prompts.cancelAll()
-        guard isAttached, model.state.isOpening || (isLost && isReconnecting) else { return }
+        guard isAttached else { return }
+        // The window goes back to the lost session it still shows, whose Reconnect dials again.
+        if isLost, isReconnecting {
+            leaveDial()
+            model.leave(self)
+            leftRedial = model.state.attempt
+            return
+        }
+        guard model.state.isOpening else { return }
         retire()
+        didCancelConnect = true
     }
 
     // A lost session redials where it was, so the screen of a row edit in progress is not rebuilt.
@@ -254,6 +281,7 @@ final class ConnectionCoordinator {
     @discardableResult
     private func restoreSession(after loss: SessionLoss) async -> Bool {
         guard isAttached else { return false }
+        leftRedial = nil
         let settled = await model.restoreSession(after: loss, from: self)
         await model.runHeldBackWork(from: self)
         return settled
@@ -701,8 +729,8 @@ final class ConnectionCoordinator {
         return failure
     }
 
-    // A failure on a dead session redials first. The alert then says why, unless the session is lost, which its own
-    // screen says.
+    // A failure on a dead session redials first. The alert then says why, unless the session is lost, which its
+    // banner says.
     func report(_ failure: ConnectionFailure, operation: String) async {
         // Refused before it reached the session, which is in use by an import, so there is nothing to check.
         if failure.error is SessionHeldByImport {
@@ -728,7 +756,11 @@ final class ConnectionCoordinator {
     // MARK: - Tables
 
     func refreshTables() async {
-        guard session != nil else { return }
+        guard session != nil else {
+            // The redial reads the tables of the session it lands.
+            if isLost { await reconnect() }
+            return
+        }
         if let failure = await model.refreshTables() {
             await report(failure, operation: "refreshTables")
         }

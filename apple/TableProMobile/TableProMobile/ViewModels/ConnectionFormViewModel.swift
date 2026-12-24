@@ -30,6 +30,7 @@ final class ConnectionFormViewModel {
         let recovery: String?
         var suggestedOracleMode: OracleConnectionOptions.IdentifierMode?
         var serverVersion: String?
+        var localNetwork: LocalNetworkIssue?
     }
 
     nonisolated enum PendingDatabaseFile: Equatable, Sendable {
@@ -840,7 +841,8 @@ final class ConnectionFormViewModel {
                 success: false,
                 message: classified.message,
                 recovery: classified.recovery,
-                suggestedOracleMode: classified.suggestedOracleMode
+                suggestedOracleMode: classified.suggestedOracleMode,
+                localNetwork: classified.localNetwork
             )
         }
     }

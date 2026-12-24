@@ -689,7 +689,7 @@ struct QueryEditorView: View {
     }
 
     private var canRun: Bool {
-        !isExecuting && coordinator.runRefusal == nil && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isExecuting && session != nil && coordinator.runRefusal == nil && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var runAtCursorTitle: String {

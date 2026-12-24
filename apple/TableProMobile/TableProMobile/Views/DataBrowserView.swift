@@ -70,13 +70,15 @@ struct DataBrowserView: View {
     // Asked of the kind rather than compared against the two view cases, so a MariaDB sequence,
     // which refuses UPDATE and DELETE with ERROR 1031, is read-only here as it is on Mac.
     private var allowsRowEditing: Bool { table.type.allowsRowEditing }
-    private var browseMode: TableBrowseMode { TableBrowseMode(driver: session?.driver) }
+    private var browseMode: TableBrowseMode { TableBrowseMode(driver: session?.driver, databaseType: connection.type) }
     private var browsesSQLRows: Bool { browseMode == .sql }
+    // Over a lost session the rows already read stay, and nothing can read others in their place.
+    private var canRead: Bool { !holdsFirstLoad && session != nil }
 
     // Both entry points ask this. A key's contents take no `INSERT`, and the form cannot be filled
     // in before the column list has arrived.
     private var canInsertRow: Bool {
-        allowsRowEditing && browsesSQLRows
+        allowsRowEditing && browsesSQLRows && session != nil
             && !connection.safeModeLevel.blocksWrites && !viewModel.columnDetails.isEmpty
     }
 
@@ -86,7 +88,8 @@ struct DataBrowserView: View {
     }
 
     private var canDeleteRows: Bool {
-        allowsRowEditing && browsesSQLRows && viewModel.canLocateRows && !connection.safeModeLevel.blocksWrites
+        allowsRowEditing && browsesSQLRows && session != nil && viewModel.canLocateRows
+            && !connection.safeModeLevel.blocksWrites
     }
 
     private var columns: [ColumnInfo] { viewModel.columns }
@@ -138,7 +141,7 @@ struct DataBrowserView: View {
     }
 
     private var gridSort: RowGridSort? {
-        guard browsesSQLRows, !holdsFirstLoad else { return nil }
+        guard browsesSQLRows, canRead else { return nil }
         return RowGridSort(state: viewModel.sortState) { applySort($0) }
     }
 
@@ -172,6 +175,8 @@ struct DataBrowserView: View {
                 }
             }
             .task {
+                // Coming back from a pushed row over a lost session keeps the rows it was pushed from.
+                guard session != nil || !hasLoaded else { return }
                 viewModel.attach(
                     session: session, table: table, databaseType: connection.type,
                     host: connection.host, schema: browserSchema, database: browserDatabase, trackRead: pageReads
@@ -349,11 +354,12 @@ struct DataBrowserView: View {
                     } description: {
                         Text(message)
                     } actions: {
-                        Button("Reload") {
+                        Button("Try Again") {
                             viewModel.dismissMemoryWarning()
                             Task { await viewModel.load() }
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(!canRead)
                     }
                 }
             }
@@ -393,7 +399,7 @@ struct DataBrowserView: View {
                             LiteralSearchField("Search all columns", text: $searchText, isEditing: $searchFocused) {
                                 Task { await viewModel.applySearch(searchText) }
                             }
-                            .disabled(holdsFirstLoad)
+                            .disabled(!canRead)
                             .padding(.horizontal, 8)
                         }
                     }
@@ -422,7 +428,8 @@ struct DataBrowserView: View {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let appError = viewModel.loadError {
-            ErrorView(error: appError) { await viewModel.load() }
+            // Over a lost session the banner has the way back.
+            ErrorView(error: appError, onRetry: coordinator.isLost ? nil : { await viewModel.load() })
         } else if rows.isEmpty, viewModel.isPageLoading {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -436,6 +443,7 @@ struct DataBrowserView: View {
                     Task { await viewModel.goToPage(1) }
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(!canRead)
             }
         } else if rows.isEmpty {
             emptyRows
@@ -483,6 +491,7 @@ struct DataBrowserView: View {
             }
             Button("Edit Filter") { showFilterSheet = true }
         }
+        .disabled(!canRead)
     }
 
     @ViewBuilder
@@ -492,8 +501,7 @@ struct DataBrowserView: View {
             content
         case .structure:
             StructureView(
-                table: table, session: session, databaseType: connection.type, schema: viewModel.schema,
-                database: viewModel.database
+                table: table, databaseType: connection.type, schema: viewModel.schema, database: viewModel.database
             )
         }
     }
@@ -583,7 +591,7 @@ struct DataBrowserView: View {
             .allowsHitTesting(!viewModel.isPageLoading)
             .overlay { if viewModel.isPageLoading { ProgressView() } }
             .motionAnimation(.default, value: viewModel.isPageLoading)
-            .refreshable { await viewModel.load() }
+            .refreshable { await refresh() }
     }
 
     private func rowDetail(index: Int) -> some View {
@@ -806,7 +814,7 @@ struct DataBrowserView: View {
                         Label("Sort By", systemImage: ToolbarSymbols.sort(isActive: viewModel.sortState.isSorting))
                     }
                     .pickerStyle(.menu)
-                    .disabled(columns.isEmpty || holdsFirstLoad)
+                    .disabled(columns.isEmpty || !canRead)
                     if viewModel.sortState.isSorting {
                         Picker(selection: sortDirectionBinding) {
                             Label("Ascending", systemImage: "chevron.up").tag(true)
@@ -815,6 +823,7 @@ struct DataBrowserView: View {
                             Label("Order", systemImage: "arrow.up.arrow.down")
                         }
                         .pickerStyle(.menu)
+                        .disabled(!canRead)
                     }
                     Divider()
                 }
@@ -909,7 +918,7 @@ struct DataBrowserView: View {
                 Label("Filter", systemImage: ToolbarSymbols.filter(isActive: viewModel.hasActiveFilters))
             }
             .badge(viewModel.activeFilterCount)
-            .disabled(holdsFirstLoad || page != .data)
+            .disabled(!canRead || page != .data)
         }
     }
 
@@ -925,8 +934,8 @@ struct DataBrowserView: View {
         PagingBar(
             previousTitle: "Previous Page",
             nextTitle: "Next Page",
-            canGoPrevious: viewModel.canGoToPreviousPage,
-            canGoNext: viewModel.canGoToNextPage,
+            canGoPrevious: canRead && viewModel.canGoToPreviousPage,
+            canGoNext: canRead && viewModel.canGoToNextPage,
             onPrevious: { Task { await viewModel.goToPreviousPage() } },
             onNext: { Task { await viewModel.goToNextPage() } }
         ) {
@@ -964,6 +973,7 @@ struct DataBrowserView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize()
         }
+        .disabled(!canRead)
     }
 
     private var insertSheet: some View {
@@ -1104,6 +1114,15 @@ struct DataBrowserView: View {
         }
     }
 
+    // A lost session dials again, and the browser reloads on the one that lands.
+    private func refresh() async {
+        guard !coordinator.isLost else {
+            await coordinator.reconnect()
+            return
+        }
+        await viewModel.load()
+    }
+
     // MARK: - Menu Bar
 
     // The actions hold closures, so this is what decides when the menu needs them again.
@@ -1113,11 +1132,11 @@ struct DataBrowserView: View {
 
     // Under a level that asks before reads, the first page waits for Load Rows, which asks and proves the owner.
     private var canRefreshPage: Bool {
-        page == .data && !holdsFirstLoad
+        page == .data && canRead
     }
 
     private var canFind: Bool {
-        browsesSQLRows && !holdsFirstLoad
+        browsesSQLRows && canRead
     }
 
     private var canDeleteSelection: Bool {

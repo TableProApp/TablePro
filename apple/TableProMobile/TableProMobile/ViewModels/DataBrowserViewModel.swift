@@ -191,7 +191,7 @@ final class DataBrowserViewModel {
                 category: .config,
                 title: String(localized: "Not Connected"),
                 message: String(localized: "No active database session."),
-                recovery: String(localized: "Go back and reconnect to the database."),
+                recovery: String(localized: "Reconnect and try again."),
                 underlying: nil
             )
             finishLoad()

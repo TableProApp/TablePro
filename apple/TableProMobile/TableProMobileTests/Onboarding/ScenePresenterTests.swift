@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import TableProImport
 @testable import TableProMobile
+import TableProModels
 import Testing
 
 @MainActor
@@ -351,6 +352,32 @@ struct ScenePresenterTests {
         presenter.showLibrary()
         #expect(presenter.compactColumn == .sidebar)
         #expect(presenter.columnVisibility == .all)
+    }
+
+    @Test("Edit Connection opens the form on the connection as stored now, and not over an unsaved row edit or on the sample")
+    func editActionOpensTheStoredConnection() throws {
+        let fixture = try AppStateFixture()
+        let appState = fixture.makeState(syncEnabled: false)
+        var connection = DatabaseConnection(name: "Prod", type: .mysql, host: "db.example.com", port: 3_306)
+        appState.addConnection(connection)
+        connection.name = "Before a rename"
+        let presenter = ScenePresenter()
+
+        let edit = presenter.editAction(for: connection, in: appState)
+        edit?()
+        guard case .editConnection(let opened) = presenter.sheet else {
+            Issue.record("Expected the connection's form")
+            return
+        }
+        #expect(opened.name == "Prod")
+
+        presenter.setEditorHold(UUID(), isHolding: true)
+        let overAnEdit = presenter.editAction(for: connection, in: appState)
+        #expect(overAnEdit == nil)
+
+        connection.isSample = true
+        let onTheSample = ScenePresenter().editAction(for: connection, in: appState)
+        #expect(onTheSample == nil)
     }
 
     @Test("Connect and Try Again each ask for one more open")

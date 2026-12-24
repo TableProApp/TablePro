@@ -213,6 +213,14 @@ final class ScenePresenter {
         connectAttempts += 1
     }
 
+    // Nil where the form cannot open: the sample has none, and an unsaved row edit holds the window.
+    func editAction(for connection: DatabaseConnection, in appState: AppState) -> (() -> Void)? {
+        guard !connection.isSample, !isHeldByEditor else { return nil }
+        return { [weak self] in
+            self?.present(.editConnection(appState.connections.first { $0.id == connection.id } ?? connection))
+        }
+    }
+
     /// A link waiting to be delivered holds the restore, so the stored connection is never opened in
     /// the same turn the link is handled. The link either replaces it (`openConnection`) or wants the
     /// list in front of it (`importConnections`).

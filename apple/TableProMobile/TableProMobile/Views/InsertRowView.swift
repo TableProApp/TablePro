@@ -70,7 +70,7 @@ struct InsertRowView: View {
                     }
                 }
 
-                if !canSave {
+                if session != nil, !canSave {
                     Section {
                         Text("Fill in at least one column. This database cannot insert a row made only of defaults.")
                             .font(.footnote)

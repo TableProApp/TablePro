@@ -18,6 +18,12 @@ nonisolated enum AppErrorCategory: Sendable {
     case system
 }
 
+// iOS has no API that says a dial failed on the Local Network switch, only a probe that can catch it.
+nonisolated enum LocalNetworkIssue: Sendable {
+    case blocked
+    case suspected
+}
+
 // MARK: - App Error
 
 nonisolated struct AppError: LocalizedError, Sendable {
@@ -30,6 +36,8 @@ nonisolated struct AppError: LocalizedError, Sendable {
     // mode it was given, so the form can offer the other mode in one tap.
     let suggestedOracleMode: OracleConnectionOptions.IdentifierMode?
     let opensEditor: Bool
+    // Set when the Local Network switch in Settings is, or may be, what refused the dial.
+    let localNetwork: LocalNetworkIssue?
 
     init(
         category: AppErrorCategory,
@@ -38,7 +46,8 @@ nonisolated struct AppError: LocalizedError, Sendable {
         recovery: String?,
         underlying: Error?,
         suggestedOracleMode: OracleConnectionOptions.IdentifierMode? = nil,
-        opensEditor: Bool = false
+        opensEditor: Bool = false,
+        localNetwork: LocalNetworkIssue? = nil
     ) {
         self.category = category
         self.title = title
@@ -47,6 +56,7 @@ nonisolated struct AppError: LocalizedError, Sendable {
         self.underlying = underlying
         self.suggestedOracleMode = suggestedOracleMode
         self.opensEditor = opensEditor
+        self.localNetwork = localNetwork
     }
 
     var errorDescription: String? { message }
@@ -161,7 +171,8 @@ nonisolated enum ErrorClassifier {
                 title: String(localized: "Local Network Access Required"),
                 message: error.localizedDescription,
                 recovery: String(localized: "Open Settings > Privacy & Security > Local Network and turn TablePro on, then try again."),
-                underlying: error
+                underlying: error,
+                localNetwork: .blocked
             )
         }
 
@@ -236,7 +247,7 @@ nonisolated enum ErrorClassifier {
                 category: .system,
                 title: String(localized: "Still Closing"),
                 message: String(localized: "The previous session has not finished closing."),
-                recovery: String(localized: "Tap Retry in a moment."),
+                recovery: String(localized: "Try again in a moment."),
                 underlying: error
             )
         case .driverNotFound:
@@ -449,7 +460,8 @@ nonisolated enum ErrorClassifier {
             title: String(localized: "Connection Failed"),
             message: msg,
             recovery: recovery,
-            underlying: error
+            underlying: error,
+            localNetwork: isTimeout && mayUseLocalNetwork ? .suspected : nil
         )
     }
 

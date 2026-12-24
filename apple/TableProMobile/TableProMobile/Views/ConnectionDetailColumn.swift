@@ -1,30 +1,28 @@
 import SwiftUI
 import TableProModels
 
-// The detail column of the open connection: a table, the query editor, or nothing picked yet.
+// The detail column of the open connection: a table, the query editor, nothing picked yet, or why there is no session.
 struct ConnectionDetailColumn: View {
     @Environment(ConnectionCoordinatorStore.self) private var coordinatorStore
     @Environment(ScenePresenter.self) private var presenter
-    let connectionId: UUID?
+    let connection: DatabaseConnection?
 
     var body: some View {
-        if let connectionId, let coordinator = coordinatorStore.existing(connectionId), showsDetail(of: coordinator) {
-            ConnectionDetailContent(coordinator: coordinator)
+        if let connection {
+            let coordinator = coordinatorStore.existing(connection.id)
+            let screen = ConnectedScreen.resolve(coordinator, isHeldByEditor: presenter.isHeldByEditor)
+            if let coordinator, screen.showsNavigators {
+                ConnectionDetailContent(coordinator: coordinator)
+            } else {
+                ConnectionStateView(connection: connection, coordinator: coordinator, screen: screen)
+            }
         }
-    }
-
-    private func showsDetail(of coordinator: ConnectionCoordinator) -> Bool {
-        let screen = ConnectedScreen.resolve(
-            phase: coordinator.phase,
-            isReconnecting: coordinator.isReconnecting,
-            isHeldByEditor: presenter.isHeldByEditor
-        )
-        guard case .navigators = screen else { return false }
-        return true
     }
 }
 
 private struct ConnectionDetailContent: View {
+    @Environment(AppState.self) private var appState
+    @Environment(ScenePresenter.self) private var presenter
     let coordinator: ConnectionCoordinator
 
     var body: some View {
@@ -32,7 +30,8 @@ private struct ConnectionDetailContent: View {
             content
                 .connectionStatusToolbar(
                     for: coordinator,
-                    location: coordinator.detail == nil ? nil : coordinator.location.underObject
+                    location: coordinator.detail == nil ? nil : coordinator.location.underObject,
+                    onEditConnection: presenter.editAction(for: coordinator.connection, in: appState)
                 )
                 .transactionBar(for: coordinator)
         }

@@ -102,7 +102,7 @@ struct RowDetailView: View {
             )
         }
         .toolbar { rowDetailToolbar }
-        // An unsaved edit keeps this screen up over a lost session, so the state and Reconnect show here.
+        // This screen stays up over a lost session, so the state and Reconnect show here.
         .connectionStatusToolbar(for: coordinator)
         .sensoryFeedback(.success, trigger: hapticSuccess)
         .sensoryFeedback(.error, trigger: hapticError)
