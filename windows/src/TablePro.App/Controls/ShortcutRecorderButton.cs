@@ -183,9 +183,6 @@ internal sealed partial class ShortcutRecorderButton : Button
     {
         if (_armed)
         {
-            // A brush set on the button would win over the style's own.
-            ClearValue(BackgroundProperty);
-            ClearValue(ForegroundProperty);
             Style = (Style)Application.Current.Resources["AccentButtonStyle"];
             Opacity = 1;
             Content = HeldText();
@@ -193,9 +190,8 @@ internal sealed partial class ShortcutRecorderButton : Button
             return;
         }
 
-        Style = null;
-        Background = null;
-        Foreground = null;
+        // Cleared, not set to null: a null Foreground paints no text, so the key stayed invisible.
+        ClearValue(StyleProperty);
         AutomationProperties.SetName(this, Strings.Format("ShortcutRecorderName", _name));
         var placeholder = string.IsNullOrEmpty(_label);
         Content = placeholder ? Strings.Get("ShortcutNone") : _label;

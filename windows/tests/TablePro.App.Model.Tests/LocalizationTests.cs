@@ -282,12 +282,25 @@ public sealed partial class LocalizationTests
     }
 
     [Fact]
+    public void EveryShortcutTheUserCanChangeHasItsNameAndGroup()
+    {
+        var missing = Keymap.Rebindable
+            .SelectMany(command => new[] { Keymap.NameKey(command.Action), Keymap.GroupKey(command.Scope) })
+            .Where(name => !s_strings.Value.ContainsKey(name))
+            .Distinct()
+            .ToList();
+
+        Assert.Empty(missing);
+    }
+
+    [Fact]
     public void APaneHasOneNameInTheMenuAndInTheShortcuts()
     {
         var strings = s_strings.Value;
 
         Assert.Equal(strings["MenuShowObjects.Text"], strings["ShortcutName_toggleTableBrowser"]);
         Assert.Equal(strings["MenuShowHistory.Text"], strings["ShortcutName_toggleHistory"]);
+        Assert.Equal(strings["MenuCommandPalette.Text"], strings["ShortcutName_quickSwitcher"]);
         Assert.Equal(strings["HistoryHeader.Text"], strings["MenuShowHistory.Text"]);
         Assert.Equal(strings["SavedQueriesHeader.Text"], strings["MenuShowSavedQueries.Text"]);
         Assert.Equal(strings["AssistantHeader.Text"], strings["MenuShowAssistant.Text"]);
