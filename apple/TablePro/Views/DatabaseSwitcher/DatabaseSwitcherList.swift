@@ -135,10 +135,7 @@ struct DatabaseSwitcherList: View {
                 .frame(height: DatabaseSwitcherSizing.stateHeight)
         } else {
             list
-                .frame(height: DatabaseSwitcherSizing.listHeight(
-                    rows: listSections.reduce(0) { $0 + $1.items.count },
-                    titledSections: listSections.filter { $0.title != nil && !$0.items.isEmpty }.count
-                ))
+                .frame(height: DatabaseSwitcherSizing.listHeight(for: listSections))
         }
     }
 
@@ -408,9 +405,8 @@ enum DatabaseSwitcherSizing {
     static let stateHeight: CGFloat = 220
     static let maximumListHeight: CGFloat = 300
 
-    static func listHeight(rows: Int, titledSections: Int) -> CGFloat {
-        // The inset table pads its rows top and bottom.
-        let content = CGFloat(rows + titledSections + 1) * rowHeight
+    static func listHeight<Item: Identifiable>(for sections: [FieldDrivenListSection<Item>]) -> CGFloat {
+        let content = FieldDrivenListSizing.contentHeight(of: sections, rowHeight: rowHeight)
         return min(max(content, rowHeight * 2), maximumListHeight)
     }
 }

@@ -172,6 +172,23 @@ class WhatsNewTests(unittest.TestCase):
         self.assertEqual(self.out.read_text(encoding="utf-8"),
                          "# TablePro 0.82.0\n\nBeta updates from a signed feed.\n\nPlugins update with the app.\n")
 
+    def test_a_symbol_reaches_the_window_and_nothing_else(self):
+        line = "**Beta updates.** They come from a signed feed."
+        marked = f"{line} <!-- symbol: arrow.down.circle -->"
+        self.changelog.write_text(CHANGELOG.replace("Beta updates from a signed feed.", marked), encoding="utf-8")
+        root = self.changelog.parent
+
+        notes.whats_new("0.82.0", self.changelog, self.out)
+        self.assertIn(marked, self.out.read_text(encoding="utf-8"))
+
+        section = notes.find_section(self.changelog.read_text(encoding="utf-8"), "0.82.0")
+        self.assertEqual(section.lead[0], line)
+        for text in (notes.release_body(root, "0.82.0", None), notes.feed(root, "0.82.0", None),
+                     notes.render_update(section, "TableProApp/TablePro")):
+            self.assertIn(line, text)
+            self.assertNotIn("<!--", text)
+        self.assertEqual(notes.lead(root, "0.82.0").splitlines()[0], "Beta updates. They come from a signed feed.")
+
     def test_no_lead_writes_only_the_heading(self):
         notes.whats_new("0.81.1", self.changelog, self.out)
         self.assertEqual(self.out.read_text(encoding="utf-8"), "# TablePro 0.81.1\n")

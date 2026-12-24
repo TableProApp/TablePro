@@ -57,16 +57,19 @@ internal enum WelcomeListState: Equatable {
     }
 }
 
-// New Connection leads as on an empty project; the sample comes before an import, since it needs nothing set up.
+// The panel beside the list already has New Connection and the sample, so the empty list offers them only while a narrow
+// window hides that panel. New Connection leads as on an empty project; the sample needs nothing set up.
 internal enum WelcomeFirstRunAction: Equatable {
     case newConnection
     case openSample
     case importFromApp
 
-    internal static let primary: WelcomeFirstRunAction = .newConnection
+    internal static func primary(isActionsPanelHidden: Bool) -> WelcomeFirstRunAction? {
+        isActionsPanelHidden ? .newConnection : nil
+    }
 
-    internal static func secondary(hasImportableApp: Bool) -> [WelcomeFirstRunAction] {
-        hasImportableApp ? [.openSample, .importFromApp] : [.openSample]
+    internal static func secondary(isActionsPanelHidden: Bool, hasImportableApp: Bool) -> [WelcomeFirstRunAction] {
+        (isActionsPanelHidden ? [.openSample] : []) + (hasImportableApp ? [.importFromApp] : [])
     }
 
     internal var identifier: String {
