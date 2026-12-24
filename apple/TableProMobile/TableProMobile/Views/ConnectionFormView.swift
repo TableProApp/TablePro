@@ -529,7 +529,7 @@ struct ConnectionFormView: View {
                 Text(String(localized: "Accepted")).tag(OracleConnectionOptions.NetworkEncryption.accepted)
                 Text(String(localized: "Rejected")).tag(OracleConnectionOptions.NetworkEncryption.rejected)
                 Text(String(localized: "Requested")).tag(OracleConnectionOptions.NetworkEncryption.requested)
-                Text(String(localized: "Required")).tag(OracleConnectionOptions.NetworkEncryption.required)
+                Text(SSLModeChoice.require.title).tag(OracleConnectionOptions.NetworkEncryption.required)
             }
         }
     }

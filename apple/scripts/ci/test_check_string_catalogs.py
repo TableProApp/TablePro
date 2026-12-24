@@ -33,6 +33,9 @@ class SpecifierTests(unittest.TestCase):
         self.assertEqual(check.specifiers("100%% done"), [])
         self.assertEqual(check.specifiers("%2$@ on %1$@"), [(2, "@"), (1, "@")])
 
+    def test_a_percent_sign_before_a_word_is_not_a_specifier(self) -> None:
+        self.assertEqual(check.specifiers("at least 75% of the rows, 20% as many"), [])
+
     def test_substitution_placeholder_is_not_a_specifier(self) -> None:
         self.assertEqual(check.specifiers("with %#@points@"), [])
 

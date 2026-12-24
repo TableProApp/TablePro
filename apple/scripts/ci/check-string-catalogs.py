@@ -21,8 +21,9 @@ CATALOGS = {
 TERMINAL_MARKS = {":": (":", "："), "?": ("?", "？"), ".": (".", "。")}
 # SQL notation, written the way SQL documentation writes it, not a UI ellipsis.
 TECHNICAL_ELLIPSES = ("ALTER...DROP", "OVER(...)", ", ...)")
+# No flag may be a space: "10% of" is a percent sign and a word.
 SPECIFIER = re.compile(
-    r"%(?:#@[^@]*@|(?:(?P<index>\d+)\$)?[-+ #0]*\d*(?:\.\d*)?(?P<length>ll|hh|l|h|z|q)?(?P<conversion>[@diuUfFeEgGxXoscpaA%]))"
+    r"%(?:#@[^@]*@|(?:(?P<index>\d+)\$)?[-+#0]*\d*(?:\.\d*)?(?P<length>ll|hh|l|h|z|q)?(?P<conversion>[@diuUfFeEgGxXoscpaA%]))"
 )
 TOKEN = re.compile(r"\$\{[^}]*\}")
 # A name shown in a message sits in curly quotes, as AppKit's own alerts write it: “orders”, never "orders" or 'orders'.
