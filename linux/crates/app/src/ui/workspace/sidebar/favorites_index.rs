@@ -143,6 +143,19 @@ impl Index {
         folders
     }
 
+    // The names a folder of `owner` under `parent` cannot take, as the store sees them.
+    pub(super) fn folder_names(&self, owner: Option<Uuid>, parent: Option<Uuid>, except: Option<Uuid>) -> Vec<String> {
+        self.nodes
+            .values()
+            .filter_map(|node| match node {
+                Node::Folder(folder) => Some(folder),
+                Node::Query(_) => None,
+            })
+            .filter(|folder| folder.connection_id == owner && folder.parent_id == parent && Some(folder.id) != except)
+            .map(|folder| folder.name.clone())
+            .collect()
+    }
+
     #[cfg(test)]
     pub(super) fn queries(&self) -> Vec<SavedQuery> {
         let mut queries: Vec<_> = self
@@ -202,6 +215,32 @@ mod tests {
             created_at: SystemTime::UNIX_EPOCH,
             updated_at: SystemTime::UNIX_EPOCH,
         }
+    }
+
+    #[test]
+    fn a_folder_shares_its_names_only_with_folders_beside_it() {
+        let index = Index::new(SavedQueriesSnapshot {
+            queries: vec![query(9, "Loose", None, Some(Uuid::nil()))],
+            folders: vec![
+                folder(1, "Reports", None),
+                folder(2, "Archive", None),
+                folder(3, "Monthly", Some(1)),
+                SavedQueryFolder {
+                    connection_id: None,
+                    ..folder(4, "Shared", None)
+                },
+            ],
+        })
+        .expect("index");
+        let names = |parent: Option<u128>, except: Option<u128>| {
+            let mut names = index.folder_names(Some(Uuid::nil()), parent.map(id), except.map(id));
+            names.sort();
+            names
+        };
+        assert_eq!(names(None, None), ["Archive", "Reports"]);
+        assert_eq!(names(None, Some(1)), ["Archive"]);
+        assert_eq!(names(Some(1), None), ["Monthly"]);
+        assert_eq!(index.folder_names(None, None, None), ["Shared"]);
     }
 
     #[test]
