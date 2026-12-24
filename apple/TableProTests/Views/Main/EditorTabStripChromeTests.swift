@@ -154,7 +154,8 @@ struct EditorTabStripChromeTests {
         #expect(!tab.pendingDot.isHidden)
         #expect(tab.closeButton.isHidden)
         #expect(clean.pendingDot.isHidden)
-        #expect(tab.pendingDot.frame == tab.closeButton.frame)
+        let outset = EditorTabStripLayout.closeButtonOutset
+        #expect(tab.pendingDot.frame == tab.closeButton.frame.insetBy(dx: outset, dy: outset))
 
         tab.isHovered = true
         #expect(tab.pendingDot.isHidden)

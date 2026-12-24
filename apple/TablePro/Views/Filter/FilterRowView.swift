@@ -516,15 +516,17 @@ struct FilterRowView: View {
         if canMoveUp || canMoveDown {
             Divider()
 
-            Button(action: onMoveUp) {
-                Label(String(localized: "Move Filter Up"), systemImage: "arrow.up")
+            if canMoveUp {
+                Button(action: onMoveUp) {
+                    Label(String(localized: "Move Filter Up"), systemImage: "arrow.up")
+                }
             }
-            .disabled(!canMoveUp)
 
-            Button(action: onMoveDown) {
-                Label(String(localized: "Move Filter Down"), systemImage: "arrow.down")
+            if canMoveDown {
+                Button(action: onMoveDown) {
+                    Label(String(localized: "Move Filter Down"), systemImage: "arrow.down")
+                }
             }
-            .disabled(!canMoveDown)
         }
 
         Divider()
