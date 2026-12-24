@@ -72,7 +72,7 @@ struct ColumnValueFilterPopover: View {
 
     private var summary: String {
         let shown = selection.values.filter { selection.isSelected($0) }.count
-        return String(format: String(localized: "Showing %1$lld of %2$lld values"), shown, selection.values.count)
+        return String.localizedStringWithFormat(String(localized: "Showing %1$lld of %2$lld values"), shown, selection.values.count)
     }
 
     private var refusalReason: String? {

@@ -270,7 +270,7 @@ internal final class CompareSyncSession: ObservableObject {
                 guard differences != 1 else {
                     return String(format: String(localized: "Compared %@. 1 difference."), time)
                 }
-                return String(format: String(localized: "Compared %@. %d differences."), time, differences)
+                return String.localizedStringWithFormat(String(localized: "Compared %@. %d differences."), time, differences)
             }
             guard differences != 1 else {
                 return String(
@@ -286,8 +286,8 @@ internal final class CompareSyncSession: ObservableObject {
             guard statements != 1 else {
                 return String(format: String(localized: "Applied to %@ at %@. 1 statement."), name, time)
             }
-            return String(
-                format: String(localized: "Applied to %@ at %@. %d statements."), name, time, statements
+            return String.localizedStringWithFormat(
+                String(localized: "Applied to %@ at %@. %d statements."), name, time, statements
             )
         }
     }
@@ -408,8 +408,8 @@ internal final class CompareSyncSession: ObservableObject {
             guard unacknowledgedHazardCount != 1 else {
                 return String(localized: "1 statement would destroy data and is not allowed yet.")
             }
-            return String(
-                format: String(localized: "%d statements would destroy data and are not allowed yet."),
+            return String.localizedStringWithFormat(
+                String(localized: "%d statements would destroy data and are not allowed yet."),
                 unacknowledgedHazardCount
             )
         }

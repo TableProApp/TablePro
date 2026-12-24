@@ -168,7 +168,7 @@ struct DatabaseTreeFilterPopover: View {
                 systemSchemas: systemSchemas,
                 showsSystem: showsSystemContainers
             )
-            return String(format: String(localized: "Showing %1$lld of %2$lld schemas"), summary.shown, summary.total)
+            return String.localizedStringWithFormat(String(localized: "Showing %1$lld of %2$lld schemas"), summary.shown, summary.total)
         }
     }
 

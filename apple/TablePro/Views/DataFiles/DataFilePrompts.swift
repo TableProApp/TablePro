@@ -74,7 +74,7 @@ enum DataFileDeleteConfirmation {
     static func rowDeleteTitle(count: Int) -> String {
         count == 1
             ? String(localized: "Delete this row?")
-            : String(format: String(localized: "Delete %lld rows?"), count)
+            : String.localizedStringWithFormat(String(localized: "Delete %lld rows?"), count)
     }
 
     static func makeAlert(messageText: String) -> NSAlert {

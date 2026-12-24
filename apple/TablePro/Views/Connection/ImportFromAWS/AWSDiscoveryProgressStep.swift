@@ -75,7 +75,7 @@ struct AWSDiscoveryProgressStep: View {
         case .loaded(let count):
             return count == 1
                 ? String(localized: "1 database")
-                : String(format: String(localized: "%d databases"), count)
+                : String.localizedStringWithFormat(String(localized: "%d databases"), count)
         case .failed(let message):
             return message
         }

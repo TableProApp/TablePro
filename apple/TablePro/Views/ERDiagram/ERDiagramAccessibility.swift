@@ -214,7 +214,7 @@ final class ERDiagramAccessibilityTree {
 
     // `String(localized:)` does not inflect, so one and many are separate strings.
     static func tableCount(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 table") : String(format: String(localized: "%d tables"), count)
+        count == 1 ? String(localized: "1 table") : String.localizedStringWithFormat(String(localized: "%d tables"), count)
     }
 
     static func relationshipCount(_ count: Int) -> String {
@@ -222,7 +222,7 @@ final class ERDiagramAccessibilityTree {
     }
 
     static func columnCount(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 column") : String(format: String(localized: "%d columns"), count)
+        count == 1 ? String(localized: "1 column") : String.localizedStringWithFormat(String(localized: "%d columns"), count)
     }
 
     /// What each table is joined to, so the shape of the schema is reachable without an element per

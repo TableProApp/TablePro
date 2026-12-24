@@ -196,8 +196,8 @@ struct BackupDatabaseFlow: View {
             )
         } else {
             outcome = .failed(
-                reason: String(
-                    format: String(localized: "%1$lld of %2$lld databases were not backed up."),
+                reason: String.localizedStringWithFormat(
+                    String(localized: "%1$lld of %2$lld databases were not backed up."),
                     Int64(failures.count),
                     Int64(outcomes.count)
                 )

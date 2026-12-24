@@ -91,8 +91,8 @@ struct QueryHistoryEntry: Identifiable, Codable, Hashable, Sendable {
 
     var formattedRowCount: String {
         guard hasKnownRowCount else { return "–" }
-        return String(
-            format: String(localized: "%lld rows", comment: "Row count in query history, %lld is the number of rows"),
+        return String.localizedStringWithFormat(
+            String(localized: "%lld rows", comment: "Row count in query history, %lld is the number of rows"),
             rowCount
         )
     }

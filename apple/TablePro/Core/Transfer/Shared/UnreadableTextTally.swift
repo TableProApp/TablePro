@@ -139,16 +139,16 @@ nonisolated final class UnreadableTextTally: Sendable {
                 table
             )
         case (let table?, false):
-            String(
-                format: String(localized: "%1$@: %2$lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part."),
+            String.localizedStringWithFormat(
+                String(localized: "%1$@: %2$lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part."),
                 table,
                 count
             )
         case (nil, true):
             String(localized: "1 value holds text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part.")
         case (nil, false):
-            String(
-                format: String(localized: "%lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part."),
+            String.localizedStringWithFormat(
+                String(localized: "%lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part."),
                 count
             )
         }

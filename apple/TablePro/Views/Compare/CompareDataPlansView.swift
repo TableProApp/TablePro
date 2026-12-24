@@ -210,8 +210,8 @@ if #available(macOS 14.0, *) {
         guard total != 1 else {
             return String(format: String(localized: "%d of 1 table will be compared."), enabledPlanCount)
         }
-        return String(
-            format: String(localized: "%1$d of %2$d tables will be compared."),
+        return String.localizedStringWithFormat(
+            String(localized: "%1$d of %2$d tables will be compared."),
             enabledPlanCount, total
         )
     }

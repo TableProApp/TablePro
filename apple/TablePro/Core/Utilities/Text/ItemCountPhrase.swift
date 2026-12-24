@@ -3,15 +3,15 @@ import Foundation
 // Explicit singular and plural keys: `String(localized:)` does not inflect.
 internal enum ItemCountPhrase {
     static func rows(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 row") : String(format: String(localized: "%d rows"), count)
+        count == 1 ? String(localized: "1 row") : String.localizedStringWithFormat(String(localized: "%d rows"), count)
     }
 
     static func shownRows(_ shown: Int, of total: Int, markedForDeletion: Int = 0) -> String {
         guard markedForDeletion == 0 else {
             return total == 1
                 ? String(format: String(localized: "%1$d of 1 row, %2$d marked for deletion"), shown, markedForDeletion)
-                : String(
-                    format: String(localized: "%1$d of %2$d rows, %3$d marked for deletion"),
+                : String.localizedStringWithFormat(
+                    String(localized: "%1$d of %2$d rows, %3$d marked for deletion"),
                     shown,
                     total,
                     markedForDeletion
@@ -19,32 +19,32 @@ internal enum ItemCountPhrase {
         }
         guard shown != total else { return rows(total) }
         return total == 1
-            ? String(format: String(localized: "%d of 1 row"), shown)
-            : String(format: String(localized: "%d of %d rows"), shown, total)
+            ? String.localizedStringWithFormat(String(localized: "%d of 1 row"), shown)
+            : String.localizedStringWithFormat(String(localized: "%d of %d rows"), shown, total)
     }
 
     static func selectedRows(_ count: Int) -> String {
         count == 1
             ? String(localized: "1 row selected.")
-            : String(format: String(localized: "%d rows selected."), count)
+            : String.localizedStringWithFormat(String(localized: "%d rows selected."), count)
     }
 
     static func rowsToRestore(_ count: Int) -> String {
         count == 1
             ? String(localized: "1 row will be restored")
-            : String(format: String(localized: "%d rows will be restored"), count)
+            : String.localizedStringWithFormat(String(localized: "%d rows will be restored"), count)
     }
 
     static func elements(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 element") : String(format: String(localized: "%d elements"), count)
+        count == 1 ? String(localized: "1 element") : String.localizedStringWithFormat(String(localized: "%d elements"), count)
     }
 
     static func shapes(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 shape") : String(format: String(localized: "%d shapes"), count)
+        count == 1 ? String(localized: "1 shape") : String.localizedStringWithFormat(String(localized: "%d shapes"), count)
     }
 
     static func messages(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 message") : String(format: String(localized: "%d messages"), count)
+        count == 1 ? String(localized: "1 message") : String.localizedStringWithFormat(String(localized: "%d messages"), count)
     }
 
     static func sources(_ count: Int) -> String {
@@ -59,7 +59,7 @@ internal enum ItemCountPhrase {
     static func moreLines(_ count: Int) -> String {
         count == 1
             ? String(localized: "…and 1 more line")
-            : String(format: String(localized: "…and %d more lines"), count)
+            : String.localizedStringWithFormat(String(localized: "…and %d more lines"), count)
     }
 
     static func pausedAfterToolCalls(_ count: Int) -> String {

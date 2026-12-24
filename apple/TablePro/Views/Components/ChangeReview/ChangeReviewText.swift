@@ -117,7 +117,7 @@ struct ChangeReviewRowText: Equatable {
         let changes = row.changedCells
         let shown = changes.prefix(ChangeReviewRow.namedValueCount)
         let rest = changes.count - shown.count
-        let more = rest > 0 ? [String(format: String(localized: "%lld more"), Int64(rest))] : []
+        let more = rest > 0 ? [String.localizedStringWithFormat(String(localized: "%lld more"), Int64(rest))] : []
         detail = Self.joined(shown.map { change in
             AttributedString("\(change.column) = ") + text(change.old).line + AttributedString(" → ") + text(change.new).line
         } + more.map { AttributedString($0) })

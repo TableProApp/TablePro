@@ -73,21 +73,21 @@ struct UnwrittenRowCounts: Equatable, Sendable {
             sentences.append(
                 updates == 1
                     ? String(localized: "The driver cannot write an edited row.")
-                    : String(format: String(localized: "The driver cannot write %lld edited rows."), updates)
+                    : String.localizedStringWithFormat(String(localized: "The driver cannot write %lld edited rows."), updates)
             )
         }
         if inserts > 0 {
             sentences.append(
                 inserts == 1
                     ? String(localized: "The driver cannot write a new row.")
-                    : String(format: String(localized: "The driver cannot write %lld new rows."), inserts)
+                    : String.localizedStringWithFormat(String(localized: "The driver cannot write %lld new rows."), inserts)
             )
         }
         if deletes > 0 {
             sentences.append(
                 deletes == 1
                     ? String(localized: "The driver cannot delete a row marked for deletion.")
-                    : String(format: String(localized: "The driver cannot delete %lld rows marked for deletion."), deletes)
+                    : String.localizedStringWithFormat(String(localized: "The driver cannot delete %lld rows marked for deletion."), deletes)
             )
         }
         return sentences

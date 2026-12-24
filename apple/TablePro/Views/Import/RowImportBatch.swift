@@ -647,7 +647,7 @@ internal final class RowImportBatch: ObservableObject {
             let count = file.target.newTable.columnMapping.count
             return count == 1
                 ? String(localized: "1 new column")
-                : String(format: String(localized: "%lld new columns"), Int64(count))
+                : String.localizedStringWithFormat(String(localized: "%lld new columns"), Int64(count))
         }
     }
 }

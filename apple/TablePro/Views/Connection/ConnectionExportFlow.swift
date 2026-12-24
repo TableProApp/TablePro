@@ -27,7 +27,7 @@ enum ConnectionExportFlow {
         panel.prompt = String(localized: "Export")
         panel.message = connections.count == 1
             ? String(format: String(localized: "Export “%@”."), connections[0].name)
-            : String(format: String(localized: "Export %lld connections."), connections.count)
+            : String.localizedStringWithFormat(String(localized: "Export %lld connections."), connections.count)
         let accessory = NSHostingView(rootView: ConnectionExportAccessory(choices: choices))
         accessory.frame.size = accessory.fittingSize
         panel.accessoryView = accessory
@@ -146,14 +146,14 @@ struct ConnectionExportAccessory: View {
         guard count > 0 else { return readable }
         let scoped = count == 1
             ? String(localized: "1 saved query that belongs to these connections, with its folder and keyword.")
-            : String(format: String(localized: "%d saved queries that belong to these connections, with their folders and keywords."), count)
+            : String.localizedStringWithFormat(String(localized: "%d saved queries that belong to these connections, with their folders and keywords."), count)
         return "\(scoped) \(readable)"
     }
 
     static func globalSavedQueriesCaption(_ count: Int) -> String {
         count == 1
             ? String(localized: "1 saved query that every connection shows.")
-            : String(format: String(localized: "%d saved queries that every connection shows."), count)
+            : String.localizedStringWithFormat(String(localized: "%d saved queries that every connection shows."), count)
     }
 }
 

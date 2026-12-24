@@ -270,8 +270,8 @@ final class BackupScopeModel: ObservableObject {
             return String(localized: "Nothing selected.")
         }
         guard databases.count == 1 else {
-            return String(
-                format: String(localized: "Writes %lld files, one for each database."),
+            return String.localizedStringWithFormat(
+                String(localized: "Writes %lld files, one for each database."),
                 Int64(databases.count)
             )
         }

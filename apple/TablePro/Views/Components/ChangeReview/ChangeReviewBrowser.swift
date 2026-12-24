@@ -336,7 +336,7 @@ private struct ChangeReviewStatement: View {
             }
             SQLStatementPreview(prepared: prepared, databaseType: databaseType)
             if rowsWrittenTogether > 1 {
-                note(String(format: String(localized: "This SQL writes %lld rows together."), Int64(rowsWrittenTogether)))
+                note(String.localizedStringWithFormat(String(localized: "This SQL writes %lld rows together."), Int64(rowsWrittenTogether)))
             }
             if prepared.mode == .truncated {
                 note(String(localized: "Output truncated for display"))

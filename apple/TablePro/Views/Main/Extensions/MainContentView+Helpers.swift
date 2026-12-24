@@ -161,7 +161,7 @@ extension MainContentView {
         }
 
         if rowCount > maxRows {
-            lines.append(String(format: String(localized: "(showing %d of %d rows)"), maxRows, rowCount))
+            lines.append(String.localizedStringWithFormat(String(localized: "(showing %d of %d rows)"), maxRows, rowCount))
         }
 
         return lines.joined(separator: "\n")

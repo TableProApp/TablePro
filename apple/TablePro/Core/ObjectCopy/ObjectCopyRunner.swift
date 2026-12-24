@@ -1176,8 +1176,8 @@ internal struct ObjectCopyRunner {
             kind: plan.ddlStatements.isEmpty ? .importData : .schemaMutation,
             caller: .userInterface,
             capabilities: [.mayWrite, .mayRunDestructive, .mayRunMultiStatement, .confirmationPreCleared],
-            operationDescription: String(
-                format: String(localized: "Copy %1$lld objects to %2$@"),
+            operationDescription: String.localizedStringWithFormat(
+                String(localized: "Copy %1$lld objects to %2$@"),
                 plan.tableSteps.count + plan.definitionSteps.count,
                 request.target.qualifiedDescription
             )

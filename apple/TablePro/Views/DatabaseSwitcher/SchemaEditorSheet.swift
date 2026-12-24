@@ -241,7 +241,7 @@ struct SchemaEditorSheet: View {
         guard count > 0 else { return nil }
         return count == 1
             ? String(localized: "1 statement")
-            : String(format: String(localized: "%lld statements"), Int64(count))
+            : String.localizedStringWithFormat(String(localized: "%lld statements"), Int64(count))
     }
 
     private var primaryTitle: String {

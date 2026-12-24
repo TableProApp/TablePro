@@ -148,8 +148,8 @@ struct SyncMoveBackSheet: View {
     private static func deletionsLine(_ count: UInt64) -> String {
         count == 1
             ? String(localized: "1 item deleted on TablePro Sync since this Mac moved is deleted from iCloud too, unless another device changed it there.")
-            : String(
-                format: String(localized: "%lld items deleted on TablePro Sync since this Mac moved are deleted from iCloud too, unless another device changed them there."),
+            : String.localizedStringWithFormat(
+                String(localized: "%lld items deleted on TablePro Sync since this Mac moved are deleted from iCloud too, unless another device changed them there."),
                 Int64(clamping: count)
             )
     }

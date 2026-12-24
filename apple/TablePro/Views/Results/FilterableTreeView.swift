@@ -59,14 +59,14 @@ internal struct FilterableTreeView<Node: FilterableTreeNode>: View {
             if projection.isFiltered {
                 Text(projection.matchCount == 1
                     ? String(localized: "1 match")
-                    : String(format: String(localized: "%lld matches"), Int64(projection.matchCount)))
+                    : String.localizedStringWithFormat(String(localized: "%lld matches"), Int64(projection.matchCount)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                     .accessibilityLabel(
                         projection.matchCount == 1
                             ? String(localized: "1 matching row")
-                            : String(format: String(localized: "%lld matching rows"), Int64(projection.matchCount))
+                            : String.localizedStringWithFormat(String(localized: "%lld matching rows"), Int64(projection.matchCount))
                     )
             }
             Button(String(localized: "Expand All"), systemImage: "rectangle.expand.vertical") {

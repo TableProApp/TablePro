@@ -71,15 +71,15 @@ struct DataWritePartialCommitError: LocalizedError {
     var partialCommitMessage: String {
         switch disposition {
         case .written:
-            return String(
-                format: String(
+            return String.localizedStringWithFormat(
+                String(
                     localized: "%1$lld of %2$lld statements were already written, and %3$@ cannot roll them back."
                 ),
                 committed.count, totalStatements, engine
             )
         case .pendingInSessionTransaction:
-            return String(
-                format: String(
+            return String.localizedStringWithFormat(
+                String(
                     localized: "%1$lld of %2$lld statements ran inside the transaction already open on this connection."
                 ),
                 committed.count, totalStatements

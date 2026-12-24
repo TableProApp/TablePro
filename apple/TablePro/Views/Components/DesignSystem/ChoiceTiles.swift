@@ -73,7 +73,9 @@ struct ChoiceTileButton: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } icon: {
+                // Symbols differ in width, and the titles of a stack of tiles start at one edge.
                 Image(systemName: symbol)
+                    .frame(width: 20)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
