@@ -467,9 +467,15 @@ extension GlobalStateSuites {
             let (controller, window) = try host.makeController()
             let choice = AppSettingsManager.shared.dockIconSlice
             let original = choice.value
-            defer { choice.value = original }
+            let originalImage = NSApp.applicationIconImage
+            defer {
+                choice.value = original
+                NSApp.applicationIconImage = originalImage
+            }
             choice.value = .system
-            let initialImage = try #require(NSApp.applicationIconImage.tiffRepresentation)
+            // An equal settings write does nothing. Ask AppKit for the default even if the Dock started with a custom icon.
+            NSApp.applicationIconImage = nil
+            let defaultImage = try #require(NSApp.applicationIconImage.tiffRepresentation)
             controller.prepareToShow(.root(.appearance))
             window.orderFront(nil)
             window.layoutIfNeeded()
@@ -479,13 +485,22 @@ extension GlobalStateSuites {
             #expect(AXUIElementPerformAction(dark, kAXPressAction as CFString) == .success)
             try await waitUntil { choice.value == .dark }
             // AppKit returns one rendered size, while the bundled icon has several resolutions.
-            #expect(NSApp.applicationIconImage.tiffRepresentation != initialImage)
+            let darkImage = try #require(NSApp.applicationIconImage.tiffRepresentation)
+            #expect(darkImage != defaultImage)
+
+            let cyanBackground = try #require(Self.settingsElement("appearance-icon-cyanBackground"))
+            #expect(AXUIElementPerformAction(cyanBackground, kAXPressAction as CFString) == .success)
+            try await waitUntil { choice.value == .cyanBackground }
+            #expect(AppSettingsStorage.shared.loadDockIcon() == .cyanBackground)
+            let cyanImage = try #require(NSApp.applicationIconImage.tiffRepresentation)
+            #expect(cyanImage != darkImage)
+            #expect(cyanImage != defaultImage)
 
             let reset = try #require(Self.settingsElement("appearance-icon-system"))
             #expect(AXUIElementPerformAction(reset, kAXPressAction as CFString) == .success)
             try await waitUntil { choice.value == .system }
             #expect(AppSettingsStorage.shared.loadDockIcon() == .system)
-            #expect(NSApp.applicationIconImage.tiffRepresentation == initialImage)
+            #expect(NSApp.applicationIconImage.tiffRepresentation == defaultImage)
             await host.tearDown()
         }
 

@@ -143,12 +143,24 @@ struct SettingsSliceTests {
         #expect(fixture.tracker.dirtyIds(for: .settings).isEmpty)
     }
 
-    @Test("Cyan follows green and restores as a saved Dock icon")
+    @Test("The saved cyan database stays distinct from a cyan background")
     func cyanDockIcon() throws {
         let fixture = try ManagerFixture(savedDockIcon: "cyan")
         #expect(fixture.manager.dockIconSlice.value == .cyan)
         #expect(fixture.effects.dockIcons == [.cyan])
-        #expect(DockIcon.allCases.suffix(2) == [.green, .cyan])
+        fixture.manager.dockIcon = .cyanBackground
+        #expect(fixture.storage.loadDockIcon() == .cyanBackground)
+        #expect(fixture.effects.dockIcons == [.cyan, .cyanBackground])
+    }
+
+    @Test("The third row has matching backgrounds below the colored databases")
+    func dockIconRows() {
+        let databases: [DockIcon] = [.pink, .purple, .blue, .green, .cyan]
+        let backgrounds: [DockIcon] = [.pinkBackground, .purpleBackground, .blueBackground, .greenBackground, .cyanBackground]
+        #expect(Array(DockIcon.allCases.dropFirst(5)) == databases + backgrounds)
+        for (database, background) in zip(databases, backgrounds) {
+            #expect(database.title != background.title)
+        }
     }
 
     @Test("An unknown icon leaves the system in control without overwriting the saved choice")

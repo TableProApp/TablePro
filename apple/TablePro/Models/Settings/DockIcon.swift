@@ -3,6 +3,8 @@ import AppKit
 enum DockIcon: String, CaseIterable, Codable, Sendable {
     case system, light, dark, gray, yellow
     case pink, purple, blue, green, cyan
+    // The picker follows declaration order. Keep each background below its matching database color.
+    case pinkBackground, purpleBackground, blueBackground, greenBackground, cyanBackground
 
     static let preferenceKey = "com.TablePro.settings.dockIcon"
     static let didChange = Notification.Name("com.TablePro.dockIconDidChange")
@@ -19,6 +21,11 @@ enum DockIcon: String, CaseIterable, Codable, Sendable {
         case .blue: String(localized: "Blue")
         case .green: String(localized: "Green")
         case .cyan: String(localized: "Cyan")
+        case .pinkBackground: String(localized: "Pink background")
+        case .purpleBackground: String(localized: "Purple background")
+        case .blueBackground: String(localized: "Blue background")
+        case .greenBackground: String(localized: "Green background")
+        case .cyanBackground: String(localized: "Cyan background")
         }
     }
 
