@@ -510,8 +510,8 @@ struct DataGridRowMenuTests {
         #expect(titles.contains(String(format: String(localized: "Choose %@ Row…"), "customers")))
         #expect(titles.contains(String(localized: "Preview Referenced Row")))
 
-        grid.perform(try #require(CommandRows.item(String(format: String(localized: "Open %@"), "customers"), in: menu)))
-        grid.perform(try #require(CommandRows.item(String(format: String(localized: "Open %@ in New Tab"), "customers"), in: menu)))
+        grid.perform(try #require(CommandRows.item(String(localized: "Go to Referenced Row"), in: menu)))
+        grid.perform(try #require(CommandRows.item(String(localized: "Go to Referenced Row in New Tab"), in: menu)))
 
         let navigations = grid.owner.navigations
         #expect(navigations.map { $0.value } == ["7", "7"])
@@ -529,7 +529,31 @@ struct DataGridRowMenuTests {
         let readOnly = CommandGrid(Self.orders, configuration: CommandGrid.readOnly())
         let readOnlyTitles = CommandRows.titles(readOnly.rowMenu(row: 0, displayColumn: 1))
         #expect(!readOnlyTitles.contains(String(format: String(localized: "Choose %@ Row…"), "customers")))
-        #expect(!readOnlyTitles.contains(String(format: String(localized: "Open %@"), "customers")))
+        #expect(!readOnlyTitles.contains(String(localized: "Go to Referenced Row")))
+    }
+
+    @Test("Navigate's Go to Referenced Row follows the active cell, and dims where there is no row to go to")
+    func goToReferencedRowFollowsTheActiveCell() {
+        var configuration = CommandGrid.editable()
+        configuration.commands.insert(.navigateForeignKey)
+        let grid = CommandGrid(Self.orders, configuration: configuration)
+        let action = #selector(DataGridViewController.goToReferencedRow(_:))
+        #expect(!grid.isEnabled(action))
+
+        grid.selectCell(0, 0)
+        #expect(!grid.isEnabled(action), "id is no foreign key")
+        grid.selectCell(1, 1)
+        #expect(!grid.isEnabled(action), "an empty key references no row")
+
+        grid.selectCell(0, 1)
+        #expect(grid.isEnabled(action))
+        grid.controller.goToReferencedRow(NSMenuItem(title: "", action: action, keyEquivalent: ""))
+        #expect(grid.owner.navigations.map { $0.value } == ["7"])
+        #expect(grid.owner.navigations.map { $0.intent } == [.follow])
+
+        let readOnly = CommandGrid(Self.orders, configuration: CommandGrid.readOnly())
+        readOnly.selectCell(0, 1)
+        #expect(!readOnly.isEnabled(action))
     }
 }
 
@@ -977,6 +1001,84 @@ struct DataGridHeaderMenuTests {
         let layout = grid.model.store.columnLayout
         #expect(Set(layout.columnWidths.keys) == ["id", "name"])
         #expect(Set(layout.columnContentWidths.map { Array($0.keys) } ?? []) == ["id", "name"])
+    }
+}
+
+// MARK: - Data > Column
+
+@MainActor
+struct DataGridColumnMenuBarTests {
+    // An item from the menu bar names no column.
+    private func item(_ action: Selector) -> NSMenuItem {
+        NSMenuItem(title: "", action: action, keyEquivalent: "")
+    }
+
+    @Test("The menu bar's column commands act on the active cell's column")
+    func commandsActOnTheActiveColumn() {
+        var configuration = CommandGrid.editable()
+        configuration.commands.formUnion([.hideColumns, .freezeColumns])
+        let grid = CommandGrid(CommandRows.people, configuration: configuration)
+        grid.host()
+        defer { grid.close() }
+        let hide = #selector(DataGridViewController.hideColumnFromMenu(_:))
+        let select = #selector(DataGridViewController.selectColumnFromMenu(_:))
+        #expect(!grid.isEnabled(hide))
+        #expect(!grid.isEnabled(select))
+
+        grid.selectCell(0, 1)
+        #expect(grid.isEnabled(hide))
+        grid.controller.hideColumnFromMenu(item(hide))
+        #expect(grid.owner.hiddenColumns == ["name"])
+
+        #expect(grid.isEnabled(select))
+        grid.controller.selectColumnFromMenu(item(select))
+        #expect(grid.model.selection.columns == IndexSet(integer: 1))
+
+        grid.selectRows(0...1)
+        #expect(!grid.isEnabled(hide), "a row selection names no column")
+    }
+
+    @Test("A command the grid does not offer dims instead of staying lit")
+    func unofferedCommandsDim() {
+        let grid = CommandGrid(CommandRows.people, configuration: CommandGrid.readOnly())
+        grid.selectCell(0, 1)
+        let dimmed: [Selector] = [
+            #selector(DataGridViewController.fillColumnFromMenu(_:)),
+            #selector(DataGridViewController.filterWithColumnFromMenu(_:)),
+            #selector(DataGridViewController.filterValuesFromMenu(_:)),
+            #selector(DataGridViewController.clearValueFilterFromMenu(_:)),
+            #selector(DataGridViewController.clearAllValueFiltersFromMenu(_:)),
+            #selector(DataGridViewController.hideColumnFromMenu(_:)),
+            #selector(DataGridViewController.freezeColumnsFromMenu(_:)),
+            #selector(DataGridViewController.unfreezeColumnsFromMenu(_:)),
+        ]
+        for action in dimmed {
+            #expect(!grid.isEnabled(action), "\(NSStringFromSelector(action))")
+        }
+        #expect(grid.isEnabled(#selector(DataGridViewController.copyColumnNameFromMenu(_:))))
+        #expect(grid.isEnabled(#selector(DataGridViewController.sizeColumnToFitFromMenu(_:))))
+    }
+
+    @Test("Display As lists the header's formats for the active column, and one dimmed line with no column picked")
+    func displayAsFollowsTheActiveColumn() throws {
+        var configuration = CommandGrid.editable()
+        configuration.commands.insert(.displayAs)
+        let rows = TableRows.from(
+            queryRows: [[.text("1"), .text("{}")]],
+            columns: ["id", "payload"],
+            columnTypes: [.integer(rawType: "INT"), .blob(rawType: "BYTEA")]
+        )
+        let grid = CommandGrid(rows, configuration: configuration)
+        let menu = NSMenu()
+        ColumnDisplayFormatMenuDelegate.fill(menu, from: grid.controller)
+        #expect(menu.items.count == 1)
+        #expect(menu.items.first?.isEnabled == false)
+
+        grid.selectCell(0, 1)
+        ColumnDisplayFormatMenuDelegate.fill(menu, from: grid.controller)
+        let header = try #require(CommandRows.item(String(localized: "Display As"), in: grid.headerMenu("payload"))?.submenu)
+        #expect(header.items.count > 1)
+        #expect(CommandRows.titles(menu) == CommandRows.titles(header))
     }
 }
 

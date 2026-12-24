@@ -20,6 +20,12 @@ extension DataGridViewController {
         model.actions?.gridNavigateForeignKey(value: value, info: info, intent: opensNewTab ? .newTab : .follow)
     }
 
+    func canFollowForeignKey(at coord: GridCoord) -> Bool {
+        guard gridCommands.offers(.navigateForeignKey), let cell = editCell(at: coord),
+              foreignKeyInfo(of: cell) != nil else { return false }
+        return cell.value.asText?.isEmpty == false
+    }
+
     // MARK: - Picker
 
     // The picker writes one column, so a column of a composite key keeps the text editor.
@@ -143,6 +149,9 @@ extension DataGridViewController {
     // validateMenuItem asks this first; nil leaves the item to the other commands.
     func validateEditingCommand(_ item: NSValidatedUserInterfaceItem) -> Bool? {
         if item.action == #selector(openValueEditor(_:)) { return canOpenValueEditorForActiveCell }
+        if item.action == #selector(goToReferencedRow(_:)) {
+            return commandScope(for: item).focus.map { canFollowForeignKey(at: $0) } ?? false
+        }
         guard item.action == #selector(previewFKReference(_:)) else { return nil }
         if editingState.foreignKeyPreview?.isShown == true { return true }
         guard let active = model.selection.activeCell else { return false }

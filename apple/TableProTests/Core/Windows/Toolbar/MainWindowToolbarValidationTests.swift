@@ -193,6 +193,12 @@ struct MainWindowToolbarValidationTests {
         #expect(isEnabled(MainWindowToolbar.inspector, stranded) == false)
     }
 
+    @Test("The assistant item follows View > Show Assistant, not the session")
+    func assistantFollowsTheTrailingPane() {
+        #expect(isEnabled(MainWindowToolbar.assistant, ToolbarContext(canToggleAssistant: true)))
+        #expect(!isEnabled(MainWindowToolbar.assistant, ToolbarContext(isConnected: true, canToggleTrailingPane: true)))
+    }
+
     @Test("A session that is up or reconnecting counts as live")
     func connectedAndReconnectingCountAsLiveSession() {
         #expect(MainWindowToolbar.hasLiveSession(.connected) == true)

@@ -816,8 +816,9 @@ private struct AccountRowMenu: ViewModifier {
         if isAvailable {
             content
                 .contextMenu {
-                    Button(title, action: action)
-                        .disabled(isDisabled)
+                    if !isDisabled {
+                        Button(title, action: action)
+                    }
                 }
                 .accessibilityAction(named: Text(title)) {
                     if !isDisabled { action() }

@@ -115,9 +115,8 @@ struct MCPClientSetupSheet: View {
 
     @ViewBuilder
     private func contextMenu(for row: MCPClientRow) -> some View {
-        if let action = service.presentation(for: row).action, action != .copy {
+        if let action = service.presentation(for: row).action, action != .copy, !service.isAppOnReadOnlyVolume {
             Button(action.title) { perform(action, on: row) }
-                .disabled(service.isAppOnReadOnlyVolume)
         }
         if let snippet = row.snippet {
             Button(String(localized: "Copy Configuration")) { copy(snippet) }
@@ -125,9 +124,8 @@ struct MCPClientSetupSheet: View {
         if let commandLine = row.commandLine {
             Button(String(localized: "Copy Command")) { copy(commandLine) }
         }
-        if row.configPath != nil {
+        if canReveal(row) {
             Button(String(localized: "Show in Finder")) { reveal(row) }
-                .disabled(!canReveal(row))
         }
         if row.removeRoute != nil {
             Divider()

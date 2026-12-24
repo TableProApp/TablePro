@@ -985,10 +985,6 @@ internal final class MainSplitViewController: NSSplitViewController {
 
     // MARK: - Workspace Rail
 
-    var isWorkspaceRailEnabled: Bool {
-        AppSettingsManager.shared.general.showWorkspaceRail
-    }
-
     var hasSeveralWorkspaces: Bool {
         WorkspaceRailStore.entries.count > 1
     }

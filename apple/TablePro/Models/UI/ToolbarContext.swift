@@ -17,6 +17,7 @@ internal struct ToolbarContext: Equatable {
     // A connection is on screen, whether or not it has finished connecting.
     internal let hasSelectedWorkspace: Bool
     internal let canToggleTrailingPane: Bool
+    internal let canToggleAssistant: Bool
 
     internal let pendingChange: PendingChangeKind?
     internal let blocksAllWrites: Bool
@@ -76,6 +77,7 @@ internal struct ToolbarContext: Equatable {
         isConnected: Bool = false,
         hasSelectedWorkspace: Bool = false,
         canToggleTrailingPane: Bool = false,
+        canToggleAssistant: Bool = false,
         pendingChange: PendingChangeKind? = nil,
         blocksAllWrites: Bool = false,
         canAddRow: Bool = false,
@@ -98,6 +100,7 @@ internal struct ToolbarContext: Equatable {
         self.isConnected = isConnected
         self.hasSelectedWorkspace = hasSelectedWorkspace
         self.canToggleTrailingPane = canToggleTrailingPane
+        self.canToggleAssistant = canToggleAssistant
         self.pendingChange = pendingChange
         self.blocksAllWrites = blocksAllWrites
         self.canAddRow = canAddRow
@@ -122,6 +125,7 @@ internal struct ToolbarContext: Equatable {
         isConnected: Bool,
         hasSelectedWorkspace: Bool,
         canToggleTrailingPane: Bool,
+        canToggleAssistant: Bool = false,
         pendingChange: PendingChangeKind?,
         blocksAllWrites: Bool,
         canAddRow: Bool,
@@ -141,6 +145,7 @@ internal struct ToolbarContext: Equatable {
             isConnected: isConnected,
             hasSelectedWorkspace: hasSelectedWorkspace,
             canToggleTrailingPane: canToggleTrailingPane,
+            canToggleAssistant: canToggleAssistant,
             pendingChange: pendingChange,
             blocksAllWrites: blocksAllWrites,
             canAddRow: canAddRow,

@@ -43,33 +43,18 @@ extension StructureSectionAdapter {
         return items
     }
 
-    // Moving by menu gives the keyboard and VoiceOver the reorder a drag gives the pointer.
+    // Moving by menu gives the keyboard and VoiceOver the reorder a drag gives the pointer. A move that cannot run is
+    // left out; the row number's tooltip says why a table cannot be reordered.
     private func columnMoveItems(movingRow row: Int?) -> [NSMenuItem] {
-        guard section == .columns, !context.isCreatingTable else { return [] }
-        let reorder = model.configuration.rowReorder
-        guard reorder.isEnabled || reorder.unavailableReason != nil else { return [] }
-        let count = manager.workingColumns.count
-        var items = [
-            columnMoveItem(String(localized: "Move Column Up"), row: row, .up, count: count, isEnabled: reorder.isEnabled),
-            columnMoveItem(String(localized: "Move Column Down"), row: row, .down, count: count, isEnabled: reorder.isEnabled),
-        ]
-        guard let reason = reorder.unavailableReason else { return items }
-        let explanation = NSMenuItem(title: reason, action: nil, keyEquivalent: "")
-        explanation.isEnabled = false
-        items.append(explanation)
-        return items
+        guard section == .columns, !context.isCreatingTable, model.configuration.rowReorder.isEnabled, let row else { return [] }
+        return [
+            columnMoveItem(String(localized: "Move Column Up"), row: row, .up),
+            columnMoveItem(String(localized: "Move Column Down"), row: row, .down),
+        ].compactMap { $0 }
     }
 
-    private func columnMoveItem(
-        _ title: String,
-        row: Int?,
-        _ direction: ColumnMove.Direction,
-        count: Int,
-        isEnabled: Bool
-    ) -> NSMenuItem {
-        guard isEnabled, let row, ColumnMove.isPossible(movingRow: row, direction, columnCount: count) else {
-            return NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        }
+    private func columnMoveItem(_ title: String, row: Int, _ direction: ColumnMove.Direction) -> NSMenuItem? {
+        guard ColumnMove.isPossible(movingRow: row, direction, columnCount: manager.workingColumns.count) else { return nil }
         return menuItem(title) { [weak self] in
             self?.editor?.moveColumn(from: row, to: ColumnMove.dropIndex(movingRow: row, direction))
         }

@@ -131,15 +131,14 @@ internal struct DatabaseSearchResultsView: View {
     private func menuItems(for ids: Set<String>) -> [FieldDrivenMenuItem] {
         guard let id = ids.first, let result = result(id) else { return [] }
         if let failure = result.failure {
+            let copyError = FieldDrivenMenuItem(title: String(localized: "Copy Error")) {
+                ClipboardService.shared.writeText(failure)
+            }
+            guard session.step == .finished, !session.isRetrying(id) else { return [copyError] }
             return [
-                FieldDrivenMenuItem(
-                    title: String(localized: "Retry"),
-                    isEnabled: session.step == .finished && !session.isRetrying(id)
-                ) { session.retry(id) },
+                FieldDrivenMenuItem(title: String(localized: "Retry")) { session.retry(id) },
                 .separator,
-                FieldDrivenMenuItem(title: String(localized: "Copy Error")) {
-                    ClipboardService.shared.writeText(failure)
-                },
+                copyError,
             ]
         }
         return [

@@ -226,10 +226,11 @@ struct SelectionSummaryPopover: View {
                 .textSelection(.enabled)
         }
         .contextMenu {
-            Button(row.figure.copyTitle) {
-                ClipboardService.shared.writeText(row.copyText)
+            if state.isCurrent {
+                Button(row.figure.copyTitle) {
+                    ClipboardService.shared.writeText(row.copyText)
+                }
             }
-            .disabled(!state.isCurrent)
         }
     }
 }

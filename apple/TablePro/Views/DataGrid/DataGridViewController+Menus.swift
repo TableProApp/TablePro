@@ -139,6 +139,7 @@ extension DataGridViewController {
             if let command = Self.setValueCommand(for: action) {
                 return commands.isSetValueOffered(command, for: commands.cells(scope))
             }
+            if let isEnabled = validateColumnCommand(item) { return isEnabled }
             // The menus build these items only where they apply.
             return Self.contextMenuActions.contains(action) ? true : nil
         }

@@ -148,17 +148,14 @@ struct AIEditorContextMenuTests {
         #expect(explained == 1)
     }
 
-    @Test("Run and Explain dim, not hide, while the tab runs or the connection is down")
-    func runAndExplainDimWhenBlocked() throws {
-        for canRun in [true, false] {
-            let menu = editorMenu(canRun: canRun)
-            for title in ["Run Statement", "Explain"] {
-                let item = try #require(menu.items.first { $0.title == title })
-                #expect(menu.validateMenuItem(item) == canRun, "\(title), canRun: \(canRun)")
-            }
-            let format = try #require(menu.items.first { $0.title == "Format SQL" })
-            #expect(menu.validateMenuItem(format))
-        }
+    @Test("Run and Explain are left out while the tab runs or the connection is down")
+    func runAndExplainHiddenWhenBlocked() {
+        let menu = editorMenu(canRun: false)
+        let titles = menu.items.map(\.title)
+        #expect(!titles.contains("Run Statement"))
+        #expect(!titles.contains("Explain"))
+        #expect(titles.contains("Format SQL"))
+        #expect(separatorsAreWellFormed(menu))
     }
 
     @Test("Explain is hidden on an engine that declares no plan")

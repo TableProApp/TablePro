@@ -12,7 +12,7 @@ internal enum EditorTabActivation: Equatable {
     case selectAndKeep
 }
 
-// The keyboard and VoiceOver leave no mouse event, so both read as a plain selection; "Keep Open" keeps a tab from the keyboard.
+// The keyboard and VoiceOver leave no mouse event, so both read as a plain selection; "Keep Tab Open" keeps a tab from the keyboard.
 internal struct EditorTabClick: Equatable {
     internal let clickCount: Int
     internal let hasModifiers: Bool

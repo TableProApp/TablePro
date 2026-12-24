@@ -134,6 +134,9 @@ internal enum ToolbarContextResolver {
         case MainWindowToolbar.inspector:
             // A disconnected window must still let the user close its inspector.
             return context.canToggleTrailingPane
+        case MainWindowToolbar.assistant:
+            // The View menu's rule for Show Assistant.
+            return context.canToggleAssistant
         case MainWindowToolbar.addRow:
             // Below macOS 15 nothing hides, so the tab kind dims it where it would leave.
             return context.isConnected && context.canAddRow && context.tabKind == .table

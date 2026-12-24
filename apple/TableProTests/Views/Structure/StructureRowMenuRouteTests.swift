@@ -140,9 +140,7 @@ struct StructureRowMenuRouteTests {
             clickedRow: row(2, in: adapter)
         )
         let up = try #require(items.first { $0.title == String(localized: "Move Column Up") })
-        let down = try #require(items.first { $0.title == String(localized: "Move Column Down") })
-        #expect(up.action != nil)
-        #expect(down.action == nil)
+        #expect(!titles(items).contains(String(localized: "Move Column Down")), "the last column has nowhere to go")
 
         let target = try #require(up.target as? StructureMenuTarget)
         target.runAction()

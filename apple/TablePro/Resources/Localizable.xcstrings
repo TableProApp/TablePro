@@ -62103,6 +62103,46 @@
         }
       }
     },
+    "Code Folding" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repli du code"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "코드 접기"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kod katlama"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thu gọn mã"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代码折叠"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程式碼摺疊"
+          }
+        }
+      }
+    },
     "Coffee Cup" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -123252,6 +123292,12 @@
         }
       }
     },
+    "Go to Referenced Row" : {
+
+    },
+    "Go to Referenced Row in New Tab" : {
+
+    },
     "Go to Settings…" : {
       "localizations" : {
         "fr" : {
@@ -125883,6 +125929,9 @@
           }
         }
       }
+    },
+    "Hide the assistant" : {
+
     },
     "Hide the filter bar" : {
       "localizations" : {
@@ -231966,6 +232015,9 @@
           }
         }
       }
+    },
+    "Show the assistant" : {
+
     },
     "Show the columns, indexes and keys" : {
       "localizations" : {

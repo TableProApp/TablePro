@@ -87,6 +87,22 @@ struct WindowMenuTabCommandsTests {
         #expect(MainSplitViewController.isEnabled(selector, context: context))
     }
 
+    // One item for both kinds of window: a connection window answers it ahead of its NSWindow.
+    @Test("Move Tab to New Window moves the editor tab in a connection window")
+    func moveTabToNewWindowReachesTheConnectionWindow() throws {
+        let selector = #selector(MainSplitViewController.moveTabToNewWindow(_:))
+        #expect(selector == #selector(NSWindow.moveTabToNewWindow(_:)))
+        #expect(MainSplitViewController.instancesRespond(to: selector))
+        #expect(try item(for: selector, in: windowItems()) != nil)
+
+        var context = MenuValidationContext()
+        #expect(!MainSplitViewController.isEnabled(selector, context: context))
+        context.canMoveTabToNewWindow = true
+        #expect(MainSplitViewController.isEnabled(selector, context: context))
+        context.isPresentingSheet = true
+        #expect(!MainSplitViewController.isEnabled(selector, context: context))
+    }
+
     @Test("Rename Tab follows Pin Tab and ships unbound")
     func renameTabSitsAfterPinTab() throws {
         let items = try windowItems()

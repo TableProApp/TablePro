@@ -133,12 +133,11 @@ struct HistoryListPane: View {
 
     private func menuItems(for ids: Set<UUID>) -> [FieldDrivenMenuItem] {
         guard let id = ids.first, let entry = entry(id) else { return [] }
-        return [
-            FieldDrivenMenuItem(title: String(localized: "Load in Editor")) { actions.load(entry) },
-            FieldDrivenMenuItem(
-                title: String(localized: "Run in New Tab"),
-                isEnabled: actions.canRun(entry)
-            ) { actions.runInNewTab(entry) },
+        var items = [FieldDrivenMenuItem(title: String(localized: "Load in Editor")) { actions.load(entry) }]
+        if actions.canRun(entry) {
+            items.append(FieldDrivenMenuItem(title: String(localized: "Run in New Tab")) { actions.runInNewTab(entry) })
+        }
+        return items + [
             .separator,
             FieldDrivenMenuItem(title: String(localized: "Copy Query")) { actions.copy(entry) },
             FieldDrivenMenuItem(title: String(localized: "Save Query…")) { actions.saveQuery(entry) },
@@ -152,12 +151,9 @@ struct HistoryListPane: View {
 
     // Only a grid save has rows to put back. Everything else in this list is SQL somebody typed.
     private func rewindItems(for entry: QueryHistoryEntry) -> [FieldDrivenMenuItem] {
-        guard entry.source == .rowEdit else { return [] }
+        guard entry.source == .rowEdit, actions.canRestorePreviousValues(entry) else { return [] }
         return [
-            FieldDrivenMenuItem(
-                title: String(localized: "Restore Previous Values…"),
-                isEnabled: actions.canRestorePreviousValues(entry)
-            ) {
+            FieldDrivenMenuItem(title: String(localized: "Restore Previous Values…")) {
                 actions.restorePreviousValues(entry)
             },
             .separator,

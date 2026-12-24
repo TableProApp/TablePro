@@ -370,9 +370,8 @@ private struct AccountKeyDeviceRow: View {
             }
         }
         .contextMenu {
-            if !device.thisDevice, !isRemoving {
+            if !device.thisDevice, !isRemoving, !isDisabled {
                 Button(awaitsKeyChange ? String(localized: "Finish…") : String(localized: "Remove…"), action: onRemove)
-                    .disabled(isDisabled)
             }
         }
     }

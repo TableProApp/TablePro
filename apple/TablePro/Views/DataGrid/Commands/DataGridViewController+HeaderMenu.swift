@@ -90,7 +90,7 @@ extension DataGridViewController {
         gridCommands.offers(.valueFilter) && model.configuration.supportsValueFilter
     }
 
-    private func displayAsItem(for column: DataGridColumn) -> NSMenuItem? {
+    func displayAsItem(for column: DataGridColumn) -> NSMenuItem? {
         let databaseType = model.configuration.traits.databaseType
         let formats = ValueDisplayFormat.applicableFormats(for: column.type, databaseType: databaseType)
         guard formats.count > 1 || schemaRegistryFormat?.isApplicable(to: column.type, databaseType: databaseType) == true else {
@@ -155,13 +155,54 @@ extension DataGridViewController {
     private func freezeItems(position: Int, columnID: DataGridColumnID) -> [NSMenuItem] {
         var items: [NSMenuItem] = []
         let frozenCount = model.columns.frozenCount
-        if frozenCount != position + 1, canFreezeColumns(throughDisplayPosition: position) {
+        if offersFreeze(throughDisplayPosition: position) {
             items.append(menuItem(String(localized: "Freeze Up to This Column"), #selector(freezeColumnsFromMenu(_:)), columnID))
         }
         if frozenCount > 0 {
             items.append(menuItem(String(localized: "Unfreeze Columns"), #selector(unfreezeColumnsFromMenu(_:)), nil))
         }
         return items
+    }
+
+    private func offersFreeze(throughDisplayPosition position: Int) -> Bool {
+        model.columns.frozenCount != position + 1 && canFreezeColumns(throughDisplayPosition: position)
+    }
+
+    // MARK: - Data > Column
+
+    // The menu bar's items name no column, so they answer for the active cell's. The header's own items are built only
+    // where they apply, and get nil here.
+    func validateColumnCommand(_ item: NSValidatedUserInterfaceItem) -> Bool? {
+        guard let action = item.action, (item as? NSMenuItem)?.representedObject == nil else { return nil }
+        let commands = gridCommands
+        switch action {
+        case #selector(selectColumnFromMenu(_:)), #selector(copyColumnValuesFromMenu(_:)):
+            return activeColumn != nil && model.rowCount > 0
+        case #selector(copyColumnNameFromMenu(_:)), #selector(sizeColumnToFitFromMenu(_:)):
+            return activeColumn != nil
+        case #selector(fillColumnFromMenu(_:)):
+            return activeColumn.map { commands.canFillColumn($0) } ?? false
+        case #selector(filterWithColumnFromMenu(_:)):
+            return activeColumn != nil && commands.offers(.filterWithColumn)
+        case #selector(filterValuesFromMenu(_:)):
+            return activeColumn != nil && offersValueFilter
+        case #selector(clearValueFilterFromMenu(_:)):
+            return offersValueFilter && activeColumn.map { model.store.valueFilter.isActive(column: $0.dataIndex) } ?? false
+        case #selector(clearAllValueFiltersFromMenu(_:)):
+            return offersValueFilter && model.store.valueFilter.isActive
+        case #selector(sizeAllColumnsToFitFromMenu(_:)):
+            return !model.columns.columns.isEmpty
+        case #selector(hideColumnFromMenu(_:)):
+            return activeColumn != nil && commands.offers(.hideColumns)
+        case #selector(freezeColumnsFromMenu(_:)):
+            guard commands.offers(.freezeColumns), let column = activeColumn,
+                  let position = model.columns.displayPosition(of: column.id) else { return false }
+            return offersFreeze(throughDisplayPosition: position)
+        case #selector(unfreezeColumnsFromMenu(_:)):
+            return commands.offers(.freezeColumns) && model.columns.frozenCount > 0
+        default:
+            return nil
+        }
     }
 
     // MARK: - Actions
@@ -190,10 +231,10 @@ extension DataGridViewController {
         #selector(DataGridViewController.unfreezeColumnsFromMenu(_:)),
     ]
 
-    // The column the item was built for, if the result still presents it.
+    // The column the item was built for, if the result still presents it; the active cell's for the menu bar.
     private func menuColumn(_ sender: Any?) -> DataGridColumn? {
-        guard let id = (sender as? NSMenuItem)?.representedObject as? DataGridColumnID else { return nil }
-        return model.columns.column(id: id)
+        guard let represented = (sender as? NSMenuItem)?.representedObject else { return activeColumn }
+        return (represented as? DataGridColumnID).flatMap { model.columns.column(id: $0) }
     }
 
     @objc func sortAscendingFromMenu(_ sender: Any?) {
