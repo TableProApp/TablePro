@@ -197,7 +197,7 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
         guard let selected = state.selected, selected < state.total else {
             return state.total == 1
                 ? String(localized: "1 match")
-                : String(format: String(localized: "%lld matches"), Int64(clamping: state.total))
+                : String.localizedStringWithFormat(String(localized: "%lld matches"), Int64(clamping: state.total))
         }
         return String(format: String(localized: "%1$lld of %2$lld"), Int64(clamping: state.total - selected), Int64(clamping: state.total))
     }

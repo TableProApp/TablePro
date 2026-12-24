@@ -114,6 +114,7 @@ internal struct ThemeLibrarySection: View {
                     }
                 }
             }
+            .accessibilityLabel(String(localized: "Themes"))
             .environment(\.defaultMinListRowHeight, Self.rowHeight)
             .contextMenu(forSelectionType: ThemeLibraryItem.self) { items in
                 if let item = items.first {

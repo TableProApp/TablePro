@@ -41,6 +41,7 @@ internal struct RoutineDebugVariablesView: View {
                     }
                     .width(min: 50, ideal: 100)
                 }
+                .accessibilityLabel(String(localized: "Variables"))
             }
         }
     }
@@ -90,6 +91,7 @@ internal struct RoutineDebugCallStackView: View {
                     }
                 }
                 .listStyle(.inset)
+                .accessibilityLabel(String(localized: "Call Stack"))
                 .disabled(!controller.stackIsCurrent)
             }
         }

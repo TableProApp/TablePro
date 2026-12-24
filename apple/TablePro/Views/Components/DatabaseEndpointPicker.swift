@@ -145,6 +145,7 @@ internal struct DatabaseEndpointPicker: View {
                 connectionRow(connection)
             }
             .listStyle(.inset)
+            .accessibilityLabel(String(localized: "Connections"))
         }
     }
 
@@ -211,6 +212,7 @@ internal struct DatabaseEndpointPicker: View {
                     endpointRow(base, title: base.databaseLabel.isEmpty ? connection.name : base.databaseLabel)
                 }
                 .listStyle(.inset)
+                .accessibilityLabel(String(localized: "Databases"))
             } else {
                 searchable(
                     matchingDatabaseList(names, base: base, connection: connection),
@@ -234,6 +236,7 @@ internal struct DatabaseEndpointPicker: View {
                 databaseRow(base.withDatabase(name, label: label(name, connection)), connection: connection)
             }
             .listStyle(.inset)
+            .accessibilityLabel(String(localized: "Databases"))
         }
     }
 
@@ -281,6 +284,7 @@ internal struct DatabaseEndpointPicker: View {
                 endpointRow(endpoint.withSchema(name), title: name)
             }
             .listStyle(.inset)
+            .accessibilityLabel(String(localized: "Schemas"))
         }
     }
 

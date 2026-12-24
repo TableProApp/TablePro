@@ -166,6 +166,7 @@ struct ArrayValueEditorView: View {
                 }
             }
             .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .accessibilityLabel(String(localized: "Values"))
             .overlay {
                 if rows.isEmpty {
                     Text(String(localized: "No Elements"))

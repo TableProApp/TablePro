@@ -284,6 +284,7 @@ struct RoleMembershipSheet: View {
                 CheckableObjectList(
                     searchText: $filter,
                     searchPrompt: String(localized: "Filter Roles"),
+                    listLabel: String(localized: "Member Of"),
                     items: shownRoles,
                     isChecked: { selected.contains($0.name) },
                     setChecked: { role, isOn in
@@ -400,6 +401,7 @@ struct CopyPrivilegesSheet: View {
                             .tag(row.ref)
                     }
                     .listStyle(.bordered)
+                    .accessibilityLabel(String(localized: "Users & Roles"))
                 }
                 if let sourceError {
                     NoticeBar(

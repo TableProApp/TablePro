@@ -37,6 +37,7 @@ internal struct CopyObjectsListView: View {
             CheckableObjectList(
                 searchText: $session.searchText,
                 searchPrompt: String(localized: "Search"),
+                listLabel: String(localized: "Objects"),
                 items: session.filteredObjects,
                 isChecked: { session.selectedObjectIds.contains($0.id) },
                 setChecked: { session.setSelected($0, $1) },

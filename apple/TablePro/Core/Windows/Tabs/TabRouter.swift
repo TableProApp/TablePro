@@ -37,7 +37,7 @@ internal enum TabRouterError: Error, LocalizedError {
         case .unsupportedIntent(let detail):
             return String(format: String(localized: "Unsupported intent: %@"), detail)
         case .filterTooLong(let length, let limit):
-            return String(format: String(localized: "SQL is too long: %d characters (limit %d)"), length, limit)
+            return String.localizedStringWithFormat(String(localized: "SQL is too long: %d characters (limit %d)"), length, limit)
         case .connectFailedInWindow(_, let underlying):
             return underlying.localizedDescription
         }

@@ -101,6 +101,7 @@ struct RewindReviewSheet: View {
                 }
             }
         }
+        .accessibilityLabel(String(localized: "Rows"))
         .frame(minHeight: 160, maxHeight: .infinity)
     }
 

@@ -54,8 +54,8 @@ enum ConnectionCountCopy {
     static func usage(_ count: Int) -> String {
         switch count {
         case 0: String(localized: "Not used")
-        case 1: String(format: String(localized: "%lld connection"), Int64(count))
-        default: String(format: String(localized: "%lld connections"), Int64(count))
+        case 1: String.localizedStringWithFormat(String(localized: "%lld connection"), Int64(count))
+        default: String.localizedStringWithFormat(String(localized: "%lld connections"), Int64(count))
         }
     }
 
@@ -66,15 +66,15 @@ enum ConnectionCountCopy {
         case (.credential, 1):
             String(localized: "1 connection uses this profile. It keeps these credentials as its own.")
         case (.credential, _):
-            String(
-                format: String(localized: "%lld connections use this profile. They keep these credentials as their own."),
+            String.localizedStringWithFormat(
+                String(localized: "%lld connections use this profile. They keep these credentials as their own."),
                 Int64(dependentCount)
             )
         case (.ssh, 1):
             String(localized: "1 connection uses this profile. It keeps this configuration as its own SSH tunnel.")
         case (.ssh, _):
-            String(
-                format: String(localized: "%lld connections use this profile. They keep this configuration as their own SSH tunnel."),
+            String.localizedStringWithFormat(
+                String(localized: "%lld connections use this profile. They keep this configuration as their own SSH tunnel."),
                 Int64(dependentCount)
             )
         }

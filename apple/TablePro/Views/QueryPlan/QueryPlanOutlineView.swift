@@ -45,6 +45,7 @@ struct QueryPlanOutlineView: NSViewRepresentable {
         // items that no longer exist.
         outlineView.autosaveExpandedItems = false
         outlineView.setAccessibilityIdentifier("query-plan-outline")
+        outlineView.setAccessibilityLabel(String(localized: "Plan"))
 
         context.coordinator.configureColumns(on: outlineView)
         outlineView.outlineTableColumn = outlineView.tableColumns.first

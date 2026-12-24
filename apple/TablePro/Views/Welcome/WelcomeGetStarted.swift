@@ -75,9 +75,14 @@ internal struct WelcomeGetStarted: View {
 
     private func row(_ item: WelcomeGetStartedItem) -> some View {
         HStack(spacing: 10) {
-            Label(item.title, systemImage: item.symbolName)
-                .symbolRenderingMode(.hierarchical)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Label {
+                Text(verbatim: item.title)
+            } icon: {
+                Image(systemName: item.symbolName)
+                    .frame(width: 20)
+            }
+            .symbolRenderingMode(.hierarchical)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if !item.isDone {
                 Button(item.actionTitle) { item.kind.perform() }
                     .controlSize(.small)

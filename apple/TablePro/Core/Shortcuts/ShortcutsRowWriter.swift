@@ -227,7 +227,7 @@ internal enum ShortcutsRowWriter {
         guard rows != 1 else {
             return String(format: String(localized: "Shortcuts wants to add a row to “%@”"), table)
         }
-        return String(format: String(localized: "Shortcuts wants to add %1$lld rows to “%2$@”"), rows, table)
+        return String.localizedStringWithFormat(String(localized: "Shortcuts wants to add %1$lld rows to “%2$@”"), rows, table)
     }
 
     // One entry per action: each statement shape once, since every row of a payload shares one or a few.

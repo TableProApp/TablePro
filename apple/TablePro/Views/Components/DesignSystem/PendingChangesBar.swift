@@ -33,9 +33,9 @@ struct PendingChangeSummary: Equatable {
 
     private var parts: [String] {
         [
-            added > 0 ? String(format: String(localized: "%lld added"), added) : nil,
-            edited > 0 ? String(format: String(localized: "%lld edited"), edited) : nil,
-            deleted > 0 ? String(format: String(localized: "%lld deleted"), deleted) : nil
+            added > 0 ? String.localizedStringWithFormat(String(localized: "%lld added"), added) : nil,
+            edited > 0 ? String.localizedStringWithFormat(String(localized: "%lld edited"), edited) : nil,
+            deleted > 0 ? String.localizedStringWithFormat(String(localized: "%lld deleted"), deleted) : nil
         ].compactMap { $0 }
     }
 }

@@ -435,8 +435,8 @@ internal actor CompareSyncExecutor {
         guard let expected = statement.expectedRowCount,
               KeyedWriteVerification.exceedsExpectation(rowsAffected: rowsAffected, expected: expected) else { return }
         throw CompareSyncError.unsupportedOperation(
-            String(
-                format: String(localized: "This statement changed %1$d rows where at most %2$d was expected."),
+            String.localizedStringWithFormat(
+                String(localized: "This statement changed %1$d rows where at most %2$d was expected."),
                 rowsAffected, expected
             )
         )

@@ -139,6 +139,7 @@ struct ImportFromAppSourcePicker: View {
                     }
                 }
                 .listStyle(.bordered(alternatesRowBackgrounds: false))
+                .accessibilityLabel(String(localized: "App"))
             }
         }
         .frame(minHeight: 160, idealHeight: 220)
@@ -271,14 +272,14 @@ struct ImportFromAppSourcePicker: View {
     static func connectionsFound(_ count: Int) -> String {
         count == 1
             ? String(localized: "1 connection found")
-            : String(format: String(localized: "%d connections found"), count)
+            : String.localizedStringWithFormat(String(localized: "%d connections found"), count)
     }
 
     static func savedQueriesFound(_ count: Int) -> String? {
         guard count > 0 else { return nil }
         return count == 1
             ? String(localized: "1 saved query found")
-            : String(format: String(localized: "%d saved queries found"), count)
+            : String.localizedStringWithFormat(String(localized: "%d saved queries found"), count)
     }
 
     private func continueAction() {

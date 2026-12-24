@@ -45,6 +45,7 @@ struct AWSDiscoveryConfigurationStep: View {
                         .toggleStyle(.checkbox)
                     }
                     .listStyle(.bordered(alternatesRowBackgrounds: false))
+                    .accessibilityLabel(String(localized: "Regions"))
                     .frame(minHeight: 160, idealHeight: 220)
                 } header: {
                     HStack {

@@ -170,6 +170,6 @@ internal enum CompareResultGrouping {
     private static func changeSummary(for result: CompareObjectResult) -> String {
         if let error = result.comparisonError { return error }
         guard !result.changes.isEmpty else { return "" }
-        return String(format: String(localized: "%d changes"), result.changes.count)
+        return String.localizedStringWithFormat(String(localized: "%d changes"), result.changes.count)
     }
 }

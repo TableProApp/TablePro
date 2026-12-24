@@ -88,10 +88,10 @@ extension UsersRolesViewModel {
 
     private func grantActionName(isGranted: Bool, privileges: [String]) -> String {
         let scopeName = singleSelectedScope?.displayPath
-            ?? String(format: String(localized: "%lld objects"), selectedScopes.count)
+            ?? String.localizedStringWithFormat(String(localized: "%lld objects"), selectedScopes.count)
         let privilegeName = privileges.count == 1
             ? privileges[0]
-            : String(format: String(localized: "%lld privileges"), privileges.count)
+            : String.localizedStringWithFormat(String(localized: "%lld privileges"), privileges.count)
 
         return isGranted
             ? String(format: String(localized: "Grant %1$@ on %2$@"), privilegeName, scopeName)

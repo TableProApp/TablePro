@@ -130,6 +130,7 @@ internal struct CompareScriptPane: View {
             }
         }
         .listStyle(.inset)
+        .accessibilityLabel(String(localized: "Held Back"))
     }
 
     private var heldBackStatements: [SyncStatement] {
@@ -157,8 +158,8 @@ internal struct CompareScriptPane: View {
         guard total != 1 else {
             return String(format: String(localized: "1 statement, %d will run."), session.runnableStatementCount)
         }
-        return String(
-            format: String(localized: "%1$d statements, %2$d will run."),
+        return String.localizedStringWithFormat(
+            String(localized: "%1$d statements, %2$d will run."),
             total, session.runnableStatementCount
         )
     }

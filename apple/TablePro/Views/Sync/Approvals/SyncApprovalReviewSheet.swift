@@ -32,6 +32,7 @@ internal struct SyncApprovalReviewSheet: View {
                 }
             }
             .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .accessibilityLabel(String(localized: "Changes"))
             .overlay {
                 if items.isEmpty {
                     emptyState

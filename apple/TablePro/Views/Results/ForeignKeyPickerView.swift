@@ -155,6 +155,7 @@ struct ForeignKeyPickerView: View {
                     .accessibilityAction { commit(entry) }
             }
             .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .accessibilityLabel(referencedTableDisplay)
             .frame(height: Self.listHeight)
             .onChange(of: selection) { newValue in
                 guard let newValue else { return }

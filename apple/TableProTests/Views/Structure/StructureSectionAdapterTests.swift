@@ -97,6 +97,13 @@ struct StructureSectionAdapterTests {
         #expect(editor.manager.workingForeignKeys.count == before + 1)
     }
 
+    // An unnamed grid reads "Data grid", which tells the four pages of a table's structure apart by nothing.
+    @Test("VoiceOver names each section's grid by its page", arguments: StructureSection.allCases)
+    func gridIsNamedByItsSection(section: StructureSection) {
+        let adapter = makeEditor(type: .postgresql).adapter(for: section)
+        #expect(adapter.model.configuration.accessibilityLabel == section.displayName)
+    }
+
     @Test("Each section adds only its own kind of definition", arguments: StructureSection.allCases)
     func addStaysInItsSection(section: StructureSection) {
         let editor = makeEditor(type: .postgresql)

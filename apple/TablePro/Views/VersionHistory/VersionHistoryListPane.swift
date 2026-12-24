@@ -14,6 +14,7 @@ internal struct VersionHistoryListPane: View {
                 FieldDrivenListSection(id: section.id, title: section.title, items: section.entries)
             },
             selection: selectionBinding,
+            accessibilityLabel: String(localized: "History"),
             rowHeight: 44,
             menuItems: { ids in menuItems(for: ids) },
             acceptsFocus: true,

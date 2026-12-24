@@ -88,7 +88,7 @@ extension FilterBarConfiguration {
         guard missing.count > 1 else {
             return String(format: String(localized: "%1$@ (no column “%2$@”)"), preset.name, first)
         }
-        return String(format: String(localized: "%1$@ (%2$d missing columns)"), preset.name, missing.count)
+        return String.localizedStringWithFormat(String(localized: "%1$@ (%2$d missing columns)"), preset.name, missing.count)
     }
 
     private func missingColumns(of preset: FilterPreset) -> Set<String> {

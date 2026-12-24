@@ -48,7 +48,7 @@ internal enum InspectorSubject: Equatable {
                 position.total.formatted(.number)
             )
         case .multipleRows(_, let count):
-            return String(format: String(localized: "%d rows selected"), count)
+            return String.localizedStringWithFormat(String(localized: "%d rows selected"), count)
         case .definition(_, let section, let table):
             guard let table else { return Self.kindName(section) }
             return Self.kindName(section, of: table)

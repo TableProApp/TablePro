@@ -37,6 +37,7 @@ struct KeyboardSettingsView: View {
                     }
                 }
             }
+            .accessibilityLabel(String(localized: "Keyboard Shortcuts"))
             .contextMenu(forSelectionType: ShortcutAction.self) { actions in
                 if let action = actions.first {
                     rowMenu(for: action, in: settings)

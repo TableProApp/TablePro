@@ -65,6 +65,7 @@ struct MCPTokenListView: View {
                     .tag(token.id)
                 }
             }
+            .accessibilityLabel(String(localized: "Tokens"))
             .accessibilityIdentifier("mcp-tokens-list")
             .contextMenu(forSelectionType: UUID.self) { ids in
                 menu(for: ids)

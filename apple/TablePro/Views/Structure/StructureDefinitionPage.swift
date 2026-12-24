@@ -238,11 +238,11 @@ enum StructureSectionWording {
     static func count(_ count: Int, of section: StructureSection) -> String {
         switch (section, count) {
         case (.columns, 1): String(localized: "1 column")
-        case (.columns, _): String(format: String(localized: "%lld columns"), Int64(count))
+        case (.columns, _): String.localizedStringWithFormat(String(localized: "%lld columns"), Int64(count))
         case (.indexes, 1): String(localized: "1 index")
         case (.indexes, _): String(format: String(localized: "%lld indexes"), Int64(count))
         case (.foreignKeys, 1): String(localized: "1 foreign key")
-        case (.foreignKeys, _): String(format: String(localized: "%lld foreign keys"), Int64(count))
+        case (.foreignKeys, _): String.localizedStringWithFormat(String(localized: "%lld foreign keys"), Int64(count))
         case (.checkConstraints, 1): String(localized: "1 check constraint")
         case (.checkConstraints, _): String(format: String(localized: "%lld check constraints"), Int64(count))
         }

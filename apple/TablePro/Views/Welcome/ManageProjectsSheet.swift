@@ -80,6 +80,7 @@ internal struct ManageProjectsSheet: View {
                 model.move(fromOffsets: source, toOffset: destination)
             }
         }
+        .accessibilityLabel(String(localized: "Projects"))
         .contextMenu(forSelectionType: UUID.self) { ids in
             menu(for: ids)
         } primaryAction: { ids in

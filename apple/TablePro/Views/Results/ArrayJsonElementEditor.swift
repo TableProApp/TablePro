@@ -44,6 +44,7 @@ internal struct ArrayJsonElementEditor: View {
             }
         }
         .listStyle(.plain)
+        .accessibilityLabel(String(localized: "Values"))
         .frame(height: Self.listHeight)
         .overlay {
             if rows.isEmpty {

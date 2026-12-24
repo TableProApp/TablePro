@@ -106,6 +106,7 @@ struct PrincipalListPane: View {
             }
             .width(min: 44, ideal: 52, max: 64)
         }
+        .accessibilityLabel(String(localized: "Users & Roles"))
     }
 
     @ViewBuilder

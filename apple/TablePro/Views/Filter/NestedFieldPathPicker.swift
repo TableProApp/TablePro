@@ -72,6 +72,7 @@ struct NestedFieldPathPicker: View {
             }
         }
         .listStyle(.inset)
+        .accessibilityLabel(String(localized: "Nested field path"))
         .frame(height: listHeight)
     }
 

@@ -162,6 +162,7 @@ struct DatabaseSwitcherList: View {
         FieldDrivenList(
             sections: listSections,
             selection: $viewModel.selectedDatabases,
+            accessibilityLabel: containerNamePlural,
             allowsMultipleSelection: commands != nil,
             onPrimaryAction: { name in
                 viewModel.selectedDatabase = name

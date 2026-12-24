@@ -18,6 +18,15 @@ internal final class ToolbarSwitcherPresenter {
         case container(ContainerSwitchTarget?)
         // Keyed by tab, so asking to move another tab replaces the picker instead of closing it.
         case moveTab(UUID)
+
+        internal var title: String {
+            switch self {
+            case .connection: String(localized: "Switch Connection")
+            case .container(.schema): String(localized: "Switch Schema")
+            case .container: String(localized: "Switch Database")
+            case .moveTab: String(localized: "Move Tab to Connection")
+            }
+        }
     }
 
     private var presentedSubject: Subject?
@@ -77,7 +86,8 @@ internal final class ToolbarSwitcherPresenter {
         let dismissPanel: () -> Void = { [weak self] in self?.panelController.dismiss() }
         panelController.present(
             content(dismissPanel).quickSwitcherSurface(cornerRadius: QuickSwitcherMetrics.cornerRadius),
-            over: window
+            over: window,
+            title: subject.title
         )
     }
 

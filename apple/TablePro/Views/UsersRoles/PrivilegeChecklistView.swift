@@ -54,8 +54,8 @@ struct PrivilegeChecklistView: View {
         if let scope = viewModel.singleSelectedScope {
             return scope.displayPath
         }
-        return String(
-            format: String(localized: "%lld objects selected"),
+        return String.localizedStringWithFormat(
+            String(localized: "%lld objects selected"),
             viewModel.selectedScopes.count
         )
     }
@@ -141,6 +141,7 @@ struct PrivilegeChecklistView: View {
                 }
             }
             .tableStyle(.inset)
+            .accessibilityLabel(String(localized: "Privileges"))
             .alternatingRowBackgroundsCompat()
             .accessibilityIdentifier("usersroles-privilege-table")
         } else {
@@ -154,6 +155,7 @@ struct PrivilegeChecklistView: View {
                 }
             }
             .tableStyle(.inset)
+            .accessibilityLabel(String(localized: "Privileges"))
             .accessibilityIdentifier("usersroles-privilege-table")
         }
     }

@@ -35,6 +35,7 @@ internal final class TreeOutlineView: SidebarOutlineView {
         outlineView.allowsEmptySelection = true
         outlineView.autosaveExpandedItems = false
         outlineView.setAccessibilityIdentifier("tree-outline")
+        outlineView.setAccessibilityLabel(String(localized: "Tree"))
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("TreeOutlineColumn"))
         column.resizingMask = .autoresizingMask

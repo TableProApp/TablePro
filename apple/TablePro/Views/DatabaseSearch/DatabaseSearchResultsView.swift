@@ -82,6 +82,7 @@ internal struct DatabaseSearchResultsView: View {
             FieldDrivenList(
                 sections: sections,
                 selection: selectionBinding,
+                accessibilityLabel: String(localized: "Results"),
                 rowHeight: 40,
                 usesSourceListStyle: true,
                 onPrimaryAction: { id in act(on: id) },

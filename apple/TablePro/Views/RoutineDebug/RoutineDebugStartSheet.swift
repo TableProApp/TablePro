@@ -254,6 +254,7 @@ internal struct RoutineDebugStartSheet: View {
             }
             .width(56)
         }
+        .accessibilityLabel(String(localized: "Parameters"))
         .frame(height: min(CGFloat(model.arguments.count) * 28 + 32, 220))
     }
 

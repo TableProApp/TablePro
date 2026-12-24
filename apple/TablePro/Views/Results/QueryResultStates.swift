@@ -68,9 +68,9 @@ enum QueryResultStates {
         case (1, let duration?):
             return String(format: String(localized: "1 row changed in %@."), duration)
         case (_, nil):
-            return String(format: String(localized: "%lld rows changed."), Int64(rowsAffected))
+            return String.localizedStringWithFormat(String(localized: "%lld rows changed."), Int64(rowsAffected))
         case (_, let duration?):
-            return String(format: String(localized: "%1$lld rows changed in %2$@."), Int64(rowsAffected), duration)
+            return String.localizedStringWithFormat(String(localized: "%1$lld rows changed in %2$@."), Int64(rowsAffected), duration)
         }
     }
 }

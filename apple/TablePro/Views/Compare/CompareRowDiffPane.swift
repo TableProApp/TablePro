@@ -232,8 +232,8 @@ internal struct CompareRowDiffPane: View {
             }
             if summary.skippedNullKeyCount > 0 {
                 notice(
-                    String(
-                        format: String(
+                    String.localizedStringWithFormat(
+                        String(
                             localized: "%d rows hold NULL in a key column and were left out. Choose a key with no NULLs to compare them."
                         ),
                         summary.skippedNullKeyCount
@@ -243,8 +243,8 @@ internal struct CompareRowDiffPane: View {
             }
             if summary.conflictCount > 0 {
                 notice(
-                    String(
-                        format: String(
+                    String.localizedStringWithFormat(
+                        String(
                             localized: "%d rows exist on the other side outside its filter. They are never written. Widen the filter to sync them."
                         ),
                         summary.conflictCount
@@ -254,8 +254,8 @@ internal struct CompareRowDiffPane: View {
             }
             if filter == .same || filter == .all, summary.identicalCount > summary.identicalEntries.count {
                 notice(
-                    String(
-                        format: String(localized: "%1$d rows match. The first %2$d are listed."),
+                    String.localizedStringWithFormat(
+                        String(localized: "%1$d rows match. The first %2$d are listed."),
                         summary.identicalCount, summary.identicalEntries.count
                     ),
                     systemImage: "info.circle.fill"

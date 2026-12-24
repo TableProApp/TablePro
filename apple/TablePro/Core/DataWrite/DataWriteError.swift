@@ -65,24 +65,24 @@ enum DataWriteError: LocalizedError, Equatable {
                 engine
             )
         case .tooManyRowsAffected(let table, let expected, let actual):
-            return String(
-                format: String(
+            return String.localizedStringWithFormat(
+                String(
                     localized: "A statement on “%1$@” matched %2$d rows instead of %3$d, so nothing was saved."
                 ),
                 table, actual, expected
             )
         case .rowsNoLongerMatch(let table, let expected, let actual),
              .keyNoLongerMatchesOneRow(let table, let expected, let actual):
-            return String(
-                format: String(
+            return String.localizedStringWithFormat(
+                String(
                     localized: "A statement on “%1$@” matched %2$d rows instead of %3$d, so nothing was saved."
                 ),
                 table, actual, expected
             )
         case .tooManyRowsAffectedUnrecoverable(let table, let expected, let actual),
              .tooManyRowsAffectedInSessionTransaction(let table, let expected, let actual):
-            return String(
-                format: String(
+            return String.localizedStringWithFormat(
+                String(
                     localized: "A statement on “%1$@” matched %2$d rows instead of %3$d."
                 ),
                 table, actual, expected

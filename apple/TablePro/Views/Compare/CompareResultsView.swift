@@ -120,6 +120,7 @@ internal struct CompareResultsView: View {
                     }
                 }
             }
+            .accessibilityLabel(String(localized: "Objects"))
             .contextMenu(forSelectionType: CompareResultRow.ID.self) { selection in
                 inclusionCommands(for: selection, groups: selectableGroups)
             }
@@ -136,6 +137,7 @@ internal struct CompareResultsView: View {
                     SwiftUI.TableRow(row)
                 }
             }
+            .accessibilityLabel(String(localized: "Objects"))
             .contextMenu(forSelectionType: CompareResultRow.ID.self) { selection in
                 inclusionCommands(for: selection, groups: selectableGroups)
             }

@@ -90,18 +90,18 @@ internal extension CompareSyncSession {
         }
         guard result.failedCount > 0 else { return }
         if result.rolledBack {
-            errorMessage = String(
-                format: String(localized: "%d statements failed, so the run was rolled back and %@ is unchanged."),
+            errorMessage = String.localizedStringWithFormat(
+                String(localized: "%d statements failed, so the run was rolled back and %@ is unchanged."),
                 result.failedCount, target.qualifiedDescription
             )
         } else if result.joinedSessionTransaction != nil {
-            errorMessage = String(
-                format: String(localized: "%d statements failed. What already ran is pending in the transaction on this connection."),
+            errorMessage = String.localizedStringWithFormat(
+                String(localized: "%d statements failed. What already ran is pending in the transaction on this connection."),
                 result.failedCount
             )
         } else {
-            errorMessage = String(
-                format: String(
+            errorMessage = String.localizedStringWithFormat(
+                String(
                     localized: "%d statements failed. What already ran stays applied. Compare again to see where the target stands."
                 ),
                 result.failedCount

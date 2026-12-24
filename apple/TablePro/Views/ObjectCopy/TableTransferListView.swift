@@ -27,6 +27,7 @@ internal struct TableTransferListView: View {
             CheckableObjectList(
                 searchText: $transfer.searchText,
                 searchPrompt: String(localized: "Search"),
+                listLabel: String(localized: "Tables"),
                 items: transfer.filteredTables,
                 isChecked: { $0.isSelected },
                 setChecked: { table, isTicked in

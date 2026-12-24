@@ -45,7 +45,7 @@ internal enum ToolbarContextResolver {
         }
         return changeCount == 1
             ? String(localized: "Save 1 Change")
-            : String(format: String(localized: "Save %lld Changes"), Int64(changeCount))
+            : String.localizedStringWithFormat(String(localized: "Save %lld Changes"), Int64(changeCount))
     }
 
     // The one prominent action. A dirty query file does not take Run's place: Save is on Command-S either way, and Run is

@@ -104,6 +104,7 @@ internal struct DatabaseSearchTableListView: View {
             }
         }
         .listStyle(.inset)
+        .accessibilityLabel(String(localized: "Tables to Search"))
         .accessibilityIdentifier("database-search-tables")
     }
 

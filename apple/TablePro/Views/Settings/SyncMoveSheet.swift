@@ -320,7 +320,7 @@ struct SyncMoveSheet: View {
     private static func recordsLine(_ count: UInt64) -> String {
         count == 1
             ? String(localized: "1 item goes up.")
-            : String(format: String(localized: "%lld items go up."), Int64(clamping: count))
+            : String.localizedStringWithFormat(String(localized: "%lld items go up."), Int64(clamping: count))
     }
 
     private static func secretsLine(_ count: UInt64) -> String {
@@ -341,7 +341,7 @@ struct SyncMoveSheet: View {
     private static func turnedOffLine(_ count: UInt64) -> String {
         count == 1
             ? String(localized: "1 item in a category you turned off stays on this Mac.")
-            : String(format: String(localized: "%lld items in categories you turned off stay on this Mac."), Int64(clamping: count))
+            : String.localizedStringWithFormat(String(localized: "%lld items in categories you turned off stay on this Mac."), Int64(clamping: count))
     }
 
     // Recovery key setup and device approval come before the first upload (core ADR 0055, PersonalSyncProvider).

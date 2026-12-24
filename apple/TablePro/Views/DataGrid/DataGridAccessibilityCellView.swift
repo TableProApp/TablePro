@@ -285,8 +285,8 @@ extension DataGridViewController {
         guard selection.hasMultipleCells, let rect = selection.boundingRectangle else {
             return String(localized: "Cell selection cleared")
         }
-        return String(
-            format: String(localized: "%d cells selected, rows %d to %d, columns %d to %d"),
+        return String.localizedStringWithFormat(
+            String(localized: "%d cells selected, rows %d to %d, columns %d to %d"),
             selection.uniqueCellCount,
             rect.rows.lowerBound + 1,
             rect.rows.upperBound + 1,

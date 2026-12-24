@@ -12,6 +12,7 @@ struct ChooserSection<Item: Identifiable>: Identifiable {
 struct ChooserList<Item: Identifiable, Row: View, Menu: View>: View {
     let sections: [ChooserSection<Item>]
     @Binding var selection: Item.ID?
+    let accessibilityLabel: String
     // Bumped by the owner for each new search, so a refilter of the same search keeps a mouse scroll.
     var search = 0
     var visibleRows = ChooserMetrics.maximumVisibleRows
@@ -36,6 +37,7 @@ struct ChooserList<Item: Identifiable, Row: View, Menu: View>: View {
                 }
             }
             .listStyle(.inset)
+            .accessibilityLabel(accessibilityLabel)
             // The list fills the chooser's glass, as a list fills a glass sidebar.
             .splitItemGlassBackground()
             // The field owns the keyboard for the chooser's whole life; a click selects without taking it.
@@ -90,6 +92,7 @@ extension ChooserList where Menu == EmptyView {
     init(
         sections: [ChooserSection<Item>],
         selection: Binding<Item.ID?>,
+        accessibilityLabel: String,
         search: Int = 0,
         visibleRows: Int = ChooserMetrics.maximumVisibleRows,
         onCommit: ((Item) -> Void)? = nil,
@@ -98,6 +101,7 @@ extension ChooserList where Menu == EmptyView {
         self.init(
             sections: sections,
             selection: selection,
+            accessibilityLabel: accessibilityLabel,
             search: search,
             visibleRows: visibleRows,
             onCommit: onCommit,

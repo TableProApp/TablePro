@@ -63,6 +63,7 @@ struct JumpHostSections<HostRow: ViewModifier>: View {
             entries: hops,
             selection: $selection,
             identifier: identifier,
+            accessibilityLabel: String(localized: "Jump Hosts"),
             addHelp: String(localized: "Add Jump Host"),
             removeHelp: String(localized: "Remove the selected jump hosts"),
             onAdd: onAdd,

@@ -172,7 +172,7 @@ struct JSONNodeRowView: View {
             punctuation(open)
             Text(count == 1
                 ? String(localized: "1 item")
-                : String(format: String(localized: "%d items"), count))
+                : String.localizedStringWithFormat(String(localized: "%d items"), count))
                 .font(.caption)
                 .foregroundStyle(JSONRowColors.placeholder)
             punctuation(close + (row.needsComma ? "," : ""))

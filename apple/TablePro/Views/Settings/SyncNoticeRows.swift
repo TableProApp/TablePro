@@ -311,8 +311,8 @@ struct SyncNewIdentityNotice: View {
     private static func unsentMessage(_ plan: NewIdentityPlanInfo) -> String {
         plan.unsent == 1
             ? String(localized: "1 change here was never uploaded to the earlier account.")
-            : String(
-                format: String(localized: "%lld changes here were never uploaded to the earlier account."),
+            : String.localizedStringWithFormat(
+                String(localized: "%lld changes here were never uploaded to the earlier account."),
                 Int64(clamping: plan.unsent)
             )
     }

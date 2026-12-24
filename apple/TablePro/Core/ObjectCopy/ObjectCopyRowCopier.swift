@@ -250,8 +250,8 @@ internal struct ObjectCopyRowCopier: Sendable {
     // column's type.
     private func aligned(_ row: [PluginCellValue]) throws -> [PluginCellValue] {
         guard row.count == step.columns.count else {
-            throw ObjectCopyError.refused(String(
-                format: String(localized: "%1$@ returned %2$lld values for %3$lld columns."),
+            throw ObjectCopyError.refused(String.localizedStringWithFormat(
+                String(localized: "%1$@ returned %2$lld values for %3$lld columns."),
                 step.selection.qualifiedName, row.count, step.columns.count
             ))
         }

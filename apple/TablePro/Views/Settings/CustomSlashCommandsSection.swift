@@ -27,6 +27,7 @@ struct SlashCommandsPage: View {
                     .accessibilityIdentifier("slash-command-\(command.id.uuidString)")
                 }
             }
+            .accessibilityLabel(String(localized: "Slash Commands"))
             .accessibilityIdentifier("slash-commands-list")
             .settingsListCommands(
                 selection: selection,

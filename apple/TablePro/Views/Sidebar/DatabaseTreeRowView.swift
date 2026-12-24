@@ -19,7 +19,7 @@ enum DatabaseTreeRowLabel {
         let row = String(format: String(localized: "%@: %@"), String(localized: "Folder"), name)
         let count = memberCount == 1
             ? String(localized: "1 item")
-            : String(format: String(localized: "%lld items"), memberCount)
+            : String.localizedStringWithFormat(String(localized: "%lld items"), memberCount)
         return row + ", " + count
     }
 }
