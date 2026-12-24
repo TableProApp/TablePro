@@ -1,5 +1,6 @@
 import SwiftUI
 import TableProImport
+import TableProUIModels
 import UniformTypeIdentifiers
 
 internal struct WelcomePresentations: ViewModifier {
@@ -27,27 +28,10 @@ internal struct WelcomePresentations: ViewModifier {
                 }
             }
             .modifier(WelcomeLibraryAlerts(vm: vm))
-            .alert(
-                String(localized: "Couldn't Connect"),
-                isPresented: $vm.showConnectionError
-            ) {
-                if let recovery = vm.connectionErrorRecovery {
-                    Button(recovery.action.title) {
-                        vm.performConnectionErrorRecovery()
-                    }
-                    Button(String(localized: "Cancel"), role: .cancel) {
-                        vm.dismissConnectionError()
-                    }
-                } else {
-                    Button(String(localized: "OK"), role: .cancel) {
-                        vm.dismissConnectionError()
-                    }
-                }
-            } message: {
-                if let error = vm.connectionError {
-                    Text(verbatim: RevealedText(error).plainText)
-                }
-            }
+            .messageAlert(Binding(
+                get: { vm.showConnectionError ? WelcomeAlerts.connectionFailure(vm) : nil },
+                set: { if $0 == nil { vm.dismissConnectionError() } }
+            ))
             .fileImporter(
                 isPresented: $vm.showImportFilePanel,
                 allowedContentTypes: [.tableproConnectionShare],
@@ -57,7 +41,10 @@ internal struct WelcomePresentations: ViewModifier {
                     vm.activeSheet = .importFile(url)
                 }
             }
-            .modifier(WelcomeImportResultAlert(vm: vm))
+            .messageAlert($vm.importOutcome) { outcome in
+                let result = ImportOutcomeMessage(outcome)
+                return .acknowledgement(result.title, message: result.message)
+            }
     }
 
     @ViewBuilder
@@ -114,62 +101,12 @@ private struct WelcomeDeletionAlerts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert(
-                vm.connectionsToDelete.count == 1
-                    ? String(localized: "Delete Connection")
-                    : String(format: String(localized: "Delete %d Connections"), vm.connectionsToDelete.count),
-                isPresented: $vm.showDeleteConfirmation
-            ) {
-                Button(String(localized: "Delete"), role: .destructive) {
-                    vm.deleteSelectedConnections()
-                }
-                Button(String(localized: "Cancel"), role: .cancel) {
-                    vm.connectionsToDelete = []
-                }
-            } message: {
-                deletionMessage
+            .messageAlert(isPresented: $vm.showDeleteConfirmation) {
+                WelcomeAlerts.deleteConnections(vm)
             }
-            .alert(
-                excludeTitle,
-                isPresented: $vm.showExcludeFromSyncConfirmation
-            ) {
-                Button(String(localized: "Exclude"), role: .destructive) {
-                    vm.confirmExcludeFromSync()
-                }
-                Button(String(localized: "Cancel"), role: .cancel) {
-                    vm.connectionsToExcludeFromSync = []
-                }
-            } message: {
-                Text(excludeMessage)
+            .messageAlert(isPresented: $vm.showExcludeFromSyncConfirmation) {
+                WelcomeAlerts.excludeFromSync(vm)
             }
-    }
-
-    private var excludeTitle: String {
-        vm.excludeFromSyncProvider == .tableproSync
-            ? String(localized: "Exclude from TablePro Sync?")
-            : String(localized: "Exclude from iCloud Sync?")
-    }
-
-    // On TablePro Sync each device keeps its passwords in its own items, so the other devices lose none.
-    private var excludeMessage: String {
-        vm.excludeFromSyncProvider == .tableproSync
-            ? String(localized: "It stays on this Mac and stops syncing to your other devices.")
-            : String(localized: "Saved passwords are removed from iCloud Keychain, and your other devices will need them entered again.")
-    }
-
-    @ViewBuilder
-    private var deletionMessage: some View {
-        if vm.connectionsToDelete.count == 1, let first = vm.connectionsToDelete.first {
-            if vm.pendingDeleteHasFavorites {
-                Text("Are you sure you want to delete \"\(first.name)\"? Saved queries linked to this connection will also be deleted.")
-            } else {
-                Text("Are you sure you want to delete \"\(first.name)\"?")
-            }
-        } else if vm.pendingDeleteHasFavorites {
-            Text("Are you sure you want to delete \(vm.connectionsToDelete.count) connections? Saved queries linked to these connections will also be deleted. This cannot be undone.")
-        } else {
-            Text("Are you sure you want to delete \(vm.connectionsToDelete.count) connections? This cannot be undone.")
-        }
     }
 }
 
@@ -178,55 +115,12 @@ private struct WelcomeLibraryAlerts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert(
-                String(localized: "Delete Group"),
-                isPresented: $vm.showDeleteGroupConfirmation
-            ) {
-                Button(String(localized: "Delete"), role: .destructive) {
-                    vm.confirmDeleteGroup()
-                }
-                Button(String(localized: "Cancel"), role: .cancel) {
-                    vm.groupToDelete = nil
-                }
-            } message: {
-                if let group = vm.groupToDelete {
-                    Text("Are you sure you want to delete the group \"\(group.name)\" and its subgroups? Their connections will be moved to the top level.")
-                }
-            }
-            .alert(
-                String(localized: "Change Not Saved"),
-                isPresented: Binding(
-                    get: { vm.libraryErrorMessage != nil },
-                    set: { if !$0 { vm.libraryErrorMessage = nil } }
-                )
-            ) {
-                Button(String(localized: "OK")) { vm.libraryErrorMessage = nil }
-            } message: {
-                if let message = vm.libraryErrorMessage {
-                    Text(message)
-                }
-            }
-    }
-}
-
-private struct WelcomeImportResultAlert: ViewModifier {
-    @ObservedObject var vm: WelcomeViewModel
-
-    func body(content: Content) -> some View {
-        let outcomeMessage = vm.importOutcome.map { ImportOutcomeMessage($0) }
-        return content
-            .alert(
-                outcomeMessage?.title ?? "",
-                isPresented: Binding(
-                    get: { vm.importOutcome != nil },
-                    set: { if !$0 { vm.importOutcome = nil } }
-                )
-            ) {
-                Button(String(localized: "OK")) { vm.importOutcome = nil }
-            } message: {
-                if let outcomeMessage {
-                    Text(verbatim: outcomeMessage.message)
-                }
+            .messageAlert(Binding(
+                get: { vm.showDeleteGroupConfirmation ? vm.groupToDelete.map { WelcomeAlerts.deleteGroup($0, vm) } : nil },
+                set: { if $0 == nil { vm.showDeleteGroupConfirmation = false } }
+            ))
+            .errorAlert($vm.libraryErrorMessage) { message in
+                ErrorPresentation(title: String(localized: "Couldn't Save the Change"), message: message)
             }
     }
 }

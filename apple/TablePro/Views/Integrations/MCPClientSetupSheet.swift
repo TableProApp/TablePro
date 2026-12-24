@@ -28,19 +28,15 @@ struct MCPClientSetupSheet: View {
         .task { await service.refresh() }
         // The sheet says "<Client> connected" from the client list, which updates only while a view polls it.
         .task { await manager.refreshClientsWhileShown() }
-        .confirmationDialog(
-            removeTitle,
-            isPresented: removeBinding,
-            titleVisibility: .visible,
-            presenting: removeCandidate
-        ) { row in
-            Button(String(localized: "Remove"), role: .destructive) {
+        .messageAlert($removeCandidate) { row in
+            .command(
+                String(format: String(localized: "Remove TablePro from “%@”?"), row.name),
+                message: removeMessage(for: row),
+                verb: String(localized: "Remove")
+            ) {
                 selection = row.id
                 Task { await service.remove(row.id) }
             }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { row in
-            Text(verbatim: removeMessage(for: row))
         }
     }
 
@@ -271,11 +267,6 @@ struct MCPClientSetupSheet: View {
         }
     }
 
-    private var removeTitle: String {
-        guard let row = removeCandidate else { return "" }
-        return String(format: String(localized: "Remove TablePro from %@?"), row.name)
-    }
-
     private func removeMessage(for row: MCPClientRow) -> String {
         if row.removeRoute == .file, let file = row.configFileName {
             return String(
@@ -286,17 +277,6 @@ struct MCPClientSetupSheet: View {
             )
         }
         return String(format: String(localized: "%@ stops reaching your databases through TablePro."), row.name)
-    }
-
-    private var removeBinding: Binding<Bool> {
-        Binding(
-            get: { removeCandidate != nil },
-            set: { isPresented in
-                if !isPresented {
-                    removeCandidate = nil
-                }
-            }
-        )
     }
 }
 

@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import TableProHTTP
+import TableProUIModels
 
 internal struct AccountRemote<Value: Equatable>: Equatable {
     var value: Value?
@@ -15,6 +16,10 @@ internal struct AccountActionFailure: Equatable, Identifiable {
     var offersRetry = false
 
     var id: String { title + message }
+
+    var presentation: ErrorPresentation {
+        ErrorPresentation(title: title, message: message, actions: offersRetry ? [.retry] : [])
+    }
 }
 
 internal struct AccountSignOutConfirmation: Equatable {

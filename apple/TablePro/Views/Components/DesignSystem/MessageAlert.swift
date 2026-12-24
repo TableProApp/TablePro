@@ -11,23 +11,24 @@ import TableProUIModels
 // `AlertHelper` as a sheet on the view's own window. SwiftUI's `.alert` binds Return and Escape by role and leaves the
 // caution badge to `DialogSeverity`, so the same question looked and keyed differently by which code path asked it.
 struct MessageAlertRequest: Identifiable {
-    // A failure is known by its words, so a binding that rebuilds the request on every read still shows it once.
+    // A request is known by its words unless it names itself, so a binding that rebuilds it on every read still shows it
+    // once.
     let id: String
     let content: AlertContent?
     let failure: ErrorPresentation?
     let respond: @MainActor (AlertResult) -> Void
     let perform: @MainActor (RecoveryAction) -> Void
 
-    // A command the person chose: the verb keeps Return.
-    // `id` names the question for a binding that rebuilds the request on every read.
+    // A command the person chose: the verb keeps Return. `cancel` words the way out where "Cancel" would be unclear.
     static func command(
         _ title: String,
         message: String = "",
         verb: String,
-        id: String = UUID().uuidString,
+        cancel: String? = nil,
+        id: String? = nil,
         onConfirm: @escaping @MainActor () -> Void
     ) -> MessageAlertRequest {
-        decision(AlertContent(title: title, message: message, kind: .command(verb)), id: id, onConfirm: onConfirm)
+        decision(AlertContent(title: title, message: message, kind: .command(verb, cancel: cancel)), id: id, onConfirm: onConfirm)
     }
 
     // A loss the person did not choose: the verb is red and takes no key.
@@ -35,7 +36,7 @@ struct MessageAlertRequest: Identifiable {
         _ title: String,
         message: String = "",
         verb: String,
-        id: String = UUID().uuidString,
+        id: String? = nil,
         onConfirm: @escaping @MainActor () -> Void
     ) -> MessageAlertRequest {
         decision(AlertContent(title: title, message: message, kind: .loss(verb)), id: id, onConfirm: onConfirm)
@@ -43,19 +44,33 @@ struct MessageAlertRequest: Identifiable {
 
     static func decision(
         _ content: AlertContent,
-        id: String = UUID().uuidString,
+        id: String? = nil,
         onConfirm: @escaping @MainActor () -> Void
     ) -> MessageAlertRequest {
+        answered(content, id: id) { result in
+            guard result.answer == 0 else { return }
+            onConfirm()
+        }
+    }
+
+    // For a question whose Cancel does something too.
+    static func answered(
+        _ content: AlertContent,
+        id: String? = nil,
+        respond: @escaping @MainActor (AlertResult) -> Void
+    ) -> MessageAlertRequest {
         MessageAlertRequest(
-            id: id,
+            id: id ?? "question\n\(content.title)\n\(content.message)",
             content: content,
             failure: nil,
-            respond: { result in
-                guard result.answer == 0 else { return }
-                onConfirm()
-            },
+            respond: respond,
             perform: { _ in }
         )
+    }
+
+    // An outcome to read, neither a question nor a failure.
+    static func acknowledgement(_ title: String, message: String) -> MessageAlertRequest {
+        answered(AlertContent(title: title, message: message, kind: .acknowledge(), style: .informational)) { _ in }
     }
 
     static func failure(
@@ -77,12 +92,40 @@ extension View {
         modifier(MessageAlertModifier(request: request))
     }
 
+    // A question about what a binding holds; answering it either way clears the binding.
+    func messageAlert<Item>(
+        _ item: Binding<Item?>,
+        request: @escaping @MainActor (Item) -> MessageAlertRequest
+    ) -> some View {
+        messageAlert(Binding(
+            get: { item.wrappedValue.map(request) },
+            set: { if $0 == nil { item.wrappedValue = nil } }
+        ))
+    }
+
+    func messageAlert(
+        isPresented: Binding<Bool>,
+        request: @escaping @MainActor () -> MessageAlertRequest
+    ) -> some View {
+        messageAlert(Binding(
+            get: { isPresented.wrappedValue ? request() : nil },
+            set: { if $0 == nil { isPresented.wrappedValue = false } }
+        ))
+    }
+
     // A failure shown as the app's one failure alert: its fix as a button, codes under Show Details.
     func errorAlert(_ presentation: Binding<ErrorPresentation?>) -> some View {
         messageAlert(Binding(
             get: { presentation.wrappedValue.map { MessageAlertRequest.failure($0) } },
             set: { if $0 == nil { presentation.wrappedValue = nil } }
         ))
+    }
+
+    func errorAlert<Failure>(
+        _ failure: Binding<Failure?>,
+        presentation: @escaping @MainActor (Failure) -> ErrorPresentation
+    ) -> some View {
+        messageAlert(failure) { .failure(presentation($0)) }
     }
 }
 
@@ -103,12 +146,20 @@ private struct MessageAlertModifier: ViewModifier {
                     }
                 }
             }
+            // As SwiftUI's own alerts do, one ends with its question: the owner took it back, or the view that asked is gone.
             .onChange(of: request?.id) { id in
-                if id == nil { host.presentedId = nil }
+                if id == nil {
+                    host.presentedId = nil
+                    host.takeBack()
+                }
                 if host.window != nil { present() }
             }
             .onAppear {
                 if host.window != nil { present() }
+            }
+            .onDisappear {
+                host.presentedId = nil
+                host.end()
             }
     }
 
@@ -120,7 +171,7 @@ private struct MessageAlertModifier: ViewModifier {
         }
         if let failure = request.failure {
             let errorAlert = ErrorAlert(failure)
-            AlertHelper.present(errorAlert.alert, in: host.window) { response in
+            host.show(errorAlert.alert) { response in
                 clear()
                 if let action = errorAlert.action(for: response) { request.perform(action) }
             }
@@ -131,7 +182,7 @@ private struct MessageAlertModifier: ViewModifier {
             return
         }
         let alert = AlertHelper.makeAlert(content)
-        AlertHelper.present(alert, in: host.window) { response in
+        host.show(alert) { response in
             clear()
             request.respond(AlertHelper.result(of: alert, kind: content.kind, response: response))
         }
@@ -143,4 +194,26 @@ private struct MessageAlertModifier: ViewModifier {
 private final class MessageAlertHost {
     weak var window: NSWindow?
     var presentedId: String?
+    private weak var alert: NSAlert?
+    private weak var takenBack: NSAlert?
+
+    func show(_ alert: NSAlert, answer: @escaping @MainActor (NSApplication.ModalResponse) -> Void) {
+        self.alert = alert
+        AlertHelper.present(alert, in: window) { [self] response in
+            if self.alert === alert { self.alert = nil }
+            guard takenBack !== alert else { return }
+            answer(response)
+        }
+    }
+
+    // Nobody waits for the answer, so none is given.
+    func takeBack() {
+        takenBack = alert
+        end()
+    }
+
+    // Answered as Cancel, withdrawn.
+    func end() {
+        if let alert { AlertHelper.withdraw(alert) }
+    }
 }

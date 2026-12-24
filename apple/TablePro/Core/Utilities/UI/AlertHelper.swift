@@ -243,7 +243,7 @@ final class AlertHelper {
     }
 
     static func infoAlert(title: String, message: String) -> NSAlert {
-        makeAlert(AlertContent(title: title, message: message, kind: .acknowledge, style: .informational))
+        makeAlert(AlertContent(title: title, message: message, kind: .acknowledge(), style: .informational))
     }
 
     // MARK: - Approvals

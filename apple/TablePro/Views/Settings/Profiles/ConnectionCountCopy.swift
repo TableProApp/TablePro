@@ -114,18 +114,10 @@ extension View {
         _ pending: Binding<PendingProfileDeletion?>,
         onDelete: @escaping (PendingProfileDeletion) -> Void
     ) -> some View {
-        alert(
-            pending.wrappedValue?.title ?? "",
-            isPresented: Binding(
-                get: { pending.wrappedValue != nil },
-                set: { if !$0 { pending.wrappedValue = nil } }
-            ),
-            presenting: pending.wrappedValue
-        ) { item in
-            Button(String(localized: "Delete"), role: .destructive) { onDelete(item) }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { item in
-            Text(verbatim: item.message)
+        messageAlert(pending) { item in
+            .command(item.title, message: item.message, verb: String(localized: "Delete")) {
+                onDelete(item)
+            }
         }
     }
 }

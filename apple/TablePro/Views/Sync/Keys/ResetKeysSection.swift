@@ -78,55 +78,26 @@ private struct ResetKeysRows: View {
         .sheet(item: $model.cancelsWithRecoveryKey) { request in
             ResetCancelSheet(model: model, reset: request.reset)
         }
-        .confirmationDialog(
-            activationTitle,
-            isPresented: Binding(
-                get: { model.pendingActivation != nil },
-                set: { if !$0 { model.pendingActivation = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: model.pendingActivation
-        ) { reset in
-            Button(String(localized: "Finish Reset"), role: reset.kind == .startEmpty ? .destructive : nil) {
+        .messageAlert($model.pendingActivation) { [model] reset in
+            .command(activationTitle(reset), message: activationMessage(reset), verb: String(localized: "Finish Reset")) {
                 Task { await model.activate(reset) }
             }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { reset in
-            Text(activationMessage(reset))
         }
-        .confirmationDialog(
-            String(localized: "Stop the Reset?"),
-            isPresented: Binding(
-                get: { model.pendingCancel != nil },
-                set: { if !$0 { model.pendingCancel = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: model.pendingCancel
-        ) { reset in
-            Button(String(localized: "Stop Reset"), role: .destructive) { Task { await model.cancel(reset) } }
-            Button(String(localized: "Keep Waiting"), role: .cancel) {}
-        } message: { reset in
-            Text(reset.mine
-                ? String(localized: "Your keys stay as they are, and the new recovery key you saved for this reset won't work.")
-                : String(localized: "Your keys stay as they are. The device that asked for the reset can ask again."))
+        .messageAlert($model.pendingCancel) { [model] reset in
+            .command(
+                String(localized: "Stop the Reset?"),
+                message: reset.mine
+                    ? String(localized: "Your keys stay as they are, and the new recovery key you saved for this reset won't work.")
+                    : String(localized: "Your keys stay as they are. The device that asked for the reset can ask again."),
+                verb: String(localized: "Stop Reset"),
+                cancel: String(localized: "Keep Waiting")
+            ) {
+                Task { await model.cancel(reset) }
+            }
         }
-        .alert(
-            model.failure?.title ?? "",
-            isPresented: Binding(get: { model.failure != nil }, set: { if !$0 { model.failure = nil } }),
-            presenting: model.failure
-        ) { _ in
-            Button(String(localized: "OK")) {}
-        } message: { failure in
-            Text(failure.message)
-        }
-        .alert(
-            model.teamsWaiting?.title ?? "",
-            isPresented: Binding(get: { model.teamsWaiting != nil }, set: { if !$0 { model.teamsWaiting = nil } }),
-            presenting: model.teamsWaiting
-        ) { _ in
-            Button(String(localized: "OK")) {}
-        } message: { note in
-            Text(note.message)
+        .errorAlert($model.failure) { $0.presentation }
+        .messageAlert($model.teamsWaiting) { note in
+            .acknowledgement(note.title, message: note.message)
         }
     }
 
@@ -202,8 +173,8 @@ private struct ResetKeysRows: View {
         )
     }
 
-    private var activationTitle: String {
-        model.pendingActivation?.kind == .startEmpty
+    private func activationTitle(_ reset: PendingResetInfo) -> String {
+        reset.kind == .startEmpty
             ? String(localized: "Finish the Reset and Start Empty?")
             : String(localized: "Finish the Reset?")
     }

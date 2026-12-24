@@ -283,20 +283,15 @@ struct SyncNewIdentityNotice: View {
             }
         }
         .task { await model.readPlan() }
-        .alert(
-            String(localized: "Start Empty?"),
-            isPresented: Binding(
-                get: { model.pendingStartEmpty != nil },
-                set: { if !$0 { model.pendingStartEmpty = nil } }
-            ),
-            presenting: model.pendingStartEmpty
-        ) { plan in
-            Button(String(localized: "Start Empty"), role: .destructive) {
+        // Changes that never went up go with the account, which the person did not choose: red, and no Return.
+        .messageAlert($model.pendingStartEmpty) { [model] plan in
+            .loss(
+                String(localized: "Start Empty?"),
+                message: Self.startEmptyMessage(plan),
+                verb: String(localized: "Start Empty")
+            ) {
                 Task { await model.choose(.startEmpty, for: plan) }
             }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { plan in
-            Text(Self.startEmptyMessage(plan))
         }
     }
 

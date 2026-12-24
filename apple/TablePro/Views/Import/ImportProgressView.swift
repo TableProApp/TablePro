@@ -24,30 +24,45 @@ struct ImportStopButton: View {
             .disabled(service.stopPhase != .running)
             .keyboardShortcut(.cancelAction)
             .secondaryActionStyle()
-            .alert(String(localized: "Stop Import?"), isPresented: questionPresented, presenting: service.stopQuestion) { question in
-                if question.ledger.canChooseCommit {
-                    Button(String(localized: "Stop and Roll Back"), role: .destructive) {
-                        service.answerStop(.rollBack, generation: question.generation)
-                    }
-                    Button(String(localized: "Stop and Commit")) {
-                        service.answerStop(.commit, generation: question.generation)
-                    }
-                } else {
-                    Button(String(localized: "Stop Import"), role: .destructive) {
-                        service.answerStop(.rollBack, generation: question.generation)
-                    }
-                }
-                Button(String(localized: "Cancel"), role: .cancel) {
-                    service.answerStop(nil, generation: question.generation)
-                }
-            } message: { question in
-                Text(question.ledger.question)
+            .messageAlert(Binding(get: { service.stopQuestion }, set: { _ in })) { question in
+                Self.request(
+                    for: question,
+                    answer: { service.answerStop($0, generation: question.generation) },
+                    abandon: { service.stopUnansweredQuestion() }
+                )
             }
             .onDisappear { service.stopUnansweredQuestion() }
     }
 
-    private var questionPresented: Binding<Bool> {
-        Binding(get: { service.stopQuestion != nil }, set: { _ in })
+    // Each pause asks anew, even in the same words, so the generation names the request. An alert that goes away with
+    // its sheet reads as Cancel, and Cancel resumes the import nobody watches any more, so that one stops it instead.
+    static func request(
+        for question: ImportStopQuestion,
+        answer: @escaping @MainActor (ImportStopChoice?) -> Void,
+        abandon: @escaping @MainActor () -> Void
+    ) -> MessageAlertRequest {
+        let choices: [ImportStopChoice] = question.ledger.canChooseCommit ? [.commit, .rollBack] : [.rollBack]
+        let content = AlertContent(
+            title: String(localized: "Stop Import?"),
+            message: question.ledger.question,
+            kind: kind(offersCommit: question.ledger.canChooseCommit)
+        )
+        return .answered(content, id: "stop-import-\(question.generation)") { result in
+            guard !result.withdrawn else {
+                abandon()
+                return
+            }
+            answer(result.answer.map { choices[$0] })
+        }
+    }
+
+    // Commit keeps part of a file and Roll Back loses what was imported, so neither is offered on Return.
+    private static func kind(offersCommit: Bool) -> AlertKind {
+        guard offersCommit else { return .command(String(localized: "Stop Import")) }
+        return .choice([
+            AlertChoice(String(localized: "Stop and Commit")),
+            AlertChoice(String(localized: "Stop and Roll Back"), isDestructive: true)
+        ])
     }
 
     private var buttonTitle: String {

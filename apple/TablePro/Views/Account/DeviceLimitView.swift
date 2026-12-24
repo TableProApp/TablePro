@@ -32,17 +32,14 @@ internal struct DeviceLimitView: View {
             if let step { step.resolved() } else { dismiss() }
         }
         .modifier(AccountKeysPresentations(model: model.keys, showsSheets: false))
-        .alert(
-            model.pendingRemoval.map { String(format: String(localized: "Remove “%@”?"), $0.name) } ?? "",
-            isPresented: Binding(get: { model.pendingRemoval != nil }, set: { if !$0 { model.pendingRemoval = nil } }),
-            presenting: model.pendingRemoval
-        ) { row in
-            Button(String(localized: "Remove"), role: .destructive) {
+        .messageAlert($model.pendingRemoval) { [model] row in
+            .command(
+                String(format: String(localized: "Remove “%@”?"), row.name),
+                message: String(localized: "TablePro on that device signs out the next time it checks your account, and this Mac takes its place."),
+                verb: String(localized: "Remove")
+            ) {
                 Task { await model.remove(row) }
             }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { _ in
-            Text("TablePro on that device signs out the next time it checks your account, and this Mac takes its place.")
         }
     }
 

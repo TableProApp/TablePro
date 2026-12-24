@@ -103,28 +103,22 @@ struct KeyboardSettingsView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-pane-keyboard")
-        .alert(
-            session.reassignment?.title ?? "",
-            isPresented: Binding(
-                get: { session.reassignment != nil },
-                set: { if !$0 { session.dismissReassignment() } }
-            ),
-            presenting: session.reassignment
-        ) { request in
-            Button(String(localized: "Reassign")) {
+        .messageAlert(Binding(
+            get: { session.reassignment },
+            set: { if $0 == nil { session.dismissReassignment() } }
+        )) { request in
+            .command(request.title, message: request.message, verb: String(localized: "Reassign")) {
                 session.confirm(request)
             }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { request in
-            Text(request.message)
         }
-        .alert(String(localized: "Restore Default Shortcuts?"), isPresented: $confirmsRestore) {
-            Button(String(localized: "Restore Defaults"), role: .destructive) {
+        .messageAlert(isPresented: $confirmsRestore) {
+            .command(
+                String(localized: "Restore Default Shortcuts?"),
+                message: String(localized: "Every shortcut you changed goes back to its default."),
+                verb: String(localized: "Restore Defaults")
+            ) {
                 keyboard.value = .default
             }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: {
-            Text(String(localized: "Every shortcut you changed goes back to its default."))
         }
         .onDisappear {
             session.reset()

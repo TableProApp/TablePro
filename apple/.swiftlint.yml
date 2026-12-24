@@ -362,6 +362,18 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "CKRecord.ID raises past 255 UTF-16 units. Go through SyncRecordMapper.recordID(type:id:in:), or CloudKitRecordID.make(name:in:) for a name the core engine gives."
     severity: error
+  # One builder sets every alert's keys, so Return and Escape answer the same way in each. Apps outside `apple/TablePro`
+  # don't have it.
+  alert_outside_builder:
+    name: "Alert Outside The Builder"
+    regex: '\bNSAlert\(|(?<!Self)(?<!RequestAlert)\.(?:alert|confirmationDialog)\(|^\s*(?:alert|confirmationDialog)\('
+    excluded:
+      - '.*/(Packages|Plugins|TableProMobile)/'
+      - '.*/[^/]*Tests/'
+      - '.*/(AlertHelper|ErrorAlert)\.swift$'
+    excluded_match_kinds: [comment, doccomment]
+    message: "Ask with .messageAlert or AlertHelper, and say a failure with .errorAlert or AlertHelper.showError."
+    severity: error
   # Also listed in Plugins/.swiftlint.yml and TableProMobile/.swiftlint.yml. The default search
   # compares grapheme clusters, so a quote a combining mark follows is not found.
   literal_quote_search:

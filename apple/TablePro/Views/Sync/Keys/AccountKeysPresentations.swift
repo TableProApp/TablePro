@@ -20,39 +20,30 @@ internal struct AccountKeysPresentations: ViewModifier {
 
     private func alerts(_ content: some View) -> some View {
         content
-            .alert(
-                model.pendingRemoval.map { String(format: String(localized: "Remove “%@”?"), $0.name) } ?? "",
-                isPresented: Binding(get: { model.pendingRemoval != nil }, set: { if !$0 { model.pendingRemoval = nil } }),
-                presenting: model.pendingRemoval
-            ) { removal in
-                Button(String(localized: "Remove"), role: .destructive) {
+            .messageAlert($model.pendingRemoval) { [model] removal in
+                .command(
+                    String(format: String(localized: "Remove “%@”?"), removal.name),
+                    message: Self.consequence(of: removal),
+                    verb: String(localized: "Remove")
+                ) {
                     Task { await model.remove(removal) }
                 }
-                Button(String(localized: "Cancel"), role: .cancel) {}
-            } message: { removal in
-                switch removal {
-                case .keyDevice:
-                    Text("It's signed out and can't read anything new. First confirm it's you in your browser, then enter your recovery key so TablePro can change your keys.")
-                case .row:
-                    Text("TablePro on that device signs out the next time it checks your account. It holds none of your end-to-end keys, so only confirm it's you in your browser.")
+            }
+            .messageAlert($model.actionFailure) { [model] failure in
+                .failure(failure.presentation) { _ in
+                    Task { await model.retryRemoval() }
                 }
             }
-            .alert(
-                model.actionFailure?.title ?? "",
-                isPresented: Binding(get: { model.actionFailure != nil }, set: { if !$0 { model.actionFailure = nil } }),
-                presenting: model.actionFailure
-            ) { failure in
-                if failure.offersRetry {
-                    Button(String(localized: "Try Again")) {
-                        Task { await model.retryRemoval() }
-                    }
-                    Button(String(localized: "Cancel"), role: .cancel) {}
-                } else {
-                    Button(String(localized: "OK")) {}
-                }
-            } message: { failure in
-                Text(failure.message)
-            }
+    }
+
+    private static func consequence(of removal: AccountKeysModel.PendingRemoval) -> String {
+        switch removal {
+        case .keyDevice:
+            String(localized: "It's signed out and can't read anything new. First confirm it's you in your browser, then enter your recovery key so TablePro can change your keys.")
+        case .row:
+            // swiftlint:disable:next line_length
+            String(localized: "TablePro on that device signs out the next time it checks your account. It holds none of your end-to-end keys, so only confirm it's you in your browser.")
+        }
     }
 
     // A sheet the system closes reaches the model the same way as one its own buttons close.

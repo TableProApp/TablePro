@@ -1,6 +1,7 @@
 import Combine
 import SwiftUI
 import TableProPluginKit
+import TableProUIModels
 
 struct UsersRolesTabView: View {
     @ObservedObject var viewModel: UsersRolesViewModel
@@ -76,14 +77,8 @@ struct UsersRolesTabView: View {
         .sheet(item: $viewModel.activeSheet) { sheet in
             sheetContent(sheet)
         }
-        .alert(
-            String(localized: "Couldn't Complete the Action"),
-            isPresented: actionErrorBinding,
-            presenting: viewModel.actionError
-        ) { _ in
-            Button(String(localized: "OK"), role: .cancel) { viewModel.actionError = nil }
-        } message: { message in
-            Text(verbatim: RevealedText(message).plainText)
+        .errorAlert($viewModel.actionError) { message in
+            ErrorPresentation(title: String(localized: "Couldn't Complete the Action"), message: message)
         }
         .onAppear { install() }
         .onDisappear { teardown() }
@@ -142,13 +137,6 @@ struct UsersRolesTabView: View {
         Binding(
             get: { viewModel.isReviewOpen },
             set: { if !$0, viewModel.isReviewOpen { viewModel.activeSheet = nil } }
-        )
-    }
-
-    private var actionErrorBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.actionError != nil },
-            set: { if !$0 { viewModel.actionError = nil } }
         )
     }
 

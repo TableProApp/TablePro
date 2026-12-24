@@ -1,4 +1,5 @@
 import SwiftUI
+import TableProUIModels
 
 // AI > Slash Commands.
 struct SlashCommandsPage: View {
@@ -189,16 +190,8 @@ struct CustomSlashCommandEditorSheet: View {
             .formStyle(.grouped)
         }
         .frame(minWidth: 480, minHeight: 400)
-        .alert(
-            String(localized: "Couldn't Save the Command"),
-            isPresented: saveErrorBinding,
-            presenting: saveError
-        ) { _ in
-            Button(String(localized: "OK"), role: .cancel) {
-                saveError = nil
-            }
-        } message: { message in
-            Text(verbatim: message)
+        .errorAlert($saveError) { message in
+            ErrorPresentation(title: String(localized: "Couldn't Save the Command"), message: message)
         }
     }
 
@@ -212,13 +205,6 @@ struct CustomSlashCommandEditorSheet: View {
                 name.lowercased()
             ))
         }
-    }
-
-    private var saveErrorBinding: Binding<Bool> {
-        Binding(
-            get: { saveError != nil },
-            set: { if !$0 { saveError = nil } }
-        )
     }
 
     private func save() {

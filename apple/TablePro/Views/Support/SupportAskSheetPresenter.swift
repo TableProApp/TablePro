@@ -71,10 +71,6 @@ internal final class SupportAskSheetPresenter: SupportAskPresenting {
     // Return buys and Escape is Not Now, added last so it ends the stack (HIG Alerts: Cancel at the bottom of a stack);
     // Sign In takes neither key, so closing the sheet never signs in.
     internal static func makeAlert(usageDays: Int, offersSignIn: Bool) -> NSAlert {
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.messageText = String(format: String(localized: "You've used TablePro on %lld different days."), usageDays)
-
         var paragraphs = [
             String(
                 localized: """
@@ -87,17 +83,22 @@ internal final class SupportAskSheetPresenter: SupportAskPresenting {
         if offersSignIn {
             paragraphs.append(String(localized: "Already bought one? Sign in to stop these requests."))
         }
-        alert.informativeText = paragraphs.joined(separator: "\n\n")
-
-        alert.addButton(withTitle: LicensePurchase.title)
-            .setAccessibilityIdentifier("support-ask-buy")
+        var choices = [AlertChoice(LicensePurchase.title, isDefault: true)]
+        var identifiers = ["support-ask-buy"]
         if offersSignIn {
-            let signIn = alert.addButton(withTitle: String(localized: "Sign In"))
-            signIn.keyEquivalent = ""
-            signIn.setAccessibilityIdentifier("support-ask-sign-in")
+            choices.append(AlertChoice(String(localized: "Sign In")))
+            identifiers.append("support-ask-sign-in")
         }
-        AlertHelper.addCancelButton(to: alert, title: String(localized: "Not Now"))
-            .setAccessibilityIdentifier("support-ask-not-now")
+        identifiers.append("support-ask-not-now")
+        let alert = AlertHelper.makeAlert(AlertContent(
+            title: String(format: String(localized: "You've used TablePro on %lld different days."), usageDays),
+            message: paragraphs.joined(separator: "\n\n"),
+            kind: .choice(choices, cancel: String(localized: "Not Now")),
+            style: .informational
+        ))
+        for (button, identifier) in zip(alert.buttons, identifiers) {
+            button.setAccessibilityIdentifier(identifier)
+        }
         return alert
     }
 

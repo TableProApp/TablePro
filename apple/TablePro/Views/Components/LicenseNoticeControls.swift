@@ -229,7 +229,7 @@ internal enum LicenseGateAlert {
     static func makeAlert(for notice: LicenseNotice) -> NSAlert {
         let actions = Self.actions(for: notice)
         let kind: AlertKind = actions.isEmpty
-            ? .acknowledge
+            ? .acknowledge()
             : .choice(actions.enumerated().map { index, action in AlertChoice(action.title, isDefault: index == 0) })
         return AlertHelper.makeAlert(AlertContent(title: notice.title, message: notice.message, kind: kind, style: .informational))
     }
