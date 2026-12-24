@@ -399,6 +399,9 @@ struct CreateTableFormStateTests {
         }
         #expect(refused == .message("Name the key"))
 
+        let failed = state.preview(tableName: "orders") { _ in throw CocoaError(.fileNoSuchFile) }
+        #expect(failed == .failed(CocoaError(.fileNoSuchFile).localizedDescription))
+
         let empty = state.preview(tableName: "orders") { _ in [] }
         guard case .message = empty else {
             Issue.record("An empty statement list must not preview as statements")

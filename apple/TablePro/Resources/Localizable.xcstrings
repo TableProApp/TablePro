@@ -77415,6 +77415,9 @@
     "Couldn't Detach Partition" : {
 
     },
+    "Couldn't Detach Partition “%@”" : {
+
+    },
     "Couldn't Discard Changes" : {
       "localizations" : {
         "fr" : {
@@ -77472,6 +77475,9 @@
       }
     },
     "Couldn't Drop Partition" : {
+
+    },
+    "Couldn't Drop Partition “%@”" : {
 
     },
     "Couldn't Duplicate Connection" : {
@@ -79345,6 +79351,9 @@
     "Couldn't Open the Terminal" : {
 
     },
+    "Couldn't Optimize “%@”" : {
+
+    },
     "Couldn't Optimize Table" : {
 
     },
@@ -80622,6 +80631,9 @@
           }
         }
       }
+    },
+    "Couldn't Reload the Definition" : {
+
     },
     "Couldn't remove" : {
 
@@ -94210,6 +94222,9 @@
         }
       }
     },
+    "Detach Partition “%@”?" : {
+
+    },
     "Detach Partition?" : {
       "localizations" : {
         "fr" : {
@@ -94289,6 +94304,9 @@
           }
         }
       }
+    },
+    "Detaching partition “%@”" : {
+
     },
     "Detail" : {
       "localizations" : {
@@ -98957,6 +98975,9 @@
         }
       }
     },
+    "Drop Partition “%@”?" : {
+
+    },
     "Drop Partition?" : {
       "localizations" : {
         "fr" : {
@@ -99797,6 +99818,9 @@
           }
         }
       }
+    },
+    "Dropping partition “%@”" : {
+
     },
     "Dropping table %@ permanently removes the table and all of its rows." : {
       "localizations" : {
@@ -107969,6 +107993,9 @@
           }
         }
       }
+    },
+    "Every row in this partition is deleted." : {
+
     },
     "Every row must be an array with one value per column." : {
       "localizations" : {
@@ -137279,6 +137306,9 @@
         }
       }
     },
+    "Its rows are kept, but they can’t be read until the partition is attached again." : {
+
+    },
     "Its saved secrets couldn't be read or copied, so no copy was made." : {
       "localizations" : {
         "fr" : {
@@ -147362,6 +147392,9 @@
         }
       }
     },
+    "Loading DDL" : {
+
+    },
     "Loading devices" : {
       "localizations" : {
         "fr" : {
@@ -147731,6 +147764,9 @@
           }
         }
       }
+    },
+    "Loading parts" : {
+
     },
     "Loading privileges" : {
 
@@ -166051,6 +166087,9 @@
     "No Output" : {
 
     },
+    "No Parts" : {
+
+    },
     "No parts found" : {
       "localizations" : {
         "fr" : {
@@ -168648,6 +168687,9 @@
           }
         }
       }
+    },
+    "No SQL Yet" : {
+
     },
     "No SSH agent answered on the socket from %@. Check that agent is running." : {
       "localizations" : {
@@ -181244,6 +181286,9 @@
         }
       }
     },
+    "Optimizing “%@”" : {
+
+    },
     "Option key to pass in 'options'" : {
       "localizations" : {
         "fr" : {
@@ -189911,6 +189956,9 @@
           }
         }
       }
+    },
+    "Preparing the SQL…" : {
+
     },
     "Preparing…" : {
       "localizations" : {
@@ -261657,6 +261705,9 @@
       }
     },
     "The database refused the new user Vault created for it for %lld seconds. Some databases load new users on a timer, so try again in a moment." : {
+
+    },
+    "The database returned no definition for this object." : {
 
     },
     "The database server enforced this, not TablePro's Safe Mode. You are most likely connected to a read replica, or the server sets new transactions to read-only. Connect to the primary server to write.\n\nServer response: %@" : {

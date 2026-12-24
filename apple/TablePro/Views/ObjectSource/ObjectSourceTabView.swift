@@ -25,6 +25,8 @@ final class ObjectSourceLoader: ObservableObject {
     }
 
     @Published private(set) var state: State = .loading
+    // Why the definition on screen is older than the last reload asked for.
+    @Published private(set) var reloadFailure: String?
     private var generation = 0
 
     private let connectionId: UUID
@@ -52,16 +54,20 @@ final class ObjectSourceLoader: ObservableObject {
     }
 
     /// A refresh fetches before it commits, so a failed reload leaves the definition the reader is
-    /// looking at on screen rather than replacing it with an error.
+    /// looking at on screen and says why in `reloadFailure`, rather than replacing it with an error.
     func load(isRefresh: Bool = false) async {
         generation += 1
         let current = generation
-        if !isRefresh { state = .loading }
+        if !isRefresh {
+            state = .loading
+            reloadFailure = nil
+        }
         do {
             let fetched = try await fetch()
             // A later load started while this one ran, as View > Include Owner and Privileges starts one: it wins.
             guard current == generation else { return }
             state = .loaded(source: fetched.source, attributes: fetched.attributes)
+            reloadFailure = nil
         } catch is CancellationError {
         } catch {
             guard current == generation else { return }
@@ -69,6 +75,7 @@ final class ObjectSourceLoader: ObservableObject {
                 state = .failed(error.localizedDescription)
                 return
             }
+            reloadFailure = error.localizedDescription
         }
     }
 
@@ -202,12 +209,19 @@ struct ObjectSourceTabView: View {
             )))
             .themeBackground(.editorBackground, native: Color(nsColor: .textBackgroundColor))
         case .loaded:
-            CodeViewer(
-                loader.source,
-                databaseType: databaseType,
-                layout: .source,
-                accessibilityIdentifier: "object-source-code"
-            )
+            VStack(spacing: 0) {
+                if let reason = loader.reloadFailure {
+                    DefinitionReloadNotice(reason: reason) {
+                        Task { await loader.load(isRefresh: true) }
+                    }
+                }
+                CodeViewer(
+                    loader.source,
+                    databaseType: databaseType,
+                    layout: .source,
+                    accessibilityIdentifier: "object-source-code"
+                )
+            }
         }
     }
 }

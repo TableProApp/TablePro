@@ -22,7 +22,9 @@ internal extension CreateTableFormState {
 
     enum Preview: Equatable, Sendable {
         case statements(String)
+        // What the form still needs.
         case message(String)
+        case failed(String)
     }
 
     func issues(tableName: String) -> [Issue] {
@@ -82,7 +84,7 @@ internal extension CreateTableFormState {
         } catch let formError as PluginCreateTableFormError {
             return .message(formError.message)
         } catch {
-            return .message(error.localizedDescription)
+            return .failed(error.localizedDescription)
         }
     }
 
