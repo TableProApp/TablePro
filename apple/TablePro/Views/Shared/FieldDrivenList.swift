@@ -66,6 +66,26 @@ internal struct FieldDrivenMenuItem {
     internal static var separator: FieldDrivenMenuItem { FieldDrivenMenuItem() }
 }
 
+// A list's context menu as the items of a pull-down beside it, so the two never drift apart.
+internal struct FieldDrivenMenuItems: View {
+    internal let items: [FieldDrivenMenuItem]
+
+    internal var body: some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            if item.isSeparator {
+                Divider()
+            } else if !item.submenu.isEmpty {
+                Menu(item.title) { FieldDrivenMenuItems(items: item.submenu) }
+            } else if item.isOn {
+                Toggle(item.title, isOn: Binding(get: { true }, set: { _ in item.action() }))
+            } else {
+                Button(item.title, action: item.action)
+                    .disabled(!item.isEnabled)
+            }
+        }
+    }
+}
+
 // The field keeps focus while the list draws its highlight emphasized, as Open Quickly does; a SwiftUI List can't.
 internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresentable where Item.ID: Hashable {
     internal let sections: [FieldDrivenListSection<Item>]

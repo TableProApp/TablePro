@@ -103,7 +103,7 @@ struct SettingsListBar<AddMenu: View, Actions: View, Leading: View, Trailing: Vi
                 if addRemove != nil {
                     ListBarSeparator()
                 }
-                SettingsListBarMenu(
+                ListBarMenu(
                     label: actionsLabel,
                     systemImage: "ellipsis.circle",
                     help: nil,
@@ -138,7 +138,7 @@ struct SettingsListBar<AddMenu: View, Actions: View, Leading: View, Trailing: Vi
             )
             .disabled(!addRemove.canAdd)
         } else {
-            SettingsListBarMenu(
+            ListBarMenu(
                 label: addRemove.addLabel,
                 systemImage: "plus",
                 help: addRemove.addHelp,
@@ -219,34 +219,5 @@ extension SettingsListBar where AddMenu == EmptyView, Actions == EmptyView {
             leading: leading(),
             trailing: trailing()
         )
-    }
-}
-
-private struct SettingsListBarMenu<Items: View>: View {
-    let label: String
-    let systemImage: String
-    let help: String?
-    let identifier: String?
-    @ViewBuilder let items: Items
-
-    var body: some View {
-        Menu {
-            items
-        } label: {
-            Label(label, systemImage: systemImage)
-                .labelStyle(.iconOnly)
-                .font(.system(size: NSFont.smallSystemFontSize))
-                .foregroundStyle(.secondary)
-                .frame(width: ListBarMetrics.buttonWidth, height: ListBarMetrics.contentHeight)
-                .contentShape(Rectangle())
-        }
-        // Plain, not borderless: a borderless menu is an NSPopUpButton that ignores this label's font, color and frame.
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(help ?? label)
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(identifier ?? "")
     }
 }

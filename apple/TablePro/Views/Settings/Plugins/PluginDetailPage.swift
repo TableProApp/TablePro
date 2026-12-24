@@ -47,6 +47,9 @@ struct PluginDetailPage: View {
                     Text(verbatim: entry.id)
                         .textSelection(.enabled)
                 }
+                if entry.source == .userInstalled {
+                    PluginLocationRow(url: entry.url)
+                }
             }
 
             if let loaded, let settable = loaded.settable, let options = settable.settingsView() {
@@ -132,6 +135,36 @@ struct PluginDescriptionRow: View {
                 .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+// Where the plugin is on disk, with Show in Finder.
+struct PluginLocationRow: View {
+    let url: URL
+    @EnvironmentObject private var model: ExtensionsPaneModel
+
+    var body: some View {
+        LabeledContent {
+            Button {
+                model.showInFinder(url)
+            } label: {
+                Image(systemName: "arrow.forward")
+                    .iconControlArea()
+            }
+            .buttonStyle(.borderless)
+            .help(String(localized: "Show in Finder"))
+            .accessibilityLabel(String(localized: "Show in Finder"))
+        } label: {
+            Text("Location")
+            Text(verbatim: location)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(location)
+        }
+    }
+
+    private var location: String {
+        (url.path as NSString).abbreviatingWithTildeInPath
     }
 }
 

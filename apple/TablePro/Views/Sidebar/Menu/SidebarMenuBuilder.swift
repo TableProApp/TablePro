@@ -11,19 +11,21 @@ import AppKit
 /// pure function of values.
 @MainActor
 internal enum SidebarMenuBuilder {
+    // A button's menu passes false: unlike a context menu's, its key equivalents can be pressed, ahead of the menu bar.
     internal static func fill<Command: Equatable & SidebarMenuShortcutProviding>(
         _ menu: NSMenu,
         with sections: [SidebarMenuSection<Command>],
         target: AnyObject,
         action: Selector,
-        keyboard: KeyboardSettings = AppSettingsManager.shared.keyboard
+        keyboard: KeyboardSettings = AppSettingsManager.shared.keyboard,
+        showsShortcuts: Bool = true
     ) {
         menu.removeAllItems()
         /// `autoenablesItems` defaults to true, and validation runs after `menuNeedsUpdate`, so
         /// every item would be greyed out unless a validator answers for it. The spec decides what
         /// exists instead of what is dimmed, so nothing here needs validating.
         menu.autoenablesItems = false
-        fill(menu, with: sections, target: target, action: action, keyboard: keyboard, isTopLevel: true)
+        fill(menu, with: sections, target: target, action: action, keyboard: keyboard, isTopLevel: showsShortcuts)
     }
 
     private static func fill<Command: Equatable & SidebarMenuShortcutProviding>(

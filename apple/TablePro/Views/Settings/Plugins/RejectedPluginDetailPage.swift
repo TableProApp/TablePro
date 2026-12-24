@@ -46,23 +46,7 @@ struct RejectedPluginDetailPage: View {
                             .textSelection(.enabled)
                     }
                 }
-                LabeledContent {
-                    Button {
-                        model.showInFinder(row.url)
-                    } label: {
-                        Image(systemName: "arrow.forward")
-                            .iconControlArea()
-                    }
-                    .buttonStyle(.borderless)
-                    .help(String(localized: "Show in Finder"))
-                    .accessibilityLabel(String(localized: "Show in Finder"))
-                } label: {
-                    Text("Location")
-                    Text(verbatim: location)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(location)
-                }
+                PluginLocationRow(url: row.url)
             }
 
             if row.canRemove {
@@ -82,10 +66,6 @@ struct RejectedPluginDetailPage: View {
         .formStyle(.grouped)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-page-rejected-plugin")
-    }
-
-    private var location: String {
-        (row.url.path as NSString).abbreviatingWithTildeInPath
     }
 
     private var isOwnInstallRunning: Bool {

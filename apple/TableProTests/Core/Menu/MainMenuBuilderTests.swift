@@ -740,6 +740,7 @@ struct MainMenuValidationTests {
             #selector(DataGridViewController.filterValuesFromMenu(_:)),
             #selector(DataGridViewController.clearValueFilterFromMenu(_:)),
             #selector(DataGridViewController.clearAllValueFiltersFromMenu(_:)),
+            #selector(DataGridViewController.revealMaskedValuesFromMenu(_:)),
             #selector(DataGridViewController.sizeColumnToFitFromMenu(_:)),
             #selector(DataGridViewController.sizeAllColumnsToFitFromMenu(_:)),
             #selector(DataGridViewController.hideColumnFromMenu(_:)),
@@ -766,6 +767,44 @@ struct MainMenuValidationTests {
             let name = NSStringFromSelector(action)
             #expect(DataGridViewController.instancesRespond(to: action), "\(name) reaches no grid")
             #expect(!MainSplitViewController.instancesRespond(to: action), "\(name) answered by the window")
+        }
+    }
+
+    @Test("Edit > Copy Special holds a JSON or PHP tree's own copies, spelled as its row menu spells them")
+    func copySpecialHoldsTheTreeCopies() throws {
+        let edit = try #require(buildMenu().items.first { $0.title == EditMenuBuilder.title }?.submenu)
+        let copySpecial = try #require(edit.items.first { $0.title == String(localized: "Copy Special") }?.submenu)
+        let commands: [(title: String, action: Selector)] = [
+            (TreeOutlineMenuCommand.copyKeyPath.title, #selector(TreeCopyCommandResponding.copyTreeKeyPaths(_:))),
+            (TreeOutlineMenuCommand.copyKey.title, #selector(TreeCopyCommandResponding.copyTreeKeys(_:))),
+            (TreeOutlineMenuCommand.copyLink.title, #selector(TreeCopyCommandResponding.copyTreeLink(_:))),
+        ]
+        for command in commands {
+            let item = try #require(copySpecial.items.first { $0.action == command.action })
+            #expect(item.title == command.title)
+            #expect(item.target == nil)
+            #expect(item.keyEquivalent.isEmpty)
+            #expect(TreeOutlineView.instancesRespond(to: command.action))
+            #expect(!DataGridViewController.instancesRespond(to: command.action))
+            #expect(!MainSplitViewController.instancesRespond(to: command.action))
+        }
+    }
+
+    @Test("Undo Delete and Go to Referenced Row in New Tab go to the focused grid")
+    func gridRowCommandsHaveMenuItems() throws {
+        let menu = buildMenu()
+        let data = try #require(menu.items.first { $0.title == DataMenuBuilder.title }?.submenu)
+        let navigate = try #require(menu.items.first { $0.title == NavigateMenuBuilder.title }?.submenu)
+        let undoDelete = try #require(data.items.first { $0.title == String(localized: "Undo Delete") })
+        let newTab = try #require(navigate.items.first {
+            $0.title == String(localized: "Go to Referenced Row in New Tab")
+        })
+
+        #expect(undoDelete.action == #selector(DataGridViewController.undoDeleteFromMenu(_:)))
+        #expect(newTab.action == #selector(DataGridViewController.openForeignKeyInNewTabFromMenu(_:)))
+        for item in [undoDelete, newTab] {
+            #expect(item.target == nil)
+            #expect(item.keyEquivalent.isEmpty)
         }
     }
 
@@ -1572,17 +1611,19 @@ struct DataSetValueMenuTests {
         try #require(data.items.first { $0.title == String(localized: "Set Value") })
     }
 
-    // The row commands come first, Add, Duplicate and Delete, then the value commands.
-    @Test("Set Value sits between Delete Rows and Edit Value, outside the data file section")
+    // The row commands come first, Add, Duplicate, Delete and its undo, then the value commands.
+    @Test("Set Value sits between Undo Delete and Edit Value, outside the data file section")
     func placement() throws {
         let data = try dataMenu()
         let titles = data.items.map(\.title)
         let duplicate = try #require(titles.firstIndex(of: String(localized: "Duplicate Row")))
         let delete = try #require(titles.firstIndex(of: String(localized: "Delete Rows")))
+        let undoDelete = try #require(titles.firstIndex(of: String(localized: "Undo Delete")))
         let setValue = try #require(titles.firstIndex(of: String(localized: "Set Value")))
         let editValue = try #require(titles.firstIndex(of: String(localized: "Edit Value")))
         #expect(duplicate + 1 == delete)
-        #expect(delete + 1 == setValue)
+        #expect(delete + 1 == undoDelete)
+        #expect(undoDelete + 1 == setValue)
         #expect(setValue + 1 == editValue)
 
         let item = data.items[setValue]

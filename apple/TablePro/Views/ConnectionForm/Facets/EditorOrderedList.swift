@@ -7,7 +7,7 @@ import AppKit
 import SwiftUI
 
 // An ordered list as System Settings shows one in a form: a bordered list sized to its rows, drag to reorder,
-// Delete or − to remove, + to add, and the row's commands in its context menu. Double-click runs the row's primary
+// Delete or − to remove, + to add, and the row's commands in its context menu and in Actions. Double-click runs the row's primary
 // action, which renames where an entry has a name.
 struct EditorOrderedList<Entry: Identifiable, Row: View, Menu: View>: View where Entry.ID == UUID {
     let entries: [Entry]
@@ -87,6 +87,24 @@ struct EditorOrderedList<Entry: Identifiable, Row: View, Menu: View>: View where
                 .help(removeHelp)
                 .accessibilityLabel(removeHelp)
                 .accessibilityIdentifier("\(identifier)-remove")
+                Divider()
+                    .frame(height: 14)
+                // Qualified: `Menu` here is the generic parameter.
+                SwiftUI.Menu {
+                    menu(selection)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .disabled(selection.isEmpty)
+                .help(String(localized: "Actions"))
+                .accessibilityLabel(String(localized: "Actions"))
+                .accessibilityIdentifier("\(identifier)-actions")
                 Spacer()
             }
             .buttonStyle(.borderless)

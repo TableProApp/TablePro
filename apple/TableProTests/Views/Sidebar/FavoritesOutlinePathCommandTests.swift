@@ -21,6 +21,8 @@ struct FavoritesOutlinePathCommandTests {
         func performMenuCommand(_ command: FavoritesMenuCommand) {
             performed.append(command)
         }
+
+        func fillActionsMenu(_ menu: NSMenu) {}
     }
 
     private func outline(selecting path: FavoriteFilePath?) -> (FavoritesNSOutlineView, Handler) {

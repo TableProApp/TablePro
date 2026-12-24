@@ -44,6 +44,7 @@ final class CommandGridOwner: DataGridDataSource, DataGridActions {
     private(set) var navigations: [(value: String, table: String, intent: ReferenceOpenIntent)] = []
     private(set) var hiddenColumns: [String] = []
     private(set) var showAllColumnsRequests = 0
+    private(set) var revealMaskedValuesRequests = 0
     private(set) var rowsShownAsJSON: [[RowID]] = []
     private(set) var displayOrderRequests = 0
 
@@ -125,6 +126,10 @@ final class CommandGridOwner: DataGridDataSource, DataGridActions {
 
     func gridShowAllColumns() {
         showAllColumnsRequests += 1
+    }
+
+    func gridRevealMaskedValues() {
+        revealMaskedValuesRequests += 1
     }
 
     func gridNavigateForeignKey(value: String, info: ForeignKeyInfo, intent: ReferenceOpenIntent) {
@@ -555,6 +560,26 @@ struct DataGridRowMenuTests {
         readOnly.selectCell(0, 1)
         #expect(!readOnly.isEnabled(action))
     }
+
+    @Test("Navigate's Go to Referenced Row in New Tab follows the active cell, and dims with Go to Referenced Row")
+    func goToReferencedRowInNewTabFollowsTheActiveCell() {
+        var configuration = CommandGrid.editable()
+        configuration.commands.insert(.navigateForeignKey)
+        let grid = CommandGrid(Self.orders, configuration: configuration)
+        let action = #selector(DataGridViewController.openForeignKeyInNewTabFromMenu(_:))
+        #expect(!grid.isEnabled(action))
+
+        grid.selectCell(0, 0)
+        #expect(!grid.isEnabled(action), "id is no foreign key")
+        grid.selectCell(1, 1)
+        #expect(!grid.isEnabled(action), "an empty key references no row")
+
+        grid.selectCell(0, 1)
+        #expect(grid.isEnabled(action))
+        grid.controller.openForeignKeyInNewTabFromMenu(NSMenuItem(title: "", action: action, keyEquivalent: ""))
+        #expect(grid.owner.navigations.map { $0.value } == ["7"])
+        #expect(grid.owner.navigations.map { $0.intent } == [.newTab])
+    }
 }
 
 // MARK: - Menu bar commands
@@ -572,6 +597,40 @@ struct DataGridResponderCommandTests {
 
         #expect(grid.owner.rowCopies == [[.existing(0), .existing(1)]])
         #expect(grid.owner.deletions == [[.existing(0), .existing(1)]])
+    }
+
+    @Test("Data > Undo Delete takes back the deleted rows of the selection, and dims over rows that stay")
+    func undoDeleteTakesTheSelection() {
+        let manager = DataChangeManager()
+        let grid = CommandGrid(CommandRows.people, changeManager: manager)
+        manager.recordRowDeletion(rowID: .existing(1), originalRow: [.text("2"), .text("Bob")])
+        let action = #selector(DataGridViewController.undoDeleteFromMenu(_:))
+        #expect(!grid.isEnabled(action))
+
+        grid.selectRows(0...0)
+        #expect(!grid.isEnabled(action))
+
+        grid.selectRows(0...1)
+        #expect(grid.isEnabled(action))
+        grid.controller.undoDeleteFromMenu(NSMenuItem(title: "", action: action, keyEquivalent: ""))
+        #expect(grid.owner.undoneDeletions == [[.existing(1)]])
+    }
+
+    @Test("Data > Column > Reveal Masked Values is for the active column, and dims over one that hides nothing")
+    func revealMaskedValuesNeedsAMaskedColumn() {
+        var rows = CommandRows.people
+        rows.addMasks(ColumnMasks(styles: [1: .full]))
+        let grid = CommandGrid(rows)
+        let action = #selector(DataGridViewController.revealMaskedValuesFromMenu(_:))
+        #expect(!grid.isEnabled(action))
+
+        grid.selectCell(0, 0)
+        #expect(!grid.isEnabled(action))
+
+        grid.selectCell(0, 1)
+        #expect(grid.isEnabled(action))
+        grid.controller.revealMaskedValuesFromMenu(nil)
+        #expect(grid.owner.revealMaskedValuesRequests == 1)
     }
 
     @Test("Copy Rows is enabled over a range and dimmed with nothing selected")

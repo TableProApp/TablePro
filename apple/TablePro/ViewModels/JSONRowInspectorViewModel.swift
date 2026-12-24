@@ -233,6 +233,23 @@ final class JSONRowInspectorViewModel: ObservableObject {
         ClipboardService.shared.writeText(text)
     }
 
+    /// Each key drawn once, in the order it shows.
+    var visibleKeys: [String] {
+        Self.unique(displayRows.compactMap(\.key.text))
+    }
+
+    var visibleLinks: [String] {
+        Self.unique(displayRows.compactMap { row in
+            guard case .link(let url) = row.decoration else { return nil }
+            return url.absoluteString
+        })
+    }
+
+    private static func unique(_ texts: [String]) -> [String] {
+        var seen: Set<String> = []
+        return texts.filter { seen.insert($0).inserted }
+    }
+
     // MARK: - Foreign Keys
 
     private func autoExpandForeignKeys(in root: JSONRowNode) {

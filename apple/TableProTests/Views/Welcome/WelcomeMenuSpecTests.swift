@@ -95,6 +95,16 @@ struct WelcomeMenuSpecTests {
         #expect(titles(sections) == [["New Connection…", "New Group…"], ["Import"]])
     }
 
+    @Test("The toolbar's Actions menu adds Clear Recent, which only the Recent header offers, while Recent is listed")
+    func actionsAddClearRecent() {
+        let connection = DatabaseConnection(name: "Prod", type: .mysql)
+        let selected = context(rows: [.connection(connection.id, section: .connections)], connections: [connection])
+        let row = WelcomeMenuSpec.sections(for: selected)
+
+        #expect(titles(WelcomeMenuSpec.actionSections(for: selected, showsRecent: false)) == titles(row))
+        #expect(titles(WelcomeMenuSpec.actionSections(for: selected, showsRecent: true)) == titles(row) + [["Clear Recent"]])
+    }
+
     @Test("The Import submenu lists the shared import commands, grouped as the File menu groups them")
     func importSubmenuFollowsTheSharedList() throws {
         let sections = WelcomeMenuSpec.sections(for: context(rows: []))

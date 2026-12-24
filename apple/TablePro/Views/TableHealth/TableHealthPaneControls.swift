@@ -16,6 +16,11 @@ struct TableHealthPaneControls: View {
         .frame(minWidth: 120, idealWidth: 180, maxWidth: 180)
         Toggle(String(localized: "Show Ignored"), isOn: $viewModel.showIgnored)
             .toggleStyle(.checkbox)
+        if viewModel.scope == .resolved {
+            Button(String(localized: "Clear Resolved")) { viewModel.clearResolved() }
+                .disabled(viewModel.resolvedCount == 0)
+                .accessibilityIdentifier("table-health-clear-resolved")
+        }
         Button(String(localized: "Export…")) { actions.export() }
             .disabled(!viewModel.hasExportableRows)
         Button(String(localized: "Save Fix Script…")) {

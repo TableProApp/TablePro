@@ -223,6 +223,15 @@ internal final class TreeOutlineCoordinator<Node: FilterableTreeNode>: NSObject,
         perform(.copyValue, on: selectedItems())
     }
 
+    /// Asked of the same layout that fills the context menu, so the menu bar offers what a right-click does.
+    internal func offersOnSelection(_ command: TreeOutlineMenuCommand) -> Bool {
+        TreeOutlineMenuLayout.entries(for: selectedItems().map(\.node)).contains(.command(command))
+    }
+
+    internal func performOnSelection(_ command: TreeOutlineMenuCommand) {
+        perform(command, on: selectedItems())
+    }
+
     internal func openSelectedLink() -> Bool {
         let items = selectedItems()
         guard TreeOutlineMenuLayout.link(of: items.map(\.node)) != nil else { return false }

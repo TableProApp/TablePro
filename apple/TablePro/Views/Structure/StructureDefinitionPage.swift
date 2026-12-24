@@ -177,6 +177,21 @@ private struct StructureSectionPage: View {
                 onAdd: { editor.add(section) },
                 onRemove: { editor.removeSelection(in: section) }
             )
+            if adapter.hasSelectionCommands {
+                let commands = adapter.selectionCommands()
+                ListBarSeparator()
+                ListBarMenu(
+                    label: String(localized: "Actions"),
+                    systemImage: "ellipsis.circle",
+                    identifier: "structure-\(section.rawValue)-actions"
+                ) {
+                    ForEach(commands) { command in
+                        Button(command.title, action: command.perform)
+                            .disabled(!command.isEnabled)
+                    }
+                }
+                .disabled(commands.isEmpty)
+            }
         }
     }
 }

@@ -218,12 +218,24 @@ struct SelectionSummaryPopover: View {
         .accessibilityIdentifier("selection-summary-popover")
     }
 
-    // Each figure selects as text and copies from its menu, as a value in an inspector does.
+    // Each figure selects as text, and copies from its button or its menu.
     private func figureRow(_ row: SelectionSummaryFigures.Row) -> some View {
         LabeledContent(row.figure.title) {
-            Text(row.value)
-                .monospacedDigit()
-                .textSelection(.enabled)
+            HStack(spacing: 4) {
+                Text(row.value)
+                    .monospacedDigit()
+                    .textSelection(.enabled)
+                Button {
+                    ClipboardService.shared.writeText(row.copyText)
+                } label: {
+                    Label(row.figure.copyTitle, systemImage: "doc.on.doc")
+                }
+                .labelStyle(.iconControl)
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+                .disabled(!state.isCurrent)
+                .help(row.figure.copyTitle)
+            }
         }
         .contextMenu {
             if state.isCurrent {

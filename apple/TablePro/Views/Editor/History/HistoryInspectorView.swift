@@ -118,6 +118,15 @@ struct HistoryInspectorView: View {
                     .accessibilityIdentifier("query-history-save-query")
                 Spacer(minLength: 0)
             }
+            // The Data menu restores the selected table's last save; this is the save the entry names.
+            if entry.source == .rowEdit, actions.canRestorePreviousValues(entry) {
+                HStack {
+                    Button(String(localized: "Restore Previous Values…")) { actions.restorePreviousValues(entry) }
+                        .secondaryActionStyle()
+                        .accessibilityIdentifier("query-history-restore-previous-values")
+                    Spacer(minLength: 0)
+                }
+            }
             HStack {
                 Spacer(minLength: 0)
                 Button(String(localized: "Run in New Tab")) { actions.runInNewTab(entry) }

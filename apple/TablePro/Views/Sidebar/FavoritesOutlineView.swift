@@ -141,4 +141,6 @@ internal protocol FavoritesOutlineKeyHandling: AnyObject {
     func performPrimaryAction()
     func performDelete()
     func performMenuCommand(_ command: FavoritesMenuCommand)
+    // The selected row's commands, for the sidebar's Actions button.
+    func fillActionsMenu(_ menu: NSMenu)
 }

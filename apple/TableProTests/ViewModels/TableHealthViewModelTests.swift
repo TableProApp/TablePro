@@ -528,6 +528,33 @@ struct TableHealthViewModelTests {
         #expect(viewModel.rows.count == 2)
     }
 
+    @Test("The preview pane's button ignores the selected findings, then stops ignoring them")
+    func ignoreFollowsTheSelection() async throws {
+        let metadata = HealthMetadata()
+        metadata.server.tablesWithoutKey = ["logs", "events"]
+        let viewModel = makeViewModel(metadata)
+        await viewModel.refresh()
+        viewModel.showIgnored = true
+        let logs = try #require(row(viewModel, table: "logs"))
+        let events = try #require(row(viewModel, table: "events"))
+
+        viewModel.selection = []
+        #expect(!viewModel.isSelectionIgnored)
+
+        viewModel.selection = [logs.id]
+        #expect(!viewModel.isSelectionIgnored)
+        viewModel.setSelectionIgnored(true)
+        #expect(viewModel.isSelectionIgnored)
+        #expect(row(viewModel, table: "logs")?.status == .ignored)
+        #expect(row(viewModel, table: "events")?.status != .ignored)
+
+        viewModel.selection = [logs.id, events.id]
+        #expect(!viewModel.isSelectionIgnored, "one of the two is not ignored yet")
+        viewModel.selection = [logs.id]
+        viewModel.setSelectionIgnored(false)
+        #expect(row(viewModel, table: "logs")?.status != .ignored)
+    }
+
     @Test("When every finding is ignored the pane says how many are hidden")
     func everyFindingIgnored() async throws {
         let metadata = HealthMetadata()

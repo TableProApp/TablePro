@@ -122,6 +122,7 @@ protocol DataGridActions: AnyObject {
     func gridFilterWithColumn(_ column: DataGridColumn)
     func gridHideColumn(_ column: DataGridColumn)
     func gridShowAllColumns()
+    func gridRevealMaskedValues()
     func gridNavigateForeignKey(value: String, info: ForeignKeyInfo, intent: ReferenceOpenIntent)
     func gridShowRowsAsJSON(_ rowIDs: [RowID])
     func gridExportResults()
@@ -162,6 +163,7 @@ extension DataGridActions {
     func gridFilterWithColumn(_ column: DataGridColumn) {}
     func gridHideColumn(_ column: DataGridColumn) {}
     func gridShowAllColumns() {}
+    func gridRevealMaskedValues() {}
     func gridNavigateForeignKey(value: String, info: ForeignKeyInfo, intent: ReferenceOpenIntent) {}
     func gridShowRowsAsJSON(_ rowIDs: [RowID]) {}
     func gridExportResults() {}

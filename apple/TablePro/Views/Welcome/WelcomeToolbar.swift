@@ -11,6 +11,7 @@ extension NSToolbarItem.Identifier {
     static let welcomeProject = NSToolbarItem.Identifier("welcome-toolbar-project")
     static let welcomeTags = NSToolbarItem.Identifier("welcome-toolbar-tags")
     static let welcomeSort = NSToolbarItem.Identifier("welcome-toolbar-sort")
+    static let welcomeActions = NSToolbarItem.Identifier("welcome-toolbar-actions")
     static let welcomeSearch = NSToolbarItem.Identifier("welcome-toolbar-search")
 }
 
@@ -24,6 +25,7 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
     private weak var tagsItem: NSMenuToolbarItem?
     private let tagsMenu = NSMenu(title: String(localized: "Tags"))
     private let sortMenu = NSMenu(title: String(localized: "Sort By"))
+    private let actionsMenu = NSMenu(title: String(localized: "Actions"))
     private(set) weak var searchItem: NSSearchToolbarItem?
     private(set) weak var projectButton: NSPopUpButton?
     private(set) lazy var projectSwitcher = ProjectPopUpController(actions: ProjectPopUpActions(
@@ -41,6 +43,7 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
         super.init()
         tagsMenu.delegate = self
         sortMenu.delegate = self
+        actionsMenu.delegate = self
     }
 
     internal func install(in window: NSWindow) {
@@ -89,7 +92,8 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
 
     internal func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
-            .sidebarTrackingSeparator, .welcomeProject, .flexibleSpace, .welcomeTags, .welcomeSort, .welcomeSearch
+            .sidebarTrackingSeparator, .welcomeProject, .flexibleSpace, .welcomeTags, .welcomeSort, .welcomeActions,
+            .welcomeSearch
         ]
     }
 
@@ -123,6 +127,14 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
                 toolTip: String(localized: "Sort connections"),
                 symbol: "arrow.up.arrow.down",
                 menu: sortMenu
+            )
+        case .welcomeActions:
+            return makeMenuItem(
+                itemIdentifier,
+                label: String(localized: "Actions"),
+                toolTip: String(localized: "Actions"),
+                symbol: "ellipsis.circle",
+                menu: actionsMenu
             )
         case .welcomeSearch:
             return makeSearchItem(itemIdentifier)
@@ -231,6 +243,11 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
         viewModel.tagMatch = match
     }
 
+    @objc private func performAction(_ sender: NSMenuItem) {
+        guard let box = sender.representedObject as? SidebarMenuCommandBox<WelcomeMenuCommand> else { return }
+        viewModel.perform(box.command)
+    }
+
     @objc private func clearTagFilters(_ sender: Any?) {
         viewModel.clearTagFilters()
     }
@@ -246,6 +263,7 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
     // MARK: - NSMenuDelegate
 
     internal func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu !== actionsMenu else { return fillActionsMenu(menu) }
         menu.removeAllItems()
         // The toolbar shows these menus as pull-downs, which take item 0 as their title and never list it.
         menu.addItem(NSMenuItem())
@@ -254,6 +272,21 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
         } else {
             fillTagsMenu(menu)
         }
+    }
+
+    // The list's row menu for the rows that are selected, so none of its commands needs a right-click.
+    private func fillActionsMenu(_ menu: NSMenu) {
+        SidebarMenuBuilder.fill(
+            menu,
+            with: WelcomeMenuSpec.actionSections(
+                for: viewModel.menuContext(for: viewModel.selection),
+                showsRecent: viewModel.outline.sections.contains { $0.kind == .recent }
+            ),
+            target: self,
+            action: #selector(performAction(_:)),
+            showsShortcuts: false
+        )
+        menu.insertItem(NSMenuItem(), at: 0)
     }
 
     private func fillSortMenu(_ menu: NSMenu) {

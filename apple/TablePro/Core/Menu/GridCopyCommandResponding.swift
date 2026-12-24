@@ -31,3 +31,11 @@ import AppKit
     func copyDefinitionNames(_ sender: Any?)
     func copyDefinitionStatements(_ sender: Any?)
 }
+
+// Copy Key, Copy Key Path and Copy Link, for the rows a JSON or PHP tree has selected.
+@MainActor
+@objc protocol TreeCopyCommandResponding {
+    func copyTreeKeys(_ sender: Any?)
+    func copyTreeKeyPaths(_ sender: Any?)
+    func copyTreeLink(_ sender: Any?)
+}

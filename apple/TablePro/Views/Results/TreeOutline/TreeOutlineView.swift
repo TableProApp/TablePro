@@ -9,6 +9,8 @@ import AppKit
 internal protocol TreeOutlineCommands: AnyObject {
     var canCopySelection: Bool { get }
     func copySelection()
+    func offersOnSelection(_ command: TreeOutlineMenuCommand) -> Bool
+    func performOnSelection(_ command: TreeOutlineMenuCommand)
     func openSelectedLink() -> Bool
     var canExpandRows: Bool { get }
     func expandAllRows()
@@ -62,6 +64,12 @@ internal final class TreeOutlineView: SidebarOutlineView {
             return commands?.canCopySelection ?? false
         case #selector(expandAllRows(_:)), #selector(collapseAllRows(_:)):
             return commands?.canExpandRows ?? false
+        case #selector(copyTreeKeys(_:)):
+            return commands?.offersOnSelection(.copyKey) ?? false
+        case #selector(copyTreeKeyPaths(_:)):
+            return commands?.offersOnSelection(.copyKeyPath) ?? false
+        case #selector(copyTreeLink(_:)):
+            return commands?.offersOnSelection(.copyLink) ?? false
         default:
             return super.validateUserInterfaceItem(item)
         }
@@ -121,6 +129,20 @@ extension TreeOutlineView: OutlineExpansionCommandResponding {
 
     internal func collapseAllRows(_ sender: Any?) {
         commands?.collapseAllRows()
+    }
+}
+
+extension TreeOutlineView: TreeCopyCommandResponding {
+    internal func copyTreeKeys(_ sender: Any?) {
+        commands?.performOnSelection(.copyKey)
+    }
+
+    internal func copyTreeKeyPaths(_ sender: Any?) {
+        commands?.performOnSelection(.copyKeyPath)
+    }
+
+    internal func copyTreeLink(_ sender: Any?) {
+        commands?.performOnSelection(.copyLink)
     }
 }
 

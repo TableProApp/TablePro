@@ -62,6 +62,45 @@ extension StructureSectionAdapter {
         }
     }
 
+    // MARK: - Actions
+
+    // The kinds whose rows have commands no other menu or button holds.
+    var hasSelectionCommands: Bool {
+        switch section {
+        case .columns: !context.isCreatingTable
+        case .foreignKeys: true
+        case .indexes, .checkConstraints: false
+        }
+    }
+
+    // The footer's Actions menu: the row menu's own commands, for the one row selected.
+    func selectionCommands() -> [StructureSelectionCommand] {
+        let selected = model.selection.affectedRows.compactMap { model.rowID(at: $0) }
+        guard hasSelectionCommands, selected.count == 1, let row = selected.first.flatMap(sourceIndex(of:)),
+              !manager.deleteInsertState(for: row, tab: section).isDeleted else { return [] }
+        if section == .foreignKeys {
+            guard manager.workingForeignKeys.indices.contains(row) else { return [] }
+            let referenced = manager.workingForeignKeys[row].referencedTable
+            guard !referenced.isEmpty else { return [] }
+            return [StructureSelectionCommand(title: String(format: String(localized: "Open %@"), referenced)) { [weak self] in
+                self?.navigateToForeignKey(sourceIndex: row)
+            }]
+        }
+        let moves: [(String, ColumnMove.Direction)] = [
+            (String(localized: "Move Column Up"), .up),
+            (String(localized: "Move Column Down"), .down),
+        ]
+        return moves.map { title, direction in
+            StructureSelectionCommand(
+                title: title,
+                isEnabled: model.configuration.rowReorder.isEnabled
+                    && ColumnMove.isPossible(movingRow: row, direction, columnCount: manager.workingColumns.count)
+            ) { [weak self] in
+                self?.editor?.moveColumn(from: row, to: ColumnMove.dropIndex(movingRow: row, direction))
+            }
+        }
+    }
+
     // Named as its main menu twin, Edit > Copy Special. The CSV starts with a header line.
     private func copySpecialItem(_ indices: [Int], writesSQL: Bool) -> NSMenuItem {
         let submenu = NSMenu()
@@ -255,6 +294,14 @@ extension StructureSectionAdapter {
             }
         }
     }
+}
+
+struct StructureSelectionCommand: Identifiable {
+    let title: String
+    var isEnabled = true
+    let perform: @MainActor () -> Void
+
+    var id: String { title }
 }
 
 enum StructurePasteboard {

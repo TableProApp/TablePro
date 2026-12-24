@@ -1,7 +1,7 @@
 import Foundation
 import TableProPluginKit
 
-// The navigator's options menu, and its fallback on the empty-area menu, read this one list. Icons and row size
+// The sidebar's Actions menu, and its fallback on the empty-area menu, read this one list. Icons and row size
 // live in Settings > General only.
 internal enum SidebarViewOptionsMenu {
     internal static var title: String {
