@@ -108,8 +108,8 @@ final class QueryDiagnosticsController {
 
     private func color(for severity: QueryDiagnostic.Severity) -> NSColor {
         switch severity {
-        case .error: return .systemRed
-        case .warning: return .systemOrange
+        case .error: return NoticeSeverity.error.nsTint
+        case .warning: return NoticeSeverity.warning.nsTint
         }
     }
 }

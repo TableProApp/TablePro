@@ -281,7 +281,7 @@ struct ArrayValueEditorView: View {
         .pickerStyle(.menu)
         if ArrayValueEditorModel.isDriftedValue(row.element, allowedValues: allowedValues) {
             Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(NoticeSeverity.warning.tint)
                 .help(Text("This value is not one of the type's current labels"))
                 .accessibilityLabel(Text("This value is not one of the type's current labels"))
         }

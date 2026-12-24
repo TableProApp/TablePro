@@ -90,7 +90,7 @@ struct QueryPlanDetailPane: View {
                 ForEach(Array(node.warnings.enumerated()), id: \.offset) { _, warning in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: QueryPlanWarningBadge.symbolName)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(NoticeSeverity.warning.tint)
                             .accessibilityHidden(true)
                         Text(warning)
                             .textSelection(.enabled)

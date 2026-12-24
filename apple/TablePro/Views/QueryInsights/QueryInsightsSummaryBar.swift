@@ -31,7 +31,7 @@ struct QueryInsightsSummaryBar: View {
                     totals.totalCount.formatted()
                 ),
                 systemImage: "exclamationmark.triangle",
-                tint: totals.failedCount > 0 ? .orange : .secondary
+                tint: totals.failedCount > 0 ? NoticeSeverity.warning.tint : .secondary
             )
             metric(
                 label: String(localized: "Average"),

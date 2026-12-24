@@ -13,8 +13,9 @@ import Foundation
 /// lifted, the insertion gap opened, the drop was taken and nothing happened.
 struct DataGridRowReorder: Equatable {
     var isEnabled: Bool
-    /// Shown as a help tag on the row number, which is the handle the drag starts from. Nil where
-    /// the grid never offers reordering at all and the absence needs no explaining.
+    /// Shown as a help tag on the row number, which is the handle the drag starts from, and read as the
+    /// grid's accessibility help. Nil where the grid never offers reordering at all and the absence
+    /// needs no explaining.
     var unavailableReason: String?
 
     init(isEnabled: Bool = false, unavailableReason: String? = nil) {

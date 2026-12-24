@@ -186,8 +186,8 @@ internal final class WorkspaceRailCellView: NSTableCellView {
 
     internal static func transactionTint(for state: SessionTransactionTracker.State) -> NSColor {
         switch state {
-        case .open: .systemOrange
-        case .aborted: .systemRed
+        case .open: NoticeSeverity.warning.nsTint
+        case .aborted: NoticeSeverity.error.nsTint
         }
     }
 

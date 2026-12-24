@@ -23,7 +23,7 @@ internal struct FavoriteStarButton: View {
         if isVisible {
             Button(action: toggle) {
                 Image(systemName: isFavorite ? "star.fill" : "star")
-                    .font(.system(size: 11, weight: .regular))
+                    .font(.subheadline)
                     .selectionAwareTint(isFavorite ? Color.yellow : Color.secondary)
                     .frame(width: Self.side, height: Self.side)
                     .contentShape(Rectangle())

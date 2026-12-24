@@ -38,9 +38,9 @@ internal enum StructureListTone: Hashable {
 
     internal var color: NSColor {
         switch self {
-        case .positive: return .systemGreen
-        case .caution: return .systemOrange
-        case .critical: return .systemRed
+        case .positive: return NoticeSeverity.success.nsTint
+        case .caution: return NoticeSeverity.warning.nsTint
+        case .critical: return NoticeSeverity.error.nsTint
         case .secondary: return .secondaryLabelColor
         }
     }

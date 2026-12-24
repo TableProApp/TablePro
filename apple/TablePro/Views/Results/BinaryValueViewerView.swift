@@ -134,25 +134,38 @@ internal struct BinaryValueViewerView: View {
                 .valueStandInBackground()
         case .failed(let error)?:
             VStack(spacing: 0) {
-                failureBanner(error)
+                NoticeBar(
+                    severity: .error,
+                    message: String(localized: "Couldn't Decode the Value"),
+                    detail: String(
+                        format: String(localized: "Not valid %@. %@ The stored bytes show instead."),
+                        format.displayName,
+                        error.reason
+                    ),
+                    detailLineLimit: 4
+                )
                 Divider()
                 hexBody
             }
         case .missingSchema?:
             VStack(spacing: 0) {
-                banner(missingSchemaMessage, systemImage: "questionmark.folder")
+                NoticeBar(
+                    severity: .warning,
+                    message: String(localized: "Schema Not Found"),
+                    detail: missingSchemaMessage,
+                    systemImage: "questionmark.folder",
+                    detailLineLimit: 4
+                )
                 Divider()
                 hexBody
             }
         case .registryUnavailable(let schemaID, let reason)?:
             VStack(spacing: 0) {
-                banner(
-                    String(
-                        format: String(localized: "Schema %lld could not be read from the Schema Registry. %@ Showing the stored bytes."),
-                        Int(schemaID),
-                        reason
-                    ),
-                    systemImage: "exclamationmark.triangle"
+                NoticeBar(
+                    severity: .error,
+                    message: String(format: String(localized: "Couldn't Read Schema %lld from the Registry"), Int(schemaID)),
+                    detail: String(format: String(localized: "%@ The stored bytes show instead."), reason),
+                    detailLineLimit: 4
                 )
                 Divider()
                 hexBody
@@ -160,7 +173,7 @@ internal struct BinaryValueViewerView: View {
         case .decoded(let tree, let text, let note)?:
             VStack(spacing: 0) {
                 if let note {
-                    noteBanner(note)
+                    NoticeBar(severity: .info, message: String(localized: "Encoded with a Schema"), detail: note)
                     Divider()
                 }
                 switch viewMode {
@@ -217,27 +230,6 @@ internal struct BinaryValueViewerView: View {
             return String(localized: "This Mac no longer has the schema chosen for this column, so the stored bytes show. Choose it again with Display As > Protobuf Schema…")
         }
         return String(localized: "This Mac no longer has the schema chosen for this column, so the stored bytes show. Choose it again with Display As > Avro Schema…")
-    }
-
-    private func failureBanner(_ error: BinaryValueDecodeError) -> some View {
-        banner(
-            String(format: String(localized: "Not valid %@. %@ Showing the stored bytes."), format.displayName, error.reason),
-            systemImage: "exclamationmark.triangle"
-        )
-    }
-
-    private func noteBanner(_ note: String) -> some View {
-        banner(note, systemImage: "info.circle")
-    }
-
-    private func banner(_ message: String, systemImage: String) -> some View {
-        Label(message, systemImage: systemImage)
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
     }
 
     // MARK: - Decode

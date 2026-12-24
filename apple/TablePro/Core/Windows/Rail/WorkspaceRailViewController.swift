@@ -187,6 +187,7 @@ internal final class WorkspaceRailViewController: NSViewController {
     // arrives, as the editor tab strip does.
     private var dragWasCancelled = false
     private var dragCancelMonitor: Any?
+    internal var reducesMotion: () -> Bool = { MotionAccessibility.systemReduceMotion }
     internal var isPrimaryButtonDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
 
     private var needsSelectionReveal = false
@@ -338,9 +339,15 @@ internal final class WorkspaceRailViewController: NSViewController {
             selectedRow: selected >= 0 ? selected : nil
         )
         guard abs(settled - clipView.bounds.origin.y) > 0.5 else { return }
+        let origin = NSPoint(x: clipView.bounds.origin.x, y: settled)
+        guard !reducesMotion() else {
+            clipView.setBoundsOrigin(origin)
+            scrollView.reflectScrolledClipView(clipView)
+            return
+        }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
-            clipView.animator().setBoundsOrigin(NSPoint(x: clipView.bounds.origin.x, y: settled))
+            clipView.animator().setBoundsOrigin(origin)
         } completionHandler: { [weak self] in
             guard let self else { return }
             self.scrollView.reflectScrolledClipView(clipView)

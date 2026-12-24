@@ -363,8 +363,8 @@ internal struct ShareSheet: View {
             Label {
                 Text("Link copied")
             } icon: {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                Image(systemName: NoticeSeverity.success.symbolName)
+                    .foregroundStyle(NoticeSeverity.success.tint)
             }
             .font(.title3.weight(.semibold))
             .accessibilityAddTraits(.isHeader)

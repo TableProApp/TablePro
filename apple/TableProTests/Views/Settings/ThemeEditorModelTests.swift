@@ -322,6 +322,7 @@ struct ThemeEditorModelTests {
         var closeRequests = 0
         editor.onRequestClose = { closeRequests += 1 }
         let request = ThemeEditorView.request(for: .deletedOnDisk(name: "Midnight"), model: editor)
+        #expect(request.content?.title == "“Midnight” Can't Be Found")
         #expect(request.content?.kind == .command("Keep Theme", cancel: "Close"))
 
         request.respond(AlertResult(role: .cancel, suppressed: false, withdrawn: true))

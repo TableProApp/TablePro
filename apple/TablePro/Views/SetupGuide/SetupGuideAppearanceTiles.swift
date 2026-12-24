@@ -127,7 +127,7 @@ private struct AppearanceThumbnail: View {
     private func window(_ scheme: ColorScheme) -> some View {
         HStack(spacing: 0) {
             Rectangle()
-                .fill(quaternaryFill)
+                .fill(Color(nsColor: .quaternaryFill))
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 5) {
                 Capsule()
@@ -140,7 +140,7 @@ private struct AppearanceThumbnail: View {
                     .fill(.tertiary)
                     .frame(width: 40, height: 4)
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(tertiaryFill)
+                    .fill(Color(nsColor: .tertiaryFill))
                     .frame(height: 16)
             }
             .padding(8)
@@ -149,19 +149,5 @@ private struct AppearanceThumbnail: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .background(.background)
         .environment(\.colorScheme, scheme)
-    }
-
-    private var quaternaryFill: AnyShapeStyle {
-        if #available(macOS 14.0, *) {
-            return AnyShapeStyle(.fill.quaternary)
-        }
-        return AnyShapeStyle(Color.primary.opacity(0.05))
-    }
-
-    private var tertiaryFill: AnyShapeStyle {
-        if #available(macOS 14.0, *) {
-            return AnyShapeStyle(.fill.tertiary)
-        }
-        return AnyShapeStyle(Color.primary.opacity(0.08))
     }
 }

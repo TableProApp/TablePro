@@ -186,7 +186,12 @@ struct QueryPlanResultView: View {
 
         case (_, .rawOnly(let text)):
             VStack(spacing: 0) {
-                unparsedBanner
+                NoticeBar(
+                    severity: .info,
+                    message: QueryPlanLabels.unreadablePlan,
+                    detail: String(localized: "The database's own output shows instead.")
+                )
+                Divider()
                 rawViewer(text)
             }
 
@@ -204,20 +209,6 @@ struct QueryPlanResultView: View {
     // Lines stay unwrapped: a text plan draws its tree with leading spaces.
     private func rawViewer(_ text: String) -> some View {
         CodeViewer(text, databaseType: databaseType, layout: .source, accessibilityIdentifier: "query-plan-raw")
-    }
-
-    private var unparsedBanner: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "info.circle")
-                .foregroundStyle(.secondary)
-            Text(String(localized: "This plan could not be read as a tree. Showing the raw output."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer()
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .paneBarBackground(Color(nsColor: .controlBackgroundColor))
     }
 
     // MARK: - Toolbar

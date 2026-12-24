@@ -93,7 +93,7 @@ struct QueryPlanWarningBadge: View {
 
     var body: some View {
         Image(systemName: Self.symbolName)
-            .foregroundStyle(.orange)
+            .foregroundStyle(NoticeSeverity.warning.tint)
             .font(.caption)
             .help(QueryPlanLabels.warningCount(count))
             .accessibilityLabel(QueryPlanLabels.warningCount(count))

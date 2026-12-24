@@ -186,7 +186,7 @@ struct FilterRowView: View {
 
     private var columnPicker: some View {
         columnMenuPicker
-            .fillsReservedWidth()
+            .flexibleButtonSizing()
             .filterRowRole(.reserved(columnCellWidth, minimum: FilterControlMetrics.popUpMinimumWidth))
     }
 
@@ -260,7 +260,7 @@ struct FilterRowView: View {
     private var elementScopeSlot: some View {
         if let arrayPrefix {
             elementScopePicker(prefix: arrayPrefix)
-                .fillsReservedWidth()
+                .flexibleButtonSizing()
                 .accessibilityIdentifier("filter-element-scope")
                 .help(elementScopeHelp)
                 .filterRowRole(.reserved(Self.elementScopeWidth, minimum: FilterControlMetrics.popUpMinimumWidth))
@@ -310,7 +310,7 @@ struct FilterRowView: View {
 
     private var operatorPicker: some View {
         operatorMenu
-            .fillsReservedWidth()
+            .flexibleButtonSizing()
             .filterRowRole(.reserved(operatorCellWidth, minimum: operatorCellMinimumWidth))
     }
 

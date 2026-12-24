@@ -7,39 +7,44 @@ import Foundation
 import TableProPluginKit
 
 internal struct MaterializedViewConcurrentRefreshNote: Equatable {
-    internal let systemImage: String
-    internal let text: String
+    internal let severity: NoticeSeverity
+    internal let title: String
+    internal let detail: String?
 
     internal init?(state: MetadataLoadState<PluginConcurrentRefreshAvailability?>) {
         switch state {
         case .idle, .loading:
             return nil
-        case .failed:
-            systemImage = "exclamationmark.triangle"
-            text = String(localized: "Couldn't check whether this view can be refreshed concurrently.")
+        case .failed(let message):
+            severity = .warning
+            title = String(localized: "Couldn't Check Concurrent Refresh")
+            detail = RevealedText(message).plainText
         case .loaded(let availability):
             guard let availability else { return nil }
+            severity = .info
             switch availability {
             case .available:
-                systemImage = "checkmark.circle"
-                text = String(localized: "This view can be refreshed concurrently.")
+                title = String(localized: "Concurrent Refresh Available")
+                detail = nil
             case .requiresUniqueIndex:
-                systemImage = "info.circle"
-                text = String(
+                title = Self.unavailableTitle
+                detail = String(
                     localized: """
                     Concurrent refresh needs a valid unique index on the view's columns, with no WHERE \
                     clause and no expressions.
                     """
                 )
             case .requiresPopulatedView:
-                systemImage = "info.circle"
-                text = String(
+                title = Self.unavailableTitle
+                detail = String(
                     localized: "Concurrent refresh needs the view to be populated first. Refresh it once without that option."
                 )
             @unknown default:
-                systemImage = "info.circle"
-                text = String(localized: "This view can't be refreshed concurrently.")
+                title = Self.unavailableTitle
+                detail = nil
             }
         }
     }
+
+    private static var unavailableTitle: String { String(localized: "Concurrent Refresh Unavailable") }
 }

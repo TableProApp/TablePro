@@ -144,9 +144,9 @@ private struct WelcomeConnectionAccessories: View {
             ConnectionEnvironmentLabel(environment: model.environment, safeMode: model.safeModeLevel)
 
             if model.isDriverRejected {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(systemName: NoticeSeverity.warning.symbolName)
                     .imageScale(.small)
-                    .selectionAwareTint(.yellow)
+                    .selectionAwareTint(NoticeSeverity.warning.tint)
                     .help(String(localized: "Driver plugin not loaded. Open Settings to update."))
                     .accessibilityLabel(String(localized: "Plugin not loaded"))
             }

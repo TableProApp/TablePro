@@ -206,19 +206,14 @@ private struct QueryPlanRawComparisonView: View {
     let currentLines: [String]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 6) {
-                    Image(systemName: "info.circle")
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    Text(String(localized: "This plan could not be read as a tree, so the two runs are compared as text."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                }
-                .accessibilityElement(children: .combine)
-
+        VStack(spacing: 0) {
+            NoticeBar(
+                severity: .info,
+                message: QueryPlanLabels.unreadablePlan,
+                detail: String(localized: "The two runs are compared as text.")
+            )
+            Divider()
+            ScrollView {
                 StructureDefinitionDiffView(
                     title: String(localized: "Plan"),
                     sourceLabel: String(localized: "Current"),
@@ -226,9 +221,9 @@ private struct QueryPlanRawComparisonView: View {
                     sourceLines: currentLines,
                     targetLines: baselineLines
                 )
+                .padding(16)
             }
-            .padding(16)
+            .accessibilityIdentifier("query-plan-comparison-raw")
         }
-        .accessibilityIdentifier("query-plan-comparison-raw")
     }
 }

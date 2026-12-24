@@ -8,7 +8,7 @@ struct SyncNoticeRow<Actions: View>: View {
     let symbolName: String
     let title: String
     let message: String
-    var tint: Color = .orange
+    var tint: Color = NoticeSeverity.warning.tint
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {

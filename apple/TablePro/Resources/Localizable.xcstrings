@@ -8697,6 +8697,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "%@ The stored bytes show instead." : {
+
+    },
     "%@ to %@ characters" : {
       "localizations" : {
         "en" : {
@@ -66553,6 +66556,9 @@
         }
       }
     },
+    "Concurrent Refresh Available" : {
+
+    },
     "Concurrent refresh needs a valid unique index on the view's columns, with no WHERE clause and no expressions." : {
       "localizations" : {
         "fr" : {
@@ -66572,6 +66578,9 @@
           }
         }
       }
+    },
+    "Concurrent Refresh Unavailable" : {
+
     },
     "Condition" : {
       "localizations" : {
@@ -77056,6 +77065,9 @@
         }
       }
     },
+    "Couldn't Check Concurrent Refresh" : {
+
+    },
     "Couldn't Check the Code" : {
 
     },
@@ -77497,6 +77509,9 @@
           }
         }
       }
+    },
+    "Couldn't Decode the Value" : {
+
     },
     "Couldn't Delete “%@”" : {
 
@@ -80016,6 +80031,9 @@
         }
       }
     },
+    "Couldn't Read Schema %lld from the Registry" : {
+
+    },
     "Couldn't Read Table Health" : {
       "localizations" : {
         "fr" : {
@@ -81732,6 +81750,9 @@
           }
         }
       }
+    },
+    "Couldn't Show the Plan as a Tree" : {
+
     },
     "Couldn't Show This Image" : {
       "localizations" : {
@@ -104338,6 +104359,9 @@
           }
         }
       }
+    },
+    "Encoded with a Schema" : {
+
     },
     "Encoding" : {
       "extractionState" : "manual",
@@ -135966,6 +135990,9 @@
         }
       }
     },
+    "Invalid Index" : {
+
+    },
     "Invalid Indexes" : {
 
     },
@@ -137710,6 +137737,12 @@
           }
         }
       }
+    },
+    "Its query history on this Mac and the saved queries linked to it are deleted too. This can’t be undone." : {
+
+    },
+    "Its query history on this Mac is deleted too. This can’t be undone." : {
+
     },
     "Its rows are kept, but they can’t be read until the partition is attached again." : {
 
@@ -154312,6 +154345,9 @@
       "generatesSymbol" : false
     },
     "Message" : {
+
+    },
+    "Message from the Server" : {
 
     },
     "Message too large. Shorten it and send it again." : {
@@ -173195,6 +173231,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Not valid %1$@. %2$@ Showing the stored bytes."
+          }
+        }
+      }
+    },
+    "Not valid %@. %@ The stored bytes show instead." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not valid %1$@. %2$@ The stored bytes show instead."
           }
         }
       }
@@ -221143,6 +221189,9 @@
         }
       }
     },
+    "Schema Not Found" : {
+
+    },
     "Schema now selected" : {
       "localizations" : {
         "fr" : {
@@ -238859,6 +238908,9 @@
       }
     },
     "Some Tables Aren't Compared Yet" : {
+
+    },
+    "Some Tables Aren't Listed" : {
 
     },
     "Some tabs have unsaved edits. Quitting will discard these changes." : {
@@ -262574,6 +262626,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The database's own output shows instead." : {
+
+    },
     "The debug session has ended." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -273809,6 +273864,9 @@
     "The two results share no column name. Run a query with the same columns in this tab, or pin a result in another tab." : {
 
     },
+    "The two runs are compared as text." : {
+
+    },
     "The type changed on the server since it was read. Reload it, then save again." : {
 
     },
@@ -274174,6 +274232,9 @@
     "The wait/io/table/sql/handler instrument is disabled, so the server records no index reads." : {
 
     },
+    "The whole version shows instead." : {
+
+    },
     "The window has no room for a terminal." : {
 
     },
@@ -274258,6 +274319,12 @@
 
     },
     "Their code matches. You can confirm them." : {
+
+    },
+    "Their query history on this Mac and the saved queries linked to them are deleted too. This can’t be undone." : {
+
+    },
+    "Their query history on this Mac is deleted too. This can’t be undone." : {
 
     },
     "Theme" : {

@@ -19,11 +19,18 @@ struct ConnectionDeleteConfirmation: Equatable {
         return String(format: String(localized: "Delete “%@”?"), name)
     }
 
+    // `ConnectionLocalState.purge` clears the history with the connection, and nothing brings it back.
     var message: String {
-        guard deletesLinkedSavedQueries else { return String(localized: "This can’t be undone.") }
-        return connectionNames.count == 1
-            ? String(localized: "Saved queries linked to this connection are deleted too. This can’t be undone.")
-            : String(localized: "Saved queries linked to these connections are deleted too. This can’t be undone.")
+        switch (connectionNames.count == 1, deletesLinkedSavedQueries) {
+        case (true, false):
+            String(localized: "Its query history on this Mac is deleted too. This can’t be undone.")
+        case (false, false):
+            String(localized: "Their query history on this Mac is deleted too. This can’t be undone.")
+        case (true, true):
+            String(localized: "Its query history on this Mac and the saved queries linked to it are deleted too. This can’t be undone.")
+        case (false, true):
+            String(localized: "Their query history on this Mac and the saved queries linked to them are deleted too. This can’t be undone.")
+        }
     }
 }
 

@@ -25,7 +25,7 @@ internal struct LinkedFavoriteRowView: View {
             if favorite.encodingCannotRepresentEveryCharacter {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.caption)
-                    .selectionAwareTint(.orange)
+                    .selectionAwareTint(NoticeSeverity.warning.tint)
                     .help(String(
                         format: String(
                             localized: "Encoded as %@. Saving keeps this encoding, and a character it can't represent stops the save."
