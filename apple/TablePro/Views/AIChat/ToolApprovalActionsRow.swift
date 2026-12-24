@@ -14,6 +14,8 @@ struct ToolApprovalActionsRow: View {
     var callTitle: String?
     // A destructive statement, and any write under a Safe Mode floor, is confirmed every time.
     var allowsStandingGrant: Bool = true
+    // False for a tool on an outside server: Always Allow is there, but the next call asks again.
+    var standingGrantCoversLaterCalls: Bool = true
     var standingGrantUnavailableReason: String?
     var isDestructive = false
 
@@ -38,8 +40,8 @@ struct ToolApprovalActionsRow: View {
     // Run trailing, as a dialog's primary sits (HIG Alerts); the decision the person makes reads left to right.
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            if !allowsStandingGrant, let standingGrantUnavailableReason {
-                Text(standingGrantUnavailableReason)
+            if let note {
+                Text(note)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -59,8 +61,8 @@ struct ToolApprovalActionsRow: View {
                         resolve(.alwaysAllow)
                     }
                     .secondaryActionStyle()
-                    .help(alwaysAllowHelp)
-                    .accessibilityLabel(alwaysAllowHelp)
+                    .help(texts.help)
+                    .accessibilityLabel(texts.label)
                 }
 
                 runButton
@@ -100,10 +102,64 @@ struct ToolApprovalActionsRow: View {
         String(format: String(localized: "Reject %@"), callTitle ?? toolName)
     }
 
-    private var alwaysAllowHelp: String {
+    private var note: String? {
+        allowsStandingGrant ? texts.scope : standingGrantUnavailableReason
+    }
+
+    private var texts: AlwaysAllowTexts {
+        Self.alwaysAllowTexts(
+            toolName: toolName,
+            connectionName: connectionName,
+            coversLaterCalls: standingGrantCoversLaterCalls
+        )
+    }
+
+    // `scope` is the line over the buttons, nil where it would promise what the grant doesn't do.
+    struct AlwaysAllowTexts: Equatable {
+        let scope: String?
+        let help: String
+        let label: String
+    }
+
+    static func alwaysAllowTexts(
+        toolName: String,
+        connectionName: String?,
+        coversLaterCalls: Bool
+    ) -> AlwaysAllowTexts {
+        guard coversLaterCalls else {
+            let help = alwaysAllowHelp(toolName: toolName, connectionName: connectionName)
+            return AlwaysAllowTexts(scope: nil, help: help, label: help)
+        }
+        let scope = standingGrantScope(toolName: toolName, connectionName: connectionName)
+        return AlwaysAllowTexts(
+            scope: scope,
+            help: scope,
+            label: alwaysAllowLabel(toolName: toolName, connectionName: connectionName)
+        )
+    }
+
+    private static func alwaysAllowHelp(toolName: String, connectionName: String?) -> String {
         guard let connectionName else {
             return String(format: String(localized: "Always allow %@ for this connection"), toolName)
         }
         return String(format: String(localized: "Always allow %1$@ on %2$@"), toolName, connectionName)
+    }
+
+    // The grant covers the tool, not this call, so it is named by the tool's own title: this call's would promise less
+    // than it allows.
+    static func standingGrantScope(toolName: String, connectionName: String?) -> String {
+        let tool = ChatToolTitle.title(forTool: toolName)
+        guard let connectionName else {
+            return String(format: String(localized: "Always Allow applies to every “%@” request on this connection."), tool)
+        }
+        return String(format: String(localized: "Always Allow applies to every “%1$@” request on “%2$@”."), tool, connectionName)
+    }
+
+    static func alwaysAllowLabel(toolName: String, connectionName: String?) -> String {
+        let tool = ChatToolTitle.title(forTool: toolName)
+        guard let connectionName else {
+            return String(format: String(localized: "Always Allow “%@” on This Connection"), tool)
+        }
+        return String(format: String(localized: "Always Allow “%1$@” on “%2$@”"), tool, connectionName)
     }
 }

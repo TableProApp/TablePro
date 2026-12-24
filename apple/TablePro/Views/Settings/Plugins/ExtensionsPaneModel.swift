@@ -176,6 +176,13 @@ internal enum ExtensionsPageStatus: Equatable, Sendable {
     }
 }
 
+// The registry's list, from this launch or cached. Without one the pane says so, or Available would read as empty.
+internal enum ExtensionsCatalogState: Equatable, Sendable {
+    case loading
+    case loaded
+    case failed
+}
+
 internal struct ExtensionsFilteredContent: Equatable {
     let groups: [ExtensionsPluginSection]
     let rejected: [ExtensionsRejectedRow]
@@ -260,12 +267,14 @@ internal final class ExtensionsPaneModel: ObservableObject {
     @Published private(set) var snapshot = ExtensionsSnapshot()
     @Published private(set) var retrying: Set<URL> = []
     @Published private(set) var retryFailures: Set<URL> = []
+    @Published private(set) var catalog = ExtensionsCatalogState.loading
 
     let manager: PluginManager
     let registryClient: RegistryClient
     private(set) var plugins: [PluginEntry] = []
     private(set) var stagedPluginIds: Set<String> = []
     private var subscription: AnyCancellable?
+    private var isRetryingCatalog = false
 
     init(manager: PluginManager = .shared, registryClient: RegistryClient) {
         self.manager = manager
@@ -296,6 +305,10 @@ internal final class ExtensionsPaneModel: ObservableObject {
     ) {
         self.plugins = plugins
         stagedPluginIds = staged
+        // The background update pass can bring the list in after the pane's own fetch failed.
+        if manifest != nil, catalog != .loaded {
+            catalog = .loaded
+        }
         let next = Self.makeSnapshot(
             plugins: plugins,
             rejected: rejected,
@@ -442,6 +455,30 @@ internal final class ExtensionsPaneModel: ObservableObject {
         )
     }
 
+    // On each visit. A list that could not be read stays said so while this tries again behind it.
+    func loadCatalog() async {
+        _ = await registryClient.fetch(policy: .ifStale)
+        guard !isRetryingCatalog else { return }
+        settleCatalog()
+    }
+
+    func retryCatalog() async {
+        guard !isRetryingCatalog else { return }
+        isRetryingCatalog = true
+        catalog = .loading
+        _ = await registryClient.fetch(policy: .mustBeCurrent)
+        isRetryingCatalog = false
+        settleCatalog()
+    }
+
+    // A fetch that failed over a cached list still has a list to show.
+    private func settleCatalog() {
+        let settled: ExtensionsCatalogState = registryClient.manifest == nil ? .failed : .loaded
+        if catalog != settled {
+            catalog = settled
+        }
+    }
+
     // A plugin row whose bundle could not load shows that page; a rejected route whose bundle has since loaded shows it.
     func page(for route: SettingsRoute) -> ExtensionsPage {
         switch route {
@@ -488,6 +525,20 @@ internal final class ExtensionsPaneModel: ObservableObject {
         guard !files.isEmpty else { return false }
         Task { await installFiles(files, context: context) }
         return true
+    }
+
+    // Install from File's answer. No row shows a file that never started installing, so the reason is said here.
+    func installPicked(_ result: Result<[URL], any Error>, context: SettingsPaneContext) {
+        let message: String
+        switch result {
+        case .success(let urls):
+            guard !install(urls, context: context) else { return }
+            message = String(localized: "Choose a .tableplugin bundle or a .zip archive.")
+        case .failure(let error):
+            guard (error as? CocoaError)?.code != .userCancelled else { return }
+            message = error.localizedDescription
+        }
+        context.presentError(title: String(localized: "Couldn't Install the Plugin"), message: message)
     }
 
     private func installFiles(_ files: [URL], context: SettingsPaneContext) async {

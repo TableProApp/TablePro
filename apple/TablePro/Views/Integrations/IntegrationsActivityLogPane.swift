@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct IntegrationsActivityLogPane: View {
+    @Binding var section: IntegrationsActivitySection
     @ObservedObject private var mcpServerManager = MCPServerManager.shared
     @State private var entries: [AuditEntry] = []
     @State private var tokens: [MCPAuthToken] = []
@@ -20,6 +21,8 @@ struct IntegrationsActivityLogPane: View {
     @State private var showInspector = false
     @State private var showsClientSetup = false
 
+    private static let searchPrompt = String(localized: "Search activity")
+
     var body: some View {
         ActivityLogTable(
             entries: filteredEntries,
@@ -28,13 +31,22 @@ struct IntegrationsActivityLogPane: View {
             connectionLabel: connectionName
         )
         .overlay(alignment: .center) { overlay }
-        .searchable(text: $searchText, placement: .toolbar, prompt: Text(String(localized: "Search activity")))
+        .secondaryWindowSearch(text: $searchText, prompt: Self.searchPrompt)
         .modifier(ActivityLogInspectorPane(
             isPresented: $showInspector,
             entry: selectedEntry,
             connectionLabel: connectionName
         ))
-        .toolbar(content: toolbar)
+        .secondaryWindowBar(toolbar: toolbar) {
+            IntegrationsActivitySwitcher(section: $section)
+            Spacer(minLength: 0)
+            filterMenu
+                .fixedSize()
+            exportButton
+            refreshButton
+            inspectorToggle
+            SecondaryWindowSearchField(text: $searchText, prompt: Self.searchPrompt, identifier: "mcp-activity-search")
+        }
         .sheet(isPresented: $showsClientSetup) {
             MCPClientSetupSheet()
         }
@@ -186,9 +198,13 @@ struct IntegrationsActivityLogPane: View {
         Button {
             showInspector.toggle()
         } label: {
-            Label(String(localized: "Details"), systemImage: "sidebar.trailing")
+            Label(Self.inspectorToggleTitle(isShown: showInspector), systemImage: "sidebar.trailing")
         }
-        .help(String(localized: "Show details"))
+        .help(Self.inspectorToggleTitle(isShown: showInspector))
+    }
+
+    static func inspectorToggleTitle(isShown: Bool) -> String {
+        isShown ? String(localized: "Hide Details") : String(localized: "Show Details")
     }
 
     private var hasActiveFilters: Bool {

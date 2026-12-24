@@ -30,16 +30,23 @@ struct IntegrationsActivityContent: View {
         Group {
             switch section {
             case .activityLog:
-                IntegrationsActivityLogPane()
+                IntegrationsActivityLogPane(section: $section)
             case .connectedClients:
-                IntegrationsConnectedClientsPane()
+                IntegrationsConnectedClientsPane(section: $section)
             }
         }
         .navigationTitle(String(localized: "MCP Activity"))
-        .modifier(IntegrationsActivitySwitcherPlacement(switcher: switcher))
+        .secondaryWindowToolbar {
+            ToolbarItem(placement: .principal) { IntegrationsActivitySwitcher(section: $section) }
+        }
     }
+}
 
-    private var switcher: some View {
+// In the toolbar from macOS 14; before it each pane puts it at the leading edge of its own bar.
+struct IntegrationsActivitySwitcher: View {
+    @Binding var section: IntegrationsActivitySection
+
+    var body: some View {
         Picker(String(localized: "View"), selection: $section) {
             ForEach(IntegrationsActivitySection.allCases) { section in
                 Text(section.title).tag(section)
@@ -47,26 +54,7 @@ struct IntegrationsActivityContent: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
+        .fixedSize()
         .accessibilityIdentifier("mcp-activity-view")
-    }
-}
-
-// The toolbar reaches the window through scene bridging from macOS 14; before it the switcher sits over the pane.
-private struct IntegrationsActivitySwitcherPlacement<Switcher: View>: ViewModifier {
-    let switcher: Switcher
-
-    func body(content: Content) -> some View {
-        if #available(macOS 14.0, *) {
-            content.toolbar {
-                ToolbarItem(placement: .principal) { switcher }
-            }
-        } else {
-            VStack(spacing: 0) {
-                switcher
-                    .fixedSize()
-                    .padding(.vertical, 8)
-                content
-            }
-        }
     }
 }

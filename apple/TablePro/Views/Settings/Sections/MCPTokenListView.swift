@@ -140,11 +140,16 @@ struct MCPTokenListView: View {
     @ViewBuilder
     private var emptyState: some View {
         if model.tokensUnreadable {
-            UnavailableStateView(
-                String(localized: "Couldn't Read Tokens"),
-                systemImage: "key",
-                description: Text("TablePro could not read the tokens saved in the Keychain.")
-            )
+            UnavailableStateView {
+                Label("Couldn't Read Tokens", systemImage: "key")
+            } description: {
+                Text("TablePro could not read the tokens saved in the Keychain.")
+            } actions: {
+                Button(String(localized: "Try Again")) {
+                    Task { await model.reloadTokens() }
+                }
+                .accessibilityIdentifier("mcp-tokens-try-again")
+            }
         } else if model.hasLoadedTokens && model.tokens.isEmpty {
             if model.canManageTokens {
                 UnavailableStateView {

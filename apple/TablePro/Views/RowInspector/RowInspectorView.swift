@@ -31,13 +31,6 @@ internal struct RowInspectorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TrailingPaneHeaderView(
-                surface: .inspector,
-                paneState: paneState,
-                inspectorRendering: offeredRendering
-            ) { section in
-                menuSection(section)
-            }
             if let history = state.historyInspection {
                 HistoryInspectorView(inspection: history)
             } else if let structure = context.structure {
@@ -52,7 +45,7 @@ internal struct RowInspectorView: View {
                 LiveMessageTabInspector(tabId: liveMessage.tabId)
             } else {
                 InspectorSubjectView(subject: context.subject)
-                if offeredRendering != nil {
+                if state.offeredRendering != nil {
                     renderingSwitcher
                 }
                 if let failure = state.valueReadFailure, let presentation = state.shownValueReadFailure {
@@ -66,17 +59,7 @@ internal struct RowInspectorView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    @ViewBuilder
-    private func menuSection(_ section: TrailingPaneMenuSection) -> some View {
-        switch section {
-        case .jsonReading:
-            JSONReadingCommands(viewModel: state.jsonViewModel)
-        case .conversations, .clearRecents:
-            EmptyView()
-        }
-    }
-
-    // Shown only while `offeredRendering` has a value, so the selected segment is the rendering on screen.
+    // Shown only while `RowInspectorState.offeredRendering` has a value, so the selected segment is the rendering on screen.
     private var renderingSwitcher: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
@@ -97,14 +80,6 @@ internal struct RowInspectorView: View {
 
     private func perform(_ action: RecoveryAction, retry: @escaping @MainActor () -> Void) {
         RecoveryActionPerformer.perform(action, connection: connection, retry: retry)
-    }
-
-    // Only a data row can be drawn both ways; a structure definition or a pane with no row offers no choice.
-    private var offeredRendering: InspectorViewMode? {
-        guard state.historyInspection == nil, context.structure == nil, context.queryPlan == nil, context.object == nil,
-              context.chart == nil, context.liveMessage == nil,
-              context.hasRow, context.jsonRow != nil else { return nil }
-        return showsFields ? .fields : .json
     }
 
     // The field list stays mounted and hidden: its search, expansion, focus and scroll position would not survive
@@ -145,7 +120,7 @@ internal struct RowInspectorView: View {
     }
 
     private var showsFields: Bool {
-        state.viewMode == .fields || context.jsonRow == nil
+        state.showsFields
     }
 
     private var fieldsMode: some View {
@@ -248,6 +223,37 @@ internal struct RowInspectorView: View {
             return SecondaryWindowShell.locationSubtitle(table: table, row: nil)
         case .definition, .empty:
             return nil
+        }
+    }
+}
+
+// The inspector's header, in the pane's top bar over the row.
+internal struct InspectorPaneHeader: View {
+    @ObservedObject private var state: RowInspectorState
+    private let paneState: TrailingPaneState
+
+    internal init(paneState: TrailingPaneState) {
+        _state = ObservedObject(wrappedValue: paneState.inspector)
+        self.paneState = paneState
+    }
+
+    var body: some View {
+        TrailingPaneHeaderView(
+            surface: .inspector,
+            paneState: paneState,
+            inspectorRendering: state.offeredRendering
+        ) { section in
+            menuSection(section)
+        }
+    }
+
+    @ViewBuilder
+    private func menuSection(_ section: TrailingPaneMenuSection) -> some View {
+        switch section {
+        case .jsonReading:
+            JSONReadingCommands(viewModel: state.jsonViewModel)
+        case .conversations, .clearRecents:
+            EmptyView()
         }
     }
 }
