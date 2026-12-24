@@ -15,16 +15,40 @@ struct UserTypeMemberSheet: View {
     @ObservedObject var model: UserTypeEditorModel
     let databaseType: DatabaseType
 
-    @State private var text = ""
-    @State private var secondText = ""
+    @State private var text: String
+    @State private var secondText: String
     @State private var placement: Placement = .end
-    @State private var anchor = ""
+    @State private var anchor: String
     @State private var validatesStoredValues = true
 
     private enum Placement: Hashable {
         case end
         case before
         case after
+    }
+
+    // Filled in before the first draw: the type field keeps its own copy of the text it opens with.
+    init(sheet: UserTypeEditorSheet, model: UserTypeEditorModel, databaseType: DatabaseType) {
+        self.sheet = sheet
+        self.model = model
+        self.databaseType = databaseType
+        var text = ""
+        var secondText = ""
+        var anchor = ""
+        switch sheet {
+        case .editField(let name, let type):
+            text = name
+            secondText = type
+        case .renameLabel(let label):
+            text = label
+        case .addLabel:
+            anchor = model.projection?.draft.labels.last?.name ?? ""
+        case .addField, .addCheck:
+            break
+        }
+        _text = State(initialValue: text)
+        _secondText = State(initialValue: secondText)
+        _anchor = State(initialValue: anchor)
     }
 
     var body: some View {
@@ -53,7 +77,6 @@ struct UserTypeMemberSheet: View {
             .textFieldStyle(.roundedBorder)
         }
         .fittedSheet(minWidth: 380, idealWidth: 440)
-        .onAppear(perform: seed)
     }
 
     private var title: String {
@@ -103,12 +126,13 @@ struct UserTypeMemberSheet: View {
                 .disabled(!canRenameField)
                 .accessibilityIdentifier("user-type-field-name")
             LabeledContent(String(localized: "Type:")) {
-                SuggestionComboBox(
-                    suggestions: { typeSuggestions },
-                    placeholder: "integer",
-                    accessibilityLabel: String(localized: "Type"),
-                    accessibilityIdentifier: "user-type-field-type",
-                    value: $secondText
+                TypeField(
+                    label: String(localized: "Type"),
+                    text: $secondText,
+                    identifier: "user-type-field-type",
+                    databaseType: databaseType,
+                    scope: model.scope,
+                    prompt: "integer"
                 )
                 .disabled(!canRetypeField)
             }
@@ -136,24 +160,6 @@ struct UserTypeMemberSheet: View {
     private var canRetypeField: Bool {
         if case .editField = sheet { return model.support.changeFieldType }
         return true
-    }
-
-    private var typeSuggestions: [String] {
-        PluginManager.shared.columnTypesByCategory(for: databaseType).values.flatMap { $0 }.sorted()
-    }
-
-    private func seed() {
-        switch sheet {
-        case .editField(let name, let type):
-            text = name
-            secondText = type
-        case .renameLabel(let label):
-            text = label
-        case .addLabel:
-            anchor = labels.last ?? ""
-        default:
-            break
-        }
     }
 
     // An edited field can be renamed and retyped at once, retyped under its old name first so each statement names

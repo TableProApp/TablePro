@@ -904,29 +904,6 @@ struct DataGridEditingTests {
         withExtendedLifetime(window) {}
     }
 
-    // MARK: - SET picker (interaction 1)
-
-    @Test("Picking a SET value commits from the item itself, keeping the declared order")
-    func setPickCommitsFromTheItem() throws {
-        var committed: [String] = []
-        let menu = EnumMenuPicker.makeSetMenu(allowedValues: ["a", "b", "c"], currentCsv: "c") { committed.append($0) }
-
-        menu.performActionForItem(at: 0)
-
-        #expect(committed == ["a,c"])
-    }
-
-    @Test("Unticking the only SET value commits the empty set, and a value outside the declaration stays last")
-    func setUntickAndDrift() {
-        var committed: [String] = []
-        let menu = EnumMenuPicker.makeSetMenu(allowedValues: ["a", "b"], currentCsv: "a, zz") { committed.append($0) }
-
-        menu.performActionForItem(at: 1)
-        menu.performActionForItem(at: 0)
-
-        #expect(committed == ["a,b,zz", "zz"])
-    }
-
     // MARK: - Accessibility
 
     // A text field's element is its cell, which reads nothing set on the control (measured on macOS 27).

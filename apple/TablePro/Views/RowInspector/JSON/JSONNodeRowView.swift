@@ -67,7 +67,7 @@ struct JSONNodeRowView: View {
         if row.isExpandable {
             Button(action: onToggle) {
                 Image(systemName: row.isExpanded ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: Self.controlWidth, alignment: .leading)
                     .contentShape(Rectangle())

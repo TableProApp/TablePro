@@ -2,6 +2,7 @@
 // catalog spells it, and free entry kept.
 
 import Foundation
+import SwiftUI
 @testable import TablePro
 import Testing
 
@@ -47,5 +48,25 @@ struct TypeFieldTests {
         let groups = TypeField.menuGroups(suggestions)
         #expect(groups.map(\.header) == suggestions.groups.map(\.name))
         #expect(Set(groups.flatMap(\.items).map(\.id)).count == 5)
+    }
+
+    @Test("In a sheet, typing and picking both write the draft")
+    func sheetFieldWritesItsBinding() {
+        final class Draft {
+            var type = ""
+        }
+        let draft = Draft()
+        let field = TypeField(
+            label: "Type",
+            text: Binding(get: { draft.type }, set: { draft.type = $0 }),
+            identifier: "test-type",
+            databaseType: .postgresql,
+            scope: nil,
+            prompt: "integer"
+        )
+        field.onType("int")
+        #expect(draft.type == "int")
+        field.onPick("public.order_status")
+        #expect(draft.type == "public.order_status")
     }
 }

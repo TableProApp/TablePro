@@ -124,6 +124,17 @@ internal final class SecondaryWindowToolbar: NSObject, NSToolbarDelegate, NSTool
         toolbar.delegate = self
     }
 
+    // Every command follows one condition, and a value that finishes loading is no event.
+    func enableCommands(while condition: CurrentValueSubject<Bool, Never>) {
+        isCommandEnabled = { _ in condition.value }
+        condition
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refresh() }
+            .store(in: &subscriptions)
+    }
+
     private static func toolbarIdentifier(of item: Item) -> NSToolbarItem.Identifier {
         switch item {
         case .modes(let identifier, _, _, _), .button(let identifier, _, _, _), .menu(let identifier, _, _, _, _, _):
@@ -210,7 +221,8 @@ internal final class SecondaryWindowToolbar: NSObject, NSToolbarDelegate, NSTool
         isCommandEnabled?(item.itemIdentifier.rawValue) ?? true
     }
 
-    // For state that changes without an event, which is what AppKit validates after.
+    // For state that changes without an event, which is what AppKit validates after. Each item is asked, since
+    // validateVisibleItems() skips one in the overflow menu.
     func refresh() {
         toolbar.items.forEach { $0.validate() }
     }

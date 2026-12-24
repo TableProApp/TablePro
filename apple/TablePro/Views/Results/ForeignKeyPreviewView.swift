@@ -24,6 +24,7 @@ final class FKPreviewModel: ObservableObject {
 private struct FKPreviewTaskKey: Equatable {
     let column: String
     let cellValue: String?
+    let attempt: Int
 }
 
 struct ForeignKeyPreviewView: View {
@@ -37,7 +38,8 @@ struct ForeignKeyPreviewView: View {
     @State private var columns: [String] = []
     @State private var values: [String?] = []
     @State private var isLoading = true
-    @State private var errorMessage: String?
+    @State private var failure: ForeignKeyReadFailure?
+    @State private var attempt = 0
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "FKPreview")
 
@@ -64,7 +66,7 @@ struct ForeignKeyPreviewView: View {
         }
         .frame(width: 380)
         .fixedSize(horizontal: false, vertical: true)
-        .task(id: FKPreviewTaskKey(column: fkInfo.column, cellValue: cellValue)) {
+        .task(id: FKPreviewTaskKey(column: fkInfo.column, cellValue: cellValue, attempt: attempt)) {
             await reloadReferencedRow()
         }
     }
@@ -77,7 +79,7 @@ struct ForeignKeyPreviewView: View {
     private func reloadReferencedRow() async {
         columns = []
         values = []
-        errorMessage = nil
+        failure = nil
         isLoading = true
         await fetchReferencedRow()
     }
@@ -96,17 +98,8 @@ struct ForeignKeyPreviewView: View {
             ProgressView()
                 .frame(maxWidth: .infinity, alignment: .center)
                 .frame(height: 60)
-        } else if let errorMessage {
-            Label {
-                RevealedTextView(errorMessage)
-                    .foregroundStyle(.secondary)
-            } icon: {
-                Image(systemName: NoticeSeverity.error.symbolName)
-                    .foregroundStyle(NoticeSeverity.error.tint)
-                    .accessibilityHidden(true)
-            }
-            .font(.callout)
-            .padding(10)
+        } else if let failure {
+            ForeignKeyReadFailureView(failure: failure) { attempt += 1 }
         } else if values.isEmpty {
             Text("Referenced row not found")
                 .foregroundStyle(.secondary)
@@ -148,18 +141,16 @@ struct ForeignKeyPreviewView: View {
                 reference: JSONForeignKeyRef(fkInfo),
                 value: value
             )
+            guard !Task.isCancelled else { return }
             if let fetched {
                 columns = fetched.columns
                 values = fetched.values.map { $0.asText }
             }
-        } catch ForeignKeyRowFetcher.FetchFailure.noConnection {
-            Self.logger.error("No active driver for FK preview")
-            errorMessage = String(localized: "No database connection")
-        } catch ForeignKeyRowFetcher.FetchFailure.unreadableKey {
-            errorMessage = ForeignKeyRowFetcher.FetchFailure.unreadableKeyMessage
         } catch {
+            // A preview that moved to another cell has already started that cell's read.
+            guard !Task.isCancelled else { return }
             Self.logger.error("FK preview query failed: \(error.localizedDescription)")
-            errorMessage = String(localized: "Failed to load referenced row")
+            failure = ForeignKeyReadFailure(table: fkInfo.referencedTable, error: error)
         }
 
         isLoading = false
