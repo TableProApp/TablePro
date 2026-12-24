@@ -20,19 +20,20 @@ enum BackupScopeLoader {
     /// An engine that reports none has exactly one, which is the file it opened. SQLite reports an
     /// empty list, and taking that literally is what left the backup sheet showing "No databases"
     /// with a permanently dimmed confirm button on every SQLite connection.
+    ///
+    /// A list that could not be read throws. One database in its place looked like the whole server.
     @MainActor
-    static func databases(for connection: DatabaseConnection) async -> [Container] {
-        let fallback = [singleContainer(for: connection)]
+    static func databases(for connection: DatabaseConnection) async throws -> [Container] {
         guard PluginManager.shared.supportsDatabaseSwitching(for: connection.type) else {
-            return fallback
+            return [singleContainer(for: connection)]
         }
-        let names = try? await DatabaseManager.shared.withBrowseMetadataDriver(
+        let names = try await DatabaseManager.shared.withBrowseMetadataDriver(
             connectionId: connection.id
         ) { driver in
             try await driver.fetchDatabases()
         }
-        let visible = (names ?? []).filter { !$0.isEmpty }
-        guard !visible.isEmpty else { return fallback }
+        let visible = names.filter { !$0.isEmpty }
+        guard !visible.isEmpty else { return [singleContainer(for: connection)] }
         return visible.map { Container(name: $0, displayName: $0) }
     }
 

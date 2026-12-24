@@ -55,7 +55,7 @@ struct CSVImportOptionsView: View {
                 GridRow {
                     Text("On error:")
                     Picker(String(localized: "On error", bundle: .main), selection: $plugin.settings.errorHandling) {
-                        Text("Stop and Rollback").tag(ImportErrorHandling.stopAndRollback)
+                        Text("Stop and Roll Back").tag(ImportErrorHandling.stopAndRollback)
                         Text("Stop and Commit").tag(ImportErrorHandling.stopAndCommit)
                         Text("Skip and Continue").tag(ImportErrorHandling.skipAndContinue)
                     }

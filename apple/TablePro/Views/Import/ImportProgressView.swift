@@ -23,9 +23,10 @@ struct ImportStopButton: View {
         Button(buttonTitle) { service.requestStop() }
             .disabled(service.stopPhase != .running)
             .keyboardShortcut(.cancelAction)
+            .secondaryActionStyle()
             .alert(String(localized: "Stop Import?"), isPresented: questionPresented, presenting: service.stopQuestion) { question in
                 if question.ledger.canChooseCommit {
-                    Button(String(localized: "Stop and Rollback"), role: .destructive) {
+                    Button(String(localized: "Stop and Roll Back"), role: .destructive) {
                         service.answerStop(.rollBack, generation: question.generation)
                     }
                     Button(String(localized: "Stop and Commit")) {
@@ -36,7 +37,7 @@ struct ImportStopButton: View {
                         service.answerStop(.rollBack, generation: question.generation)
                     }
                 }
-                Button(String(localized: "Continue"), role: .cancel) {
+                Button(String(localized: "Cancel"), role: .cancel) {
                     service.answerStop(nil, generation: question.generation)
                 }
             } message: { question in

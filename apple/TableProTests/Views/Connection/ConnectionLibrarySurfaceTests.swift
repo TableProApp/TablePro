@@ -85,6 +85,16 @@ struct ConnectionLibrarySurfaceTests {
         #expect(PathControl.url(for: "  ") == nil)
     }
 
+    @Test("A path control takes a folder only where the path it shows may be one")
+    func pathControlTakesWhatItsPathMayBe() {
+        #expect(PathControl.Accepted.files.takes(isDirectory: false))
+        #expect(!PathControl.Accepted.files.takes(isDirectory: true))
+        #expect(PathControl.Accepted.folders.takes(isDirectory: true))
+        #expect(!PathControl.Accepted.folders.takes(isDirectory: false))
+        #expect(PathControl.Accepted.filesAndFolders.takes(isDirectory: true))
+        #expect(PathControl.Accepted.filesAndFolders.takes(isDirectory: false))
+    }
+
     @Test("Regions chosen when the step opened lead the list, the rest keep their order")
     func chosenRegionsLead() {
         let regions = ["us-east-1", "eu-west-1", "ap-southeast-2"].compactMap { AWSRegionCatalog.regionOrCustom(id: $0) }

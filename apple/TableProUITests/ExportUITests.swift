@@ -17,7 +17,7 @@ final class ExportUITests: UITestCase {
             sheet.staticTexts["1 table to export"].waitToExist(timeout: 30),
             "Export Tables must open with the selected table, album, chosen"
         )
-        let format = element(sheet.popUpButtons, labelEndingWith: "Format")
+        let format = sheet.popUpButtons["export-format"].firstMatch
         XCTAssertTrue(format.waitToExist(timeout: 10), "The export sheet must offer a format menu")
         if (format.value as? String) != "CSV" {
             format.click()
@@ -62,7 +62,7 @@ final class ExportUITests: UITestCase {
             sheet.staticTexts["6 rows to export"].waitToExist(timeout: 30),
             "Option-Shift-Command-E must open Export Results on the query's rows"
         )
-        let format = element(sheet.popUpButtons, labelEndingWith: "Format")
+        let format = sheet.popUpButtons["export-format"].firstMatch
         XCTAssertTrue(format.waitToExist(timeout: 10), "The export sheet must offer a format menu")
         if (format.value as? String) != "CSV" {
             format.click()
@@ -103,7 +103,7 @@ final class ExportUITests: UITestCase {
             sheet.staticTexts["1 table to export"].waitToExist(timeout: 30),
             "Export Data Dictionary must open with the selected table, album, chosen"
         )
-        let format = element(sheet.popUpButtons, labelEndingWith: "Format")
+        let format = sheet.popUpButtons["export-format"].firstMatch
         XCTAssertTrue(
             waitForPredicate(timeout: 10) { (format.value as? String) == "Data Dictionary" },
             "The sheet must open on the Data Dictionary format"
@@ -134,7 +134,7 @@ final class ExportUITests: UITestCase {
 
         let sheet = window.children(matching: .sheet).firstMatch
         XCTAssertTrue(sheet.staticTexts["1 table to export"].waitToExist(timeout: 30), "Export must open")
-        let format = element(sheet.popUpButtons, labelEndingWith: "Format")
+        let format = sheet.popUpButtons["export-format"].firstMatch
         XCTAssertTrue(format.waitToExist(timeout: 10), "The export sheet must offer a format menu")
         if (format.value as? String) != "SQL" {
             format.click()

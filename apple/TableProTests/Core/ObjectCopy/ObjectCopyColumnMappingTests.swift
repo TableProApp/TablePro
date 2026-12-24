@@ -175,57 +175,87 @@ struct ObjectCopyColumnMappingTests {
         #expect(try #require(session.request).columnMappings.isEmpty)
     }
 
-    @Test("A destination the object copy refuses hands its tables to the row copy, read from the same database")
-    func refusedEngineOffersTheRowCopy() throws {
+    @Test("A target the object copy refuses points at rows only, which starts from the tables ticked")
+    func refusedEngineSuggestsRowsOnly() throws {
         let sourceId = UUID()
         let session = Self.session(sourceId: sourceId)
         session.target = Self.endpoint(connectionId: sourceId, database: "archive")
-        #expect(session.rowCopyRoute == nil)
+        #expect(!session.suggestsRowsOnly)
+        #expect(session.tableTransfer == nil)
 
         session.target = Self.dynamo
-        guard case .available(let launch) = try #require(session.rowCopyRoute) else {
-            Issue.record("expected the row copy to be offered")
-            return
-        }
-        #expect(launch.tables == ["people"])
-        #expect(launch.sourceDatabase == "shop")
-        #expect(launch.destination == Self.dynamo.scope)
+        #expect(session.suggestsRowsOnly)
+
+        session.choice = .rowsIntoExistingTables
+        #expect(!session.suggestsRowsOnly)
+        let input = try #require(session.tableTransfer)
+        #expect(input.seed == [Self.selection])
+        #expect(input.target == Self.dynamo)
+
+        session.choice = .objects(.data)
+        #expect(session.content == .data)
+        #expect(session.tableTransfer == nil)
     }
 
-    @Test("Tables ticked across schemas hold the row copy back rather than drop the ones outside the first schema")
-    func rowCopyWaitsForOneSchema() throws {
-        let sourceId = UUID()
-        let session = Self.session(sourceId: sourceId)
+    @Test("Tables ticked across schemas reach rows only with their schemas, and a view never does")
+    func rowsOnlyKeepsEverySchemaTicked() throws {
+        let session = Self.session(sourceId: UUID())
         let people = ObjectCopySelection(kind: .table, name: "people", schema: "public")
         let events = ObjectCopySelection(kind: .table, name: "events", schema: "audit")
-        session.availableObjects = [people, events]
-        session.selectedObjectIds = [people.id, events.id]
-        session.target = Self.dynamo
-        #expect(session.rowCopyRoute == .spansSchemas)
+        let recent = ObjectCopySelection(kind: .view, name: "recent", schema: "audit")
+        session.availableObjects = [people, events, recent]
+        session.selectedObjectIds = [people.id, events.id, recent.id]
+        session.choice = .rowsIntoExistingTables
 
-        session.selectedObjectIds = [events.id]
-        guard case .available(let launch) = try #require(session.rowCopyRoute) else {
-            Issue.record("expected the row copy to be offered")
-            return
-        }
-        #expect(launch.tables == ["events"])
-        #expect(launch.schema == "audit")
+        #expect(try #require(session.tableTransfer).seed == [people, events])
     }
 
-    @Test("One of two tables whose names differ only in Unicode form is handed to the row copy alone")
-    func rowCopyTakesOnlyTheSpellingTicked() throws {
+    @Test("One of two tables whose names differ only in Unicode form reaches rows only alone")
+    func rowsOnlyTakesOnlyTheSpellingTicked() throws {
         let session = Self.session(sourceId: UUID())
         let composed = ObjectCopySelection(kind: .table, name: "caf\u{E9}", schema: "public")
         let decomposed = ObjectCopySelection(kind: .table, name: "cafe\u{301}", schema: "public")
         session.availableObjects = [composed, decomposed]
         session.selectedObjectIds = [decomposed.id]
-        session.target = Self.dynamo
+        session.choice = .rowsIntoExistingTables
 
-        guard case .available(let launch) = try #require(session.rowCopyRoute) else {
-            Issue.record("expected the row copy to be offered")
-            return
-        }
-        #expect(launch.tables == [CatalogName("cafe\u{301}")])
+        #expect(try #require(session.tableTransfer).seed.map { CatalogName($0.name) } == [CatalogName("cafe\u{301}")])
+    }
+
+    @Test("Rows only is the one choice for a source that does not speak SQL, and never one for a duplicate")
+    func choicesFollowTheSourceAndTheMode() {
+        let mongo = DatabaseEndpoint(
+            scope: DatabaseScope(connectionId: UUID(), database: "events", schema: nil),
+            connectionName: "Events",
+            databaseType: .mongodb,
+            safeModeLevel: .silent,
+            color: .blue
+        )
+        let clicked = ObjectCopySelection(kind: .table, name: "clicks", schema: nil)
+        let rowsOnly = ObjectCopySession(
+            mode: .copyTo,
+            source: mongo,
+            sourceConnection: DatabaseConnection(id: mongo.connectionId, name: "Events", type: .mongodb),
+            preselection: .objects([clicked])
+        )
+        #expect(rowsOnly.choices == [.rowsIntoExistingTables])
+        #expect(rowsOnly.choice == .rowsIntoExistingTables)
+        #expect(rowsOnly.tableTransfer?.seed == [clicked])
+        rowsOnly.choice = .objects(.data)
+        #expect(rowsOnly.choice == .rowsIntoExistingTables)
+
+        let sql = Self.session(sourceId: UUID())
+        #expect(sql.choices.count == 4)
+        #expect(sql.choice == .objects(.structureAndData))
+
+        let sourceId = UUID()
+        let duplicate = ObjectCopySession(
+            mode: .duplicateDatabase,
+            source: Self.endpoint(connectionId: sourceId, database: "shop"),
+            sourceConnection: DatabaseConnection(id: sourceId, name: "Prod", type: .mysql),
+            preselection: .wholeScope
+        )
+        #expect(duplicate.choices == ObjectCopyContent.allCases.map { ObjectCopyChoice.objects($0) })
     }
 
     @Test("Two selections whose names differ only in Unicode form stay two keys")

@@ -57,20 +57,38 @@ final class BackupScopeModel: ObservableObject {
 
     @Published private(set) var rows: [DatabaseRow] = []
     @Published private(set) var isLoadingDatabases = true
+    @Published private(set) var loadFailure: String?
+
+    typealias DatabaseReader = @MainActor (DatabaseConnection) async throws -> [BackupScopeLoader.Container]
 
     let connection: DatabaseConnection
     let objectScope: NativeDumpObjectScope
+    private let readDatabases: DatabaseReader
 
-    init(connection: DatabaseConnection, objectScope: NativeDumpObjectScope) {
+    init(
+        connection: DatabaseConnection,
+        objectScope: NativeDumpObjectScope,
+        readDatabases: @escaping DatabaseReader = { try await BackupScopeLoader.databases(for: $0) }
+    ) {
         self.connection = connection
         self.objectScope = objectScope
+        self.readDatabases = readDatabases
     }
 
     // MARK: - Loading
 
     func loadDatabases(preselecting databases: Set<String>, activeDatabase: String?) async {
         isLoadingDatabases = true
-        let containers = await BackupScopeLoader.databases(for: connection)
+        defer { isLoadingDatabases = false }
+        loadFailure = nil
+        let containers: [BackupScopeLoader.Container]
+        do {
+            containers = try await readDatabases(connection)
+        } catch {
+            rows = []
+            loadFailure = error.localizedDescription
+            return
+        }
         let preselected = databases.isEmpty
             ? Set([activeDatabase].compactMap { $0 })
             : databases
@@ -84,7 +102,12 @@ final class BackupScopeModel: ObservableObject {
         if rows.allSatisfy({ !$0.isSelected }), !rows.isEmpty {
             rows[0].isSelected = true
         }
-        isLoadingDatabases = false
+    }
+
+    /// A user who may read one database and not the server's list can still back that one up, by saying so.
+    func useOnly(database: String) {
+        loadFailure = nil
+        rows = [DatabaseRow(name: database, isSelected: true)]
     }
 
     /// Reads one database's objects, once. Every object arrives ticked, because the sheet's default

@@ -21,7 +21,7 @@ struct PluginInstallProgressSheet: View {
     @ObservedObject var install: PluginInstallRun
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        DialogScaffold(String(localized: "Installing Plugin")) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(install.display.message)
                     .lineLimit(1)
@@ -29,18 +29,15 @@ struct PluginInstallProgressSheet: View {
                 bar
                     .accessibilityLabel(install.display.message)
             }
-            HStack {
-                Spacer()
-                Button(String(localized: "Cancel")) {
-                    install.cancel()
-                }
-                .keyboardShortcut(.cancelAction)
-                .disabled(!install.canCancel)
+        } actions: {
+            Button(String(localized: "Cancel")) {
+                install.cancel()
             }
+            .keyboardShortcut(.cancelAction)
+            .secondaryActionStyle()
+            .disabled(!install.canCancel)
         }
-        .controlSize(.regular)
-        .padding(20)
-        .frame(width: TransferProgressView.sheetWidth)
+        .transferOutcomeSheet()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("plugin-install-progress")
     }

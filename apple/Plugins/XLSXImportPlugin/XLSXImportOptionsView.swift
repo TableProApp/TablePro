@@ -22,7 +22,7 @@ struct XLSXImportOptionsView: View {
                 .toggleStyle(.checkbox)
 
             Picker("On error", selection: $plugin.settings.errorHandling) {
-                Text("Stop and Rollback").tag(ImportErrorHandling.stopAndRollback)
+                Text("Stop and Roll Back").tag(ImportErrorHandling.stopAndRollback)
                 Text("Stop and Commit").tag(ImportErrorHandling.stopAndCommit)
                 Text("Skip and Continue").tag(ImportErrorHandling.skipAndContinue)
             }
