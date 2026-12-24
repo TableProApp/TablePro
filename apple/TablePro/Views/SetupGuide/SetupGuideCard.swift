@@ -74,7 +74,7 @@ internal struct SetupGuideCardIndicator: View {
     var body: some View {
         Image(systemName: symbol)
             .font(size == .row ? .title3 : .body)
-            .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+            .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
             .modifier(SymbolReplaceTransition(isActive: !reduceMotion))
             .motionAnimation(.easeInOut(duration: 0.12), value: isOn)
             .accessibilityHidden(true)

@@ -102,6 +102,7 @@ internal struct CopyObjectsListView: View {
             Image(systemName: isFiltered
                 ? "line.3.horizontal.decrease.circle.fill"
                 : "line.3.horizontal.decrease.circle")
+                .iconControlArea()
         }
         .buttonStyle(.borderless)
         .foregroundStyle(isFiltered ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))

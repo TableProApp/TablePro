@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-// A thumbnail with the remove button Messages puts on an attachment; Remove is also in its context menu and its
-// VoiceOver actions.
+// A thumbnail with the remove button Messages puts on an attachment; Remove is also in its context menu, on the Delete
+// key and in its VoiceOver actions.
 struct AIChatComposerImageChip: View {
     let input: ChatImageInput
     let onRemove: () -> Void
@@ -17,6 +17,8 @@ struct AIChatComposerImageChip: View {
         ChatImageThumbnailView(input: input)
             .frame(width: Self.chipSize, height: Self.chipSize)
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .focusable()
+            .onDeleteCommand(perform: onRemove)
             .help(String(localized: "Attached image"))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(String(localized: "Attached image"))

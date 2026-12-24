@@ -37,7 +37,7 @@ struct HighlightRuleRow: View {
                     .accessibilityIdentifier("highlight-rule-enabled")
                     .help(String(localized: "Apply this rule"))
                 conditionEditor
-                    .opacity(rule.isEnabled ? 1 : 0.5)
+                    .opacity(rule.isEnabled ? 1 : 0.7)
             }
             HStack(spacing: 8) {
                 colorPicker
@@ -53,7 +53,7 @@ struct HighlightRuleRow: View {
                 removeButton
             }
             .padding(.leading, 22)
-            .opacity(rule.isEnabled ? 1 : 0.5)
+            .opacity(rule.isEnabled ? 1 : 0.7)
         }
         .controlSize(.small)
         .padding(.vertical, 4)

@@ -84,7 +84,7 @@ internal struct LinkedFolderRowLabel: View {
             if !folder.isEnabled {
                 Text(String(localized: "disabled"))
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
             if let gitOperation {
                 Spacer(minLength: 0)

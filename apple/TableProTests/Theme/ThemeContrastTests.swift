@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SwiftUI
 @testable import TablePro
+import TableProTextEngine
 import TableProTheme
 import Testing
 
@@ -175,6 +176,62 @@ struct ThemeContrastTests {
         theme.overrides[.gridBoolTrue] = nil
         theme.overrides[.gridNumber] = nil
         #expect(ThemeContrastNote.lowest(for: .values, in: theme) == nil)
+    }
+
+    @Test("Every bundled NULL and row number reaches 4.5:1 on both rows")
+    func bundledQuietColorsOnRows() throws {
+        for theme in try Self.bundledThemes() {
+            let rows = Array(try Self.rowSurfaces(of: theme).prefix(2))
+            for slot in [ThemeSlot.gridText, .gridNullValue, .gridRowNumber] {
+                let color = try #require(theme.overrides[slot], "\(theme.id) sets no \(slot.rawValue)")
+                let ratio = Self.lowestRatio(of: color, on: rows)
+                #expect(ratio >= ThemeContrastNote.minimumRatio, "\(theme.id) \(slot.rawValue) \(color.hex): \(ratio)")
+            }
+        }
+    }
+
+    @Test("Every bundled deleted value reaches 4.5:1 on the deleted wash over both rows")
+    func bundledDeletedTextOnDeletedRows() throws {
+        for theme in try Self.bundledThemes() {
+            let rows = try Self.rowSurfaces(of: theme).prefix(2)
+            let deleted = try #require(theme.overrides[.gridDeleted], "\(theme.id)")
+            let color = try #require(theme.overrides[.gridDeletedText], "\(theme.id)")
+            #expect(color.isOpaque, "\(theme.id): \(color.hex) fades into the row")
+            let ratio = Self.lowestRatio(of: color, on: rows.map { deleted.composited(over: $0) })
+            #expect(ratio >= ThemeContrastNote.minimumRatio, "\(theme.id) \(color.hex): \(ratio)")
+        }
+    }
+
+    // MARK: - Native colors
+
+    @Test("Every native color drawn as text in the grid stays readable on the rows and washes under it", arguments: [
+        NSAppearance.Name.aqua, .darkAqua,
+    ])
+    func nativeTextColorsOnRowSurfaces(name: NSAppearance.Name) throws {
+        let appearance = try #require(NSAppearance(named: name))
+        appearance.performAsCurrentDrawingAppearance {
+            let rows = [ThemeColor(.controlBackgroundColor)] + [
+                ThemeColor(NativeThemeColors.alternateRow).composited(over: ThemeColor(.controlBackgroundColor)),
+            ]
+            func washed(_ wash: NSColor) -> [ThemeColor] {
+                rows.map { ThemeColor(wash).composited(over: $0) }
+            }
+            let surfaces = rows + washed(NativeThemeColors.modifiedRow) + washed(NativeThemeColors.insertedRow)
+            let markSurfaces = surfaces + washed(NSColor.systemOrange.withAlphaComponent(0.18))
+            let pairs: [(String, NSColor, [ThemeColor], Double)] = [
+                ("deleted text", NativeThemeColors.deletedText, washed(NativeThemeColors.deletedRow), 4.5),
+                ("red text", NativeThemeColors.redText, surfaces, 4.5),
+                ("orange text", NativeThemeColors.orangeText, surfaces, 4.5),
+                ("green text", NativeThemeColors.greenText, surfaces, 4.5),
+                ("blue text", NativeThemeColors.blueText, surfaces, 4.5),
+                ("special character mark", SpecialCharacterStyle.markColor, markSurfaces, 4.5),
+                ("key symbol", NativeThemeColors.keySymbol, surfaces, 3),
+            ]
+            for (label, color, surfaces, minimum) in pairs {
+                let ratio = Self.lowestRatio(of: ThemeColor(color), on: surfaces)
+                #expect(ratio >= minimum, "\(label) in \(name.rawValue): \(ratio)")
+            }
+        }
     }
 
     // MARK: - Selection

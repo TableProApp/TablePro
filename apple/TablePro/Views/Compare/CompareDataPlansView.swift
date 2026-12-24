@@ -285,7 +285,7 @@ if #available(macOS 14.0, *) {
     private func countTint(_ value: Int, kind: RowDiffKind) -> Color {
         guard value > 0 else { return .secondary }
         guard !differentiateWithoutColor else { return .primary }
-        return CompareStatusStyle.tint(for: kind)
+        return CompareStatusStyle.textTint(for: kind)
     }
 
     static func scopeDescription(_ scope: DataTableScope) -> String {

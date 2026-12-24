@@ -513,6 +513,20 @@ struct FilterRowView: View {
             Label(String(localized: "Duplicate Filter"), systemImage: "plus.square.on.square")
         }
 
+        if canMoveUp || canMoveDown {
+            Divider()
+
+            Button(action: onMoveUp) {
+                Label(String(localized: "Move Filter Up"), systemImage: "arrow.up")
+            }
+            .disabled(!canMoveUp)
+
+            Button(action: onMoveDown) {
+                Label(String(localized: "Move Filter Down"), systemImage: "arrow.down")
+            }
+            .disabled(!canMoveDown)
+        }
+
         Divider()
 
         Button(role: .destructive) {

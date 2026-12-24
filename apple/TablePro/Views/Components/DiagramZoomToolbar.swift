@@ -22,9 +22,10 @@ struct DiagramZoomToolbar<Extras: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             Button(action: viewport.zoomOut) {
                 Image(systemName: "minus.magnifyingglass")
+                    .iconControlArea()
             }
             .disabled(!viewport.canZoomOut)
             .accessibilityLabel(String(localized: "Zoom Out"))
@@ -35,6 +36,7 @@ struct DiagramZoomToolbar<Extras: View>: View {
                     .font(.system(.caption, design: .monospaced))
                     .frame(width: 40)
                     .foregroundStyle(.secondary)
+                    .iconControlArea()
             }
             .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "Reset Zoom"))
@@ -43,6 +45,7 @@ struct DiagramZoomToolbar<Extras: View>: View {
 
             Button(action: viewport.zoomIn) {
                 Image(systemName: "plus.magnifyingglass")
+                    .iconControlArea()
             }
             .disabled(!viewport.canZoomIn)
             .accessibilityLabel(String(localized: "Zoom In"))
@@ -50,6 +53,7 @@ struct DiagramZoomToolbar<Extras: View>: View {
 
             Button(action: viewport.fitToWindow) {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .iconControlArea()
             }
             .accessibilityLabel(String(localized: "Fit to Window"))
             .help(String(localized: "Fit to Window"))
@@ -58,7 +62,7 @@ struct DiagramZoomToolbar<Extras: View>: View {
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
         .floatingControlsSurface()
     }
 

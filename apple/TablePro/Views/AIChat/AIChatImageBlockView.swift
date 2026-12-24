@@ -18,5 +18,8 @@ struct AIChatImageBlockView: View {
                 RoundedRectangle(cornerRadius: 6)
                     .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
             )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(localized: "Attached image"))
+            .accessibilityAddTraits(.isImage)
     }
 }

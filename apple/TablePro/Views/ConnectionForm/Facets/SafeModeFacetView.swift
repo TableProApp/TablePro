@@ -129,6 +129,7 @@ private struct SafeModeMaskingRuleRow: View {
 
                 Button(action: onRemove) {
                     Image(systemName: "minus.circle")
+                        .iconControlArea()
                 }
                 .buttonStyle(.borderless)
                 .help(String(localized: "Remove Rule"))

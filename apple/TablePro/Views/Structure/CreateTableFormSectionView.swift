@@ -53,7 +53,7 @@ internal struct CreateTableFormSectionView: View {
                 } label: {
                     Label(String(localized: "Remove"), systemImage: "minus.circle")
                 }
-                .labelStyle(.iconOnly)
+                .labelStyle(.iconControl)
                 .buttonStyle(.borderless)
                 .help(String(localized: "Remove"))
                 .accessibilityLabel(String(format: String(localized: "Remove %@"), title))

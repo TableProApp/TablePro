@@ -100,7 +100,7 @@ internal struct BlobHexEditorView: View {
             if let byteCount = context.value.wrappedValue.data(using: .isoLatin1)?.count, byteCount > 0 {
                 Text("\(byteCount) bytes")
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
 
             if isTruncated {

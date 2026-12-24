@@ -51,6 +51,7 @@ struct RejectedPluginDetailPage: View {
                         model.showInFinder(row.url)
                     } label: {
                         Image(systemName: "arrow.forward")
+                            .iconControlArea()
                     }
                     .buttonStyle(.borderless)
                     .help(String(localized: "Show in Finder"))

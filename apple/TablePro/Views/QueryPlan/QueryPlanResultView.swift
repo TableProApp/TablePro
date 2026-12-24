@@ -279,6 +279,7 @@ struct QueryPlanResultView: View {
                     comparison.setPinned(!selected.isPinned, snapshotId: selected.id)
                 } label: {
                     Image(systemName: selected.isPinned ? "pin.fill" : "pin")
+                        .iconControlArea()
                 }
                 .buttonStyle(.borderless)
                 .controlSize(.small)

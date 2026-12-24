@@ -190,7 +190,7 @@ struct DataFileStatisticsView: View {
             Button(String(localized: "Filter"), systemImage: "line.3.horizontal.decrease.circle") {
                 onPickValue(value)
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconControl)
             .buttonStyle(.borderless)
             .help(String(localized: "Show Only Rows with This Value"))
             .accessibilityLabel(String(format: String(localized: "Show Only Rows with “%@”"), name))

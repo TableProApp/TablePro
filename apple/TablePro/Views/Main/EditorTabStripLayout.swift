@@ -27,6 +27,8 @@ internal enum EditorTabStripLayout {
     // the symbol and title sit in the middle and the close button lands next to them.
     internal static let slotSize: CGFloat = 16
     internal static let slotSpacing: CGFloat = 4
+    // The close button reaches past its 16 pt slot, so there are 20 pt to hit around the same glyph.
+    internal static let closeButtonOutset: CGFloat = 2
     internal static let contentInset: CGFloat = 8
     internal static let closeGlyphSize: CGFloat = 9
     internal static let pendingDotSize: CGFloat = 7

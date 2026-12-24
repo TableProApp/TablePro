@@ -94,7 +94,7 @@ internal struct ConnectingStateView: View {
             if observer.isTakingLonger {
                 Text(String(localized: "This is taking longer than usual."))
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: 420)

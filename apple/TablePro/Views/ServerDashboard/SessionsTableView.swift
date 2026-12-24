@@ -54,6 +54,7 @@ internal struct SessionsTableView: View {
                 viewModel.confirmCancelQuery(target)
             } label: {
                 Image(systemName: "stop.circle")
+                    .iconControlArea()
             }
             .disabled(!cancellable)
             .help(help(String(localized: "Stop Query")))
@@ -68,9 +69,11 @@ internal struct SessionsTableView: View {
                 // The red marks a live destructive action, so a disabled button keeps the standard glyph.
                 if killable {
                     Image(systemName: "xmark.circle")
+                        .iconControlArea()
                         .foregroundStyle(.red)
                 } else {
                     Image(systemName: "xmark.circle")
+                        .iconControlArea()
                 }
             }
             .disabled(!killable)

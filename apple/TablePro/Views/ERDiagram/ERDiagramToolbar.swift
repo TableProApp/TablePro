@@ -17,7 +17,7 @@ struct ERDiagramToolbar: View {
                 viewModel.resetLayout()
             } label: {
                 Label(String(localized: "Reset Layout"), systemImage: "arrow.counterclockwise")
-                    .labelStyle(.iconOnly)
+                    .labelStyle(.iconControl)
             }
             .help(String(localized: "Reset Layout"))
             .accessibilityIdentifier("er-diagram-reset-layout")

@@ -69,7 +69,7 @@ struct AIChatCodeBlockView: View, Equatable {
                     : String(localized: "Insert into editor"))
             }
         }
-        .labelStyle(.iconOnly)
+        .labelStyle(.iconControl)
         .buttonStyle(.borderless)
         .controlSize(.small)
     }
