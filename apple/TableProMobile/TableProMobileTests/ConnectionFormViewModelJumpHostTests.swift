@@ -333,10 +333,9 @@ struct ConnectionFormViewModelJumpHostTests {
 
         let form = await loadedForm(connection, store: store)
         #expect(form.jumpHostCredentialsUnreadable)
-        #expect(form.credentialError != nil)
+        #expect(form.credentialError == nil, "the jump host rows say it")
         #expect(form.hasChanges == false)
 
-        form.dismissCredentialError()
         form.name = "Renamed"
         form.updateJumpHost(secondHop.id) { $0.keyContent = hopKey }
         _ = await form.save(appState: appState, secureStore: store)
@@ -466,7 +465,11 @@ struct ConnectionFormViewModelJumpHostTests {
         #expect(form.jumpHost(firstHop.id)?.usesServerKey == false)
 
         #expect(form.importJumpHostKey(.success([binaryKey]), for: secondHop.id) == false)
-        #expect(form.jumpHostKeyFileError != nil)
+        #expect(form.jumpHostKeyFileErrors[secondHop.id] != nil)
+        #expect(form.jumpHostKeyFileErrors[firstHop.id] == nil)
         #expect(form.jumpHost(secondHop.id)?.keyContent.isEmpty == true)
+
+        #expect(form.importJumpHostKey(.success([textKey]), for: secondHop.id))
+        #expect(form.jumpHostKeyFileErrors.isEmpty)
     }
 }

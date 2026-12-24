@@ -42,8 +42,7 @@ struct TableListView: View {
     @FocusState private var searchFocused: Bool
     @State private var tableToTruncate: PendingTableAction?
     @State private var tableToDrop: PendingTableAction?
-    @State private var errorMessage = ""
-    @State private var showError = false
+    @State private var failure: TableActionFailure?
     @State private var exportItem: MobileExportItem?
     @State private var showFilePicker = false
     @State private var filePickerTypes: [UTType] = []
@@ -91,6 +90,13 @@ struct TableListView: View {
         Binding(
             get: { tableToDrop != nil },
             set: { if !$0 { tableToDrop = nil } }
+        )
+    }
+
+    private var showFailure: Binding<Bool> {
+        Binding(
+            get: { failure != nil },
+            set: { if !$0 { failure = nil } }
         )
     }
 
@@ -243,7 +249,9 @@ struct TableListView: View {
             Button(String(localized: "Truncate"), role: .destructive) {
                 if let action = tableToTruncate {
                     Task {
-                        guard await provedOwner(), let driver = driver(for: action) else { return }
+                        let title = TableActionFailure.truncateTitle(action.table.name)
+                        guard await provedOwner(orFailAs: title),
+                              let driver = driver(for: action, orFailAs: title) else { return }
                         do {
                             let statement = SQLBuilder.truncateStatement(
                                 table: action.table.name, schema: action.placement.schema,
@@ -252,8 +260,7 @@ struct TableListView: View {
                             _ = try await coordinator.track { try await driver.executeWrite([statement]) }
                             await coordinator.refreshTables()
                         } catch {
-                            errorMessage = error.localizedDescription
-                            showError = true
+                            failure = TableActionFailure(title: title, message: error.localizedDescription)
                         }
                     }
                 }
@@ -277,7 +284,9 @@ struct TableListView: View {
             Button(String(localized: "Drop"), role: .destructive) {
                 if let action = tableToDrop {
                     Task {
-                        guard await provedOwner(), let driver = driver(for: action) else { return }
+                        let title = TableActionFailure.dropTitle(action.table.name)
+                        guard await provedOwner(orFailAs: title),
+                              let driver = driver(for: action, orFailAs: title) else { return }
                         do {
                             let quoted = SQLBuilder.qualifiedIdentifier(
                                 table: action.table.name, schema: action.placement.schema,
@@ -287,8 +296,7 @@ struct TableListView: View {
                             await coordinator.refreshTables()
                             coordinator.noteCatalogChanged(.tables, reloadedHere: true)
                         } catch {
-                            errorMessage = error.localizedDescription
-                            showError = true
+                            failure = TableActionFailure(title: title, message: error.localizedDescription)
                         }
                     }
                 }
@@ -308,19 +316,21 @@ struct TableListView: View {
             tableToTruncate = nil
             tableToDrop = nil
         }
-        .alert("Error", isPresented: $showError) {
+        .alert(failure?.title ?? "", isPresented: showFailure, presenting: failure) { _ in
             Button("OK", role: .cancel) {}
-        } message: {
-            Text(errorMessage)
+        } message: { failure in
+            Text(verbatim: failure.message)
         }
     }
 
     // The proof levels check it's you once the person confirmed, before the statement runs; the placement is checked after it.
-    private func provedOwner() async -> Bool {
+    private func provedOwner(orFailAs title: String) async -> Bool {
         let outcome = await SafeModeProof().checkWrite { connection.safeModeLevel }
         if let error = outcome.error {
-            errorMessage = [error.message, error.recovery].compactMap { $0 }.joined(separator: " ")
-            showError = true
+            failure = TableActionFailure(
+                title: title,
+                message: [error.message, error.recovery].compactMap { $0 }.joined(separator: " ")
+            )
         }
         return outcome == .passed
     }
@@ -458,10 +468,12 @@ struct TableListView: View {
 
     // Another window can switch the shared session between the tap and the confirmation; the table named in the dialog
     // may then sit in another database or schema, so nothing runs.
-    private func driver(for action: PendingTableAction) -> (any DatabaseDriver)? {
+    private func driver(for action: PendingTableAction, orFailAs title: String) -> (any DatabaseDriver)? {
         guard action.placement == coordinator.tablePlacement, let driver = session?.driver else {
-            errorMessage = String(localized: "The connection moved to another database or schema. Choose the table again.")
-            showError = true
+            failure = TableActionFailure(
+                title: title,
+                message: String(localized: "The connection moved to another database or schema. Choose the table again.")
+            )
             return nil
         }
         return driver
@@ -479,6 +491,19 @@ struct TableListView: View {
 private struct PendingTableAction {
     let table: TableInfo
     let placement: ConnectionCoordinator.TablePlacement
+}
+
+nonisolated struct TableActionFailure: Equatable, Sendable {
+    let title: String
+    let message: String
+
+    static func dropTitle(_ table: String) -> String {
+        String(format: String(localized: "Couldn't Drop “%@”"), table)
+    }
+
+    static func truncateTitle(_ table: String) -> String {
+        String(format: String(localized: "Couldn't Truncate “%@”"), table)
+    }
 }
 
 private struct TableRow: View {

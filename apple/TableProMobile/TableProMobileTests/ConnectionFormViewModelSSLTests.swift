@@ -144,6 +144,18 @@ struct ConnectionFormViewModelSSLTests {
         #expect(viewModel.showsCertificateRows)
     }
 
+    @Test("Text that is no certificate says why until the next one is taken")
+    func refusedCertificateSaysWhy() {
+        let viewModel = ConnectionFormViewModel(editing: preferredConnection(type: .mysql))
+        viewModel.pastedCertificate = "not a certificate"
+        viewModel.importPastedCertificate(role: .certificateAuthority)
+        #expect(viewModel.certificateError != nil)
+
+        viewModel.pastedCertificate = PEMDocument.encode(Data([1, 2, 3]), as: .certificate)
+        viewModel.importPastedCertificate(role: .certificateAuthority)
+        #expect(viewModel.certificateError == nil)
+    }
+
     @Test("Preferred on Oracle notes that it connects in plain TCP")
     func oraclePreferredNote() {
         let viewModel = ConnectionFormViewModel(editing: preferredConnection(type: .oracle))

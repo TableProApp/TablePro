@@ -35,6 +35,10 @@ struct ConnectionSSLSection: View {
             Text("SSL")
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
+                if viewModel.showsCertificateRows, let failure = viewModel.certificateError {
+                    Text(verbatim: failure)
+                        .foregroundStyle(.red)
+                }
                 if let note = viewModel.sslModeNote {
                     Text(note)
                 }

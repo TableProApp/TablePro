@@ -1616,10 +1616,18 @@ nonisolated enum PostgreSQLError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .connectionFailed(let msg), .unreachable(let msg): return "PostgreSQL connection failed: \(msg)"
+        case .connectionFailed(let msg), .unreachable(let msg): return "PostgreSQL connection failed: \(Self.trimmed(msg))"
         case .notConnected: return "Not connected to PostgreSQL database"
-        case .queryFailed(let msg): return "PostgreSQL query failed: \(msg)"
+        case .queryFailed(let msg): return "PostgreSQL query failed: \(Self.trimmed(msg))"
         case .unsupported(let msg): return msg
         }
+    }
+
+    // libpq ends each message with a line break and starts a hint's line with a tab, laid out for a terminal.
+    private static func trimmed(_ message: String) -> String {
+        message.split(separator: "\n")
+            .map { $0.drop { $0 == "\t" } }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

@@ -97,6 +97,27 @@ nonisolated struct ErrorContext: Sendable {
         self.sshEnabled = sshEnabled
         self.signsInWithIAM = signsInWithIAM
     }
+
+    var isConnecting: Bool {
+        ["connect", "reconnect", "testConnection"].contains(operation)
+    }
+
+    // For an error no rule below names: at least what was being done.
+    var failureTitle: String {
+        if isConnecting { return String(localized: "Couldn't Connect") }
+        return switch operation {
+        case "loadRows", "loadData", "loadPage": String(localized: "Couldn't Load the Rows")
+        case "loadKeyContents": String(localized: "Couldn't Load the Key")
+        case "loadStructure": String(localized: "Couldn't Load the Structure")
+        case "executeQuery": String(localized: "Couldn't Run the Query")
+        case "saveChanges": String(localized: "Couldn't Save the Row")
+        case "insertRow": String(localized: "Couldn't Add the Row")
+        case "deleteRow": String(localized: "Couldn't Delete the Row")
+        case "checkRowKey": String(localized: "Couldn't Check the Row's Key")
+        case "exportRows": String(localized: "Couldn't Export the Rows")
+        default: String(localized: "Couldn't Complete the Action")
+        }
+    }
 }
 
 // MARK: - Error Classifier
@@ -213,8 +234,8 @@ nonisolated enum ErrorClassifier {
             return network(error, context: context)
         }
 
-        // Query errors
-        if message.contains("syntax") || message.contains("no such table") ||
+        // Query errors. A dial runs no query of the person's: there, a database or a role is what "does not exist".
+        if !context.isConnecting, message.contains("syntax") || message.contains("no such table") ||
             message.contains("does not exist") || message.contains("constraint") ||
             message.contains("duplicate") || message.contains("violation") ||
             message.contains("unknown column")
@@ -232,7 +253,7 @@ nonisolated enum ErrorClassifier {
         // Default
         return AppError(
             category: .system,
-            title: String(localized: "Error"),
+            title: context.failureTitle,
             message: error.localizedDescription,
             recovery: nil,
             underlying: error
