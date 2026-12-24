@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-23T03:38:19Z",
+  "generated": "2026-12-24T19:22:04Z",
   "providers": {
     "anthropic": {
       "default": "claude-opus-5-5",
@@ -568,7 +568,7 @@
           "id": "gemini-4-carbon",
           "images": true,
           "name": "Gemini 4 Carbon",
-          "output": 32768,
+          "output": 65536,
           "reasoning": {
             "default": "medium"
           },
