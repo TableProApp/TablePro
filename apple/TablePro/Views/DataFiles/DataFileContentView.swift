@@ -10,6 +10,8 @@ import TableProTheme
 struct DataFileContentView: View {
     @ObservedObject var controller: DataFileController
     var onAddColumn: @MainActor @Sendable () -> Void = {}
+    var onTryAgain: @MainActor () -> Void = {}
+    var onShowInFinder: @MainActor () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,7 +33,7 @@ struct DataFileContentView: View {
             loadingView
                 .gridStandInBackground()
         case .failed(let message):
-            StatePane(.failed(PaneState.Failure(title: String(localized: "Couldn't Open the File"), message: message)))
+            StatePane(Self.failureState(message: message, onTryAgain: onTryAgain, onShowInFinder: onShowInFinder))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .gridStandInBackground()
         case .loaded:
@@ -67,6 +69,21 @@ struct DataFileContentView: View {
         StatePane(Self.emptyState(for: controller, onAddColumn: onAddColumn))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .themeBackground(.gridBackground, native: Color(nsColor: .textBackgroundColor))
+    }
+
+    static func failureState(
+        message: String,
+        onTryAgain: @escaping @MainActor () -> Void,
+        onShowInFinder: @escaping @MainActor () -> Void
+    ) -> PaneState {
+        .failed(PaneState.Failure(
+            title: String(localized: "Couldn't Open the File"),
+            message: message,
+            primary: PaneAction(String(localized: "Try Again"), identifier: "data-file-retry", perform: onTryAgain),
+            secondary: [
+                PaneAction(String(localized: "Show in Finder"), identifier: "data-file-show-in-finder", perform: onShowInFinder),
+            ]
+        ))
     }
 
     // A file with rows that a filter, a search or Show These Rows hides offers the way back; an empty one offers the

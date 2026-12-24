@@ -94,6 +94,11 @@ internal final class CompareEndpointToolbarController: NSObject {
         present(.target)
     }
 
+    // For the window's own request to choose a side, which has no toolbar button behind it.
+    internal func choose(_ side: DatabaseEndpointSide) {
+        present(side)
+    }
+
     /// Pressing the button again closes the chooser, which is what a pull-down control does and
     /// what the popover's own `.transient` dismissal would otherwise fight.
     private func present(_ side: DatabaseEndpointSide) {
@@ -101,24 +106,7 @@ internal final class CompareEndpointToolbarController: NSObject {
             dismiss()
             return
         }
-        /// Nil, because the Compare window's toolbar has no context resolver and hides nothing.
-        guard let identifier = identifiers[side],
-              let anchor = ToolbarSwitcherPresenter.anchor(in: windowProvider(), identifier, hiddenBy: nil)
-        else { return }
-
-        let shown = PopoverPresenter.show(
-            relativeTo: anchor,
-            in: windowProvider(),
-            contentSize: DatabaseEndpointPicker.contentSize,
-            behavior: .transient
-        ) { dismiss in
-            DatabaseEndpointPicker(
-                side: side,
-                current: self.endpoint(for: side),
-                onPick: { [weak self] endpoint in self?.pick(endpoint, for: side) },
-                dismiss: dismiss
-            )
-        }
+        guard let shown = showChooser(for: side) else { return }
         popover = shown
         /// AppKit closes a transient popover by itself and reports it nowhere else. Without this
         /// the controller holds a closed popover, and through it the SwiftUI tree and every
@@ -130,6 +118,47 @@ internal final class CompareEndpointToolbarController: NSObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.forgetPopover() }
         }
+    }
+
+    private func showChooser(for side: DatabaseEndpointSide) -> NSPopover? {
+        let window = windowProvider()
+        let size = DatabaseEndpointPicker.contentSize
+        /// Nil, because the Compare window's toolbar has no context resolver and hides nothing.
+        if let identifier = identifiers[side],
+           let anchor = ToolbarSwitcherPresenter.anchor(in: window, identifier, hiddenBy: nil) {
+            return PopoverPresenter.show(
+                relativeTo: anchor, in: window, contentSize: size, behavior: .transient
+            ) { dismiss in
+                picker(for: side, dismiss: dismiss)
+            }
+        }
+        // Under the titlebar when there is no button to point at: a hidden or customized toolbar, or macOS 13.
+        guard let window, let host = window.contentView else { return nil }
+        let visible = host.convert(window.contentLayoutRect, from: nil)
+        let top = NSRect(
+            x: visible.midX - size.width / 2,
+            y: host.isFlipped ? visible.minY : visible.maxY - 1,
+            width: size.width,
+            height: 1
+        )
+        return PopoverPresenter.show(
+            relativeTo: top,
+            of: host,
+            preferredEdge: host.isFlipped ? .maxY : .minY,
+            contentSize: size,
+            behavior: .transient
+        ) { dismiss in
+            picker(for: side, dismiss: dismiss)
+        }
+    }
+
+    private func picker(for side: DatabaseEndpointSide, dismiss: @escaping () -> Void) -> DatabaseEndpointPicker {
+        DatabaseEndpointPicker(
+            side: side,
+            current: endpoint(for: side),
+            onPick: { [weak self] endpoint in self?.pick(endpoint, for: side) },
+            dismiss: dismiss
+        )
     }
 
     internal func dismiss() {

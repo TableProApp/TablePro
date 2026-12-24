@@ -166,23 +166,15 @@ internal struct CompareRowDiffPane: View {
     }
 
     private var recompareNotice: some View {
-        HStack(spacing: 8) {
-            Label {
-                Text("Some included tables have not been compared with their current settings.")
-                    .foregroundStyle(.secondary)
-            } icon: {
-                Image(systemName: "exclamationmark.arrow.circlepath")
-                    .foregroundStyle(CompareStatusStyle.warning)
-            }
-            .font(.callout)
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button("Compare", action: onCompare)
-                .disabled(!session.canCompare)
-                .accessibilityIdentifier("compare.rows.recompare")
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
+        NoticeBar(
+            severity: .warning,
+            message: String(localized: "Some Tables Aren't Compared Yet"),
+            detail: String(localized: "Some included tables have not been compared with their current settings."),
+            actions: session.canCompare
+                ? [PaneAction(String(localized: "Compare"), identifier: "compare.rows.recompare") { onCompare() }]
+                : [],
+            systemImage: "exclamationmark.arrow.circlepath"
+        )
     }
 
     // MARK: - Notices

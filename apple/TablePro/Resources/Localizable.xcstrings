@@ -693,6 +693,9 @@
         }
       }
     },
+    "“%@” Can't Be Found" : {
+
+    },
     "“%@” cannot be changed from the grid." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -65947,6 +65950,9 @@
     "Comparing…" : {
 
     },
+    "Comparison Cancelled" : {
+
+    },
     "Comparison cancelled." : {
       "localizations" : {
         "fr" : {
@@ -76801,6 +76807,9 @@
         }
       }
     },
+    "Couldn't Apply Every Change" : {
+
+    },
     "Couldn't Ask for the Reset Again" : {
 
     },
@@ -77074,6 +77083,9 @@
           }
         }
       }
+    },
+    "Couldn't Compare the Databases" : {
+
     },
     "Couldn't Complete the Action" : {
       "localizations" : {
@@ -78094,6 +78106,9 @@
 
     },
     "Couldn't Format Query" : {
+
+    },
+    "Couldn't Generate the Script" : {
 
     },
     "Couldn't Import" : {
@@ -81514,6 +81529,9 @@
           }
         }
       }
+    },
+    "Couldn't Save the Script" : {
+
     },
     "Couldn't Send to “%@”" : {
       "localizations" : {
@@ -92404,6 +92422,9 @@
           }
         }
       }
+    },
+    "Delete Saved Comparison" : {
+
     },
     "Delete Saved Filter" : {
       "localizations" : {
@@ -136936,6 +136957,9 @@
     "It keeps its keys, but nothing personal syncs here. Sign out, then sign in again and approve this Mac from another device." : {
 
     },
+    "It may have been moved or deleted. Save a copy to keep your edits." : {
+
+    },
     "It now has your keys, and TablePro Sync starts here." : {
 
     },
@@ -168256,6 +168280,9 @@
         }
       }
     },
+    "No Script for This Pair" : {
+
+    },
     "No Script Yet" : {
       "localizations" : {
         "fr" : {
@@ -173777,6 +173804,9 @@
 
     },
     "Nothing was approved. If you didn't start this request, someone may be trying to get your keys." : {
+
+    },
+    "Nothing Was Compared" : {
 
     },
     "Nothing was compared. Tick the tables to compare, then press Compare." : {
@@ -211265,6 +211295,9 @@
         }
       }
     },
+    "Review the Script Before Applying" : {
+
+    },
     "Review this before it runs." : {
       "localizations" : {
         "fr" : {
@@ -221611,6 +221644,9 @@
           }
         }
       }
+    },
+    "Script Generation Cancelled" : {
+
     },
     "Script generation cancelled." : {
       "localizations" : {
@@ -238260,6 +238296,9 @@
         }
       }
     },
+    "Some Tables Aren't Compared Yet" : {
+
+    },
     "Some tabs have unsaved edits. Quitting will discard these changes." : {
       "localizations" : {
         "fr" : {
@@ -243714,6 +243753,9 @@
         }
       }
     },
+    "Statements that already ran stay applied." : {
+
+    },
     "Statements that read or write files, or that run server-side code, cannot be sent from outside the app. Run this one in TablePro instead." : {
       "localizations" : {
         "fr" : {
@@ -248517,6 +248559,9 @@
           }
         }
       }
+    },
+    "Sync Stopped" : {
+
     },
     "Sync stopped. Statements that already ran stay applied." : {
       "localizations" : {
@@ -265896,6 +265941,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The object types taking part in the comparison are set in Comparison Options." : {
+
+    },
     "The object types taking part in the comparison are set in Options." : {
       "localizations" : {
         "fr" : {
@@ -282568,6 +282616,9 @@
         }
       }
     },
+    "Tick the tables to compare, then press Compare." : {
+
+    },
     "Ticket" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -285799,6 +285850,9 @@
 
     },
     "Transaction open on %1$@, %2$@" : {
+
+    },
+    "Transaction Still Open" : {
 
     },
     "Transactions are not supported by Cloudflare D1" : {

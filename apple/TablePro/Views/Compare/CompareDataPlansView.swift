@@ -16,7 +16,7 @@ import SwiftUI
 
 internal struct CompareDataPlansView: View {
     @ObservedObject internal var session: CompareSyncSession
-    internal let onCompare: () -> Void
+    internal let actions: CompareResultsActions
 
     @State private var sortOrder = [KeyPathComparator(\CompareDataPlanRow.tableName)]
 
@@ -24,7 +24,7 @@ internal struct CompareDataPlansView: View {
 
     internal var body: some View {
         VStack(spacing: 0) {
-            CompareMessageBanner(session: session)
+            CompareMessageBanner(session: session, actions: actions)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -346,7 +346,7 @@ if #available(macOS 14.0, *) {
             Text(emptyDescription)
         } actions: {
             if session.compareDisabledReason == nil, !session.isBusy {
-                Button("Reload Tables", action: onCompare)
+                Button("Reload Tables", action: actions.compare)
                     .accessibilityIdentifier("compare.plans.compare")
             }
         }

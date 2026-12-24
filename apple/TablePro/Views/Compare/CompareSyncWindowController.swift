@@ -101,8 +101,12 @@ internal final class CompareSyncWindowController: NSWindowController,
     private func makeContentController() -> NSViewController {
         CompareSplitViewController(
             session: session,
-            onCompare: { [weak self] in self?.runner.compare() },
-            onGenerateScript: { [weak self] in self?.runner.buildScript() }
+            actions: CompareResultsActions(
+                compare: { [weak self] in self?.runner.compare() },
+                generateScript: { [weak self] in self?.runner.buildScript() },
+                showOptions: { [weak self] in self?.presentOptionsSheet() },
+                chooseEndpoint: { [weak self] side in self?.endpointMenus.choose(side) }
+            )
         )
     }
 
@@ -313,7 +317,7 @@ internal final class CompareSyncWindowController: NSWindowController,
     @objc private func deleteProfile(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? UUID,
               let profile = session.savedProfiles.first(where: { $0.id == id }) else { return }
-        session.deleteProfile(profile)
+        session.deleteProfile(profile, undoManager: window?.undoManager)
     }
 
     // A name is input, so it is asked in a small sheet rather than an alert with a bare field (HIG Alerts).

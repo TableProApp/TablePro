@@ -94,8 +94,11 @@ internal extension CompareRunner {
         let comparedAny = compared.contains { $0.summary != nil }
         guard comparedAny else {
             session.lastAction = .none
-            session.informationalMessage = compared.isEmpty
-                ? String(localized: "Nothing was compared. Tick the tables to compare, then press Compare.")
+            session.notice = compared.isEmpty
+                ? CompareNotice(
+                    title: String(localized: "Nothing Was Compared"),
+                    detail: String(localized: "Tick the tables to compare, then press Compare.")
+                )
                 : nil
             return
         }
