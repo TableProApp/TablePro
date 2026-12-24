@@ -209,6 +209,18 @@ struct ThemeTableHeaderTests {
         #expect(!isBold(titleFont(cell)))
     }
 
+    @Test("A sorted column's bold title keeps the plain title's line height, so it doesn't move up")
+    func boldTitleKeepsTheLineHeight() {
+        let cell = ThemeTableHeaderCell()
+        cell.stringValue = "Cost"
+        cell.styleTitle(color: .labelColor, bold: false)
+        let plain = cell.attributedStringValue.size().height
+
+        cell.styleTitle(color: .labelColor, bold: true)
+
+        #expect(cell.attributedStringValue.size().height == plain)
+    }
+
     // The header restyles before every draw, so a title already styled must not be written again.
     @Test("Styling a title already in its color and weight leaves it as it is")
     func styleTitleSkipsAStyledTitle() throws {
