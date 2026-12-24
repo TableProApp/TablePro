@@ -310,7 +310,7 @@ struct RowDetailView: View {
                         if viewModel.isEditing && !takesEdits {
                             Text("Read-Only")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                         }
 
                         Spacer()

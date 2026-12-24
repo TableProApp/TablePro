@@ -939,7 +939,6 @@ struct DataBrowserView: View {
             Text(viewModel.paginationLabel)
                 .font(.footnote)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 // At the largest sizes the range is wider than the bar, and would push the rows off the screen.

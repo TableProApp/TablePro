@@ -58,7 +58,7 @@ struct ConnectionTestBar: View {
             viewModel.dismissTestResult()
         } label: {
             Image(systemName: "xmark")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondary)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

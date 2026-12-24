@@ -208,7 +208,7 @@ struct TableListView: View {
                         Spacer()
                         Text("\(items.count)")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
                 }
             }

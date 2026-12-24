@@ -32,7 +32,7 @@ struct QueryHistoryView: View {
                             Text(verbatim: item.query)
                                 .font(.system(.footnote, design: .monospaced))
                                 .lineLimit(3)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(Color.primary)
                         }
                         if let errorMessage = item.errorMessage {
                             Text(errorMessage)
@@ -42,7 +42,7 @@ struct QueryHistoryView: View {
                         }
                         Text(item.timestamp, style: .relative)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
                 }
                 .contextMenu {

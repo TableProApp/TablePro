@@ -121,7 +121,7 @@ struct ConnectionAuthenticationSection: View {
                 Text("Service Account Key")
                 Spacer()
                 Text(viewModel.serviceAccountKeyStatus)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
             }
         }
     }

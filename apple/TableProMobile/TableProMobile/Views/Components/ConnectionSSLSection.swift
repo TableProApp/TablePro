@@ -80,7 +80,7 @@ struct ConnectionSSLSection: View {
                     Text(title)
                     Spacer()
                     Text("Not set")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
             }
         }
