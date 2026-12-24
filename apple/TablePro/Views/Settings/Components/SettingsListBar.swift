@@ -84,7 +84,26 @@ struct SettingsListBar<AddMenu: View, Actions: View, Leading: View, Trailing: Vi
         )
     }
 
+    @ViewBuilder
     var body: some View {
+        if addRemove == nil, Self.isPresent(Leading.self), Self.isPresent(Trailing.self) {
+            // Its controls keep their width, and in some languages one row of them is wider than the page.
+            ViewThatFits(in: .horizontal) {
+                row
+                VStack(alignment: .leading, spacing: 0) {
+                    slot(leading)
+                        .frame(minHeight: ListBarMetrics.contentHeight)
+                    slot(trailing)
+                        .fixedSize()
+                        .frame(maxWidth: .infinity, minHeight: ListBarMetrics.contentHeight, alignment: .trailing)
+                }
+            }
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 0) {
             if let addRemove {
                 addControl(addRemove)
