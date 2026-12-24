@@ -299,17 +299,19 @@ internal struct ShareSheet: View {
         } header: {
             Text("Columns")
         } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(model.columnSummary)
-                    .accessibilityIdentifier("share-sheet-column-summary")
-                if model.hasDetections {
-                    Text("TablePro masked columns that look sensitive. Check them before sharing.")
-                        .accessibilityIdentifier("share-sheet-detection-notice")
+            FormFooter {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.columnSummary)
+                        .accessibilityIdentifier("share-sheet-column-summary")
+                    if model.hasDetections {
+                        Text("TablePro masked columns that look sensitive. Check them before sharing.")
+                            .accessibilityIdentifier("share-sheet-detection-notice")
+                    }
                 }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 

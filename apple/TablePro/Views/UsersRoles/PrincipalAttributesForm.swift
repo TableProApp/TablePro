@@ -31,8 +31,10 @@ struct PrincipalAttributesForm: View {
             } header: {
                 Text("Authentication")
             } footer: {
-                if viewModel.changeManager.pendingPasswords[principal.ref] != nil {
-                    Text("A new password will be set when you apply changes.")
+                FormFooter {
+                    if viewModel.changeManager.pendingPasswords[principal.ref] != nil {
+                        Text("A new password will be set when you apply changes.")
+                    }
                 }
             }
 
@@ -44,8 +46,10 @@ struct PrincipalAttributesForm: View {
                 } header: {
                     Text("Role Attributes")
                 } footer: {
-                    if isSuperuser {
-                        Text("A superuser bypasses all permission checks.")
+                    FormFooter {
+                        if isSuperuser {
+                            Text("A superuser bypasses all permission checks.")
+                        }
                     }
                 }
             }

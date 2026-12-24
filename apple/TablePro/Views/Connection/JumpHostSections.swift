@@ -39,10 +39,12 @@ struct JumpHostSections<HostRow: ViewModifier>: View {
         } header: {
             Text(String(localized: "Jump Hosts"))
         } footer: {
-            Text(String(localized: """
-                TablePro connects through the jump hosts in order, then the SSH server. \
-                A jump host signs in with a key file or the SSH agent.
-                """))
+            FormFooter {
+                Text(String(localized: """
+                    TablePro connects through the jump hosts in order, then the SSH server. \
+                    A jump host signs in with a key file or the SSH agent.
+                    """))
+            }
         }
         // Keyed by the hop, so another hop's fields are new ones and never keep the last hop's focus.
         ForEach(JumpHostSelection.edited(in: hops, selection: selection)) { edited in

@@ -31,10 +31,12 @@ internal struct CreateTableFormSectionView: View {
                 Text(title)
             }
         } footer: {
-            if let footnote {
-                Text(footnote)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+            FormFooter {
+                if let footnote {
+                    Text(footnote)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }

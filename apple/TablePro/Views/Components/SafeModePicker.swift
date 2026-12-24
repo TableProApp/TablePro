@@ -73,9 +73,7 @@ internal struct SafeModePicker: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .toggleStyle(.button)
-        .buttonBorderShape(.roundedRectangle)
-        .flexibleButtonSizing()
+        .modifier(ChoiceTileStyle())
         .controlSize(.large)
         .disabled(!options.offers(tile))
         .accessibilityIdentifier("safe-mode-\(tile.rawValue)")

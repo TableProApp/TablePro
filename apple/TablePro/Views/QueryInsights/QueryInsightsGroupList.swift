@@ -103,10 +103,7 @@ struct QueryInsightsGroupList: View {
             ))
         }
         if group.totalRows > 0 {
-            parts.append(String(
-                format: String(localized: "%@ rows", comment: "Total rows for a query shape, %@ is a count"),
-                group.totalRows.formatted()
-            ))
+            parts.append(ItemCountPhrase.rows(group.totalRows))
         }
         if group.failureCount > 0, !isFailurePanel {
             parts.append(String(

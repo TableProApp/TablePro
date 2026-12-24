@@ -181,15 +181,17 @@ internal struct FavoriteEditDialog: View {
                 resolveFolderSelection()
             }
         } footer: {
-            Text(String(
-                format: String(
-                    localized: "After keyword expansion, Tab moves through fields such as %1$@, and %2$@ marks where the cursor ends up."
-                ),
-                "${1:name}",
-                SQLSnippetMarker.token
-            ))
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            FormFooter {
+                Text(String(
+                    format: String(
+                        localized: "After keyword expansion, Tab moves through fields such as %1$@, and %2$@ marks where the cursor ends up."
+                    ),
+                    "${1:name}",
+                    SQLSnippetMarker.token
+                ))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            }
         }
     }
 

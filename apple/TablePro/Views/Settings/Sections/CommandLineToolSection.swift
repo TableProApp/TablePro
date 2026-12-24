@@ -48,7 +48,9 @@ struct CommandLineToolPage: View {
                     }
                 }
             } footer: {
-                Text("The `tablepro` command opens database URLs and files, runs queries and exports tables from the terminal. Run `tablepro help` to see every command.")
+                FormFooter {
+                    Text("The `tablepro` command opens database URLs and files, runs queries and exports tables from the terminal. Run `tablepro help` to see every command.")
+                }
             }
         }
         .formStyle(.grouped)

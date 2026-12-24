@@ -232,7 +232,8 @@ struct ImportFromAppSourcePicker: View {
                 .disabled(!offersSavedQueries)
                 if let caption = savedQueriesCaption(for: selected) {
                     Text(caption)
-                        .font(.caption)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(.secondary)
                 }
             }

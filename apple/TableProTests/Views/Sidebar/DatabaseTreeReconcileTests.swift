@@ -265,8 +265,8 @@ struct DatabaseTreeReconcileTests {
         fixture.outlineView.layoutSubtreeIfNeeded()
         let row = fixture.outlineView.row(forItem: try tableRow(fixture, named: "orders"))
         let cell = try #require(fixture.outlineView.view(atColumn: 0, row: row, makeIfNecessary: true) as? DatabaseTreeCellView)
-        let hosting = try #require(cell.hostedView as? NSHostingView<DatabaseTreeRowView>)
-        #expect(hosting.rootView.context.activeDatabase == "shop")
+        let hosting = try #require(cell.hostedView as? NSHostingView<SelectionAwareRow<DatabaseTreeRowView>>)
+        #expect(hosting.rootView.row.context.activeDatabase == "shop")
         let reloads = fixture.outlineView.reloads
 
         fixture.coordinator.activeDatabase = "archive"
@@ -277,7 +277,7 @@ struct DatabaseTreeReconcileTests {
         ])
 
         #expect(fixture.outlineView.reloads == reloads)
-        #expect(hosting.rootView.context.activeDatabase == "archive")
+        #expect(hosting.rootView.row.context.activeDatabase == "archive")
         window.orderOut(nil)
         await tearDown(fixture)
     }
@@ -295,8 +295,8 @@ struct DatabaseTreeReconcileTests {
         })
         let row = fixture.outlineView.row(forItem: section)
         let cell = try #require(fixture.outlineView.view(atColumn: 0, row: row, makeIfNecessary: true) as? DatabaseTreeCellView)
-        let hosting = try #require(cell.hostedView as? NSHostingView<DatabaseTreeRowView>)
-        #expect(hosting.rootView.sectionCount == 2)
+        let hosting = try #require(cell.hostedView as? NSHostingView<SelectionAwareRow<DatabaseTreeRowView>>)
+        #expect(hosting.rootView.row.sectionCount == 2)
 
         await reload(fixture, tables: [
             TestFixtures.makeTableInfo(name: "orders"),
@@ -305,7 +305,7 @@ struct DatabaseTreeReconcileTests {
         ])
 
         #expect(try tableNames(fixture).count == 3)
-        #expect(hosting.rootView.sectionCount == 3)
+        #expect(hosting.rootView.row.sectionCount == 3)
         window.orderOut(nil)
         await tearDown(fixture)
     }

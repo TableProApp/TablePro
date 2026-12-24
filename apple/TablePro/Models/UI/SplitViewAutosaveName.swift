@@ -40,6 +40,20 @@ internal enum SplitViewAutosaveName {
         }
     }
 
+    // The height last saved for the bottom pane of a split under this name.
+    @MainActor
+    internal static func savedBottomHeight(_ name: String) -> CGFloat? {
+        current(name).flatMap { savedBottomHeight($0, defaults: AppStorageEnvironment.shared.defaults) }
+    }
+
+    // AppKit writes one "x, y, width, height, collapsed, hidden" for each pane, with zeros for one that never opened.
+    internal static func savedBottomHeight(_ name: String, defaults: UserDefaults) -> CGFloat? {
+        let frames = defaults.stringArray(forKey: SplitViewAutosaveKey.key(forAutosaveName: name))
+        guard let fields = frames?.last?.components(separatedBy: ", "), fields.count > 3,
+              let height = Double(fields[3]), height > 0 else { return nil }
+        return height
+    }
+
     // Nil in the unit test host, the storage sandbox and a device profile: AppKit files the record in the real standard domain.
     @MainActor
     internal static func current(_ name: String) -> String? {

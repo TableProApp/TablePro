@@ -96,6 +96,9 @@ struct DialogScaffold<Content: View, Auxiliary: View, Actions: View>: View {
                         .font(.title3)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        // A sheet's least height is measured at no width at all. There the lead took a line for each letter,
+                        // and macOS 13 opened Copy To 1,299 pt tall, its buttons below the screen.
+                        .frame(minWidth: 280, alignment: .leading)
                         .accessibilityIdentifier("dialog-lead")
                 }
             }

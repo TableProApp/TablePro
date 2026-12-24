@@ -523,15 +523,27 @@ internal final class FieldDrivenCellView<Row: View>: NSTableCellView {
         NSUserInterfaceItemIdentifier("FieldDrivenCell")
     }
 
-    private var hosting: NSHostingView<FieldDrivenRowContent<Row>>?
+    private var hosting: NSHostingView<SelectionAwareRow<FieldDrivenRowContent<Row>>>?
+
+    override internal var backgroundStyle: NSView.BackgroundStyle {
+        didSet {
+            guard let hosting else { return }
+            let isEmphasized = SelectionAwareRow<FieldDrivenRowContent<Row>>.isEmphasized(backgroundStyle)
+            guard hosting.rootView.isEmphasized != isEmphasized else { return }
+            hosting.rootView.isEmphasized = isEmphasized
+        }
+    }
 
     internal func update(rootView: Row) {
         identifier = Self.reuseIdentifier
         if let hosting {
-            hosting.rootView = FieldDrivenRowContent(row: rootView)
+            hosting.rootView.row = FieldDrivenRowContent(row: rootView)
             return
         }
-        let view = FieldDrivenCellHostingView(rootView: FieldDrivenRowContent(row: rootView))
+        let view = FieldDrivenCellHostingView(rootView: SelectionAwareRow(
+            row: FieldDrivenRowContent(row: rootView),
+            isEmphasized: SelectionAwareRow<FieldDrivenRowContent<Row>>.isEmphasized(backgroundStyle)
+        ))
         view.sizingOptions = []
         view.translatesAutoresizingMaskIntoConstraints = false
         addSubview(view)
