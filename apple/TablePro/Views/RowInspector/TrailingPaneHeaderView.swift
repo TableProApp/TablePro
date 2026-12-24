@@ -54,6 +54,7 @@ internal struct TrailingPaneHeaderView<MenuSectionContent: View>: View {
     private let surface: TrailingPaneSurface
     private let paneState: TrailingPaneState?
     private let inspectorRendering: InspectorViewMode?
+    private let showsQueryPlan: Bool
     private let hasContent: Bool
     private let isStacked: Bool
     private let menuSection: (TrailingPaneMenuSection) -> MenuSectionContent
@@ -66,6 +67,7 @@ internal struct TrailingPaneHeaderView<MenuSectionContent: View>: View {
         surface: TrailingPaneSurface,
         paneState: TrailingPaneState?,
         inspectorRendering: InspectorViewMode? = nil,
+        showsQueryPlan: Bool = false,
         hasContent: Bool = true,
         isStacked: Bool = SplitItemTopBar.stacksBar,
         @ViewBuilder menuSection: @escaping (TrailingPaneMenuSection) -> MenuSectionContent
@@ -73,6 +75,7 @@ internal struct TrailingPaneHeaderView<MenuSectionContent: View>: View {
         self.surface = surface
         self.paneState = paneState
         self.inspectorRendering = inspectorRendering
+        self.showsQueryPlan = showsQueryPlan
         self.hasContent = hasContent
         self.isStacked = isStacked
         self.menuSection = menuSection
@@ -83,6 +86,7 @@ internal struct TrailingPaneHeaderView<MenuSectionContent: View>: View {
             surface: surface,
             isAIEnabled: aiSettings.value.enabled,
             inspectorRendering: inspectorRendering,
+            showsQueryPlan: showsQueryPlan,
             hasContent: hasContent
         )
     }

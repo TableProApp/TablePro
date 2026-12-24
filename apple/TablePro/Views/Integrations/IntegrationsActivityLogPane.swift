@@ -317,6 +317,24 @@ struct IntegrationsActivityLogPane: View {
         return ([header] + rows).joined(separator: "\n") + "\n"
     }
 
+    static func detailsText(for entry: AuditEntry, connectionName: (UUID?) -> String?) -> String {
+        let outcome = AuditOutcome(rawValue: entry.outcome)?.displayName ?? entry.outcome
+        let tokenLine = entry.tokenName.map {
+            String(format: String(localized: "Token: %@"), IntegrationsFormatting.displayTokenName($0))
+        }
+        let lines = [
+            String(format: String(localized: "Time: %@"), entry.timestamp.formatted(date: .complete, time: .standard)),
+            String(format: String(localized: "Category: %@"), entry.category.displayName),
+            String(format: String(localized: "Action: %@"), entry.action),
+            String(format: String(localized: "Outcome: %@"), outcome),
+            entry.clientName.map { String(format: String(localized: "Client: %@"), $0) },
+            tokenLine,
+            connectionName(entry.connectionId).map { String(format: String(localized: "Connection: %@"), $0) },
+            entry.details.map { String(format: String(localized: "Details: %@"), $0) }
+        ].compactMap { $0 }
+        return lines.joined(separator: "\n")
+    }
+
     private static func fileTimestamp() -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -373,6 +391,10 @@ private struct ActivityLogTable: View {
                     .contextMenu { contextMenu(for: entry) }
             }
         }
+        .onCopyCommand {
+            guard let entry = entries.first(where: { $0.id == selection }) else { return [] }
+            return [NSItemProvider(object: detailsText(for: entry) as NSString)]
+        }
     }
 
     @ViewBuilder
@@ -428,35 +450,17 @@ private struct ActivityLogTable: View {
     @ViewBuilder
     private func contextMenu(for entry: AuditEntry) -> some View {
         Button(String(localized: "Copy Details")) {
-            copyDetails(for: entry)
+            ClipboardService.shared.writeText(detailsText(for: entry))
         }
-        if entry.connectionId != nil {
+        if let id = entry.connectionId {
             Button(String(localized: "Copy Connection ID")) {
-                if let id = entry.connectionId {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(id.uuidString, forType: .string)
-                }
+                ClipboardService.shared.writeText(id.uuidString)
             }
         }
     }
 
-    private func copyDetails(for entry: AuditEntry) {
-        let outcome = AuditOutcome(rawValue: entry.outcome)?.displayName ?? entry.outcome
-        let tokenLine = entry.tokenName.map {
-            String(format: String(localized: "Token: %@"), IntegrationsFormatting.displayTokenName($0))
-        }
-        let lines = [
-            String(format: String(localized: "Time: %@"), entry.timestamp.formatted(date: .complete, time: .standard)),
-            String(format: String(localized: "Category: %@"), entry.category.displayName),
-            String(format: String(localized: "Action: %@"), entry.action),
-            String(format: String(localized: "Outcome: %@"), outcome),
-            entry.clientName.map { String(format: String(localized: "Client: %@"), $0) },
-            tokenLine,
-            connectionLabel(entry.connectionId).map { String(format: String(localized: "Connection: %@"), $0) },
-            entry.details.map { String(format: String(localized: "Details: %@"), $0) }
-        ].compactMap { $0 }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+    private func detailsText(for entry: AuditEntry) -> String {
+        IntegrationsActivityLogPane.detailsText(for: entry, connectionName: connectionLabel)
     }
 }
 
@@ -506,9 +510,14 @@ private struct ActivityLogInspector: View {
                         .textSelection(.enabled)
                 }
                 LabeledContent(String(localized: "Connection")) {
-                    Text(connectionLabel(entry.connectionId) ?? String(localized: "None"))
-                        .foregroundStyle(entry.connectionId == nil ? .tertiary : .primary)
-                        .textSelection(.enabled)
+                    HStack(spacing: 4) {
+                        Text(connectionLabel(entry.connectionId) ?? String(localized: "None"))
+                            .foregroundStyle(entry.connectionId == nil ? .tertiary : .primary)
+                            .textSelection(.enabled)
+                        if let id = entry.connectionId {
+                            copyConnectionIDButton(id)
+                        }
+                    }
                 }
             }
 
@@ -532,6 +541,17 @@ private struct ActivityLogInspector: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func copyConnectionIDButton(_ id: UUID) -> some View {
+        Button {
+            ClipboardService.shared.writeText(id.uuidString)
+        } label: {
+            Image(systemName: "doc.on.doc")
+        }
+        .buttonStyle(.borderless)
+        .help(String(localized: "Copy Connection ID"))
+        .accessibilityLabel(String(localized: "Copy Connection ID"))
     }
 
     private func outcomeLabel(for entry: AuditEntry) -> some View {

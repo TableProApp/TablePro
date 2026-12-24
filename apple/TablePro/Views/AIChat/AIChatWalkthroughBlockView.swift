@@ -36,7 +36,7 @@ struct AIChatWalkthroughBlockView: View {
     @ViewBuilder
     private func content(for walkthrough: SqlWalkthroughBlock) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            header
+            header(hasDiff: walkthrough.hasDiff)
             if let presentation {
                 if walkthrough.hasDiff {
                     diff(for: walkthrough, presentation: presentation)
@@ -59,24 +59,41 @@ struct AIChatWalkthroughBlockView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
             if walkthrough.hasDiff {
-                Picker(String(localized: "Diff Layout"), selection: diffStyleBinding) {
-                    Text(String(localized: "Unified")).tag(SqlWalkthroughDiffStyle.unified)
-                    Text(String(localized: "Side by Side")).tag(SqlWalkthroughDiffStyle.split)
-                }
-                .pickerStyle(.inline)
+                diffLayoutPicker
+                    .pickerStyle(.inline)
             }
         }
         .onAppear { autoExpandFirstStep(walkthrough.envelope.steps) }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(String(localized: "Suggested Change"))
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            Text(String(localized: "Review it before you apply it."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    // A pop-up, since two titled segments do not fit beside the heading in a narrow pane.
+    private func header(hasDiff: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(String(localized: "Suggested Change"))
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Text(String(localized: "Review it before you apply it."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if hasDiff {
+                Spacer(minLength: 0)
+                diffLayoutPicker
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .fixedSize()
+                    .help(String(localized: "Diff Layout"))
+                    .accessibilityIdentifier("walkthrough-diff-layout")
+            }
+        }
+    }
+
+    private var diffLayoutPicker: some View {
+        Picker(String(localized: "Diff Layout"), selection: diffStyleBinding) {
+            Text(String(localized: "Unified")).tag(SqlWalkthroughDiffStyle.unified)
+            Text(String(localized: "Side by Side")).tag(SqlWalkthroughDiffStyle.split)
         }
     }
 

@@ -171,7 +171,7 @@ struct StructureRowMenuRouteTests {
         let items = titles(adapter.gridRowMenuItems(for: rows, clickedRow: rows[0]))
         #expect(items.contains(String(localized: "Copy Name")))
         #expect(items.contains(String(localized: "Copy Definition")))
-        #expect(items.contains(String(localized: "Copy As")))
+        #expect(items.contains(String(localized: "Copy Special")))
         #expect(titles(adapter.rowMenuItems(for: rows, clickedRow: rows[2])).contains(String(localized: "Copy Name")))
         #expect(adapter.rowMenuItems(for: rows, clickedRow: rows[1]).isEmpty)
     }

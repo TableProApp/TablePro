@@ -82,7 +82,7 @@ internal struct AssistantPaneHeader: View {
                 Label(String(localized: "Clear Recents…"), systemImage: "trash.slash")
             }
             .disabled(conversations.isEmpty)
-        case .jsonReading:
+        case .jsonReading, .queryPlanStep:
             EmptyView()
         }
     }

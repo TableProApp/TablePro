@@ -483,6 +483,22 @@ extension StructureSectionAdapter: DataGridActions {
         return true
     }
 
+    // Edit > Copy Special acts on the selection, so rows pending deletion leave it only when nothing else is selected.
+    func gridCanCopyDefinitions(_ rowIDs: [RowID], as form: DataGridDefinitionCopy) -> Bool {
+        guard form != .statements || DatabaseManager.shared.driver(for: context.connection.id) != nil else { return false }
+        return sourceIndices(of: rowIDs).contains { !manager.deleteInsertState(for: $0, tab: section).isDeleted }
+    }
+
+    func gridCopyDefinitions(_ rowIDs: [RowID], as form: DataGridDefinitionCopy) {
+        let indices = sourceIndices(of: rowIDs)
+        switch form {
+        case .names: copyNames(indices)
+        case .statements: copyDefinitions(indices)
+        case .csvWithHeaders: copyAsCSV(indices)
+        case .json: copyAsJSON(indices)
+        }
+    }
+
     // A move is offered only while nothing filters or sorts the list, so the drop index is a working index.
     func gridMoveRow(from source: RowID, toDisplayIndex destination: Int) {
         guard let sourceIndex = sourceIndex(of: source) else { return }

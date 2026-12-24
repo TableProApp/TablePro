@@ -3,7 +3,7 @@ import SwiftUI
 import TableProPluginKit
 
 // A PostgreSQL array: its elements as a list to reorder by dragging, with + and − under it, and the literal as text
-// one segment away. An element's NULL is in its context menu, as a field's is in the inspector.
+// one segment away. An element's NULL is in its context menu and in the menu beside + and −.
 struct ArrayValueEditorView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let heading: PopoverEditorHeading
@@ -195,6 +195,9 @@ struct ArrayValueEditorView: View {
                 Button(String(localized: "Move Down"), systemImage: "chevron.down") { moveSelected(by: 1) }
                     .disabled(selectedIndex == nil || selectedIndex == rows.count - 1)
                     .help(String(localized: "Move Down"))
+            } else {
+                Divider().frame(height: 14)
+                selectedElementMenu
             }
             Spacer()
         }
@@ -208,8 +211,35 @@ struct ArrayValueEditorView: View {
         rows = ArrayValueEditorModel.moved(rows, id: selection, by: offset)
     }
 
+    // The action menu macOS puts beside + and −. A JSON element has a NULL checkbox over its document instead.
+    private var selectedElementMenu: some View {
+        Menu {
+            if let selectedRow {
+                nullCommand(for: selectedRow)
+            }
+        } label: {
+            Label(String(localized: "Actions"), systemImage: "ellipsis.circle")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(selectedRow == nil)
+        .help(String(localized: "Actions"))
+        .accessibilityLabel(String(localized: "Actions"))
+        .accessibilityIdentifier("array-editor-actions")
+    }
+
     @ViewBuilder
     private func elementMenu(for row: ArrayEditorRow) -> some View {
+        nullCommand(for: row)
+        Divider()
+        Button(String(localized: "Remove Element")) {
+            rows = ArrayValueEditorModel.removing(rows, id: row.id)
+        }
+    }
+
+    @ViewBuilder
+    private func nullCommand(for row: ArrayEditorRow) -> some View {
         if row.element == .null {
             Button(String(localized: "Set Empty Text")) {
                 rows = ArrayValueEditorModel.settingNull(rows, id: row.id, isNull: false)
@@ -218,10 +248,6 @@ struct ArrayValueEditorView: View {
             Button(String(localized: "Set NULL")) {
                 rows = ArrayValueEditorModel.settingNull(rows, id: row.id, isNull: true)
             }
-        }
-        Divider()
-        Button(String(localized: "Remove Element")) {
-            rows = ArrayValueEditorModel.removing(rows, id: row.id)
         }
     }
 
@@ -314,6 +340,10 @@ struct ArrayValueEditorView: View {
     private var selectedIndex: Int? {
         guard let selection else { return nil }
         return rows.firstIndex { $0.id == selection }
+    }
+
+    private var selectedRow: ArrayEditorRow? {
+        selectedIndex.map { rows[$0] }
     }
 
     private func addElement() {

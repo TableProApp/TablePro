@@ -85,6 +85,12 @@ internal final class RowInspectorState: ObservableObject {
         return showsFields ? .fields : .json
     }
 
+    // The plan whose selected step is on screen, which a structure or a History selection replaces.
+    internal var shownQueryPlan: QueryPlanInspectorSource? {
+        guard historyInspection == nil, context.structure == nil else { return nil }
+        return context.queryPlan
+    }
+
     internal static func viewModeKey(_ connectionId: UUID) -> String {
         "com.TablePro.inspector.viewMode.\(connectionId.uuidString)"
     }

@@ -22,7 +22,7 @@ extension StructureSectionAdapter {
         var items = [
             menuItem(String(localized: "Copy Name")) { [weak self] in self?.copyNames(indices) },
             menuItem(String(localized: "Copy Definition")) { [weak self] in self?.copyDefinitions(indices) },
-            copyAsItem(indices),
+            copySpecialItem(indices),
         ]
 
         if tab == .foreignKeys, let clicked, manager.workingForeignKeys.indices.contains(clicked) {
@@ -60,12 +60,13 @@ extension StructureSectionAdapter {
         }
     }
 
-    private func copyAsItem(_ indices: [Int]) -> NSMenuItem {
+    // Named as its main menu twin, Edit > Copy Special. The CSV starts with a header line.
+    private func copySpecialItem(_ indices: [Int]) -> NSMenuItem {
         let submenu = NSMenu()
-        submenu.addItem(menuItem("CSV") { [weak self] in self?.copyAsCSV(indices) })
+        submenu.addItem(menuItem(String(localized: "CSV with Headers")) { [weak self] in self?.copyAsCSV(indices) })
         submenu.addItem(menuItem("JSON") { [weak self] in self?.copyAsJSON(indices) })
         submenu.addItem(menuItem("SQL") { [weak self] in self?.copyDefinitions(indices) })
-        let item = NSMenuItem(title: String(localized: "Copy As"), action: nil, keyEquivalent: "")
+        let item = NSMenuItem(title: String(localized: "Copy Special"), action: nil, keyEquivalent: "")
         item.submenu = submenu
         return item
     }
