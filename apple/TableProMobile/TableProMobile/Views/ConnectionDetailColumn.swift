@@ -34,8 +34,10 @@ private struct ConnectionDetailContent: View {
                     onEditConnection: presenter.editAction(for: coordinator.connection, in: appState)
                 )
                 .transactionBar(for: coordinator)
+                // On what the stack shows, not on the stack: a collapsed split view that has taken the column off screen
+                // never counts a replaced stack as back on it, so a table's load is cancelled and restarted forever.
+                .id(DetailKey(connectionId: coordinator.connection.id, detail: identity))
         }
-        .id(DetailKey(connectionId: coordinator.connection.id, detail: identity))
         .environment(coordinator)
     }
 
