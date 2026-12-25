@@ -128,11 +128,11 @@ nonisolated private extension SQLOperatorDescriptor {
 nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let config: DriverConnectionConfig
     private let backend: any SQLiteExecutionBackend
-    private let attachmentWarning = OSAllocatedUnfairLock<String?>(initialState: nil)
+    private let openingWarning = OSAllocatedUnfairLock<String?>(initialState: nil)
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "SQLitePluginDriver")
 
-    var connectionWarning: String? { attachmentWarning.withLock { $0 } }
+    var connectionWarning: String? { openingWarning.withLock { $0 } }
 
     var currentSchema: String? { nil }
     // The file it opened, as the connection names it, so the host can tell a caller naming it from one naming another.
@@ -200,7 +200,7 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
         guard let helloBudget = SQLiteAgentHelloBudget.forAgent(
             additionalFields: config.additionalFields
         ) else {
-            return SQLiteLocalBackend(path: config.database)
+            return SQLiteLocalBackend(path: config.database, encryptionKey: config.password)
         }
         return SQLiteAgentBackend(
             host: config.host.isEmpty ? "127.0.0.1" : config.host,
@@ -227,13 +227,28 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
             backend.abortConnect()
         }
         let backend = self.backend
+        // Only the app's own SQLite decrypts, so a key never reaches the agent.
+        let local = backend as? SQLiteLocalBackend
+        let ignoresKey = await local?.ignoresEncryptionKey ?? !config.password.isEmpty
+        let encrypted = ignoresKey || config.password.isEmpty ? nil : local
         let failures = await AttachedDatabaseAttacher.attach(attachments) { database in
+            if let encrypted {
+                try await encrypted.attachEncrypted(database.expandedPath, as: database.name)
+                return
+            }
             _ = try await backend.executeParameterizedQuery(
-                "ATTACH DATABASE ? AS ?",
-                parameters: [.text(database.expandedPath), .text(database.name)]
+                "ATTACH DATABASE ? AS ?", parameters: [.text(database.expandedPath), .text(database.name)]
             )
         }
-        attachmentWarning.withLock { $0 = AttachedDatabaseAttacher.warning(for: failures) }
+        let warnings = [ignoresKey ? unusedKeyWarning : nil, AttachedDatabaseAttacher.warning(for: failures)]
+            .compactMap { $0 }
+        openingWarning.withLock { $0 = warnings.isEmpty ? nil : warnings.joined(separator: "\n") }
+    }
+
+    private var unusedKeyWarning: String {
+        backend is SQLiteLocalBackend
+            ? String(localized: "This file is not encrypted, so its encryption key was not used.")
+            : String(localized: "The encryption key was not used. An encrypted file opens only on this Mac, or as a read-only copy.")
     }
 
     func disconnect() {
@@ -872,9 +887,22 @@ nonisolated enum SQLitePluginError: Error {
     case attachedDatabaseStructure
     case readOnlyStatement
     case safeModeReadOnlyStatement
+    case encryptedOrNotADatabase
+    case wrongEncryptionKey
 }
 
 nonisolated extension SQLitePluginError: PluginDriverError {
+    // The SQLSTATE below tells the app what kind of failure this is, and means nothing to the person reading it.
+    var errorDescription: String? { pluginErrorMessage }
+
+    // Invalid authorization, so the app asks for the key.
+    var pluginSqlState: String? {
+        switch self {
+        case .encryptedOrNotADatabase, .wrongEncryptionKey: return "28000"
+        default: return nil
+        }
+    }
+
     var pluginErrorMessage: String {
         switch self {
         case .connectionFailed(let msg): return msg
@@ -887,6 +915,10 @@ nonisolated extension SQLitePluginError: PluginDriverError {
             return String(localized: "This request is read only, and the statement is not a read.")
         case .safeModeReadOnlyStatement:
             return String(localized: "Safe Mode is set to Read-Only for this connection, and the database refused the statement.")
+        case .encryptedOrNotADatabase:
+            return String(localized: "This file is encrypted, or it is not a SQLite database. If it is encrypted with SQLCipher, enter its encryption key.")
+        case .wrongEncryptionKey:
+            return String(localized: "The encryption key does not open this file. Check the key, and that the file uses SQLCipher’s default settings.")
         }
     }
 }

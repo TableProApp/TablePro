@@ -694,6 +694,7 @@ extension PluginMetadataRegistry {
                     newDatabaseFileExtensions: Self.sqliteFileExtensions,
                     supportsRemoteDatabaseFile: true,
                     supportsRemoteDatabaseSession: true,
+                    takesFileEncryptionKey: true,
                     largeValueFunctions: .sqlite,
                     readsCheckListsFromDDL: false,
                     readOnlyEnforcement: .engineEnforced

@@ -1041,9 +1041,22 @@
     "Copyright (c) 2011 Mark Hamlin." Ships as a dynamically linked framework: Contents/Frameworks/Sparkle.framework,
     confirmed by otool -L on the app dylib (current version 2.10.0), which is why it contributes no Swift
     mangled symbols to the app dylib.'
+- id: sqlcipher
+  name: SQLCipher
+  version: 4.22.0
+  spdx: BSD-3-Clause
+  copyrights:
+  - Copyright (c) 2025, ZETETIC LLC
+  homepageURL: https://www.zetetic.net/sqlcipher/
+  licenseTextURL: https://github.com/sqlcipher/sqlcipher/blob/v4.22.0/LICENSE.txt
+  textFile: texts/sqlcipher.txt
+  source: sh:SQLCIPHER_VERSION
+  patched: false
+  notes: 'SQLite with a page codec, built by scripts/build-sqlite.sh from the tagged source and linked
+    statically into the SQLite and libSQL driver plugins. The cryptography is CommonCrypto from macOS.'
 - id: sqlite
   name: SQLite
-  version: 3.53.4
+  version: 3.55.0
   spdx: blessing
   copyrights: []
   homepageURL: https://sqlite.org
@@ -1051,7 +1064,7 @@
   textFile: texts/sqlite.txt
   source: sh:SQLITE_VERSION
   patched: false
-  notes: 'Built from the canonical source tree by scripts/build-sqlite.sh and linked statically into the
+  notes: 'The SQLite inside SQLCipher, which scripts/build-sqlite.sh builds and links statically into the
     SQLite and libSQL driver plugins, with its symbols hidden. The app itself still uses the macOS
     libsqlite3 for its own storage. Public domain; the SPDX id "blessing" names the notice the sources
     carry in place of a license.'

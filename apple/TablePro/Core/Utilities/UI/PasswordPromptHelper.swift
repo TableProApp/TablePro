@@ -44,6 +44,15 @@ internal enum PasswordPromptHelper {
         )
     }
 
+    static func fileKeyRequest(connectionName: String, refusal: String, offersRemember: Bool) -> SecretPromptRequest {
+        SecretPromptRequest(
+            title: String(format: String(localized: "Enter the Encryption Key for “%@”"), connectionName),
+            message: refusal,
+            fields: [SecretPromptField(caption: nil, placeholder: String(localized: "Encryption Key"), isSecure: true)],
+            rememberTitle: offersRemember ? String(localized: "Remember in Keychain") : nil
+        )
+    }
+
     @MainActor
     static func ask(_ request: SecretPromptRequest, window: NSWindow?) async -> PasswordPromptAnswer? {
         guard let answer = await SecretPromptAlert(request).ask(in: window) else { return nil }

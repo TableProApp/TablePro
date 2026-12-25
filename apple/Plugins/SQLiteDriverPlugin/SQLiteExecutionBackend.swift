@@ -11,6 +11,7 @@ import CSQLite
 import Foundation
 import os
 import TableProPluginKit
+import TableProSQLGrammar
 import TableProSQLiteCore
 
 /// Where a SQLite driver's statements actually run.
@@ -381,6 +382,9 @@ actor SQLiteLocalBackend: SQLiteExecutionBackend {
     private let busyState: SQLiteBusyState
     private let path: String
     private let openFlags: Int32
+    private let encryptionKey: String
+    // Nil for a file that is not encrypted.
+    private var cipherVersion: Int?
     nonisolated let localCanceller: SQLiteLocalCanceller
     // Statements a pulled read holds between pulls, apart from any request's, so a request never ends one.
     private var pulledReads: [UInt64: PulledRead] = [:]
@@ -394,9 +398,14 @@ actor SQLiteLocalBackend: SQLiteExecutionBackend {
 
     // The default creates a missing file, as `sqlite3_open` does. iOS opens an existing file without creating one, and a
     // transfer's reader read-only.
-    init(path: String, openFlags: Int32 = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE) {
+    init(
+        path: String,
+        openFlags: Int32 = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE,
+        encryptionKey: String = ""
+    ) {
         self.path = path
         self.openFlags = openFlags
+        self.encryptionKey = encryptionKey
         let busyState = SQLiteBusyState()
         self.busyState = busyState
         let canceller = SQLiteLocalCanceller(busyState: busyState)
@@ -405,6 +414,7 @@ actor SQLiteLocalBackend: SQLiteExecutionBackend {
     }
 
     var isConnected: Bool { db != nil }
+    var ignoresEncryptionKey: Bool { !encryptionKey.isEmpty && cipherVersion == nil }
 
     func open(loading extensions: [LoadableExtension]) throws {
         let expandedPath = expandPath(path)
@@ -413,16 +423,9 @@ actor SQLiteLocalBackend: SQLiteExecutionBackend {
             try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         }
 
-        var opened: OpaquePointer?
-        let result = sqlite3_open_v2(expandedPath, &opened, openFlags, nil)
-        // A failed open still allocates a handle, and only a close frees it.
-        guard result == SQLITE_OK, let opened else {
-            let errorMessage = opened.map { String(cString: sqlite3_errmsg($0)) } ?? "Unknown SQLite error"
-            sqlite3_close(opened)
-            throw SQLitePluginError.connectionFailed(errorMessage)
-        }
-        db = opened
-        let db = opened
+        let (db, version) = try SQLiteEncryption.open(key: encryptionKey) { try openHandle(expandedPath) }
+        self.db = db
+        cipherVersion = version
         let added: SQLiteExtensionNames
         do {
             if extensions.isEmpty {
@@ -444,6 +447,31 @@ actor SQLiteLocalBackend: SQLiteExecutionBackend {
         SQLiteAuthorizer.install(on: db, policy: policy)
         installBusyHandler()
         localCanceller.setHandle(db)
+    }
+
+    private func openHandle(_ path: String) throws -> OpaquePointer {
+        var opened: OpaquePointer?
+        let result = sqlite3_open_v2(path, &opened, openFlags, nil)
+        // A failed open still allocates a handle, and only a close frees it.
+        guard result == SQLITE_OK, let opened else {
+            let errorMessage = opened.map { String(cString: sqlite3_errmsg($0)) } ?? "Unknown SQLite error"
+            sqlite3_close(opened)
+            throw SQLitePluginError.connectionFailed(errorMessage)
+        }
+        return opened
+    }
+
+    func attachEncrypted(_ path: String, as name: String) throws {
+        guard let db, let cipherVersion else { throw SQLitePluginError.notConnected }
+        try SQLiteEncryption.attach(path, as: name, key: encryptionKey, version: cipherVersion, on: db)
+    }
+
+    // The file VACUUM INTO writes has to open with this file's key.
+    private func withCopySettings<T>(for query: String, _ body: () throws -> T) throws -> T {
+        guard let db, let cipherVersion,
+              SQLStatementRowLimit.leadingKeyword(query, grammar: .ansi) == "VACUUM"
+        else { return try body() }
+        return try SQLiteEncryption.withDefaultVersion(cipherVersion, on: db, body)
     }
 
     private func loadExtensions(_ extensions: [LoadableExtension], into db: OpaquePointer) throws {
@@ -515,14 +543,16 @@ actor SQLiteLocalBackend: SQLiteExecutionBackend {
         try withStatementHandle(rules) { handle, notReadRefusal in
             // Before the prepare too: SQLite applies some PRAGMAs while it compiles them.
             try refuseIfStopped(isUserStatement)
-            return try runStatement(
-                query,
-                parameters: parameters,
-                on: handle,
-                notReadRefusal: notReadRefusal,
-                bound: bound,
-                isUserStatement: isUserStatement
-            )
+            return try withCopySettings(for: query) {
+                try runStatement(
+                    query,
+                    parameters: parameters,
+                    on: handle,
+                    notReadRefusal: notReadRefusal,
+                    bound: bound,
+                    isUserStatement: isUserStatement
+                )
+            }
         }
     }
 
@@ -536,15 +566,17 @@ actor SQLiteLocalBackend: SQLiteExecutionBackend {
     ) throws -> SQLiteSinkedResult {
         try withStatementHandle(rules) { handle, notReadRefusal in
             try refuseIfStopped(isUserStatement)
-            return try runStatement(
-                query,
-                parameters: parameters,
-                on: handle,
-                notReadRefusal: notReadRefusal,
-                bound: bound,
-                isUserStatement: isUserStatement,
-                into: sink
-            )
+            return try withCopySettings(for: query) {
+                try runStatement(
+                    query,
+                    parameters: parameters,
+                    on: handle,
+                    notReadRefusal: notReadRefusal,
+                    bound: bound,
+                    isUserStatement: isUserStatement,
+                    into: sink
+                )
+            }
         }
     }
 

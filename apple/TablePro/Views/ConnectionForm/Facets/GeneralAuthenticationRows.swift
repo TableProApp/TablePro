@@ -129,7 +129,8 @@ struct GeneralCredentialsRows: View {
 
 @MainActor
 private func passwordTitle(_ store: ConnectionEditorStore) -> String {
-    store.traits.connectionMode == .apiOnly ? String(localized: "API Token") : String(localized: "Password")
+    if store.traits.takesFileEncryptionKey { return String(localized: "Encryption Key") }
+    return store.traits.connectionMode == .apiOnly ? String(localized: "API Token") : String(localized: "Password")
 }
 
 // The field takes the row's width; where the password is kept is the row above it, and Ask Every Time drops the field.

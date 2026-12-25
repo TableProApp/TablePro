@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build the SQLite static library the SQLite and libSQL plugins link.
+# Build the SQLite static library the SQLite and libSQL plugins link. It is SQLCipher, which is SQLite
+# with a page codec, so the SQLite driver can open an encrypted file.
 #
 # Usage: ./scripts/build-sqlite.sh [arm64|x86_64|both]
 #
@@ -15,8 +16,12 @@ set -euo pipefail
 # nothing away. ENABLE_FTS3_TOKENIZER is left out on purpose: it lets SQL register an arbitrary
 # pointer as a tokenizer.
 #
-# It builds from the canonical source tree rather than the published amalgamation, because
-# ENABLE_UPDATE_DELETE_LIMIT changes the generated parser and the amalgamation ships without it.
+# It builds from the source tree, because ENABLE_UPDATE_DELETE_LIMIT changes the generated parser.
+#
+# SQLCipher refuses to compile unless temporary storage defaults to memory, so nothing it decrypts
+# reaches a temporary file. That would also hold a VACUUM of a large unencrypted file in memory, so the
+# plugins set temp_store back to FILE on a file they open without a key. The cryptography is
+# CommonCrypto's, so whatever links the archive also links Security.framework.
 #
 # The archive is named libsqlite3_vendored, never libsqlite3: several plugin targets put Libs/ on
 # their library search path, and an archive called libsqlite3.a there would win a -lsqlite3 lookup
@@ -34,12 +39,10 @@ set -euo pipefail
 # shellcheck source=lib/macos.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/macos.sh"
 
-# Digest computed locally: sqlite.org publishes only SHA3-256, which shasum cannot check. The
-# download was verified against the published SHA3-256
-# b834d474b9b393d85a9e3ee4cc11f1329e007e9376a424ee740796f5c4bda3a8 before this was pinned.
-SQLITE_VERSION="3.53.4"
-SQLITE_RELEASE_YEAR="2026"
-SQLITE_SHA256="d18fa15aec74d8c17e1463f861095adc01b5ad190256acb4f91d22f0368d232b"
+SQLCIPHER_VERSION="4.22.0"
+SQLCIPHER_SHA256="da37fa00352b7f95fbea49edbe564bceb6279ba780fe011caf6c3bf4d9807089"
+# The SQLite that SQLCipher release is based on, checked against its header below.
+SQLITE_VERSION="3.55.0"
 
 ARCH="${1:-both}"
 LIB_NAME="libsqlite3_vendored"
@@ -75,33 +78,35 @@ SQLITE_OPTIONS=(
     -DSQLITE_ENABLE_UNKNOWN_SQL_FUNCTION
     -DSQLITE_ENABLE_UPDATE_DELETE_LIMIT
     -DHAVE_USLEEP=1
+    -DSQLITE_HAS_CODEC
+    -DSQLITE_TEMP_STORE=2
+    -DSQLITE_EXTRA_INIT=sqlcipher_extra_init
+    -DSQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown
+    -DSQLCIPHER_CRYPTO_CC
 )
 
 make_build_dir
 
-echo "🔧 Building SQLite $SQLITE_VERSION"
+echo "🔧 Building SQLCipher $SQLCIPHER_VERSION (SQLite $SQLITE_VERSION)"
 echo "   Deployment target: macOS $DEPLOY_TARGET"
 echo "   Architecture: $ARCH"
 echo "   Build dir: $BUILD_DIR"
 
-source_zip_name() {
-    local major minor patch
-    IFS=. read -r major minor patch <<< "$SQLITE_VERSION"
-    printf 'sqlite-src-%d%02d%02d00.zip' "$major" "$minor" "$patch"
-}
-
 generate_amalgamation() {
-    local zip
-    zip="$(source_zip_name)"
+    local tarball="$BUILD_DIR/sqlcipher-$SQLCIPHER_VERSION.tar.gz"
     echo ""
-    echo "📥 Downloading $zip..."
-    curl -fSL "https://sqlite.org/$SQLITE_RELEASE_YEAR/$zip" -o "$BUILD_DIR/$zip"
-    verify_sha256 "$BUILD_DIR/$zip" "$SQLITE_SHA256"
+    echo "📥 Downloading SQLCipher $SQLCIPHER_VERSION..."
+    curl -fSL "https://github.com/sqlcipher/sqlcipher/archive/refs/tags/v$SQLCIPHER_VERSION.tar.gz" -o "$tarball"
+    verify_sha256 "$tarball" "$SQLCIPHER_SHA256"
 
     echo "🔨 Generating the amalgamation with UPDATE/DELETE ... LIMIT..."
-    (cd "$BUILD_DIR" && unzip -q "$zip")
-    local source_dir="$BUILD_DIR/${zip%.zip}"
+    tar xzf "$tarball" -C "$BUILD_DIR"
+    local source_dir="$BUILD_DIR/sqlcipher-$SQLCIPHER_VERSION"
     (cd "$source_dir" && run_quiet ./configure --enable-update-limit && run_quiet make sqlite3.c)
+    if ! grep -qE "^#define SQLITE_VERSION +\"$SQLITE_VERSION\"" "$source_dir/sqlite3.h"; then
+        echo "error: SQLCipher $SQLCIPHER_VERSION is not based on SQLite $SQLITE_VERSION" >&2
+        exit 1
+    fi
     cp "$source_dir/sqlite3.c" "$source_dir/sqlite3.h" "$source_dir/sqlite3ext.h" "$BUILD_DIR/"
 }
 
@@ -130,6 +135,8 @@ install_headers() {
 }
 
 mkdir -p "$LIBS_DIR"
+# A worktree links these to another checkout, and a copy onto a link writes there.
+rm -f "$LIBS_DIR/$LIB_NAME"{,_universal}.a
 generate_amalgamation
 
 case "$ARCH" in
@@ -138,8 +145,12 @@ case "$ARCH" in
         cp "$LIBS_DIR/${LIB_NAME}_$ARCH.a" "$LIBS_DIR/$LIB_NAME.a"
         ;;
     both)
-        build_arch arm64
-        build_arch x86_64
+        build_arch arm64 &
+        arm64_build=$!
+        build_arch x86_64 &
+        x86_64_build=$!
+        wait "$arm64_build"
+        wait "$x86_64_build"
         make_universal "$LIB_NAME"
         ;;
     *)
@@ -152,4 +163,4 @@ install_headers
 verify_deployment_target "$LIBS_DIR"/"$LIB_NAME"*.a
 
 echo ""
-echo "🎉 SQLite $SQLITE_VERSION built. Next: scripts/probes/check-sqlite-build.sh"
+echo "🎉 SQLCipher $SQLCIPHER_VERSION built. Next: scripts/probes/check-sqlite-build.sh"

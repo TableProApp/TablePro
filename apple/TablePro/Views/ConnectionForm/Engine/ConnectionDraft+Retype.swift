@@ -34,7 +34,7 @@ extension ConnectionDraft {
 
         let keepsNetworkValues = oldTraits.connectionMode == .network && newTraits.connectionMode == .network
         keepEndpoint(into: &next, keepsNetworkValues: keepsNetworkValues, newTraits: newTraits, oldTraits: oldTraits)
-        keepCredentials(into: &next, newTraits: newTraits)
+        keepCredentials(into: &next, newTraits: newTraits, oldTraits: oldTraits)
         next.fieldValues.merge(carriedFieldValues(newTraits: newTraits, oldTraits: oldTraits)) { _, carried in carried }
         if let hostList = newTraits.fields.endpointHostList, oldTraits.field(hostList.id) == nil {
             next.fieldValues[hostList.id] = HostListEndpoint.parse(
@@ -80,7 +80,11 @@ extension ConnectionDraft {
         }
     }
 
-    private func keepCredentials(into next: inout ConnectionDraft, newTraits: ConnectionTypeTraits) {
+    private func keepCredentials(
+        into next: inout ConnectionDraft,
+        newTraits: ConnectionTypeTraits,
+        oldTraits: ConnectionTypeTraits
+    ) {
         next.credentials.passwordSource = credentials.passwordSource
         next.credentials.storedPasswordState = credentials.storedPasswordState
         guard newTraits.connectionMode != .fileBased else { return }
@@ -88,7 +92,8 @@ extension ConnectionDraft {
         if newTraits.connectionMode == .network {
             next.credentials.username = credentials.username
         }
-        if !newTraits.hidesBuiltInPassword {
+        // A file's key is no server's password, and a server would be sent it.
+        if !newTraits.hidesBuiltInPassword, !oldTraits.takesFileEncryptionKey {
             next.credentials.password = credentials.password
             next.credentials.promptsForPassword = credentials.promptsForPassword
         }
