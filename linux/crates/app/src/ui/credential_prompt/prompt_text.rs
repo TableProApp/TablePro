@@ -1,4 +1,8 @@
+use std::path::Path;
+
 use tablepro_core::credentials::{CredentialPrompt, PromptPurpose, PromptReason};
+
+use crate::services::file_location;
 
 /// What a prompt dialog says, worked out before any widget exists.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,11 +28,11 @@ impl PromptText {
                 crate::i18n::gettext("C_onnect"),
             ),
             PromptPurpose::FileKey { path, reason } => (
-                crate::i18n::gettext("Encryption Key Required"),
+                crate::i18n::gettext_f("Encryption Key for “{file}”", &[("file", &file_name(path))]),
                 with_reason(
                     crate::i18n::gettext_f(
                         "Enter the encryption key for {path}.",
-                        &[("path", &path.display().to_string())],
+                        &[("path", &file_location::display_path(path, None))],
                     ),
                     reason,
                     Asked::FileKey,
@@ -97,6 +101,13 @@ impl PromptText {
             remember,
         }
     }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 /// What a prompt asks for, which its reason has to name.
@@ -188,6 +199,27 @@ mod tests {
 
         assert_eq!(text.heading, "Passphrase Required");
         assert!(text.body.contains("/home/u/.ssh/id_ed25519"), "{}", text.body);
+    }
+
+    #[test]
+    fn a_file_key_prompt_names_the_file_and_says_whether_one_was_refused() {
+        let asked = |reason| {
+            PromptText::for_prompt(&prompt(PromptPurpose::FileKey {
+                path: PathBuf::from("/home/me/notes.db"),
+                reason,
+            }))
+        };
+
+        let first = asked(PromptReason::NotStored);
+        let again = asked(PromptReason::Rejected);
+
+        assert_eq!(first.heading, "Encryption Key for “notes.db”");
+        assert!(first.body.contains("/home/me/notes.db"), "{}", first.body);
+        assert!(again.body.contains("did not open the file"), "{}", again.body);
+        assert_eq!(first.remember, "Remember Encryption Key");
+        for text in [first, again] {
+            assert!(!text.body.to_lowercase().contains("password"), "{}", text.body);
+        }
     }
 
     #[test]
