@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::backup_job::{BackupJob, start_backup};
 use super::dump_job::{DumpJob, start_dump_producer};
 use super::export_producer::{start_query_producer, start_rows_producer};
 use super::{
@@ -60,8 +61,15 @@ struct LedgerState {
 }
 
 struct Running {
+    kind: JobKind,
     cancel: CancellationToken,
     _hold: HoldToken,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JobKind {
+    Export,
+    Backup,
 }
 
 pub(crate) struct ExportLedgerInit {
@@ -128,7 +136,7 @@ impl ExportLedger {
         let (destination, tab) = (job.destination.clone(), job.tab);
         let tasks = self.tasks.clone();
         let running = item.clone();
-        self.start(item, cancel.clone(), destination, tab, async move {
+        self.start(item, JobKind::Export, cancel.clone(), destination, tab, async move {
             run(&tasks, job, &cancel, &running).await
         })
     }
@@ -141,8 +149,21 @@ impl ExportLedger {
         let destination = job.destination.clone();
         let tasks = self.tasks.clone();
         let running = item.clone();
-        self.start(item, cancel.clone(), destination, None, async move {
+        self.start(item, JobKind::Export, cancel.clone(), destination, None, async move {
             run_dump(&tasks, job, &cancel, &running).await
+        })
+    }
+
+    /// Start writing a consistent backup of a database straight to a local
+    /// file, listed with a pulsing bar and Stop.
+    pub(crate) fn begin_backup(self: &Rc<Self>, job: BackupJob) -> Option<ExportJobHandle> {
+        let cancel = CancellationToken::new();
+        let item = ExportJobItem::whole_file(&file_name(&job.destination), cancel.clone());
+        let destination = job.destination.clone();
+        let tasks = self.tasks.clone();
+        let running = item.clone();
+        self.start(item, JobKind::Backup, cancel.clone(), destination, None, async move {
+            run_backup(&tasks, job, &cancel, &running).await
         })
     }
 
@@ -154,7 +175,7 @@ impl ExportLedger {
         let item = ExportJobItem::whole_file(&file_name(&image.destination), cancel.clone());
         let (destination, tab) = (image.destination.clone(), image.tab);
         let running = item.clone();
-        self.start(item, cancel.clone(), destination, tab, async move {
+        self.start(item, JobKind::Export, cancel.clone(), destination, tab, async move {
             run_image(image, &cancel, &running).await
         })
     }
@@ -162,6 +183,7 @@ impl ExportLedger {
     fn start(
         self: &Rc<Self>,
         item: ExportJobItem,
+        kind: JobKind,
         cancel: CancellationToken,
         destination: gio::File,
         tab: Option<Uuid>,
@@ -178,6 +200,7 @@ impl ExportLedger {
             state.running.insert(
                 id,
                 Running {
+                    kind,
                     cancel,
                     _hold: self.hold.acquire(),
                 },
@@ -281,18 +304,55 @@ impl ExportLedger {
 
 impl CloseBlocker for ExportLedger {
     fn blocking(&self) -> Option<CloseBlockPrompt> {
-        let running = self.in_flight();
-        (running > 0).then(|| CloseBlockPrompt {
-            heading: gettext("Stop Exports?"),
-            body: ngettext_f(
-                "{n} export is still running. Stopping it leaves the file unfinished.",
-                "{n} exports are still running. Stopping them leaves the files unfinished.",
-                running,
-                &[("n", &running.to_string())],
-            ),
-            keep_label: gettext("_Keep Exporting"),
-            stop_label: gettext("_Stop Exports"),
-        })
+        let (running, backups) = {
+            let state = self.state.borrow();
+            let running = state.running.len();
+            let backups = state.running.values().filter(|job| job.kind == JobKind::Backup).count();
+            (running, backups)
+        };
+        if running == 0 {
+            return None;
+        }
+        let n = running.to_string();
+        let count = [("n", n.as_str())];
+        let prompt = if backups == 0 {
+            CloseBlockPrompt {
+                heading: gettext("Stop Exports?"),
+                body: ngettext_f(
+                    "{n} export is still running. Stopping it leaves the file unfinished.",
+                    "{n} exports are still running. Stopping them leaves the files unfinished.",
+                    running,
+                    &count,
+                ),
+                keep_label: gettext("_Keep Exporting"),
+                stop_label: gettext("_Stop Exports"),
+            }
+        } else if backups == running {
+            CloseBlockPrompt {
+                heading: gettext("Stop Backups?"),
+                body: ngettext_f(
+                    "{n} backup is still running. Stopping it leaves no backup file.",
+                    "{n} backups are still running. Stopping them leaves no backup files.",
+                    running,
+                    &count,
+                ),
+                keep_label: gettext("_Keep Backing Up"),
+                stop_label: gettext("_Stop Backups"),
+            }
+        } else {
+            CloseBlockPrompt {
+                heading: gettext("Stop Exports and Backups?"),
+                body: ngettext_f(
+                    "{n} export or backup is still running. Stopping it leaves unfinished work.",
+                    "{n} exports and backups are still running. Stopping them leaves unfinished work.",
+                    running,
+                    &count,
+                ),
+                keep_label: gettext("_Keep Running"),
+                stop_label: gettext("_Stop All"),
+            }
+        };
+        Some(prompt)
     }
 
     fn stop(&self) -> LocalBoxFuture<'static, ()> {
@@ -469,6 +529,28 @@ async fn run_dump(tasks: &Tasks, job: DumpJob, cancel: &CancellationToken, item:
         Err(FinishError { error, file }) => ExportOutcome::Failed {
             failure: error.into(),
             file: Some(file),
+        },
+    }
+}
+
+/// Write a consistent database backup straight to a local file through the
+/// session. The driver writes a sibling `.partial` file and renames only on
+/// success, so a failed or stopped backup leaves the destination untouched.
+async fn run_backup(tasks: &Tasks, job: BackupJob, cancel: &CancellationToken, item: &ExportJobItem) -> ExportOutcome {
+    show_display_name(&job.destination, item).await;
+    if cancel.is_cancelled() {
+        return ExportOutcome::StoppedBackup;
+    }
+    match start_backup(tasks, &job, cancel.clone()).await {
+        Ok(Ok(())) => ExportOutcome::BackedUp,
+        Ok(Err(OperationError::Cancelled)) => ExportOutcome::StoppedBackup,
+        Ok(Err(error)) => ExportOutcome::Failed {
+            failure: ExportFailure::Backup(error),
+            file: Some(AbortOutcome::Untouched),
+        },
+        Err(failure) => ExportOutcome::Failed {
+            failure: ExportFailure::BackupTask(failure),
+            file: Some(AbortOutcome::Untouched),
         },
     }
 }

@@ -3,6 +3,7 @@
 
 mod attach_guard;
 mod autocommit;
+mod backup;
 mod capabilities;
 mod catalog;
 mod column_origins;

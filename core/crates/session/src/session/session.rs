@@ -200,6 +200,32 @@ impl Session {
             .map_or_else(SqlTransfer::default, |dialect| SqlTransfer::of(dialect.dump(), level))
     }
 
+    /// Whether this connection can write a consistent backup straight to a
+    /// local file without external tools.
+    pub fn supports_file_backup(&self) -> bool {
+        self.link.lease().is_some_and(|lease| lease.supports_file_backup())
+    }
+
+    /// Write a consistent backup of the database to `destination`.
+    pub async fn backup_to_file(
+        &self,
+        destination: &std::path::Path,
+        cancel: &CancellationToken,
+    ) -> Result<(), OperationError> {
+        let destination = destination.to_path_buf();
+        self.runner
+            .run_cancellable(OperationKind::Export, cancel, move |lease, options| {
+                let destination = destination.clone();
+                async move {
+                    lease
+                        .backup_to_file(&destination, options)
+                        .await
+                        .map_err(OperationError::from)
+                }
+            })
+            .await
+    }
+
     /// Move to `level` on the connection as it is. False when `level` is
     /// on the other side of Read-Only, which takes a new connection.
     pub fn set_safe_mode(&self, level: SafeModeLevel) -> bool {

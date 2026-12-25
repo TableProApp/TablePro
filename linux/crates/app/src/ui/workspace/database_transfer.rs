@@ -1,14 +1,16 @@
 use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gtk4 as gtk;
 use gtk4::{gio, glib};
+use libadwaita as adw;
 use libadwaita::prelude::*;
 use tablepro_core::dialect::DatabaseLayout;
 use tablepro_core::import::{SqlImportOptions, SqlImportProgress, SqlImportReport, run_sql_import};
-use tablepro_core::{EditorSessionOptions, WriteGate};
+use tablepro_core::{EditorSessionOptions, FileEndpoint, FileIdentity, WriteGate};
 use tablepro_session::Session;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -17,14 +19,22 @@ use super::{WorkspaceInput, WorkspaceModel};
 use crate::runtime::DeliverInput;
 use crate::services::import_file;
 use crate::ui::dump_dialog::DumpDialogInit;
+use crate::ui::export::{BackupJob, ExportLedger};
 use crate::ui::sql_import_dialog::{SqlImportDialog, SqlImportDialogInit};
 
 /// How often the import dialog's progress moves at most.
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
+const SIDECARS: [&str; 3] = ["-journal", "-wal", "-shm"];
 
 /// Whether the session's engine writes a SQL dump and runs one back.
 pub(crate) fn dumps(session: &Session) -> bool {
     session.sql_transfer().dumps
+}
+
+/// Whether the session's engine can write a consistent backup straight to a
+/// local file without external tools.
+pub(crate) fn backs_up_to_file(session: &Session) -> bool {
+    session.supports_file_backup()
 }
 
 /// Whether a SQL file may run on the session: its engine has a dump, and
@@ -38,6 +48,7 @@ pub(crate) fn imports_sql(session: &Session) -> bool {
 #[derive(Debug)]
 pub(crate) enum TransferInput {
     ExportDatabase,
+    BackupDatabase,
     ImportSqlFile,
     /// The file Import SQL File chose, with its size and whether it is
     /// a pipe or a device, as GIO read them.
@@ -52,11 +63,40 @@ impl WorkspaceModel {
     pub(super) fn on_transfer(&self, input: TransferInput) {
         match input {
             TransferInput::ExportDatabase => self.on_export_database(),
+            TransferInput::BackupDatabase => self.on_backup_database(),
             TransferInput::ImportSqlFile => self.on_import_sql_file(),
             TransferInput::ImportSqlFileChosen { file, size, special } => {
                 self.on_import_sql_file_chosen(file, size, special);
             }
         }
+    }
+
+    /// Back Up Database: choose a local destination file and write a
+    /// consistent SQLite snapshot with `VACUUM INTO`.
+    fn on_backup_database(&self) {
+        let Some(session) = self.context.active.get() else {
+            self.show_toast(&crate::i18n::gettext("Connect to a database first."));
+            return;
+        };
+        if !backs_up_to_file(&session) {
+            self.show_error_alert(
+                &crate::i18n::gettext("Could Not Back Up"),
+                &crate::i18n::gettext("This database cannot be backed up to a file."),
+            );
+            return;
+        }
+        let Some(window) = self.window() else {
+            return;
+        };
+        let suggested = backup_file_name(&session);
+        glib::spawn_future_local(choose_backup_file(
+            window,
+            self.exports.clone(),
+            session,
+            self.context.tasks.clone(),
+            self.input.clone(),
+            suggested,
+        ));
     }
 
     /// Export Database: the scope and options, then the file to write.
@@ -351,4 +391,203 @@ async fn import(
         "ran a SQL file"
     );
     Ok(report)
+}
+
+async fn choose_backup_file(
+    parent: adw::ApplicationWindow,
+    exports: Rc<ExportLedger>,
+    session: Arc<Session>,
+    tasks: tablepro_session::runtime::Tasks,
+    input: super::WorkspaceSender,
+    name: String,
+) {
+    let filter = gtk::FileFilter::new();
+    filter.set_name(Some(&crate::i18n::gettext("SQLite databases")));
+    filter.add_suffix("db");
+    filter.add_suffix("sqlite");
+    filter.add_suffix("sqlite3");
+    let filters = gio::ListStore::new::<gtk::FileFilter>();
+    filters.append(&filter);
+    let file_dialog = gtk::FileDialog::builder()
+        .title(crate::i18n::gettext("Back Up Database"))
+        .modal(true)
+        .initial_name(name)
+        .default_filter(&filter)
+        .filters(&filters)
+        .build();
+    // Cancelling the chooser is the only way it fails without a file.
+    let Ok(destination) = file_dialog.save_future(Some(&parent)).await else {
+        return;
+    };
+    let Some(path) = destination.path() else {
+        input.deliver(WorkspaceInput::ShowAlert {
+            title: crate::i18n::gettext("Could Not Back Up"),
+            body: crate::i18n::gettext("Choose a file on this computer."),
+        });
+        return;
+    };
+    let source = session.file().map(|endpoint| endpoint.path().to_path_buf());
+    let checked = path.clone();
+    let problem = tasks
+        .spawn_blocking_task(move || validate_backup_path(source.as_deref(), &checked))
+        .await;
+    match problem {
+        Ok(Ok(())) => {
+            let _ = exports.begin_backup(BackupJob {
+                destination,
+                path,
+                session,
+            });
+        }
+        Ok(Err(BackupPathProblem::Directory)) => {
+            input.deliver(WorkspaceInput::ShowAlert {
+                title: crate::i18n::gettext("Could Not Back Up"),
+                body: crate::i18n::gettext("Choose a file, not a folder."),
+            });
+        }
+        Ok(Err(BackupPathProblem::SameAsOpenDatabase)) => {
+            input.deliver(WorkspaceInput::ShowAlert {
+                title: crate::i18n::gettext("Could Not Back Up"),
+                body: crate::i18n::gettext("Choose a different file than the open database."),
+            });
+        }
+        Err(failure) => {
+            input.deliver(WorkspaceInput::ShowAlert {
+                title: crate::i18n::gettext("Could Not Back Up"),
+                body: crate::ui::error_text::task_failure_message(&failure),
+            });
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BackupPathProblem {
+    Directory,
+    SameAsOpenDatabase,
+}
+
+fn validate_backup_path(source: Option<&Path>, destination: &Path) -> Result<(), BackupPathProblem> {
+    if std::fs::metadata(destination).is_ok_and(|meta| meta.is_dir()) {
+        return Err(BackupPathProblem::Directory);
+    }
+    if let Some(source) = source
+        && is_same_or_sidecar(source, destination)
+    {
+        return Err(BackupPathProblem::SameAsOpenDatabase);
+    }
+    Ok(())
+}
+
+fn is_same_or_sidecar(source: &Path, destination: &Path) -> bool {
+    let mut bases = vec![source.to_path_buf()];
+    if let Ok(canon) = std::fs::canonicalize(source) {
+        bases.push(canon);
+    }
+    if let Some(resolved) = resolve_via_parent(source) {
+        bases.push(resolved);
+    }
+    let mut protected = Vec::with_capacity(bases.len() * (SIDECARS.len() + 1));
+    for base in bases {
+        for suffix in SIDECARS {
+            let mut sidecar = base.as_os_str().to_owned();
+            sidecar.push(suffix);
+            protected.push(PathBuf::from(sidecar));
+        }
+        protected.push(base);
+    }
+    if let Some(dest_id) = FileIdentity::of(destination)
+        && protected
+            .iter()
+            .any(|candidate| FileIdentity::of(candidate) == Some(dest_id))
+    {
+        return true;
+    }
+    let mut targets = vec![destination.to_path_buf()];
+    if let Ok(canon) = std::fs::canonicalize(destination) {
+        targets.push(canon);
+    }
+    if let Some(resolved) = resolve_via_parent(destination) {
+        targets.push(resolved);
+    }
+    targets
+        .iter()
+        .any(|target| protected.iter().any(|candidate| same_path(candidate, target)))
+}
+
+fn resolve_via_parent(path: &Path) -> Option<PathBuf> {
+    let file_name = path.file_name()?;
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    Some(std::fs::canonicalize(parent).ok()?.join(file_name))
+}
+
+#[cfg(windows)]
+fn same_path(left: &Path, right: &Path) -> bool {
+    normalize_windows_path(left) == normalize_windows_path(right)
+}
+
+#[cfg(windows)]
+fn normalize_windows_path(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('/', "\\");
+    text.strip_prefix(r"\\?\").unwrap_or(&text).to_lowercase()
+}
+
+#[cfg(not(windows))]
+fn same_path(left: &Path, right: &Path) -> bool {
+    left == right
+}
+
+fn backup_file_name(session: &Session) -> String {
+    let source = session.file().map(FileEndpoint::path);
+    let stem = source
+        .and_then(Path::file_stem)
+        .and_then(|stem| stem.to_str())
+        .unwrap_or_else(|| session.metadata().name.as_str());
+    let extension = source
+        .and_then(Path::extension)
+        .and_then(|ext| ext.to_str())
+        .filter(|ext| matches!(ext.to_ascii_lowercase().as_str(), "db" | "sqlite" | "sqlite3"))
+        .unwrap_or("db");
+    let date = glib::DateTime::now_local()
+        .ok()
+        .and_then(|now| now.format("%Y-%m-%d").ok())
+        .map(|date| date.to_string())
+        .unwrap_or_default();
+    let mut name = crate::ui::dump_dialog::sanitized(stem);
+    if !date.is_empty() {
+        name.push('-');
+        name.push_str(&date);
+    }
+    format!("{name}.{extension}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backup_validation_rejects_directories_and_active_database_sidecars() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let source = dir.path().join("shop.db");
+        std::fs::write(&source, b"db").expect("seed");
+        let other = dir.path().join("copy.db");
+        let mut wal = source.as_os_str().to_owned();
+        wal.push("-wal");
+
+        assert_eq!(
+            validate_backup_path(Some(&source), dir.path()),
+            Err(BackupPathProblem::Directory)
+        );
+        assert_eq!(
+            validate_backup_path(Some(&source), &source),
+            Err(BackupPathProblem::SameAsOpenDatabase)
+        );
+        assert_eq!(
+            validate_backup_path(Some(&source), Path::new(&wal)),
+            Err(BackupPathProblem::SameAsOpenDatabase)
+        );
+        assert_eq!(validate_backup_path(Some(&source), &other), Ok(()));
+    }
 }

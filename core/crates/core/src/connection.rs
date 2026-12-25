@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -140,6 +141,19 @@ pub trait Connection: Send + Sync {
     async fn read_dump_catalog(&self, _scope: &DumpScope, _options: CallOptions) -> Result<DumpCatalog, DriverError> {
         Err(DriverError::Unsupported {
             feature: UnsupportedFeature::SqlDump,
+        })
+    }
+
+    /// Whether this connection can write a consistent backup straight to a
+    /// local file without external tools.
+    fn supports_file_backup(&self) -> bool {
+        false
+    }
+
+    /// Write a consistent backup of the database to `destination`.
+    async fn backup_to_file(&self, _destination: &Path, _options: CallOptions) -> Result<(), DriverError> {
+        Err(DriverError::Unsupported {
+            feature: UnsupportedFeature::FileBackup,
         })
     }
 

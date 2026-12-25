@@ -5,6 +5,7 @@
 //! allows. The workspace's ledger tracks the running ones for the
 //! header bar, for logout and for the close prompts.
 
+mod backup_job;
 pub(super) mod dialog;
 mod document_sink;
 mod dump_job;
@@ -24,6 +25,7 @@ mod export_sink_parts;
 mod export_source;
 mod replace_file_writer;
 
+pub(crate) use backup_job::BackupJob;
 pub(crate) use document_sink::DocumentSink;
 pub(crate) use dump_job::DumpJob;
 pub(crate) use encoding_sink::EncodingSink;

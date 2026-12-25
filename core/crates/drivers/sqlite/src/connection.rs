@@ -260,7 +260,7 @@ impl SqliteConnection {
     }
 }
 
-fn stopped_before_running(reason: Option<StopReason>) -> DriverError {
+pub(crate) fn stopped_before_running(reason: Option<StopReason>) -> DriverError {
     match reason {
         Some(StopReason::DeadlineElapsed) => DriverError::Timeout {
             phase: TimeoutPhase::Statement,
@@ -435,6 +435,93 @@ impl Connection for SqliteConnection {
             Box::pin(async move { crate::dump::read_dump_catalog(connection, &scope).await })
         })
         .await
+    }
+
+    fn supports_file_backup(&self) -> bool {
+        true
+    }
+
+    async fn backup_to_file(&self, destination: &Path, options: CallOptions) -> Result<(), DriverError> {
+        self.ensure_open()?;
+        if options.cancel().is_cancelled() {
+            return Err(DriverError::Cancelled);
+        }
+        if options.deadline().is_some_and(|deadline| deadline <= Instant::now()) {
+            return Err(DriverError::Timeout {
+                phase: TimeoutPhase::Statement,
+                server_cancelled: false,
+            });
+        }
+        let source = self.path.clone();
+        let target_path = destination.to_path_buf();
+        let target = tokio::task::spawn_blocking(move || crate::backup::prepare_target(&source, &target_path))
+            .await
+            .map_err(|error| DriverError::Protocol(format!("preparing the backup stopped: {error}")))??;
+        let partial_for_cleanup = target.partial.clone();
+        let pooled = match self.acquire(&options).await {
+            Ok(pooled) => pooled,
+            Err(error) => {
+                crate::backup::remove_partial_blocking(partial_for_cleanup).await;
+                return Err(error);
+            }
+        };
+        let flag = InterruptFlag::new();
+        let stop = Arc::new(SqliteStop::new(flag.clone()));
+        let lock_timeout = self.settings.lock_timeout;
+        let finalize_started = Arc::new(AtomicBool::new(false));
+        let finalize_in_task = Arc::clone(&finalize_started);
+        let backed_up = self
+            .calls
+            .run_read(options, pooled, stop, move |mut pooled, request| {
+                let target = target.clone();
+                let finalize_started = finalize_in_task;
+                async move {
+                    let result = if request.is_requested() {
+                        crate::backup::remove_partial_blocking(target.partial).await;
+                        Err(stopped_before_running(request.reason()))
+                    } else if let Err(error) = flag.install(pooled.connection(), lock_timeout).await {
+                        crate::backup::remove_partial_blocking(target.partial).await;
+                        Err(error)
+                    } else {
+                        match crate::backup::vacuum_into_new_file(
+                            pooled.connection(),
+                            &target.partial,
+                            &target.destination,
+                        )
+                        .await
+                        {
+                            Ok(()) if request.is_requested() => {
+                                crate::backup::remove_partial_blocking(target.partial).await;
+                                Err(stopped_before_running(request.reason()))
+                            }
+                            Ok(()) => {
+                                let fallback = target.partial.clone();
+                                // Once true, finalize_target owns the partial file and is
+                                // the only code allowed to remove or rename it.
+                                finalize_started.store(true, Ordering::SeqCst);
+                                match tokio::task::spawn_blocking(move || {
+                                    crate::backup::finalize_target(&target, &request)
+                                })
+                                .await
+                                {
+                                    Ok(outcome) => outcome,
+                                    Err(error) => {
+                                        crate::backup::remove_partial_blocking(fallback).await;
+                                        Err(DriverError::Protocol(format!("finishing the backup stopped: {error}")))
+                                    }
+                                }
+                            }
+                            Err(error) => Err(error),
+                        }
+                    };
+                    (pooled, result)
+                }
+            })
+            .await;
+        if backed_up.is_err() && !finalize_started.load(Ordering::SeqCst) {
+            crate::backup::remove_partial_blocking(partial_for_cleanup).await;
+        }
+        backed_up
     }
 
     async fn fetch_columns(&self, table: &TableRef, options: CallOptions) -> Result<Vec<ColumnInfo>, DriverError> {
