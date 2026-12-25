@@ -80,7 +80,7 @@ pub(crate) use self::database_transfer::TransferInput;
 pub(crate) use self::pending_catalog_bar::PendingCatalogBar;
 pub(crate) use self::saves::SaveRequest;
 use self::session_watches::SessionWatches;
-pub(crate) use self::sidebar::folder_destinations;
+pub(crate) use self::sidebar::{SidebarInput, folder_destinations};
 pub(crate) use self::status_pages::SearchInput;
 #[cfg(feature = "terminal")]
 pub(crate) use self::tab_spec::TerminalOpen;
@@ -153,12 +153,7 @@ pub(crate) struct WorkspaceModel {
     /// The schemas the sidebar's sections are made from, which also
     /// decide whether tab titles name their schema.
     catalog_schemas: Arc<[SchemaInfo]>,
-    /// The last schema read the sidebar asked for; an older one landing
-    /// late is not shown.
-    sidebar_read: u64,
-    /// The last read of the server's databases; an older one landing late
-    /// is not shown.
-    databases_read: u64,
+    sidebar_reads: sidebar::SidebarReads,
     schema_filter: schema_chooser::SidebarFilter,
     definition_reads: u64,
     /// The Show Definition read in flight, which a newer one supersedes.
@@ -494,8 +489,7 @@ impl Workspace {
             label,
             sidebar,
             catalog_schemas: Arc::from([]),
-            sidebar_read: 0,
-            databases_read: 0,
+            sidebar_reads: sidebar::SidebarReads::default(),
             schema_filter: schema_chooser::SidebarFilter::new(&workspace),
             definition_reads: 0,
             definition_read: None,

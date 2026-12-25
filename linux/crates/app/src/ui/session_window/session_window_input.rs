@@ -120,8 +120,6 @@ pub(crate) enum SessionWindowInput {
         key: SessionKey,
         database: String,
     },
-    /// The closed database's row the key is of, under its connection.
-    OpenDatabase(SessionKey),
     /// A session of the connection under the key reads its catalog again,
     /// so the connection's row lists the server's databases again.
     ListDatabases(SessionKey),

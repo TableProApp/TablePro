@@ -9,11 +9,12 @@ use super::super::host_key_review::HostKeyReviewOutcome;
 use super::catalog_ops::{self, DatabaseDrop};
 use super::database_transfer::TransferInput;
 use super::saves::SaveRequest;
+use super::sidebar::{self, SidebarInput};
 use super::status_pages::SearchInput;
 #[cfg(feature = "terminal")]
 use super::terminal;
 use super::workspace_tab::ClosedTabDescriptor;
-use super::{definitions, sidebar, workspace_tabs};
+use super::{definitions, workspace_tabs};
 use crate::services::share_subject::ShareSubject;
 
 #[derive(Debug, Clone, Copy)]
@@ -69,19 +70,7 @@ pub(crate) enum WorkspaceInput {
     RefreshCatalog,
     /// The default schema's list landed, as a reconnect commits it.
     DefaultListCommitted(ObjectListSnapshot),
-    /// An object list indexed for the sidebar, with the schemas its
-    /// sections were made from.
-    SidebarRead {
-        read: u64,
-        listing: sidebar::SidebarListing,
-    },
-    /// Read the server's databases for the connection's row again.
-    ListSidebarDatabases,
-    /// The server's databases, for the connection's row.
-    SidebarDatabasesRead {
-        read: u64,
-        databases: Arc<[tablepro_core::meta::SchemaInfo]>,
-    },
+    Sidebar(SidebarInput),
     ShowSchema {
         name: String,
         shown: bool,

@@ -28,7 +28,7 @@ use super::{MovedTab, SessionWindow};
 use crate::i18n::{gettext, gettext_f};
 use crate::runtime::DeliverInput;
 use crate::ui::error_text::{connect_error_message, operation_error_message};
-use crate::ui::workspace::{DatabaseDrop, EditorInput, Workspace, WorkspaceInput};
+use crate::ui::workspace::{DatabaseDrop, EditorInput, SidebarInput, Workspace, WorkspaceInput};
 use crate::workspace::{CatalogRun, CloseDecision, CloseGuards, CloseScope, PendingContainerDrop, WorkspaceHandle};
 
 /// The response of the chooser that opens the database picked.
@@ -843,7 +843,10 @@ impl SessionWindow {
     /// as the row they are under is the connection's.
     pub(super) fn list_databases(&self, key: &SessionKey) {
         if let Some(id) = connection_of(key) {
-            self.deliver_to(&SessionKey::Saved(id), WorkspaceInput::ListSidebarDatabases);
+            self.deliver_to(
+                &SessionKey::Saved(id),
+                WorkspaceInput::Sidebar(SidebarInput::ListDatabases),
+            );
         }
     }
 

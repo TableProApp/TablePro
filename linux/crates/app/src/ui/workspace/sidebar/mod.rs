@@ -111,6 +111,25 @@ fn workspace_input(event: SidebarEvent) -> WorkspaceInput {
     }
 }
 
+/// What the sidebar asked to read, and what it read.
+#[derive(Debug)]
+pub(crate) enum SidebarInput {
+    /// An object list, indexed.
+    Read { read: u64, listing: SidebarListing },
+    /// Read the server's databases for the connection's row again.
+    ListDatabases,
+    /// The server's databases, for the connection's row.
+    DatabasesRead { read: u64, databases: Arc<[SchemaInfo]> },
+}
+
+/// The last read of each list. An older one landing late is not shown.
+#[derive(Debug, Default)]
+pub(super) struct SidebarReads {
+    /// The schemas and their tables, or the keys.
+    objects: u64,
+    databases: u64,
+}
+
 /// What the sidebar shows for one object list: its index, and the
 /// schemas its sections were made from when they could be read.
 #[derive(Debug)]
@@ -212,8 +231,8 @@ impl WorkspaceModel {
         let Some(session) = self.context.active.get() else {
             return;
         };
-        self.databases_read += 1;
-        let read = self.databases_read;
+        self.sidebar_reads.databases += 1;
+        let read = self.sidebar_reads.databases;
         let input = self.input.clone();
         let listing = async move {
             session
@@ -224,10 +243,10 @@ impl WorkspaceModel {
         };
         crate::runtime::spawn_and_deliver(&self.context.tasks, listing, move |listed| match listed {
             Ok(Ok(databases)) => {
-                input.deliver(WorkspaceInput::SidebarDatabasesRead {
+                input.deliver(WorkspaceInput::Sidebar(SidebarInput::DatabasesRead {
                     read,
                     databases: Arc::from(databases),
-                });
+                }));
             }
             Ok(Err(error)) => {
                 tracing::debug!(%error, "the server's databases could not be read for the sidebar");
@@ -238,8 +257,16 @@ impl WorkspaceModel {
         });
     }
 
-    pub(super) fn on_sidebar_databases_read(&mut self, read: u64, databases: Arc<[SchemaInfo]>) {
-        if read != self.databases_read {
+    pub(super) fn on_sidebar_input(&mut self, input: SidebarInput) {
+        match input {
+            SidebarInput::Read { read, listing } => self.on_sidebar_read(read, listing),
+            SidebarInput::ListDatabases => self.list_sidebar_databases(),
+            SidebarInput::DatabasesRead { read, databases } => self.on_sidebar_databases_read(read, databases),
+        }
+    }
+
+    fn on_sidebar_databases_read(&mut self, read: u64, databases: Arc<[SchemaInfo]>) {
+        if read != self.sidebar_reads.databases {
             return;
         }
         self.sidebar.set_databases(databases);
@@ -265,8 +292,8 @@ impl WorkspaceModel {
         let Some(session) = self.context.active.get() else {
             return;
         };
-        self.sidebar_read += 1;
-        let read = self.sidebar_read;
+        self.sidebar_reads.objects += 1;
+        let read = self.sidebar_reads.objects;
         let input = self.input.clone();
         self.schema_filter.remember(&objects);
         let listing = list_catalog(
@@ -278,14 +305,14 @@ impl WorkspaceModel {
         );
         crate::runtime::spawn_and_deliver(&self.context.tasks, listing, move |listing| {
             match listing.and_then(|listing| listing) {
-                Ok(listing) => input.deliver(WorkspaceInput::SidebarRead { read, listing }),
+                Ok(listing) => input.deliver(WorkspaceInput::Sidebar(SidebarInput::Read { read, listing })),
                 Err(failure) => tracing::warn!(%failure, "the sidebar's list could not be indexed"),
             }
         });
     }
 
-    pub(super) fn on_sidebar_read(&mut self, read: u64, listing: SidebarListing) {
-        if read != self.sidebar_read {
+    fn on_sidebar_read(&mut self, read: u64, listing: SidebarListing) {
+        if read != self.sidebar_reads.objects {
             // A catalog's index frees a few strings per table.
             drop(self.context.tasks.spawn_blocking_task(move || drop(listing)));
             return;
