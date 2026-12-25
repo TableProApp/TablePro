@@ -1,5 +1,6 @@
 using System.Drawing;
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.Tools;
 using FlaUI.Core.WindowsAPI;
 
@@ -134,11 +135,24 @@ public sealed partial class ShellTests
     private static void TogglePane(AppSession app) =>
         app.Find("SidebarToggleButton").Patterns.Toggle.Pattern.Toggle();
 
-    private static void AssertPaneShows(AppSession app, bool shows) =>
+    // A closing pane is on screen for a moment more, and the button follows the layout, so both have to agree before
+    // the test goes on.
+    private static void AssertPaneShows(AppSession app, bool shows)
+    {
+        bool? pane = null;
+        bool? button = null;
+        Retry.WhileFalse(
+            () => AppSession.Holds(() =>
+            {
+                pane = app.TryFind("ObjectFilter") is { IsOffscreen: false };
+                button = app.Find("SidebarToggleButton").Patterns.Toggle.Pattern.ToggleState.Value == ToggleState.On;
+                return pane == shows && button == shows;
+            }),
+            AppSession.Wait,
+            throwOnTimeout: false);
         Assert.True(
-            Retry.WhileFalse(
-                () => AppSession.Holds(() => app.TryFind("ObjectFilter") is { IsOffscreen: false } == shows),
-                AppSession.Wait,
-                throwOnTimeout: false).Success,
-            $"The object pane {(shows ? "does not show" : "still shows")}.");
+            pane == shows,
+            $"The object pane {(shows ? "does not show" : "still shows")}; its button is on: {button}.");
+        Assert.True(button == shows, $"The object pane's button is {(shows ? "off" : "on")}.");
+    }
 }

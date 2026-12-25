@@ -109,10 +109,17 @@ public sealed partial class ShellTests
         app.Click(app.Find("FileMenu"), () => app.TryFindMenuItem("Settings") is not null);
         app.FindMenuItem("Settings").Patterns.Invoke.Pattern.Invoke();
         app.ShowSettingsPage("Mcp");
-        // The expander's items are realized only once it is in view.
-        app.Find("McpClientsExpander").Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView();
-        var clients = app.Find("McpClientsExpander").FindFirstDescendant(condition =>
-            condition.ByControlType(ControlType.Button).And(condition.ByName("Clients")));
+        // The expander's items are realized only once it is in view, which a page still being laid out may miss.
+        var clients = Retry.WhileNull(
+            () =>
+            {
+                var expander = app.Find("McpClientsExpander");
+                expander.Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView();
+                return expander.FindFirstDescendant(condition =>
+                    condition.ByControlType(ControlType.Button).And(condition.ByName("Clients")));
+            },
+            AppSession.Wait,
+            throwOnTimeout: false).Result;
         Assert.NotNull(clients);
         clients.Patterns.ExpandCollapse.Pattern.Expand();
         app.FindByName("Command Line", app.Find("McpClientsExpander"));
