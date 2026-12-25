@@ -5,8 +5,7 @@ set -euo pipefail
 # Usage: detect-changed-paths.sh [--base <sha>] [--head <rev>] <suite>
 # Suites: macos, macos-ui, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps,
 # packages, zig-packages, core, windows.
-# No suite reads apple/CHANGELOG.md or apple/changelog.d/, so a release PR runs Lint only and its tag takes
-# the tests of an earlier commit on the line (apple/scripts/release/version.py, untested_errors).
+# No suite reads apple/CHANGELOG.md or apple/changelog.d/, so a release PR runs Lint only.
 
 BASE=""
 HEAD_REV="HEAD"

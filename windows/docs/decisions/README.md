@@ -69,3 +69,4 @@ The Status line of each page says what later decisions changed.
 | [0059](0059-dropping-a-schema-or-database-waits-for-save.md) | Dropping a schema or database waits for Save |
 | [0060](0060-settings-has-pages-with-their-own-list.md) | Settings has pages with their own list |
 | [0061](0061-the-store-updates-a-store-install.md) | The Microsoft Store updates a Store install |
+| [0062](0062-usage-data.md) | Usage data through PostHog, on by default |

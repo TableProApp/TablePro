@@ -47,7 +47,7 @@ public sealed class SettingsSyncTests : IDisposable
         "theme", "editorFontSize", "editorFontFamily", "gridFontFamily", "gridFontSize", "mcpServerEnabled",
         "mcpServerPort", "activeProjectId", "updateChannel", "lastLaunchedVersion", "usageDays", "lastUsageDay",
         "licenseAskDay", "licenseAskDays", "usageDaysAtLastAsk", "completedQueries", "setupGuideSeen", "sync",
-        "terminalEnabled", "csvSanitizeFormulas",
+        "terminalEnabled", "csvSanitizeFormulas", "shareUsageData", "usageDataNoticeSeen",
     ];
 
     [Fact]

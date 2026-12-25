@@ -29,6 +29,10 @@ public sealed partial class SettingsView
         BuyLicenseLink.Visibility = offers && sellsPlans ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    // The link opens its own page.
+    private void OnBuyLicense(object sender, RoutedEventArgs e) =>
+        _workbench.UsageData?.UpgradeClicked(SupportReferrer.Settings.Code);
+
     private static void ShowPurchaseHint(FrameworkElement control, PurchasePage page)
     {
         var hint = LicenseText.PurchaseHint(page);
