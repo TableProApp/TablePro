@@ -121,13 +121,14 @@ impl PromptForm {
     }
 }
 
-/// The storage and SSH crates name their fields in English; the two
+/// The storage and SSH crates name their fields in English; the ones
 /// they use are translated here, and a server's own question is shown
 /// as the server wrote it.
 fn field_title(label: &str) -> String {
     match label {
         "Password" => crate::i18n::gettext("Password"),
         "Passphrase" => crate::i18n::gettext("Passphrase"),
+        "Encryption key" => crate::i18n::gettext("Encryption key"),
         other => other.to_owned(),
     }
 }

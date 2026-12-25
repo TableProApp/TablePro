@@ -33,15 +33,16 @@ use crate::ui::ssh_inputs::SshEnvironment;
 use crate::ui::workspace::WorkspaceInput;
 use crate::workspace::CloseDecision;
 
-/// The password the user typed, so editing after a failure does not
-/// make them type it again. It stays in memory.
+/// The password or the file's key the user typed, so editing after a
+/// failure does not make them type it again. It stays in memory.
 fn typed_password(target: &RequestTarget) -> Option<secrecy::SecretString> {
     match target {
         RequestTarget::Network {
             credentials: tablepro_core::Credentials::Password { password, .. },
             ..
         } => Some(password.clone()),
-        _ => None,
+        RequestTarget::Network { .. } => None,
+        RequestTarget::File(file) => crate::services::file_key::given_key(file).cloned(),
     }
 }
 

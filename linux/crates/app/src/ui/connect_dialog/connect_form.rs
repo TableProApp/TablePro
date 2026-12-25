@@ -5,8 +5,8 @@ use tablepro_core::connection_url::ConnectionUrl;
 use tablepro_core::credentials::{SecretKind, SecretSave};
 use tablepro_core::{
     AiPolicy, AuthMode, ClientIdentity, ConfigError, Credentials, DriverCapabilities, ExternalAccess, FileEndpoint,
-    NetworkEndpoint, NetworkOption, NetworkOptions, SafeModeLevel, ServerNameOverride, TlsCapabilities, TlsConfig,
-    TlsMode, TransportClass, is_local_socket_host,
+    FileKey, NetworkEndpoint, NetworkOption, NetworkOptions, SafeModeLevel, ServerNameOverride, TlsCapabilities,
+    TlsConfig, TlsMode, TransportClass, is_local_socket_host,
 };
 use tablepro_session::RequestTarget;
 use tablepro_storage::{
@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use super::form_errors::FormErrors;
 use super::form_field::FormField;
+use super::login_secret::LoginSecret;
 use crate::services::secret_change::SecretChange;
 use crate::services::secret_changes::SecretChanges;
 use crate::services::secret_labels;
@@ -126,6 +127,7 @@ pub struct ConnectForm {
     pub database: String,
     pub auth: AuthMode,
     pub username: String,
+    /// The engine's `LoginSecret`: a server's password, or a file's key.
     pub password: SecretString,
     pub remember_password: bool,
     pub tls: TlsFormState,
@@ -152,6 +154,8 @@ pub struct ConnectForm {
 #[derive(Clone)]
 pub struct ValidatedForm {
     pub target: RequestTarget,
+    /// What the password row holds, for a target that takes one.
+    pub secret: Option<LoginSecret>,
     pub ssh: Option<(SavedSshConfig, SshSecretToStore)>,
 }
 
@@ -262,31 +266,10 @@ impl ConnectForm {
     /// Check every row the driver shows and build where the connect
     /// goes, or say what is wrong with each row that is.
     pub fn validate(&self, caps: &DriverCapabilities) -> Result<ValidatedForm, FormErrors> {
-        let mut errors = FormErrors::default();
         if caps.is_file_based() {
-            return match &self.file {
-                Some(endpoint) if endpoint.path().to_str().is_none() => {
-                    errors.push(FormField::File, path_not_text_message(endpoint.path()), false);
-                    Err(errors)
-                }
-                Some(endpoint) => Ok(ValidatedForm {
-                    target: RequestTarget::File(
-                        endpoint
-                            .clone()
-                            .allowing_file_access(self.allows_file_access && offers_file_access(&self.driver_id)),
-                    ),
-                    ssh: None,
-                }),
-                None => {
-                    errors.push(
-                        FormField::File,
-                        crate::i18n::gettext("Choose a database file, or create a new one."),
-                        true,
-                    );
-                    Err(errors)
-                }
-            };
+            return self.validate_file(caps);
         }
+        let mut errors = FormErrors::default();
 
         let endpoint = self.checked_endpoint(&mut errors);
 
@@ -352,6 +335,7 @@ impl ConnectForm {
             None => (None, None),
         };
         Ok(ValidatedForm {
+            secret: matches!(credentials, Credentials::Password { .. }).then_some(LoginSecret::Password),
             target: RequestTarget::Network {
                 endpoint,
                 ssh: cfg,
@@ -361,6 +345,34 @@ impl ConnectForm {
                 options,
             },
             ssh: saved_ssh,
+        })
+    }
+
+    fn validate_file(&self, caps: &DriverCapabilities) -> Result<ValidatedForm, FormErrors> {
+        let mut errors = FormErrors::default();
+        let Some(endpoint) = &self.file else {
+            errors.push(
+                FormField::File,
+                crate::i18n::gettext("Choose a database file, or create a new one."),
+                true,
+            );
+            return Err(errors);
+        };
+        if endpoint.path().to_str().is_none() {
+            errors.push(FormField::File, path_not_text_message(endpoint.path()), false);
+            return Err(errors);
+        }
+        let endpoint = endpoint
+            .clone()
+            .allowing_file_access(self.allows_file_access && offers_file_access(&self.driver_id));
+        let secret = LoginSecret::of(caps);
+        Ok(ValidatedForm {
+            target: RequestTarget::File(match secret {
+                Some(_) if self.has_password() => endpoint.with_key(FileKey::given(self.password.clone())),
+                _ => endpoint,
+            }),
+            secret,
+            ssh: None,
         })
     }
 
@@ -658,9 +670,13 @@ impl ConnectForm {
         connection
     }
 
-    /// The secrets the entry is saved with. The database password goes
-    /// in even when empty: a login with no password is still a login
-    /// the keyring answers for.
+    fn has_password(&self) -> bool {
+        !self.password.expose_secret().is_empty()
+    }
+
+    /// The secrets the entry is saved with. A server's password goes in
+    /// even when empty: a login with no password is still a login the
+    /// keyring answers for. A file with no key is only not encrypted.
     pub fn secrets_to_store(&self, valid: &ValidatedForm, saved: &SavedConnection) -> Vec<SecretSave> {
         let save = |kind, secret: &SecretString| SecretSave {
             kind,
@@ -668,7 +684,12 @@ impl ConnectForm {
             label: secret_labels::secret_label(kind, saved),
         };
         let mut secrets = Vec::new();
-        if self.keeps_database_password(valid) {
+        let has_login = match valid.secret {
+            Some(LoginSecret::Password) => true,
+            Some(LoginSecret::FileKey) => self.has_password(),
+            None => false,
+        };
+        if has_login && self.remember_password {
             secrets.push(save(SecretKind::DatabasePassword, &self.password));
         }
         match valid.ssh.as_ref().map(|(_, secret)| secret) {
@@ -682,14 +703,7 @@ impl ConnectForm {
     /// Secrets an earlier save of this entry may hold that the user now
     /// asked not to keep, so the next connect asks instead of using them.
     pub fn secrets_to_forget(&self, valid: &ValidatedForm) -> Vec<SecretKind> {
-        let password_login = matches!(
-            valid.target,
-            RequestTarget::Network {
-                credentials: Credentials::Password { .. },
-                ..
-            }
-        );
-        if password_login && !self.remember_password {
+        if valid.secret.is_some() && !self.remember_password {
             vec![SecretKind::DatabasePassword]
         } else {
             Vec::new()
@@ -699,9 +713,8 @@ impl ConnectForm {
     /// What saving this form over `original` does to each secret. A
     /// typed secret replaces the stored one and an empty row keeps it; a
     /// secret the edited connection no longer logs in with is removed,
-    /// as is the password when Remember is off. A server's password is no
-    /// file's key, nor the reverse, so neither stays when the engine changes
-    /// from one kind to the other. `original_caps` are the
+    /// as is the password when Remember is off. A server's password and a
+    /// file's key never become each other. `original_caps` are the
     /// capabilities of the driver `original` was saved with.
     pub fn secret_changes(
         &self,
@@ -709,19 +722,16 @@ impl ConnectForm {
         original_caps: &DriverCapabilities,
         valid: &ValidatedForm,
     ) -> SecretChanges {
-        let had_password = !original_caps.is_file_based() && original.auth_mode == AuthMode::Password;
-        let changed_kind = original_caps.is_file_based() != matches!(valid.target, RequestTarget::File(_));
         let typed = |secret: &SecretString| !secret.expose_secret().is_empty();
-        let database_password = match valid.target {
-            RequestTarget::Network {
-                credentials: Credentials::Password { .. },
-                ..
-            } if self.remember_password && typed(&self.password) => SecretChange::Replace(self.password.clone()),
-            RequestTarget::Network {
-                credentials: Credentials::Password { .. },
-                ..
-            } if self.remember_password && !changed_kind => SecretChange::Keep,
-            _ if had_password || changed_kind => SecretChange::Remove,
+        let stored = stored_secret(original, original_caps);
+        // Also for a login that keeps none, since an older entry may hold one all the same.
+        let changed_kind = original_caps.is_file_based() != matches!(valid.target, RequestTarget::File(_));
+        let database_password = match valid.secret {
+            Some(_) if self.remember_password && self.has_password() => SecretChange::Replace(self.password.clone()),
+            Some(secret) if self.remember_password && !changed_kind && stored.is_none_or(|stored| stored == secret) => {
+                SecretChange::Keep
+            }
+            _ if stored.is_some() || changed_kind => SecretChange::Remove,
             _ => SecretChange::Keep,
         };
         let original_ssh = original.ssh.as_ref().map(|ssh| &ssh.auth);
@@ -775,15 +785,8 @@ impl ConnectForm {
     /// keyring may still hold the one they replace.
     pub fn typed_secrets(&self, valid: &ValidatedForm) -> Vec<SecretKind> {
         let typed = |secret: &SecretString| !secret.expose_secret().is_empty();
-        let password_login = matches!(
-            valid.target,
-            RequestTarget::Network {
-                credentials: Credentials::Password { .. },
-                ..
-            }
-        );
         let mut kinds = Vec::new();
-        if password_login && typed(&self.password) {
+        if valid.secret.is_some() && self.has_password() {
             kinds.push(SecretKind::DatabasePassword);
         }
         match valid.ssh.as_ref().map(|(_, secret)| secret) {
@@ -793,17 +796,12 @@ impl ConnectForm {
         }
         kinds
     }
+}
 
-    fn keeps_database_password(&self, valid: &ValidatedForm) -> bool {
-        self.remember_password
-            && matches!(
-                valid.target,
-                RequestTarget::Network {
-                    credentials: Credentials::Password { .. },
-                    ..
-                }
-            )
-    }
+/// What the keyring's password of `saved` is, for a connection that may
+/// have one.
+pub(super) fn stored_secret(saved: &SavedConnection, caps: &DriverCapabilities) -> Option<LoginSecret> {
+    LoginSecret::of(caps).filter(|secret| *secret == LoginSecret::FileKey || saved.auth_mode == AuthMode::Password)
 }
 
 // Empty for a path that is not text, which `validate` has refused.
@@ -1622,32 +1620,115 @@ mod tests {
         );
     }
 
+    fn encrypted(key: &str) -> ConnectForm {
+        ConnectForm {
+            file: Some(FileEndpoint::open_existing(PathBuf::from("/srv/notes.db")).expect("absolute")),
+            password: SecretString::from(key),
+            ..ConnectForm::new("sqlite", sqlite())
+        }
+    }
+
+    fn key_of(valid: &ValidatedForm) -> Option<String> {
+        let RequestTarget::File(file) = &valid.target else {
+            panic!("expected a file");
+        };
+        file.key()
+            .and_then(FileKey::as_given)
+            .map(|key| key.expose_secret().to_owned())
+    }
+
     #[test]
-    fn a_password_and_a_file_s_key_do_not_follow_a_change_between_a_server_and_a_file() {
-        let server = ConnectForm {
-            password: SecretString::from(String::new()),
+    fn a_files_key_is_sent_with_it_and_kept_as_its_password() {
+        let form = encrypted("the key");
+        let valid = form.validate(sqlite()).expect("valid");
+        let entry = form.saved_connection(sqlite(), &valid, Uuid::new_v4(), None);
+
+        assert_eq!(key_of(&valid).as_deref(), Some("the key"));
+        let stored = form.secrets_to_store(&valid, &entry);
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].kind, SecretKind::DatabasePassword);
+        assert_eq!(stored[0].secret.expose_secret(), "the key");
+        assert_eq!(form.typed_secrets(&valid), [SecretKind::DatabasePassword]);
+
+        let forgetting = ConnectForm {
+            remember_password: false,
+            ..form
+        };
+        assert!(forgetting.secrets_to_store(&valid, &entry).is_empty());
+        assert_eq!(forgetting.secrets_to_forget(&valid), [SecretKind::DatabasePassword]);
+    }
+
+    #[test]
+    fn a_file_without_a_key_asks_nothing_of_the_keyring() {
+        let form = encrypted("");
+        let valid = form.validate(sqlite()).expect("valid");
+        let entry = form.saved_connection(sqlite(), &valid, Uuid::new_v4(), None);
+
+        assert_eq!(key_of(&valid), None);
+        assert!(form.secrets_to_store(&valid, &entry).is_empty());
+        assert!(form.secrets_to_forget(&valid).is_empty());
+        assert!(form.typed_secrets(&valid).is_empty());
+    }
+
+    #[test]
+    fn a_key_is_never_sent_to_an_engine_without_encryption() {
+        let form = ConnectForm {
+            driver_id: "duckdb".to_owned(),
+            ..encrypted("the key")
+        };
+
+        let valid = form.validate(duckdb()).expect("valid");
+
+        assert_eq!(key_of(&valid), None);
+        assert!(form.typed_secrets(&valid).is_empty());
+    }
+
+    #[test]
+    fn an_edit_never_turns_a_password_into_a_key_or_a_key_into_a_password() {
+        let server = saved_from(&filled("postgres", postgres()), postgres());
+        let file = saved_from(&encrypted("the key"), sqlite());
+        let to_file = |form: &ConnectForm| {
+            let valid = form.validate(sqlite()).expect("valid");
+            form.secret_changes(&server, postgres(), &valid).database_password
+        };
+        let to_server = |form: &ConnectForm| {
+            let valid = form.validate(postgres()).expect("valid");
+            form.secret_changes(&file, sqlite(), &valid).database_password
+        };
+        let no_password = ConnectForm {
+            password: SecretString::default(),
             ..filled("postgres", postgres())
         };
-        let file = ConnectForm {
-            file: Some(FileEndpoint::open_existing(PathBuf::from("/srv/app.db")).expect("absolute")),
-            ..ConnectForm::new("sqlite", sqlite())
+
+        assert!(
+            is_remove(&to_file(&encrypted(""))),
+            "the password became the file's key"
+        );
+        assert_eq!(replaced_with(&to_file(&encrypted("new"))), Some("new"));
+        assert!(
+            is_remove(&to_server(&no_password)),
+            "the key became the server's password"
+        );
+        assert_eq!(
+            replaced_with(&to_server(&filled("postgres", postgres()))),
+            Some("s3cret")
+        );
+    }
+
+    #[test]
+    fn an_edit_of_a_file_keeps_replaces_or_drops_its_key() {
+        let original = saved_from(&encrypted("the key"), sqlite());
+        let change = |form: &ConnectForm| {
+            let valid = form.validate(sqlite()).expect("valid");
+            form.secret_changes(&original, sqlite(), &valid).database_password
         };
-        for (from, from_caps, to, to_caps) in [
-            (&server, postgres(), &file, sqlite()),
-            (&file, sqlite(), &server, postgres()),
-        ] {
-            let original = saved_from(from, from_caps);
-            let valid = to.validate(to_caps).expect("valid");
 
-            let changes = to.secret_changes(&original, from_caps, &valid);
-
-            assert!(
-                is_remove(&changes.database_password),
-                "{} kept the password of {}",
-                to_caps.is_file_based(),
-                original.driver_id
-            );
-        }
+        assert!(is_keep(&change(&encrypted(""))));
+        assert_eq!(replaced_with(&change(&encrypted("new"))), Some("new"));
+        assert!(is_remove(&change(&ConnectForm {
+            remember_password: false,
+            ..encrypted("")
+        })));
     }
 
     fn tunnelled(auth: SshAuthChoice, key_path: &str, passphrase: &str) -> ConnectForm {

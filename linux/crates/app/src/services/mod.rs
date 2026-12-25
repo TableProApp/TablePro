@@ -13,6 +13,7 @@ pub(crate) mod connection_search;
 pub mod deletion_error;
 pub mod deletion_report;
 pub mod duplicate_name;
+pub(crate) mod file_key;
 pub mod file_location;
 mod file_location_kind;
 pub mod file_resolution;

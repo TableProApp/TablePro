@@ -1,3 +1,4 @@
+mod encrypted_file;
 mod notification;
 mod open_file;
 mod other_databases;
@@ -70,6 +71,8 @@ pub(crate) struct Script {
     pub unreadable_list: bool,
     /// The saved connection's engine holds keys, not tables.
     pub keys: bool,
+    /// The saved connection's engine opens encrypted files.
+    pub encrypted: bool,
     /// The size the window opens at, as the settings remember it.
     pub window_size: Option<(i32, i32)>,
     /// Stands in for the file manager.
@@ -159,6 +162,7 @@ impl TestWindow {
             tunnel,
             unreadable_list,
             keys,
+            encrypted,
             window_size,
             revealer,
         } = script;
@@ -186,6 +190,7 @@ impl TestWindow {
         let capabilities = match (keys, network) {
             (true, _) => &FakeDriver::KEY_VALUE_CAPABILITIES,
             (false, true) => &FakeDriver::NETWORK_CAPABILITIES,
+            (false, false) if encrypted => &FakeDriver::ENCRYPTED_FILE_CAPABILITIES,
             (false, false) => &FakeDriver::FILE_CAPABILITIES,
         };
         drivers.register(Arc::new(FakeDriver::connecting(capabilities, connection.clone())));
