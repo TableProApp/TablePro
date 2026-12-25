@@ -110,6 +110,7 @@ The app runs on GNOME 50 ([ADR 0015](decisions/0015-gnome-50-platform-floor.md))
 | Find and replace | Ctrl+F and Ctrl+H, with case, whole word and regular expressions |
 | Files | Open a .sql file into the editor (Ctrl+O) or drop one on it, and save to it (Save to File, Ctrl+S, or Save to File As, Ctrl+Shift+S) |
 | Results | Several result sets per run, a limit of 10,000 rows per result, 100,000 rows and 256 MB of values per run, with a banner and Export All, and Go to Error |
+| Query plans | On PostgreSQL, Explain Query (Ctrl+Alt+E) asks for the plan of the selection's first statement, or of the one at the cursor, without running it. The plan is a tree with a bar for each step's own cost or estimated rows, a pane with the selected step's details, and the server's own JSON |
 | Drafts | Each editor tab's text is kept, and a connection's tabs (table tabs with page and sort, structure and editor tabs) reopen when it opens |
 | Multiple cursors | Ctrl+D for the next match, Ctrl+Shift+L for every match, Shift+Alt+Up and Down for the lines above and below, Ctrl+click; typing, deleting, pasting and moves at every cursor, one undo for all of them ([README](../README.md#multiple-cursors)) |
 | Vim mode | GtkSourceView's Vim emulation, off by default, with the mode and pending command under the text; `:w`, `:e`, `:q`, `:wq` and `:x` act on the tab, and the editor's Ctrl shortcuts work in every mode ([README](../README.md#vim-keybindings)) |

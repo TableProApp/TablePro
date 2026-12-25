@@ -404,7 +404,7 @@
         </child>
         <child>
           <object class="AdwShortcutsItem" id="editor-explain">
-            <property name="title" translatable="yes">Explain Query Plan</property>
+            <property name="title" translatable="yes">Explain Query</property>
             <property name="accelerator">&lt;Primary&gt;&lt;Alt&gt;e</property>
           </object>
         </child>

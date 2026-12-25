@@ -28,6 +28,23 @@ pub fn statement_bounds_at(
     ))
 }
 
+/// The first statement between two places in the buffer, `None` when there is
+/// none, as in a selection of blanks.
+pub fn first_statement_between(
+    buffer: &gtk4::TextBuffer,
+    start: &gtk4::TextIter,
+    end: &gtk4::TextIter,
+    grammar: SqlGrammar,
+) -> Option<(gtk4::TextIter, gtk4::TextIter)> {
+    let text = buffer.text(start, end, false);
+    let statement = tablepro_core::plan::first_statement(&text, grammar)?;
+    let iter = |byte| {
+        let chars = i32::try_from(text_offsets::byte_to_char(&text, byte)).unwrap_or(i32::MAX);
+        buffer.iter_at_offset(start.offset().saturating_add(chars))
+    };
+    Some((iter(statement.start), iter(statement.end)))
+}
+
 /// The buffer position of a byte offset into `text`, which must be the
 /// buffer's text. Past the end is the end.
 pub fn iter_for_byte(buffer: &gtk4::TextBuffer, text: &str, byte: usize) -> gtk4::TextIter {

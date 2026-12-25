@@ -192,10 +192,7 @@ impl TabFactory {
         // Such a tab shows the editor's sample query, which names nothing, and a restored one shows it again.
         let opened_empty = initial_query.is_none() || untitled;
         let explain_variant = parts.context.active.get().and_then(|session| {
-            crate::ui::editor::query_plan::postgres_explain_variant(
-                &parts.context.drivers,
-                &session.metadata().driver_id,
-            )
+            crate::ui::editor::query_plan::explain_variant(&parts.context.drivers, &session.metadata().driver_id)
         });
         let editor = SqlEditor::new(SqlEditorInit {
             initial_query,

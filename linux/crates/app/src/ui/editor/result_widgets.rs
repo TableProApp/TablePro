@@ -1,6 +1,7 @@
 use gtk4::prelude::*;
 use libadwaita as adw;
 
+use super::query_plan::QueryPlanView;
 use super::results_pane::ResultPage;
 use super::run_log::{EntryKind, RunLogEntry, TimeLimit};
 use crate::ui::export::ExportSource;
@@ -56,19 +57,9 @@ where
                 grid: Some(grid),
             };
         }
-        EntryKind::QueryPlan {
-            plan,
-            raw_text,
-            variant_label,
-            truncated,
-        } => {
-            return super::query_plan::build_plan_page(
-                plan.as_ref(),
-                raw_text,
-                variant_label,
-                *truncated,
-                Some(&grid_deps.settings),
-            );
+        EntryKind::QueryPlan(answer) => {
+            let view = QueryPlanView::new(answer, Some(&grid_deps.settings));
+            return ResultPage::plain(view.upcast());
         }
         EntryKind::Command { rows_affected } => {
             let title = match rows_affected {

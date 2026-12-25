@@ -2,6 +2,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tablepro_core::column::ResultColumn;
+use tablepro_core::export::value_to_text;
+use tablepro_core::plan::{ExplainVariant, QueryPlan, parse, plan_text};
 use tablepro_core::script_run::{ScriptEntry, ScriptResultStore};
 use tablepro_core::{DriverError, QueryTimeout, TransactionState, UserSql, Value};
 
@@ -41,18 +43,21 @@ impl TimeLimit {
     }
 }
 
+/// What the server answered when asked for a statement's plan.
+#[derive(Debug, Clone)]
+pub struct PlanAnswer {
+    /// `None` when the text could not be read as a plan.
+    pub plan: Option<Arc<QueryPlan>>,
+    pub raw_text: String,
+    /// What the engine calls this way to ask, such as `EXPLAIN`.
+    pub label: &'static str,
+}
+
 /// One line of the results list.
 #[derive(Debug, Clone)]
 pub enum EntryKind {
     ResultSet(ResultSetView),
-    /// A query execution plan returned by EXPLAIN. `plan` is `None` when the
-    /// format has no parser or parsing failed, leaving `raw_text` to show.
-    QueryPlan {
-        plan: Option<tablepro_core::plan::QueryPlan>,
-        raw_text: String,
-        variant_label: String,
-        truncated: bool,
-    },
+    QueryPlan(PlanAnswer),
     /// A statement that returned no rows, with what it changed when the
     /// server reports that.
     Command {
@@ -132,6 +137,22 @@ pub(super) struct ResultViews {
 impl ResultViews {
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<ResultSetView>> {
         self.sets.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Read the set the loop filled for `set_index` as the plan `variant` asked for.
+    pub(super) fn plan(&self, set_index: usize, variant: &ExplainVariant) -> PlanAnswer {
+        let rows: Vec<Vec<String>> = self.lock().get(set_index).map_or_else(Vec::new, |view| {
+            view.rows
+                .iter()
+                .map(|row| row.iter().map(|cell| value_to_text(cell).unwrap_or_default()).collect())
+                .collect()
+        });
+        let raw_text = plan_text(&rows);
+        PlanAnswer {
+            plan: parse(variant.format.as_str(), &raw_text).map(Arc::new),
+            raw_text,
+            label: variant.label,
+        }
     }
 
     // The view the loop filled for `set_index`, with the run's summary and the batch's statement.

@@ -394,7 +394,7 @@ pub fn entry_title(index: usize, entry: &RunLogEntry) -> (String, &'static str) 
     use crate::ui::icons;
     match &entry.kind {
         EntryKind::ResultSet(result) => (result.summary.tab_label(index), icons::VIEW_GRID),
-        EntryKind::QueryPlan { variant_label, .. } => (variant_label.clone(), icons::VIEW_LIST),
+        EntryKind::QueryPlan(answer) => (answer.label.to_owned(), icons::VIEW_LIST),
         EntryKind::Command {
             rows_affected: Some(rows),
         } => (

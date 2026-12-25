@@ -48,7 +48,7 @@
     </section>
     <section>
       <item>
-        <attribute name="label" translatable="yes">Explain _Plan</attribute>
+        <attribute name="label" translatable="yes">Explain Quer_y</attribute>
         <attribute name="action">editor.explain</attribute>
         <attribute name="hidden-when">action-disabled</attribute>
         <attribute name="tablepro-key-of">editor.explain</attribute>
