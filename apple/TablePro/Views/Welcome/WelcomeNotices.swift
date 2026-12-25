@@ -11,6 +11,7 @@ internal struct WelcomeNotice: Equatable {
     internal enum Kind: Equatable {
         case license
         case sync
+        case teamLibrarySync
         case syncKeys
         case conflicts
         case approvals
@@ -52,6 +53,7 @@ internal struct WelcomeNoticeArea: View {
     @ObservedObject private var syncCoordinator = SyncProviderCoordinator.shared
     @ObservedObject private var moves = ProviderMoves.shared
     @ObservedObject private var approvals = SyncApprovalsModel.shared
+    @ObservedObject private var teamLibrary = TeamLibrary.shared
     @ObservedObject private var conflicts = TeamLibrary.shared.conflicts
     @ObservedObject private var damagedStores = DamagedStoreNotice.shared
     @ObservedObject private var teamLibraryPublish = TeamLibraryPublishNotice.shared
@@ -82,8 +84,19 @@ internal struct WelcomeNoticeArea: View {
 
     private var current: WelcomeNotice? {
         WelcomeNotices.first(of: [
-            damagedStore, license, sync, syncKeys, conflictsNotice, approvalsNotice, teamLibraryPublishNotice, whatsNew,
+            damagedStore, license, sync, teamLibrarySync, syncKeys, conflictsNotice, approvalsNotice,
+            teamLibraryPublishNotice, whatsNew,
         ])
+    }
+
+    private var teamLibrarySync: WelcomeNotice? {
+        guard case .failed(let failure) = teamLibrary.status else { return nil }
+        return WelcomeNotice(
+            kind: .teamLibrarySync,
+            severity: .warning,
+            message: String(localized: "Couldn't Sync the Team Library"),
+            detail: TeamLibrarySyncDescription.failure(failure)
+        )
     }
 
     private var teamLibraryPublishNotice: WelcomeNotice? {
@@ -179,6 +192,10 @@ internal struct WelcomeNoticeArea: View {
         case .sync, .syncKeys:
             return [PaneAction(String(localized: "Open Sync Settings"), identifier: "welcome-notice-sync") {
                 WindowOpener.shared.openSettings(tab: .sync)
+            }]
+        case .teamLibrarySync:
+            return [PaneAction(String(localized: "Try Again"), identifier: "welcome-notice-team-library-sync") {
+                Task { await TeamLibrary.shared.sync() }
             }]
         case .conflicts:
             return [PaneAction(String(localized: "Resolve…"), identifier: "welcome-notice-conflicts", perform: resolveConflicts)]

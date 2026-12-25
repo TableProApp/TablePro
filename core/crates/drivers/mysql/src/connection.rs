@@ -14,9 +14,9 @@ use tablepro_core::meta::{
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase, OwnedCalls, ReadStatement,
-    ResultSink, RowLimit, ServerInfo, SessionFate, StreamSummary, TimeoutPhase, WorkspaceSettings, WriteAtomicity,
-    WriteBatch, WriteKind, WriteLedger, WriteReport,
+    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LoginTimeout, LossPhase, OwnedCalls,
+    ReadStatement, ResultSink, RowLimit, ServerInfo, SessionFate, StreamSummary, TimeoutPhase, WorkspaceSettings,
+    WriteAtomicity, WriteBatch, WriteKind, WriteLedger, WriteReport,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -166,8 +166,7 @@ impl MysqlConnection {
             Ok(value) => return Ok(value),
             Err(error) => self.endpoint.explain(error).await,
         };
-        // A save reports its outcome around what stopped it.
-        if !suspects_link(error.cause()) {
+        if !suspects_link(&error) {
             return Err(error);
         }
         let lost = match stop.progress() {
@@ -177,7 +176,7 @@ impl MysqlConnection {
                 .endpoint
                 .check(self.liveness().cancel_grace)
                 .await
-                .is_err_and(|failure| means_link_lost(&failure)),
+                .is_err_and(|failure| failure.means_link_lost()),
         };
         if !lost {
             return Err(error);
@@ -226,26 +225,10 @@ impl MysqlConnection {
     }
 }
 
-/// A failure that may mean the route is gone rather than one statement.
+/// A call may log in for its pool, so a login nobody answered is the
+/// route's silence too. A save reports its outcome around what stopped it.
 fn suspects_link(error: &DriverError) -> bool {
-    match error {
-        DriverError::ConnectionLost { .. } | DriverError::Transport(_) => true,
-        DriverError::Timeout {
-            server_cancelled: false,
-            phase,
-        } => matches!(
-            phase,
-            TimeoutPhase::Statement | TimeoutPhase::Probe | TimeoutPhase::Login
-        ),
-        _ => false,
-    }
-}
-
-fn means_link_lost(error: &DriverError) -> bool {
-    matches!(
-        error.category(),
-        ErrorCategory::Network | ErrorCategory::ConnectionLost | ErrorCategory::Timeout
-    )
+    error.cause().suspects_link(LoginTimeout::SuspectsLink)
 }
 
 #[async_trait]
@@ -645,5 +628,23 @@ mod tests {
         }));
         assert!(!suspects_link(&DriverError::Cancelled));
         assert!(!suspects_link(&DriverError::server("syntax error")));
+    }
+
+    #[test]
+    fn a_login_timeout_suspects_the_link() {
+        assert!(suspects_link(&DriverError::Timeout {
+            phase: TimeoutPhase::Login,
+            server_cancelled: false
+        }));
+    }
+
+    #[test]
+    fn a_save_the_link_cut_short_suspects_it() {
+        assert!(suspects_link(&DriverError::RolledBack {
+            statement_index: 0,
+            source: Box::new(DriverError::ConnectionLost {
+                during: LossPhase::Statement
+            }),
+        }));
     }
 }

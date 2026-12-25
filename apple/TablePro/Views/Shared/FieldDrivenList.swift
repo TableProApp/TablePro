@@ -66,10 +66,31 @@ internal struct FieldDrivenMenuItem {
     internal static var separator: FieldDrivenMenuItem { FieldDrivenMenuItem() }
 }
 
+// A list's context menu as the items of a pull-down beside it, so the two never drift apart.
+internal struct FieldDrivenMenuItems: View {
+    internal let items: [FieldDrivenMenuItem]
+
+    internal var body: some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            if item.isSeparator {
+                Divider()
+            } else if !item.submenu.isEmpty {
+                Menu(item.title) { FieldDrivenMenuItems(items: item.submenu) }
+            } else if item.isOn {
+                Toggle(item.title, isOn: Binding(get: { true }, set: { _ in item.action() }))
+            } else {
+                Button(item.title, action: item.action)
+                    .disabled(!item.isEnabled)
+            }
+        }
+    }
+}
+
 // The field keeps focus while the list draws its highlight emphasized, as Open Quickly does; a SwiftUI List can't.
 internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresentable where Item.ID: Hashable {
     internal let sections: [FieldDrivenListSection<Item>]
     @Binding internal var selection: Set<Item.ID>
+    internal let accessibilityLabel: String
     internal var allowsMultipleSelection: Bool = false
     internal var rowHeight: CGFloat = 28
     internal var usesSourceListStyle: Bool = false
@@ -98,7 +119,7 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
         tableView.backgroundColor = .clear
         tableView.allowsMultipleSelection = allowsMultipleSelection
         tableView.allowsEmptySelection = true
-        tableView.intercellSpacing = NSSize(width: 0, height: 2)
+        tableView.intercellSpacing = NSSize(width: 0, height: FieldDrivenListSizing.rowSpacing)
         tableView.style = usesSourceListStyle ? .sourceList : .inset
         tableView.floatsGroupRows = false
         tableView.target = context.coordinator
@@ -172,6 +193,7 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
             self.owner = owner
             guard let tableView else { return }
             tableView.acceptsFocus = owner.acceptsFocus
+            tableView.setAccessibilityLabel(owner.accessibilityLabel)
             let next = FieldDrivenListEntry.flatten(owner.sections)
             let identityChanged = next.map(\.identity) != entries.map(\.identity)
             entries = next
@@ -218,7 +240,7 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
             guard row < entries.count else { return nil }
             switch entries[row] {
             case .header(_, let title):
-                return FieldDrivenHeaderView.make(title: title)
+                return FieldDrivenHeaderView.make(title: title, leading: headerLeading(in: tableView, row: row))
             case .item(let item):
                 let cell = tableView.makeView(
                     withIdentifier: FieldDrivenCellView<Row>.reuseIdentifier,
@@ -227,6 +249,11 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
                 cell.update(rootView: owner.row(item))
                 return cell
             }
+        }
+
+        // A source list lays a section title over the whole row and insets only the rows below it.
+        private func headerLeading(in tableView: NSTableView, row: Int) -> CGFloat {
+            tableView.style == .sourceList ? tableView.frameOfCell(atColumn: 0, row: row).minX : 4
         }
 
         // Pushed onto the row here: AppKit installs a row's cell views before the row reaches the table.
@@ -482,20 +509,41 @@ private final class FieldDrivenCellHostingView<Content: View>: NSHostingView<Con
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+// A hosting view centers what is narrower than it, and a row reads from its leading edge.
+private struct FieldDrivenRowContent<Row: View>: View {
+    let row: Row
+
+    var body: some View {
+        row.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 internal final class FieldDrivenCellView<Row: View>: NSTableCellView {
     internal static var reuseIdentifier: NSUserInterfaceItemIdentifier {
         NSUserInterfaceItemIdentifier("FieldDrivenCell")
     }
 
-    private var hosting: NSHostingView<Row>?
+    private var hosting: NSHostingView<SelectionAwareRow<FieldDrivenRowContent<Row>>>?
+
+    override internal var backgroundStyle: NSView.BackgroundStyle {
+        didSet {
+            guard let hosting else { return }
+            let isEmphasized = SelectionAwareRow<FieldDrivenRowContent<Row>>.isEmphasized(backgroundStyle)
+            guard hosting.rootView.isEmphasized != isEmphasized else { return }
+            hosting.rootView.isEmphasized = isEmphasized
+        }
+    }
 
     internal func update(rootView: Row) {
         identifier = Self.reuseIdentifier
         if let hosting {
-            hosting.rootView = rootView
+            hosting.rootView.row = FieldDrivenRowContent(row: rootView)
             return
         }
-        let view = FieldDrivenCellHostingView(rootView: rootView)
+        let view = FieldDrivenCellHostingView(rootView: SelectionAwareRow(
+            row: FieldDrivenRowContent(row: rootView),
+            isEmphasized: SelectionAwareRow<FieldDrivenRowContent<Row>>.isEmphasized(backgroundStyle)
+        ))
         view.sizingOptions = []
         view.translatesAutoresizingMaskIntoConstraints = false
         addSubview(view)
@@ -514,7 +562,7 @@ internal final class FieldDrivenCellView<Row: View>: NSTableCellView {
 }
 
 internal enum FieldDrivenHeaderView {
-    internal static func make(title: String) -> NSView {
+    internal static func make(title: String, leading: CGFloat) -> NSView {
         let label = NSTextField(labelWithString: title)
         label.font = .preferredFont(forTextStyle: .caption1)
         label.textColor = .secondaryLabelColor
@@ -523,7 +571,7 @@ internal enum FieldDrivenHeaderView {
         let container = NSView()
         container.addSubview(label)
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
+            label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: leading),
             label.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor),
             label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
         ])

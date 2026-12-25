@@ -42,7 +42,7 @@ private struct SSHAndProxiesSectionView: View {
 
     var body: some View {
         if section.id == "sshJumpHosts" {
-            SSHAndProxiesJumpHostSections(rows: section.rows, store: store)
+            SSHAndProxiesJumpHostSections(store: store)
         } else if !isHidden {
             Section {
                 ForEach(inlineRows, id: \.self) { row in
@@ -54,8 +54,10 @@ private struct SSHAndProxiesSectionView: View {
                     Text(headerTitle)
                 }
             } footer: {
-                if let footer {
-                    Text(footer)
+                FormFooter {
+                    if let footer {
+                        Text(footer)
+                    }
                 }
             }
             if let standaloneRow {
@@ -65,7 +67,9 @@ private struct SSHAndProxiesSectionView: View {
                 } header: {
                     Text(String(localized: "Service Account Key"))
                 } footer: {
-                    Text(String(localized: "Stored in the macOS Keychain and written to a temporary file only while the proxy runs."))
+                    FormFooter {
+                        Text(String(localized: "Stored in the macOS Keychain and written to a temporary file only while the proxy runs."))
+                    }
                 }
             }
         }

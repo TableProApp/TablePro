@@ -82,7 +82,7 @@ in each invocation.
 Run the command from the same installation as the app.
 .SH COMMANDS
 Commands that use the database require the app to be running with
-.B Preferences > MCP > Enable MCP Server
+.B Preferences > AI > Enable MCP Server
 on.
 They read the server port from the app's settings and its token from the keyring.
 They never start the app or create a token.
@@ -219,9 +219,9 @@ Several result sets become an array of arrays in JSON,
 consecutive objects in JSONL, or blocks separated by a blank line otherwise.
 Several JSON table exports also form an array of arrays.
 .SH ACCESS
-The connection's External Clients setting controls access.
+The connection's MCP Clients setting controls access.
 Blocked connections are omitted from listings and cannot be selected.
-Read Only is the default and refuses writes.
+Read-Only is the default and refuses writes.
 Read & Write still requires approval for every write in the connection's window.
 Safe Mode Read-Only refuses writes regardless of external access.
 A transaction left open by a write is rolled back when that call ends.

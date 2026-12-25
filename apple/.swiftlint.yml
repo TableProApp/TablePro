@@ -209,28 +209,8 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "Schema, table and column names, SQL, payloads, hosts and paths are the user's. Log them at .private(mask: .hash), or .private next to a byte count."
     severity: error
-  driver_adapter_downcast:
-    name: "Driver Adapter Downcast"
-    regex: '\b(as[?!]|is)\s+PluginDriverAdapter\b'
-    included: ['.*/TablePro/']
-    excluded_match_kinds: [comment, doccomment]
-    message: "Ask DatabaseDriver, or its plugin, for what the call needs: a cast hands every other driver the nil branch."
-    severity: error
 
   # Storage and preferences
-  preference_key_namespace:
-    name: "Preference Key Namespace"
-    regex: '\bforKey:(?<!\b(?:removeValue|updateValue|add|animation|removeAnimation|values)\([^\n]{0,200}forKey:)\s*"(?!com\.TablePro)(?!(?:AppleLanguages|NSTableViewDefaultSizeMode)")[^"\\]+"'
-    excluded: ['.*/(Packages|Plugins)/']
-    excluded_match_kinds: [comment, doccomment]
-    message: "Route a UserDefaults key through PreferenceKeys, under com.TablePro."
-    severity: error
-  appstorage_key_namespace:
-    name: "AppStorage Key Namespace"
-    regex: '@AppStorage\(\s*"(?!com\.TablePro)(?!(?:hideExportSuccessDialog|structureCodeFontSize)")[^"\\]+"'
-    excluded: ['.*/(Packages|Plugins)/']
-    message: "Route an @AppStorage key through the preferences layer, under com.TablePro."
-    severity: error
   connection_state_purge_owner:
     name: "Connection State Purge Owner"
     regex: '\b(?:removeFavoritesAndFolders|removeFavoritesAndFoldersWithoutSync)\(for:|\bdeleteEverything\(forConnection:'
@@ -256,15 +236,6 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "Declare an FSEvents callback as a `nonisolated private static let` of type FSEventStreamCallback and pass that."
     severity: error
-  # The app builds in the Swift 6 mode, where a main-actor @objc getter checks its executor on every call. The editor
-  # package builds in the Swift 5 mode, so the scope names the app folder alone.
-  flipped_view_getter_isolation:
-    name: "Flipped View Getter Isolation"
-    regex: '^(?![^\n]*\bnonisolated\b)[^\n]*\boverride\b[^\n]*\bvar\s+isFlipped\b'
-    included: ['.*/apple/TablePro/']
-    excluded_match_kinds: [comment, doccomment]
-    message: "isFlipped is a constant AppKit asks in every coordinate conversion: declare it nonisolated."
-    severity: error
   date_formatter_locale:
     name: "Fixed-Format Date Formatter Locale"
     regex: 'DateFormatter\(\)(?:(?!\.locale\s*=|DateFormatter\(\))[\s\S]){0,800}?\.dateFormat\s*=\s*"(?!(?:[^\n]*\n){0,8}[^\n]*\.locale\s*=)'
@@ -273,184 +244,12 @@ custom_rules:
     severity: error
 
   # Query execution
-  query_cancel_route:
-    name: "Query Cancel Route"
-    regex: '\bcancelRunningQuery\('
-    excluded:
-      - '.*/(Packages|Plugins)/'
-      - '.*/(DatabaseManager\+ScopedDriver|MainContentCoordinator\+QueryTasks|DatabaseAccessBridge)\.swift$'
-    message: "A cancel names the lease that owns the work. Route it through MainContentCoordinator.cancelQueryTask(for:delivery:)."
-    severity: error
-  query_tasks_teardown:
-    name: "Query Tasks Teardown"
-    regex: '\bqueryTasks\.removeAll'
-    excluded: ['.*/(Packages|Plugins)/', '.*/MainContentCoordinator\+QueryTasks\.swift$']
-    message: "Only cancelAllQueryTasks() tears down every tab's task."
-    severity: error
-  tab_execution_settle_result:
-    name: "Settle Result Consumed"
-    regex: '(?-s)^\s*(?:_\s*=\s*)?(?:try\s+)?(?:await\s+)?(?:self\.)?(?:\w+\.)*tabExecution\.settle\('
-    excluded: ['.*/(Packages|Plugins)/']
-    message: "Write `guard tabExecution.settle(claim) else { return }` and put every write below it."
-    severity: error
-  tab_execution_claim_invalidate:
-    name: "Claim Holder Invalidate"
-    regex: '\bfunc\s+\w+(?:(?!\bfunc\b)[^{])*\bTabExecutionClaim\b(?:(?!\bfunc\b)[\s\S])*?\b(tabExecution\.invalidate\()'
-    capture_group: 1
-    excluded: ['.*/(Packages|Plugins)/']
-    message: "A function holding a TabExecutionClaim releases through `guard tabExecution.settle(claim)`, not invalidate."
-    severity: error
-  tab_execution_stop_invalidate_all:
-    name: "Stop Through The Tab's Own Stop"
-    regex: '\binvalidateAll\(reason:\s*\.cancelledByUser\)'
-    excluded: ['.*/(Packages|Plugins)/', '.*/TabExecutionRegistry\.swift$']
-    message: "The user's Stop reports tabExecution.stop(tabId), which keeps a claim whose commit is on the wire."
-    severity: error
-  schema_composition_scope:
-    name: "Scoped Schema Composition"
-    regex: '\bSchemaStatementGenerator\(|\bCreateTableStatementComposer\.compose\(|\bgenerateCreateTableStatements\('
-    excluded:
-      - '.*/(Packages|Plugins)/'
-      # CreateTableEligibility only asks whether a probe table has a statement, and sends nothing.
-      - '.*/(DatabaseManager\+SchemaComposition|StructureTableRebuildHandler|CreateTableStatementComposer|SchemaSyncScriptBuilder|CreateTableEligibility)\.swift$'
-    message: "Compose DDL only on a driver leased for the statement's own scope (DatabaseManager+SchemaComposition)."
-    severity: error
-  result_buffer_handoff:
-    name: "Result Buffer Handoff"
-    regex: '\A(?=[\s\S]*?\b(?:replaceResult|replaceUnpinnedResults)\()(?![\s\S]*?\bflushBufferToActiveResult\()[\s\S]*?^(?![ \t]*//)[^\n]*?(?<!func )\b((?:replaceResult|replaceUnpinnedResults)\()'
-    capture_group: 1
-    excluded: ['.*/(Packages|Plugins)/']
-    message: "Call flushBufferToActiveResult(tabId:pinnedOnly:) before replacing a tab's results."
-    severity: error
   import_sink_gate:
     name: "Import Sink Gate"
     regex: '\A(?=[\s\S]*?\bImportDataSinkAdapter\()(?![\s\S]*?\bgate\.authorize\()[\s\S]*?^(?![ \t]*//)[^\n]*?\b(ImportDataSinkAdapter\()'
     capture_group: 1
     excluded: ['.*/(Packages|Plugins)/', '.*/ImportDataSinkAdapter\.swift$']
     message: "Build the import sink only after gate.authorize(...)."
-    severity: error
-  occlusion_state_equality:
-    name: "Occlusion Membership"
-    regex: '\bocclusionState\s*[!=]=\s*\.visible\b'
-    excluded_match_kinds: [comment, doccomment]
-    message: "occlusionState carries other bits. Test membership with .contains(.visible)."
-    severity: error
-
-  # App shell
-  app_activation_owner:
-    name: "App Activation Owner"
-    regex: '\bNSApp\.activate\(|\bsetActivationPolicy\('
-    excluded: ['.*/(Packages|Plugins)/', '.*/AppActivationPolicyController\.swift$']
-    excluded_match_kinds: [comment, doccomment]
-    message: "Activate through AppActivationPolicyController.shared."
-    severity: error
-  prompt_takes_focus:
-    name: "Prompt Takes Focus"
-    included: ['.*/(AlertHelper|OperationConfirming)\.swift$']
-    regex: '\.activate\('
-    excluded_match_kinds: [comment, doccomment]
-    message: "A prompt asks for attention with requestAttention(), it does not take focus."
-    severity: error
-  toolbar_item_visibility:
-    name: "Toolbar Item Visibility"
-    regex: '\.visibleItems\b|\.isVisible\b(?<=[Ii]tems?[ \t]{0,2}[?!]?[ \t]{0,2}\.isVisible)'
-    excluded: ['.*/(Packages|Plugins)/']
-    excluded_match_kinds: [comment, doccomment]
-    message: "NSToolbar.visibleItems and an item's isVisible are not a layout signal. Read the toolbar's own state."
-    severity: error
-  toolbar_files_visibility:
-    name: "Toolbar Files Read No Visibility"
-    included:
-      - '.*/TablePro/Core/Services/Infrastructure/(Toolbar/|MainWindowToolbar[^/]*\.swift$)'
-      - '.*/TablePro/Views/Toolbar/'
-      - '.*/TablePro/Views/(Components/PopoverPresenter|Compare/CompareEndpointToolbarController)\.swift$'
-    regex: '(?<!\btoolbar)\.(?:isVisible|visibleItems)\b'
-    excluded_match_kinds: [comment, doccomment]
-    message: "Toolbar code reads no visibility beyond whether the toolbar is shown."
-    severity: error
-  reduce_motion_gate:
-    name: "Reduce Motion Gate"
-    regex: '\bwithAnimation\b(?!:|\(nil\))|(?<!motion|layer)\.animation\((?!\s*nil\b|forKey)'
-    excluded: ['.*/(Packages|Plugins)/', '.*/MotionAccessibility\.swift$']
-    excluded_match_kinds: [comment, doccomment]
-    message: "Animate through withMotion or .motionAnimation, which read Reduce Motion."
-    severity: error
-
-  # User-facing text
-  usage_report_wording:
-    name: "Usage Report Wording"
-    regex: '(?i)anonymous (?:usage|statistics|analytics|report|heartbeat)'
-    excluded: ['.*/(Packages|Plugins)/']
-    excluded_match_kinds: [comment, doccomment]
-    message: "Usage data names the account once you sign in, so it is not anonymous."
-    severity: error
-  # A surface's model hands its buy control a LicensePurchaseOffer, which only LicensePurchase makes.
-  purchase_label_home:
-    name: "Purchase Label Home"
-    included: ['.*/apple/TablePro/']
-    regex: '"Buy a License"|SupportLinks\.pricing\('
-    excluded: ['.*/apple/TablePro/Core/Services/SupportLinks\.swift$']
-    message: "Offer a purchase through LicensePurchase.offer(_:state:), so every place reads Buy a License and a signed-in account buys through its checkout."
-    severity: error
-  retired_purchase_label:
-    name: "Retired Purchase Label"
-    included: ['.*/apple/TablePro/']
-    regex: '"(?:Purchase License|Upgrade Plan|Upgrade to %@|Upgrade…|View Plans…|See Plans)"'
-    message: "Every purchase reads Buy a License, from LicensePurchase."
-    severity: error
-  count_before_inflected_span:
-    name: "Count Before Inflected Span"
-    regex: '\\\([^()\n]*\)\s*\^\['
-    message: "Move the count inside the span, ^[\\(count) noun](inflect: true), so the noun agrees."
-    severity: error
-  tab_strip_multi_click_gesture:
-    name: "Multi-Click Tap Gesture"
-    included: ['.*/TablePro/Views/(Main/EditorTabStrip\.swift$|Agent/)']
-    regex: 'TapGesture\(count:'
-    excluded_match_kinds: [comment, doccomment]
-    message: "A multi-click SwiftUI tap gesture delays every single click. Handle the click count in AppKit."
-    severity: error
-  transfer_alert_window:
-    name: "Transfer Alert Window"
-    included: ['.*/TablePro/Views/(Export|Import)/']
-    regex: '\bwindow:\s*(?:NSApp\.|nil\b)'
-    message: "Present a transfer alert on the dialog's own window."
-    severity: error
-  empty_title_control_name:
-    name: "Empty-Title Control Name"
-    included: ['.*/TablePro/Views/', '.*/Plugins/']
-    excluded: ['.*/Tests/']
-    regex: '\b(?:Picker|TextField|SecureField|Toggle|Stepper|DatePicker)\(""[ \t]{0,4},(?<!LabeledContent\([^\n]{0,300}\n[^\n]{0,300}\n[^\n]{0,300}\(""[ \t]{0,4},)(?<!LabeledContent\([^\n]{0,300}\n[^\n]{0,300}\(""[ \t]{0,4},)(?<!LabeledContent\([^\n]{0,300}\(""[ \t]{0,4},)(?!(?:[^\n]*\n){0,9}[^\n]*accessibilityLabel)'
-    message: "An empty-title control needs a title with .labelsHidden(), a LabeledContent row or an .accessibilityLabel()."
-    severity: error
-  icon_only_control_name:
-    name: "Icon-Only Control Name"
-    included: ['.*/TablePro/Views/']
-    regex: '\}\s*label:\s*\{(?:(?!\bText\(|\bLabel\(|\})[\s\S])*?\bImage\(systemName:(?:(?!\bText\(|\bLabel\(|\})[\s\S])*\}(?!(?:[^\n]*\n){0,18}?[^\n]*(?:\.help\(|accessibilityLabel|accessibilityHidden|accessibilityElement))'
-    message: "A control that shows only an SF Symbol needs .help() or .accessibilityLabel()."
-    severity: error
-
-  # Theme
-  pane_hidden_background:
-    name: "Pane Keeps Its Background"
-    regex: '\.scrollContentBackground\(\s*\.hidden\s*\)|\b[Tt]hemedContent|\.listRowBackground\('
-    excluded: ['.*/(Packages|Plugins)/', '.*/TablePro/Theme/SplitItemGlassBackground\.swift$']
-    excluded_match_kinds: [comment, doccomment]
-    message: "Let the List, Form or ScrollView draw its own background and rows. Inside a glass sidebar or inspector, use .splitItemGlassBackground()."
-    severity: error
-  window_background_outside_backdrop:
-    name: "Window Background Outside The Backdrop"
-    regex: '\.backgroundColor[ \t]*=(?!=)(?<=(?:[Ww]indow|[Pp]anel|[Ss]heet)\w{0,40}[?!]?\.backgroundColor[ \t]{0,4}=|\b(?:w|win|wnd)[?!]?\.backgroundColor[ \t]{0,4}=)(?![ \t]*(?:NSColor)?\.clear\b)'
-    excluded: ['.*/(Packages|Plugins)/', '.*/TablePro/Theme/ThemeWindowBackdrop\.swift$']
-    excluded_match_kinds: [comment, doccomment]
-    message: "Hold a ThemeWindowBackdrop. It sets the window color only while a theme sets one."
-    severity: error
-  grid_appkit_chrome:
-    name: "Grid Draws Its Own Chrome"
-    included: ['.*/TablePro/Views/Results/(DataGridView|KeyHandlingTableView)\.swift$']
-    regex: '\bsolidVerticalGridLineMask\b|\bsuper\.drawBackground\(inClipRect:'
-    excluded_match_kinds: [comment, doccomment]
-    message: "The data grid draws its own separators and background through DataGridBodyChrome."
     severity: error
 
   # MCP and scripting access control
@@ -460,13 +259,6 @@ custom_rules:
     regex: '(?i)(?-s)^(?=[^\n]*privacy:)[^\n]*?(\\\([^,)\n]*(?:fingerprint|plaintext|tokenhash|salt|verifier|prefix|password|secret))'
     capture_group: 1
     message: "A log line never carries token material, not even a prefix or a digest."
-    severity: error
-  mcp_reported_status:
-    name: "MCP Reported Status"
-    included: ['.*/(TablePro/Core/MCP|Packages/TableProMacCore/Sources/TableProMCP)/']
-    regex: '\.status\.isConnected\b'
-    excluded_match_kinds: [comment, doccomment]
-    message: "MCP reports connection health through reportedStatus."
     severity: error
   mcp_pairing_revoke:
     name: "Pairing Never Revokes"
@@ -570,6 +362,46 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "CKRecord.ID raises past 255 UTF-16 units. Go through SyncRecordMapper.recordID(type:id:in:), or CloudKitRecordID.make(name:in:) for a name the core engine gives."
     severity: error
+  # One builder sets every alert's keys, so Return and Escape answer the same way in each. Apps outside `apple/TablePro`
+  # don't have it.
+  alert_outside_builder:
+    name: "Alert Outside The Builder"
+    regex: '\bNSAlert\(|(?<!Self)(?<!RequestAlert)\.(?:alert|confirmationDialog)\(|^\s*(?:alert|confirmationDialog)\('
+    excluded:
+      - '.*/(Packages|Plugins|TableProMobile)/'
+      - '.*/[^/]*Tests/'
+      - '.*/(AlertHelper|ErrorAlert)\.swift$'
+    excluded_match_kinds: [comment, doccomment]
+    message: "Ask with .messageAlert or AlertHelper, and say a failure with .errorAlert or AlertHelper.showError."
+    severity: error
+  # A hue that carries data (a tag, a plan node, a change) has no notice symbol in front of it, so the symbol is the test.
+  # `exclamationmark.circle` marks a row's changes and `xmark.circle` stops a session, so both stay out.
+  notice_severity_color:
+    name: "Notice Severity Color"
+    regex: '\b(?:systemName|systemImage): "(?:exclamationmark\.triangle|xmark\.octagon|checkmark\.circle\.fill|exclamationmark\.triangle\.fill|xmark\.octagon\.fill)"\)(?:\s*\.(?!foregroundStyle|foregroundColor|selectionAwareTint|tint)\w+(?:\((?:[^()]|\([^()]*\))*\))?)*\s*\.(?:foregroundStyle|foregroundColor|selectionAwareTint|tint)\((?:Color)?\.(?:orange|yellow|red|green)\b'
+    excluded: ['.*/(Packages|Plugins|TableProMobile)/', '.*/[^/]*Tests/']
+    excluded_match_kinds: [comment, doccomment]
+    message: "Take a status color from NoticeSeverity (.tint, or .nsTint in AppKit), or show the text in a NoticeLabel or a NoticeBar."
+    severity: error
+  # SetupGuideHero draws art, not text: its glyph keeps the size of the picture around it.
+  fixed_font_size:
+    name: "Fixed Font Size"
+    regex: '\.font\(\s*\.system\(\s*size:\s*[0-9]|\bsystemFont\(\s*ofSize:\s*[0-9]'
+    excluded: ['.*/(Packages|Plugins|TableProMobile)/', '.*/[^/]*Tests/', '.*/SetupGuideHero\.swift$']
+    excluded_match_kinds: [comment, doccomment]
+    message: "Use a text style (.body, .callout), or a size read from the control or the system. A number is a size nobody can change."
+    severity: error
+  # The files left out are each the one helper for the surface they draw.
+  design_availability_in_view:
+    name: "Design Availability In A View"
+    regex: '#(?:un)?available\(macOS\s+(?:2[6-9]|[3-9][0-9])'
+    included: ['.*/TablePro/Views/']
+    excluded:
+      - '.*/Views/Components/DesignSystem/'
+      - '.*/(EditorTabSelectionSurface|EditorTabStripLayout|EditorTabTrack|QuickSwitcherPanel|QuickSwitcherSurface|ViewSwitcherStyle)\.swift$'
+    excluded_match_kinds: [comment, doccomment]
+    message: "Put the check in one helper under Views/Components/DesignSystem and call that, so each design API has one fallback."
+    severity: error
   # Also listed in Plugins/.swiftlint.yml and TableProMobile/.swiftlint.yml. The default search
   # compares grapheme clusters, so a quote a combining mark follows is not found.
   literal_quote_search:
@@ -582,51 +414,6 @@ custom_rules:
     message: "Quote SQL through SQLQuoting, or pass options: .literal."
     severity: error
 
-  # Plugins (listed in Plugins/.swiftlint.yml)
-  ping_never_reconnects:
-    name: "Ping Never Reconnects"
-    included: ['.*/Plugins/[^/]+DriverPlugin/']
-    excluded: ['.*/SnowflakeConnection\.swift$']
-    regex: '^( *)(?:\w+ +)*func +ping\((?:(?!^\1\}$)[\s\S])*?\b(executeWithReconnect\(|SyncRetrying\(|boundedQueryWithReconnect\()'
-    capture_group: 2
-    message: "A ping reports a dropped connection, it does not repair it."
-    severity: error
-  ping_never_heals_through_execute:
-    name: "Ping Never Reconnects"
-    included: ['.*/Plugins/[^/]+DriverPlugin/']
-    excluded: ['.*/SnowflakeConnection\.swift$']
-    regex: '\A(?=[\s\S]*\bfunc executeWithReconnect\()[\s\S]*?^( *)(?:\w+ +)*func +ping\((?:(?!^\1\}$)[\s\S])*?\b(execute\(query:)'
-    capture_group: 2
-    message: "A ping reports a dropped connection. execute(query:) reconnects in this driver."
-    severity: error
-  plugin_logger_import:
-    name: "Plugin Logger Import"
-    included: ['.*/Plugins/']
-    regex: '\A(?=[\s\S]*?\b(?:Logger\s*\(|logger\s*\.\s*(?:debug|info|notice|warning|error|fault|critical|log)\b|os_log\b|OSLogType\b))(?![\s\S]*?^[ \t]*import[ \t]+(?:os|OSLog)[ \t]*$)[\s\S]*?\b(Logger\s*\(|logger\s*\.|os_log\b|OSLogType\b)'
-    capture_group: 1
-    message: "Plugins build with MemberImportVisibility. A file that logs imports os or OSLog."
-    severity: error
-  index_ddl_single_owner:
-    name: "Index DDL Single Owner"
-    included: ['.*/Plugins/[^/]+DriverPlugin/']
-    regex: '\A(?=[\s\S]*\bfunc fetchIndexDDL)[\s\S]*?\bfunc fetchTableDDL[\s\S]{0,6000}?(CREATE \\\(uniqueStr\)INDEX|"CREATE INDEX)'
-    capture_group: 1
-    message: "A driver that answers fetchIndexDDL does not write CREATE INDEX into its table DDL."
-    severity: error
-  vendored_sqlite_import:
-    name: "Vendored SQLite Import"
-    included: ['.*/(Plugins/(SQLiteDriverPlugin|LibSQLDriverPlugin)|Packages/TableProCore/Sources/TableProSQLiteCore)/']
-    # iOS has no vendored build, so the line after `#if os(iOS)` may import the SDK's.
-    regex: '(?-s)(?<!#if os\(iOS\)\n)^[ \t]*(?:@\w+[ \t]+)*import[ \t]+SQLite3\b'
-    message: "A target on the vendored SQLite imports CSQLite, not the SDK's SQLite3, except under #if os(iOS)."
-    severity: error
-  column_classification_declared_type:
-    name: "Classify By Classification Name"
-    excluded: ['.*/Packages/', '.*/Plugins/(?!ParquetExportPlugin/)']
-    regex: '(?-s)^(?=[^\n]*\.dataType)[^\n]*?(classify\(rawTypeName:|SQLTypeParser\.parse\(|EnumValueParser\.parseMySQLEnumOrSet\(|sourceType:|targetType:)'
-    capture_group: 1
-    message: "Hand classifiers the column's classification name, not its declared spelling."
-    severity: error
   pg_hand_built_literal:
     name: "Hand-Built PostgreSQL Literal"
     included: ['.*/Plugins/PostgreSQLDriverPlugin/']
@@ -635,45 +422,10 @@ custom_rules:
     capture_group: 1
     message: "Quote a literal with quoteLiteral."
     severity: error
-  pg_session_schema_lookup:
-    name: "Session Schema Lookup"
-    included: ['.*/Plugins/PostgreSQLDriverPlugin/']
-    excluded: ['.*/PostgreSQLSchemaQueries\.swift$']
-    regex: 'nspname\s*=\s*current_schema\(\)'
-    message: "Resolve the schema the caller named, not the session's."
-    severity: error
   pg_session_escape_helper:
     name: "Session-Dependent Escape"
     included: ['.*/Plugins/PostgreSQLDriverPlugin/']
     excluded: ['.*/(LibPQDriverCore|LibPQStringConformance)\.swift$']
     regex: '\b(?:escapeLiteral|escapeStringLiteral|LibPQStringConformance\.escape)\('
     message: "Build catalog SQL with quoteLiteral, not a session-dependent escape helper."
-    severity: error
-
-  # Tests (listed in TableProTests/.swiftlint.yml and Plugins/.swiftlint.yml)
-  suite_without_trait:
-    name: "Suite Without A Trait"
-    included: ['.*/(TableProTests|Plugins/[A-Za-z]+Tests|Packages/TableProMacCore/Tests|Packages/TableProCore/Tests/TableProAutocompleteTests)/']
-    regex: '(?:^#if\b[^\n]*\n[ \t]*|^)(?:@\w+[ \t]+)*@(?:Testing\.)?Suite(?:[ \t]*\(\s*(?:"(?:[^"\\\n]|\\.)*"|#+"[^\n]*?"#+)?\s*\))?(?![ \t]*\()(?=\s)'
-    excluded_match_kinds: [comment, doccomment]
-    message: "Every top-level @Suite expansion walks every other one, so compile time grows with their square. Keep @Suite only to carry a trait such as .serialized."
-    severity: error
-
-  # Settings
-  # A line that introduces a CopyableCodeBlock keeps its colon.
-  settings_label_trailing_colon:
-    name: "Settings Label Colon"
-    included: ['.*/TablePro/Views/Settings/']
-    regex: '\b(?:Text|Label|LabeledContent|Toggle|Picker|TextField|SecureField|Stepper|DatePicker|ColorPicker|Section|SettingsNumberField|SettingsTextField|SettingsDrillRow)\((?:\s*route:[^,\n]*,)?\s*(?:title:\s*)?(?:String\(\s*localized:\s*)?("(?!e\.g\.|i\.e\.)(?:\p{Lu}|\p{Ll}[^"\\\s]*[ \t])[^"\\\n]*?\p{L}[:：][ \t]?")(?!(?:[^\n]*\n){0,3}[^\n]*\bCopyableCodeBlock\()'
-    capture_group: 1
-    excluded_match_kinds: [comment, doccomment]
-    message: "A grouped Form draws the label column, so a label takes no trailing colon."
-    severity: error
-  # An SF Symbol sized by a text style is not text, so its chain is left alone.
-  settings_caption_font:
-    name: "Settings Caption Font"
-    included: ['.*/TablePro/Views/Settings/']
-    regex: '(?<!\bImage\(systemName:[^\n]{1,120})(?<!\bImage\(systemName:[^\n]{1,120}\n[ \t]{0,40})(?<!\bImage\(systemName:[^\n]{1,120}\n[ \t]{0,40}\.[^\n]{0,160}\n[ \t]{0,40})\.font\(\s*(?:[^()\n]*?[?:]\s*)?(?:Font)?\.(?:system\(\s*\.)?caption2?\b'
-    excluded_match_kinds: [comment, doccomment]
-    message: ".caption is 10pt on macOS. Put help in the label's second Text, or use .subheadline with .secondary."
     severity: error

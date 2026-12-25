@@ -2,6 +2,7 @@ import Foundation
 @testable import TableProFirebaseClient
 @testable import TableProFirebaseCore
 import TableProGoogleCloud
+import TableProWireIO
 import Testing
 
 private func scalars(_ text: String?) -> [UInt32] {
@@ -13,7 +14,7 @@ private func scalars(_ items: [URLQueryItem]) -> [[UInt32]] {
 }
 
 private struct UnusedTransport: GoogleRESTTransport {
-    func send(_ request: GoogleRESTRequest) async throws -> GoogleRESTResponse {
+    func send(_ request: GoogleRESTRequest, limit: JSONReplyLimit?) async throws -> GoogleRESTResponse {
         GoogleRESTResponse(statusCode: 500, body: Data())
     }
 

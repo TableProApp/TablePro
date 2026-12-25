@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 @testable import TablePro
 import TableProPluginKit
 import Testing
@@ -7,6 +8,7 @@ private final class SavePlanDriver: PluginDriverStub, @unchecked Sendable {
     private(set) var executedQueries: [String] = []
     var primaryKeyConstraints: [String: String] = [:]
     var rebuildPlan: PluginColumnReorderPlan?
+    var refusal: String?
     private let hasSchemas: Bool
     private var schema: String?
 
@@ -42,6 +44,8 @@ private final class SavePlanDriver: PluginDriverStub, @unchecked Sendable {
     func generateAddColumnSQL(table: String, column: PluginColumnDefinition) -> String? {
         "ALTER TABLE \(qualified(table)) ADD COLUMN \"\(column.name)\" \(column.dataType)"
     }
+
+    func schemaOperationRefusal(_ operation: PluginSchemaOperation) -> String? { refusal }
 
     func generateModifyPrimaryKeySQL(
         table: String,
@@ -191,6 +195,8 @@ struct StructureSavePlanTests {
         )
         session.changeManager.addForeignKey(foreignKey)
     }
+
+    private static let save = SQLReviewSheet.PrimaryAction(title: "Save Changes", isDestructive: false, work: .immediate {})
 
     private static func stageAColumn(on session: StructureEditingSession) {
         let manager = session.changeManager
@@ -357,6 +363,41 @@ struct StructureSavePlanTests {
             coordinator.toolbarState.previewStatements
                 == ["ALTER TABLE \"reporting\".\"orders\" ADD COLUMN \"notes\" TEXT;"]
         )
+    }
+
+    @Test("A review whose statements can't be built says why, lists no statement and offers no Save")
+    func failedBuildListsNoStatement() async throws {
+        let (connection, _) = Self.inject(type: .postgresql, sessionSchema: "public")
+        defer { Self.tearDown(connection) }
+        let session = TestFixtures.makeStructureSession(
+            connection: connection, database: "shop", schema: "reporting", table: "orders"
+        )
+        let pooled = try await Self.seedPooledDriver(connection, scope: session.scope)
+        pooled.refusal = "Columns are fixed here."
+        Self.stageAColumn(on: session)
+        let coordinator = Self.makeStructureCoordinator(connection, session: session)
+        defer { coordinator.teardown() }
+
+        await session.previewStagedChanges(coordinator: coordinator)
+
+        #expect(coordinator.activeSheet?.id == ActiveSheet.sqlPreview.id)
+        #expect(coordinator.toolbarState.previewStatements.isEmpty)
+        #expect(coordinator.toolbarState.previewFailure == "Columns are fixed here.")
+        let failed = SQLReviewSheet.changeReview(
+            isPresented: .constant(true), state: coordinator.toolbarState, save: Self.save
+        )
+        #expect(failed.primaryAction == nil)
+
+        coordinator.activeSheet = nil
+        pooled.refusal = nil
+        await session.previewStagedChanges(coordinator: coordinator)
+
+        #expect(coordinator.toolbarState.previewStatements.count == 1)
+        #expect(coordinator.toolbarState.previewFailure == nil)
+        let built = SQLReviewSheet.changeReview(
+            isPresented: .constant(true), state: coordinator.toolbarState, save: Self.save
+        )
+        #expect(built.primaryAction != nil)
     }
 
     @Test(

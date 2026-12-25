@@ -5,10 +5,11 @@
 
 import Foundation
 
-// A capped read for a session that cannot cancel: inside the user's transaction block a cancel aborts the block, and
-// a single-connection server takes none. Single-row mode only changes how libpq hands rows over, so the server would
-// still send every row. Through a cursor, FETCH sends the cap's rows and MOVE runs the rest without sending them, so
-// every row's side effects still happen, as they did when the tail was drained.
+// A capped read no cancel may stop: inside the user's transaction block a cancel aborts the block, a single-connection
+// server takes none, and outside a block it rolls back what the statement wrote through a function. Single-row mode
+// only changes how libpq hands rows over, so the server would still send every row. Through a cursor, FETCH sends the
+// cap's rows and MOVE runs the rest without sending them, so every row's side effects still happen, as they did when
+// the tail was drained.
 internal enum LibPQCappedCursorRead {
     enum Scope: Equatable {
         // A savepoint holds the cursor, so a refused DECLARE leaves the user's block as it was.

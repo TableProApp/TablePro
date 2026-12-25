@@ -108,6 +108,15 @@ public sealed class ShellModelTests
     }
 
     [Fact]
+    public void ALastPageReadInPartHasNoNext()
+    {
+        var last = TablePage.First(100).At(100) with { Rows = 10, Total = 150 };
+
+        Assert.False(last.HasNext);
+        Assert.True((TablePage.First(100) with { Rows = 10, Total = 150 }).HasNext);
+    }
+
+    [Fact]
     public void APageTheByteLimitCutGoesOnFromItsFirstRowNotShown()
     {
         var cut = TablePage.First(1000) with { Rows = 600, CutForSize = true };

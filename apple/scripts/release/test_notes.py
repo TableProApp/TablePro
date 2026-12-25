@@ -172,6 +172,23 @@ class WhatsNewTests(unittest.TestCase):
         self.assertEqual(self.out.read_text(encoding="utf-8"),
                          "# TablePro 0.82.0\n\nBeta updates from a signed feed.\n\nPlugins update with the app.\n")
 
+    def test_a_symbol_reaches_the_window_and_nothing_else(self):
+        line = "**Beta updates.** They come from a signed feed."
+        marked = f"{line} <!-- symbol: arrow.down.circle -->"
+        self.changelog.write_text(CHANGELOG.replace("Beta updates from a signed feed.", marked), encoding="utf-8")
+        root = self.changelog.parent
+
+        notes.whats_new("0.82.0", self.changelog, self.out)
+        self.assertIn(marked, self.out.read_text(encoding="utf-8"))
+
+        section = notes.find_section(self.changelog.read_text(encoding="utf-8"), "0.82.0")
+        self.assertEqual(section.lead[0], line)
+        for text in (notes.release_body(root, "0.82.0", None), notes.feed(root, "0.82.0", None),
+                     notes.render_update(section, "TableProApp/TablePro")):
+            self.assertIn(line, text)
+            self.assertNotIn("<!--", text)
+        self.assertEqual(notes.lead(root, "0.82.0").splitlines()[0], "Beta updates. They come from a signed feed.")
+
     def test_no_lead_writes_only_the_heading(self):
         notes.whats_new("0.81.1", self.changelog, self.out)
         self.assertEqual(self.out.read_text(encoding="utf-8"), "# TablePro 0.81.1\n")
@@ -252,42 +269,40 @@ class DocsTests(unittest.TestCase):
     def block(self, version):
         return notes.render_update(notes.find_section(CHANGELOG, version), "TableProApp/TablePro")
 
-    def test_a_block_renames_sections_and_links_credits(self):
+    def test_a_block_is_the_lead_and_a_link_to_the_release(self):
         self.assertEqual(self.block("0.82.0"), "\n".join([
             '<Update label="v0.82.0" description="October 20, 2026">',
             "  Beta updates from a signed feed.",
             "",
             "  Plugins update with the app.",
             "",
-            "  ### New Features",
-            "",
-            "  - Beta channel by [@someone](https://github.com/someone). "
-            "([#3500](https://github.com/TableProApp/TablePro/pull/3500))",
-            "",
-            "  ### Bug Fixes",
-            "",
-            "  - A crash with `#3` and `@MainActor` in code. "
-            "([#3501](https://github.com/TableProApp/TablePro/pull/3501))",
+            "  [All changes in 0.82.0](https://github.com/TableProApp/TablePro/releases/tag/v0.82.0)",
             "</Update>",
         ]))
 
     def test_old_references_become_links(self):
+        section = notes.Section("0.80.0", "2026-10-11", False, ["Old lead. (#3353 by @RaffeYang)"], [])
         self.assertIn(
-            "  - Old entry. ([#3353](https://github.com/TableProApp/TablePro/issues/3353) by "
+            "  Old lead. ([#3353](https://github.com/TableProApp/TablePro/issues/3353) by "
             "[@RaffeYang](https://github.com/RaffeYang))",
-            self.block("0.81.0"),
+            notes.render_update(section, "TableProApp/TablePro"),
         )
 
+    def test_a_version_without_a_lead_is_only_its_link(self):
+        self.assertEqual(self.block("0.81.1"), "\n".join([
+            '<Update label="v0.81.1" description="October 5, 2026">',
+            "  [All changes in 0.81.1](https://github.com/TableProApp/TablePro/releases/tag/v0.81.1)",
+            "</Update>",
+        ]))
+
     def test_mdx_syntax_outside_code_is_escaped(self):
-        section = notes.Section("0.80.0", "2026-10-11", False, [], [
-            "### Changed",
-            "",
-            '- "{1 keys}" for one key, and `{1 keys}` or `<pane>` in code.',
-            "- tablepro://settings/<pane> links.",
-        ])
+        section = notes.Section("0.80.0", "2026-10-11", False, [
+            '"{1 keys}" for one key, and `{1 keys}` or `<pane>` in code.',
+            "tablepro://settings/<pane> links.",
+        ], [])
         block = notes.render_update(section, "TableProApp/TablePro")
-        self.assertIn('  - "\\{1 keys\\}" for one key, and `{1 keys}` or `<pane>` in code.', block)
-        self.assertIn("  - tablepro://settings/\\<pane> links.", block)
+        self.assertIn('  "\\{1 keys\\}" for one key, and `{1 keys}` or `<pane>` in code.', block)
+        self.assertIn("  tablepro://settings/\\<pane> links.", block)
 
     def test_the_date_has_no_leading_zero(self):
         self.assertEqual(notes.docs_date("2026-10-05"), "October 5, 2026")

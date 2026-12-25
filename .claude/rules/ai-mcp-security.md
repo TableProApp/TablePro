@@ -5,11 +5,11 @@ paths:
   - "apple/Packages/TableProMacCore/Sources/TableProMCP/**/*"
 ---
 
-# AI and MCP
+# AI and MCP access
 
-This path decides what a model, a tool call or a paired client may do with the user's databases and credentials.
+This code decides what a model or a paired client can do with someone's databases.
 
-- **Preserve** provider disclosures, tool authorization, Safe Mode and confirmation state, token scope, connection allowlists, query limits, timeouts and audit logging. Read-only stays the default, and a destructive operation stays behind an explicit confirmation.
-- **Widening any of them is the change itself**, never a side effect: state in the PR what a user or a paired client can now do that it could not before.
-- **Run a security review of the diff** before committing any change to authorization, scope, allowlists or a destructive operation.
-- **Update the matching page under `../tablepro-docs/developers/` in a paired pull request**; external clients are written against it.
+- Keep the checks that are there: provider disclosure, tool approval, Safe Mode, token scope, connection allowlists, query limits, timeouts and the activity log. Read-only is the default, and a destructive action asks first.
+- If your change lets a client do more than before, say exactly what in the pull request.
+- Run a security review of the diff when it touches any of these.
+- External clients are built against the pages in the docs repo's `developers/` folder. Update them in a paired pull request.

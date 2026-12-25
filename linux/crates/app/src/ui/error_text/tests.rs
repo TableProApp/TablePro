@@ -663,7 +663,10 @@ fn a_tls_failure_with_no_sentence_of_its_own_hides_the_librarys_text() {
     });
 
     assert_eq!(other, "The secure connection failed.");
-    assert_eq!(rejected, "The server ended the secure handshake.");
+    assert_eq!(
+        rejected,
+        "The server ended the secure handshake. It may require a client certificate."
+    );
 }
 
 #[test]
@@ -827,8 +830,8 @@ fn a_refused_character_set_change_says_which_one() {
     let table = build_error_text(&BuildDdlError::Unsupported(DdlOperation::AlterTableOptions));
     let column = build_error_text(&BuildDdlError::Unsupported(DdlOperation::AlterColumnCollation));
 
-    assert!(table.contains("table's character set"), "{table}");
-    assert!(column.contains("column's character set"), "{column}");
+    assert!(table.contains("table’s character set"), "{table}");
+    assert!(column.contains("column’s character set"), "{column}");
 }
 
 #[test]
@@ -843,7 +846,7 @@ fn a_column_change_beside_a_convert_says_to_save_it_first() {
 
     assert_eq!(
         text,
-        "Column email can't be changed this way. Save column and primary key changes before converting existing \
+        "Column email can’t be changed this way. Save column and primary key changes before converting existing \
          columns."
     );
 }

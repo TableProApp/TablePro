@@ -91,7 +91,7 @@ internal struct CompareApplySheetView: View {
         guard count != 1 else {
             return String(format: String(localized: "Apply 1 statement to %@?"), targetName)
         }
-        return String(format: String(localized: "Apply %1$d statements to %2$@?"), count, targetName)
+        return String.localizedStringWithFormat(String(localized: "Apply %1$d statements to %2$@?"), count, targetName)
     }
 
     private var targetName: String {
@@ -181,8 +181,8 @@ internal struct CompareApplySheetView: View {
         guard count != 1 else {
             return String(localized: "1 statement would destroy data. Allow it or exclude it before applying.")
         }
-        return String(
-            format: String(localized: "%d statements would destroy data. Allow them or exclude them before applying."),
+        return String.localizedStringWithFormat(
+            String(localized: "%d statements would destroy data. Allow them or exclude them before applying."),
             count
         )
     }
@@ -211,6 +211,12 @@ internal struct CompareApplySheetView: View {
                 Spacer(minLength: 0)
             }
 
+            if result.isUnconfirmed {
+                noticeLabel(
+                    CompareSyncSession.unconfirmedRunMessage(result),
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+            }
             if result.rollbackLeftWritesInPlace {
                 noticeLabel(
                     String(
@@ -222,6 +228,8 @@ internal struct CompareApplySheetView: View {
                     ),
                     systemImage: "exclamationmark.triangle.fill"
                 )
+            } else if result.isUnconfirmed {
+                EmptyView()
             } else if result.rolledBack {
                 noticeLabel(
                     String(format: String(localized: "The run was rolled back. %@ is unchanged."), targetName),
@@ -329,6 +337,7 @@ internal struct CompareApplySheetView: View {
                     }
                 }
                 .listStyle(.inset)
+                .accessibilityLabel(String(localized: "Warnings"))
             }
         }
     }

@@ -82,6 +82,43 @@ struct ObjectSourceLoaderTests {
         #expect(driver.recordedCalls == [fetchCall, fetchCall])
     }
 
+    // The old text used to stay with nothing said, so a reload that failed looked like one that worked.
+    @Test("A failed reload keeps the source and says why, until a reload lands")
+    func failedReloadKeepsSourceAndSaysWhy() async {
+        let driver = SourceDefinitionStubDriver()
+        driver.routineDDL["total"] = .success(definition)
+        let (loader, _) = makeLoader(driver)
+        await loader.load()
+        #expect(loader.reloadFailure == nil)
+
+        driver.routineDDL["total"] = .failure(DefinitionReadStubError(message: "server unreachable"))
+        await loader.load(isRefresh: true)
+
+        #expect(isLoaded(loader))
+        #expect(loader.source == definition)
+        #expect(loader.reloadFailure?.contains("server unreachable") == true)
+
+        driver.routineDDL["total"] = .success(definition)
+        await loader.load(isRefresh: true)
+
+        #expect(loader.source == definition)
+        #expect(loader.reloadFailure == nil)
+    }
+
+    @Test("A cancelled reload is not reported as a failure")
+    func cancelledReloadIsQuiet() async {
+        let driver = SourceDefinitionStubDriver()
+        driver.routineDDL["total"] = .success(definition)
+        let (loader, metadata) = makeLoader(driver)
+        await loader.load()
+
+        metadata.cancelsNextRead = true
+        await loader.load(isRefresh: true)
+
+        #expect(loader.source == definition)
+        #expect(loader.reloadFailure == nil)
+    }
+
     @Test("A failed load is retried on the next appearance")
     func failedLoadIsRetried() async {
         let driver = SourceDefinitionStubDriver()

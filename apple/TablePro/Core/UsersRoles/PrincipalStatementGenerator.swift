@@ -49,7 +49,8 @@ struct PrincipalStatementGenerator {
             steps: try steps(changes: changes),
             statements: try maskedStatements(changes: changes),
             editorScript: try editorScript(changes: changes),
-            baseline: baseline
+            // Read beside the statements, so the save finds out when what they were generated from moved.
+            baseline: baseline.keepingRevokeBases(from: driver)
         )
     }
 
@@ -122,8 +123,12 @@ struct PrincipalStatementGenerator {
         var statements: [SchemaStatement] = []
 
         if !changeSet.grantsToRemove.isEmpty {
+            let revokes = driver.generateRevokeSQL(changeSet: changeSet)
+            if revokes == nil, let reason = driver.revokeRefusal(changeSet: changeSet) {
+                throw DatabaseError.queryFailed(reason)
+            }
             statements += try wrap(
-                driver.generateRevokeSQL(changeSet: changeSet),
+                revokes,
                 description: String(
                     format: String(localized: "Revoke privileges from %@"),
                     changeSet.principal.displayName
@@ -132,8 +137,12 @@ struct PrincipalStatementGenerator {
             )
         }
         if !changeSet.grantsToAdd.isEmpty {
+            let grants = driver.generateGrantSQL(changeSet: changeSet)
+            if grants == nil, let reason = driver.grantRefusal(changeSet: changeSet) {
+                throw DatabaseError.queryFailed(reason)
+            }
             statements += try wrap(
-                driver.generateGrantSQL(changeSet: changeSet),
+                grants,
                 description: String(
                     format: String(localized: "Grant privileges to %@"),
                     changeSet.principal.displayName

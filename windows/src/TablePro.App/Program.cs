@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Graphics;
 
 namespace TablePro.App;
 
@@ -29,6 +30,7 @@ internal static class Program
         Application.Start(_ =>
         {
             var queue = DispatcherQueue.GetForCurrentThread();
+            queue.WatchShutdown();
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
             var app = new App();
             current = Listen(app, queue);

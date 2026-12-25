@@ -251,6 +251,8 @@ protocol DatabaseDriver: AnyObject, Sendable {
     func generateDropTriggerSQL(name: String, table: String, schema: String?) -> String?
     var triggerEditUsesReplace: Bool { get }
     var supportsTransactionalDDL: Bool { get }
+    // False where a function and a procedure of one name are two objects, as on MySQL.
+    var routinesShareOneNamespace: Bool { get }
 
     var unsupportedStructureColumnFields: Set<StructureColumnField> { get }
     var unsupportedIndexTypes: Set<String> { get }
@@ -505,6 +507,12 @@ protocol DatabaseDriver: AnyObject, Sendable {
     /// transaction over one the user already has open on the same session.
     func sessionTransactionState() async -> PluginSessionTransactionState
 
+    // What the session holds that its statements' text does not show, which a reconnect reports as lost.
+    var sessionHeldState: PluginSessionHeldState { get }
+
+    // What the startup commands left, which every new session gets again, is no loss.
+    func startupCommandsFinished()
+
     /// Reads and consumes what the session printed on the server since the last read.
     func fetchServerOutput() async throws -> PluginServerOutput
 
@@ -639,6 +647,17 @@ extension DatabaseDriver {
     func readOnlyRunContext(safeModeIsReadOnly: Bool) -> PluginStatementContext? {
         guard safeModeIsReadOnly, enforcesReadOnlyMode else { return nil }
         return PluginStatementContext(enforcesReadOnly: true)
+    }
+
+    // What a grid tab's own read carries: Read-Only's context when it applies, and the tab it fills, so a driver that
+    // pages per browse moves only that tab's pages. Nil for a read that is neither, which keeps the calls it always made.
+    func runContext(safeModeIsReadOnly: Bool, filling browse: UUID?) -> PluginStatementContext? {
+        var context = readOnlyRunContext(safeModeIsReadOnly: safeModeIsReadOnly)
+        if let browse {
+            context = context ?? PluginStatementContext()
+            context?.browse = browse
+        }
+        return context
     }
 
     func executeRead(query: String) async throws -> QueryResult {
@@ -785,6 +804,10 @@ extension DatabaseDriver {
 
     func sessionTransactionState() async -> PluginSessionTransactionState { .unknown }
 
+    var sessionHeldState: PluginSessionHeldState { [] }
+
+    func startupCommandsFinished() {}
+
     func fetchServerOutput() async throws -> PluginServerOutput { .none }
 
     func quoteIdentifier(_ name: String) -> String {
@@ -825,6 +848,7 @@ extension DatabaseDriver {
     func generateDropTriggerSQL(name: String, table: String, schema: String?) -> String? { nil }
     var triggerEditUsesReplace: Bool { false }
     var supportsTransactionalDDL: Bool { false }
+    var routinesShareOneNamespace: Bool { true }
 
     var unsupportedStructureColumnFields: Set<StructureColumnField> { [] }
     var unsupportedIndexTypes: Set<String> { [] }

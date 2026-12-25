@@ -97,51 +97,6 @@ extension MainContentView {
         )
     }
 
-    func handleTableSelectionChange(
-        from oldTables: Set<DatabaseTreeTableRef>, to newTables: Set<DatabaseTreeTableRef>
-    ) {
-        let action = TableSelectionAction.resolve(
-            oldTables: oldTables,
-            newTables: newTables,
-            selectedRowCount: coordinator.windowSidebarState.selectedRowCount
-        )
-
-        guard case .navigate(let ref) = action else {
-            return
-        }
-        let table = ref.table
-
-        guard coordinator.isKeyWindow else {
-            return
-        }
-
-        let result = SidebarNavigationResult.resolve(
-            clickedTableName: table.name,
-            currentTabTableName: tabManager.selectedTab?.tableContext.tableName,
-            hasExistingTabs: !tabManager.tabs.isEmpty,
-            isActiveTabReusable: coordinator.isActiveTabReusable
-        )
-
-        MainContentView.lifecycleLogger.debug(
-            """
-            [tableload] sidebarSelection table=\(table.name, privacy: .private(mask: .hash)) \
-            decision=\(String(describing: result), privacy: .public) \
-            currentTab=\(tabManager.selectedTab?.tableContext.tableName ?? "none", privacy: .private(mask: .hash)) \
-            isExecuting=\(coordinator.tabExecution.isAnyExecuting)
-            """
-        )
-
-        switch result {
-        case .skip:
-            return
-        case .reuseActiveTab:
-            coordinator.selectedTabGridModel?.clearSelection()
-            coordinator.openTableTab(table, schema: ref.qualifyingSchema)
-        case .openNewTab:
-            coordinator.openTableTab(table, schema: ref.qualifyingSchema)
-        }
-    }
-
     // MARK: - Sidebar Edit Handling
 
     func updateSidebarEditState() {

@@ -10,40 +10,20 @@ import TableProTLSClientIdentity
 
 internal struct LibPQConnectTimeout: Equatable, Sendable {
     static let defaultMilliseconds = 10_000
-    static let maximumMilliseconds = 3_600_000
+    static let maximumMilliseconds = PluginConnectTimeout.maximumMilliseconds
 
     let milliseconds: Int
 
     init(additionalFields: [String: String]) {
-        milliseconds = Self.resolve(additionalFields: additionalFields)
+        milliseconds = PluginConnectTimeout.milliseconds(in: additionalFields, default: Self.defaultMilliseconds)
     }
 
     init(milliseconds: Int) {
-        self.milliseconds = min(max(milliseconds, 1), Self.maximumMilliseconds)
+        self.milliseconds = PluginConnectTimeout.clamped(milliseconds)
     }
 
     var nativeSeconds: Int {
         (milliseconds + 999) / 1_000
-    }
-
-    private static func resolve(additionalFields: [String: String]) -> Int {
-        if let rawMilliseconds = additionalFields["connectTimeoutMilliseconds"],
-           let parsedMilliseconds = Int64(rawMilliseconds.trimmingCharacters(in: .whitespaces)) {
-            return clamp(parsedMilliseconds)
-        }
-        if let rawSeconds = additionalFields["connectTimeoutSeconds"],
-           let parsedSeconds = Int64(rawSeconds.trimmingCharacters(in: .whitespaces)) {
-            let multiplied = parsedSeconds.multipliedReportingOverflow(by: 1_000)
-            let milliseconds = multiplied.overflow
-                ? (parsedSeconds < 0 ? Int64.min : Int64.max)
-                : multiplied.partialValue
-            return clamp(milliseconds)
-        }
-        return defaultMilliseconds
-    }
-
-    private static func clamp(_ milliseconds: Int64) -> Int {
-        Int(min(max(milliseconds, 1), Int64(maximumMilliseconds)))
     }
 }
 

@@ -94,7 +94,9 @@ targetTemplates:
       - Plugins/Shared/PluginConnectTimeout.swift
       - Plugins/Shared/PluginQueryTimeout.swift
       - Plugins/Shared/PluginURLSessionTaskBox.swift
+      - Plugins/Shared/PluginURLSessionTaskRegistry.swift
       - Plugins/Shared/PluginRedirectRefusingDelegate.swift
+      - Plugins/Shared/PluginServerTrustDelegate.swift
       - Plugins/Shared/PluginNameSpellings.swift
       - Plugins/Shared/PluginRowBatcher.swift
       - Plugins/Shared/PluginStatementTickets.swift
@@ -778,7 +780,7 @@ targets:
       principalClass: SQLExportPlugin
     dependencies:
       - package: TableProCore
-        product: TableProGzip
+        products: [TableProGzip, TableProMSSQLCore]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.TablePro.SQLExportPlugin
@@ -885,15 +887,23 @@ targets:
       - TablePro/Core/RemoteSQLite/RemoteSQLiteWire.swift
     dependencies:
       - package: TableProCore
-        products: [TableProGzip, TableProSQLGrammar, TableProTestSupport]
+        products: [TableProGzip, TableProMSSQLCore, TableProSQLGrammar, TableProTestSupport]
 
+  # Also holds the tests of the HTTP code the registry-only drivers share, since those have no test target.
   ClickHouseDriverTests:
     templates: [PluginTests, ClickHouseLinkage]
     templateAttributes:
       folder: ClickHouseDriverPlugin
+    sources:
+      - Plugins/SharedHTTP
+      - Plugins/SharedTLS
     dependencies:
       - package: TableProCore
         product: TableProTestSupport
+      - package: TableProCore
+        product: TableProTLSTestFixtures
+      - package: TableProCore
+        product: TableProHTTP
 
   # The eleven bundled format plugins in one bundle: none links a C library, and no two declare the
   # same top-level name. SQLiteLinkage is for the round-trip tests, which need the SQLite the driver ships.
@@ -941,7 +951,7 @@ targets:
     dependencies:
       - target: TableProPluginKit
       - package: TableProCore
-        products: [TableProJavaScriptText, TableProGzip, TableProNumberFormatting, TableProTabularIO]
+        products: [TableProJavaScriptText, TableProGzip, TableProMSSQLCore, TableProNumberFormatting, TableProTabularIO]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -1029,6 +1039,8 @@ targets:
     templateAttributes:
       folder: CloudflareD1DriverPlugin
       principalClass: CloudflareD1Plugin
+    sources:
+      - Plugins/SharedHTTP
     dependencies:
       - package: TableProCore
         product: TableProSQLGrammar
@@ -1042,7 +1054,7 @@ targets:
       principalClass: CloudflareR2SQLPlugin
     dependencies:
       - package: TableProCore
-        products: [TableProR2SQLCore, TableProSQLGrammar]
+        products: [TableProR2SQLCore, TableProSQLGrammar, TableProWireIO]
 
   DuckDBDriver:
     templates: [DriverPlugin]
@@ -1084,7 +1096,7 @@ targets:
       principalClass: DamengPlugin
     dependencies:
       - package: TableProCore
-        products: [TableProDamengCore, TableProTLSClientIdentity]
+        products: [TableProDamengCore, TableProSQLGrammar, TableProTLSClientIdentity]
     settings:
       base:
         HEADER_SEARCH_PATHS:
@@ -1117,13 +1129,22 @@ targets:
     templateAttributes:
       folder: ElasticsearchDriverPlugin
       principalClass: ElasticsearchPlugin
+    sources:
+      - Plugins/SharedHTTP
+      - Plugins/SharedTLS
     dependencies:
+      - package: TableProCore
+        product: TableProHTTP
+      - package: TableProCore
+        product: TableProWireIO
       - package: TableProCore
         product: TableProElasticsearchCore
       - package: TableProCore
         product: TableProNumberFormatting
       - package: TableProCore
         product: TableProDocumentPath
+      - package: TableProCore
+        product: TableProTLSClientIdentity
 
   EtcdDriverPlugin:
     templates: [DriverPlugin]
@@ -1187,6 +1208,7 @@ targets:
       folder: LibSQLDriverPlugin
       principalClass: LibSQLPlugin
     sources:
+      - Plugins/SharedHTTP
       - Plugins/SharedSpill
     dependencies:
       - package: TableProCore
@@ -1331,9 +1353,13 @@ targets:
     templateAttributes:
       folder: SurrealDBDriverPlugin
       principalClass: SurrealDBPlugin
+    sources:
+      - Plugins/SharedTLS
     dependencies:
       - package: TableProCore
         product: TableProNumberFormatting
+      - package: TableProCore
+        product: TableProTLSClientIdentity
 
   TeradataDriver:
     templates: [DriverPlugin]
@@ -1360,11 +1386,20 @@ targets:
     templateAttributes:
       folder: TypesenseDriverPlugin
       principalClass: TypesensePlugin
+    sources:
+      - Plugins/SharedHTTP
+      - Plugins/SharedTLS
     dependencies:
+      - package: TableProCore
+        product: TableProHTTP
+      - package: TableProCore
+        product: TableProWireIO
       - package: TableProCore
         product: TableProNumberFormatting
       - package: TableProCore
         product: TableProDocumentPath
+      - package: TableProCore
+        product: TableProTLSClientIdentity
 
   BigtableDriverPlugin:
     templates: [DriverPlugin]
@@ -1386,6 +1421,8 @@ targets:
       principalClass: FirebasePlugin
     dependencies:
       - package: TableProCore
+        product: TableProWireIO
+      - package: TableProCore
         product: TableProGoogleCloud
       - package: TableProCore
         product: TableProFirebaseCore
@@ -1399,7 +1436,11 @@ targets:
     templateAttributes:
       folder: QdrantDriverPlugin
       principalClass: QdrantPlugin
+    sources:
+      - Plugins/SharedHTTP
     dependencies:
+      - package: TableProCore
+        product: TableProWireIO
       - package: TableProCore
         product: TableProQdrantCore
       - package: TableProCore
@@ -1414,20 +1455,28 @@ targets:
     templateAttributes:
       folder: WeaviateDriverPlugin
       principalClass: WeaviatePlugin
+    sources:
+      - Plugins/SharedTLS
     dependencies:
       - package: TableProCore
         product: TableProWeaviateCore
       - package: TableProCore
         product: TableProWeaviateClient
+      - package: TableProCore
+        product: TableProTLSClientIdentity
 
   InfluxDBDriverPlugin:
     templates: [DriverPlugin]
     templateAttributes:
       folder: InfluxDBDriverPlugin
       principalClass: InfluxDBPlugin
+    sources:
+      - Plugins/SharedTLS
     dependencies:
       - package: TableProCore
         product: TableProInfluxDBCore
+      - package: TableProCore
+        product: TableProTLSClientIdentity
 
 # Every plugin is in exactly one of BundledPlugins (embedded in the app) and RegistryPlugins (each
 # release publishes it); scripts/ci/check-plugin-manifest.py enforces it. AllPlugins compiles both.

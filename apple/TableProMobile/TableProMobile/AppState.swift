@@ -322,7 +322,7 @@ final class AppState {
     // The widget, Spotlight and the Shortcuts parameters show the active project, like the list.
     private func publishLibrary() {
         guard loadStatus == .ready else { return }
-        libraryPublisher.publish(scopedConnections)
+        libraryPublisher.publish(scopedConnections, favoritesOrder: libraryPreferences.favoritesOrder)
     }
 
     @discardableResult
@@ -823,6 +823,7 @@ final class AppState {
         let known = Set(previousOrder)
         let added = connections.map(\.id).filter { ids.contains($0) && !known.contains($0) }
         libraryPreferences.setFavoritesOrder(previousOrder + added)
+        publishLibrary()
     }
 
     // The list shows one project and the saved order holds every project's, so the new order is merged in.
@@ -832,6 +833,7 @@ final class AppState {
             scoped: orderedIds,
             reorderedTo: orderedIds
         ))
+        publishLibrary()
     }
 
     // The record as stored now, which another window or device can have changed since the list showed it, so the

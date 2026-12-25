@@ -323,7 +323,7 @@ internal final class EtcdHttpClient: @unchecked Sendable {
     private let lock = NSLock()
     private var session: URLSession?
     private var sessionGeneration: UInt64 = 0
-    private var activeQueryTasks: [ObjectIdentifier: URLSessionDataTask] = [:]
+    private let activeRequests = PluginURLSessionTaskRegistry()
     private var authToken: String?
     private var authTask: Task<Void, Error>?
     private var apiPrefix = "v3"
@@ -382,7 +382,7 @@ internal final class EtcdHttpClient: @unchecked Sendable {
         switch tlsMode {
         case "Required":
             // The form labels this mode "Required (skip verify)".
-            delegate = InsecureTlsDelegate()
+            delegate = PluginServerTrustDelegate(skipsVerification: true, serverTrust: nil)
         default:
             delegate = try verifyingDelegate(tlsMode: tlsMode) ?? PluginRedirectRefusingDelegate()
         }
@@ -458,7 +458,6 @@ internal final class EtcdHttpClient: @unchecked Sendable {
     }
 
     func disconnect() {
-        let pending = takeActiveQueryTasks()
         lock.lock()
         sessionGeneration &+= 1
         authTask?.cancel()
@@ -469,9 +468,7 @@ internal final class EtcdHttpClient: @unchecked Sendable {
         apiPrefix = "v3"
         connectDeadline = nil
         lock.unlock()
-        for task in pending {
-            task.cancel()
-        }
+        activeRequests.cancelAll()
     }
 
     func ping() async throws {
@@ -667,8 +664,10 @@ internal final class EtcdHttpClient: @unchecked Sendable {
         request: URLRequest,
         timeout: TimeInterval
     ) async throws -> (data: Data, httpStatus: Int?) {
-        try await withThrowingTaskGroup(of: (data: Data, httpStatus: Int?)?.self) { group in
-            let handle = TaskHandle()
+        let box = PluginURLSessionTaskBox()
+        activeRequests.add(box)
+        defer { activeRequests.remove(box) }
+        return try await withThrowingTaskGroup(of: (data: Data, httpStatus: Int?)?.self) { group in
             let generation = try lock.withLock { () -> UInt64 in
                 guard session != nil else { throw EtcdError.notConnected }
                 return sessionGeneration
@@ -681,7 +680,7 @@ internal final class EtcdHttpClient: @unchecked Sendable {
                             return nil
                         }
                         return currentSession.dataTask(with: request) { data, response, error in
-                            self.releaseActiveQueryTask(handle.task)
+                            box.finish()
                             let status = (response as? HTTPURLResponse)?.statusCode
                             if let error {
                                 if (error as? URLError)?.code == .cancelled {
@@ -698,15 +697,14 @@ internal final class EtcdHttpClient: @unchecked Sendable {
                         continuation.resume(throwing: EtcdError.notConnected)
                         return
                     }
-                    self.registerActiveQueryTask(task)
-                    handle.adopt(task)
+                    box.set(task)
                     task.resume()
                 }
             }
 
             group.addTask {
                 try await Task.sleep(nanoseconds: Self.nanoseconds(from: timeout))
-                handle.cancel()
+                box.cancel()
                 return nil
             }
 
@@ -778,9 +776,7 @@ internal final class EtcdHttpClient: @unchecked Sendable {
     // MARK: - Cancellation
 
     func cancelCurrentRequest() {
-        for task in takeActiveQueryTasks() {
-            task.cancel()
-        }
+        activeRequests.cancelAll()
     }
 
     // MARK: - Internal Transport
@@ -884,7 +880,9 @@ internal final class EtcdHttpClient: @unchecked Sendable {
             guard session != nil else { throw EtcdError.notConnected }
             return sessionGeneration
         }
-        let handle = TaskHandle()
+        let box = PluginURLSessionTaskBox()
+        if cancellable { activeRequests.add(box) }
+        defer { activeRequests.remove(box) }
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Data, URLResponse), Error>) in
@@ -895,9 +893,7 @@ internal final class EtcdHttpClient: @unchecked Sendable {
                     return
                 }
                 let task = currentSession.dataTask(with: request) { data, response, error in
-                    if cancellable {
-                        self.releaseActiveQueryTask(handle.task)
-                    }
+                    box.finish()
                     if let error {
                         continuation.resume(throwing: error)
                         return
@@ -910,33 +906,13 @@ internal final class EtcdHttpClient: @unchecked Sendable {
                     }
                     continuation.resume(returning: (data, response))
                 }
-                if cancellable {
-                    self.activeQueryTasks[ObjectIdentifier(task)] = task
-                }
                 self.lock.unlock()
 
-                handle.adopt(task)
+                box.set(task)
                 task.resume()
             }
         } onCancel: {
-            handle.cancel()
-        }
-    }
-
-    private func registerActiveQueryTask(_ task: URLSessionDataTask) {
-        lock.withLock { activeQueryTasks[ObjectIdentifier(task)] = task }
-    }
-
-    private func releaseActiveQueryTask(_ task: URLSessionDataTask?) {
-        guard let task else { return }
-        lock.withLock { activeQueryTasks.removeValue(forKey: ObjectIdentifier(task)) }
-    }
-
-    private func takeActiveQueryTasks() -> [URLSessionDataTask] {
-        lock.withLock { () -> [URLSessionDataTask] in
-            let pending = Array(activeQueryTasks.values)
-            activeQueryTasks.removeAll()
-            return pending
+            box.cancel()
         }
     }
 
@@ -1036,49 +1012,7 @@ internal final class EtcdHttpClient: @unchecked Sendable {
         UInt64(watchWindow(seconds) * 1_000_000_000)
     }
 
-    private final class TaskHandle: @unchecked Sendable {
-        private let lock = NSLock()
-        private var storedTask: URLSessionDataTask?
-        private var cancelRequested = false
-
-        var task: URLSessionDataTask? {
-            lock.withLock { storedTask }
-        }
-
-        func adopt(_ task: URLSessionDataTask) {
-            let alreadyCancelled = lock.withLock { () -> Bool in
-                storedTask = task
-                return cancelRequested
-            }
-            guard alreadyCancelled else { return }
-            task.cancel()
-        }
-
-        func cancel() {
-            let pending = lock.withLock { () -> URLSessionDataTask? in
-                cancelRequested = true
-                return storedTask
-            }
-            pending?.cancel()
-        }
-    }
-
     // MARK: - TLS Delegates
-
-    private final class InsecureTlsDelegate: PluginRedirectRefusingDelegate {
-        func urlSession(
-            _ session: URLSession,
-            didReceive challenge: URLAuthenticationChallenge,
-            completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-        ) {
-            if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-               let serverTrust = challenge.protectionSpace.serverTrust {
-                completionHandler(.useCredential, URLCredential(trust: serverTrust))
-            } else {
-                completionHandler(.performDefaultHandling, nil)
-            }
-        }
-    }
 
     private final class EtcdTlsDelegate: PluginRedirectRefusingDelegate {
         private let serverTrust: EtcdServerTrust

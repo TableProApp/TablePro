@@ -100,22 +100,22 @@ struct AppHostSettingsStoresTests {
         let harness = try Harness()
         #expect(try harness.stores.documents() == HostSettingsDocuments())
 
-        harness.manager.tabs = TabSettings(enablePreviewTabs: false)
+        harness.manager.tabs = TabSettings(tableClickAction: .selectOnly)
 
         let documents = try harness.stores.documents().readable
         #expect(Set(documents.keys) == ["tabs"])
-        #expect(try Self.object(documents["tabs"])["enablePreviewTabs"] as? Bool == false)
+        #expect(try Self.object(documents["tabs"])["tableClickAction"] as? String == "selectOnly")
     }
 
     @Test("A pulled preferences category takes effect through Settings")
     func pulledPreferencesApply() throws {
         let harness = try Harness()
 
-        let written = try harness.stores.write(Data(#"{"enablePreviewTabs":false}"#.utf8), for: "tabs")
+        let written = try harness.stores.write(Data(#"{"tableClickAction":"selectOnly"}"#.utf8), for: "tabs")
 
         #expect(written == .written)
-        #expect(harness.manager.tabs.enablePreviewTabs == false)
-        #expect(harness.storage.loadTabs().enablePreviewTabs == false)
+        #expect(harness.manager.tabs.tableClickAction == .selectOnly)
+        #expect(harness.storage.loadTabs().tableClickAction == .selectOnly)
     }
 
     @Test("Two commands pulled under one name are told apart, and the rename goes up")
@@ -198,12 +198,12 @@ struct AppHostSettingsStoresTests {
         let harness = try Harness()
         let catalog = harness.catalog()
 
-        try catalog.apply("tabs", document: Data(#"{"enablePreviewTabs":false,"newerOption":3}"#.utf8))
+        try catalog.apply("tabs", document: Data(#"{"tableClickAction":"selectOnly","newerOption":3}"#.utf8))
 
-        #expect(harness.manager.tabs.enablePreviewTabs == false)
+        #expect(harness.manager.tabs.tableClickAction == .selectOnly)
         let reported = try Self.object(try catalog.categories().readable["tabs"])
         #expect(reported["newerOption"] as? Int == 3)
-        #expect(reported["enablePreviewTabs"] as? Bool == false)
+        #expect(reported["tableClickAction"] as? String == "selectOnly")
     }
 
     @Test("A damaged column layout file fails the read, and a pull never writes over it")
@@ -269,7 +269,7 @@ struct AppHostSettingsStoresTests {
     func unreadableSlashCommandsAreReportedApart() throws {
         let harness = try Harness()
         harness.slashCommandDefaults.set(Data("not json".utf8), forKey: "ai.customSlashCommands.v1")
-        harness.manager.tabs = TabSettings(enablePreviewTabs: false)
+        harness.manager.tabs = TabSettings(tableClickAction: .selectOnly)
 
         let documents = try harness.stores.documents()
 
@@ -322,13 +322,13 @@ struct AppHostSettingsStoresTests {
         let harness = try Harness()
         let catalog = harness.catalog()
 
-        try catalog.apply("tabs", document: Data(#"{"enablePreviewTabs":true,"newerOption":3}"#.utf8))
-        harness.manager.tabs = TabSettings(enablePreviewTabs: false)
+        try catalog.apply("tabs", document: Data(#"{"tableClickAction":"openInNewTab","newerOption":3}"#.utf8))
+        harness.manager.tabs = TabSettings(tableClickAction: .selectOnly)
 
         #expect(harness.storage.storedData(forCategory: "tabs") != nil)
         let reported = try Self.object(try catalog.categories().readable["tabs"])
         #expect(reported["newerOption"] as? Int == 3)
-        #expect(reported["enablePreviewTabs"] as? Bool == false)
+        #expect(reported["tableClickAction"] as? String == "selectOnly")
     }
 
     @Test("A pulled deletion of a theme a newer build wrote moves its file to the Trash")

@@ -16,6 +16,9 @@ internal enum RunningWorkKind: Sendable, Hashable {
     case agentReply
     case compareRun
     case compareApply
+    case terminalProgram
+    case sshShell
+    case maintenance
 }
 
 internal struct RunningWork: Identifiable {
@@ -53,6 +56,8 @@ internal struct RunningWork: Identifiable {
 internal enum RunningWorkScope: Equatable {
     case app
     case connection(UUID)
+    // Closing a connection also closes the tabs its windows hold, a local shell's among them; a disconnect leaves those.
+    case closingConnection(UUID, windowIds: Set<UUID>)
     case window(ids: Set<UUID>, connectionIds: Set<UUID>)
     case tabs(Set<UUID>)
     case items(Set<UUID>)
@@ -63,6 +68,8 @@ internal enum RunningWorkScope: Equatable {
             return true
         case .connection(let connectionId):
             return work.connectionIds.contains(connectionId)
+        case .closingConnection(let connectionId, let windowIds):
+            return work.connectionIds.contains(connectionId) || work.windowId.map(windowIds.contains) ?? false
         case .window(let windowIds, let connectionIds):
             if let workWindow = work.windowId { return windowIds.contains(workWindow) }
             return !work.connectionIds.isDisjoint(with: connectionIds)

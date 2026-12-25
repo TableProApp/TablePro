@@ -1,0 +1,205 @@
+use std::sync::Arc;
+
+use secrecy::SecretString;
+use tablepro_core::credentials::{SecretKind, SecretLookup, SecretVault};
+use tablepro_session::runtime::Tasks;
+use tablepro_storage::{ConnectionStore, SavedConnection, SecretOwner, english_secret_label};
+use uuid::Uuid;
+
+use super::{ConnectionLibrary, LibraryWrites, secret_error};
+use crate::error::CoreError;
+use crate::host::SecretDeletionTag;
+use crate::runtime::on_runtime;
+
+// A kind as the vault held it before a save, None for no value or one that could not be read.
+type HeldValue = (SecretKind, Option<SecretString>);
+
+// An edit, a delete or a secret saved since the connect read the record wins: what it typed may unlock nothing now.
+pub(crate) async fn keep_proved_secrets(
+    store: &ConnectionStore,
+    vault: &Arc<dyn SecretVault>,
+    writes: &LibraryWrites,
+    tasks: &Tasks,
+    proved: &SavedConnection,
+    typed: Vec<(SecretKind, SecretString)>,
+) {
+    if typed.is_empty() {
+        return;
+    }
+    let _held = writes.lock().await;
+    let reader = store.clone();
+    let id = proved.id;
+    let current = match tasks.spawn_blocking_task(move || reader.list_blocking()).await {
+        Ok(Ok(list)) => list.connections.iter().find(|saved| saved.id == id).cloned(),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "could not read the connection to keep the secret its connect logged in with");
+            return;
+        }
+        Err(failure) => {
+            tracing::warn!(%failure, "could not read the connection to keep the secret its connect logged in with");
+            return;
+        }
+    };
+    let Some(current) = current.filter(|current| current.connects_like(proved)) else {
+        return;
+    };
+    for (kind, secret) in typed {
+        // The connect asked for it because none was stored, so one stored now came from a save since.
+        if !matches!(vault.load(id, kind).await, Ok(SecretLookup::NotStored)) {
+            continue;
+        }
+        let target = current.secret_target(kind);
+        if let Err(error) = vault
+            .store(id, kind, &secret, &english_secret_label(kind, &target))
+            .await
+        {
+            tracing::warn!(%error, "could not keep the secret a connect logged in with");
+        }
+    }
+}
+
+impl ConnectionLibrary {
+    pub(crate) async fn delete_secrets(&self, ids: Vec<Uuid>) -> Result<(), CoreError> {
+        let vault = self.secrets.clone();
+        on_runtime(&self.tasks, async move {
+            for id in ids {
+                vault.delete_connection(id).await.map_err(secret_error)?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    // A library write calls it while it holds the store's lock, on the blocking thread the write runs on.
+    pub(crate) fn secret_deleter(&self) -> impl FnMut(SecretOwner) -> bool + Send + 'static {
+        let deleter = self.deleter.clone();
+        move |owner| match deleter.delete_secrets(owner) {
+            // Secrets another app keeps are that app's to delete, so the list lets them go too.
+            Ok(SecretDeletionTag::Deleted | SecretDeletionTag::NotOwned) => true,
+            Err(error) => {
+                tracing::warn!(%error, kind = ?owner.kind, "kept a removed record's secrets for the next library write");
+                false
+            }
+        }
+    }
+
+    // A secret the store cannot read stops the copy, which would otherwise fail to connect for no reason it shows.
+    pub(super) async fn copy_secrets(&self, source: &SavedConnection, copy: &SavedConnection) -> Result<(), CoreError> {
+        let vault = self.secrets.clone();
+        let (from, to) = (source.id, copy.clone());
+        on_runtime(&self.tasks, async move {
+            for kind in SecretKind::ALL {
+                if let SecretLookup::Found(secret) = vault.load(from, kind).await.map_err(secret_error)? {
+                    let label = english_secret_label(kind, &to.secret_target(kind));
+                    vault.store(to.id, kind, &secret, &label).await.map_err(secret_error)?;
+                }
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    pub(super) async fn forget_secrets(&self, id: Uuid) {
+        if let Err(error) = self.delete_secrets(vec![id]).await {
+            tracing::warn!(
+                code = error.code(),
+                "the secrets of a copy that was not saved are still in the store"
+            );
+        }
+    }
+
+    // A value that cannot be read counts as none, so putting it back removes the new one rather than keep it.
+    pub(super) async fn held_values(&self, id: Uuid, kinds: Vec<SecretKind>) -> Result<Vec<HeldValue>, CoreError> {
+        let vault = self.secrets.clone();
+        on_runtime(&self.tasks, async move {
+            let mut held = Vec::new();
+            for kind in kinds {
+                held.push((kind, vault.load(id, kind).await.ok().and_then(SecretLookup::found)));
+            }
+            Ok(held)
+        })
+        .await
+    }
+
+    // Stops at the first refusal. The kinds tried end with the refused one, which a failed call may still have written.
+    pub(super) async fn store_secrets(
+        &self,
+        saved: &SavedConnection,
+        typed: Vec<(SecretKind, SecretString)>,
+    ) -> Result<Option<(CoreError, Vec<SecretKind>)>, CoreError> {
+        let vault = self.secrets.clone();
+        let stored = saved.clone();
+        on_runtime(&self.tasks, async move {
+            let mut tried = Vec::new();
+            for (kind, secret) in typed {
+                tried.push(kind);
+                let label = english_secret_label(kind, &stored.secret_target(kind));
+                if let Err(error) = vault.store(stored.id, kind, &secret, &label).await {
+                    return Ok(Some((secret_error(error), tried)));
+                }
+            }
+            Ok(None)
+        })
+        .await
+    }
+
+    // So a second Save does not add the connection twice; it stays only to name a secret known to be held.
+    pub(super) async fn take_back(&self, id: Uuid, wrote_one: bool) {
+        if let Err(error) = self.delete_secrets(vec![id]).await {
+            tracing::warn!(
+                code = error.code(),
+                "could not remove the secrets of a new connection whose save was refused"
+            );
+            if wrote_one {
+                return;
+            }
+        }
+        if let Err(error) = self.blocking(move |store| Ok(store.remove_blocking(id)?)).await {
+            tracing::warn!(
+                code = error.code(),
+                "could not remove a new connection whose secrets were refused"
+            );
+        }
+    }
+
+    // Secrets are filed by id alone, so an edit left half done would send one host's password to another.
+    pub(super) async fn put_back(&self, before: SavedConnection, previous: Vec<HeldValue>, tried: Vec<SecretKind>) {
+        let vault = self.secrets.clone();
+        let entry = before.clone();
+        let restored = on_runtime(&self.tasks, async move {
+            for (kind, value) in previous.into_iter().filter(|(kind, _)| tried.contains(kind)) {
+                let put = match value {
+                    Some(value) => {
+                        let label = english_secret_label(kind, &entry.secret_target(kind));
+                        vault.store(entry.id, kind, &value, &label).await
+                    }
+                    None => vault.delete_kind(entry.id, kind).await,
+                };
+                if let Err(error) = put {
+                    tracing::warn!(
+                        code = error.code(),
+                        "could not put back a secret of a connection whose edit was refused"
+                    );
+                }
+            }
+            Ok(())
+        })
+        .await;
+        if let Err(error) = restored {
+            tracing::warn!(
+                code = error.code(),
+                "could not put back the secrets of a connection whose edit was refused"
+            );
+        }
+        let id = before.id;
+        if let Err(error) = self
+            .blocking(move |store| Ok(store.update_blocking(id, |saved| *saved = before)?))
+            .await
+        {
+            tracing::warn!(
+                code = error.code(),
+                "could not put back a connection whose edit was refused"
+            );
+        }
+    }
+}

@@ -114,12 +114,6 @@ extension MainContentCoordinator {
         entry.model.discardEditing()
     }
 
-    func releaseAllGridModels() {
-        for tabId in Array(dataGridEntries.keys) {
-            releaseGridModel(forTab: tabId)
-        }
-    }
-
     func flushColumnLayoutPersistence() {
         for entry in dataGridEntries.values {
             entry.store.flushPendingLayout()

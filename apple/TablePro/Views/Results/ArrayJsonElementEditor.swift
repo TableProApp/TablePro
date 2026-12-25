@@ -44,6 +44,7 @@ internal struct ArrayJsonElementEditor: View {
             }
         }
         .listStyle(.plain)
+        .accessibilityLabel(String(localized: "Values"))
         .frame(height: Self.listHeight)
         .overlay {
             if rows.isEmpty {
@@ -74,7 +75,7 @@ internal struct ArrayJsonElementEditor: View {
             Spacer(minLength: 4)
             if !display.isValid {
                 Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(NoticeSeverity.warning.tint)
                     .accessibilityLabel(Text("Not valid JSON"))
                     .help(Text("This element is not valid JSON"))
             }

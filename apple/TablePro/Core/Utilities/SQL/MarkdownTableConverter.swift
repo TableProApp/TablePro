@@ -10,15 +10,12 @@ internal struct MarkdownTableConverter {
     internal let columns: [String]
     internal let columnTypes: [ColumnType]
 
-    private static let maxRows = 50_000
-
-    func generateMarkdown(rows: [[PluginCellValue]]) -> String {
-        let cappedRows = rows.prefix(Self.maxRows)
+    func generateMarkdown(rows: some Sequence<[PluginCellValue]>) -> String {
         let columnCount = columns.count
         guard columnCount > 0 else { return "" }
 
         var result = String()
-        result.reserveCapacity(cappedRows.count * columnCount * 16)
+        result.reserveCapacity(rows.underestimatedCount * columnCount * 16)
 
         result.append("| ")
         result.append(columns.map(Self.encode).joined(separator: " | "))
@@ -30,7 +27,7 @@ internal struct MarkdownTableConverter {
         }
         result.append("\n")
 
-        for row in cappedRows {
+        for row in rows {
             result.append("| ")
             for idx in 0..<columnCount {
                 if idx > 0 { result.append(" | ") }

@@ -8,7 +8,7 @@ import Foundation
 extension MainContentCommandActions {
     func exportDataDictionary() {
         guard coordinator?.admitsSheetCommand() == true else { return }
-        coordinator?.openExportDataDictionaryDialog()
+        coordinator?.openExportDialogForSelection(formatId: ExportFormatCatalog.dataDictionaryFormatId)
     }
 
     // Asks for the one plugin, since listing every format would load each lazily registered one.

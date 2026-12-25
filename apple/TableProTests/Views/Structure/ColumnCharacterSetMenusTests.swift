@@ -100,6 +100,14 @@ struct ColumnCharacterSetMenusTests {
         #expect(ColumnCharacterSetMenus.entry("latin1", for: .charset, column: integer, context: Self.loaded) == .refused)
     }
 
+    @Test("A catalog still being read says so above the current value")
+    func loadingCatalogSaysWhatLoads() {
+        let context = ColumnCharacterSetMenus.Context(catalog: .loading, tableCharacterSet: nil)
+        let options = ColumnCharacterSetMenus.options(for: .charset, column: column(), context: context)
+        #expect(titles(options).first == String(localized: "Loading character sets…"))
+        #expect(values(options) == ["latin1"])
+    }
+
     @Test("A catalog that failed leaves the current value, read-only, never free text")
     func failedCatalogIsReadOnly() {
         let context = ColumnCharacterSetMenus.Context(catalog: .failed("timeout"), tableCharacterSet: nil)

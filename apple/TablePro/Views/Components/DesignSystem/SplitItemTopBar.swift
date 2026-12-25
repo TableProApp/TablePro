@@ -19,17 +19,29 @@ final class SplitItemTopBar {
     private let lowerAccessory: NSViewController?
     private var visibilityChange = 0
 
+    // Before macOS 26 the bar is stacked over the content: no accessory insets it and no scroll edge marks where it
+    // ends, so the bar brings its own margins and line.
+    nonisolated static var stacksBar: Bool {
+        if #available(macOS 26.0, *) { return false }
+        return true
+    }
+
     init(
         content: NSViewController,
         bar: NSViewController,
         lowerBar: NSViewController? = nil,
         backdrop: NSView? = nil,
+        blendsIntoItem: Bool = false,
         makeItem: (NSViewController) -> NSSplitViewItem
     ) {
         self.bar = bar
         self.lowerBar = lowerBar
         if #available(macOS 26.0, *) {
             let accessory = Self.accessory(holding: bar)
+            // The automatic edge fills the bar with the window's background, a white band across an inspector's material.
+            if blendsIntoItem, #available(macOS 26.1, *) {
+                accessory.preferredScrollEdgeEffectStyle = .soft
+            }
             // The content keeps its own item, so `splitViewItem(for:)` still finds it.
             item = makeItem(backdrop.map { SplitItemTopBarColumn(content: content, backdrop: $0) } ?? content)
             item.addTopAlignedAccessoryViewController(accessory)

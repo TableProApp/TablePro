@@ -32,7 +32,7 @@ struct QueryHistoryView: View {
                             Text(verbatim: item.query)
                                 .font(.system(.footnote, design: .monospaced))
                                 .lineLimit(3)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(Color.primary)
                         }
                         if let errorMessage = item.errorMessage {
                             Text(errorMessage)
@@ -42,8 +42,9 @@ struct QueryHistoryView: View {
                         }
                         Text(item.timestamp, style: .relative)
                             .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(Color.secondary)
                     }
+                    .dimmedWhenDisabled()
                 }
                 .contextMenu {
                     Button {
@@ -61,7 +62,7 @@ struct QueryHistoryView: View {
 
             if searchText.isEmpty, !coordinator.queryHistory.isEmpty || coordinator.keepsDamagedHistoryCopy {
                 Section {
-                    Button(String(localized: "Clear All History"), role: .destructive) {
+                    Button(String(localized: "Clear All History…"), role: .destructive) {
                         showClearConfirmation = true
                     }
                 } footer: {
@@ -72,18 +73,24 @@ struct QueryHistoryView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .confirmationDialog(String(localized: "Clear History"), isPresented: $showClearConfirmation) {
+        .confirmationDialog(
+            ConfirmationText.clearHistoryTitle(coordinator.displayName),
+            isPresented: $showClearConfirmation,
+            titleVisibility: .visible
+        ) {
             Button(String(localized: "Clear All"), role: .destructive) {
                 coordinator.clearHistory()
             }
+        } message: {
+            Text(ConfirmationText.clearHistoryMessage(deletesDamagedCopy: coordinator.keepsDamagedHistoryCopy))
         }
-        .searchable(text: $searchText, prompt: Text("Search History"))
+        .navigatorSearch(text: $searchText, prompt: Text("Search History"))
         .overlay {
             if coordinator.queryHistory.isEmpty, !coordinator.keepsDamagedHistoryCopy {
                 ContentUnavailableView(
                     "No History",
                     systemImage: "clock",
-                    description: Text("Executed queries will appear here.")
+                    description: Text("Queries you run appear here.")
                 )
             } else if shown.isEmpty, !searchText.isEmpty {
                 ContentUnavailableView.search(text: searchText)

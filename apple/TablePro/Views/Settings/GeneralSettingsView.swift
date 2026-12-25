@@ -55,11 +55,15 @@ struct GeneralSettingsView: View {
             sidebarSection
 
             Section("Tabs") {
-                Toggle(isOn: $tabs.value.enablePreviewTabs) {
-                    SettingsRowLabel(.previewTabs)
+                Picker(selection: $tabs.value.tableClickAction) {
+                    ForEach(TableClickAction.allCases) { action in
+                        Text(action.displayName).tag(action)
+                    }
+                } label: {
+                    SettingsRowLabel(.tableClick)
                 }
-                .accessibilityIdentifier("preview-tabs-toggle")
-                .settingsRow(.previewTabs)
+                .accessibilityIdentifier("table-click-picker")
+                .settingsRow(.tableClick)
             }
 
             Section {
@@ -92,16 +96,17 @@ struct GeneralSettingsView: View {
                 .settingsRow(.resetAll)
             }
         }
-        .alert(String(localized: "Reset all settings?"), isPresented: $showResetConfirmation) {
-            Button(String(localized: "Reset"), role: .destructive) { onResetAll() }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: {
-            Text(
-                """
-                Every section returns to its default values. AI providers and their API keys, Enable AI features, \
-                Share usage data, linked folders, trusted links, connections and history are kept.
-                """
-            )
+        .messageAlert(isPresented: $showResetConfirmation) {
+            .command(
+                String(localized: "Reset All Settings?"),
+                message: String(localized: """
+                    Every section returns to its default values. AI providers and their API keys, Enable AI features, \
+                    Share usage data, linked folders, trusted links, connections and history are kept.
+                    """),
+                verb: String(localized: "Reset")
+            ) {
+                onResetAll()
+            }
         }
     }
 

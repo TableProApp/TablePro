@@ -88,6 +88,67 @@ struct SessionRecoveryLoopTests {
         }
     }
 
+    @Test("A redial uses the link's password again and leaves the prompt's own answer alone")
+    func linkPasswordStaysWithItsSession() async throws {
+        let fixture = makeFixture { $0.promptForPassword = true }
+        let key = DatabaseManager.promptCacheKey(for: fixture.connection)
+        fixture.manager.promptedPasswords[key] = "typed-before"
+        fixture.manager.updateSession(fixture.id) { $0.liveness = .unreachable(nil) }
+
+        do {
+            try await fixture.manager.ensureConnected(fixture.connection, passwordOverride: "from-link")
+            #expect(fixture.manager.promptedPasswords[key] == "typed-before")
+
+            fixture.manager.updateSession(fixture.id) { $0.liveness = .unreachable(nil) }
+            try await fixture.manager.ensureConnected(fixture.connection)
+            #expect(fixture.session?.cachedPassword == "from-link")
+            #expect(fixture.manager.promptedPasswords[key] == "typed-before")
+        } catch {
+            await cleanUp(fixture)
+            throw error
+        }
+        await cleanUp(fixture)
+    }
+
+    @Test("A live session whose saved row was edited to another server is not the one a link to that server opens")
+    func editedRowDialsAnotherServer() async {
+        let fixture = makeFixture {
+            $0.type = .libsql
+            $0.additionalFields["databaseUrl"] = "https://one.example.com"
+        }
+        var edited = fixture.connection
+        #expect(!fixture.manager.dialsAnotherServer(than: edited))
+
+        edited.additionalFields["databaseUrl"] = "https://two.example.com"
+        #expect(fixture.manager.dialsAnotherServer(than: edited))
+        fixture.manager.updateSession(fixture.id) { $0.liveness = .recovering }
+        #expect(fixture.manager.dialsAnotherServer(than: edited))
+
+        fixture.manager.updateSession(fixture.id) { $0.liveness = .unreachable(nil) }
+        #expect(!fixture.manager.dialsAnotherServer(than: edited))
+        await cleanUp(fixture)
+    }
+
+    // The row can name another server by then, and the metadata connections dial with what the session holds.
+    @Test("A redial on the stored password drops the one an earlier link carried")
+    func redialDropsTheLinkPassword() async throws {
+        let fixture = makeFixture()
+        fixture.manager.updateSession(fixture.id) {
+            $0.cachedPassword = "from-link"
+            $0.liveness = .unreachable(nil)
+        }
+
+        do {
+            try await fixture.manager.ensureConnected(fixture.connection)
+            #expect(fixture.session?.liveness == .live)
+            #expect(fixture.session?.cachedPassword == nil)
+        } catch {
+            await cleanUp(fixture)
+            throw error
+        }
+        await cleanUp(fixture)
+    }
+
     @Test("A recovery of a team row this Mac never approved stops and dials nothing")
     func unapprovedSharedRowRecoveryStops() async throws {
         let fixture = makeFixture { connection in
@@ -422,6 +483,25 @@ struct SessionRecoveryLoopTests {
         let refusal = await nextStatementRefusal(fixture)
         let expected = DatabaseManager.sessionLostMessage(
             database: "app", loss: SessionLoss(transaction: false, state: .temporaryObjects)
+        )
+        #expect(refusal?.localizedDescription.contains(expected) == true)
+        try await runNextStatement(fixture)
+        await cleanUp(fixture)
+    }
+
+    @Test("A recovery that replaces a driver holding temporary table rows only it saw refuses the next statement once")
+    func recoveryReportsRowsTheDriverSaw() async throws {
+        let fixture = makeFixture()
+        let manager = fixture.manager
+        fixture.driver.sessionTransactionStateToReturn = .idle
+        fixture.driver.sessionHeldState = .temporaryTableRows
+        #expect(manager.sessionStateLedger.state(heldBy: fixture.driver, for: fixture.id) == .temporaryRows)
+
+        try await recover(fixture)
+
+        let refusal = await nextStatementRefusal(fixture)
+        let expected = DatabaseManager.sessionLostMessage(
+            database: "app", loss: SessionLoss(transaction: false, state: .temporaryRows)
         )
         #expect(refusal?.localizedDescription.contains(expected) == true)
         try await runNextStatement(fixture)

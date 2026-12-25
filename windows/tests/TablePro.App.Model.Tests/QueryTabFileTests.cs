@@ -424,8 +424,10 @@ public sealed class QueryTabFileTests : IDisposable
         _view.WholeText = "select 'then';";
         var tab = Restoring(path);
 
-        var loading = tab.LoadRestoredFileAsync(SqlFile.Read(path).Stamp, unsaved: false);
+        var uiThread = new BusyUiThread();
+        var loading = uiThread.Start(() => tab.LoadRestoredFileAsync(SqlFile.Read(path).Stamp, unsaved: false));
         _view.WholeText = "select 'typed';";
+        uiThread.Free();
         await loading;
 
         Assert.Equal("select 'typed';", _view.WholeText);
@@ -614,6 +616,31 @@ public sealed class QueryTabFileTests : IDisposable
         var path = Path.Combine(_directory, name);
         File.WriteAllBytes(path, bytes);
         return path;
+    }
+
+    // The app awaits on its UI thread, so nothing continues while that thread is taking in what the user types.
+    private sealed class BusyUiThread : SynchronizationContext
+    {
+        private readonly TaskCompletionSource _free = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Free() => _free.SetResult();
+
+        public Task Start(Func<Task> work)
+        {
+            var before = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                return work();
+            }
+            finally
+            {
+                SetSynchronizationContext(before);
+            }
+        }
+
+        public override void Post(SendOrPostCallback d, object? state) =>
+            _ = _free.Task.ContinueWith(_ => d(state), TaskScheduler.Default);
     }
 
     private sealed class FakeFileView(FakeQueryView view) : IQueryFileView

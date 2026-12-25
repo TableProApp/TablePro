@@ -68,6 +68,60 @@ struct InPlaceNavigationKeepsWorkTests {
         #expect(tabManager.selectedTab?.tableContext.tableName == "db3")
     }
 
+    @Test("A database click keeps a database tab filtered to a key pattern")
+    func keepsAFilteredTab() throws {
+        let coordinator = makeRedisCoordinator()
+        defer { coordinator.teardown() }
+        let tabManager = coordinator.tabManager
+        coordinator.openTableTab("db0")
+        let filtered = try #require(tabManager.selectedTabId)
+        tabManager.mutate(tabId: filtered) { $0.filterState.browseSearch = BrowseSearchState(pattern: "orders:*") }
+
+        coordinator.openTableTab("db3")
+
+        #expect(tabManager.tabs.count == 2)
+        #expect(tabManager.tabs.first { $0.id == filtered }?.tableContext.tableName == "db0")
+        #expect(tabManager.selectedTab?.tableContext.tableName == "db3")
+    }
+
+    @Test("A database click keeps a database tab opened to stay")
+    func keepsAPermanentTab() throws {
+        let coordinator = makeRedisCoordinator()
+        defer { coordinator.teardown() }
+        let tabManager = coordinator.tabManager
+        coordinator.openTableTab("db0", forceNonPreview: true)
+        let kept = try #require(tabManager.selectedTabId)
+
+        coordinator.openTableTab("db3")
+
+        #expect(tabManager.tabs.count == 2)
+        #expect(tabManager.tabs.first { $0.id == kept }?.tableContext.tableName == "db0")
+    }
+
+    @Test("Show Structure on a database opens Structure, in a new tab or a reused one", arguments: [false, true])
+    func showStructureOpensStructure(reusingATab: Bool) {
+        let coordinator = makeRedisCoordinator()
+        defer { coordinator.teardown() }
+        if reusingATab { coordinator.openTableTab("db0") }
+
+        coordinator.openTableTab("db3", showStructure: true)
+
+        #expect(coordinator.tabManager.tabs.count == 1)
+        #expect(coordinator.tabManager.selectedTab?.tableContext.tableName == "db3")
+        #expect(coordinator.tabManager.selectedTab?.display.resultsViewMode == .structure)
+    }
+
+    @Test("Open in New Tab gives a database a second tab")
+    func forcedNewTabOpensASecondTab() {
+        let coordinator = makeRedisCoordinator()
+        defer { coordinator.teardown() }
+        coordinator.openTableTab("db0")
+
+        coordinator.openTableTab("db0", forceNewTab: true)
+
+        #expect(coordinator.tabManager.tabs.map(\.tableContext.tableName) == ["db0", "db0"])
+    }
+
     @Test("A database click still retargets a database tab that holds nothing")
     func retargetsAnUntouchedDatabaseTab() throws {
         let coordinator = makeRedisCoordinator()

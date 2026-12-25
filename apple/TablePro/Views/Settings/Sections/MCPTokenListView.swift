@@ -1,5 +1,6 @@
 import SwiftUI
 import TableProMCP
+import TableProUIModels
 
 enum MCPTokenAlert: Equatable {
     case serverNotRunning
@@ -21,6 +22,10 @@ enum MCPTokenAlert: Equatable {
         case .revocationNotSaved, .deletionNotSaved:
             String(localized: "TablePro could not save the change to the Keychain. The token works again after TablePro restarts.")
         }
+    }
+
+    var presentation: ErrorPresentation {
+        ErrorPresentation(title: title, message: message)
     }
 }
 
@@ -60,6 +65,7 @@ struct MCPTokenListView: View {
                     .tag(token.id)
                 }
             }
+            .accessibilityLabel(String(localized: "Tokens"))
             .accessibilityIdentifier("mcp-tokens-list")
             .contextMenu(forSelectionType: UUID.self) { ids in
                 menu(for: ids)
@@ -68,24 +74,17 @@ struct MCPTokenListView: View {
                 guard model.canManageTokens else { return }
                 requestDelete(tokens(in: selection))
             }
-            .alert(
-                confirmationTitle,
-                isPresented: confirmationBinding,
-                presenting: confirmation
-            ) { confirmation in
-                switch confirmation.kind {
-                case .revoke:
-                    Button(String(localized: "Revoke"), role: .destructive) {
-                        revoke(confirmation.tokens)
-                    }
-                case .delete:
-                    Button(String(localized: "Delete"), role: .destructive) {
-                        delete(confirmation.tokens)
+            .messageAlert($confirmation) { confirmation in
+                .command(
+                    Self.confirmationTitle(confirmation),
+                    message: Self.confirmationMessage(confirmation),
+                    verb: confirmation.kind == .revoke ? String(localized: "Revoke") : String(localized: "Delete")
+                ) {
+                    switch confirmation.kind {
+                    case .revoke: revoke(confirmation.tokens)
+                    case .delete: delete(confirmation.tokens)
                     }
                 }
-                Button(String(localized: "Cancel"), role: .cancel) {}
-            } message: { confirmation in
-                Text(verbatim: Self.confirmationMessage(confirmation))
             }
         } emptyState: {
             emptyState
@@ -101,6 +100,8 @@ struct MCPTokenListView: View {
                 removeIdentifier: "mcp-token-remove",
                 onAdd: { showsCreateSheet = true },
                 onRemove: { requestDelete(tokens(in: selection)) },
+                actionsIdentifier: "mcp-token-actions",
+                actions: { selectionActions },
                 leading: {
                     if !model.canManageTokens, !model.tokens.isEmpty {
                         Text("Turn on the MCP server to change tokens.")
@@ -117,11 +118,7 @@ struct MCPTokenListView: View {
                 await model.generate(request, configuredPort: configuredPort())
             }
         }
-        .alert(tokenAlert?.title ?? "", isPresented: tokenAlertBinding, presenting: tokenAlert) { _ in
-            Button(String(localized: "OK")) {}
-        } message: { alert in
-            Text(verbatim: alert.message)
-        }
+        .errorAlert($tokenAlert) { $0.presentation }
         .onChange(of: model.tokens.map(\.id)) { ids in
             selection.formIntersection(ids)
         }
@@ -140,11 +137,16 @@ struct MCPTokenListView: View {
     @ViewBuilder
     private var emptyState: some View {
         if model.tokensUnreadable {
-            UnavailableStateView(
-                String(localized: "Couldn't Read Tokens"),
-                systemImage: "key",
-                description: Text("TablePro could not read the tokens saved in the Keychain.")
-            )
+            UnavailableStateView {
+                Label("Couldn't Read Tokens", systemImage: "key")
+            } description: {
+                Text("TablePro could not read the tokens saved in the Keychain.")
+            } actions: {
+                Button(String(localized: "Try Again")) {
+                    Task { await model.reloadTokens() }
+                }
+                .accessibilityIdentifier("mcp-tokens-try-again")
+            }
         } else if model.hasLoadedTokens && model.tokens.isEmpty {
             if model.canManageTokens {
                 UnavailableStateView {
@@ -195,6 +197,20 @@ struct MCPTokenListView: View {
         }
     }
 
+    // Delete is the bar's −.
+    @ViewBuilder
+    private var selectionActions: some View {
+        let targets = tokens(in: selection)
+        Button(String(localized: "Revoke…")) {
+            requestRevoke(targets)
+        }
+        .disabled(!model.canManageTokens || !targets.contains(where: { $0.isActive }))
+        Button(String(localized: "Copy ID")) {
+            if let token = targets.first { ClipboardService.shared.writeText(token.id.uuidString) }
+        }
+        .disabled(targets.count != 1)
+    }
+
     private func requestRevoke(_ targets: [MCPAuthToken]) {
         let active = targets.filter { $0.isActive }
         guard !active.isEmpty else { return }
@@ -221,8 +237,7 @@ struct MCPTokenListView: View {
         }
     }
 
-    private var confirmationTitle: String {
-        guard let confirmation else { return "" }
+    private static func confirmationTitle(_ confirmation: Confirmation) -> String {
         let count = confirmation.tokens.count
         let name = confirmation.tokens.first?.name ?? ""
         switch confirmation.kind {
@@ -249,28 +264,6 @@ struct MCPTokenListView: View {
                 ? String(localized: "Apps using it lose access now, and the token leaves this list.")
                 : String(localized: "Apps using them lose access now, and the tokens leave this list.")
         }
-    }
-
-    private var confirmationBinding: Binding<Bool> {
-        Binding(
-            get: { confirmation != nil },
-            set: { isPresented in
-                if !isPresented {
-                    confirmation = nil
-                }
-            }
-        )
-    }
-
-    private var tokenAlertBinding: Binding<Bool> {
-        Binding(
-            get: { tokenAlert != nil },
-            set: { isPresented in
-                if !isPresented {
-                    tokenAlert = nil
-                }
-            }
-        )
     }
 }
 

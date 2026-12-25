@@ -94,6 +94,8 @@ public sealed partial class DataGridView : UserControl, IGridWindow
     private int _selectionVersion;
     private int _rowNumberDigits;
     private bool _redrawQueued;
+    private bool _hooked;
+    private XamlRoot? _hookedRoot;
 
     public DataGridView()
     {
@@ -195,6 +197,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         AutomationProperties.SetName(this, HostStrings.Get("GridName"));
         GotFocus += (_, _) => UpdateFocusBox();
         LostFocus += (_, _) => UpdateFocusBox();
+        LostFocus += (_, _) => OnRefusalFocusLost();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         ActualThemeChanged += (_, _) => RefreshTheme();
@@ -513,6 +516,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
     {
         CancelColumnMove();
         ClearCellTip();
+        CloseRefusal();
         Cancel(EditorFocused);
         // A copy still reading the old data would read it after the host lets it go, then put it on the clipboard.
         _copy?.Cancel();
@@ -801,43 +805,73 @@ public sealed partial class DataGridView : UserControl, IGridWindow
             ColumnsChanged();
         }
         MeasureInsets();
-        _settings.TextScaleFactorChanged += OnTextScaleChanged;
-        _settings.ColorValuesChanged += OnColorsChanged;
-        if (XamlRoot is not null)
-        {
-            XamlRoot.Changed += OnXamlRootChanged;
-            ApplyRasterizationScale(XamlRoot.RasterizationScale);
-        }
+        // A tab moved to another window can load there before its old window unloads it, still bound to the old one.
+        Unhook();
+        Hook();
         ApplyTextScale(_settings.TextScaleFactor);
         RefreshTheme();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        // That late Unloaded would throw away the rows just drawn, and nothing would draw them again.
+        if (IsLoaded)
+        {
+            return;
+        }
         CancelColumnMove();
         ClearCellTip();
+        CloseRefusal();
         // As when the editor loses focus, so text typed into a grid that leaves the window still reaches the host.
         CommitOrCancel(refocus: false);
-        foreach (var rows in new[] { _rowsLayout.Realized.Values, _frozenRowsLayout.Realized.Values, _rowPool.Pooled, _frozenRowPool.Pooled })
+        foreach (var rows in new[]
+        {
+            _rowsLayout.Realized.Values, _frozenRowsLayout.Realized.Values,
+            _rowsLayout.Replaced, _frozenRowsLayout.Replaced, _rowPool.Pooled, _frozenRowPool.Pooled,
+        })
         {
             foreach (var row in rows)
             {
                 ((DrawnRow)row).Release();
             }
         }
+        Unhook();
+    }
+
+    private void Hook()
+    {
+        _hooked = true;
+        _settings.TextScaleFactorChanged += OnTextScaleChanged;
+        _settings.ColorValuesChanged += OnColorsChanged;
+        _hookedRoot = XamlRoot;
+        if (_hookedRoot is not null)
+        {
+            _hookedRoot.Changed += OnXamlRootChanged;
+            ApplyRasterizationScale(_hookedRoot.RasterizationScale);
+        }
+    }
+
+    private void Unhook()
+    {
+        if (!_hooked)
+        {
+            return;
+        }
+        _hooked = false;
         _settings.TextScaleFactorChanged -= OnTextScaleChanged;
         _settings.ColorValuesChanged -= OnColorsChanged;
-        if (XamlRoot is not null)
+        if (_hookedRoot is not null)
         {
-            XamlRoot.Changed -= OnXamlRootChanged;
+            _hookedRoot.Changed -= OnXamlRootChanged;
+            _hookedRoot = null;
         }
     }
 
     // UISettings calls back on its own thread; HighContrastChanged needs a CoreWindow (0x80070490).
     private void OnTextScaleChanged(UISettings sender, object args) =>
-        DispatcherQueue.TryEnqueue(() => ApplyTextScale(_settings.TextScaleFactor));
+        DispatcherQueue.TryEnqueueUi(() => ApplyTextScale(_settings.TextScaleFactor));
 
-    private void OnColorsChanged(UISettings sender, object args) => DispatcherQueue.TryEnqueue(RefreshTheme);
+    private void OnColorsChanged(UISettings sender, object args) => DispatcherQueue.TryEnqueueUi(RefreshTheme);
 
     private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) =>
         ApplyRasterizationScale(sender.RasterizationScale);
@@ -860,6 +894,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
     {
         // A wider column may show the value whole now.
         ClearCellTip();
+        CloseRefusal();
         _layoutVersion++;
         _content.Width = _columns.ScrollWidth;
         _frozenContent.Width = _columns.FrozenWidth;
@@ -994,6 +1029,11 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         {
             ClearCellTip();
         }
+        // Not for the part of a pixel by which the ScrollViewer rounds the offset that brought the cell into view.
+        if (Math.Abs(x - _viewX) >= 1 || Math.Abs(y - _viewY) >= 1)
+        {
+            CloseRefusal();
+        }
         _viewX = x;
         _viewY = y;
         var visible = VisibleArea();
@@ -1071,7 +1111,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
             return;
         }
         _redrawQueued = true;
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Normal, () =>
+        DispatcherQueue.TryEnqueueUi(DispatcherQueuePriority.Normal, () =>
         {
             _redrawQueued = false;
             InvalidateRows();

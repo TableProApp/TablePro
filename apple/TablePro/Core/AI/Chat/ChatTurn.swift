@@ -411,6 +411,20 @@ struct ChatTurnWire: Codable, Equatable, Sendable, Identifiable {
         return result
     }
 
+    // For a model that takes no images, in a conversation that began with one that does. The note is for the model, so
+    // it isn't localized.
+    var withoutImages: ChatTurnWire {
+        var turn = self
+        turn.blocks = blocks.map { block in
+            guard case .image = block.kind else { return block }
+            return ChatContentBlockWire(
+                id: block.id,
+                kind: .text("\n\n[An image was attached here. This model can't read images.]")
+            )
+        }
+        return turn
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, role, blocks, timestamp, usage, modelId, providerId, outputLimit
     }
@@ -508,7 +522,7 @@ enum ToolApprovalState: Equatable, Sendable {
 }
 
 // The previous stable's synthesized form, with Reject written as a flagged `cancelled`, so that build still reads a
-// transcript this one saved (data-sync-storage.md: a storage format stays readable by the previous stable).
+// transcript this one saved (.claude/rules/storage.md: a storage format stays readable by the previous stable).
 extension ToolApprovalState: Codable {
     private enum CodingKeys: String, CodingKey {
         case approved, pending, denied, cancelled

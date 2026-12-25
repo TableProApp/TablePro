@@ -26,10 +26,14 @@ internal final class LiveMessageController: ObservableObject {
 
     let kind: PluginLiveMessageKind
     let request: PluginLiveSubscriptionRequest
+    let connectionId: UUID
+    let databaseType: DatabaseType
     // Where it subscribed, so listening again stays there whatever the sidebar browses since.
     var scope: DatabaseScope?
 
     @Published private(set) var phase: Phase = .connecting
+    // A message sent changes the server, so Read-Only turns sending off; listening goes on.
+    @Published private(set) var isReadOnly = false
     @Published private(set) var shown: [LiveMessageEntry] = []
     @Published private(set) var isPaused = false
     // Kept while paused and not yet shown.
@@ -51,6 +55,7 @@ internal final class LiveMessageController: ObservableObject {
     private let subscribe: Subscribe
     private let makeSource: @MainActor () -> LiveMessageSessionSource
     private let clock: any Clock<Duration>
+    private let gate: any ExecutionGate
     private var runTask: Task<Void, Never>?
     private var refreshTask: Task<Void, Never>?
     private var subscription: (any PluginLiveSubscription)?
@@ -59,17 +64,25 @@ internal final class LiveMessageController: ObservableObject {
     init(
         kind: PluginLiveMessageKind,
         request: PluginLiveSubscriptionRequest,
+        connectionId: UUID,
+        databaseType: DatabaseType,
         capacity: Int = LiveMessageBuffer.defaultCapacity,
         clock: any Clock<Duration> = ContinuousClock(),
+        services: AppServices = .live,
+        gate: any ExecutionGate = ExecutionGateProvider.shared,
         makeSource: @escaping @MainActor () -> LiveMessageSessionSource,
         subscribe: @escaping Subscribe
     ) {
         self.kind = kind
         self.request = request
+        self.connectionId = connectionId
+        self.databaseType = databaseType
         self.buffer = LiveMessageBuffer(capacity: capacity)
         self.clock = clock
+        self.gate = gate
         self.makeSource = makeSource
         self.subscribe = subscribe
+        ExecutionGateProvider.readOnlyUpdates(for: connectionId, services: services).assign(to: &$isReadOnly)
     }
 
     static func title(for request: PluginLiveSubscriptionRequest) -> String {
@@ -82,7 +95,7 @@ internal final class LiveMessageController: ObservableObject {
         return false
     }
 
-    var canPublish: Bool { phase == .live }
+    var canPublish: Bool { phase == .live && !isReadOnly }
 
     // MARK: - Lifecycle
 
@@ -202,6 +215,23 @@ internal final class LiveMessageController: ObservableObject {
     }
 
     func publish(_ payload: String, to channel: String) async throws {
+        guard phase == .live else { throw LiveMessageError.ended }
+        let decision = await gate.authorize(
+            OperationRequest(
+                connectionId: connectionId,
+                databaseType: databaseType,
+                sql: nil,
+                kind: .writeQuery,
+                caller: .userInterface,
+                capabilities: .interactiveUser,
+                operationDescription: String(localized: "Send Message"),
+                scope: scope,
+                statements: [payload],
+                note: LiveMessageKindText.destination(channel, kind: kind)
+            )
+        )
+        if let denial = decision.denialError { throw denial }
+        // The subscription may have been replaced or ended while the gate asked.
         guard let subscription, phase == .live else { throw LiveMessageError.ended }
         try await subscription.publish(payload, to: channel)
     }

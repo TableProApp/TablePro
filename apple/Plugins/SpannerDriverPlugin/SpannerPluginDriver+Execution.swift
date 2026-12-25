@@ -17,11 +17,16 @@ extension SpannerPluginDriver {
         parameters: [PluginCellValue]?,
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
-        if context.resultByteLimit != nil, parameters?.isEmpty ?? true {
-            return try await boundedQueryFromStream(query: query, rowCap: rowCap, context: context)
-        }
-        return try await PluginParameterBinder.withHostContext(context) {
-            try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+        try await PluginParameterBinder.withHostContext(context) {
+            guard let byteLimit = context.resultByteLimit else {
+                return try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+            return try await PluginBoundedStream.collect(
+                rowStream(query, parameters: parameters),
+                rowCap: rowCap,
+                byteLimit: byteLimit,
+                startedAt: Date()
+            )
         }
     }
 
@@ -30,12 +35,20 @@ extension SpannerPluginDriver {
     }
 
     func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        rowStream(query, parameters: nil)
+    }
+
+    private func rowStream(
+        _ query: String,
+        parameters: [PluginCellValue]?
+    ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         PluginRowStream.make { continuation, abort in
             let task = Task {
                 do {
                     let executor = try self.requireExecutor()
                     var headerSent = false
-                    for try await output in self.outputStream(for: query, executor: executor) {
+                    let outputs = self.outputStream(for: query, parameters: parameters, executor: executor)
+                    for try await output in outputs {
                         switch output {
                         case .header(let fields):
                             continuation.yield(.header(Self.streamHeader(fields)))
@@ -65,12 +78,13 @@ extension SpannerPluginDriver {
 
     private func outputStream(
         for query: String,
+        parameters: [PluginCellValue]?,
         executor: SpannerExecutor
     ) -> AsyncThrowingStream<SpannerStreamOutput, Error> {
         if let request = SpannerBrowseRequest.decode(query) {
             return executor.stream(SpannerBrowseRenderer.select(resolved(request), dialect: executor.dialect))
         }
-        return executor.stream(query, hostParameters: nil)
+        return executor.stream(query, hostParameters: parameters?.map(Self.spannerCell))
     }
 
     private func executeStatement(_ query: String, parameters: [PluginCellValue]?) async throws -> PluginQueryResult {

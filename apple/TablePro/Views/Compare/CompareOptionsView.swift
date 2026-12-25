@@ -57,7 +57,7 @@ internal struct CompareOptionsView: View {
 
     private var objectKindsSection: some View {
         Section {
-            ForEach(CompareObjectKind.allCases, id: \.self) { kind in
+            ForEach(CompareObjectKind.compared, id: \.self) { kind in
                 Toggle(kind.displayName, isOn: kindBinding(kind))
                     .disabled(kind == .table)
                     .accessibilityIdentifier("compare.options.kind.\(kind.rawValue)")
@@ -65,10 +65,12 @@ internal struct CompareOptionsView: View {
         } header: {
             Text("Objects to Compare")
         } footer: {
-            if session.mode == .data {
-                Text("A data comparison reads tables only.")
-            } else {
-                Text("Tables always take part.")
+            FormFooter {
+                if session.mode == .data {
+                    Text("A data comparison reads tables only.")
+                } else {
+                    Text("Tables always take part.")
+                }
             }
         }
         .disabled(session.mode == .data)
@@ -101,7 +103,9 @@ internal struct CompareOptionsView: View {
         } header: {
             Text("Structure Comparison")
         } footer: {
-            Text("What is switched on here is ignored when two structures are compared. These drift between environments by design.")
+            FormFooter {
+                Text("What is switched on here is ignored when two structures are compared. These drift between environments by design.")
+            }
         }
     }
 
@@ -134,7 +138,9 @@ internal struct CompareOptionsView: View {
         } header: {
             Text("Data Comparison")
         } footer: {
-            Text("Delete is off by default, so a first run cannot remove a row from the target.")
+            FormFooter {
+                Text("Delete is off by default, so a first run cannot remove a row from the target.")
+            }
         }
     }
 
@@ -152,8 +158,10 @@ internal struct CompareOptionsView: View {
         } header: {
             Text("Execution")
         } footer: {
-            if session.executionSettings.errorHandling == .skipAndContinue {
-                Text("A transaction cannot be combined with skip and continue: together they would leave the target half applied.")
+            FormFooter {
+                if session.executionSettings.errorHandling == .skipAndContinue {
+                    Text("A transaction cannot be combined with skip and continue: together they would leave the target half applied.")
+                }
             }
         }
     }

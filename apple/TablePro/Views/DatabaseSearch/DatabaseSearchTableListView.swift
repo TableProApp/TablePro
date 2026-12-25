@@ -9,6 +9,7 @@ internal struct DatabaseSearchTableListView: View {
             toolbar
             Divider()
             list
+                .frame(height: listHeight)
             if session.catalogState == .loaded, !session.targets.isEmpty {
                 Divider()
                 Text(session.selectionSummary)
@@ -55,7 +56,7 @@ internal struct DatabaseSearchTableListView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let message):
             UnavailableStateView {
-                Label(String(localized: "Cannot Read the Tables"), systemImage: "exclamationmark.triangle")
+                Label(String(localized: "Couldn't Load Tables"), systemImage: "exclamationmark.triangle")
             } description: {
                 RevealedTextView(message)
             } actions: {
@@ -72,6 +73,16 @@ internal struct DatabaseSearchTableListView: View {
                 tableList
             }
         }
+    }
+
+    private var listHeight: CGFloat {
+        guard session.catalogState == .loaded, !session.targets.isEmpty else {
+            return DatabaseSearchTableListSizing.stateHeight
+        }
+        return DatabaseSearchTableListSizing.listHeight(
+            rows: session.filteredTargets.count,
+            schemas: session.showsSchemas ? session.schemaGroups.count : 0
+        )
     }
 
     private var tableList: some View {
@@ -93,6 +104,7 @@ internal struct DatabaseSearchTableListView: View {
             }
         }
         .listStyle(.inset)
+        .accessibilityLabel(String(localized: "Tables to Search"))
         .accessibilityIdentifier("database-search-tables")
     }
 
@@ -118,5 +130,25 @@ internal struct DatabaseSearchTableListView: View {
             get: { session.isSelected(target) },
             set: { session.setSelected(target, $0) }
         )
+    }
+}
+
+// As tall as its rows, up to a cap where the list starts to scroll, like the database switcher (HIG Popovers). The
+// heights are what an inset `List` gives a checkbox row and a schema header, measured on macOS 27.
+internal enum DatabaseSearchTableListSizing {
+    internal static let width: CGFloat = 320
+    internal static let stateHeight: CGFloat = 220
+    // With the filter bar above and the summary below, the whole popover stays within 420 points.
+    internal static let maximumListHeight: CGFloat = 350
+    private static let rowHeight: CGFloat = 25.5
+    private static let headerHeight: CGFloat = 28
+    private static let edgeInsets: CGFloat = 20
+    private static let spaceBetweenSections: CGFloat = 20
+
+    internal static func listHeight(rows: Int, schemas: Int) -> CGFloat {
+        let headers = CGFloat(schemas) * headerHeight + CGFloat(max(schemas - 1, 0)) * spaceBetweenSections
+        // A filter that matches nothing keeps the room of two rows, so the popover never closes up to its bars.
+        let content = edgeInsets + headers + CGFloat(max(rows, 2)) * rowHeight
+        return min(content.rounded(.up), maximumListHeight)
     }
 }

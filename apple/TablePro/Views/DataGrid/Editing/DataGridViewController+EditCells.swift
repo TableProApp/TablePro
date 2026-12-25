@@ -137,7 +137,7 @@ extension DataGridViewController {
         )
     }
 
-    private static func refusesEntry(_ text: String?, for target: DataGridEditTarget, in model: DataGridModel) -> Bool {
+    static func refusesEntry(_ text: String?, for target: DataGridEditTarget, in model: DataGridModel) -> Bool {
         let rows = model.rows
         let ids = DataGridColumnSet.columnIDs(for: rows.columns)
         guard let dataIndex = ids.firstIndex(of: target.columnID) else { return false }

@@ -3,6 +3,7 @@
 //  TablePro
 //
 
+import AppKit
 import SwiftUI
 
 /// Content drawn on a prominent selection fill has to switch to the selected-content
@@ -33,17 +34,53 @@ private struct SelectionAwareTint: ViewModifier {
     }
 }
 
+private struct RowEmphasisKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var isOnEmphasizedRow: Bool {
+        get { self[RowEmphasisKey.self] }
+        set { self[RowEmphasisKey.self] = newValue }
+    }
+}
+
+/// The root of a table cell that hosts a SwiftUI row. macOS 13 turns the row's semantic colours white on a selection but
+/// has no `backgroundProminence` to tell a tint about it, so the cell passes its own `backgroundStyle` down.
+struct SelectionAwareRow<Row: View>: View {
+    var row: Row
+    var isEmphasized = false
+
+    var body: some View {
+        row.environment(\.isOnEmphasizedRow, isEmphasized)
+    }
+
+    /// Always false from macOS 14, where SwiftUI reads the style itself and a second answer would only redraw the row.
+    static func isEmphasized(_ style: NSView.BackgroundStyle) -> Bool {
+        if #available(macOS 14.0, *) { return false }
+        return style == .emphasized
+    }
+}
+
+private struct RowEmphasisTint: ViewModifier {
+    let standard: Color
+    @Environment(\.isOnEmphasizedRow) private var isOnEmphasizedRow
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(SelectionAwareTintResolver.color(standard: standard, isProminent: isOnEmphasizedRow))
+    }
+}
+
 extension View {
     /// Tints content with `color`, switching to the selected-content colour when the view
     /// sits on a prominent selection background.
-    /// `backgroundProminence` is macOS 14. Before it, a prominent selection could not be
-    /// detected from SwiftUI at all, so the tint stays at its standard colour.
+    /// On macOS 13 the row has to sit in a `SelectionAwareRow`. Anywhere else the tint stays at its standard colour.
     @ViewBuilder
     func selectionAwareTint(_ color: Color) -> some View {
         if #available(macOS 14.0, *) {
             modifier(SelectionAwareTint(standard: color))
         } else {
-            foregroundStyle(color)
+            modifier(RowEmphasisTint(standard: color))
         }
     }
 }

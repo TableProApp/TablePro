@@ -142,7 +142,7 @@ internal final class TypesensePluginDriver: PluginDatabaseDriver, @unchecked Sen
             fields: collection.fieldsByName
         )
         let body = TypesenseQueryBuilder.countBody(collection: table, filterBy: filterBy)
-        return try await connection.multiSearch([body]).first?["found"] as? Int
+        return try await connection.multiSearch([body]).results.first?["found"] as? Int
     }
 
     func fetchTableDDL(table: String, schema: String?) async throws -> String {

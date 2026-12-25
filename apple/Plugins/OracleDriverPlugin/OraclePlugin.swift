@@ -211,6 +211,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         let bannerRelease: String?
     }
     let principalState = OSAllocatedUnfairLock(initialState: OraclePrincipalState())
+    let codeCatalog = SQLSessionCodeCatalogCache()
     #if !os(iOS)
     // The routine debugger runs on the Mac only.
     let debugState = OSAllocatedUnfairLock(initialState: OracleDebugState())
@@ -233,6 +234,16 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     var connectionWarning: String? { core?.loginWarning }
+    var hasLostConnection: Bool { core?.hasLostConnection ?? false }
+
+    // The rows go with the session, so a host that replaces this driver has to say so.
+    var sessionHeldState: PluginSessionHeldState {
+        core?.holdsSessionRows == true ? .temporaryTableRows : []
+    }
+
+    func startupCommandsFinished() {
+        core?.startupCommandsFinished()
+    }
     var supportsSchemas: Bool { true }
     var supportsTransactions: Bool { true }
 
@@ -409,15 +420,28 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     // MARK: - Query Execution
 
     func execute(query: String) async throws -> PluginQueryResult {
+        try await execute(query: query, reach: try await codeReach(of: query))
+    }
+
+    // Host cleanup must reach the server whatever a Stop did, and a rollback or a savepoint release runs no code.
+    func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
+        guard context.isHostCleanup else { return try await execute(query: query) }
+        return try await execute(query: query, reach: .none)
+    }
+
+    private func execute(query: String, reach: OracleStatementReach) async throws -> PluginQueryResult {
         let startTime = Date()
-        let result = try await rawQuery(Self.sentText(of: query))
+        defer { forgetCodeCatalogIfChanged(by: query) }
+        let result = try await rawQuery(Self.sentText(of: query), reach: reach)
         try await reportCompilationErrors(of: query)
         return pluginResult(of: query, result, executionTime: Date().timeIntervalSince(startTime))
     }
 
     // Health monitor sends "SELECT 1" as a ping; Oracle requires FROM DUAL.
     private static func sentText(of query: String) -> String {
-        query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "select 1" ? OracleSchemaQueries.ping : query
+        query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "select 1"
+            ? OracleSchemaQueries.ping
+            : OracleStatementTerminator.removed(from: query)
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
@@ -442,9 +466,13 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         guard !statement.binds.isEmpty else { return try await execute(query: statement.sql) }
         guard let core else { throw OraclePluginError(core: .notConnected) }
         let startTime = Date()
+        let reach = try await codeReach(of: statement.sql)
+        defer { forgetCodeCatalogIfChanged(by: statement.sql) }
         let result: OracleRawResult
         do {
-            result = try await core.executeQuery(statement.sql, binds: statement.binds.map(\.oracleBindValue))
+            result = try await core.executeQuery(
+                statement.sql, binds: statement.binds.map(\.oracleBindValue), reach: reach
+            )
         } catch let error as OracleCoreError {
             throw error.asPluginError
         }
@@ -562,15 +590,27 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     // `ALL_ERRORS`. A unit the header does not name, or one that compiled, adds nothing.
     func reportCompilationErrors(of query: String) async throws {
         guard let unit = OraclePLSQLUnit.definition(in: query) else { return }
-        let errors = try await rawQuery(unit.errorsQuery).rows.compactMap(OracleCompilationError.init(row:))
+        let errors: [OracleCompilationError]
+        do {
+            // Off the caller's task: a Stop arriving now would hide that the unit is already stored.
+            let read = try await Task { try await self.rawQuery(unit.errorsQuery) }.value
+            errors = read.rows.compactMap(OracleCompilationError.init(row:))
+        } catch var failure as OraclePluginError {
+            // The unit was stored before this read failed.
+            failure.statementRanOnServer = true
+            throw failure
+        }
         guard !errors.isEmpty else { return }
-        throw OraclePluginError(core: .queryFailed(unit.compilationFailureMessage(errors: errors)))
+        // The server stored the unit, so the statement ran though it failed.
+        throw OraclePluginError(
+            core: .queryFailed(unit.compilationFailureMessage(errors: errors)), statementRanOnServer: true
+        )
     }
 
-    internal func rawQuery(_ query: String) async throws -> OracleRawResult {
+    internal func rawQuery(_ query: String, reach: OracleStatementReach = .none) async throws -> OracleRawResult {
         guard let core else { throw OraclePluginError(core: .notConnected) }
         do {
-            return try await core.executeQuery(query)
+            return try await core.executeQuery(query, reach: reach)
         } catch let error as OracleCoreError {
             throw error.asPluginError
         }
@@ -592,18 +632,22 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     ) async throws -> PluginQueryResult {
         // The collector needs one row past the cap to tell a full result from a truncated one.
         let cap = max(rowCap, 1)
+        let producer = OracleStreamProducer()
         let result = try await PluginBoundedStream.collect(
             rowStream(
                 query: sql,
                 binds: binds,
                 rowsPerBatch: OracleRowBatcher.batchRows,
                 rowBudget: cap < Int.max ? cap + 1 : nil,
-                byteLimit: byteLimit
+                byteLimit: byteLimit,
+                producer: producer
             ),
             rowCap: cap,
             byteLimit: byteLimit,
             startedAt: Date()
         )
+        // The collector returns at the cap, before the statement's stream ends and reads back the schema its code moved.
+        await producer.finished()
         try await reportCompilationErrors(of: query)
         return result.withOracleClassificationHints()
     }
@@ -623,7 +667,8 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         binds: [OracleBindValue] = [],
         rowsPerBatch: Int,
         rowBudget: Int?,
-        byteLimit: Int? = nil
+        byteLimit: Int? = nil,
+        producer: OracleStreamProducer? = nil
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         guard let core else {
             return AsyncThrowingStream { $0.finish(throwing: OraclePluginError(core: .notConnected)) }
@@ -634,7 +679,9 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
             // A plain `Task {}` is not a child of this one, so only the explicit cancel on abort stops oracle-nio.
             let streamTask = Task {
                 do {
-                    try await core.streamQuery(query, binds: binds, batching: batching, onElement: { element in
+                    let reach = try await self.codeReach(of: query)
+                    defer { self.forgetCodeCatalogIfChanged(by: query) }
+                    try await core.streamQuery(query, binds: binds, batching: batching, reach: reach) { element in
                         switch element {
                         case .header(let columns):
                             continuation.yield(.header(PluginStreamHeader(
@@ -648,7 +695,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
                             // `execute`, which reports the count, and bounds only reads through this stream.
                             break
                         }
-                    })
+                    }
                     continuation.finish()
                 } catch let error as OracleCoreError {
                     continuation.finish(throwing: error.asPluginError)
@@ -656,6 +703,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
                     continuation.finish(throwing: error)
                 }
             }
+            producer?.hold(streamTask)
             abort.onAbort { streamTask.cancel() }
         }
     }
@@ -1013,6 +1061,9 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         if case .reorderColumns = operation {
             return columnReorderRefusal
         }
+        if case .modifyColumn(let old, let new) = operation {
+            return OracleColumnStatements.modifyRefusal(oldColumn: old, newColumn: new)
+        }
         guard case .addColumn(let column) = operation, column.autoIncrement else { return nil }
         if let release = core?.serverRelease, !release.hasIdentityColumns {
             return String(localized: "Oracle 11g has no identity columns, so a column cannot be auto-increment.")
@@ -1039,24 +1090,26 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     // MARK: - ALTER TABLE DDL
 
-    func generateAddColumnSQL(table: String, schema: String?, column: PluginColumnDefinition) -> String? {
+    func generateAddColumnStatements(table: String, schema: String?, column: PluginColumnDefinition) -> [String]? {
         let qt = oracleQualifiedTable(table, schema: schema)
         let colDef = oracleColumnDefinition(column, inlinePK: false)
-        return "ALTER TABLE \(qt) ADD (\(colDef))"
+        return ["ALTER TABLE \(qt) ADD (\(colDef))"]
+            + OracleColumnStatements.commentStatements(qualifiedTable: qt, columns: [column])
     }
 
-    func generateModifyColumnSQL(
+    func generateModifyColumnStatements(
         table: String,
         schema: String?,
         oldColumn: PluginColumnDefinition,
         newColumn: PluginColumnDefinition
-    ) -> String? {
-        OracleColumnStatements.modify(
+    ) -> [String]? {
+        let statements = OracleColumnStatements.modify(
             qualifiedTable: oracleQualifiedTable(table, schema: schema),
             oldColumn: oldColumn,
             newColumn: newColumn,
             quote: quoteIdentifier
         )
+        return statements.isEmpty ? nil : statements
     }
 
     func generateDropColumnSQL(table: String, schema: String?, columnName: String) -> String? {
@@ -1296,5 +1349,15 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     func effectiveSchema(_ schema: String?) -> String {
         schema ?? currentSchema ?? config.username.uppercased()
+    }
+}
+
+extension OraclePluginDriver: PluginIdentityRestart {
+    func identityRestartStatements(table: String, schema: String?, columns: [PluginColumnDefinition]) -> [String] {
+        guard supportsIdentityColumns else { return [] }
+        let owner = effectiveSchema(schema)
+        return columns.filter(\.autoIncrement).map {
+            OracleColumnStatements.identityRestart(owner: owner, table: table, column: $0, quote: quoteIdentifier)
+        }
     }
 }

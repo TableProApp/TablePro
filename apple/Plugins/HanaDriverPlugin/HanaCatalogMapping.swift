@@ -115,7 +115,9 @@ struct HanaCatalogColumn: Equatable, Sendable {
             ddlDefault: nil,
             ddlGenerationExpression: nil,
             ddlCollation: nil,
-            classificationTypeName: HanaCatalogMapping.classificationTypeName(forTypeName: typeName)
+            classificationTypeName: HanaCatalogMapping.classificationTypeName(forTypeName: typeName),
+            columnCheck: nil,
+            identity: identityKind.map { PluginIdentityOptions(seed: "", increment: "", kind: $0) }
         )
     }
 

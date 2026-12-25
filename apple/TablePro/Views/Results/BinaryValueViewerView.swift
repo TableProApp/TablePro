@@ -7,16 +7,24 @@ import Combine
 import SwiftUI
 import TableProTheme
 
-internal enum BinaryValueViewMode: Hashable {
+internal enum BinaryValueViewMode: CaseIterable, Hashable {
     case tree
     case text
     case hex
 }
 
 internal struct BinaryValueViewerView: View {
+    // A value window's toolbar holds the views, which exist only once the value decodes.
+    struct WindowSwitcher {
+        let modes: CurrentValueSubject<Int, Never>
+        let isDecoded: CurrentValueSubject<Bool, Never>
+    }
+
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let data: Data
     let format: BinaryValueFormat
+    // Nil keeps the switcher in a bar over the content, where the view is part of a larger one.
+    let windowSwitcher: WindowSwitcher?
 
     @State private var viewMode: BinaryValueViewMode = .tree
     @State private var document: BinaryValueDocument?
@@ -25,36 +33,57 @@ internal struct BinaryValueViewerView: View {
     @State private var searchText = ""
     @State private var schemaRevision = 0
 
-    init(data: Data, format: BinaryValueFormat) {
+    init(data: Data, format: BinaryValueFormat, windowSwitcher: WindowSwitcher? = nil) {
         self.data = data
         self.format = format
+        self.windowSwitcher = windowSwitcher
+    }
+
+    static var modeTitles: [String] {
+        [String(localized: "Tree"), String(localized: "Text"), String(localized: "Hex")]
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            toolbar
-            Divider()
+        chromed
+            .task(id: TaskKey(data: data, format: format, schemaRevision: schemaRevision)) {
+                await decode()
+            }
+            // Matched on the format, not the document: a decode still running may be about to report it missing.
+            .onReceive(NotificationCenter.default.publisher(for: AvroSchemaStore.didRestoreSchema).receive(on: RunLoop.main)) { notification in
+                guard case .avro(let schemaID) = format,
+                      notification.userInfo?[AvroSchemaStore.schemaIDKey] as? String == schemaID else { return }
+                schemaRevision += 1
+            }
+            .onReceive(NotificationCenter.default.publisher(for: ProtobufSchemaStore.didRestoreSchema).receive(on: RunLoop.main)) { notification in
+                guard case .protobufSchema(let schemaID, _) = format,
+                      notification.userInfo?[ProtobufSchemaStore.schemaIDKey] as? String == schemaID else { return }
+                schemaRevision += 1
+            }
+            .onReceive(NotificationCenter.default.publisher(for: SchemaRegistryCache.didChange).receive(on: RunLoop.main)) { notification in
+                guard case .schemaRegistry(let connectionID) = format,
+                      notification.userInfo?[SchemaRegistryCache.connectionIDKey] as? UUID == connectionID else { return }
+                schemaRevision += 1
+            }
+    }
+
+    @ViewBuilder
+    private var chromed: some View {
+        if let windowSwitcher {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .task(id: TaskKey(data: data, format: format, schemaRevision: schemaRevision)) {
-            await decode()
-        }
-        // Matched on the format, not the document: a decode still running may be about to report it missing.
-        .onReceive(NotificationCenter.default.publisher(for: AvroSchemaStore.didRestoreSchema).receive(on: RunLoop.main)) { notification in
-            guard case .avro(let schemaID) = format,
-                  notification.userInfo?[AvroSchemaStore.schemaIDKey] as? String == schemaID else { return }
-            schemaRevision += 1
-        }
-        .onReceive(NotificationCenter.default.publisher(for: ProtobufSchemaStore.didRestoreSchema).receive(on: RunLoop.main)) { notification in
-            guard case .protobufSchema(let schemaID, _) = format,
-                  notification.userInfo?[ProtobufSchemaStore.schemaIDKey] as? String == schemaID else { return }
-            schemaRevision += 1
-        }
-        .onReceive(NotificationCenter.default.publisher(for: SchemaRegistryCache.didChange).receive(on: RunLoop.main)) { notification in
-            guard case .schemaRegistry(let connectionID) = format,
-                  notification.userInfo?[SchemaRegistryCache.connectionIDKey] as? UUID == connectionID else { return }
-            schemaRevision += 1
+                .onReceive(windowSwitcher.modes) { index in
+                    let modes = BinaryValueViewMode.allCases
+                    let mode = modes.indices.contains(index) ? modes[index] : .tree
+                    if mode != viewMode { viewMode = mode }
+                }
+                .onChange(of: isDecoded) { windowSwitcher.isDecoded.send($0) }
+        } else {
+            VStack(spacing: 0) {
+                toolbar
+                Divider()
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 
@@ -105,25 +134,38 @@ internal struct BinaryValueViewerView: View {
                 .valueStandInBackground()
         case .failed(let error)?:
             VStack(spacing: 0) {
-                failureBanner(error)
+                NoticeBar(
+                    severity: .error,
+                    message: String(localized: "Couldn't Decode the Value"),
+                    detail: String(
+                        format: String(localized: "Not valid %@. %@ The stored bytes show instead."),
+                        format.displayName,
+                        error.reason
+                    ),
+                    detailLineLimit: 4
+                )
                 Divider()
                 hexBody
             }
         case .missingSchema?:
             VStack(spacing: 0) {
-                banner(missingSchemaMessage, systemImage: "questionmark.folder")
+                NoticeBar(
+                    severity: .warning,
+                    message: String(localized: "Schema Not Found"),
+                    detail: missingSchemaMessage,
+                    systemImage: "questionmark.folder",
+                    detailLineLimit: 4
+                )
                 Divider()
                 hexBody
             }
         case .registryUnavailable(let schemaID, let reason)?:
             VStack(spacing: 0) {
-                banner(
-                    String(
-                        format: String(localized: "Schema %lld could not be read from the Schema Registry. %@ Showing the stored bytes."),
-                        Int(schemaID),
-                        reason
-                    ),
-                    systemImage: "exclamationmark.triangle"
+                NoticeBar(
+                    severity: .error,
+                    message: String(format: String(localized: "Couldn't Read Schema %lld from the Registry"), Int(schemaID)),
+                    detail: String(format: String(localized: "%@ The stored bytes show instead."), reason),
+                    detailLineLimit: 4
                 )
                 Divider()
                 hexBody
@@ -131,7 +173,7 @@ internal struct BinaryValueViewerView: View {
         case .decoded(let tree, let text, let note)?:
             VStack(spacing: 0) {
                 if let note {
-                    noteBanner(note)
+                    NoticeBar(severity: .info, message: String(localized: "Encoded with a Schema"), detail: note)
                     Divider()
                 }
                 switch viewMode {
@@ -188,27 +230,6 @@ internal struct BinaryValueViewerView: View {
             return String(localized: "This Mac no longer has the schema chosen for this column, so the stored bytes show. Choose it again with Display As > Protobuf Schema…")
         }
         return String(localized: "This Mac no longer has the schema chosen for this column, so the stored bytes show. Choose it again with Display As > Avro Schema…")
-    }
-
-    private func failureBanner(_ error: BinaryValueDecodeError) -> some View {
-        banner(
-            String(format: String(localized: "Not valid %@. %@ Showing the stored bytes."), format.displayName, error.reason),
-            systemImage: "exclamationmark.triangle"
-        )
-    }
-
-    private func noteBanner(_ note: String) -> some View {
-        banner(note, systemImage: "info.circle")
-    }
-
-    private func banner(_ message: String, systemImage: String) -> some View {
-        Label(message, systemImage: systemImage)
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
     }
 
     // MARK: - Decode

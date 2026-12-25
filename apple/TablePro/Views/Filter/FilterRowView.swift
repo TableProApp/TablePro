@@ -12,6 +12,7 @@ struct FilterRowView: View {
     let columnMenu: FilterColumnMenu
     let completions: [String]
     var caseMatching: FilterCaseMatching = .engine(.unsupported)
+    var operators: [FilterOperator] = FilterOperator.allCases
     var enumValuesByColumn: [String: [String]] = [:]
     var fieldPaths: [PluginFieldPath] = []
     var columnOrder: FilterColumnOrder = .table
@@ -41,7 +42,7 @@ struct FilterRowView: View {
     static let horizontalInset: CGFloat = 12
 
     private let rowButtonGlyphSize: CGFloat = 14
-    private let rowButtonSize: CGFloat = 18
+    private let rowButtonSize: CGFloat = 20
     private static let columnPickerMaximumWidth: CGFloat = 160
     static let valueFieldMinimumWidth: CGFloat = 28
 
@@ -66,6 +67,28 @@ struct FilterRowView: View {
 
     private var subjectLabel: String {
         filter.matchesAnyColumn ? anyColumnLabel : filter.columnName
+    }
+
+    // Names one row in a menu that lists them all, on one line however long its value is.
+    static func menuTitle(for filter: TableFilter) -> String {
+        let op = filter.filterOperator
+        var parts = [filter.matchesAnyColumn ? String(localized: "Any Column") : filter.columnName, op.displayName]
+        if op.requiresValue {
+            parts.append(filter.value)
+        }
+        if op.requiresSecondValue, let second = filter.secondValue, !second.isEmpty {
+            parts += [String(localized: "and"), second]
+        }
+        return parts
+            .map { menuText($0) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
+    private static func menuText(_ text: String) -> String {
+        let limit = 40
+        let line = text.prefix(limit + 1).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return text.count > limit ? "\(line.prefix(limit))\u{2026}" : line
     }
 
     var body: some View {
@@ -185,7 +208,7 @@ struct FilterRowView: View {
 
     private var columnPicker: some View {
         columnMenuPicker
-            .fillsReservedWidth()
+            .flexibleButtonSizing()
             .filterRowRole(.reserved(columnCellWidth, minimum: FilterControlMetrics.popUpMinimumWidth))
     }
 
@@ -259,7 +282,7 @@ struct FilterRowView: View {
     private var elementScopeSlot: some View {
         if let arrayPrefix {
             elementScopePicker(prefix: arrayPrefix)
-                .fillsReservedWidth()
+                .flexibleButtonSizing()
                 .accessibilityIdentifier("filter-element-scope")
                 .help(elementScopeHelp)
                 .filterRowRole(.reserved(Self.elementScopeWidth, minimum: FilterControlMetrics.popUpMinimumWidth))
@@ -309,7 +332,7 @@ struct FilterRowView: View {
 
     private var operatorPicker: some View {
         operatorMenu
-            .fillsReservedWidth()
+            .flexibleButtonSizing()
             .filterRowRole(.reserved(operatorCellWidth, minimum: operatorCellMinimumWidth))
     }
 
@@ -323,7 +346,7 @@ struct FilterRowView: View {
 
     private var operatorMenu: some View {
         Menu {
-            FilterOperatorChoices(selection: operatorSelection)
+            FilterOperatorChoices(selection: operatorSelection, operators: operators)
 
             if casePresentation.showsControl {
                 Divider()
@@ -433,7 +456,7 @@ struct FilterRowView: View {
     // NSRuleEditor's order, remove then add. Borderless, as in an accessory bar, so the busiest row
     // still fits the narrowest detail pane.
     private var rowButtons: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             appliesAloneToggle
 
             Button(action: onRemove) {
@@ -492,12 +515,13 @@ struct FilterRowView: View {
 
     @ViewBuilder
     private var rowContextMenu: some View {
-        Toggle(isOn: appliesAloneBinding) {
-            Label(String(localized: "Apply Only This Filter"), systemImage: "play")
-        }
-        .disabled(!filter.isValid && !isAppliedAlone)
+        if filter.isValid || isAppliedAlone {
+            Toggle(isOn: appliesAloneBinding) {
+                Label(String(localized: "Apply Only This Filter"), systemImage: "play")
+            }
 
-        Divider()
+            Divider()
+        }
 
         Button {
             onAdd()
@@ -509,6 +533,22 @@ struct FilterRowView: View {
             onDuplicate()
         } label: {
             Label(String(localized: "Duplicate Filter"), systemImage: "plus.square.on.square")
+        }
+
+        if canMoveUp || canMoveDown {
+            Divider()
+
+            if canMoveUp {
+                Button(action: onMoveUp) {
+                    Label(String(localized: "Move Filter Up"), systemImage: "arrow.up")
+                }
+            }
+
+            if canMoveDown {
+                Button(action: onMoveDown) {
+                    Label(String(localized: "Move Filter Down"), systemImage: "arrow.down")
+                }
+            }
         }
 
         Divider()

@@ -1,6 +1,7 @@
 import AppIntents
 import Foundation
 import os
+import TableProConnectionLibrary
 import TableProLogRedaction
 import TableProModels
 import WidgetKit
@@ -55,17 +56,32 @@ final class ConnectionLibraryPublisher {
         )
     }
 
-    // The widget only opens connections, so one this device cannot open would take a slot and end in an alert.
-    nonisolated static func widgetItems(for connections: [DatabaseConnection]) -> [WidgetConnectionItem] {
-        connections
-            .filter { !MacOnlyConnection.isMacOnly($0) }
-            .sorted { ($0.sortOrder, $0.name) < ($1.sortOrder, $1.name) }
-            .map { connection in
+    // The widget only opens connections, so one this device cannot open would take a slot and end in an alert. It has
+    // one to four slots, so the favorites come first, in the order the list keeps them in.
+    nonisolated static func widgetItems(
+        for connections: [DatabaseConnection],
+        favoritesOrder: [UUID] = []
+    ) -> [WidgetConnectionItem] {
+        let openable = connections.filter { !MacOnlyConnection.isMacOnly($0) }
+        let request = LibraryOutlineRequest<DatabaseConnection, ConnectionGroup, ConnectionTag>(
+            connections: openable,
+            groups: [],
+            tags: [],
+            favoritesOrder: favoritesOrder
+        )
+        let favoriteRanks = LibraryOrdering.ranks(for: LibraryOutlineBuilder.favoriteIds(request))
+        return openable
+            .sorted { lhs, rhs in
+                (favoriteRanks[lhs.id] ?? Int.max, lhs.sortOrder, lhs.name)
+                    < (favoriteRanks[rhs.id] ?? Int.max, rhs.sortOrder, rhs.name)
+            }
+            .enumerated()
+            .map { position, connection in
                 WidgetConnectionItem(
                     id: connection.id,
                     name: connection.name.isEmpty ? connection.host : connection.name,
                     type: connection.type.rawValue,
-                    sortOrder: connection.sortOrder,
+                    sortOrder: position,
                     glyph: LibraryGlyph.connectionGlyph(type: connection.type, iconName: connection.iconName)
                 )
             }
@@ -77,8 +93,8 @@ final class ConnectionLibraryPublisher {
             .sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
-    func publish(_ connections: [DatabaseConnection]) {
-        let items = Self.widgetItems(for: connections)
+    func publish(_ connections: [DatabaseConnection], favoritesOrder: [UUID] = []) {
+        let items = Self.widgetItems(for: connections, favoritesOrder: favoritesOrder)
         if items != readWidgetItems() {
             writeWidgetItems(items)
         }

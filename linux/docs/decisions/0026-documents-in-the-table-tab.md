@@ -25,7 +25,7 @@ A document engine states `DataModel::Document`, lists databases as schemas and c
 - A field whose name holds a `.` or starts with `$` is shown, read through `$getField`, and cannot be filtered, sorted or edited, since a query cannot name it.
 - `NetworkOptions` on a saved connection carries what one engine reads beyond host, port and database (DNS Seed List, Authentication Database), offered where `DriverCapabilities::network_options` lists it.
 - `document_conformance_suite!` is a document engine's contract test, beside the TLS suite.
-- The client library builds TLS from files for the servers it dials, so the driver writes the system store and the CA file as one bundle, and a client identity, into a private directory for the moment the client is built (`docs/drivers/mongodb.md`, Trust).
+- The client library builds TLS from files for the servers it dials, so the driver writes the system store and the CA file as one bundle, and a client identity, into a private directory for the moment the client is built (`core/docs/drivers/mongodb.md`, Trust).
 
 ## Alternatives considered
 

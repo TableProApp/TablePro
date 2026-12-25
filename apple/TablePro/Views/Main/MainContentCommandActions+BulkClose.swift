@@ -81,7 +81,7 @@ extension MainContentCommandActions {
     private func runBatchClose(kind: BatchCloseKind) async {
         guard let coordinator, !tabsToClose(kind: kind).isEmpty else { return }
         // An open cell editor or the editor's pending text is unsaved work, so it lands before the victims are read.
-        coordinator.commitActiveGridEdit()
+        coordinator.commitStageableEdit()
         let victims = tabsToClose(kind: kind)
         let work = runningWork(.tabs(Set(victims.map(\.id))))
         if !hasUnsavedWork(among: victims) {
@@ -104,7 +104,7 @@ extension MainContentCommandActions {
     // One prompt for the batch: NSWindow.beginSheet queues a second sheet behind the first instead of presenting it.
     internal func resolveUnsavedWork(in victims: [QueryTab], alsoStopping work: [RunningWork] = []) async -> UnsavedWorkOutcome {
         let everything = Set(victims.map(\.id))
-        coordinator?.commitActiveGridEdit()
+        coordinator?.commitStageableEdit()
         guard hasUnsavedWork(among: victims) else { return .close(everything) }
 
         let message = RunningWorkPrompt.saveMessage(unsavedWorkMessage(for: victims), action: .close, alsoStopping: work)
@@ -143,7 +143,7 @@ extension MainContentCommandActions {
     // Closing the connection takes every tab, so Save has to reach each one; false keeps the connection open.
     func saveEveryTabsWork() async -> Bool {
         guard let coordinator else { return true }
-        coordinator.commitActiveGridEdit()
+        guard coordinator.commitStageableEdit() else { return false }
         let tabs = coordinator.tabManager.tabs
         guard !tabs.isEmpty else { return await saveSelectedTabWork() }
         let saved = await saveVictims(tabs)

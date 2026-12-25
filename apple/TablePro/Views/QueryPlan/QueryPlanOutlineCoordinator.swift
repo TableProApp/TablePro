@@ -93,6 +93,9 @@ final class QueryPlanOutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOu
         outlineView.scrollRowToVisible(row)
     }
 
+    // A plan of one step has nothing to open or close.
+    var canExpandRows: Bool { root?.isExpandable ?? false }
+
     func expandAll() {
         guard let outlineView, let root else { return }
         outlineView.expandItem(root, expandChildren: true)

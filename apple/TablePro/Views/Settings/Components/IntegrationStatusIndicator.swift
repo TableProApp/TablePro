@@ -54,15 +54,13 @@ struct IntegrationStatusIndicator: View {
     private var tint: Color {
         switch status {
         case .running, .success, .active:
-            return .green
+            return NoticeSeverity.success.tint
         case .stopped, .starting:
             return Color(nsColor: .secondaryLabelColor)
-        case .failed, .error:
-            return .red
+        case .failed, .error, .revoked:
+            return NoticeSeverity.error.tint
         case .warning, .expired:
-            return .orange
-        case .revoked:
-            return .red
+            return NoticeSeverity.warning.tint
         }
     }
 

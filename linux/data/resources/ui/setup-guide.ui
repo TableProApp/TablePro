@@ -159,7 +159,7 @@
             <child>
               <object class="AdwNavigationPage">
                 <property name="tag">setup-import</property>
-                <property name="title" translatable="yes">Import from Other Apps</property>
+                <property name="title" translatable="yes">Import from Another App</property>
                 <property name="child">
                   <object class="AdwToolbarView">
                     <child type="top">
@@ -193,7 +193,7 @@
                                     <property name="icon-name">view-app-grid-symbolic</property>
                                     <property name="dimmed">true</property>
                                     <property name="step">2</property>
-                                    <property name="title" translatable="yes">Import from Other Apps</property>
+                                    <property name="title" translatable="yes">Import from Another App</property>
                                     <property name="description" translatable="yes">Select the apps to import from. You review each one before anything is saved.</property>
                                   </object>
                                 </child>
@@ -322,7 +322,7 @@
                                             </child>
                                             <child>
                                               <object class="GtkLabel">
-                                                <property name="label" translatable="yes">Other Apps Could Not Be Looked For</property>
+                                                <property name="label" translatable="yes">Could Not Look for Other Apps</property>
                                                 <property name="wrap">true</property>
                                                 <property name="justify">center</property>
                                                 <style>

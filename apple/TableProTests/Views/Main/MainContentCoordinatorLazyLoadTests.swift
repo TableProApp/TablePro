@@ -438,6 +438,20 @@ struct MainContentCoordinatorLazyLoadTests {
 
     // MARK: - A changed table under an open cell
 
+    @Test("A tab in Structure leaves its rows unread until a view that shows them is chosen")
+    func structureWaitsForAViewOfTheRows() throws {
+        let (coordinator, tabManager) = makeCoordinator()
+        let tabId = addTableTab(to: tabManager)
+        tabManager.mutate(tabId: tabId) { $0.display.resultsViewMode = .structure }
+
+        coordinator.lazyLoadCurrentTabIfNeeded()
+        #expect(coordinator.parkedTableLoad == nil)
+        #expect(tabManager.selectedTab?.pagination.isLoading == false)
+
+        tabManager.mutate(tabId: tabId) { $0.display.resultsViewMode = .data }
+        #expect(coordinator.canAutoLoadTableTab(try #require(tabManager.selectedTab)))
+    }
+
     @Test("A tab whose table changed waits for an open cell to close before it reloads")
     func changedTableWaitsForAnOpenCell() throws {
         let (coordinator, tabManager) = makeCoordinator()

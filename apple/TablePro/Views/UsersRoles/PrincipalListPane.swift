@@ -34,12 +34,20 @@ struct PrincipalListPane: View {
                 AddRemoveControlGroup(
                     addLabel: String(localized: "New User or Role"),
                     removeLabel: String(localized: "Drop"),
-                    canRemove: !viewModel.selectedRefs.isEmpty && !viewModel.isResolvingDrop,
+                    canRemove: !viewModel.selectedRefs.isEmpty && viewModel.canStartDrop,
                     addIdentifier: "usersroles-add",
                     removeIdentifier: "usersroles-remove",
                     onAdd: { viewModel.activeSheet = .create },
                     onRemove: { onDrop(viewModel.selectedRefs) }
                 )
+                ListBarSeparator()
+                ListBarMenu(
+                    label: String(localized: "Actions"),
+                    systemImage: "ellipsis.circle",
+                    identifier: "usersroles-actions"
+                ) {
+                    selectionActions
+                }
             }
             .paneBarBackground(Color(nsColor: .controlBackgroundColor))
         }
@@ -47,25 +55,25 @@ struct PrincipalListPane: View {
 
     @ViewBuilder
     private var content: some View {
-        if viewModel.isLoading, viewModel.principalRows.isEmpty {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let error = viewModel.loadError {
+        switch viewModel.listState {
+        case .loading:
+            StatePane(.loading(PaneState.Loading(title: String(localized: "Loading Users and Roles…"))))
+        case let .failed(error):
             StatePane(.failed(PaneState.Failure(
                 title: String(localized: "Couldn't Load Users and Roles"),
                 message: error,
-                primary: PaneAction(String(localized: "Retry")) { Task { await viewModel.load(forceReload: true) } }
+                primary: PaneAction(String(localized: "Try Again")) { Task { await viewModel.load(forceReload: true) } }
             )))
-        } else if rows.isEmpty, !viewModel.principalFilter.isEmpty {
+        case .noMatches:
             UnavailableStateView.search(text: viewModel.principalFilter)
-        } else if rows.isEmpty {
+        case .empty:
             StatePane(.empty(PaneState.Empty(
                 title: String(localized: "No Users or Roles"),
                 message: String(localized: "This server has no users or roles you can manage."),
                 systemImage: "person.2",
                 primary: PaneAction(String(localized: "New User or Role")) { viewModel.activeSheet = .create }
             )))
-        } else {
+        case .loaded:
             table
         }
     }
@@ -98,6 +106,7 @@ struct PrincipalListPane: View {
             }
             .width(min: 44, ideal: 52, max: 64)
         }
+        .accessibilityLabel(String(localized: "Users & Roles"))
     }
 
     @ViewBuilder
@@ -143,9 +152,17 @@ struct PrincipalListPane: View {
 
     @ViewBuilder
     private func rowMenu(_ refs: Set<PluginPrincipalRef>) -> some View {
-        if let ref = refs.first {
-            Button(String(localized: "Change Password…")) {
-                viewModel.activeSheet = .changePassword(ref)
+        if refs.count > 1 {
+            Button(String(localized: "Copy Names")) {
+                ClipboardService.shared.writeText(Self.names(of: refs, in: rows))
+            }
+            Divider()
+            dropButton(refs)
+        } else if let ref = refs.first {
+            if viewModel.capabilities.password {
+                Button(String(localized: "Change Password…")) {
+                    viewModel.activeSheet = .changePassword(ref)
+                }
             }
             Button(String(localized: "Copy Privileges From…")) {
                 viewModel.activeSheet = .copyPrivileges(ref)
@@ -159,9 +176,47 @@ struct PrincipalListPane: View {
                     viewModel.undoStagedDrop(ref)
                 }
             }
-            Button(String(localized: "Drop…"), role: .destructive) {
-                onDrop(refs)
-            }
+            dropButton(refs)
         }
+    }
+
+    // The row menu's commands for the selected rows, beside + and −, which drops them.
+    @ViewBuilder
+    private var selectionActions: some View {
+        let refs = viewModel.selectedRefs
+        let ref = refs.count == 1 ? refs.first : nil
+        let names = Self.names(of: refs, in: rows)
+        if viewModel.capabilities.password {
+            Button(String(localized: "Change Password…")) {
+                if let ref { viewModel.activeSheet = .changePassword(ref) }
+            }
+            .disabled(ref == nil)
+        }
+        Button(String(localized: "Copy Privileges From…")) {
+            if let ref { viewModel.activeSheet = .copyPrivileges(ref) }
+        }
+        .disabled(ref == nil)
+        Button(refs.count > 1 ? String(localized: "Copy Names") : String(localized: "Copy Name")) {
+            ClipboardService.shared.writeText(names)
+        }
+        .disabled(names.isEmpty)
+        Divider()
+        Button(String(localized: "Undo Staged Drop")) {
+            if let ref { viewModel.undoStagedDrop(ref) }
+        }
+        .disabled(ref.map { viewModel.changeManager.stage(of: $0) != .dropped } ?? true)
+    }
+
+    private func dropButton(_ refs: Set<PluginPrincipalRef>) -> some View {
+        Button(String(localized: "Drop…"), role: .destructive) {
+            onDrop(refs)
+        }
+    }
+
+    // One a line, in the order the list shows them.
+    static func names(of refs: Set<PluginPrincipalRef>, in rows: [PrincipalRow]) -> String {
+        rows.filter { refs.contains($0.ref) }
+            .map(\.displayName)
+            .joined(separator: "\n")
     }
 }

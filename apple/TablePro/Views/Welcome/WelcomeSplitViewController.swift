@@ -65,6 +65,10 @@ internal final class WelcomeSplitViewController: NSSplitViewController {
         let available = view.bounds.width
         guard available > 0 else { return }
         let hidesSidebar = available < sidebarRevealWidth
+        // Before the guard: a reopened window starts with the panel showing, whatever the last one left in the model.
+        if viewModel.isActionsPanelHidden != hidesSidebar {
+            viewModel.isActionsPanelHidden = hidesSidebar
+        }
         guard sidebarItem.isCollapsed != hidesSidebar else { return }
         sidebarItem.isCollapsed = hidesSidebar
     }

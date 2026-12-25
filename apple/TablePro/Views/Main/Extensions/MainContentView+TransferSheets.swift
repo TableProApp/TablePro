@@ -17,10 +17,7 @@ extension MainContentView {
                 mode: .tables(
                     connection: exportConnection,
                     preselection: coordinator.exportPreselection
-                        ?? .tables(
-                            fromSidebarSelection: coordinator.windowSidebarState.selectedTables,
-                            grouping: PluginManager.shared.databaseGroupingStrategy(for: connection.type)
-                        )
+                        ?? coordinator.exportPreselection(of: coordinator.selectedTablesForExport)
                 ),
                 sidebarTables: tables,
                 initialFormatId: coordinator.exportFormatId,
@@ -86,8 +83,6 @@ extension MainContentView {
                     leftOut: batch.leftOut
                 )
             }
-        case .transferTables(let launch):
-            transferSheet(launch: launch, dismiss: dismissBinding)
         case .backupDatabase(let databases):
             BackupDatabaseFlow(
                 isPresented: dismissBinding,

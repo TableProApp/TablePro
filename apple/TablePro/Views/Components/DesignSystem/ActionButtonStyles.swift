@@ -33,7 +33,8 @@ extension View {
         }
     }
 
-    // Before macOS 26 the bezel already follows a label set to `.frame(maxWidth: .infinity)`, which callers keep.
+    // Before macOS 26 the bezel already follows a label set to `.frame(maxWidth: .infinity)`, which callers keep, and
+    // a menu pop-up already fills the width its row reserves.
     @ViewBuilder
     func flexibleButtonSizing() -> some View {
         if #available(macOS 26.0, *) {

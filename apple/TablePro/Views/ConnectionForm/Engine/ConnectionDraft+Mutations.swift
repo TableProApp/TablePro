@@ -141,8 +141,8 @@ extension ConnectionDraft {
         return jumpHost.id
     }
 
-    mutating func removeJumpHost(id: UUID) {
-        ssh.jumpHosts.removeAll { $0.id == id }
+    mutating func removeJumpHosts(_ ids: Set<UUID>) {
+        ssh.jumpHosts.removeAll { ids.contains($0.id) }
     }
 
     mutating func updateJumpHost(_ jumpHost: SSHJumpHost) {
@@ -151,14 +151,6 @@ extension ConnectionDraft {
     }
 
     mutating func moveJumpHosts(fromOffsets source: IndexSet, toOffset destination: Int) {
-        let moving = source.sorted()
-        guard !moving.isEmpty, moving.allSatisfy({ ssh.jumpHosts.indices.contains($0) }) else { return }
-        let moved = moving.map { ssh.jumpHosts[$0] }
-        let shift = moving.filter { $0 < destination }.count
-        for index in moving.reversed() {
-            ssh.jumpHosts.remove(at: index)
-        }
-        let insertion = min(max(destination - shift, 0), ssh.jumpHosts.count)
-        ssh.jumpHosts.insert(contentsOf: moved, at: insertion)
+        ssh.jumpHosts.moveHops(fromOffsets: source, toOffset: destination)
     }
 }

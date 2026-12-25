@@ -57,7 +57,7 @@ struct QueryParameterPanelView: View {
             }
 
             Button(String(localized: "Close parameter panel"), systemImage: "xmark", action: onDismiss)
-                .labelStyle(.iconOnly)
+                .labelStyle(.iconControl)
                 .buttonStyle(.borderless)
                 .help(String(localized: "Close parameter panel"))
         }

@@ -34,6 +34,19 @@ struct QueryFailureReportingTests {
         #expect(tab?.execution.lastExecutedAt != nil)
     }
 
+    @Test("A failed query keeps where its statement sits, so Show in Editor can find it")
+    func failureKeepsTheStatement() throws {
+        let (coordinator, tabManager) = makeCoordinator()
+        let tabId = Self.addQueryTab(to: tabManager)
+        let anchor = StatementAnchor(range: NSRange(location: 0, length: 17), preview: "select * from stu")
+
+        Self.finishFailure(
+            on: coordinator, tabId: tabId, claim: coordinator.tabExecution.claim(tabId), origin: .statement(anchor)
+        )
+
+        #expect(try #require(tabManager.tabs.first?.shownError).anchor == anchor)
+    }
+
     /// The banner is drawn at the top of the results pane, so a collapsed pane hides the only thing
     /// that says the query failed. Every success path opens it; the failure paths did not.
     @Test("A failure opens a collapsed results pane")
@@ -217,7 +230,8 @@ struct QueryFailureReportingTests {
         on coordinator: MainContentCoordinator,
         tabId: UUID,
         claim: TabExecutionClaim,
-        error: Error = DriverFailure()
+        error: Error = DriverFailure(),
+        origin: TabErrorOrigin = .statement(nil)
     ) {
         coordinator.finishFailedQuery(
             error,
@@ -227,7 +241,8 @@ struct QueryFailureReportingTests {
             claim: claim,
             isAutoLoad: false,
             trigger: .userInitiated,
-            traceToken: nil
+            traceToken: nil,
+            origin: origin
         )
     }
 

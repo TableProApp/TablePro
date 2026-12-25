@@ -177,17 +177,45 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
         return copy
     }
 
-    // When the seed is ignored: `other`'s seed with this column's increment, or `other`'s when this one has none.
+    // When the seed is ignored: `other`'s seed with this column's increment and kind, or `other`'s where this one has
+    // none. A plain `other` has no seed to keep, so the seed is left unread.
     func keepingIdentitySeed(of other: EditableColumnDefinition) -> EditableColumnDefinition {
         var copy = self
-        copy.catalogIdentity = other.catalogIdentity.map {
-            PluginIdentityOptions(seed: $0.seed, increment: catalogIdentity?.increment ?? $0.increment)
+        guard let kept = other.catalogIdentity else {
+            copy.catalogIdentity = catalogIdentity?.kind.map {
+                PluginIdentityOptions(seed: "", increment: catalogIdentity?.increment ?? "", kind: $0)
+            }
+            return copy
         }
+        copy.catalogIdentity = PluginIdentityOptions(
+            seed: kept.seed,
+            increment: catalogIdentity?.increment ?? kept.increment,
+            kind: catalogIdentity?.kind ?? kept.kind
+        )
         return copy
     }
 
+    // The kind means the same on every engine that has one, where a seed and an increment may not.
     mutating func dropIdentityOptions() {
+        catalogIdentity = catalogIdentity?.kind.map { PluginIdentityOptions(seed: "", increment: "", kind: $0) }
+    }
+
+    // An engine that writes `IDENTITY(seed, increment)` refuses an empty pair, which Oracle and SAP HANA read; its
+    // own default stands in for options never read.
+    mutating func dropUnreadIdentityOptions() {
+        guard let identity = catalogIdentity, identity.kind != nil, identity.seed.isEmpty, identity.increment.isEmpty
+        else { return }
         catalogIdentity = nil
+    }
+
+    // For a table created to take the source's keys on an engine with no form that overrides an ALWAYS identity.
+    func generatedByDefault() -> EditableColumnDefinition {
+        guard let identity = catalogIdentity, identity.kind == .always else { return self }
+        var copy = self
+        copy.catalogIdentity = PluginIdentityOptions(
+            seed: identity.seed, increment: identity.increment, kind: .byDefault
+        )
+        return copy
     }
 
     /// Create a placeholder column for adding new columns
@@ -266,7 +294,6 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
         hasDataType || loaded?.hasDataType == false
     }
 
-    /// Create from existing ColumnInfo
     static func from(_ columnInfo: ColumnInfo) -> EditableColumnDefinition {
         EditableColumnDefinition(
             id: columnInfo.id,
@@ -274,8 +301,11 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
             dataType: columnInfo.dataType,
             isNullable: columnInfo.isNullable,
             defaultValue: columnInfo.defaultValue,
+            // PostgreSQL, Oracle and SAP HANA report an identity by its kind alone, with no `extra`.
             autoIncrement: columnInfo.extra?.lowercased().contains("auto_increment") == true
-                || columnInfo.extra == "IDENTITY",
+                || columnInfo.extra == "IDENTITY"
+                || columnInfo.identityKind != nil
+                || columnInfo.identity?.kind != nil,
             unsigned: columnInfo.dataType.contains("unsigned"),
             comment: columnInfo.comment,
             collation: columnInfo.collation,
@@ -347,6 +377,20 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
     func withNewIdentity() -> EditableColumnDefinition {
         var copy = self
         copy.id = UUID()
+        return copy
+    }
+
+    /// The expression is SQL of the engine it was copied from. In another kind of database the column keeps it only where
+    /// `showsExpression` lets it be corrected, and an ephemeral column never does, since no other engine has one.
+    func pasted(
+        from source: DatabaseType?, into target: DatabaseType, showsExpression: Bool
+    ) -> EditableColumnDefinition {
+        var copy = withNewIdentity()
+        if let source, source != target, !showsExpression || !isReadable {
+            copy.generationKind = nil
+            copy.generationExpression = nil
+            copy.extra = nil
+        }
         return copy
     }
 }

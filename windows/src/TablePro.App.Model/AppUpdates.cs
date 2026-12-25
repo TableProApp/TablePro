@@ -25,6 +25,9 @@ public static class UpdateFeeds
         : Same(file, Beta) ? UpdateChannel.Beta
         : null;
 
+    public static Uri ReleaseNotes(string version) =>
+        new($"https://github.com/TableProApp/TablePro/releases/tag/windows-v{version}");
+
     // What Settings shows: the choice made there, else the channel of the file the app was installed from.
     public static UpdateChannel Effective(Uri? installedFrom, UpdateChannel? chosen) =>
         chosen ?? ChannelOf(installedFrom) ?? UpdateChannel.Stable;
@@ -45,6 +48,14 @@ public static class UpdateFeeds
 
     internal static bool Same(Uri a, Uri b) => Uri.Compare(
         a, b, UriComponents.AbsoluteUri, UriFormat.SafeUnescaped, StringComparison.OrdinalIgnoreCase) == 0;
+}
+
+// The app's page in the Microsoft Store, which offers its update and says what changed in it.
+public static class StoreListing
+{
+    public const string ProductId = "9NP29CB9L13X";
+
+    public static Uri Page { get; } = new($"ms-windows-store://pdp/?ProductId={ProductId}");
 }
 
 // The main bundle an App Installer file installs, where it comes from, and where the file says it lives.

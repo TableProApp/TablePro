@@ -20,6 +20,9 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
     private var catalogPresence: PostgreSQLCatalogPresence?
     let sessionFacts = OSAllocatedUnfairLock(initialState: PostgreSQLSessionFacts.unknown)
     private let listingDegradeReported = OSAllocatedUnfairLock(initialState: false)
+    // What a table revoke from this session does to each grantee's column grants, as last read. Keyed by the name's
+    // bytes: NFC and NFD spellings are two roles.
+    let heldPrincipalGrants = OSAllocatedUnfairLock(initialState: [[UInt8]: PostgreSQLRevokeBasis]())
 
     var sessionLexicalState: PluginSessionLexicalState? { core.sessionLexicalState }
 
@@ -772,19 +775,14 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
 
     /// PostgreSQL 17 added ALTER COLUMN ... SET EXPRESSION AS, which rewrites the column in place.
     /// Nothing else is expressible: making a plain column generated, or a generated one plain, needs
-    /// the column dropped and re-added, so those return nil and the operation is refused rather than
-    /// silently applying the rest of the edit.
+    /// the column dropped and re-added, so `schemaOperationRefusal` refuses the whole edit.
     private func pgGenerationChangeSQL(
         qt: String,
         colName: String,
         old: PluginColumnDefinition,
         new: PluginColumnDefinition
     ) -> String? {
-        let oldExpression = old.generationExpression?.nilIfEmpty
-        let newExpression = new.generationExpression?.nilIfEmpty
-        guard oldExpression != newExpression || old.generationKind != new.generationKind else { return nil }
-        guard newExpression != nil, oldExpression != nil else { return nil }
-        guard versionedCapabilities.hasSetGeneratedExpression,
+        guard old.generationExpression?.nilIfEmpty != new.generationExpression?.nilIfEmpty,
               let expression = PostgreSQLColumnClauses.generationExpression(for: new) else { return nil }
         return "ALTER TABLE \(qt) ALTER COLUMN \(colName) SET EXPRESSION AS (\(expression))"
     }
@@ -841,6 +839,10 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
 
         let colName = quoteIdentifier(newColumn.name)
 
+        if let removal = PostgreSQLColumnClauses.identityRemoval(old: oldColumn, new: newColumn) {
+            stmts.append("ALTER TABLE \(qt) ALTER COLUMN \(colName) \(removal)")
+        }
+
         if let type = PostgreSQLColumnClauses.alterType(old: oldColumn, new: newColumn) {
             stmts.append("ALTER TABLE \(qt) ALTER COLUMN \(colName) TYPE \(type)")
         }
@@ -855,6 +857,22 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
                 stmts.append("ALTER TABLE \(qt) ALTER COLUMN \(colName) SET DEFAULT \(defaultValue)")
             } else {
                 stmts.append("ALTER TABLE \(qt) ALTER COLUMN \(colName) DROP DEFAULT")
+            }
+        }
+
+        let hasIdentityColumns = catalogCapabilities.hasIdentityColumns
+        if let identity = PostgreSQLColumnClauses.identityChange(
+            old: oldColumn, new: newColumn, hasIdentityColumns: hasIdentityColumns
+        ) {
+            stmts.append("ALTER TABLE \(qt) ALTER COLUMN \(colName) \(identity)")
+            // A new identity starts at its seed, below the keys the column holds. A default that called nextval marks
+            // the column a serial; a sequence it owns without one was tied to it on purpose and stays.
+            if PostgreSQLColumnClauses.identityKind(of: oldColumn) == nil {
+                if let oldDefault = PostgreSQLColumnClauses.defaultExpression(for: oldColumn),
+                   PostgreSQLVersionedStatements.callsNextval(oldDefault) {
+                    stmts.append(PostgreSQLColumnClauses.serialSequenceRelease(qualifiedTable: qt, column: newColumn.name))
+                }
+                stmts.append(PostgreSQLColumnClauses.identityRestart(qualifiedTable: qt, column: newColumn.name))
             }
         }
 
@@ -939,5 +957,17 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
             stmts.append("ALTER TABLE \(qt) ADD PRIMARY KEY (\(cols))")
         }
         return stmts.isEmpty ? nil : stmts
+    }
+}
+
+extension PostgreSQLPluginDriver: PluginIdentityRestart {
+    // A serial's sequence collides with the copied keys as an identity's does, and both are named the same way.
+    func identityRestartStatements(table: String, schema: String?, columns: [PluginColumnDefinition]) -> [String] {
+        // The restart is a DO block, which came with 9.0.
+        guard catalogCapabilities.serverVersion >= 90_000 else { return [] }
+        let qt = qualifiedTableName(table, schema: schema)
+        return columns.filter(\.autoIncrement).map {
+            PostgreSQLColumnClauses.identityRestart(qualifiedTable: qt, column: $0.name)
+        }
     }
 }

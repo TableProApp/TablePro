@@ -61,16 +61,23 @@ struct EditorSettingsView: View {
                 .accessibilityIdentifier("editor-tab-width")
                 .settingsRow(.tabWidth)
 
-                Picker(selection: $editor.value.keywordCase) {
-                    Text(SQLKeywordCase.matchTypedElseUpper.displayName).tag(SQLKeywordCase.matchTypedElseUpper)
-                    Text(SQLKeywordCase.matchTypedElseLower.displayName).tag(SQLKeywordCase.matchTypedElseLower)
-                    Divider()
-                    Text(SQLKeywordCase.upper.displayName).tag(SQLKeywordCase.upper)
-                    Text(SQLKeywordCase.lower.displayName).tag(SQLKeywordCase.lower)
+                // A picker with its own label cuts the longer choices on macOS 13, before the word that tells them apart.
+                LabeledContent {
+                    Picker(selection: $editor.value.keywordCase) {
+                        Text(SQLKeywordCase.matchTypedElseUpper.displayName).tag(SQLKeywordCase.matchTypedElseUpper)
+                        Text(SQLKeywordCase.matchTypedElseLower.displayName).tag(SQLKeywordCase.matchTypedElseLower)
+                        Divider()
+                        Text(SQLKeywordCase.upper.displayName).tag(SQLKeywordCase.upper)
+                        Text(SQLKeywordCase.lower.displayName).tag(SQLKeywordCase.lower)
+                    } label: {
+                        Text(verbatim: SettingsRow.keywordCase.title)
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityIdentifier("editor-keyword-case")
                 } label: {
                     SettingsRowLabel(.keywordCase)
                 }
-                .accessibilityIdentifier("editor-keyword-case")
                 .settingsRow(.keywordCase)
 
                 Toggle(isOn: $editor.value.queryParametersEnabled) { SettingsRowLabel(.queryParameters) }

@@ -68,6 +68,12 @@ internal struct RunningWorkPrompt: Equatable, Sendable {
             return String(format: String(localized: "Comparing %1$@ with %2$@"), subject, connection)
         case .compareApply:
             return String(format: String(localized: "Applying a sync script to %@"), subject)
+        case .terminalProgram:
+            return String(format: String(localized: "Program running in the terminal “%@”"), subject)
+        case .sshShell:
+            return String(format: String(localized: "Open SSH shell “%@”"), subject)
+        case .maintenance:
+            return String(format: String(localized: "Running %1$@ on %2$@"), subject, connection)
         }
     }
 
@@ -96,6 +102,9 @@ internal struct RunningWorkPrompt: Equatable, Sendable {
         }
         if kinds.contains(.compareApply) {
             notes.append(String(localized: "Statements a sync already ran stay applied."))
+        }
+        if kinds.contains(.maintenance) {
+            notes.append(MaintenanceStopPrompt.warning)
         }
         return notes
     }

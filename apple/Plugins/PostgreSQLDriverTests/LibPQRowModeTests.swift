@@ -6,6 +6,8 @@ import Testing
 @Suite(.timeLimit(.minutes(1)))
 struct LibPQRowModeTests {
     private static let events = "SELECT * FROM events"
+    // No cursor holds a locking read, so outside a block it is read the plain way and stopped at the cap.
+    private static let lockedEvents = "SELECT * FROM events FOR SHARE"
 
     // Every status libpq hands back for one statement, with the rows each held.
     private static func results(of rowCount: Int, chunked: Bool = true) throws -> [(status: ExecStatusType, rows: Int32)] {
@@ -57,7 +59,8 @@ struct LibPQRowModeTests {
     private static func connected(answering rowCount: Int) async throws -> (LibPQScriptedServer, LibPQPluginConnection) {
         let rows: [[String?]] = (0..<rowCount).map { [String($0)] }
         let server = try LibPQScriptedServer(answer: { query in
-            query == Self.events ? .init(columns: [.init(name: "id", type: 23)], rows: rows) : nil
+            query == Self.events || query == Self.lockedEvents
+                ? .init(columns: [.init(name: "id", type: 23)], rows: rows) : nil
         })
         server.start()
         let connection = LibPQPluginConnection(
@@ -74,7 +77,7 @@ struct LibPQRowModeTests {
         defer { server.close() }
         defer { connection.disconnect() }
 
-        let result = try await connection.boundedQuery(Self.events, rowCap: 20)
+        let result = try await connection.boundedQuery(Self.lockedEvents, rowCap: 20)
 
         #expect(result.rows.count == 20)
         #expect(result.rows.last == [.text("19")])

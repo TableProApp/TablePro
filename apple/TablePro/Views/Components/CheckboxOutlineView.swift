@@ -36,10 +36,10 @@ internal final class CheckboxOutlineView: NSOutlineView {
 /// A recycled row still reconciles against the previous row's `@State` unless the content carries
 /// an `.id()` of its own, so every caller gives the root view the row's identity.
 internal final class HostingTableCellView: NSTableCellView {
-    private let hosting: NSHostingView<AnyView>
+    private let hosting: NSHostingView<SelectionAwareRow<AnyView>>
 
     internal init(identifier: NSUserInterfaceItemIdentifier) {
-        hosting = NSHostingView(rootView: AnyView(EmptyView()))
+        hosting = NSHostingView(rootView: SelectionAwareRow(row: AnyView(EmptyView())))
         super.init(frame: .zero)
         self.identifier = identifier
         hosting.sizingOptions = []
@@ -58,8 +58,16 @@ internal final class HostingTableCellView: NSTableCellView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override internal var backgroundStyle: NSView.BackgroundStyle {
+        didSet {
+            let isEmphasized = SelectionAwareRow<AnyView>.isEmphasized(backgroundStyle)
+            guard hosting.rootView.isEmphasized != isEmphasized else { return }
+            hosting.rootView.isEmphasized = isEmphasized
+        }
+    }
+
     internal func configure(with content: AnyView) {
-        hosting.rootView = content
+        hosting.rootView.row = content
     }
 }
 

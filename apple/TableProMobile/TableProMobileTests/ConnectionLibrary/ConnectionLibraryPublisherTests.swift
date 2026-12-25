@@ -262,7 +262,27 @@ struct ConnectionLibraryPublisherTests {
         let items = ConnectionLibraryPublisher.widgetItems(for: [later, unnamed, first])
 
         #expect(items.map(\.name) == ["Alpha", "cache.local", "Zulu"])
-        #expect(items.map(\.sortOrder) == [0, 1, 1])
+        #expect(items.map(\.sortOrder) == [0, 1, 2])
+    }
+
+    @Test("Favorites come first in the widget, in the order the list keeps them, then the rest in the library's order")
+    func widgetItemsPutFavoritesFirst() {
+        var second = connection("Second favorite", sortOrder: 4)
+        second.isFavorite = true
+        var first = connection("First favorite", sortOrder: 5)
+        first.isFavorite = true
+        var unplaced = connection("Favorite from another device", sortOrder: 0)
+        unplaced.isFavorite = true
+        let plain = connection("Plain", sortOrder: 1)
+        let later = connection("Later", sortOrder: 2)
+
+        let items = ConnectionLibraryPublisher.widgetItems(
+            for: [later, plain, second, unplaced, first],
+            favoritesOrder: [first.id, plain.id, second.id]
+        )
+
+        #expect(items.map(\.id) == [first.id, second.id, unplaced.id, plain.id, later.id])
+        #expect(items.map(\.sortOrder) == [0, 1, 2, 3, 4])
     }
 
     @Test("A widget item draws the custom icon when this device can, and the engine glyph otherwise")

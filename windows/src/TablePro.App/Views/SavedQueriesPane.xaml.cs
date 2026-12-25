@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using TablePro.Interop;
 using Windows.System;
 
@@ -144,7 +145,7 @@ public sealed partial class SavedQueriesPane : UserControl
     // The tree sets each new row's state in a later pass, which can fold a row opened here (seen on Arm64).
     private void Settle(int rebuild, int passes)
     {
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueueUi(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             if (rebuild != _rebuild)
             {
@@ -282,7 +283,7 @@ public sealed partial class SavedQueriesPane : UserControl
         }
 
         args.Handled = true;
-        var menu = item.Node.Query is { } query ? QueryMenu(query) : FolderMenu(item.Node.Folder!);
+        var menu = item.Node.Query is { } query ? QueryMenu(query, (FrameworkElement)sender) : FolderMenu(item.Node.Folder!);
         if (args.TryGetPosition(sender, out var point))
         {
             menu.ShowAt(sender, new FlyoutShowOptions { Position = point });
@@ -293,14 +294,14 @@ public sealed partial class SavedQueriesPane : UserControl
         }
     }
 
-    private MenuFlyout QueryMenu(SavedQuery query)
+    private MenuFlyout QueryMenu(SavedQuery query, FrameworkElement row)
     {
         var insert = MenuItem("SavedQueryMenuInsert", Symbol.Paste);
         insert.Click += (_, _) => InsertRequested?.Invoke(this, query.Sql);
         var open = MenuItem("SavedQueryMenuOpen", Symbol.Add);
         open.Click += (_, _) => OpenRequested?.Invoke(this, query.Sql);
         var copy = MenuItem("SavedQueryMenuCopy", Symbol.Copy);
-        copy.Click += (_, _) => WorkspaceView.CopyText(query.Sql);
+        copy.Click += (_, _) => AppClipboard.Copy(query.Sql, row);
         var edit = MenuItem("MenuEdit", Symbol.Edit);
         edit.Click += async (_, _) => await EditAsync(query).ConfigureAwait(true);
         var delete = MenuItem("MenuDelete", Symbol.Delete);

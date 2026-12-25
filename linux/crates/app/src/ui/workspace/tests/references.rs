@@ -191,7 +191,7 @@ fn a_key_to_a_table_that_is_gone_says_so_and_opens_nothing() {
         descendants(&overlay)
             .iter()
             .filter_map(|widget| widget.downcast_ref::<gtk4::Label>())
-            .any(|label| label.label() == "Can't find the table ghost")
+            .any(|label| label.label() == "Can’t find the table ghost")
     })
     .expect("the toast says the table is gone");
     drain_main_context();

@@ -251,6 +251,35 @@ struct JSONRowInspectorViewModelTests {
         #expect(gate.callCount == 1, "A cycle is refused before it costs a query")
     }
 
+    // MARK: - Copy menu
+
+    @Test("The … menu lists each key on screen once, and each link in full")
+    func visibleKeysAndLinks() {
+        let model = makeModel(gate: FetchGate())
+        #expect(model.visibleKeys.isEmpty)
+        #expect(model.visibleLinks.isEmpty)
+
+        model.update(snapshot: JSONRowSnapshot(
+            rowIdentity: "tab\u{001F}existing(0)",
+            columns: ["id", "site", "meta"],
+            columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT"), .json(rawType: "JSON")],
+            values: [
+                .text("7"),
+                .text("https://example.com/docs"),
+                .text("{\"id\": 1, \"home\": \"https://example.com/docs\"}")
+            ],
+            foreignKeys: [:],
+            scope: DatabaseScope(connectionId: Self.connectionId, database: "main", schema: nil),
+            databaseType: .sqlite
+        ))
+
+        #expect(model.visibleKeys == ["id", "site", "meta", "home"])
+        #expect(model.visibleLinks == ["https://example.com/docs"])
+
+        model.filterText = "home"
+        #expect(model.visibleKeys == ["meta", "home"])
+    }
+
     // MARK: - Under a filter
 
     @Test("A click under a filter closes the line it was made on and leaves the stored expansion alone")

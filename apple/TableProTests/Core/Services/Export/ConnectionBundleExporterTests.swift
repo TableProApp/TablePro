@@ -6,6 +6,7 @@
 import Foundation
 @testable import TablePro
 import TableProImport
+import TableProSSHConfig
 import Testing
 
 @MainActor
@@ -68,6 +69,25 @@ struct ConnectionBundleExporterTests {
 
         #expect(exported.iconName == "server.rack")
         #expect(imported.iconName == "server.rack")
+    }
+
+    @Test("A database file on an SSH server keeps its path when the connection uses a saved SSH profile")
+    func remoteFileOnALinkedProfile() async throws {
+        let library = try ImportLibraryFixture()
+        defer { library.cleanUp() }
+        let profile = SSHProfile(name: "Bastion", host: "bastion.example.com", username: "app")
+        #expect(library.sshProfiles.addProfile(profile))
+        var ssh = profile.toSSHConfiguration()
+        ssh.remoteFilePath = "/srv/shop.db"
+        ssh.remoteFileAccess = .onServer
+        let connection = DatabaseConnection(name: "Shop", type: .sqlite, sshConfig: ssh, sshProfileId: profile.id)
+
+        let data = try await library.exporter.fileData(for: [connection], options: .connectionsOnly, passphrase: nil)
+        let exported = try #require(try ConnectionBundleCodec.decode(data).connections.first).settings.sshConfig
+
+        #expect(exported?.host == "bastion.example.com")
+        #expect(exported?.remoteFilePath == "/srv/shop.db")
+        #expect(exported?.remoteFileAccess == RemoteFileAccess.onServer.rawValue)
     }
 
     @Test("A file keeps the AWS sign-in choice and region, and a saved import keeps only the region")

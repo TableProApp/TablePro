@@ -375,6 +375,39 @@ actor Neo4jConnection {
         }
     }
 
+    // Records left on the server are discarded in the same turn, and the DISCARD's summary is the statement's.
+    func run<Budget: Neo4jReadBudget>(
+        _ statement: BoltRequest,
+        into window: Neo4jRecordWindow<Budget>,
+        interruptible: Bool
+    ) async throws -> (result: BoltResult, window: Neo4jRecordWindow<Budget>) {
+        try await withTurn(interruptible: interruptible) { wire, since in
+            var window = window
+            let replies = try await Self.exchange([statement, .pull(count: window.nextPull)], on: wire, cancellableSince: since)
+            try Self.requireSuccess(replies)
+            guard replies.count == 2 else { throw Neo4jError.notConnected }
+            let keys = Self.keys(of: replies[0])
+            var batch = replies[1]
+            window.append(batch.records, keys: keys)
+            while batch.hasMore, !window.isFull {
+                try Task.checkCancellation()
+                let next = try await Self.exchange([.pull(count: window.nextPull)], on: wire, cancellableSince: since)
+                try Self.requireSuccess(next)
+                guard let reply = next.first else { throw Neo4jError.notConnected }
+                batch = reply
+                window.append(batch.records, keys: keys)
+            }
+            var summary = batch.metadata
+            if batch.hasMore {
+                let discarded = try await Self.exchange([.discard], on: wire, cancellableSince: since)
+                try Self.requireSuccess(discarded)
+                summary = discarded.first?.metadata ?? summary
+            }
+            let result = BoltResult(keys: keys, records: window.records, summary: summary, hasMore: batch.hasMore)
+            return (result, window)
+        }
+    }
+
     // RUN, then PULL `batchSize` records at a time and hand each batch to `receive` until it returns false, the task
     // is cancelled or the server has no more. The first call always comes, with the keys, even for no records.
     func stream(

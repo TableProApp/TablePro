@@ -7,6 +7,46 @@ use libadwaita::prelude::*;
 
 use crate::workspace::PendingState;
 
+const CANCEL: &str = "cancel";
+const DISCARD: &str = "discard";
+const SAVE: &str = "save";
+
+/// What becomes of the unsaved changes a refresh would drop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RefreshChoice {
+    Discard,
+    Save,
+}
+
+/// Ask what to do with unsaved changes before a refresh drops them. A
+/// save whose outcome nobody knows cannot run again until the table is
+/// read, so one that is `unknown` offers no Save.
+pub(crate) fn confirm_refresh(
+    parent: Option<&impl IsA<gtk::Widget>>,
+    body: &str,
+    unknown: bool,
+    chosen: impl Fn(RefreshChoice) + 'static,
+) {
+    let dialog = adw::AlertDialog::new(Some(&crate::i18n::gettext("Discard Changes?")), Some(body));
+    dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
+    if unknown {
+        dialog.add_response(DISCARD, &crate::i18n::gettext("_Discard and Refresh"));
+    } else {
+        dialog.add_response(DISCARD, &crate::i18n::gettext("_Discard"));
+        dialog.add_response(SAVE, &crate::i18n::gettext("_Save"));
+        dialog.set_response_appearance(SAVE, adw::ResponseAppearance::Suggested);
+    }
+    dialog.set_response_appearance(DISCARD, adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some(CANCEL));
+    dialog.set_close_response(CANCEL);
+    dialog.connect_response(None, move |_, response| match response {
+        DISCARD => chosen(RefreshChoice::Discard),
+        SAVE => chosen(RefreshChoice::Save),
+        _ => {}
+    });
+    dialog.present(parent);
+}
+
 pub(crate) fn confirm_discard(
     parent: &impl IsA<gtk::Widget>,
     pending: usize,
@@ -35,14 +75,14 @@ fn present(parent: &gtk::Widget, pending: usize, state: Rc<dyn Fn() -> PendingSt
         )
     };
     let dialog = adw::AlertDialog::new(Some(&crate::i18n::gettext("Discard Changes?")), Some(&body));
-    dialog.add_response("cancel", &crate::i18n::gettext("Cancel"));
-    dialog.add_response("discard", &crate::i18n::gettext("Discard"));
-    dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
-    dialog.set_default_response(Some("cancel"));
-    dialog.set_close_response("cancel");
+    dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
+    dialog.add_response(DISCARD, &crate::i18n::gettext("_Discard"));
+    dialog.set_response_appearance(DISCARD, adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some(CANCEL));
+    dialog.set_close_response(CANCEL);
     let weak = parent.downgrade();
     dialog.connect_response(None, move |_, response| {
-        if response != "discard" {
+        if response != DISCARD {
             return;
         }
         match state() {

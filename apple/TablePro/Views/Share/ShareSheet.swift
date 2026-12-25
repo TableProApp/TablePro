@@ -126,7 +126,7 @@ internal struct ShareSheet: View {
             targetSection
 
             Section {
-                TextField(String(localized: "Title"), text: $model.title)
+                TextField(String(localized: "Title"), text: $model.title, prompt: Text("Revenue by status"))
                     .accessibilityIdentifier("share-sheet-title")
                 TextField(String(localized: "Note"), text: $model.note, prompt: Text("Optional"), axis: .vertical)
                     .lineLimit(2...4)
@@ -299,17 +299,19 @@ internal struct ShareSheet: View {
         } header: {
             Text("Columns")
         } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(model.columnSummary)
-                    .accessibilityIdentifier("share-sheet-column-summary")
-                if model.hasDetections {
-                    Text("TablePro masked columns that look sensitive. Check them before sharing.")
-                        .accessibilityIdentifier("share-sheet-detection-notice")
+            FormFooter {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.columnSummary)
+                        .accessibilityIdentifier("share-sheet-column-summary")
+                    if model.hasDetections {
+                        Text("TablePro masked columns that look sensitive. Check them before sharing.")
+                            .accessibilityIdentifier("share-sheet-detection-notice")
+                    }
                 }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -363,8 +365,8 @@ internal struct ShareSheet: View {
             Label {
                 Text("Link copied")
             } icon: {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                Image(systemName: NoticeSeverity.success.symbolName)
+                    .foregroundStyle(NoticeSeverity.success.tint)
             }
             .font(.title3.weight(.semibold))
             .accessibilityAddTraits(.isHeader)
@@ -621,7 +623,7 @@ private struct SharePreviewGrid: View {
         case .null:
             Text(verbatim: "NULL")
                 .font(.caption.monospaced())
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         default:
             Text(verbatim: Self.text(value))
                 .font(.caption.monospaced())

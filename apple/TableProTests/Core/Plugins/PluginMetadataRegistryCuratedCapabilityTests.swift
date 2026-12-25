@@ -567,6 +567,16 @@ struct PluginMetadataRegistryCuratedCapabilityTests {
         #expect(built.schema.defaultSchemaName == "(default)")
     }
 
+    // Only its driver knows whether the database speaks GoogleSQL or PostgreSQL, so a page can match a pattern and a
+    // statement the host writes cannot.
+    @Test("Spanner keeps its driver's regex filter when its plugin registers")
+    func spannerKeepsItsRegexFilter() {
+        let built = PluginMetadataRegistry.shared.buildMetadataSnapshot(from: MockSpannerPlugin.self)
+
+        #expect(built.capabilities.regexFilters == .driver)
+        #expect(!built.hostWritesRegexFilters)
+    }
+
     @Test("An engine with a named default schema declares no implicit schema")
     func duckDBHasNoImplicitSchema() {
         let registry = PluginMetadataRegistry.shared

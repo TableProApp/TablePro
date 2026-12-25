@@ -522,6 +522,7 @@ private struct TeamLibraryConflictFieldTable: View {
                     cell(row.theirs, column: "theirs", title: theirsTitle, row: row)
                 }
             }
+            .accessibilityLabel(String(localized: "Fields"))
         case .youDeleted:
             Table(presentation.rows) {
                 TableColumn(String(localized: "Field")) { row in fieldCell(row) }
@@ -530,6 +531,7 @@ private struct TeamLibraryConflictFieldTable: View {
                     cell(row.theirs, column: "theirs", title: theirsTitle, row: row)
                 }
             }
+            .accessibilityLabel(String(localized: "Fields"))
         case .teamDeleted:
             Table(presentation.rows) {
                 TableColumn(String(localized: "Field")) { row in fieldCell(row) }
@@ -538,6 +540,7 @@ private struct TeamLibraryConflictFieldTable: View {
                     cell(row.mine, column: "mine", title: String(localized: "Your Version"), row: row)
                 }
             }
+            .accessibilityLabel(String(localized: "Fields"))
         }
     }
 

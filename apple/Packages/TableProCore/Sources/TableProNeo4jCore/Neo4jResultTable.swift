@@ -24,6 +24,13 @@ public struct Neo4jResultTable: Equatable, Sendable {
         return Neo4jResultTable(columns: keys, typeNames: typeNames, rows: rows)
     }
 
+    // Counted on the table the driver shows, where a browse spreads each entity over its properties.
+    public static func cellBytes(of record: [PackStreamValue], keys: [String], spreading kind: Neo4jEntityKind?) -> Int {
+        let table = kind.map { entities(kind: $0, records: [record], knownProperties: []) }
+            ?? records(keys: keys, records: [record])
+        return table.rows.first?.reduce(0) { $0 + ($1?.utf8.count ?? 0) } ?? 0
+    }
+
     // Known keys keep their order; keys first seen on this page follow, sorted. A stream's columns are fixed by its
     // header, so it passes `addsUnseenProperties: false`.
     public static func entities(

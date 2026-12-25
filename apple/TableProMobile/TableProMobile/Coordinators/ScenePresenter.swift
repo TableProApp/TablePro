@@ -75,7 +75,8 @@ final class ScenePresenter {
     let sceneId = UUID()
 
     var sheet: SceneSheet?
-    // The column a collapsed split view shows; the split view writes it back as the person navigates.
+    // The column a collapsed split view shows; the split view writes it back as the person navigates. Side by side it is
+    // the column last used, which Find searches.
     var compactColumn: NavigationSplitViewColumn = .sidebar
     // Side by side, the library shows until a connection opens; after that the split view fits the columns to its width.
     // The split view writes back what it shows, so this reads `.doubleColumn` once a portrait iPad has launched.
@@ -92,6 +93,8 @@ final class ScenePresenter {
     var holdsConnectionRestore: Bool { !restoreHolds.isEmpty }
 
     var isHeldByEditor: Bool { !editorHolds.isEmpty }
+    // The open connection and its database, for the window's title.
+    var windowTitle: String?
 
     @ObservationIgnored private var hasBegunLaunch = false
     @ObservationIgnored private var presentedLaunchSheet = false
@@ -197,6 +200,11 @@ final class ScenePresenter {
         compactColumn = .detail
     }
 
+    func noteUse(of column: NavigationSplitViewColumn) {
+        guard compactColumn != column else { return }
+        compactColumn = column
+    }
+
     func showLibrary() {
         compactColumn = .sidebar
         columnVisibility = .all
@@ -209,6 +217,14 @@ final class ScenePresenter {
 
     func retryConnect() {
         connectAttempts += 1
+    }
+
+    // Nil where the form cannot open: the sample has none, and an unsaved row edit holds the window.
+    func editAction(for connection: DatabaseConnection, in appState: AppState) -> (() -> Void)? {
+        guard !connection.isSample, !isHeldByEditor else { return nil }
+        return { [weak self] in
+            self?.present(.editConnection(appState.connections.first { $0.id == connection.id } ?? connection))
+        }
     }
 
     /// A link waiting to be delivered holds the restore, so the stored connection is never opened in

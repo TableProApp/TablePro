@@ -6,7 +6,7 @@ struct PrincipalAttributesForm: View {
     let principal: PluginPrincipalInfo
 
     private var draft: PluginPrincipalDefinition {
-        viewModel.changeManager.pendingAlters[principal.ref]
+        viewModel.changeManager.draftDefinition(for: principal.ref)
             ?? PrincipalChangeManager.definition(from: principal)
     }
 
@@ -23,14 +23,18 @@ struct PrincipalAttributesForm: View {
                 Toggle(String(localized: "Can log in"), isOn: canLoginBinding)
                     .disabled(!viewModel.allowsLoginToggle(for: principal))
 
-                Button(String(localized: "Change Password…")) {
-                    viewModel.activeSheet = .changePassword(principal.ref)
+                if viewModel.capabilities.password {
+                    Button(String(localized: "Change Password…")) {
+                        viewModel.activeSheet = .changePassword(principal.ref)
+                    }
                 }
             } header: {
                 Text("Authentication")
             } footer: {
-                if viewModel.changeManager.pendingPasswords[principal.ref] != nil {
-                    Text("A new password will be set when you apply changes.")
+                FormFooter {
+                    if viewModel.changeManager.pendingPasswords[principal.ref] != nil {
+                        Text("A new password will be set when you apply changes.")
+                    }
                 }
             }
 
@@ -42,8 +46,10 @@ struct PrincipalAttributesForm: View {
                 } header: {
                     Text("Role Attributes")
                 } footer: {
-                    if isSuperuser {
-                        Text("A superuser bypasses all permission checks.")
+                    FormFooter {
+                        if isSuperuser {
+                            Text("A superuser bypasses all permission checks.")
+                        }
                     }
                 }
             }

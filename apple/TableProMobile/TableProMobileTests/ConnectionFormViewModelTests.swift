@@ -34,7 +34,8 @@ struct ConnectionFormViewModelTests {
 
         #expect(vm.isEditing == false)
         #expect(vm.type == .mysql)
-        #expect(vm.host == "127.0.0.1")
+        #expect(vm.host.isEmpty)
+        #expect(vm.canSave == false)
         #expect(vm.port == "3306")
         #expect(vm.safeModeLevel == .confirmWrites)
     }
@@ -80,6 +81,45 @@ struct ConnectionFormViewModelTests {
         vm.port = ""
 
         #expect(vm.edits.port == 8_123)
+    }
+
+    @Test("Turning the SSH tunnel on fills an empty host with the SSH server's own address, and off empties it again")
+    func tunnelFillsAnEmptyHost() {
+        let vm = ConnectionFormViewModel()
+
+        vm.sshEnabled = true
+        #expect(vm.host == "127.0.0.1")
+        #expect(vm.canSave)
+
+        vm.sshEnabled = false
+        #expect(vm.host.isEmpty)
+        #expect(vm.hasChanges == false)
+    }
+
+    @Test("The SSH tunnel leaves a typed host alone, turned on or off")
+    func tunnelKeepsATypedHost() {
+        let vm = ConnectionFormViewModel()
+        vm.host = "10.0.0.5"
+        vm.sshEnabled = true
+        #expect(vm.host == "10.0.0.5")
+
+        vm.sshEnabled = false
+        vm.host = ""
+        vm.sshEnabled = true
+        vm.host = "db.internal"
+        vm.sshEnabled = false
+        #expect(vm.host == "db.internal")
+    }
+
+    @Test("Opening a stored tunnel with no host fills nothing in")
+    func storedTunnelKeepsItsEmptyHost() {
+        var stored = makeStoredConnection()
+        stored.host = ""
+        stored.sshEnabled = true
+        let vm = ConnectionFormViewModel(editing: stored)
+
+        #expect(vm.host.isEmpty)
+        #expect(vm.hasChanges == false)
     }
 
     @Test("canSave requires database for SQLite, host for server types")
@@ -169,6 +209,21 @@ struct ConnectionFormViewModelTests {
         #expect(vm.fileError != nil)
         #expect(vm.database.isEmpty)
         #expect(vm.selectedFileURL == nil)
+    }
+
+    @Test("A file failure goes away with the next try")
+    func nextTryClearsTheFileFailure() throws {
+        let fixture = try AppStateFixture()
+        let vm = fixture.makeFormViewModel()
+        vm.type = .sqlite
+        vm.handleSQLiteFilePicker(.success([fixture.root.appendingPathComponent("missing.db")]))
+        #expect(vm.sectionFailures.count == 1)
+
+        vm.newDatabaseName = "scratch"
+        vm.createNewDatabase()
+
+        #expect(vm.fileError == nil)
+        #expect(vm.sectionFailures.isEmpty)
     }
 
     @Test("A picked SQLite file is copied into Documents and stored by its path there")

@@ -28,7 +28,7 @@ impl FindStatus {
         }
         match self.occurrences {
             None => String::new(),
-            Some(0) => crate::i18n::gettext("No results"),
+            Some(0) => crate::i18n::gettext("No Matches"),
             Some(count) => crate::i18n::gettext_f(
                 "{position} of {count}",
                 &[
@@ -62,7 +62,7 @@ mod tests {
     fn find_status_label_counting_empty_and_position() {
         assert_eq!(FindStatus::from_counts(-1, -1, None).label(), "", "while counting");
         assert_eq!(FindStatus::default().label(), "", "with nothing to search for");
-        assert_eq!(FindStatus::from_counts(0, 0, None).label(), "No results");
+        assert_eq!(FindStatus::from_counts(0, 0, None).label(), "No Matches");
         assert_eq!(FindStatus::from_counts(3, 2, None).label(), "2 of 3");
         assert_eq!(
             FindStatus::from_counts(3, 0, None).label(),
@@ -84,7 +84,7 @@ mod tests {
         );
         assert_eq!(
             FindStatus::from_counts(0, 0, None).announcement().as_deref(),
-            Some("No results")
+            Some("No Matches")
         );
         assert_eq!(
             FindStatus::from_counts(-1, -1, None).announcement(),

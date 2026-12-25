@@ -7,6 +7,7 @@ struct SavedQueryRow: View {
     let query: SavedQuery
     let isRenaming: Bool
     let onOpen: () -> Void
+    let onView: () -> Void
     let onCommitRename: (String) -> Void
     let onCancelRename: () -> Void
 
@@ -17,14 +18,31 @@ struct SavedQueryRow: View {
         if isRenaming {
             content
         } else {
-            Button(action: onOpen) {
-                content
-                    .contentShape(Rectangle())
+            HStack(spacing: 8) {
+                Button(action: onOpen) {
+                    content
+                        .contentShape(Rectangle())
+                }
+                // A list tints a button's text, and this row is text to read.
+                .tint(.primary)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Self.accessibilityLabel(for: query))
+                .accessibilityHint(Text("Adds this query to the editor."))
+
+                viewButton
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(Self.accessibilityLabel(for: query))
-            .accessibilityHint(Text("Replaces the editor's text with this query."))
         }
+    }
+
+    // Borderless, so a list row keeps its tap apart from the one that opens the query.
+    private var viewButton: some View {
+        Button(action: onView) {
+            Label("View Query", systemImage: "info.circle")
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
     }
 
     static func accessibilityLabel(for query: SavedQuery) -> String {

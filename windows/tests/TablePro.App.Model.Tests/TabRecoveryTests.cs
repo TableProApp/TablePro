@@ -49,6 +49,32 @@ public sealed class TabRecoveryTests
     }
 
     [Fact]
+    public async Task ARecoveredChangeTheReadAfterASavePutsBackIsAskedAboutBeforeTheReloadGoesOn()
+    {
+        var tab = Restored(new SavedEdits { Rows = [new SavedRowEdit { Key = Key("r9c0"), Cells = Name("waited") }] });
+        await tab.ShowAsync();
+        Assert.Equal(1, tab.WaitingChanges);
+        tab.CommitEdit(0, 1, "changed");
+        _view.ReloadAnswer = SaveBeforeClose.Save;
+        // The page read after the first save holds the row that waited.
+        Editor.Outcome = () =>
+        {
+            Editor.Values = (row, column) => column == 0
+                ? new StoredValue(ValueKind.Integer, row == 2 ? "r9c0" : FakeTableEditor.Stored(row, column))
+                : new StoredValue(ValueKind.Text, FakeTableEditor.Stored(row, column));
+            return new RowSaveOutcome.Saved(1);
+        };
+
+        await tab.SortAsync(new GridSort(1, SortDirection.Ascending));
+
+        Assert.Equal(2, _view.ReloadsAsked.Count);
+        Assert.Equal(2, Editor.Saves.Count);
+        Assert.Equal(0, tab.WaitingChanges);
+        Assert.False(tab.HasUnsavedChanges);
+        Assert.NotNull(_session.Queries[^1].Sort);
+    }
+
+    [Fact]
     public async Task ATabWhosePageMovedFindsItsRowsByKey()
     {
         // The page reads the rows the other way round: its key cells hold 2, 1 and 0.

@@ -139,7 +139,10 @@ final class GeminiProvider: ChatTransport {
                 let text = walkthrough.transcriptText
                 guard !text.isEmpty else { continue }
                 parts.append(["text": text])
-            case .attachment, .reasoning, .image:
+            case .image(let input):
+                guard let part = Self.imagePart(input) else { continue }
+                parts.append(part)
+            case .attachment, .reasoning:
                 continue
             case .toolUse(let useBlock):
                 let argsObject = (try? useBlock.input.jsonObject()) ?? [String: Any]()
@@ -174,6 +177,16 @@ final class GeminiProvider: ChatTransport {
         }
 
         return ["role": role, "parts": parts]
+    }
+
+    private static func imagePart(_ input: ChatImageInput) -> [String: Any]? {
+        switch input.source {
+        case .cacheFile(_, let mediaType):
+            guard let data = input.base64Payload() else { return nil }
+            return ["inlineData": ["mimeType": mediaType, "data": data]]
+        case .remoteURL(let url, let mediaType):
+            return ["fileData": ["mimeType": mediaType, "fileUri": url.absoluteString]]
+        }
     }
 
     func resolveToolName(forToolUseId id: String, in priorTurns: [ChatTurnWire]) -> String? {

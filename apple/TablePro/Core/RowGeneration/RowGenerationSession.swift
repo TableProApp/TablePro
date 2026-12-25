@@ -301,6 +301,18 @@ internal final class RowGenerationSession: ObservableObject, Identifiable {
         phase = .configuring
     }
 
+    // A run that left no rows can go again as it was. One that kept some would add them twice.
+    internal var canRunAgain: Bool {
+        guard case .finished(.failed(_, keptRows: 0)) = phase else { return false }
+        return issues.isEmpty
+    }
+
+    internal func runAgain() {
+        guard canRunAgain else { return }
+        phase = .configuring
+        start()
+    }
+
     internal var progressFraction: Double {
         guard targetRows > 0 else { return 0 }
         return min(1, Double(writtenRows) / Double(targetRows))

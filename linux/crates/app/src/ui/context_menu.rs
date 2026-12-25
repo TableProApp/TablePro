@@ -1,6 +1,6 @@
 use gtk4 as gtk;
 use gtk4::prelude::*;
-use gtk4::{gdk, gio};
+use gtk4::{gdk, gio, glib};
 
 // GtkPopover slides a menu along the screen edge only when it opens to a side. Opened above or
 // below, a menu taller than the room on either side of the pointer is shrunk and scrolls.
@@ -24,6 +24,17 @@ pub(crate) fn popup_at(menu: &gtk::PopoverMenu, pointing: Option<gdk::Rectangle>
     let pointing = pointing.map(|rect| shown.map_or(rect, |shown| in_view(rect, shown)));
     menu.set_pointing_to(pointing.as_ref());
     menu.popup();
+    // GTK adds the separators of a model in an idle of this priority. The menu has asked for its
+    // height by then, so without asking again its last item stays out of sight.
+    let menu = menu.downgrade();
+    glib::idle_add_local_full(glib::Priority::DEFAULT, move || {
+        if let Some(menu) = menu.upgrade()
+            && menu.is_mapped()
+        {
+            menu.present();
+        }
+        glib::ControlFlow::Break
+    });
 }
 
 fn in_view(rect: gdk::Rectangle, shown: gdk::Rectangle) -> gdk::Rectangle {
@@ -40,7 +51,10 @@ fn trailing_side(direction: gtk::TextDirection) -> gtk::PositionType {
 
 #[cfg(test)]
 mod tests {
+    use libadwaita::prelude::*;
+
     use super::*;
+    use crate::ui::form_dialog::tests::WAIT;
 
     #[test]
     fn the_menu_opens_on_the_side_text_runs_toward() {
@@ -56,6 +70,35 @@ mod tests {
         assert!(!menu.has_arrow());
         assert_eq!(menu.position(), trailing_side(menu.direction()));
         assert_eq!(menu.valign(), gtk::Align::Start);
+    }
+
+    #[gtk4::test]
+    fn a_menu_given_its_items_as_it_opens_shows_them_all() {
+        let window = crate::ui::form_dialog::tests::window();
+        window.set_default_size(800, 600);
+        let anchor = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        window.set_content(Some(&anchor));
+        crate::test_support::wait_until(WAIT, || anchor.is_mapped()).expect("the window shows");
+        let menu = context_menu(None::<&gio::MenuModel>);
+        menu.set_parent(&anchor);
+        let model = gio::Menu::new();
+        for section in 0..4 {
+            let items = gio::Menu::new();
+            items.append(Some(&format!("Item {section}")), None);
+            model.append_section(None, &items);
+        }
+
+        menu.set_menu_model(Some(&model));
+        popup_at(&menu, Some(gdk::Rectangle::new(10, 10, 1, 1)));
+
+        let shown = crate::test_support::first_descendant_of_type::<gtk::ScrolledWindow>(&menu)
+            .expect("a popover menu scrolls what it has no room for")
+            .vadjustment();
+        crate::test_support::wait_until(WAIT, || {
+            menu.is_mapped() && shown.page_size() > 0.0 && shown.page_size() >= shown.upper()
+        })
+        .unwrap_or_else(|_| panic!("the items need {} and have {}", shown.upper(), shown.page_size()));
+        menu.unparent();
     }
 
     #[gtk4::test]

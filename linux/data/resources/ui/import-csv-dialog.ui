@@ -9,7 +9,16 @@
     <property name="child">
       <object class="AdwToolbarView">
         <child type="top">
+          <!-- The frame of ui/form_dialog.rs. -->
           <object class="AdwHeaderBar">
+            <property name="show-start-title-buttons">false</property>
+            <property name="show-end-title-buttons">false</property>
+            <child type="start">
+              <object class="GtkButton" id="cancel_button">
+                <property name="label" translatable="yes">_Cancel</property>
+                <property name="use-underline">true</property>
+              </object>
+            </child>
             <property name="title-widget">
               <object class="AdwWindowTitle" id="window_title">
                 <property name="title" translatable="yes">Import CSV</property>
@@ -17,7 +26,8 @@
             </property>
             <child type="end">
               <object class="GtkButton" id="import_button">
-                <property name="label" translatable="yes">Import</property>
+                <property name="label" translatable="yes">_Import</property>
+                <property name="use-underline">true</property>
                 <property name="sensitive">false</property>
                 <style>
                   <class name="suggested-action"/>
@@ -49,7 +59,7 @@
                 <child>
                   <object class="AdwSwitchRow" id="header_row">
                     <property name="title" translatable="yes">First Row Is a Header</property>
-                    <property name="subtitle" translatable="yes">Its values name the fields instead of being imported.</property>
+                    <property name="subtitle" translatable="yes">Its values name the fields instead of being imported</property>
                     <property name="active">true</property>
                   </object>
                 </child>

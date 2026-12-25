@@ -540,6 +540,15 @@ fn shown(view: &sourceview5::View) -> Vec<String> {
         .collect()
 }
 
+/// Whether a row of the completion list on screen for `view` is chosen.
+fn row_chosen(view: &sourceview5::View) -> bool {
+    descendants(view).iter().any(|widget| {
+        widget.type_().name() == "GtkSourceCompletionListBoxRow"
+            && widget.is_mapped()
+            && widget.state_flags().contains(gtk4::StateFlags::SELECTED)
+    })
+}
+
 /// An editor in a window on screen, with the focus in its text.
 struct OnScreen {
     editor: SqlEditor,
@@ -938,6 +947,8 @@ mod real_keys {
         screen.wait_for("TEXT").expect("TEXT in the list");
         // GtkSourceView shows the list with no row chosen.
         press(gdk::Key::Down);
+        // Return before the list has a row chosen breaks the line instead.
+        wait_until(WAIT, || row_chosen(&view)).expect("a row chosen in the list");
         press(gdk::Key::Return);
 
         wait_until(WAIT, || text(&buffer) == "CREATE TABLE notes (body TEXT)")

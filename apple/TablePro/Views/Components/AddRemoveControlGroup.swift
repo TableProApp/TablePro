@@ -71,6 +71,35 @@ struct ListBarButton: View {
     }
 }
 
+struct ListBarMenu<Items: View>: View {
+    let label: String
+    let systemImage: String
+    var help: String?
+    var identifier: String?
+    @ViewBuilder let items: Items
+
+    var body: some View {
+        Menu {
+            items
+        } label: {
+            Label(label, systemImage: systemImage)
+                .labelStyle(.iconOnly)
+                .font(.system(size: NSFont.smallSystemFontSize))
+                .foregroundStyle(.secondary)
+                .frame(width: ListBarMetrics.buttonWidth, height: ListBarMetrics.contentHeight)
+                .contentShape(Rectangle())
+        }
+        // Plain, not borderless: a borderless menu is an NSPopUpButton that ignores this label's font, color and frame.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(help ?? label)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier ?? "")
+    }
+}
+
 struct ListBarSeparator: View {
     var body: some View {
         Divider()

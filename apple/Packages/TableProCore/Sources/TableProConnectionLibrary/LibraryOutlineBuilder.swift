@@ -47,11 +47,22 @@ public struct LibraryOutlineRequest<
 public enum LibraryOutlineBuilder {
     public static let defaultRecentLimit = 5
 
+    /// Words nothing contains are read as abbreviations. One that some row contains never brings in looser matches, so
+    /// the first row stays the one the text names.
     public static func build<Connection, Group, Tag>(
         _ request: LibraryOutlineRequest<Connection, Group, Tag>
     ) -> LibraryOutline {
+        let outline = build(request, reading: .contained)
+        guard outline.sections.isEmpty, request.query.hasTextTerm else { return outline }
+        return build(request, reading: .abbreviated)
+    }
+
+    private static func build<Connection, Group, Tag>(
+        _ request: LibraryOutlineRequest<Connection, Group, Tag>,
+        reading: LibraryQueryMatcher.Reading
+    ) -> LibraryOutline {
         let graph = LibraryGroupGraph(groups: request.groups)
-        let matcher = LibraryQueryMatcher(query: request.query, tags: request.tags, groups: graph)
+        let matcher = LibraryQueryMatcher(query: request.query, tags: request.tags, groups: graph, reading: reading)
         var context = TreeContext(request: request, graph: graph, matcher: matcher)
 
         var sections: [LibrarySection] = []

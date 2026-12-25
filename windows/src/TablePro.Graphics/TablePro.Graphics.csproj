@@ -14,7 +14,7 @@
     <AppxGeneratePriEnabled Condition="'$(OS)' != 'Windows_NT'">false</AppxGeneratePriEnabled>
   </PropertyGroup>
 
-  <!-- The layer is shared by the controls, not offered to the app; HostStrings alone is public, for the app's strings. -->
+  <!-- The layer is shared by the controls, not offered to the app; HostStrings, UiDispatch and ClipboardText's writes alone are public, for the app's strings, its queued UI work and its copies. -->
   <ItemGroup>
     <InternalsVisibleTo Include="TablePro.Editor" />
     <InternalsVisibleTo Include="TablePro.DataGrid" />

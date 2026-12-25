@@ -30,7 +30,7 @@ struct CertificatePasteSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    CancelButton {
                         viewModel.pastedCertificate = ""
                         dismiss()
                     }

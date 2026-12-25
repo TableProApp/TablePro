@@ -23,18 +23,19 @@ internal struct AlertChoice: Equatable, Sendable {
 // The shapes an alert takes (HIG Alerts > Buttons). The kind decides which button takes Return, which takes Escape and
 // which is red, so no caller sets a key equivalent. A failure is the fifth kind, built by `ErrorAlert`.
 internal enum AlertKind: Equatable, Sendable {
-    // A command the person chose keeps Return and stays plain: the Empty Trash rule.
-    case command(String)
+    // A command the person chose keeps Return and stays plain: the Empty Trash rule. `cancel` words the way out where
+    // "Cancel" could be read as the command itself.
+    case command(String, cancel: String? = nil)
     // A loss the person did not choose and cannot save their way out of: red, and Return does nothing.
     case loss(String, keep: String? = nil)
     // Edits an action would drop, in NSDocument's order: Save, Cancel, Don't Save on Command-D.
     case unsaved(canSave: Bool)
     // Outcomes to pick from: the kept ones, Cancel, then the one that loses something, as NSDocument orders them.
-    case choice([AlertChoice])
+    case choice([AlertChoice], cancel: String? = nil)
     // A request someone else made: Return approves nothing and the refusal takes Escape.
     case approval(allow: String, decline: String, allowIsDestructive: Bool = false)
-    // Only acknowledged, never decided.
-    case acknowledge
+    // Only acknowledged, never decided: one button, OK unless it does something the person should read first.
+    case acknowledge(String? = nil)
 
     internal enum Role: Equatable {
         case answer(Int)
@@ -53,20 +54,11 @@ internal enum AlertKind: Equatable, Sendable {
     private static let escapeKey = "\u{1B}"
 
     internal var buttons: [Button] {
-        let cancel = Button(
-            title: String(localized: "Cancel"),
-            role: .cancel,
-            keyEquivalent: Self.escapeKey,
-            modifiers: [],
-            isDestructive: false
-        )
         switch self {
-        case .command(let verb):
-            return [Self.answer(0, verb, key: Self.returnKey), cancel]
+        case let .command(verb, cancel):
+            return [Self.answer(0, verb, key: Self.returnKey), Self.wayOut(cancel)]
         case let .loss(verb, keep):
-            guard let keep else { return [Self.answer(0, verb, destructive: true), cancel] }
-            let keeping = Button(title: keep, role: .cancel, keyEquivalent: Self.escapeKey, modifiers: [], isDestructive: false)
-            return [Self.answer(0, verb, destructive: true), keeping]
+            return [Self.answer(0, verb, destructive: true), Self.wayOut(keep)]
         case .unsaved(let canSave):
             let dontSave = Button(
                 title: String(localized: "Don't Save"),
@@ -75,9 +67,9 @@ internal enum AlertKind: Equatable, Sendable {
                 modifiers: .command,
                 isDestructive: true
             )
-            guard canSave else { return [cancel, dontSave] }
-            return [Self.answer(0, String(localized: "Save"), key: Self.returnKey), cancel, dontSave]
-        case .choice(let choices):
+            guard canSave else { return [Self.wayOut(), dontSave] }
+            return [Self.answer(0, String(localized: "Save"), key: Self.returnKey), Self.wayOut(), dontSave]
+        case let .choice(choices, cancel):
             let indexed = Array(choices.enumerated())
             let kept = indexed.filter { !$0.element.isDestructive }.map { index, choice in
                 Self.answer(index, choice.title, key: choice.isDefault ? Self.returnKey : "")
@@ -87,13 +79,23 @@ internal enum AlertKind: Equatable, Sendable {
                     ? Button(title: choice.title, role: .answer(index), keyEquivalent: "d", modifiers: .command, isDestructive: true)
                     : Self.answer(index, choice.title, destructive: true)
             }
-            return kept + [cancel] + lost
+            return kept + [Self.wayOut(cancel)] + lost
         case let .approval(allow, decline, allowIsDestructive):
-            let refusal = Button(title: decline, role: .cancel, keyEquivalent: Self.escapeKey, modifiers: [], isDestructive: false)
-            return [Self.answer(0, allow, destructive: allowIsDestructive), refusal]
-        case .acknowledge:
-            return [Button(title: String(localized: "OK"), role: .cancel, keyEquivalent: Self.returnKey, modifiers: [], isDestructive: false)]
+            return [Self.answer(0, allow, destructive: allowIsDestructive), Self.wayOut(decline)]
+        case .acknowledge(let title):
+            let ok = title ?? String(localized: "OK")
+            return [Button(title: ok, role: .cancel, keyEquivalent: Self.returnKey, modifiers: [], isDestructive: false)]
         }
+    }
+
+    private static func wayOut(_ title: String? = nil) -> Button {
+        Button(
+            title: title ?? String(localized: "Cancel"),
+            role: .cancel,
+            keyEquivalent: escapeKey,
+            modifiers: [],
+            isDestructive: false
+        )
     }
 
     private static func answer(_ index: Int, _ title: String, key: String = "", destructive: Bool = false) -> Button {

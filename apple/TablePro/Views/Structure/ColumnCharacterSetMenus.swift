@@ -50,7 +50,7 @@ enum ColumnCharacterSetMenus {
         case .loaded(.none):
             return nil
         case .idle, .loading:
-            return [.sectionHeader(String(localized: "Loading…"))] + currentOnly(current)
+            return [.sectionHeader(String(localized: "Loading character sets…"))] + currentOnly(current)
         case .failed:
             return [.sectionHeader(String(localized: "Couldn't read the character sets"))] + currentOnly(current)
         case .loaded(.some(let catalog)):

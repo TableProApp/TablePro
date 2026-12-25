@@ -117,12 +117,35 @@ public final class OracleCoreConnection: @unchecked Sendable {
         // The server's time zone file fixes these, so only a new session clears them.
         var timeZoneRegions: OracleTimeZoneRegions?
         var isReservedForDebugging = false
+        var hold = OracleSessionHold()
     }
 
     private let state = OSAllocatedUnfairLock(initialState: LockedState())
 
     public var isConnected: Bool {
         state.withLock { $0.isConnected }
+    }
+
+    // The statement on the wire when the channel went may or may not have run. The next one redials only a session
+    // that held nothing a redial loses; any other stays lost, so the host reconnects and reports what went.
+    public var hasLostConnection: Bool {
+        state.withLock {
+            $0.close.reportsLostSession(
+                hasConnected: $0.hasEverConnected,
+                isConnected: $0.isConnected,
+                sessionHeld: !$0.hold.allowsUnnoticedRedial
+            )
+        }
+    }
+
+    /// Whether a statement may have written rows of a temporary table that keeps them for the session.
+    public var holdsSessionRows: Bool {
+        state.withLock { $0.hold.holdsTemporaryRows }
+    }
+
+    /// The host ran its startup commands, which it runs again on every session it opens.
+    public func startupCommandsFinished() {
+        state.withLock { $0.hold.startupCommandsFinished() }
     }
 
     /// The release the server reported in its login reply, or nil before the first login. It outlives a dropped
@@ -238,6 +261,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
                 current.loginWarning = connection.loginWarning?.message
                 current.sessionZones = nil
                 current.timeZoneRegions = nil
+                current.hold = OracleSessionHold()
                 current.close.clearOnConnect()
                 return true
             }
@@ -511,8 +535,9 @@ public final class OracleCoreConnection: @unchecked Sendable {
     }
 
     /// Serialized behind the query gate, so at most one reconnect runs at a time.
-    /// Reconnecting restores the session schema, which ALTER SESSION state does
-    /// not survive across connections.
+    /// Reconnecting restores the session schema and `DBMS_OUTPUT`, which is all a session that ran
+    /// only plain reads had. A session that held more is not replaced here: the statement fails and
+    /// the connection stays lost, so the host reconnects and says what the old session had.
     private func reconnectedConnection() async throws -> OracleNIO.OracleConnection {
         if let connection = state.withLock({ $0.isConnected ? $0.nioConnection : nil }) {
             return connection
@@ -525,6 +550,10 @@ public final class OracleCoreConnection: @unchecked Sendable {
             throw OracleCoreError.notConnected
         }
         if state.withLock({ $0.isReservedForDebugging }) {
+            throw OracleCoreError.connectionClosed
+        }
+        guard state.withLock({ $0.hold.allowsUnnoticedRedial }) else {
+            osLogger.notice("Not redialing Oracle: the closed session held what a new one would not have")
             throw OracleCoreError.connectionClosed
         }
 
@@ -666,7 +695,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
     /// belongs to the session and a new one starts with it off.
     public func captureServerOutput() async throws {
         state.withLock { $0.capturesServerOutput = true }
-        _ = try await executeQuery(OracleServerOutput.enableStatement)
+        _ = try await executeSessionSetup(OracleServerOutput.enableStatement)
     }
 
     /// Reads and consumes the lines the session has written since the last read, at most `maxLines` of them.
@@ -709,6 +738,11 @@ public final class OracleCoreConnection: @unchecked Sendable {
 
     private func noteStatement() {
         state.withLock { $0.pendingServerOutput.noteStatement() }
+    }
+
+    // Before the statement runs: one the channel drops under may have applied all the same.
+    private func noteRan(_ sql: String, reach: OracleStatementReach) {
+        state.withLock { $0.hold.statementRan(sql, reach: reach) }
     }
 
     private func readServerOutput(
@@ -810,27 +844,51 @@ public final class OracleCoreConnection: @unchecked Sendable {
     }
 
     public func executeQuery(_ query: String) async throws -> OracleRawResult {
-        try await execute(OracleStatement(unsafeSQL: query), sql: query)
+        try await executeQuery(query, reach: .none)
+    }
+
+    /// `reach` is what the caller found the statement may do beyond its text: a statement that may move the schema has
+    /// it read back whatever its text says, and one that may fill a session temporary table marks the session as
+    /// holding rows.
+    public func executeQuery(_ query: String, reach: OracleStatementReach) async throws -> OracleRawResult {
+        try await execute(OracleStatement(unsafeSQL: query), sql: query, reach: reach)
     }
 
     /// Runs `query` with `binds` bound to `:1` through `:n` in order, through the same gate, transaction role and
     /// error mapping as ``executeQuery(_:)``.
     public func executeQuery(_ query: String, binds: [OracleBindValue]) async throws -> OracleRawResult {
-        try await execute(OracleStatement(unsafeSQL: query, binds: OracleBindValue.bindings(for: binds)), sql: query)
+        try await executeQuery(query, binds: binds, reach: .none)
     }
 
+    public func executeQuery(
+        _ query: String,
+        binds: [OracleBindValue],
+        reach: OracleStatementReach
+    ) async throws -> OracleRawResult {
+        try await execute(
+            OracleStatement(unsafeSQL: query, binds: OracleBindValue.bindings(for: binds)),
+            sql: query,
+            reach: reach
+        )
+    }
+
+    // `isSessionSetup` is the driver's own setup, which every redial runs again, so it leaves no hold.
     private func execute(
         _ statement: OracleStatement,
         sql query: String,
-        movingSchemaTo schema: String? = nil
+        movingSchemaTo schema: String? = nil,
+        reach: OracleStatementReach = .none,
+        isSessionSetup: Bool = false
     ) async throws -> OracleRawResult {
         let role = OracleTransactionRole(of: query)
+        let followingSchema = reach.followsSchema
         await queryGate.acquire()
 
         do {
             let connection = try await reconnectedConnection()
             noteStatement()
             let admitted = try admit(role)
+            if !isSessionSetup { noteRan(query, reach: reach) }
             let result = try await withQueryDeadline { [self] in
                 let zones = await sessionZones(on: connection)
                 let regions = await timeZoneRegions(on: connection)
@@ -847,7 +905,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
             if let schema {
                 noteSchema(schema)
             } else {
-                await followSchema(after: query)
+                await followSchema(after: query, regardless: followingSchema)
             }
             await queryGate.release()
             return result
@@ -858,15 +916,20 @@ public final class OracleCoreConnection: @unchecked Sendable {
             let mapped = mapExecutionError(error)
             forgetSessionZonesIfChanged(by: query)
             await recordFailure(of: role)
-            await followSchema(after: query)
+            await followSchema(after: query, regardless: followingSchema)
             await queryGate.release()
             throw mapped
         }
     }
 
     // One gate turn for both, so no ping or other caller's statement becomes the session's previous statement.
-    public func executeDiscardingRows(_ statement: String, thenQuery followUp: String) async throws -> OracleRawResult {
+    public func executeDiscardingRows(
+        _ statement: String,
+        thenQuery followUp: String,
+        reach: OracleStatementReach = .none
+    ) async throws -> OracleRawResult {
         let role = OracleTransactionRole(of: statement)
+        let followingSchema = reach.followsSchema
         await queryGate.acquire()
 
         let connection: OracleNIO.OracleConnection
@@ -875,6 +938,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
             connection = try await reconnectedConnection()
             noteStatement()
             admitted = try admit(role)
+            noteRan(statement, reach: reach)
             try await withQueryDeadline { [self] in
                 try await discardRows(OracleStatement(unsafeSQL: statement), options: admitted.options, on: connection)
             }
@@ -882,7 +946,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
             let mapped = mapExecutionError(error)
             forgetSessionZonesIfChanged(by: statement)
             await recordFailure(of: role)
-            await followSchema(after: statement)
+            await followSchema(after: statement, regardless: followingSchema)
             await queryGate.release()
             throw mapped
         }
@@ -898,7 +962,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
         }
         await recordSuccess(of: role, on: admitted.session)
         forgetSessionZonesIfChanged(by: statement)
-        await followSchema(after: statement)
+        await followSchema(after: statement, regardless: followingSchema)
         await queryGate.release()
         return try answer.get()
     }
@@ -926,13 +990,17 @@ public final class OracleCoreConnection: @unchecked Sendable {
     /// a session that holds none of its work.
     public func executeSessionSetup(_ query: String, movingSchemaTo schema: String? = nil) async throws -> OracleRawResult {
         do {
-            return try await execute(OracleStatement(unsafeSQL: query), sql: query, movingSchemaTo: schema)
+            return try await execute(
+                OracleStatement(unsafeSQL: query), sql: query, movingSchemaTo: schema, isSessionSetup: true
+            )
         } catch OracleCoreError.connectionClosed {
             guard state.withLock({ $0.close.allowsSessionSetupReplay }) else {
                 throw OracleCoreError.connectionClosed
             }
             osLogger.notice("Retrying an Oracle session setup statement on a fresh connection")
-            return try await execute(OracleStatement(unsafeSQL: query), sql: query, movingSchemaTo: schema)
+            return try await execute(
+                OracleStatement(unsafeSQL: query), sql: query, movingSchemaTo: schema, isSessionSetup: true
+            )
         }
     }
 
@@ -1015,16 +1083,19 @@ public final class OracleCoreConnection: @unchecked Sendable {
         _ query: String,
         binds: [OracleBindValue],
         batching: OracleRowBatcher,
+        reach: OracleStatementReach = .none,
         onElement: @escaping @Sendable (OracleStreamElement) async -> Void
     ) async throws {
         let statement = OracleStatement(unsafeSQL: query, binds: OracleBindValue.bindings(for: binds))
         let role = OracleTransactionRole(of: query)
+        let followingSchema = reach.followsSchema
         await queryGate.acquire()
 
         do {
             let connection = try await reconnectedConnection()
             noteStatement()
             let admitted = try admit(role)
+            noteRan(query, reach: reach)
             try await withQueryDeadline { [self] in
                 let zones = await sessionZones(on: connection)
                 let regions = await timeZoneRegions(on: connection)
@@ -1040,13 +1111,13 @@ public final class OracleCoreConnection: @unchecked Sendable {
             }
             await recordSuccess(of: role, on: admitted.session)
             forgetSessionZonesIfChanged(by: query)
-            await followSchema(after: query)
+            await followSchema(after: query, regardless: followingSchema)
             await queryGate.release()
         } catch {
             let mapped = mapExecutionError(error)
             forgetSessionZonesIfChanged(by: query)
             await recordFailure(of: role)
-            await followSchema(after: query)
+            await followSchema(after: query, regardless: followingSchema)
             await queryGate.release()
             throw mapped
         }
@@ -1134,24 +1205,32 @@ public final class OracleCoreConnection: @unchecked Sendable {
 
     // Called under the query gate, so the answer is the one this statement left. A statement that failed can have moved
     // the schema before it did.
-    private func followSchema(after query: String) async {
-        guard OracleSessionSchema.mayMove(after: query),
+    private func followSchema(after query: String, regardless: Bool = false) async {
+        guard regardless || OracleSessionSchema.mayMove(after: query),
               let connection = state.withLock({ $0.schemaObserver != nil && $0.isConnected ? $0.nioConnection : nil })
         else { return }
         noteSchema(await readSchema(on: connection))
     }
 
+    // Apart from the caller's task: a capped read cancels its stream at the cap, and a Stop cancels the statement, yet
+    // both leave the schema wherever the statement's code moved it. A Stop closes the channel, so the read fails fast.
     private func readSchema(on connection: OracleNIO.OracleConnection) async -> String? {
-        guard !Task.isCancelled else { return nil }
-        let answer = try? await withQueryDeadline { [self] in
-            try await collectRows(OracleSchemaQueries.currentSchema, options: Self.sessionSetupOptions, on: connection)
-        }
+        let answer = await Task { [self] in
+            try? await withQueryDeadline { [self] in
+                try await collectRows(
+                    OracleSchemaQueries.currentSchema, options: Self.sessionSetupOptions, on: connection
+                )
+            }
+        }.value
         return answer?.rows.first?.first?.stringValue
     }
 
+    // Nil is a schema that could not be read. The last one read stays what a redial would restore, but the session no
+    // longer counts as one a redial can replace unnoticed.
     private func noteSchema(_ schema: String?) {
         let observer = state.withLock { current in
             current.sessionSchema = schema ?? current.sessionSchema
+            current.hold.schemaRead(schema)
             return current.schemaObserver
         }
         observer?(schema)

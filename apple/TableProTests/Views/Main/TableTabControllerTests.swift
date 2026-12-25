@@ -81,6 +81,36 @@ struct TableTabControllerTests {
         #expect(stack.arrangedSubviews[Leaf.pendingChanges.rawValue].isHidden)
     }
 
+    // A bar's height was measured at a width where nothing wraps, so a long failure pushed its own title out of view.
+    @Test("The error banner is as tall as its wrapped text at the pane's width, and follows the width both ways")
+    func errorBannerFitsItsWrappedText() throws {
+        let banner = InlineErrorBanner(
+            message: String(repeating: "ERROR 1064 (42000): You have an error in your SQL syntax. ", count: 6),
+            steps: QueryFailureSteps(tryAgain: {}, editFilter: {}, showDetails: {}),
+            keepsPreviousResult: true,
+            onDismiss: {}
+        )
+        var tabInput = input(token: token())
+        tabInput.errorBanner = AnyView(banner)
+        let controller = TableTabController(input: tabInput)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 500), styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = controller.view
+        let stack = try #require(controller.view as? NSStackView)
+        let host = stack.arrangedSubviews[Leaf.errorBanner.rawValue]
+
+        for width in [900, 400, 1_200] as [CGFloat] {
+            window.setContentSize(NSSize(width: width, height: 500))
+            stack.layoutSubtreeIfNeeded()
+            let wanted = NSHostingController(rootView: banner)
+                .sizeThatFits(in: NSSize(width: width, height: .greatestFiniteMagnitude)).height
+            #expect(stack.frame.width == width)
+            #expect(abs(host.frame.height - wanted) <= 1, "\(host.frame.height) for \(wanted) at \(width)pt")
+        }
+    }
+
     @Test("A hidden status bar hides its leaf")
     func statusBarHides() throws {
         let controller = TableTabController(input: input(token: token(), statusBar: false))

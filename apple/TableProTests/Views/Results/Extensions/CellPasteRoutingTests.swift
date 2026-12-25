@@ -238,6 +238,25 @@ extension GlobalStateSuites {
             #expect(grid.owner.staged(2, 1) == nil)
         }
 
+        @Test("A long block copied from a grid pastes into cells, where text as long from another app goes to row paste")
+        func longGridBlockPastesIntoCells() throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            let value = String(repeating: "x", count: DataGridCellPasteBlock.maxLength)
+            let grid = makeGrid(columns: ["a", "b", "c"], rowCount: 3)
+            clipboard.writeCells(GridCellsClipboardPayload(text: "\(value)\ny", fields: [[value], ["y"]]))
+
+            paste(into: grid, row: 0, column: 1)
+
+            #expect(grid.owner.staged(1, 1)?.value == .text("y"))
+            #expect(grid.owner.rowPastes == 0)
+
+            clipboard.text = "\(value)\nz"
+            clipboard.gridCells = nil
+            paste(into: grid, row: 0, column: 1)
+
+            #expect(grid.owner.rowPastes == 1)
+        }
+
         @Test("The row-number menu's Paste goes to row paste")
         func rowNumberPasteIsRowPaste() throws {
             try #require(RecordingClipboard.current).text = "hello"

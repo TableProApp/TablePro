@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using TablePro.DataGrid;
 using TablePro.DataGrid.Model;
 using TablePro.Interop;
@@ -280,11 +281,10 @@ internal sealed class ShareSheet
         AutomationProperties.SetAutomationId(_error, "ShareError");
         _form.Children.Add(_error);
 
-        _url.Header = Strings.Get("ShareLinkCopied");
         AutomationProperties.SetAutomationId(_url, "ShareUrl");
         var copy = new Button { Content = Strings.Get("ShareCopy") };
         AutomationProperties.SetAutomationId(copy, "ShareCopy");
-        copy.Click += (_, _) => WorkspaceView.CopyText(_url.Text);
+        copy.Click += (_, _) => CopyLink(_url.Text);
         var open = new Button { Content = Strings.Get("ShareOpenInBrowser") };
         AutomationProperties.SetAutomationId(open, "ShareOpenInBrowser");
         open.Click += async (_, _) => await OpenAsync(_url.Text).ConfigureAwait(true);
@@ -1176,7 +1176,7 @@ internal sealed class ShareSheet
                 .ConfigureAwait(true);
             _created = true;
             // The link exists, so it is copied even when the sheet closed while it was made.
-            WorkspaceView.CopyText(created.Url);
+            CopyLink(created.Url);
             if (!_closed)
             {
                 ShowCreated(created);
@@ -1216,6 +1216,9 @@ internal sealed class ShareSheet
             }
         }
     }
+
+    private void CopyLink(string url) =>
+        _url.Header = Strings.Get(ClipboardText.TrySet(url) ? "ShareLinkCopied" : "ShareLinkNotCopied");
 
     private void ShowCreated(CreatedShare created)
     {

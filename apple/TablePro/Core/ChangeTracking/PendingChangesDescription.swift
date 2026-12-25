@@ -32,15 +32,15 @@ enum PendingChangesDescription {
             locale: locale
         ).characters)
         var parts: [String] = []
-        if rows.added > 0 { parts.append(String(format: String(localized: "%lld added"), rows.added)) }
-        if rows.edited > 0 { parts.append(String(format: String(localized: "%lld edited"), rows.edited)) }
-        if rows.deleted > 0 { parts.append(String(format: String(localized: "%lld deleted"), rows.deleted)) }
+        if rows.added > 0 { parts.append(String.localizedStringWithFormat(String(localized: "%lld added"), rows.added)) }
+        if rows.edited > 0 { parts.append(String.localizedStringWithFormat(String(localized: "%lld edited"), rows.edited)) }
+        if rows.deleted > 0 { parts.append(String.localizedStringWithFormat(String(localized: "%lld deleted"), rows.deleted)) }
         let named = objects.truncated.sorted().map { String(format: String(localized: "delete all rows of %@"), $0) }
             + objects.dropped.sorted().map { String(format: String(localized: "drop %@"), $0) }
             + objects.objectChanges
         parts += named.prefix(maximumNamedObjects)
         if named.count > maximumNamedObjects {
-            parts.append(String(format: String(localized: "%lld more"), Int64(named.count - maximumNamedObjects)))
+            parts.append(String.localizedStringWithFormat(String(localized: "%lld more"), Int64(named.count - maximumNamedObjects)))
         }
         return String(
             format: String(

@@ -15,24 +15,20 @@ internal enum RoutineDebugPreparationPrompt {
         setup: RoutineDebugSetup
     ) async -> Bool {
         guard !setup.isCancelled else { return false }
-        let alert = NSAlert()
-        alert.messageText = preparation.message
-        alert.informativeText = preparation.informativeText ?? ""
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: preparation.actionTitle)
-        AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
-        setup.dismissPresentation = { withdraw(alert) }
+        let content = content(for: preparation)
+        let alert = AlertHelper.makeAlert(content)
+        setup.dismissPresentation = { AlertHelper.withdraw(alert) }
         let response = await AlertHelper.response(to: alert, in: window)
         setup.dismissPresentation = nil
-        return response == .alertFirstButtonReturn && !setup.isCancelled
+        return AlertHelper.result(of: alert, kind: content.kind, response: response).answer == 0 && !setup.isCancelled
     }
 
-    // Answered as Cancel, so the presenter's completion runs and nothing waits on an alert nobody can see.
-    private static func withdraw(_ alert: NSAlert) {
-        if let parent = alert.window.sheetParent {
-            parent.endSheet(alert.window, returnCode: .alertSecondButtonReturn)
-        } else if NSApp.modalWindow === alert.window {
-            NSApp.stopModal(withCode: .alertSecondButtonReturn)
-        }
+    static func content(for preparation: PluginDebugPreparation) -> AlertContent {
+        AlertContent(
+            title: preparation.message,
+            message: preparation.informativeText ?? "",
+            kind: .command(preparation.actionTitle),
+            style: .informational
+        )
     }
 }

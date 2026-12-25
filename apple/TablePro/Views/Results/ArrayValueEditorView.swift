@@ -3,7 +3,7 @@ import SwiftUI
 import TableProPluginKit
 
 // A PostgreSQL array: its elements as a list to reorder by dragging, with + and − under it, and the literal as text
-// one segment away. An element's NULL is in its context menu, as a field's is in the inspector.
+// one segment away. An element's NULL is in its context menu and in the menu beside + and −.
 struct ArrayValueEditorView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let heading: PopoverEditorHeading
@@ -12,8 +12,11 @@ struct ArrayValueEditorView: View {
     let delimiter: Character
     let elementEditor: ArrayElementEditor
     let isReadOnly: Bool
+    let onEditedChange: (Bool) -> Void
     let onCommit: (String?) -> Void
     let onDismiss: () -> Void
+
+    private let openingValue: String?
 
     private enum Mode: Hashable {
         case list
@@ -38,6 +41,7 @@ struct ArrayValueEditorView: View {
         delimiter: Character = PostgresArrayLiteralCodec.defaultDelimiter,
         elementEditor: ArrayElementEditor = .scalar,
         isReadOnly: Bool = false,
+        onEditedChange: @escaping (Bool) -> Void = { _ in },
         onCommit: @escaping (String?) -> Void,
         onDismiss: @escaping () -> Void
     ) {
@@ -47,12 +51,19 @@ struct ArrayValueEditorView: View {
         self.delimiter = delimiter
         self.elementEditor = elementEditor
         self.isReadOnly = isReadOnly
+        self.onEditedChange = onEditedChange
         self.onCommit = onCommit
         self.onDismiss = onDismiss
 
         let stored = literal ?? ""
         let parsed = stored.isEmpty ? [] : PostgresArrayLiteralCodec.parse(stored, delimiter: delimiter)
-        _rows = State(initialValue: ArrayValueEditorModel.rows(from: parsed ?? []))
+        let openingRows = ArrayValueEditorModel.rows(from: parsed ?? [])
+        openingValue = literal.map { _ in
+            parsed == nil
+                ? stored
+                : ArrayValueEditorModel.literal(from: openingRows, delimiter: delimiter, elementEditor: elementEditor)
+        }
+        _rows = State(initialValue: openingRows)
         _isNull = State(initialValue: literal == nil)
         _mode = State(initialValue: parsed == nil ? .text : .list)
         _rawText = State(
@@ -113,6 +124,7 @@ struct ArrayValueEditorView: View {
         }
         .modifier(ArrayEditorSizing(isJsonEditor: isJsonEditor))
         .onExitCommand(perform: onDismiss)
+        .onChange(of: editedValue != openingValue, perform: onEditedChange)
     }
 
     // The type, then how many elements the value holds.
@@ -154,6 +166,7 @@ struct ArrayValueEditorView: View {
                 }
             }
             .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .accessibilityLabel(String(localized: "Values"))
             .overlay {
                 if rows.isEmpty {
                     Text(String(localized: "No Elements"))
@@ -183,10 +196,13 @@ struct ArrayValueEditorView: View {
                 Button(String(localized: "Move Down"), systemImage: "chevron.down") { moveSelected(by: 1) }
                     .disabled(selectedIndex == nil || selectedIndex == rows.count - 1)
                     .help(String(localized: "Move Down"))
+            } else {
+                Divider().frame(height: 14)
+                selectedElementMenu
             }
             Spacer()
         }
-        .labelStyle(.iconOnly)
+        .labelStyle(.iconControl)
         .buttonStyle(.borderless)
         .padding(.vertical, 4)
     }
@@ -196,8 +212,35 @@ struct ArrayValueEditorView: View {
         rows = ArrayValueEditorModel.moved(rows, id: selection, by: offset)
     }
 
+    // The action menu macOS puts beside + and −. A JSON element has a NULL checkbox over its document instead.
+    private var selectedElementMenu: some View {
+        Menu {
+            if let selectedRow {
+                nullCommand(for: selectedRow)
+            }
+        } label: {
+            Label(String(localized: "Actions"), systemImage: "ellipsis.circle")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(selectedRow == nil)
+        .help(String(localized: "Actions"))
+        .accessibilityLabel(String(localized: "Actions"))
+        .accessibilityIdentifier("array-editor-actions")
+    }
+
     @ViewBuilder
     private func elementMenu(for row: ArrayEditorRow) -> some View {
+        nullCommand(for: row)
+        Divider()
+        Button(String(localized: "Remove Element")) {
+            rows = ArrayValueEditorModel.removing(rows, id: row.id)
+        }
+    }
+
+    @ViewBuilder
+    private func nullCommand(for row: ArrayEditorRow) -> some View {
         if row.element == .null {
             Button(String(localized: "Set Empty Text")) {
                 rows = ArrayValueEditorModel.settingNull(rows, id: row.id, isNull: false)
@@ -206,10 +249,6 @@ struct ArrayValueEditorView: View {
             Button(String(localized: "Set NULL")) {
                 rows = ArrayValueEditorModel.settingNull(rows, id: row.id, isNull: true)
             }
-        }
-        Divider()
-        Button(String(localized: "Remove Element")) {
-            rows = ArrayValueEditorModel.removing(rows, id: row.id)
         }
     }
 
@@ -269,7 +308,7 @@ struct ArrayValueEditorView: View {
         .pickerStyle(.menu)
         if ArrayValueEditorModel.isDriftedValue(row.element, allowedValues: allowedValues) {
             Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(NoticeSeverity.warning.tint)
                 .help(Text("This value is not one of the type's current labels"))
                 .accessibilityLabel(Text("This value is not one of the type's current labels"))
         }
@@ -304,6 +343,10 @@ struct ArrayValueEditorView: View {
         return rows.firstIndex { $0.id == selection }
     }
 
+    private var selectedRow: ArrayEditorRow? {
+        selectedIndex.map { rows[$0] }
+    }
+
     private func addElement() {
         let row = ArrayEditorRow(element: defaultNewElement)
         rows.append(row)
@@ -329,17 +372,17 @@ struct ArrayValueEditorView: View {
             ? (PostgresArrayLiteralCodec.parse(rawText, delimiter: delimiter)?.count ?? rows.count)
             : rows.count
         guard count > 0 else { return String(localized: "Empty array") }
-        return String(format: String(localized: "%d elements"), count)
+        return ItemCountPhrase.elements(count)
     }
 
     private func commitAndDismiss() {
-        guard !isNull else {
-            onCommit(nil)
-            onDismiss()
-            return
-        }
-        onCommit(mode == .text ? rawText : committedLiteral)
+        onCommit(editedValue)
         onDismiss()
+    }
+
+    private var editedValue: String? {
+        guard !isNull else { return nil }
+        return mode == .text ? rawText : committedLiteral
     }
 
     private var committedLiteral: String {

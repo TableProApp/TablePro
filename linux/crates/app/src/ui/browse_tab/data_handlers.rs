@@ -10,7 +10,10 @@ use tablepro_core::{ColumnInfo, QueryResult};
 use tablepro_session::LinkGeneration;
 
 use super::columns_fetch::ColumnFreshness;
-use super::{BrowseModel, BrowseTabOutput, DataInput, Effects, PageReply, PageState, PageView, loading_description};
+use super::{
+    BrowseModel, BrowseRequestKind, BrowseTabOutput, DataInput, Effects, PageReply, PageState, PageView,
+    loading_description,
+};
 use crate::services::change_tracker::pk_identity;
 use crate::services::grid::{GridColumn, RowKeyBuilder, grid_columns};
 use crate::services::save_batch::SaveTarget;
@@ -65,7 +68,23 @@ impl BrowseModel {
                 self.stop_count(true);
                 self.reload_from_columns(ColumnFreshness::Cached);
             }
+            DataInput::Stop => self.stop_reading(fx),
         }
+    }
+
+    /// Stop the read behind the loading page. With rows on screen there is
+    /// nothing to stop: the page that offers it is not shown.
+    fn stop_reading(&mut self, fx: &mut Effects) {
+        if self.load.has_content() || !self.load.is_running() {
+            return;
+        }
+        for kind in [BrowseRequestKind::Columns, BrowseRequestKind::Page] {
+            self.sequencer.cancel(kind);
+        }
+        self.after_columns.clear();
+        // A stopped read is not asked again on the next connection.
+        self.failed.take();
+        self.on_load_failed(LoadFailure::Stopped, fx);
     }
 
     /// The session reconnected. Reads that failed are asked again on the
@@ -109,6 +128,10 @@ impl BrowseModel {
             ContentPage::Content => self.widgets.inner_stack.set_visible_child_name("grid"),
             ContentPage::Error(failure) => {
                 let message = failure.message();
+                self.widgets
+                    .error_page
+                    .set_title(&failure.title(crate::i18n::gettext("Could Not Load Rows")));
+                self.widgets.error_page.set_icon_name(Some(failure.icon()));
                 // The status page reads its description as markup.
                 self.widgets
                     .error_page
@@ -314,6 +337,5 @@ impl BrowseModel {
         self.refresh_crud_buttons();
         self.sync_pager_buttons();
         self.sync_total_chrome();
-        self.suppress_combo_emit.set(false);
     }
 }

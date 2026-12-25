@@ -15,6 +15,7 @@ use tablepro_core::import::{
 };
 
 use crate::i18n::{gettext, gettext_f, ngettext_f};
+use crate::ui::form_dialog::ActionHeader;
 use crate::ui::format::format_thousands;
 
 /// Failures listed in the summary; Copy Details carries every one kept.
@@ -40,6 +41,7 @@ enum Stage {
 
 pub(crate) struct SqlImportDialog {
     dialog: adw::Dialog,
+    header: ActionHeader,
     stack: gtk::Stack,
     stop_on_error: adw::SwitchRow,
     one_transaction: Option<adw::SwitchRow>,
@@ -74,17 +76,18 @@ impl SqlImportDialog {
         stack.add_named(&done.root, Some("done"));
 
         let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&adw::HeaderBar::new());
         toolbar.set_content(Some(&stack));
         let dialog = adw::Dialog::builder()
             .title(gettext("Import SQL File"))
             .content_width(480)
             .child(&toolbar)
             .build();
-        dialog.set_default_widget(Some(&choosing.import));
+        let header = ActionHeader::new(&dialog, &gettext("_Import"));
+        toolbar.add_top_bar(&header.bar);
 
         let this = Rc::new(Self {
             dialog,
+            header,
             stack,
             stop_on_error: choosing.stop_on_error,
             one_transaction: choosing.one_transaction,
@@ -98,20 +101,19 @@ impl SqlImportDialog {
             stage: RefCell::new(Stage::Choosing),
             details: RefCell::default(),
         });
-        this.connect(&choosing.import, &done.copy, &done.close, on_import, on_stop);
+        this.connect(&done.copy, &done.close, on_import, on_stop);
         this
     }
 
     fn connect(
         self: &Rc<Self>,
-        import: &gtk::Button,
         copy: &gtk::Button,
         close: &gtk::Button,
         on_import: impl Fn(SqlImportOptions) + 'static,
         on_stop: impl Fn() + 'static,
     ) {
         let started = Rc::downgrade(self);
-        import.connect_clicked(move |_| {
+        self.header.action.connect_clicked(move |_| {
             let Some(this) = started.upgrade() else {
                 return;
             };
@@ -174,7 +176,17 @@ impl SqlImportDialog {
         self.dialog.set_can_close(false);
         self.stack.set_visible_child_name("running");
         self.dialog.set_default_widget(Some(&self.stop));
+        // Before Import goes: focus on a hidden button goes nowhere.
+        self.stop.grab_focus();
+        self.hide_choices();
         self.show_progress(SqlImportProgress::default());
+    }
+
+    /// Cancel and Import answer the options only. Stop and Close are on
+    /// the pages they belong to.
+    fn hide_choices(&self) {
+        self.header.cancel.set_visible(false);
+        self.header.action.set_visible(false);
     }
 
     pub(crate) fn show_progress(&self, progress: SqlImportProgress) {
@@ -237,16 +249,15 @@ impl SqlImportDialog {
         }
         self.failures_box.set_visible(!failures.is_empty());
         self.stack.set_visible_child_name("done");
+        self.hide_choices();
     }
 }
 
-/// A button at the end of the dialog's bottom bar.
-/// The file, the target and the options, with Import.
+/// The file, the target and the options.
 struct ChoosingPage {
-    root: gtk::Box,
+    root: adw::PreferencesPage,
     stop_on_error: adw::SwitchRow,
     one_transaction: Option<adw::SwitchRow>,
-    import: gtk::Button,
 }
 
 impl ChoosingPage {
@@ -293,20 +304,10 @@ impl ChoosingPage {
         }
         page.add(&options);
 
-        let import = gtk::Button::builder()
-            .label(gettext("_Import"))
-            .use_underline(true)
-            .halign(gtk::Align::End)
-            .build();
-        import.add_css_class("suggested-action");
-        let root = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
-        root.append(&page);
-        root.append(&bar(&import));
         Self {
-            root,
+            root: page,
             stop_on_error,
             one_transaction,
-            import,
         }
     }
 }
@@ -382,7 +383,7 @@ impl DonePage {
             .child(&failures)
             .build();
         let copy = gtk::Button::builder()
-            .label(gettext("_Copy Details"))
+            .label(gettext("Copy _Details"))
             .use_underline(true)
             .halign(gtk::Align::Start)
             .build();
@@ -426,6 +427,7 @@ fn plain_row(title: &str, subtitle: &str) -> adw::ActionRow {
     row
 }
 
+/// A button at the end of a page's bottom bar.
 fn bar(button: &gtk::Button) -> gtk::Box {
     let bar = gtk::Box::builder()
         .margin_top(6)
@@ -626,6 +628,32 @@ mod tests {
     }
 
     #[gtk4::test]
+    fn cancel_closes_the_dialog_and_imports_nothing() {
+        let window = crate::ui::form_dialog::tests::window();
+        let imported = Rc::new(std::cell::Cell::new(false));
+        let kept = imported.clone();
+        let dialog = SqlImportDialog::new(
+            &SqlImportDialogInit {
+                file_name: "dump.sql".to_owned(),
+                file_size: 100,
+                connection: "Shop".to_owned(),
+                transactional: true,
+                confirms_writes: false,
+            },
+            move |_| kept.set(true),
+            || {},
+        );
+        dialog.present(&*window);
+        let shown = || crate::workspace::visible_dialog(&*window).is_some();
+        crate::test_support::wait_until(crate::ui::form_dialog::tests::WAIT, shown).expect("the dialog");
+
+        dialog.header.cancel.emit_clicked();
+
+        crate::test_support::wait_until(crate::ui::form_dialog::tests::WAIT, || !shown()).expect("the dialog to close");
+        assert!(!imported.get());
+    }
+
+    #[gtk4::test]
     fn import_hands_over_the_options_and_turns_to_progress_with_close_off() {
         adw::init().expect("libadwaita initialises under the test backend");
         let chosen = Rc::new(RefCell::new(None));
@@ -645,6 +673,8 @@ mod tests {
         );
         dialog.stop_on_error.set_active(false);
 
+        assert!(dialog.header.cancel.is_visible() && dialog.header.action.is_visible());
+
         // An unrealized button ignores activate, so the test clicks.
         let import = dialog
             .dialog
@@ -661,6 +691,10 @@ mod tests {
             })
         );
         assert!(!dialog.dialog.can_close(), "the dialog closed under a running import");
+        assert!(
+            !dialog.header.cancel.is_visible() && !dialog.header.action.is_visible(),
+            "a running import still offers Cancel or Import"
+        );
         dialog.show_progress(SqlImportProgress {
             bytes_read: 50,
             statements: 3,

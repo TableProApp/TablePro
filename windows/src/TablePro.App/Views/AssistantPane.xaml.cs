@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -10,8 +9,8 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using TablePro.Interop;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 
 namespace TablePro.App.Views;
@@ -26,7 +25,7 @@ internal sealed record AssistantHooks(
     Func<string?> EditorDatabase,
     Action<string> Insert,
     Action OpenSettings,
-    // Agent mode opens connections through this and lists the project the app shows; null before the host is set.
+    // Full access opens connections through this and lists the project the app shows; null before the host is set.
     Func<IMcpAppHost?> McpHost,
     Func<Guid?> ActiveProject);
 
@@ -51,8 +50,11 @@ public sealed partial class AssistantPane : UserControl
     private TurnView? _lastTurn;
     private bool _busy;
 
-    // Agent mode runs the MCP tools in rounds; the toggle turns it on and a new conversation keeps it.
-    private bool _agent;
+    // Starts at Schema only, and a new conversation keeps it.
+    private AssistantLevel _permission;
+
+    // Another level was chosen in the menu that is closing.
+    private bool _permissionChanged;
 
     // Bumped by each new conversation, so work for an older one that lands late is dropped.
     private int _generation;
@@ -67,6 +69,7 @@ public sealed partial class AssistantPane : UserControl
         _painter.IsRepeating = false;
         _painter.Interval = PaintEvery;
         _painter.Tick += (_, _) => _streaming?.Paint();
+        ShowPermission();
         Refresh();
     }
 
@@ -76,6 +79,12 @@ public sealed partial class AssistantPane : UserControl
     // calls it as the settings or the connection's policy change.
     public void Refresh()
     {
+        // An answer with Full access can quote rows, which were allowed to go to one provider.
+        if (_workbench.Settings.Assistant is { } now && _conversation?.MayGoTo(now) == false)
+        {
+            NewConversation();
+        }
+
         var availability = _access.Availability;
         // A reply on its way stops as Stop stops it, so its turn keeps what came, once it may no longer go where it went.
         if (_reply is not null && (_replySettings is null || !_access.MaySendTo(_replySettings)))
@@ -142,12 +151,58 @@ public sealed partial class AssistantPane : UserControl
         FocusComposer();
     }
 
-    // Agent mode starts fresh so its tool cards do not mix with a plain chat; the toggle stays on until turned off.
-    private void OnAgentToggled(object sender, RoutedEventArgs e)
+    // Built as it opens: items of one GroupName clear each other's check across every open connection's pane.
+    private void OnPermissionMenuOpening(object? sender, object e)
     {
-        _agent = AgentToggle.IsChecked == true;
+        PermissionMenu.Items.Clear();
+        foreach (var level in Enum.GetValues<AssistantLevel>())
+        {
+            var item = new RadioMenuFlyoutItem
+            {
+                Text = AssistantText.Permission(level),
+                GroupName = "AssistantPermission",
+                IsChecked = level == _permission,
+            };
+            var description = AssistantText.PermissionDescription(level);
+            ToolTipService.SetToolTip(item, description);
+            AutomationProperties.SetHelpText(item, description);
+            item.Click += (_, _) => SetPermission(level);
+            PermissionMenu.Items.Add(item);
+        }
+    }
+
+    // A closing menu gives the focus back to its button, so the question box takes it only after.
+    private void OnPermissionMenuClosed(object? sender, object e)
+    {
+        if (_permissionChanged)
+        {
+            _permissionChanged = false;
+            FocusComposer();
+        }
+    }
+
+    // Another level starts fresh, so the tool cards of Full access do not mix with a plain chat.
+    private void SetPermission(AssistantLevel level)
+    {
+        if (level == _permission)
+        {
+            return;
+        }
+
+        _permission = level;
+        _permissionChanged = true;
+        ShowPermission();
         NewConversation();
-        FocusComposer();
+    }
+
+    private void ShowPermission()
+    {
+        var name = AssistantText.Permission(_permission);
+        var description = AssistantText.PermissionDescription(_permission);
+        PermissionButton.Content = name;
+        ToolTipService.SetToolTip(PermissionButton, description);
+        AutomationProperties.SetName(PermissionButton, Strings.Format("AssistantPermissionName", name));
+        AutomationProperties.SetHelpText(PermissionButton, description);
     }
 
     private void OnComposerChanged(object sender, TextChangedEventArgs e) => SyncControls();
@@ -350,7 +405,7 @@ public sealed partial class AssistantPane : UserControl
         cancellationToken.ThrowIfCancellationRequested();
         if (StartReply(settings, conversation) is not { } reply)
         {
-            Failed(turn, generation, Strings.Get("AssistantAgentUnavailable"), retry: false);
+            Failed(turn, generation, Strings.Get("AssistantToolsUnavailable"), retry: false);
             return;
         }
 
@@ -392,10 +447,10 @@ public sealed partial class AssistantPane : UserControl
         }
     }
 
-    // A plain reply, or the agent loop when the toggle is on. Null when agent mode has no host to open connections.
+    // A plain reply, or the agent loop with Full access. Null when that has no host to open connections.
     private AiReply? StartReply(AiSettings settings, AssistantConversation conversation)
     {
-        if (!_agent)
+        if (_permission != AssistantLevel.FullAccess)
         {
             return _workbench.Core.Assistant.Reply(_hooks.Session, settings, conversation.Request());
         }
@@ -405,7 +460,8 @@ public sealed partial class AssistantPane : UserControl
             return null;
         }
 
-        var approver = new AssistantApprover(DispatcherQueue, ApproveWriteAsync);
+        conversation.KeepTo(settings);
+        var approver = new AssistantApprover(DispatcherQueue, ApproveWriteAsync, ApproveConnectionAsync);
         return _workbench.Core.Assistant.ReplyAgentic(
             _hooks.Session,
             settings,
@@ -423,12 +479,19 @@ public sealed partial class AssistantPane : UserControl
             await LoadedAsync(withdrawn).ConfigureAwait(true);
         }
 
+        // The agent may write on another connection than the pane's, or in another of its databases.
+        // Its name is shown whole: an address drops what follows a # or a ?, where a URL can hold a password.
+        var (target, address) = request.Database is { Length: > 0 } database
+            ? (Strings.Format("ConnectionInDatabase", request.Connection.Name, database),
+                AddressOf(request.Connection with { Database = string.Empty }))
+            : (request.Connection.Name, AddressOf(request.Connection));
         var body = new StackPanel { Spacing = 8 };
         body.Children.Add(new TextBlock
         {
-            Text = request.Destructive
-                ? Strings.Format("AssistantWriteDestructive", _hooks.ConnectionName)
-                : Strings.Format("AssistantWriteMessage", _hooks.ConnectionName),
+            Text = Strings.Format(
+                request.Destructive ? "AssistantWriteDestructive" : "AssistantWriteMessage",
+                target,
+                address),
             TextWrapping = TextWrapping.Wrap,
         });
         body.Children.Add(CodeBlock(request.Sql, actions: false));
@@ -443,10 +506,11 @@ public sealed partial class AssistantPane : UserControl
             CloseButtonText = Strings.Get("AssistantWriteDeny"),
             DefaultButton = ContentDialogButton.Close,
         };
-        using var registration = withdrawn.Register(dialog.Hide);
+        // The core withdraws a question on a thread of its own.
+        using var registration = withdrawn.Register(() => DispatcherQueue.TryEnqueueUi(dialog.Hide));
         try
         {
-            var answer = await WindowDialogs.ShowAsync(dialog, this, withdrawn).ConfigureAwait(true);
+            var answer = await WindowDialogs.ShowWhenFreeAsync(dialog, this, withdrawn).ConfigureAwait(true);
             return answer == ContentDialogResult.Primary;
         }
         catch (OperationCanceledException)
@@ -454,6 +518,43 @@ public sealed partial class AssistantPane : UserControl
             // The reply ended while the question was open.
             return false;
         }
+    }
+
+    // The agent asks before it reads another connection whose policy asks first. An answer holds as this pane's own does.
+    private async Task<bool> ApproveConnectionAsync(AiConnectionRequest request, CancellationToken withdrawn)
+    {
+        if (request.Connection.Id is not { } id)
+        {
+            return false;
+        }
+
+        var address = AddressOf(request.Connection);
+        try
+        {
+            return await _access.PermitOtherAsync(id, DestinationText.Key(request.Connection), settings => AskConsentAsync(
+                Strings.Format("AssistantOtherConsentTitle", request.Connection.Name),
+                Strings.Format(
+                    "AssistantOtherConsentMessage",
+                    request.Connection.Name,
+                    address,
+                    AssistantText.Destination(settings),
+                    _hooks.ConnectionName),
+                withdrawn)).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            // The reply ended while the question was open.
+            return false;
+        }
+    }
+
+    // Names can repeat, so a question says where the connection goes too.
+    private string AddressOf(SavedConnection connection)
+    {
+        var address = DestinationText.Connection(connection, _workbench.IsFileEngine(connection.EngineId));
+        return connection.Ssh is { } ssh
+            ? Strings.Format("AssistantAddressThroughSsh", address, DestinationText.Ssh(ssh))
+            : address;
     }
 
     private void Finished(TurnView turn, int generation, AiReplyEvent.Finished end)
@@ -564,8 +665,14 @@ public sealed partial class AssistantPane : UserControl
         }
     }
 
+    private Task<bool> ConfirmAsync(AiSettings settings, CancellationToken cancellationToken) =>
+        AskConsentAsync(
+            Strings.Get("AssistantConsentTitle"),
+            Strings.Format("AssistantConsentMessage", _hooks.ConnectionName, AssistantText.Destination(settings)),
+            cancellationToken);
+
     // Cancel is the answer Enter gives, and the question names the connection and where its data goes.
-    private async Task<bool> ConfirmAsync(AiSettings settings, CancellationToken cancellationToken)
+    private async Task<bool> AskConsentAsync(string title, string message, CancellationToken cancellationToken)
     {
         // An editor action shows the pane and asks at once, before the pane has joined the window.
         if (!IsLoaded)
@@ -575,7 +682,7 @@ public sealed partial class AssistantPane : UserControl
 
         var text = new TextBlock
         {
-            Text = Strings.Format("AssistantConsentMessage", _hooks.ConnectionName, AssistantText.Destination(settings)),
+            Text = message,
             TextWrapping = TextWrapping.Wrap,
         };
         AutomationProperties.SetAutomationId(text, "AssistantConsentText");
@@ -583,15 +690,15 @@ public sealed partial class AssistantPane : UserControl
         {
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
-            Title = Strings.Get("AssistantConsentTitle"),
+            Title = title,
             Content = text,
             PrimaryButtonText = Strings.Get("AssistantConsentAllow"),
             CloseButtonText = Strings.Get("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
         // A request stopped while it asks takes the question down with it.
-        using var registration = cancellationToken.Register(dialog.Hide);
-        var answer = await WindowDialogs.ShowAsync(dialog, this, cancellationToken).ConfigureAwait(true);
+        using var registration = cancellationToken.Register(() => DispatcherQueue.TryEnqueueUi(dialog.Hide));
+        var answer = await WindowDialogs.ShowWhenFreeAsync(dialog, this, cancellationToken).ConfigureAwait(true);
         cancellationToken.ThrowIfCancellationRequested();
         return answer == ContentDialogResult.Primary;
     }
@@ -633,21 +740,6 @@ public sealed partial class AssistantPane : UserControl
 
     private void Insert(string code) => _hooks.Insert(code);
 
-    private static void Copy(string code)
-    {
-        var package = new DataPackage();
-        package.SetText(code);
-        try
-        {
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
-        }
-        catch (COMException)
-        {
-            // Another program holds the clipboard; the code stays selectable in the block.
-        }
-    }
-
     // One question and its reply on screen.
     private sealed class TurnView
     {
@@ -657,6 +749,7 @@ public sealed partial class AssistantPane : UserControl
         private readonly StackPanel _reply = new() { Spacing = 8 };
         private readonly StackPanel _footer = new() { Spacing = 8 };
         private readonly StringBuilder _text = new();
+        private StackPanel? _failure;
         private Button? _retry;
         private int _painted;
 
@@ -727,6 +820,7 @@ public sealed partial class AssistantPane : UserControl
         {
             _text.Clear();
             _painted = 0;
+            _failure = null;
             _retry = null;
             _cards.Clear();
             _tools.Children.Clear();
@@ -774,24 +868,40 @@ public sealed partial class AssistantPane : UserControl
         public void Failed(string message, Action? retry)
         {
             _footer.Children.Clear();
-            var text = new TextBlock { Text = message, Style = _pane.Named("AssistantErrorStyle") };
-            AutomationProperties.SetAutomationId(text, "AssistantError");
-            _footer.Children.Add(text);
+            // In the bar's content rather than its Message, whose text cannot be selected to copy.
+            _failure = new StackPanel { Spacing = 12, Margin = new Thickness(0, 0, 0, 16) };
+            _failure.Children.Add(new TextBlock
+            {
+                Text = message,
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
+            });
             if (retry is not null)
             {
-                var button = new Button { Content = Strings.Get("AssistantRetry") };
-                AutomationProperties.SetAutomationId(button, "AssistantRetryButton");
-                button.Click += (_, _) => retry();
-                _footer.Children.Add(button);
-                _retry = button;
+                _retry = new Button { Content = Strings.Get("AssistantTryAgain") };
+                AutomationProperties.SetAutomationId(_retry, "AssistantTryAgainButton");
+                _retry.Click += (_, _) => retry();
+                _failure.Children.Add(_retry);
             }
+
+            var bar = new InfoBar
+            {
+                Title = Strings.Get("AssistantFailedTitle"),
+                Content = _failure,
+                IsClosable = false,
+                IsOpen = true,
+                Severity = InfoBarSeverity.Error,
+            };
+            AutomationProperties.SetAutomationId(bar, "AssistantError");
+            _footer.Children.Add(bar);
+            _pane.FollowEnd();
         }
 
         public void DropRetry()
         {
             if (_retry is { } retry)
             {
-                _footer.Children.Remove(retry);
+                _failure?.Children.Remove(retry);
                 _retry = null;
             }
         }
@@ -959,7 +1069,7 @@ public sealed partial class AssistantPane : UserControl
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
             var copy = new Button { Content = Strings.Get("AssistantCopyCode") };
             AutomationProperties.SetAutomationId(copy, "AssistantCopyCode");
-            copy.Click += (_, _) => Copy(code);
+            copy.Click += (_, _) => AppClipboard.Copy(code, copy);
             var insert = new Button { Content = Strings.Get("AssistantInsertCode") };
             AutomationProperties.SetAutomationId(insert, "AssistantInsertCode");
             insert.Click += (_, _) => Insert(code);

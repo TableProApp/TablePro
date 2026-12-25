@@ -21,7 +21,7 @@ internal enum RestoreSourcePanel {
         panel.allowedContentTypes = contentTypes(for: type)
         panel.canChooseFiles = true
         panel.canChooseDirectories = acceptsFolder(for: type)
-        panel.title = String(localized: "Choose Dump File")
+        panel.title = String(localized: "Choose Backup File")
         panel.prompt = String(localized: "Choose")
         panel.message = message(for: type)
 
@@ -49,8 +49,8 @@ internal enum RestoreSourcePanel {
             .map(\.contentDescription)
             .filter { !$0.isEmpty }
         guard let joined = descriptions.formatted(.list(type: .or)).nilIfEmpty else {
-            return String(localized: "Select a dump file this engine's own tool wrote.")
+            return String(localized: "Select a backup this engine's own tool wrote.")
         }
-        return String(format: String(localized: "Select a dump this connection's engine wrote: %@."), joined)
+        return String(format: String(localized: "Select a backup this connection's engine wrote: %@."), joined)
     }
 }

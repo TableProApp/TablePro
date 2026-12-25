@@ -28,7 +28,7 @@ internal struct GenerateRowsSheet: View {
         } actions: {
             actionButtons
         }
-        .fittedSheet(minWidth: 760, idealWidth: 820, minHeight: 480, idealHeight: 640)
+        .fittedSheet(minWidth: 760, idealWidth: 820, minHeight: 480, idealHeight: 700)
         .interactiveDismissDisabled(session.phase == .running)
         .task { await session.loadIfNeeded() }
         .errorAlert($scriptError)
@@ -42,14 +42,22 @@ internal struct GenerateRowsSheet: View {
         case .loadFailed(let message):
             StatePane(.failed(PaneState.Failure(
                 title: String(localized: "Couldn't Read the Table"),
-                message: message
+                message: message,
+                primary: PaneAction(String(localized: "Try Again"), identifier: "generate-rows-load-retry") {
+                    Task { await session.loadIfNeeded() }
+                }
             )))
         case .configuring:
             GenerateRowsConfigureView(session: session)
         case .running:
             progress
         case .finished(let outcome):
-            GenerateRowsResultView(outcome: outcome, tableName: session.tableName, seed: session.lastRunSeed)
+            GenerateRowsResultView(
+                outcome: outcome,
+                tableName: session.tableName,
+                seed: session.lastRunSeed,
+                tryAgain: session.canRunAgain ? { @MainActor in session.runAgain() } : nil
+            )
         }
     }
 
@@ -72,7 +80,7 @@ internal struct GenerateRowsSheet: View {
     @ViewBuilder
     private var leadingFooter: some View {
         if session.phase == .configuring {
-            Button(String(localized: "Open in Query Editor")) {
+            Button(String(localized: "Open in New Tab")) {
                 commitEditing()
                 openScript()
             }
@@ -87,7 +95,7 @@ internal struct GenerateRowsSheet: View {
                     .accessibilityIdentifier("generate-rows-issue")
             } else if !session.canOpenScript, session.canGenerate {
                 Text(String(
-                    format: String(localized: "Open in Query Editor takes up to %@ rows."),
+                    format: String(localized: "Open in New Tab takes up to %@ rows."),
                     RowGenerationSession.scriptRowLimit.formatted(.number.grouping(.automatic))
                 ))
                 .font(.callout)
@@ -125,10 +133,18 @@ internal struct GenerateRowsSheet: View {
             Button(String(localized: "Edit Settings")) { session.editSettings() }
                 .secondaryActionStyle()
                 .accessibilityIdentifier("generate-rows-edit")
-            Button(String(localized: "Done")) { dismiss() }
-                .keyboardShortcut(.defaultAction)
-                .primaryActionStyle()
-                .accessibilityIdentifier("generate-rows-done")
+            if session.canRunAgain {
+                // Try Again in the pane is the main action here.
+                Button(String(localized: "Done")) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .secondaryActionStyle()
+                    .accessibilityIdentifier("generate-rows-done")
+            } else {
+                Button(String(localized: "Done")) { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+                    .primaryActionStyle()
+                    .accessibilityIdentifier("generate-rows-done")
+            }
         }
     }
 
@@ -153,68 +169,72 @@ internal struct GenerateRowsResultView: View {
     internal let outcome: RowGenerationOutcome
     internal let tableName: String
     internal let seed: UInt64?
+    // Nil when running the same rows again could add them twice.
+    internal let tryAgain: (@MainActor () -> Void)?
 
     internal var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
-            title
-                .font(.headline)
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("generate-rows-result")
-            switch outcome {
-            case .inserted:
-                if let seed {
-                    Text("Seed \(String(seed)) made these rows. The next run starts from a new seed.")
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
-                }
-            case .cancelled(let kept):
-                keptText(kept)
-                    .foregroundStyle(.secondary)
-            case .failed(let message, let kept):
-                Text(message)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .textSelection(.enabled)
-                keptText(kept)
-                    .foregroundStyle(.secondary)
-            case .unconfirmed(let message, _):
-                Text(message)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .textSelection(.enabled)
-            }
-        }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        StatePane(Self.state(for: outcome, tableName: tableName, seed: seed, tryAgain: tryAgain))
     }
 
-    private var symbol: String {
-        switch outcome {
-        case .inserted: "checkmark.circle"
-        case .cancelled: "stop.circle"
-        case .failed, .unconfirmed: "exclamationmark.triangle"
-        }
-    }
-
-    private var title: Text {
+    internal static func state(
+        for outcome: RowGenerationOutcome,
+        tableName: String,
+        seed: UInt64?,
+        tryAgain: (@MainActor () -> Void)?
+    ) -> PaneState {
         switch outcome {
         case .inserted(let count):
-            Text("Inserted ^[\(count) row](inflect: true) into \(tableName).")
-        case .cancelled:
-            Text("Stopped.")
-        case .failed:
-            Text("The rows could not be inserted.")
-        case .unconfirmed:
-            Text("TablePro cannot tell whether the rows were inserted.")
+            let seedNote = seed.map {
+                String(format: String(localized: "Seed %@ made these rows. The next run starts from a new seed."), String($0))
+            }
+            return .empty(PaneState.Empty(
+                title: String(localized: "Rows Inserted"),
+                message: joined([insertedText(count, tableName: tableName), seedNote]),
+                systemImage: "checkmark.circle",
+                messageIdentifier: resultIdentifier
+            ))
+        case .cancelled(let kept):
+            return .empty(PaneState.Empty(
+                title: String(localized: "Insert Stopped"),
+                message: keptText(kept),
+                systemImage: "stop.circle",
+                messageIdentifier: resultIdentifier
+            ))
+        case .failed(let message, let kept):
+            return .failed(PaneState.Failure(
+                title: String(localized: "Couldn't Insert the Rows"),
+                message: joined([message, keptText(kept)]),
+                primary: tryAgain.map {
+                    PaneAction(String(localized: "Try Again"), identifier: "generate-rows-retry", perform: $0)
+                },
+                messageIdentifier: resultIdentifier
+            ))
+        case .unconfirmed(let message, _):
+            return .failed(PaneState.Failure(
+                title: String(localized: "Couldn't Confirm the Insert"),
+                message: joined([String(localized: "TablePro cannot tell whether the rows were inserted."), message]),
+                messageIdentifier: resultIdentifier
+            ))
         }
     }
 
-    private func keptText(_ kept: Int) -> Text {
-        guard kept > 0 else { return Text("The transaction was rolled back, so no rows were added.") }
-        return Text("It stopped after adding ^[\(kept) row](inflect: true).")
+    private static let resultIdentifier = "generate-rows-result"
+
+    private static func joined(_ lines: [String?]) -> String {
+        lines.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    private static func insertedText(_ count: Int, tableName: String) -> String {
+        count == 1
+            ? String(format: String(localized: "Inserted 1 row into “%@”."), tableName)
+            : String(format: String(localized: "Inserted %1$@ rows into “%2$@”."), count.formatted(), tableName)
+    }
+
+    private static func keptText(_ kept: Int) -> String {
+        switch kept {
+        case ...0: String(localized: "The transaction was rolled back, so no rows were added.")
+        case 1: String(localized: "It stopped after adding 1 row.")
+        default: String(format: String(localized: "It stopped after adding %@ rows."), kept.formatted())
+        }
     }
 }

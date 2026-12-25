@@ -96,6 +96,7 @@ internal struct ColumnMappingEditor: View {
             .width(min: 160, ideal: 240)
         }
         .tableStyle(.bordered(alternatesRowBackgrounds: true))
+        .accessibilityLabel(String(localized: "Fields"))
     }
 
     private var allIncluded: Binding<Bool> {

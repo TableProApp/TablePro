@@ -1,5 +1,6 @@
 use super::rows::{find_row, menu_of};
 use super::*;
+use crate::ui::workspace::sidebar::tests::menu_items;
 use std::time::SystemTime;
 use uuid::Uuid;
 
@@ -95,10 +96,19 @@ fn press(pane: &FavoritesPane, key: gtk::gdk::Key, modifiers: gtk::gdk::Modifier
     keys.emit_by_name::<bool>("key-pressed", &[&key, &0u32, &modifiers])
 }
 
-fn target(menu: &impl IsA<gio::MenuModel>, position: i32) -> glib::Variant {
-    menu.as_ref()
-        .item_attribute_value(position, "target", None)
+// Every item of a row's menu names the row.
+fn target(menu: &impl IsA<gio::MenuModel>) -> glib::Variant {
+    menu_items(menu.upcast_ref())
+        .into_iter()
+        .find_map(|(_, target)| target)
         .expect("menu target")
+}
+
+fn offered(menu: &impl IsA<gio::MenuModel>) -> Vec<String> {
+    menu_items(menu.upcast_ref())
+        .into_iter()
+        .map(|(action, _)| action)
+        .collect()
 }
 
 fn requested(actions: &Actions) -> Vec<(&'static str, Uuid, String)> {
@@ -126,14 +136,9 @@ fn a_favorite_has_a_named_menu_button_that_acts_on_its_row() {
     button.popup();
     assert!(button.popover().expect("row popover").is_visible());
     let menu = button.menu_model().expect("row menu");
-    assert_eq!(menu.n_items(), 4);
     crate::test_support::assert_access_keys(&menu);
-    let action = menu
-        .item_attribute_value(0, "action", None)
-        .and_then(|value| value.get::<String>())
-        .expect("rename action");
     button
-        .activate_action(&action, Some(&target(&menu, 0)))
+        .activate_action("favorite.rename", Some(&target(&menu)))
         .expect("rename from menu");
     assert_eq!(requested(&actions), [("rename", id(2), "Two".to_owned())]);
 }
@@ -178,7 +183,7 @@ fn the_keyboard_opens_the_selected_favorites_context_menu() {
         assert!(press(&pane, key, modifiers));
         assert!(pane.menu.is_visible());
         let model = pane.menu.menu_model().expect("context menu");
-        let target = target(&model, 2);
+        let target = target(&model);
         assert_eq!(target.get::<String>(), Some(super::index::Key::Query(id(2)).target()));
         pane.menu.popdown();
     }
@@ -208,7 +213,7 @@ fn a_secondary_click_targets_the_clicked_favorite() {
     );
     assert!(pane.menu.is_visible());
     let model = pane.menu.menu_model().expect("context menu");
-    list.activate_action("favorite.delete", Some(&target(&model, 2)))
+    list.activate_action("favorite.delete", Some(&target(&model)))
         .expect("delete");
     assert_eq!(requested(&actions), [("delete", id(2), "Two".to_owned())]);
 }
@@ -246,7 +251,7 @@ fn a_favorites_menu_opens_beside_the_pointer_like_every_sidebar_menu() {
 fn reordered_menu_targets_keep_their_id_and_removed_targets_do_nothing() {
     let (pane, _window, actions) = shown();
     let list = list(&pane);
-    let previous = target(&menu_of(Key::Query(id(2))), 0);
+    let previous = target(&menu_of(Key::Query(id(2))));
     pane.selection.set_selected(1);
     show(&pane, vec![saved(2, "Renamed"), saved(1, "One")]);
     list.activate_action("favorite.rename", Some(&previous))
@@ -260,7 +265,7 @@ fn reordered_menu_targets_keep_their_id_and_removed_targets_do_nothing() {
             ("rename", id(2), "Renamed".to_owned()),
         ]
     );
-    let before_switch = target(&menu_of(Key::Query(id(2))), 2);
+    let before_switch = target(&menu_of(Key::Query(id(2))));
     pane.clear();
     list.activate_action("favorite.delete", Some(&before_switch))
         .expect("stale target routed");
@@ -269,7 +274,7 @@ fn reordered_menu_targets_keep_their_id_and_removed_targets_do_nothing() {
     list.activate_action("favorite.delete", Some(&before_switch))
         .expect("stale target routed");
     assert_eq!(actions.borrow().len(), 2);
-    let current = target(&menu_of(Key::Query(id(3))), 2);
+    let current = target(&menu_of(Key::Query(id(3))));
     show(&pane, vec![]);
     list.activate_action("favorite.delete", Some(&current))
         .expect("removed target routed");
@@ -385,21 +390,21 @@ fn folder_and_query_menus_use_distinct_ids_and_hidden_targets_do_nothing() {
     let list = list(&pane);
     let menu = menu_of(Key::Folder(id(1)));
     crate::test_support::assert_access_keys(&menu);
-    list.activate_action("favorite.new-folder", Some(&target(&menu, 0)))
+    list.activate_action("favorite.new-folder", Some(&target(&menu)))
         .expect("new subfolder");
     assert!(matches!(actions.borrow().last(), Some(FavoriteAction::NewFolder(Some(folder))) if folder.id == id(1)));
-    list.activate_action("favorite.delete", Some(&target(&menu, 2)))
+    list.activate_action("favorite.delete", Some(&target(&menu)))
         .expect("delete folder");
     assert!(matches!(actions.borrow().last(), Some(FavoriteAction::DeleteFolder(folder)) if folder.id == id(1)));
     let query_menu = menu_of(Key::Query(id(1)));
     let before = actions.borrow().len();
-    list.activate_action("favorite.move", Some(&target(&query_menu, 1)))
+    list.activate_action("favorite.move", Some(&target(&query_menu)))
         .expect("hidden action routed");
     assert_eq!(actions.borrow().len(), before);
     for number in [1, 2, 3] {
         tree_row(&pane, Key::Folder(id(number))).set_expanded(true);
     }
-    list.activate_action("favorite.move", Some(&target(&query_menu, 1)))
+    list.activate_action("favorite.move", Some(&target(&query_menu)))
         .expect("move query");
     assert!(matches!(actions.borrow().last(), Some(FavoriteAction::MoveTo(query)) if query.id == id(1)));
     crate::test_support::wait_until(WAIT, || {
@@ -446,30 +451,49 @@ fn reopening_an_expanded_subtree_keeps_a_selected_root_siblings_position() {
 }
 
 #[gtk4::test]
-fn share_on_a_favorite_asks_to_share_its_query() {
+fn a_query_offers_every_command_and_each_one_asks_for_that_query() {
     let (pane, _window, actions) = shown();
     let menu = menu_of(Key::Query(id(2)));
-    let shares_at = |menu: &gio::Menu| {
-        (0..menu.n_items()).find(|position| {
-            menu.item_attribute_value(*position, "action", None)
-                .and_then(|value| value.get::<String>())
-                .as_deref()
-                == Some("favorite.share")
-        })
-    };
-    let share = shares_at(&menu).expect("Share… on a favorite");
-
-    list(&pane)
-        .activate_action("favorite.share", Some(&target(&menu, share)))
-        .expect("share from the menu");
-
-    assert!(matches!(
-        actions.borrow().last(),
-        Some(FavoriteAction::Share(query)) if query.id == id(2) && query.name == "Two"
-    ));
     assert_eq!(
-        shares_at(&menu_of(Key::Folder(id(1)))),
-        None,
+        offered(&menu),
+        [
+            "favorite.open",
+            "favorite.replace",
+            "favorite.copy",
+            "favorite.rename",
+            "favorite.keyword",
+            "favorite.move",
+            "favorite.share",
+            "favorite.delete",
+        ]
+    );
+
+    for action in offered(&menu) {
+        list(&pane)
+            .activate_action(&action, Some(&target(&menu)))
+            .expect("the menu's action");
+    }
+
+    let actions = actions.borrow();
+    assert!(
+        matches!(
+            actions.as_slice(),
+            [
+                FavoriteAction::Open(opened),
+                FavoriteAction::Replace(replaced),
+                FavoriteAction::Copy(copied),
+                FavoriteAction::Rename(renamed),
+                FavoriteAction::Keyword(keyed),
+                FavoriteAction::MoveTo(moved),
+                FavoriteAction::Share(shared),
+                FavoriteAction::Delete(deleted),
+            ] if [opened, replaced, copied].iter().all(|sql| *sql == "SELECT 1")
+                && [renamed, keyed, moved, shared, deleted].iter().all(|query| query.id == id(2))
+        ),
+        "{actions:?}"
+    );
+    assert!(
+        !offered(&menu_of(Key::Folder(id(1)))).contains(&"favorite.share".to_owned()),
         "a folder has nothing to share"
     );
 }

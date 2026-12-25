@@ -44,7 +44,7 @@ struct ChoiceTiles<Value: Hashable>: View {
     }
 }
 
-// One tile: a system toggle button that only turns on, as a radio button does, with the detail in the label color so
+// One tile: a toggle button that only turns on, as a radio button does, with the detail in the label color so
 // it stays legible on the selected fill.
 struct ChoiceTileButton: View {
     let symbol: String
@@ -73,13 +73,76 @@ struct ChoiceTileButton: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } icon: {
+                // Symbols differ in width, and the titles of a stack of tiles start at one edge.
                 Image(systemName: symbol)
+                    .frame(width: 20)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // The system button trims its side margins once its label would rather be wider than it is, so a tile with a
+            // wrapped detail started 7 pt before its neighbors. A small ideal width keeps the margins equal.
+            .frame(minWidth: 0, idealWidth: 200, maxWidth: .infinity, alignment: .leading)
         }
-        .toggleStyle(.button)
-        .buttonBorderShape(.roundedRectangle)
-        .flexibleButtonSizing()
+        .modifier(ChoiceTileStyle())
+    }
+}
+
+struct ChoiceTileStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content
+                .toggleStyle(.button)
+                .buttonBorderShape(.roundedRectangle)
+                .flexibleButtonSizing()
+        } else {
+            content.toggleStyle(DrawnChoiceTileStyle())
+        }
+    }
+}
+
+// The bezel of an older system button keeps the height of one line, which cut the detail off. So the tile is drawn, in
+// the colors that button has.
+private struct DrawnChoiceTileStyle: ToggleStyle {
+    @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isAccented = configuration.isOn && controlActiveState != .inactive
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            configuration.label
+                .foregroundStyle(isAccented ? Color.emphasizedSelectionLabel : Color.primary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(DrawnChoiceTileButtonStyle(isOn: configuration.isOn, isAccented: isAccented))
+        .opacity(isEnabled ? 1 : 0.5)
+    }
+}
+
+private struct DrawnChoiceTileButtonStyle: ButtonStyle {
+    let isOn: Bool
+    let isAccented: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(fill)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.primary.opacity(configuration.isPressed ? 0.1 : 0))
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6)
+                            .strokeBorder(Color(nsColor: .separatorColor))
+                    }
+            }
+    }
+
+    private var fill: Color {
+        if isAccented { return Color(nsColor: .controlAccentColor) }
+        return isOn ? Color(nsColor: .unemphasizedSelectedContentBackgroundColor) : Color(nsColor: .controlColor)
     }
 }
 

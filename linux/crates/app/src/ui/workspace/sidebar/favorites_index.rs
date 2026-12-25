@@ -126,10 +126,34 @@ impl Index {
         self.paths.get(&id).map(String::as_str)
     }
 
-    pub(super) fn destinations(&self) -> Vec<(Uuid, String)> {
-        let mut folders: Vec<_> = self.paths.iter().map(|(id, path)| (*id, path.clone())).collect();
+    // Where a query of `owner`, or of every connection for `None`, can be filed: a folder has to show
+    // wherever the query does.
+    pub(super) fn destinations(&self, owner: Option<Uuid>) -> Vec<(Uuid, String)> {
+        let shows = |id: Uuid| {
+            matches!(self.nodes.get(&Key::Folder(id)), Some(Node::Folder(folder))
+                if folder.connection_id.is_none() || folder.connection_id == owner)
+        };
+        let mut folders: Vec<_> = self
+            .paths
+            .iter()
+            .filter(|(id, _)| shows(**id))
+            .map(|(id, path)| (*id, path.clone()))
+            .collect();
         folders.sort_by_cached_key(|(id, path)| (path.to_lowercase(), path.clone(), *id));
         folders
+    }
+
+    // The names a folder of `owner` under `parent` cannot take, as the store sees them.
+    pub(super) fn folder_names(&self, owner: Option<Uuid>, parent: Option<Uuid>, except: Option<Uuid>) -> Vec<String> {
+        self.nodes
+            .values()
+            .filter_map(|node| match node {
+                Node::Folder(folder) => Some(folder),
+                Node::Query(_) => None,
+            })
+            .filter(|folder| folder.connection_id == owner && folder.parent_id == parent && Some(folder.id) != except)
+            .map(|folder| folder.name.clone())
+            .collect()
     }
 
     #[cfg(test)]
@@ -145,6 +169,16 @@ impl Index {
         queries.sort_by_key(|query| (query.folder_id, query.order, query.name.to_lowercase(), query.id));
         queries
     }
+}
+
+// As `Index::destinations`, for the folders a place outside the sidebar read. `None` when they are nested
+// in a ring.
+pub(crate) fn folder_destinations(folders: Vec<SavedQueryFolder>, owner: Option<Uuid>) -> Option<Vec<(Uuid, String)>> {
+    let index = Index::new(SavedQueriesSnapshot {
+        queries: Vec::new(),
+        folders,
+    })?;
+    Some(index.destinations(owner))
 }
 
 #[cfg(test)]
@@ -184,6 +218,32 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_shares_its_names_only_with_folders_beside_it() {
+        let index = Index::new(SavedQueriesSnapshot {
+            queries: vec![query(9, "Loose", None, Some(Uuid::nil()))],
+            folders: vec![
+                folder(1, "Reports", None),
+                folder(2, "Archive", None),
+                folder(3, "Monthly", Some(1)),
+                SavedQueryFolder {
+                    connection_id: None,
+                    ..folder(4, "Shared", None)
+                },
+            ],
+        })
+        .expect("index");
+        let names = |parent: Option<u128>, except: Option<u128>| {
+            let mut names = index.folder_names(Some(Uuid::nil()), parent.map(id), except.map(id));
+            names.sort();
+            names
+        };
+        assert_eq!(names(None, None), ["Archive", "Reports"]);
+        assert_eq!(names(None, Some(1)), ["Archive"]);
+        assert_eq!(names(Some(1), None), ["Monthly"]);
+        assert_eq!(index.folder_names(None, None, None), ["Shared"]);
+    }
+
+    #[test]
     fn folder_destinations_distinguish_ancestry_separators_and_the_root_label() {
         let index = Index::new(SavedQueriesSnapshot {
             queries: vec![],
@@ -199,7 +259,7 @@ mod tests {
         })
         .expect("valid hierarchy");
         assert_eq!(
-            index.destinations(),
+            index.destinations(Some(Uuid::nil())),
             vec![
                 (id(7), "/a\\\\\\/b".to_owned()),
                 (id(3), "/Archive".to_owned()),
@@ -210,6 +270,24 @@ mod tests {
                 (id(5), "/Reports\\/Monthly".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn a_query_of_every_connection_is_only_offered_the_folders_that_show_with_it() {
+        let mut everywhere = folder(1, "Everywhere", None);
+        everywhere.connection_id = None;
+        let own = folder(2, "Own", Some(1));
+        let (shared, all) = (
+            (id(1), "/Everywhere".to_owned()),
+            [(id(1), "/Everywhere".to_owned()), (id(2), "/Everywhere/Own".to_owned())],
+        );
+
+        let folders = vec![everywhere, own];
+        assert_eq!(
+            folder_destinations(folders.clone(), Some(Uuid::nil())),
+            Some(all.to_vec())
+        );
+        assert_eq!(folder_destinations(folders, None), Some(vec![shared]));
     }
 
     #[test]

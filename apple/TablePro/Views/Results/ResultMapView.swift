@@ -111,15 +111,12 @@ struct ResultMapView: View {
     // MKMapView reports as an image with no overlay children (measured), so the map is one element and the grid stays the rows.
     private func accessibilityLabel(for projection: ResultMapProjection) -> String {
         let base = String(
-            format: String(localized: "Map of %1$d shapes from %2$d rows."),
-            projection.diagnostics.drawnShapes,
-            projection.diagnostics.drawnRows
+            format: String(localized: "Map of %1$@ from %2$@."),
+            ItemCountPhrase.shapes(projection.diagnostics.drawnShapes),
+            ItemCountPhrase.rows(projection.diagnostics.drawnRows)
         )
         guard !selectedRowIDs.isEmpty else { return base }
-        return base + " " + String(
-            format: String(localized: "%d rows selected."),
-            selectedRowIDs.count
-        )
+        return base + " " + ItemCountPhrase.selectedRows(selectedRowIDs.count)
     }
 
     // MARK: - Projection

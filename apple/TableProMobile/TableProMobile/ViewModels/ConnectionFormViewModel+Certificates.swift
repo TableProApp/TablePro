@@ -39,6 +39,7 @@ extension ConnectionFormViewModel {
     }
 
     func importPastedCertificate(role: CertificateRole) {
+        certificateError = nil
         adopt(pastedCertificate, role: role)
         pastedCertificate = ""
     }
@@ -58,6 +59,7 @@ extension ConnectionFormViewModel {
 
     func importPKCS12() {
         guard let data = pendingPKCS12 else { return }
+        certificateError = nil
         defer {
             pendingPKCS12 = nil
             pkcs12Password = ""
@@ -76,6 +78,7 @@ extension ConnectionFormViewModel {
     }
 
     func removeCertificate(_ role: CertificateRole) {
+        certificateError = nil
         certificateSummaries[role] = nil
         pendingCertificates[role] = nil
         removedCertificates.insert(role)
@@ -108,10 +111,6 @@ extension ConnectionFormViewModel {
     func cancelPKCS12() {
         pendingPKCS12 = nil
         pkcs12Password = ""
-    }
-
-    func dismissCertificateError() {
-        certificateError = nil
     }
 
     private func adopt(_ text: String, role: CertificateRole) {
@@ -155,6 +154,7 @@ extension ConnectionFormViewModel {
     }
 
     private func pickedURL(from result: Result<[URL], any Error>) -> URL? {
+        certificateError = nil
         switch result {
         case .success(let urls):
             return urls.first

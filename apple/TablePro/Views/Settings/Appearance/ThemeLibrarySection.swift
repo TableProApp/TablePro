@@ -1,6 +1,8 @@
 import AppKit
+import os
 import SwiftUI
 import TableProTheme
+import TableProUIModels
 import UniformTypeIdentifiers
 
 // A context menu acts on the row under the pointer, which is not always the selected one.
@@ -16,6 +18,7 @@ internal struct ThemeLibrarySection: View {
     @State private var pendingTrash: ThemeTrashConfirmation?
     @State private var isImporting = false
     @State private var exporting: ExportRequest?
+    @State private var exportFailure: ErrorPresentation?
     @FocusState private var isRenameFieldFocused: Bool
 
     private struct ExportRequest {
@@ -23,6 +26,7 @@ internal struct ThemeLibrarySection: View {
         let fileName: String
     }
 
+    private static let logger = Logger(subsystem: "com.TablePro", category: "ThemeLibrary")
     private static let minimumListHeight: CGFloat = 160
     // A two-line theme row. The table sizes a row it has not measured at this estimate, and an
     // accessibility read makes it drop and remeasure off-screen rows, so any other value moves the rows.
@@ -40,26 +44,13 @@ internal struct ThemeLibrarySection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsPage.manageThemes.pageIdentifier)
-        .alert(
-            model.alert?.title ?? "",
-            isPresented: isPresented($model.alert),
-            presenting: model.alert
-        ) { _ in
-            Button(String(localized: "OK")) {}
-        } message: { alert in
-            Text(alert.message)
+        .messageAlert($model.alert) { alert in
+            .acknowledgement(alert.title, message: alert.message)
         }
-        .alert(
-            pendingTrash?.title ?? "",
-            isPresented: isPresented($pendingTrash),
-            presenting: pendingTrash
-        ) { confirmation in
-            Button(String(localized: "Move to Trash"), role: .destructive) {
+        .messageAlert($pendingTrash) { confirmation in
+            .command(confirmation.title, message: confirmation.message, verb: String(localized: "Move to Trash")) {
                 trash(confirmation.item)
             }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { confirmation in
-            Text(confirmation.message)
         }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.json], allowsMultipleSelection: true) { result in
             guard case let .success(urls) = result else { return }
@@ -70,7 +61,20 @@ internal struct ThemeLibrarySection: View {
             document: exporting?.document,
             contentType: .json,
             defaultFilename: exporting?.fileName
-        ) { _ in }
+        ) { result in
+            guard case let .failure(error) = result, let failure = Self.exportFailure(error) else { return }
+            Self.logger.error("Theme export failed: \(error.publicLogShape, privacy: .public)")
+            exportFailure = failure
+        }
+        .errorAlert($exportFailure)
+    }
+
+    internal static func exportFailure(_ error: any Error) -> ErrorPresentation? {
+        guard (error as? CocoaError)?.code != .userCancelled else { return nil }
+        return ErrorPresentation(
+            title: String(localized: "Couldn't Export the Theme"),
+            message: error.localizedDescription
+        )
     }
 
     // The user's own themes come first: the built-ins above them would push the rows a person
@@ -110,6 +114,7 @@ internal struct ThemeLibrarySection: View {
                     }
                 }
             }
+            .accessibilityLabel(String(localized: "Themes"))
             .environment(\.defaultMinListRowHeight, Self.rowHeight)
             .contextMenu(forSelectionType: ThemeLibraryItem.self) { items in
                 if let item = items.first {

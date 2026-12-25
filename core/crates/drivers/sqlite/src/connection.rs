@@ -17,9 +17,9 @@ use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, ColumnInfo, CommitResolution, CommitToken, Connection, DriverError, EditorSession,
     EditorSessionOptions, FileEndpoint, FileOpenMode, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase,
-    OwnedCalls, QueryResult, ReadOnlyRefusal, ReadStatement, ResultSink, RowLimit, ServerInfo, StreamSummary,
-    TimeoutPhase, WorkspaceSettings, WriteAtomicity, WriteBatch, WriteKind, WriteLedger, WriteReport, bridged_sink,
-    deadline_elapsed,
+    OwnedCalls, QueryResult, ReadOnlyRefusal, ReadStatement, ResultSink, RowLimit, ServerInfo, StopReason,
+    StreamSummary, TimeoutPhase, WorkspaceSettings, WriteAtomicity, WriteBatch, WriteKind, WriteLedger, WriteReport,
+    bridged_sink, deadline_elapsed,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -222,40 +222,72 @@ impl SqliteConnection {
     /// SELECT would: SQLite 3.51 reads the schema before it compiles a
     /// connection's first SELECT (3.46 waited for a table name), and so
     /// waits out the lock the busy calls are waiting on.
+    ///
+    /// The open and its close run on a task of their own: dropped half
+    /// made, a connection closes its file on its own thread after the
+    /// probe has answered. A stop leaves them the cancel grace to finish.
     async fn probe_standalone(&self, options: &CallOptions) -> Result<(), DriverError> {
-        let options_for_probe = self.options(true);
-        let probing = async {
-            let connection = SqlxConnection::connect_with(&options_for_probe)
-                .await
-                .map_err(|error| map_open_error(error, &self.path))?;
-            connection.close().await.map_err(map_error)
-        };
-        tokio::select! {
-            biased;
-            () = options.cancel().cancelled() => Err(DriverError::Cancelled),
-            () = deadline_elapsed(options.deadline()) => Err(DriverError::Timeout {
+        if options.cancel().is_cancelled() {
+            return Err(DriverError::Cancelled);
+        }
+        if options.deadline().is_some_and(|deadline| deadline <= Instant::now()) {
+            return Err(DriverError::Timeout {
                 phase: TimeoutPhase::Probe,
                 server_cancelled: false,
-            }),
-            probed = probing => probed,
+            });
         }
-    }
-
-    async fn open_standalone(&self, options: &CallOptions) -> Result<SqlxConnection, DriverError> {
-        let read_only = self.options(true);
-        tokio::select! {
+        let options_for_probe = self.options(true);
+        let path = self.path.clone();
+        let mut probing = self.calls.spawn_owned(async move {
+            let connection = SqlxConnection::connect_with(&options_for_probe)
+                .await
+                .map_err(|error| map_open_error(error, &path))?;
+            connection.close().await.map_err(map_error)
+        });
+        let stopped = tokio::select! {
             biased;
-            () = options.cancel().cancelled() => Err(DriverError::Cancelled),
-            () = deadline_elapsed(options.deadline()) => Err(DriverError::Timeout {
-                phase: TimeoutPhase::Statement,
+            () = options.cancel().cancelled() => DriverError::Cancelled,
+            () = deadline_elapsed(options.deadline()) => DriverError::Timeout {
+                phase: TimeoutPhase::Probe,
                 server_cancelled: false,
-            }),
-            opened = SqlxConnection::connect_with(&read_only) => {
-                let mut connection = opened.map_err(|error| map_open_error(error, &self.path))?;
-                crate::statement_limit::install(&mut connection).await?;
-                crate::read_guard::install(&mut connection).await?;
-                Ok(connection)
-            }
+            },
+            probed = &mut probing => return probed.map_err(|error| {
+                DriverError::Protocol(format!("probing the database file stopped: {error}"))
+            })?,
+        };
+        let _ = tokio::time::timeout(self.calls.cancel_grace(), probing).await;
+        Err(stopped)
+    }
+}
+
+fn stopped_before_running(reason: Option<StopReason>) -> DriverError {
+    match reason {
+        Some(StopReason::DeadlineElapsed) => DriverError::Timeout {
+            phase: TimeoutPhase::Statement,
+            server_cancelled: false,
+        },
+        Some(StopReason::Shutdown) => DriverError::ConnectionLost {
+            during: LossPhase::Statement,
+        },
+        Some(StopReason::Cancelled) | None => DriverError::Cancelled,
+    }
+}
+
+// Runs to its end whatever stops the read meanwhile: a connection dropped half made closes its file on its own thread,
+// after the read has returned.
+async fn open_standalone(options: SqliteConnectOptions, path: PathBuf) -> Result<SqlxConnection, DriverError> {
+    let mut connection = SqlxConnection::connect_with(&options)
+        .await
+        .map_err(|error| map_open_error(error, &path))?;
+    let installed = match crate::statement_limit::install(&mut connection).await {
+        Ok(()) => crate::read_guard::install(&mut connection).await,
+        Err(error) => Err(error),
+    };
+    match installed {
+        Ok(()) => Ok(connection),
+        Err(error) => {
+            let _ = connection.close().await;
+            Err(error)
         }
     }
 }
@@ -563,45 +595,57 @@ impl Connection for SqliteConnection {
     ) -> Result<StreamSummary, DriverError> {
         self.ensure_open()?;
         // Read-only at open, so user SQL that writes is refused by
-        // SQLite itself for the whole read.
-        let connection = self.open_standalone(&options).await?;
+        // SQLite itself for the whole read. A read stopped before it
+        // starts opens nothing. One stopped during the open answers at
+        // once and leaves the open running, and the close waits for it,
+        // so no half-made connection is dropped with its file open.
+        if options.cancel().is_cancelled() {
+            return Err(DriverError::Cancelled);
+        }
+        if options.deadline().is_some_and(|deadline| deadline <= Instant::now()) {
+            return Err(stopped_before_running(Some(StopReason::DeadlineElapsed)));
+        }
+        let (standalone, close) = SqliteStandalone::opening(open_standalone(self.options(true), self.path.clone()));
         let flag = InterruptFlag::new();
         let stop = Arc::new(SqliteStop::new(flag.clone()));
         let lock_timeout = self.settings.lock_timeout;
-        // Within half the cancel grace, so a slow close of a cancelled read still answers Cancelled.
-        let close_timeout = self.liveness.close_timeout.min(self.liveness.cancel_grace / 2);
         let read = read.clone();
         let streamed = self
             .calls
-            .run_read(
+            .run_read_then_close(
                 options,
-                SqliteStandalone::new(connection),
+                standalone,
                 stop,
-                move |mut held, _request| async move {
+                move |held, request| async move {
                     let mut sink = sink;
-                    let result = match held.connection() {
-                        Some(connection) => match flag.install(connection, lock_timeout).await {
+                    // A stop during the open answers at once: the open goes on, and the close waits for it.
+                    let opened = tokio::select! {
+                        biased;
+                        opened = held.connection() => opened,
+                        () = request.requested() => Err(stopped_before_running(request.reason())),
+                    };
+                    let result = match opened {
+                        // A statement too short for the progress handler would run to its end and read as done.
+                        Ok(_) if request.is_requested() => Err(stopped_before_running(request.reason())),
+                        Ok(mut connection) => match flag.install(&mut connection, lock_timeout).await {
                             Ok(()) => match &read {
                                 ReadStatement::Generated(statement) => {
-                                    run_bound(connection, statement, sink.as_mut()).await
+                                    run_bound(&mut connection, statement, sink.as_mut()).await
                                 }
                                 ReadStatement::User(sql) => {
-                                    read_user_sql(connection, &flag, lock_timeout, sql.as_str(), sink.as_mut()).await
+                                    read_user_sql(&mut connection, &flag, lock_timeout, sql.as_str(), sink.as_mut())
+                                        .await
                                 }
                             },
                             Err(error) => Err(error),
                         },
-                        None => Err(DriverError::ConnectionLost {
-                            during: LossPhase::Statement,
-                        }),
+                        Err(error) => Err(error),
                     };
-                    // A stopped read returns only once the file is shut, so a session closed next holds none of it.
-                    // The flag stops a statement still stepping for a sink that went away, which the close would wait
-                    // on.
+                    // The close waits on a statement still stepping for a sink that went away; the flag stops it.
                     flag.raise();
-                    held.close(close_timeout).await;
                     (held, result)
                 },
+                close,
             )
             .await?;
         // The sink stopped reading, so the read did not run to its end.

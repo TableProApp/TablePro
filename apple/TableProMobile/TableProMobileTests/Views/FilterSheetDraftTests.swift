@@ -88,4 +88,25 @@ struct FilterSheetDraftTests {
         draft.clause = "   "
         #expect(!draft.canApply)
     }
+
+    @Test("Remove Condition takes out that condition alone, and a late edit of it brings nothing back")
+    func removeCondition() {
+        var draft = FilterSheetDraft(filters: [Self.status, Self.total], logicMode: .and, offersClause: false)
+        draft.removeCondition(id: Self.status.id)
+        #expect(draft.conditions.map(\.id) == [Self.total.id])
+
+        var late = Self.status
+        late.value = "Pending"
+        draft.update(late)
+        #expect(draft.applied.filters.map(\.columnName) == ["total"])
+    }
+
+    @Test("An edit reaches the condition it was made on")
+    func updateCondition() {
+        var draft = FilterSheetDraft(filters: [Self.status, Self.total], logicMode: .and, offersClause: false)
+        var edited = Self.total
+        edited.value = "250"
+        draft.update(edited)
+        #expect(draft.conditions.map(\.value) == ["Shipped", "250"])
+    }
 }

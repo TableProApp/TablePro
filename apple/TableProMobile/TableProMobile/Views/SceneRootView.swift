@@ -7,6 +7,7 @@ struct SceneRootView: View {
     @Environment(AppState.self) private var appState
     @Environment(AppLockState.self) private var lockState
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var sceneDelegate: TableProSceneDelegate
     @State private var coordinatorStore: ConnectionCoordinatorStore
     @State private var presenter: ScenePresenter
@@ -26,6 +27,16 @@ struct SceneRootView: View {
         !lockState.isLocked && presenter.sheet == nil
     }
 
+    // A row with unsaved edits holds the window, so Find waits too.
+    private var findAction: FindMenuAction? {
+        guard menuIsLive, !presenter.isHeldByEditor else { return nil }
+        return menuState.find(
+            columnInUse: presenter.compactColumn,
+            visibility: presenter.columnVisibility,
+            isCollapsed: horizontalSizeClass == .compact
+        )
+    }
+
     var body: some View {
         ConnectionListView()
             .environment(coordinatorStore)
@@ -35,6 +46,7 @@ struct SceneRootView: View {
             .focusedSceneValue(\.connectionNavigatorActions, menuIsLive ? menuState.navigators : nil)
             .focusedSceneValue(\.tableMenuActions, menuIsLive ? menuState.table : nil)
             .focusedSceneValue(\.libraryMenuActions, menuIsLive ? menuState.library : nil)
+            .focusedSceneValue(\.findMenuAction, findAction)
             .onChange(of: ConnectionRecords(records: appState.connections)) { previous, current in
                 coordinatorStore.reconcile(from: previous.records, to: current.records)
             }
@@ -63,6 +75,7 @@ struct SceneRootView: View {
                 }
                 updateLockCover()
             }
+            .onChange(of: sceneTitle, initial: true) { _, title in sceneDelegate.setTitle(title) }
             .onChange(of: lockState.isLocked) { _, _ in
                 updateLockCover()
             }
@@ -81,6 +94,11 @@ struct SceneRootView: View {
     private func updateLockCover() {
         guard !TestRuntime.isActive else { return }
         sceneDelegate.showCover(lockCoverMode, lockState: lockState)
+    }
+
+    // The app switcher shows it, so it goes where the content goes when the lock covers the window.
+    private var sceneTitle: String {
+        lockCoverMode == nil ? presenter.windowTitle ?? "" : ""
     }
 
     private var lockCoverMode: LockCoverMode? {

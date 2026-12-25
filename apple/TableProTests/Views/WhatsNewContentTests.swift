@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 @testable import TablePro
 import Testing
@@ -20,22 +21,60 @@ struct WhatsNewContentTests {
         """)
 
         #expect(content.title == "TablePro 0.75.0")
-        #expect(content.paragraphs.count == 2)
-        #expect(String(content.paragraphs[0].characters).contains("Map view"))
-        #expect(String(content.paragraphs[1].characters).contains("Row-number gutter"))
+        #expect(content.rows.count == 2)
+        #expect(String(content.rows[0].detail.characters).contains("Map view"))
+        #expect(String(content.rows[1].detail.characters).contains("Row-number gutter"))
     }
 
-    @Test("Keeps each line as its own paragraph")
+    @Test("A line's bold lead-in is the row's title, its mark names the symbol, and the rest is the detail")
+    func rowHasSymbolTitleAndDetail() throws {
+        let row = WhatsNewRow(line: "**Cell editors.** Values open in `macOS` controls. <!-- symbol: tablecells -->")
+
+        #expect(try String(#require(row.title).characters) == "Cell editors")
+        #expect(String(row.detail.characters) == "Values open in macOS controls.")
+        #expect(row.symbolName == "tablecells")
+        #expect(row.availableSymbolName == "tablecells")
+    }
+
+    @Test("A plain line, as older releases wrote them, is a row with the default symbol and no title")
+    func plainLineIsARow() {
+        let row = WhatsNewRow(line: "**Map view** for geometry columns.")
+
+        #expect(row.title == nil)
+        #expect(String(row.detail.characters) == "Map view for geometry columns.")
+        #expect(row.symbolName == WhatsNewRow.defaultSymbolName)
+    }
+
+    @Test("A symbol this Mac doesn't have falls back to the default one")
+    func unknownSymbolFallsBack() {
+        let row = WhatsNewRow(line: "**Sync.** Faster. <!-- symbol: no.such.symbol -->")
+
+        #expect(row.symbolName == "no.such.symbol")
+        #expect(row.availableSymbolName == WhatsNewRow.defaultSymbolName)
+    }
+
+    @Test("The window has the setup guide's style, with its title set and not drawn")
+    @MainActor
+    func windowStyle() throws {
+        let window = try #require(WhatsNewWindowController().window)
+
+        #expect(window.styleMask.contains(.fullSizeContentView))
+        #expect(window.titlebarAppearsTransparent)
+        #expect(window.titleVisibility == .hidden)
+        #expect(window.title == String(localized: "What's New"))
+    }
+
+    @Test("Keeps each line as its own row")
     func keepsLinesSeparate() {
         let content = WhatsNewContent.parse("# T\n\nOne.\nTwo.\nThree.\n")
 
-        #expect(content.paragraphs.count == 3)
+        #expect(content.rows.count == 3)
     }
 
     @Test("Renders inline markdown rather than showing its syntax")
     func rendersInlineMarkdown() {
         let content = WhatsNewContent.parse("# T\n\n**Map view** for `geometry` columns.\n")
-        let rendered = String(content.paragraphs[0].characters)
+        let rendered = String(content.rows[0].detail.characters)
 
         #expect(!rendered.contains("**"))
         #expect(!rendered.contains("`"))
@@ -48,7 +87,7 @@ struct WhatsNewContentTests {
         let content = WhatsNewContent.parse("")
 
         #expect(!content.title.isEmpty)
-        #expect(content.paragraphs.count == 1)
+        #expect(content.rows.count == 1)
     }
 
     @Test("A file with only a heading still offers something to read")
@@ -56,7 +95,7 @@ struct WhatsNewContentTests {
         let content = WhatsNewContent.parse("# TablePro 0.75.0\n")
 
         #expect(content.title == "TablePro 0.75.0")
-        #expect(content.paragraphs.count == 1)
+        #expect(content.rows.count == 1)
     }
 
     @Test("A bundle with notes loads them")
@@ -65,7 +104,7 @@ struct WhatsNewContentTests {
             let content = try #require(WhatsNewContent.load(from: bundle))
 
             #expect(content.title == "TablePro 0.82.0")
-            #expect(content.paragraphs.map { String($0.characters) } == ["Beta updates."])
+            #expect(content.rows.map { String($0.detail.characters) } == ["Beta updates."])
         }
     }
 

@@ -98,7 +98,7 @@ enum AIProviderRegistration {
 
         registry.register(AIProviderDescriptor(
             typeID: AIProviderType.chatgptCodex.rawValue,
-            capabilities: [.reasoning, .modelListFetchable],
+            capabilities: [.reasoning, .images, .modelListFetchable],
             oauthFlowKind: .browserRedirect,
             makeProvider: { config, _ in
                 ChatGPTCodexProvider(model: config.model)

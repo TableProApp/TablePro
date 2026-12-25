@@ -38,8 +38,8 @@ struct ToolApprovalActionsRow: View {
     // Run trailing, as a dialog's primary sits (HIG Alerts); the decision the person makes reads left to right.
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            if !allowsStandingGrant, let standingGrantUnavailableReason {
-                Text(standingGrantUnavailableReason)
+            if let note = allowsStandingGrant ? standingGrantScope : standingGrantUnavailableReason {
+                Text(note)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -59,8 +59,8 @@ struct ToolApprovalActionsRow: View {
                         resolve(.alwaysAllow)
                     }
                     .secondaryActionStyle()
-                    .help(alwaysAllowHelp)
-                    .accessibilityLabel(alwaysAllowHelp)
+                    .help(standingGrantScope)
+                    .accessibilityLabel(Self.alwaysAllowLabel(toolName: toolName, connectionName: connectionName))
                 }
 
                 runButton
@@ -100,10 +100,25 @@ struct ToolApprovalActionsRow: View {
         String(format: String(localized: "Reject %@"), callTitle ?? toolName)
     }
 
-    private var alwaysAllowHelp: String {
+    private var standingGrantScope: String {
+        Self.standingGrantScope(toolName: toolName, connectionName: connectionName)
+    }
+
+    // The grant covers the tool, not this call, so it is named by the tool's own title: this call's would promise less
+    // than it allows.
+    static func standingGrantScope(toolName: String, connectionName: String?) -> String {
+        let tool = ChatToolTitle.title(forTool: toolName)
         guard let connectionName else {
-            return String(format: String(localized: "Always allow %@ for this connection"), toolName)
+            return String(format: String(localized: "Always Allow applies to every “%@” request on this connection."), tool)
         }
-        return String(format: String(localized: "Always allow %1$@ on %2$@"), toolName, connectionName)
+        return String(format: String(localized: "Always Allow applies to every “%1$@” request on “%2$@”."), tool, connectionName)
+    }
+
+    static func alwaysAllowLabel(toolName: String, connectionName: String?) -> String {
+        let tool = ChatToolTitle.title(forTool: toolName)
+        guard let connectionName else {
+            return String(format: String(localized: "Always Allow “%@” on This Connection"), tool)
+        }
+        return String(format: String(localized: "Always Allow “%1$@” on “%2$@”"), tool, connectionName)
     }
 }

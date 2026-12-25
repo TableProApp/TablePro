@@ -67,6 +67,7 @@ internal final class StructureEditingSession: ObservableObject {
         }
     }
     @Published internal var partsReloadToken = 0
+    @Published internal var storageParts = StoragePartsPaneState()
 
     @Published internal var serverSupport = StructureServerSupport.unrestricted {
         didSet {

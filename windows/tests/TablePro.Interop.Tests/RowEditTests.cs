@@ -122,9 +122,41 @@ public sealed class RowEditTests
         Assert.Equal(EditLock.ReadOnlyConnection, locked.Lock);
     }
 
-    private static async Task<Page> PageAsync(SqliteDatabase database, CancellationToken cancellationToken)
+    // A relaunch puts a duplicate back as a new row and its saved cells, as SavedEdits keeps them from the overlay.
+    [Fact]
+    public async Task ADuplicatedFloatInAColumnOfNoDeclaredTypeIsPutBackAsAReal()
     {
-        var page = await database.Session.ReadTablePageAsync(People, null, null, 100, cancellationToken: cancellationToken);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        await database.ExecuteAsync("CREATE TABLE loose (id INTEGER PRIMARY KEY, v)");
+        await database.ExecuteAsync("INSERT INTO loose VALUES (1, 1.5)");
+        var loose = new TableName(null, "loose");
+        PendingCell copied;
+        using (var editor = await database.Session.OpenTableEditorAsync(loose, refresh: false, cancellationToken))
+        using (var page = await PageAsync(database, loose, cancellationToken))
+        {
+            editor.DuplicateRows(page.Rows, [0]);
+            copied = editor.Overlay(page.Rows).Drafts[0][1];
+        }
+
+        using var restoring = await database.Session.OpenTableEditorAsync(loose, refresh: false, cancellationToken);
+        using var fresh = await PageAsync(database, loose, cancellationToken);
+        restoring.InsertRow();
+        restoring.SetCell(fresh.Rows, 1, 1, new CellEdit.Float(copied.Text));
+        var outcome = await restoring.SaveAsync(fresh.Rows, confirmed: false, cancellationToken);
+        var stored = await ReadAsync(database, "SELECT typeof(v) || ':' || v FROM loose WHERE id > 1", cancellationToken);
+
+        Assert.Equal(new PendingCell(PendingKind.Value, "1.5", Float: true), copied);
+        Assert.Equal(new RowSaveOutcome.Saved(1), outcome);
+        Assert.Equal(["real:1.5"], stored);
+    }
+
+    private static Task<Page> PageAsync(SqliteDatabase database, CancellationToken cancellationToken) =>
+        PageAsync(database, People, cancellationToken);
+
+    private static async Task<Page> PageAsync(SqliteDatabase database, TableName table, CancellationToken cancellationToken)
+    {
+        var page = await database.Session.ReadTablePageAsync(table, null, null, 100, cancellationToken: cancellationToken);
         var run = page.Run;
         Assert.IsType<QueryOutcome.Completed>(await run.Completion);
         return new Page(run, run.GetResultSet(0) ?? throw new InvalidOperationException("The page read no set."));

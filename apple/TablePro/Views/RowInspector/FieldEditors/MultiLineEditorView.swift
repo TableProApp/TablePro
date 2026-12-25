@@ -31,7 +31,7 @@ internal struct MultiLineEditorView: View {
     private var placeholder: some View {
         if context.value.wrappedValue.isEmpty, let text = context.emptyStatePlaceholder {
             Text(text)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
                 .allowsHitTesting(false)

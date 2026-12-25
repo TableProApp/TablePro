@@ -64,7 +64,7 @@ struct SavedQueryFolderPicker: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: systemImage)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .accessibilityHidden(true)
                 Text(verbatim: name)
                     .foregroundStyle(canHold ? Color.primary : Color.secondary)
@@ -72,7 +72,7 @@ struct SavedQueryFolderPicker: View {
                 if isGlobal {
                     Image(systemName: "globe")
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.secondary)
                         .accessibilityHidden(true)
                 }
                 if isCurrent {

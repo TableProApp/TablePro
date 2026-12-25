@@ -71,6 +71,28 @@ struct MaintenanceSheetIdentityTests {
         #expect(named.id != unnamed.id)
     }
 
+    @Test("A temporary table is not the same request as the table it hides")
+    func distinguishesATemporaryTable() {
+        let kept = ActiveSheet.maintenance(
+            operation: operation("OPTIMIZE TABLE"), tableName: "orders", database: "app", schema: nil
+        )
+        let temporary = ActiveSheet.maintenance(
+            operation: operation("OPTIMIZE TABLE"), tableName: "orders", database: "app", schema: nil, isTemporary: true
+        )
+
+        #expect(kept.id != temporary.id)
+    }
+
+    @Test("Maintenance on a temporary table stays on the session that made it")
+    func temporaryTableIsSessionBound() {
+        let scope = DatabaseScope(connectionId: UUID(), database: "app", schema: nil)
+        let temp = DatabaseScope(connectionId: UUID(), database: "app", schema: "temp")
+
+        #expect(!MainContentCoordinator.maintenanceScope(scope, isTemporary: false).isSessionBound)
+        #expect(MainContentCoordinator.maintenanceScope(scope, isTemporary: true).isSessionBound)
+        #expect(MainContentCoordinator.maintenanceScope(temp, isTemporary: false).isSessionBound)
+    }
+
     /// The identity keys on the operation's name, so two requests that differ only in the options the
     /// descriptor declares are the same sheet. The sheet seeds its own state from those options.
     @Test("Two descriptors with the same name are the same request")

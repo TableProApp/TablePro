@@ -1,3 +1,4 @@
+import Combine
 import os
 import SwiftUI
 import TableProFFI
@@ -7,7 +8,7 @@ struct SyncNoticeRow<Actions: View>: View {
     let symbolName: String
     let title: String
     let message: String
-    var tint: Color = .orange
+    var tint: Color = NoticeSeverity.warning.tint
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
@@ -156,74 +157,163 @@ struct SyncUnfinishedMoveBackNotice: View {
     }
 }
 
+// What the person answers for another account: the plan that names the account, a read of it that failed, and the
+// question Start Empty asks when it would lose changes.
+@MainActor
+final class SyncNewIdentityModel: ObservableObject {
+    private static let logger = Logger(subsystem: "com.TablePro", category: "SyncNewIdentityNotice")
+
+    // The prompt's account, which the answer names back; nothing is offered before it is read.
+    @Published private(set) var plan: NewIdentityPlanInfo?
+    @Published private(set) var readProblem: String?
+    @Published private(set) var choiceProblem: String?
+    @Published private(set) var isReading = false
+    @Published private(set) var isChoosing = false
+    // The plan Start Empty asked about, so the answer goes to the account the question was for.
+    @Published var pendingStartEmpty: NewIdentityPlanInfo?
+
+    private let moves: ProviderMoves
+
+    init(moves: ProviderMoves) {
+        self.moves = moves
+    }
+
+    var offersTryAgain: Bool {
+        plan == nil && readProblem != nil
+    }
+
+    var asksBeforeStartEmpty: Bool {
+        (plan?.unsent ?? 0) > 0
+    }
+
+    var canChoose: Bool {
+        plan != nil && !isChoosing
+    }
+
+    var message: String {
+        readProblem ?? choiceProblem ?? SyncNewIdentityNotice.message(plan)
+    }
+
+    func readPlan() async {
+        guard !isReading else { return }
+        isReading = true
+        defer { isReading = false }
+        do {
+            plan = try await moves.planNewIdentity()
+            readProblem = nil
+        } catch {
+            Self.logger.error("The plan for the new account did not read: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
+            // A plan already read still names its account, and the core refuses an answer for another one.
+            if plan == nil {
+                readProblem = ProviderMoves.message(for: error)
+            }
+        }
+    }
+
+    func tryAgain() async {
+        choiceProblem = nil
+        await readPlan()
+    }
+
+    // Start Empty takes the synced records off this Mac, and changes that never went up are nowhere else.
+    func startEmpty() async {
+        guard let plan, canChoose else { return }
+        guard !asksBeforeStartEmpty else {
+            pendingStartEmpty = plan
+            return
+        }
+        await choose(.startEmpty, for: plan)
+    }
+
+    func moveMyData() async {
+        guard let plan, canChoose else { return }
+        await choose(.moveMyData, for: plan)
+    }
+
+    func choose(_ choice: NewIdentityChoiceTag, for plan: NewIdentityPlanInfo) async {
+        guard !isChoosing else { return }
+        isChoosing = true
+        defer { isChoosing = false }
+        choiceProblem = nil
+        do {
+            try await moves.chooseForNewIdentity(choice, for: plan)
+        } catch {
+            Self.logger.error("The choice for the new account failed: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
+            choiceProblem = ProviderMoves.message(for: error)
+            // An answer for an account that changed meanwhile asks again with the new one.
+            self.plan = nil
+            await readPlan()
+        }
+    }
+}
+
 // Another Apple Account or TablePro account: nothing goes up to it until the person picks (core ADR 0054, Another account
 // or server; 0066, Rules).
 struct SyncNewIdentityNotice: View {
-    @ObservedObject var moves: ProviderMoves
+    @StateObject private var model: SyncNewIdentityModel
 
-    @State private var isChoosing = false
-    @State private var problem: String?
-    // The prompt's account, which the answer names back; nothing is offered before it is read.
-    @State private var plan: NewIdentityPlanInfo?
-
-    private static let logger = Logger(subsystem: "com.TablePro", category: "SyncNewIdentityNotice")
+    init(moves: ProviderMoves) {
+        _model = StateObject(wrappedValue: SyncNewIdentityModel(moves: moves))
+    }
 
     var body: some View {
         SyncNoticeRow(
             symbolName: "person.crop.circle.badge.questionmark",
             title: String(localized: "Signed In to Another Account"),
-            message: problem ?? Self.message(plan)
+            message: model.message
         ) {
-            Button(String(localized: "Start Empty")) {
-                choose(.startEmpty)
-            }
-            .disabled(isChoosing || plan == nil)
-            .accessibilityIdentifier("settings-sync-start-empty")
+            if model.offersTryAgain {
+                Button(String(localized: "Try Again")) {
+                    Task { await model.tryAgain() }
+                }
+                .disabled(model.isReading)
+                .accessibilityIdentifier("settings-sync-new-identity-try-again")
+            } else {
+                Button(model.asksBeforeStartEmpty ? String(localized: "Start Empty…") : String(localized: "Start Empty")) {
+                    Task { await model.startEmpty() }
+                }
+                .disabled(!model.canChoose)
+                .accessibilityIdentifier("settings-sync-start-empty")
 
-            Button(String(localized: "Move My Data")) {
-                choose(.moveMyData)
+                Button(String(localized: "Move My Data")) {
+                    Task { await model.moveMyData() }
+                }
+                .disabled(!model.canChoose)
+                .accessibilityIdentifier("settings-sync-move-my-data")
             }
-            .disabled(isChoosing || plan == nil)
-            .accessibilityIdentifier("settings-sync-move-my-data")
         }
-        .task { await readPlan() }
+        .task { await model.readPlan() }
+        // Changes that never went up go with the account, which the person did not choose: red, and no Return.
+        .messageAlert($model.pendingStartEmpty) { [model] plan in
+            .loss(
+                String(localized: "Start Empty?"),
+                message: Self.startEmptyMessage(plan),
+                verb: String(localized: "Start Empty")
+            ) {
+                Task { await model.choose(.startEmpty, for: plan) }
+            }
+        }
     }
 
     static func message(_ plan: NewIdentityPlanInfo?) -> String {
         let choice = String(
             localized: "Move this Mac's data into the account it now syncs with, or start empty with what that account already holds."
         )
-        guard let unsent = plan?.unsent, unsent > 0 else { return choice }
-        let held = unsent == 1
+        guard let plan, plan.unsent > 0 else { return choice }
+        return choice + " " + unsentMessage(plan)
+    }
+
+    static func startEmptyMessage(_ plan: NewIdentityPlanInfo) -> String {
+        unsentMessage(plan) + " "
+            + String(localized: "Starting empty takes your synced data off this Mac, so changes that were never uploaded are lost. This can't be undone.")
+    }
+
+    private static func unsentMessage(_ plan: NewIdentityPlanInfo) -> String {
+        plan.unsent == 1
             ? String(localized: "1 change here was never uploaded to the earlier account.")
-            : String(format: String(localized: "%lld changes here were never uploaded to the earlier account."), Int64(clamping: unsent))
-        return choice + " " + held
-    }
-
-    private func readPlan() async {
-        do {
-            plan = try await moves.planNewIdentity()
-        } catch {
-            Self.logger.error("The plan for the new account did not read: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
-            problem = ProviderMoves.message(for: error)
-        }
-    }
-
-    private func choose(_ choice: NewIdentityChoiceTag) {
-        guard let plan else { return }
-        isChoosing = true
-        problem = nil
-        Task {
-            defer { isChoosing = false }
-            do {
-                try await moves.chooseForNewIdentity(choice, for: plan)
-            } catch {
-                Self.logger.error("The choice for the new account failed: \(error.publicLogShape, privacy: .public) \(error.localizedDescription, privacy: .private)")
-                problem = ProviderMoves.message(for: error)
-                // An answer for an account that changed meanwhile asks again with the new one.
-                self.plan = nil
-                await readPlan()
-            }
-        }
+            : String.localizedStringWithFormat(
+                String(localized: "%lld changes here were never uploaded to the earlier account."),
+                Int64(clamping: plan.unsent)
+            )
     }
 }

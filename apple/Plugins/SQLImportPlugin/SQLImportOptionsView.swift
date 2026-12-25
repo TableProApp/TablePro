@@ -12,7 +12,7 @@ struct SQLImportOptionsView: View {
     // Flat rows, so the host's Form lines them up with its own; a VStack would make them one row.
     var body: some View {
         Picker("On error:", selection: $plugin.settings.errorHandling) {
-            Text("Stop and Rollback").tag(ImportErrorHandling.stopAndRollback)
+            Text("Stop and Roll Back").tag(ImportErrorHandling.stopAndRollback)
             Text("Stop and Commit").tag(ImportErrorHandling.stopAndCommit)
             Text("Skip and Continue").tag(ImportErrorHandling.skipAndContinue)
         }

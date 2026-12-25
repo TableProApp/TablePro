@@ -97,16 +97,19 @@ struct MaterializedViewConcurrentRefreshNoteTests {
     @Test("A qualifying view says it can be refreshed concurrently")
     func availableSaysSo() throws {
         let note = try #require(MaterializedViewConcurrentRefreshNote(state: .loaded(.available)))
-        #expect(note.systemImage == "checkmark.circle")
-        #expect(note.text == String(localized: "This view can be refreshed concurrently."))
+        #expect(note.severity == .info)
+        #expect(note.title == String(localized: "Concurrent Refresh Available"))
+        #expect(note.detail == nil)
     }
 
     @Test("A view without a usable unique index names what it needs")
     func missingUniqueIndexNamesTheRequirement() throws {
         let note = try #require(MaterializedViewConcurrentRefreshNote(state: .loaded(.requiresUniqueIndex)))
-        #expect(note.systemImage == "info.circle")
-        #expect(note.text.contains("unique index"))
-        #expect(note.text.contains("WHERE"))
+        #expect(note.severity == .info)
+        #expect(note.title == String(localized: "Concurrent Refresh Unavailable"))
+        let detail = try #require(note.detail)
+        #expect(detail.contains("unique index"))
+        #expect(detail.contains("WHERE"))
     }
 
     /// Measured on PostgreSQL 17.11: a view refreshed over a query that returns nothing is populated
@@ -114,17 +117,20 @@ struct MaterializedViewConcurrentRefreshNoteTests {
     @Test("An unpopulated view says it needs populating first, not an index")
     func unpopulatedViewNeedsPopulating() throws {
         let note = try #require(MaterializedViewConcurrentRefreshNote(state: .loaded(.requiresPopulatedView)))
-        #expect(note.systemImage == "info.circle")
-        #expect(note.text.contains("populated"))
-        #expect(!note.text.contains("rows"))
-        #expect(!note.text.contains("unique index"))
+        #expect(note.severity == .info)
+        #expect(note.title == String(localized: "Concurrent Refresh Unavailable"))
+        let detail = try #require(note.detail)
+        #expect(detail.contains("populated"))
+        #expect(!detail.contains("rows"))
+        #expect(!detail.contains("unique index"))
     }
 
-    @Test("A check that failed says so rather than guessing")
+    @Test("A check that failed says so with the server's reason, rather than guessing")
     func failedCheckSaysSo() throws {
         let note = try #require(MaterializedViewConcurrentRefreshNote(state: .failed("timeout")))
-        #expect(note.systemImage == "exclamationmark.triangle")
-        #expect(note.text.contains("Couldn't check"))
+        #expect(note.severity == .warning)
+        #expect(note.title == String(localized: "Couldn't Check Concurrent Refresh"))
+        #expect(note.detail == "timeout")
     }
 }
 
@@ -203,7 +209,7 @@ struct MaterializedViewConcurrentRefreshCheckTests {
             Issue.record("expected .failed, got \(session.concurrentRefresh)")
             return
         }
-        #expect(MaterializedViewConcurrentRefreshNote(state: session.concurrentRefresh)?.text.contains("Couldn't check") == true)
+        #expect(MaterializedViewConcurrentRefreshNote(state: session.concurrentRefresh)?.title == String(localized: "Couldn't Check Concurrent Refresh"))
     }
 
     @Test("An older check that finishes last cannot overwrite a newer answer")

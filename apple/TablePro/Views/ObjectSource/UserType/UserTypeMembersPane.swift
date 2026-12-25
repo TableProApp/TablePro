@@ -39,6 +39,7 @@ struct UserTypeMembersPane: View {
                 }
                 .width(min: 120, ideal: 180)
             }
+            .accessibilityLabel(String(localized: "Labels"))
             .accessibilityIdentifier("user-type-labels")
             ListBar {
                 ListBarButton(
@@ -88,6 +89,7 @@ struct UserTypeMembersPane: View {
                 }
                 .width(min: 120, ideal: 180)
             }
+            .accessibilityLabel(String(localized: "Fields"))
             .accessibilityIdentifier("user-type-fields")
             ListBar {
                 AddRemoveControlGroup(
@@ -163,6 +165,7 @@ struct UserTypeMembersPane: View {
                 }
                 .width(min: 120, ideal: 180)
             }
+            .accessibilityLabel(String(localized: "Constraints"))
             .accessibilityIdentifier("user-type-constraints")
             ListBar {
                 AddRemoveControlGroup(

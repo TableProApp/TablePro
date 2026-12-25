@@ -195,7 +195,7 @@ fn a_reopen_that_finds_no_host_access_leaves_the_keyboard_on_the_page() {
         wait_until(WAIT, || view.is_mapped()).expect("the terminal on screen");
         view.grab_focus();
         shown.tab.show_state(TerminalState::Refused {
-            title: "Cannot Open psql".to_owned(),
+            title: "Could Not Open psql".to_owned(),
             description: String::new(),
         });
         let focused = || shown.tab.root().and_then(|root| root.focus());

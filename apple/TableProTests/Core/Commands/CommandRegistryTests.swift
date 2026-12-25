@@ -154,8 +154,8 @@ struct MenuBarLayoutTests {
         (.openValueEditor, "Data"), (.refresh, "Data"), (.firstPage, "Data"), (.lastPage, "Data"),
         (.quickSwitcher, "Navigate"), (.navigateBack, "Navigate"), (.showNextTab, "Navigate"),
         (.switchToRecentTab, "Navigate"), (.showNextWorkspace, "Navigate"), (.focusEditor, "Navigate"),
-        (.jumpToColumn, "Navigate"), (.previewFKReference, "Query"), (.closeResultTab, "Query"),
-        (.showServerDashboard, "Database"), (.commitTransaction, "Database"), (.truncateTable, "Database"),
+        (.jumpToColumn, "Navigate"), (.previewFKReference, "Navigate"), (.closeResultTab, "Query"),
+        (.showServerDashboard, "Database"), (.commitTransaction, "Database"), (.truncateTable, "Database"), (.disconnect, "Database"),
     ])
     func movedCommandsLand(action: ShortcutAction, menuKey: String) throws {
         let titles = [

@@ -34,6 +34,8 @@ struct AttributedStatement: @unchecked Sendable {
     let rowIDs: [RowID]
     let changeIDs: [UUID]
     var refusesSharedKey = false
+    // The changes `changeIDs` names, with the values the statement was built from.
+    var rows: [RowWriteSource] = []
 
     var rowCount: Int { rowIDs.count }
 }

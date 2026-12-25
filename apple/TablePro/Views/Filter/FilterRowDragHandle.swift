@@ -11,7 +11,7 @@ struct FilterRowDragHandle: View {
     var body: some View {
         Image(systemName: "line.3.horizontal")
             .imageScale(.small)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
             .frame(width: Self.gutterWidth)
             .contentShape(Rectangle())
             .accessibilityHidden(true)

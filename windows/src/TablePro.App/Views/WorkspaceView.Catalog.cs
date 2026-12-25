@@ -5,13 +5,13 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// A schema or database change runs once answered (core 0013); a truncate or object drop waits for Save (windows 0040).
+// A new schema or database runs once answered (core 0013); a truncate or drop waits for Save (windows 0040, 0059).
 public sealed partial class WorkspaceView
 {
     // Read-only, by the connection or its Safe Mode, offers none of them, nor does a window whose bar is busy with an
     // export, an import or another change.
     private CatalogAbilities Abilities =>
-        _session is { IsReadOnly: false } session && _exporting is null && !EditingHeld
+        _session is { IsReadOnly: false } session && !_activity.IsBusy && !EditingHeld
             ? session.CatalogAbilities
             : CatalogAbilities.None;
 
@@ -27,7 +27,7 @@ public sealed partial class WorkspaceView
         if (CanCreateTable)
         {
             // Where databases are schemas, the one picked in the window is where the table goes, as a query runs there.
-            AddNewTable(schema ?? (_session is { Layout: DatabaseLayout.AsSchemas } ? _defaultDatabase : null), null);
+            AddNewTable(schema ?? (_session is { Layout: DatabaseLayout.AsSchemas } ? _database.Default : null), null);
         }
     }
 
@@ -60,7 +60,7 @@ public sealed partial class WorkspaceView
         await RefreshAsync().ConfigureAwait(true);
         if (CreatedName(change) is { } name)
         {
-            RevealSchema(name);
+            Sidebar.RevealSchema(name);
         }
     }
 
@@ -107,41 +107,13 @@ public sealed partial class WorkspaceView
         _ => null,
     };
 
-    // What the menu offers to change on the object, and to take back once it waits for Save.
-    private void AddChangeItems(MenuFlyout menu, ObjectEntry entry)
+    // Only a creation is asked again with its statements.
+    private string ReviewTitle(CatalogChange change)
     {
-        if (_savingPending)
-        {
-            return;
-        }
-
-        var target = PendingObject.Of(entry);
-        var state = _pending.StateOf(target);
-        var truncate = CanTruncate(entry);
-        var drop = CanDrop(entry);
-        if (!truncate && !drop && state == PendingObjectChange.None)
-        {
-            return;
-        }
-
-        menu.Items.Add(new MenuFlyoutSeparator());
-        if (state == PendingObjectChange.Truncate)
-        {
-            menu.Items.Add(ObjectMenuItem("ObjectMenuCancelTruncate", Symbol.Undo, () => _pending.Unstage(target)));
-        }
-        else if (truncate)
-        {
-            menu.Items.Add(ObjectMenuItem("ObjectMenuTruncate", Symbol.Clear, async () => await TruncateAsync(entry).ConfigureAwait(true)));
-        }
-
-        if (state == PendingObjectChange.Drop)
-        {
-            menu.Items.Add(ObjectMenuItem("ObjectMenuCancelDrop", Symbol.Undo, () => _pending.Unstage(target)));
-        }
-        else if (drop)
-        {
-            menu.Items.Add(ObjectMenuItem("ObjectMenuDrop", Symbol.Delete, async () => await DropAsync(entry).ConfigureAwait(true)));
-        }
+        var name = CreatedName(change) ?? string.Empty;
+        return change.Operation is CatalogOperation.CreateSchema
+            ? Strings.Format("CreateSchemaReviewTitle", name)
+            : Strings.Format(Abilities.Keyspaces ? "CreateKeyspaceReviewTitle" : "CreateDatabaseReviewTitle", name);
     }
 
     private async Task TruncateAsync(ObjectEntry entry)
@@ -237,19 +209,10 @@ public sealed partial class WorkspaceView
         }
 
         using var change = await CatalogDialogs.AskDropSchemaAsync(this, session, schema, Abilities).ConfigureAwait(true);
-        if (change is null || !await RunCatalogChangeAsync(session, change, "DropSchemaFailed").ConfigureAwait(true))
+        if (change is not null && Holds(session))
         {
-            return;
+            _pending.Stage(PendingObject.OfSchema(schema), change.Operation);
         }
-
-        await DiscardObjectTabsAsync(shown => string.Equals(shown.Schema, schema, StringComparison.Ordinal))
-            .ConfigureAwait(true);
-        _workbench.TableFilters.ForgetSchema(FilterConnection, session.Database, schema);
-        _workbench.ColumnLayouts.ForgetSchema(FilterConnection, session.Database, schema);
-        _workbench.HighlightRules.ForgetSchema(FilterConnection, session.Database, schema);
-        // Cascade drops the views in other schemas that read this one's tables too.
-        await DiscardGoneTabsAsync(session, null).ConfigureAwait(true);
-        await RefreshAsync().ConfigureAwait(true);
     }
 
     private async Task DropDatabaseAsync(string database)
@@ -268,41 +231,14 @@ public sealed partial class WorkspaceView
 
         using var change = await CatalogDialogs.AskDropDatabaseAsync(this, session, database, abilities, clusters)
             .ConfigureAwait(true);
-        if (change is null
-            || !await RunCatalogChangeAsync(session, change, abilities.Keyspaces ? "DropKeyspaceFailed" : "DropDatabaseFailed")
-                .ConfigureAwait(true))
+        if (change is not null && Holds(session))
         {
-            return;
-        }
-
-        if (session.Layout == DatabaseLayout.AsSchemas)
-        {
-            // Each database is a schema of this connection's catalog, so its tabs and filters go with it.
-            await DiscardObjectTabsAsync(shown => string.Equals(shown.Schema, database, StringComparison.Ordinal))
-                .ConfigureAwait(true);
-            _workbench.TableFilters.ForgetSchema(FilterConnection, session.Database, database);
-            _workbench.ColumnLayouts.ForgetSchema(FilterConnection, session.Database, database);
-            _workbench.HighlightRules.ForgetSchema(FilterConnection, session.Database, database);
-            await DiscardGoneTabsAsync(session, null).ConfigureAwait(true);
-            if (string.Equals(_defaultDatabase, database, StringComparison.Ordinal))
-            {
-                _defaultDatabase = null;
-                SessionChanged?.Invoke(this, EventArgs.Empty);
-            }
-
-            await RefreshAsync().ConfigureAwait(true);
-            ShowDatabase();
-        }
-        else
-        {
-            _workbench.TableFilters.ForgetDatabase(FilterConnection, database);
-            _workbench.ColumnLayouts.ForgetDatabase(FilterConnection, database);
-            _workbench.HighlightRules.ForgetDatabase(FilterConnection, database);
+            _pending.Stage(PendingObject.OfDatabase(database), change.Operation);
         }
     }
 
-    // A creation that Safe Mode asks before is asked once more with the statements, as a save is; a drop was asked in its
-    // own question, which showed them. True only once the change landed on this window's session.
+    // A creation that Safe Mode asks before is asked once more with the statements; the save of waiting changes asked its
+    // own question. True only once the change landed on this window's session.
     private async Task<bool> RunCatalogChangeAsync(DatabaseSession session, CatalogChange change, string failedTitle) =>
         (await RunCatalogChangeOnceAsync(session, change, failedTitle).ConfigureAwait(true)).Run == CatalogRun.Landed;
 
@@ -327,22 +263,20 @@ public sealed partial class WorkspaceView
         if (change.Gate == SaveGate.Confirm && !change.IsDestructive)
         {
             var statements = change.Statements.Select(statement => new PlannedStatement(statement, [])).ToList();
-            if (!await RowEditDialogs.ConfirmSaveAsync(this, session.Name, statements).ConfigureAwait(true))
+            if (!await RowEditDialogs.ConfirmRunAsync(this, ReviewTitle(change), session.Name, statements).ConfigureAwait(true))
             {
                 return (CatalogRun.NotRun, 0);
             }
         }
 
-        if (_exporting is not null)
+        if (_activity.TryBegin() is not { } run)
         {
             return (CatalogRun.NotRun, 0);
         }
 
         // The bar's Cancel stops a change waiting on a lock, and leaving the window stops it too.
-        using var running = new CancellationTokenSource();
-        _exporting = running;
-        ShowExport(InfoBarSeverity.Informational, Strings.Format("CatalogChangeRunning", session.Name), running: true);
-        CommandsChanged?.Invoke(this, EventArgs.Empty);
+        using var running = run;
+        Activity.ShowRunning(Strings.Format("CatalogChangeRunning", session.Name));
         CatalogChangeOutcome outcome;
         try
         {
@@ -359,7 +293,7 @@ public sealed partial class WorkspaceView
             // A statement stopped once sent may have run, so the tree is read again and nothing closes.
             if (Holds(session))
             {
-                ShowExport(InfoBarSeverity.Informational, Strings.Get("CatalogChangeStopped"), running: false);
+                Activity.ShowEnded(InfoBarSeverity.Informational, Strings.Get("CatalogChangeStopped"));
                 await RefreshAsync().ConfigureAwait(true);
             }
 
@@ -372,13 +306,8 @@ public sealed partial class WorkspaceView
         }
         finally
         {
-            _exporting = null;
-            if (ExportBar.Severity == InfoBarSeverity.Informational && !ExportBar.IsClosable)
-            {
-                ExportBar.IsOpen = false;
-            }
-
-            CommandsChanged?.Invoke(this, EventArgs.Empty);
+            Activity.CloseIfRunning();
+            running.Dispose();
         }
 
         switch (outcome)
@@ -415,7 +344,8 @@ public sealed partial class WorkspaceView
     }
 
     private bool WaitsForDrop(TableName table) => _pending.Dropped.Any(dropped =>
-        ObjectFolders.HasRows(dropped.Kind)
+        dropped.Kind is { } kind
+        && ObjectFolders.HasRows(kind)
         && string.Equals(dropped.Name, table.Name, StringComparison.Ordinal)
         && (dropped.Schema is null || table.Schema is null || string.Equals(dropped.Schema, table.Schema, StringComparison.Ordinal)));
 
@@ -491,13 +421,9 @@ public sealed partial class WorkspaceView
             _workbench.ColumnLayouts.ForgetMissing(FilterConnection, session.Database, schema, present);
             _workbench.HighlightRules.ForgetMissing(FilterConnection, session.Database, schema, present);
 
-            // A tab opened from the tree and one restored can spell the default schema apart, so a name with no
-            // schema on either side is the same object; a trigger is its table's.
             foreach (var shown in ObjectTabs().Where(shown => shown.Schema == schema))
             {
-                if (!objects.Any(entry => entry.Name == shown.Name
-                    && (shown.Kind is null || (entry.Kind == shown.Kind && entry.ParentTable == shown.ParentTable))
-                    && (entry.Schema is null || schema is null || entry.Schema == schema)))
+                if (!objects.Any(shown.Is))
                 {
                     gone.Add(shown);
                 }
@@ -513,25 +439,14 @@ public sealed partial class WorkspaceView
         }
     }
 
-    // What a table or definition tab shows; a table tab's kind is left open, since a table and a view read alike.
-    private readonly record struct ShownObject(string? Schema, string Name, ObjectKind? Kind, string? ParentTable);
-
-    private static ShownObject? ShownBy(object? content) => content switch
-    {
-        TableTabView table => new ShownObject(table.Model.Table.Schema, table.Model.Table.Name, null, null),
-        DefinitionTabView definition =>
-            new ShownObject(definition.Entry.Schema, definition.Entry.Name, definition.Entry.Kind, definition.Entry.ParentTable),
-        _ => null,
-    };
-
     private List<ShownObject> ObjectTabs() =>
-        [.. _tabManager.TabItems.Select(item => ShownBy(_tabManager.ContentOf(item))).OfType<ShownObject>()];
+        [.. _tabManager.TabItems.Select(item => ShownObject.Of(_tabManager.ContentOf(item))).OfType<ShownObject>()];
 
     // The object is gone, so its tabs close without asking, and none is kept to reopen.
     private async Task DiscardObjectTabsAsync(Func<ShownObject, bool> shows)
     {
         var items = _tabManager.TabItems
-            .Where(item => ShownBy(_tabManager.ContentOf(item)) is { } shown && shows(shown))
+            .Where(item => ShownObject.Of(_tabManager.ContentOf(item)) is { } shown && shows(shown))
             .ToList();
         foreach (var item in items)
         {

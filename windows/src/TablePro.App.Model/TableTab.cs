@@ -94,7 +94,7 @@ public abstract record EditRefusal
 }
 
 // What a table tab shows and asks; the view words the pager from the tab's Page.
-public interface ITableTabView
+public interface ITableTabView : IRowEditView
 {
     void ShowRunning(bool running);
 
@@ -103,38 +103,17 @@ public interface ITableTabView
     // Asked first, as macOS asks: a large table on one page takes a lot of memory.
     Task<bool> ConfirmAllRowsAsync(long total);
 
-    // The edits, or what may be edited, changed.
-    void ShowEdits();
-
-    void ShowSaving(bool saving);
-
-    void ShowEditRefusal(EditRefusal refusal);
-
-    void ShowSaveCancelled();
-
-    // The grid has an editor open, whose text counts as a change until it is kept or cancelled.
-    bool HasOpenEdit { get; }
-
     // The open editor's text where it differs from what it opened with; null otherwise.
     CellDraft? OpenDraft { get; }
 
     // Writes the session file at once, the edits marked uncertain; a write the file refuses is logged, never thrown.
     void WriteSessionNow();
 
-    // The grid's open editor keeps its text first; false when the text was refused and the editor stays open.
-    bool CommitOpenEdit();
-
     // A confirmed Discard drops what is still typed and not kept, a refused value included.
     void DiscardOpenEdit();
 
-    void FocusRow(int row);
-
-    Task<bool> ConfirmDiscardForReloadAsync(ReloadReason reason);
-
-    Task<bool> ConfirmDiscardAsync();
-
-    // Without Save when offerSave is off, as when the connection is being made read only.
-    Task<SaveBeforeClose> AskSaveBeforeCloseAsync(string tab, bool offerSave);
+    // Pending edits would go with the page's rows. Without Save when offerSave is off, as after an unsure save.
+    Task<SaveBeforeClose> AskSaveBeforeReloadAsync(ReloadReason reason, string table, bool offerSave);
 
     // A structure change reads the rows again, so the rows' pending edits are saved or dropped before it runs.
     Task<SaveBeforeClose> AskSaveRowsBeforeStructureAsync(string tab);
@@ -142,23 +121,14 @@ public interface ITableTabView
     // The filter followed a structure change: a renamed column's rules took its new name and a dropped one's went.
     void ShowFilterFollowed();
 
-    Task<bool> ConfirmDeleteAsync(string table, int rows);
-
-    Task<bool> ConfirmSaveAsync(string connection, IReadOnlyList<PlannedStatement> statements);
-
-    // A failure takes the place of the statements when the edits cannot be planned.
-    Task ShowPreviewAsync(IReadOnlyList<PlannedStatement> statements, CoreError? failure);
-
-    Task ShowSaveFailedAsync(CoreError failure, bool incomplete);
-
-    // Each pasted row becomes a pending row, so a large paste asks first.
-    Task<bool> ConfirmPasteAsync(long rows);
-
     // The rows and their edits stay as they are.
     void ShowStructureFailed(CoreError failure);
 
     // Without the columns and their operators the filter bar has nothing to offer.
     void ShowFilterChoicesFailed(CoreError failure);
+
+    // The page could not be read, which the results pane says; readAgain asks for that page, sort and filter once more.
+    void OfferReadAgain(Func<Task> readAgain);
 
     // The details pane's table figures could not be read; the rows stay as they are.
     void ShowTableInfoFailed(CoreError failure);
@@ -168,13 +138,14 @@ public interface ITableTabView
 }
 
 // A sort and a filter are the page's ORDER BY and WHERE, so they order and pick from the whole table.
-public sealed class TableTab : IWorkspaceTab, IRowsClipboard
+public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
 {
     private readonly ITabSession _session;
     private readonly ITableTabView _view;
     private readonly IResultsView _results;
     private readonly Func<AppSettings> _settings;
     private readonly TabWork _work = new();
+    private readonly RowEditing _rowEditing;
     private readonly KeptRead<TableStructure> _structure;
     private readonly KeptRead<FilterChoices> _choices;
     private readonly KeptRead<TableInfo> _info;
@@ -223,8 +194,6 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
     private bool _readingKeys;
     private int _keysVersion;
     private EditLock? _pageLock;
-    private bool _saveBlocked;
-    private Task<bool> _save = Task.FromResult(true);
 
     // The block came from recovered changes, so the notice that says so goes with it.
     private bool _recoveredBlock;
@@ -251,13 +220,17 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
         _view = view;
         _results = results;
         _settings = settings;
+        _rowEditing = new RowEditing(this, _work);
         Table = table;
         ObjectKind = kind;
         _chosenSize = restore?.PageSize is { } size ? Math.Clamp(size, 1, TablePage.LargestSize) : null;
         // Read once: a later change of the setting is for new tabs, not this one.
         WrapsText = restore?.WrapText ?? settings().GridWrapText;
         var first = TablePage.First(PageSize);
-        _page = first.At((restore?.Offset ?? 0) / first.Size * first.Size);
+        _sort = restore?.Sort ?? GridSort.None;
+        // A page cut short leaves the next one between two sizes, where a copy of the tab starts too.
+        var offset = restore?.Offset ?? 0;
+        _page = first.At(restore?.Sort is null ? offset / first.Size * first.Size : offset);
         _filters = filters;
         // A restored filter stays until the user changes it, even when the first read refuses it. A table opened again
         // reads with the filter it last had, as macOS restores and applies it.
@@ -279,6 +252,9 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
         _results.ShownSetChanged += OnShownSetChanged;
     }
 
+    // The order of the rows shown.
+    public GridSort ShownSort => _shownSort;
+
     public event EventHandler? StateChanged;
 
     // The grid shows another set: a page arrived, or the tab let go of its rows.
@@ -295,7 +271,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
 
     public bool IsRunning { get; private set; }
 
-    public bool IsSaving { get; private set; }
+    public bool IsSaving => _rowEditing.IsSaving;
 
     public bool IsClosed => _work.IsClosed;
 
@@ -480,7 +456,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
     // Row edits left against the old columns could no longer be saved as typed, so they are saved or dropped first.
     private async Task<bool> SettleRowsAsync()
     {
-        await _save.ConfigureAwait(true);
+        await _rowEditing.LastSave.ConfigureAwait(true);
         if (!_view.CommitOpenEdit())
         {
             return false;
@@ -495,7 +471,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
         {
             // Read again at once, since the structure change after it may be cancelled or fail.
             case SaveBeforeClose.Save:
-                return await Track(SaveEditsAsync(reload: true)).ConfigureAwait(true);
+                return await _rowEditing.SaveAsync(ReadAfterSaveAsync).ConfigureAwait(true);
             case SaveBeforeClose.DontSave:
                 _view.DiscardOpenEdit();
                 Unblock();
@@ -518,32 +494,19 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
 
     public bool CanEdit => AcceptsEdits && Lock is null;
 
-    public bool CanSave => CanEdit && RowsHaveChanges && !_saveBlocked;
+    public bool CanSave => _rowEditing.CanSave;
 
     public bool CanDiscard => RowsHaveChanges && !IsRunning && !IsSaving && !StructureBusy;
 
     public bool CanPreview => RowsHaveChanges && _tableEditor is not null && !IsSaving && !StructureBusy;
 
-    // The grid's own undo and redo, from the core tracker (ADR 0068); the text editor keeps its own.
-    public bool CanUndoEdit => CanEdit && Edits is { CanUndo: true } && !_saveBlocked;
+    public bool CanUndoEdit => _rowEditing.CanUndo;
 
-    public bool CanRedoEdit => CanEdit && Edits is { CanRedo: true } && !_saveBlocked;
+    public bool CanRedoEdit => _rowEditing.CanRedo;
 
-    public void UndoEdit()
-    {
-        if (CanUndoEdit && _view.CommitOpenEdit())
-        {
-            Edits!.Undo();
-        }
-    }
+    public void UndoEdit() => _rowEditing.Undo();
 
-    public void RedoEdit()
-    {
-        if (CanRedoEdit && _view.CommitOpenEdit())
-        {
-            Edits!.Redo();
-        }
-    }
+    public void RedoEdit() => _rowEditing.Redo();
 
     public int FirstColumnToFill => _tableEditor is { } editor ? EditedRows.FirstColumnToFill(editor.Columns) : 0;
 
@@ -657,7 +620,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
         }
 
         // A save that may have written them, or is writing them now, leaves them blocked after a relaunch as here.
-        var pending = SavedEdits.From(edits, ReadStoredValues, uncertain: _saveBlocked || IsSaving, draft);
+        var pending = SavedEdits.From(edits, ReadStoredValues, uncertain: _rowEditing.SaveBlocked || IsSaving, draft);
         return snapshot with { Edits = SavedEdits.Join(_recovered, pending) };
     }
 
@@ -673,11 +636,12 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
         }
 
         _recovered = null;
-        _view.ShowRecovered(0, 0, _saveBlocked && _recoveredBlock);
+        _view.ShowRecovered(0, 0, _rowEditing.SaveBlocked && _recoveredBlock);
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    // The edits name rows of the page shown, so a reload asks first while any is pending, as macOS asks.
+    // The edits name rows of the page shown, so a reload asks first while any is pending: Save goes on only once every
+    // change is written, Don't save drops them, and Cancel keeps them and the page.
     public async Task<bool> MayReloadAsync(ReloadReason reason)
     {
         // An open edit is a change too; one the grid cannot keep holds the reload back while it shows why.
@@ -686,19 +650,29 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
             return false;
         }
 
-        if (!RowsHaveChanges)
+        // Asked again while any is left, as when the read after a save puts recovered changes back on the page.
+        while (RowsHaveChanges)
         {
-            return true;
+            switch (await _view.AskSaveBeforeReloadAsync(reason, Title, CanSave).ConfigureAwait(true))
+            {
+                // Read again at once, since a filter or a sort the server refuses leaves this page shown.
+                case SaveBeforeClose.Save:
+                    if (!await SaveAsync().ConfigureAwait(true))
+                    {
+                        return false;
+                    }
+
+                    break;
+                case SaveBeforeClose.DontSave:
+                    // The dropped edits took the blocked save with them, whether or not the reload then reads the page.
+                    Unblock();
+                    Edits?.Discard();
+                    return true;
+                default:
+                    return false;
+            }
         }
 
-        if (!await _view.ConfirmDiscardForReloadAsync(reason).ConfigureAwait(true))
-        {
-            return false;
-        }
-
-        // The discarded edits took the blocked save with them, whether or not the reload then reads the page.
-        Unblock();
-        Edits?.Discard();
         return true;
     }
 
@@ -808,27 +782,31 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
         }
 
         _sort = sort;
-        _page = _page.At(0);
-        await LoadAsync(_page.Offset).ConfigureAwait(true);
+        await LoadAsync(0).ConfigureAwait(true);
     }
 
     public Task FirstPageAsync() => PageToAsync(_ => 0, keepsResumes: true);
 
     public Task PreviousPageAsync() => PageToAsync(page => page.PreviousOffset, keepsResumes: true);
 
-    public Task NextPageAsync() => PageToAsync(page => page.NextOffset, keepsResumes: true);
+    // Rows a save deleted on the way can leave no page after this one.
+    public Task NextPageAsync() =>
+        PageToAsync(page => page.HasNext ? page.NextOffset : page.Offset, keepsResumes: true);
 
-    public Task LastPageAsync() => _page.HasLast ? PageToAsync(page => page.LastOffset) : Task.CompletedTask;
+    public Task LastPageAsync() =>
+        _page.HasLast ? PageToAsync(page => page.LastOffset, needsTotal: true) : Task.CompletedTask;
 
     public async Task GoToPageAsync(long number)
     {
         if (_page.Accepts(number) && number != _page.Number)
         {
-            await PageToAsync(page => page.OffsetOf(number)).ConfigureAwait(true);
+            // Rows a save deleted on the way can take the page picked with them.
+            await PageToAsync(page => Math.Min(page.OffsetOf(number), page.LastOffset), needsTotal: true)
+                .ConfigureAwait(true);
         }
     }
 
-    public Task ResizeAsync(int size) => ResizeToAsync(_page.Resized(size), size);
+    public Task ResizeAsync(int size) => ResizeToAsync(page => page.Resized(size), size);
 
     public async Task ShowAllRowsAsync()
     {
@@ -837,8 +815,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
             return;
         }
 
-        var all = _page.AllRows();
-        await ResizeToAsync(all, all.Size).ConfigureAwait(true);
+        await ResizeToAsync(page => page.AllRows(), chosen: null, needsTotal: true).ConfigureAwait(true);
     }
 
     // The results pane read the page: its rows, and the run's time and cut for the status.
@@ -850,17 +827,8 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
 
     public bool IsDeleted(int row) => Edits?.IsDeleted(row) == true;
 
-    // The text a cell's editor opens with: the pending edit, else the whole stored value, never the grid's cut text.
-    public EditRefusal? StartEdit(int row, int column, out string text)
-    {
-        text = string.Empty;
-        if (Refusal() is { } refused)
-        {
-            return refused;
-        }
-
-        return Rows(Edits!).StartEdit(row, column, out text);
-    }
+    public EditRefusal? StartEdit(int row, int column, out string text) =>
+        _rowEditing.StartEdit(row, column, out text);
 
     // Each column of the row in the table's own order; a binary value shows as the grid shows it, 0x and hex. A stored
     // value past maxCharacters is cut and not edited here, so a large one is never read whole to show a row.
@@ -945,79 +913,19 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
         }
     }
 
-    // Read as the save will read it, so a cell the user leaves says why it would not save.
-    public EditRefusal? CommitEdit(int row, int column, string text)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        if (Refusal() is { } refused)
-        {
-            return refused;
-        }
+    public EditRefusal? CommitEdit(int row, int column, string text) => _rowEditing.CommitEdit(row, column, text);
 
-        return Rows(Edits!).CommitEdit(row, column, text);
-    }
+    public bool CanSetValue(int row, int column, CellValueKind kind) => _rowEditing.CanSetValue(row, column, kind);
 
-    public bool CanSetValue(int row, int column, CellValueKind kind) =>
-        CanEdit && Edits is { } edits && EditedRows.CanSetValue(edits, row, column, kind);
+    public EditRefusal? SetValue(int row, int column, CellValueKind kind) => _rowEditing.SetValue(row, column, kind);
 
-    public EditRefusal? SetValue(int row, int column, CellValueKind kind)
-    {
-        if (Refusal() is { } refused)
-        {
-            return refused;
-        }
+    public EditRefusal? AddRow(out int row) => _rowEditing.AddRow(out row);
 
-        return Rows(Edits!).SetValue(row, column, kind);
-    }
+    public EditRefusal? DuplicateRows(IReadOnlyList<int> rows, out int last) => _rowEditing.DuplicateRows(rows, out last);
 
-    // A new row holds the server's value where it has one, else NULL, until the user types.
-    public EditRefusal? AddRow(out int row)
-    {
-        row = -1;
-        if (Refusal() is { } refused)
-        {
-            return refused;
-        }
+    public EditRefusal? DeleteRows(IReadOnlyList<int> rows) => _rowEditing.DeleteRows(rows);
 
-        row = Edits!.AddRow();
-        return null;
-    }
-
-    // Each copy starts its key and the columns the server computes as a new row would, as on macOS.
-    public EditRefusal? DuplicateRows(IReadOnlyList<int> rows, out int last)
-    {
-        ArgumentNullException.ThrowIfNull(rows);
-        last = -1;
-        if (Refusal() is { } refused)
-        {
-            return refused;
-        }
-
-        return Rows(Edits!).DuplicateRows(rows, out last);
-    }
-
-    // A new row goes at once; a data row is marked for the save to delete.
-    public EditRefusal? DeleteRows(IReadOnlyList<int> rows)
-    {
-        ArgumentNullException.ThrowIfNull(rows);
-        if (Refusal() is { } refused)
-        {
-            return refused;
-        }
-
-        return Rows(Edits!).DeleteRows(rows);
-    }
-
-    public EditRefusal? RestoreRows(IReadOnlyList<int> rows)
-    {
-        ArgumentNullException.ThrowIfNull(rows);
-        if (Refusal() is { } refused)
-        {
-            return refused;
-        }
-
-        return Rows(Edits!).RestoreRows(rows);
-    }
+    public EditRefusal? RestoreRows(IReadOnlyList<int> rows) => _rowEditing.RestoreRows(rows);
 
     public bool CanCopyAs(CopyAs format) => RowsClipboard.CanCopy(format, Edits, ShownRows, _session);
 
@@ -1063,26 +971,16 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
         edits.Discard();
     }
 
-    // The same plan a save makes, with the values it binds.
-    public async Task PreviewAsync()
-    {
-        if (!_view.CommitOpenEdit() || !CanPreview || Edits is not { } edits)
-        {
-            return;
-        }
-
-        var (statements, failure) = Rows(edits).Preview();
-        await _view.ShowPreviewAsync(statements, failure).ConfigureAwait(true);
-    }
+    public Task PreviewAsync() => _rowEditing.PreviewAsync();
 
     // True once every change is written, or there was nothing to write.
-    public Task<bool> SaveAsync() => Track(SaveEditsAsync(reload: true));
+    public Task<bool> SaveAsync() => _rowEditing.SaveAsync(ReadAfterSaveAsync);
 
     // Pending changes are asked about first: Save closes only once it saved, Don't save closes, Cancel keeps the tab.
     public async Task<bool> ConfirmCloseAsync(bool offerSave)
     {
         // A save in flight is waited for, never asked about halfway; what it left pending is asked about after.
-        await _save.ConfigureAwait(true);
+        await _rowEditing.LastSave.ConfigureAwait(true);
         if (_design is { } design)
         {
             await design.SettleAsync().ConfigureAwait(true);
@@ -1115,7 +1013,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
         var rowsSaved = false;
         if (RowsHaveChanges)
         {
-            if (!await Track(SaveEditsAsync(reload: false)).ConfigureAwait(true))
+            if (!await _rowEditing.SaveAsync(readAgain: null).ConfigureAwait(true))
             {
                 return false;
             }
@@ -1182,12 +1080,6 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
 
     public Task CloseAsync() => _closing ??= CloseOnceAsync();
 
-    private Task<bool> Track(Task<bool> save)
-    {
-        _save = save;
-        return save;
-    }
-
     // The page in flight, its count, a structure read and a save stop or end before what they use is let go.
     private async Task CloseOnceAsync()
     {
@@ -1217,28 +1109,56 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
         && !IsSaving
         && !_work.IsClosed;
 
-    private async Task PageToAsync(Func<TablePage, long> offset, bool keepsResumes = false)
+    // A save on the way reads the page again without its total, so a move worked out from the total counts it first.
+    private async Task<bool> MayMoveNowAsync(ReloadReason reason, bool needsTotal)
     {
-        if (await MayReloadNowAsync(ReloadReason.Page).ConfigureAwait(true))
+        // Asked again after the count, since a cell can be edited while it runs.
+        while (await MayReloadNowAsync(reason).ConfigureAwait(true))
+        {
+            if (!needsTotal || _page.Total is not null)
+            {
+                return true;
+            }
+
+            await _work.RunAsync(token => CountAsync(asked: true, token)).ConfigureAwait(true);
+            if (_page.Total is null)
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private async Task PageToAsync(Func<TablePage, long> offset, bool keepsResumes = false, bool needsTotal = false)
+    {
+        if (await MayMoveNowAsync(ReloadReason.Page, needsTotal).ConfigureAwait(true))
         {
             await LoadAsync(offset(_page), keepsResumes: keepsResumes).ConfigureAwait(true);
         }
     }
 
-    private async Task ResizeToAsync(TablePage page, int chosen)
+    private async Task ResizeToAsync(Func<TablePage, TablePage> resized, int? chosen, bool needsTotal = false)
     {
         if (IsRunning)
         {
             return;
         }
 
+        var page = resized(_page);
         var reloads = page.Size != _page.Size || page.Offset != _page.Offset;
-        if (reloads && !await MayReloadNowAsync(ReloadReason.PageSize).ConfigureAwait(true))
+        if (reloads)
         {
-            return;
+            if (!await MayMoveNowAsync(ReloadReason.PageSize, needsTotal).ConfigureAwait(true))
+            {
+                return;
+            }
+
+            // Worked out again, since a save on the way reads the page again and can change the total.
+            page = resized(_page);
         }
 
-        _chosenSize = chosen;
+        _chosenSize = chosen ?? page.Size;
         if (reloads)
         {
             _page = page;
@@ -1267,6 +1187,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
     private async Task LoadPageAsync(long offset, bool recount, CancellationToken cancellationToken)
     {
         Finished = null;
+        var (askedSort, askedFilter) = (_sort, Filter);
         // Every reload asked first or saved, so nothing pending is lost here.
         SetEdits(null, null);
         SetRunning(true);
@@ -1323,13 +1244,19 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
                 return;
             }
 
+            if (_results.Outcome is QueryOutcome.Failed or QueryOutcome.TimedOut)
+            {
+                OfferReadAgain(askedSort, askedFilter, offset, recount);
+            }
+
             // A read that brought no page back (refused, timed out or stopped) leaves the tab on what last read.
-            if (_results.Outcome is not QueryOutcome.Completed)
+            if (_results.Outcome is not QueryOutcome.Completed && _results.RowCount == 0)
             {
                 _sort = _shownSort;
                 Filter = _shownFilter;
                 _results.Sort = _shownSort;
-                _page = shownPage with { Rows = _results.RowCount };
+                // Its rows too, since the next page is found from them.
+                _page = shownPage;
                 BindEdits();
                 _view.UpdatePager();
                 return;
@@ -1337,7 +1264,21 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
 
             _shownSort = _sort;
             _shownFilter = filter;
-            _filters?.Remember(Table, filter);
+            // A filter the server failed on after some rows would fail again for every tab that opens the table.
+            if (filter is null || _results.Outcome is not QueryOutcome.Failed)
+            {
+                _filters?.Remember(Table, filter);
+            }
+
+            // Rows came before the read stopped, and the grid shows them, so the tab is on their page.
+            if (_results.Outcome is not QueryOutcome.Completed)
+            {
+                _page = _page with { Rows = _results.RowCount };
+                BindEdits();
+                _view.UpdatePager();
+                return;
+            }
+
             var next = read.NextPage?.Invoke();
             KeepResume(page.NextOffset, next);
             _page = _page with
@@ -1362,6 +1303,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
                 Filter = _shownFilter;
                 _results.Sort = _shownSort;
                 _results.ShowError(exception.Error);
+                OfferReadAgain(askedSort, askedFilter, offset, recount);
                 BindEdits();
             }
         }
@@ -1370,6 +1312,18 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
             SetRunning(false);
         }
     }
+
+    // The tab went back to the sort and filter its rows were read with, so the ones that failed are set again.
+    private void OfferReadAgain(GridSort sort, TableFilter? filter, long offset, bool recount) =>
+        _view.OfferReadAgain(async () =>
+        {
+            if (await MayReloadNowAsync(ReloadReason.Refresh).ConfigureAwait(true))
+            {
+                _sort = sort;
+                Filter = filter;
+                await LoadAsync(offset, recount, keepsResumes: true).ConfigureAwait(true);
+            }
+        });
 
     // The page at offset resumes here; once the server says nothing follows, that page is read by offset.
     private void KeepResume(long offset, IPageResume? resume)
@@ -1465,7 +1419,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
         // Changes a save may have written wait for a reload or a discard before the next save, as here after one.
         if (uncertain)
         {
-            _saveBlocked = true;
+            _rowEditing.SaveBlocked = true;
             _recoveredBlock = true;
         }
 
@@ -1479,7 +1433,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
     // A reload or a discard settles a save whose outcome was unknown, and a recovered notice that said so is told.
     private void Unblock()
     {
-        _saveBlocked = false;
+        _rowEditing.SaveBlocked = false;
         if (_recoveredBlock)
         {
             _recoveredBlock = false;
@@ -1547,158 +1501,31 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
     // The page's edits over the set they were made on, read and checked by the table's editor.
     private EditedRows Rows(TableEdits edits) => new(_tableEditor!, edits, _editsRows);
 
-    private async Task<bool> SaveEditsAsync(bool reload)
+    // Rows came and went, so the page is read again and the table counted again, without asking.
+    private Task ReadAfterSaveAsync()
     {
-        if (!_view.CommitOpenEdit())
-        {
-            return false;
-        }
-
-        if (_saveBlocked || Lock is not null)
-        {
-            _view.ShowEditRefusal(_saveBlocked ? EditRefusal.SaveBlocked.Instance : Refusal()!);
-            return false;
-        }
-
-        if (!CanSave || Edits is not { } edits)
-        {
-            return false;
-        }
-
-        return await RunSaveAsync(edits, reload).ConfigureAwait(true);
+        _page = _page with { Total = null, Estimate = null };
+        return LoadAsync(_page.Offset, recount: true);
     }
 
-    // The delete question comes at every Safe Mode level, as on macOS, then the level's own.
-    private async Task<bool> RunSaveAsync(TableEdits edits, bool reload)
-    {
-        SavePreview preview;
-        try
-        {
-            preview = edits.Preview();
-        }
-        catch (TableProException exception)
-        {
-            await _view.ShowSaveFailedAsync(exception.Error, incomplete: false).ConfigureAwait(true);
-            return false;
-        }
+    IRowEditView? IRowEditHost.View => _view;
 
-        if (preview.IsEmpty)
-        {
-            edits.Discard();
-            return true;
-        }
+    EditedRows? IRowEditHost.Rows => Edits is { } edits ? Rows(edits) : null;
 
-        if (preview.Gate == SaveGate.Refuse)
-        {
-            _view.ShowEditRefusal(new EditRefusal.TableLocked(EditLock.ReadOnlyConnection));
-            return false;
-        }
+    bool IRowEditHost.IsLocked => Lock is not null;
 
-        var deletes = checked((int)preview.Deletes);
-        if (deletes > 0 && !await _view.ConfirmDeleteAsync(Table.Name, deletes).ConfigureAwait(true))
-        {
-            return false;
-        }
+    bool IRowEditHost.HasPendingEdits => RowsHaveChanges;
 
-        var confirmed = preview.Gate == SaveGate.Run;
-        if (preview.Gate == SaveGate.Confirm)
-        {
-            if (!await _view.ConfirmSaveAsync(_session.Name, preview.Statements).ConfigureAwait(true))
-            {
-                _view.ShowSaveCancelled();
-                return false;
-            }
+    string IRowEditHost.EditedTable => Table.Name;
 
-            confirmed = true;
-        }
+    string IRowEditHost.ConnectionName => _session.Name;
 
-        // Asked while the tab closed or its rows went, the save no longer names what it was planned for.
-        if (!ReferenceEquals(edits, Edits) || !CanSave)
-        {
-            return false;
-        }
+    EditRefusal? IRowEditHost.Refusal() => Refusal();
 
-        RowSaveOutcome? outcome = null;
-        CoreError? failure = null;
-        // A save is not stopped halfway: a close waits for the server's answer and for what the answer changes here.
-        await _work.RunAsync(async _ =>
-        {
-            SetSaving(true);
-            try
-            {
-                // On disk before the first statement: an end while it runs leaves the edits blocked, not saved twice.
-                _view.WriteSessionNow();
-                (outcome, failure) = await Rows(edits).SaveAsync(confirmed).ConfigureAwait(true);
-            }
-            finally
-            {
-                SetSaving(false);
-            }
+    // On disk before the first statement: an end while it runs leaves the edits blocked, not saved twice.
+    void IRowEditHost.SaveStarting() => _view.WriteSessionNow();
 
-            // The editor settles the tracker: a commit drops the saved rows, an unknown outcome refuses the next save.
-            if (outcome is RowSaveOutcome.Unknown)
-            {
-                _saveBlocked = true;
-                OnEditsChanged(this, EventArgs.Empty);
-            }
-        }).ConfigureAwait(true);
-
-        // A tab that closed meanwhile says nothing more.
-        if (_work.IsClosed)
-        {
-            return outcome is RowSaveOutcome.Saved;
-        }
-
-        return await AfterSaveAsync(outcome, failure, reload).ConfigureAwait(true);
-    }
-
-    private async Task<bool> AfterSaveAsync(RowSaveOutcome? outcome, CoreError? failure, bool reload)
-    {
-        switch (outcome)
-        {
-            case RowSaveOutcome.Saved:
-                if (reload)
-                {
-                    // Rows came and went, so the page is read again and the table counted again, without asking.
-                    _page = _page with { Total = null, Estimate = null };
-                    await LoadAsync(_page.Offset, recount: true).ConfigureAwait(true);
-                }
-
-                return true;
-            case RowSaveOutcome.RolledBack rolledBack:
-                await _view.ShowSaveFailedAsync(rolledBack.Error, incomplete: false).ConfigureAwait(true);
-                FocusRow(rolledBack.Row);
-                return false;
-            case RowSaveOutcome.Unknown unknown:
-                await _view.ShowSaveFailedAsync(unknown.Error, incomplete: true).ConfigureAwait(true);
-                FocusRow(unknown.Row);
-                return false;
-            default:
-                if (failure is not null)
-                {
-                    await _view.ShowSaveFailedAsync(failure, incomplete: false).ConfigureAwait(true);
-                }
-
-                return false;
-        }
-    }
-
-    // The row of the change the engine said the save stopped at.
-    private void FocusRow(long? row)
-    {
-        if (EditedRows.RowOf(row) is { } at)
-        {
-            _view.FocusRow(at);
-        }
-    }
-
-    private void SetSaving(bool saving)
-    {
-        IsSaving = saving;
-        _view.ShowSaving(saving);
-        _view.ShowEdits();
-        StateChanged?.Invoke(this, EventArgs.Empty);
-    }
+    void IRowEditHost.EditsChanged() => OnEditsChanged(this, EventArgs.Empty);
 
     private bool IsChanged(TableEdits edits, int row, string name)
     {

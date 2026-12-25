@@ -65,6 +65,11 @@ public struct PluginStatementContext: Sendable, Equatable {
     // engine from other files lets the statement reach these.
     public var hostChosenPaths: [String] = []
 
+    // The grid tab whose rows this read fills, the id `buildBrowseQuery(...browse:)` was given for it. The host sets it
+    // on that tab's own reads only, so a driver that keeps paging state per browse leaves it alone for the same text run
+    // anywhere else: a query tab, History, an export, MCP. Nil for every such read.
+    public var browse: UUID?
+
     // Kept at its published signature: a defaulted parameter would replace its mangled symbol.
     @_disfavoredOverload
     public init() {}

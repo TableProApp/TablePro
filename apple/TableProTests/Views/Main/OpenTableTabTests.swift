@@ -508,6 +508,19 @@ struct OpenTableTabTests {
         #expect(tabManager.selectedTab?.display.resultsViewMode == .structure)
     }
 
+    @Test("Show Structure with no tab open opens the table in Structure")
+    @MainActor
+    func showStructureInTheFirstTab() {
+        let coordinator = Self.makeCoordinator()
+        defer { coordinator.teardown() }
+
+        coordinator.openTableTab("users", showStructure: true, forceNonPreview: true)
+
+        #expect(coordinator.tabManager.selectedTab?.tableContext.tableName == "users")
+        #expect(coordinator.tabManager.selectedTab?.display.resultsViewMode == .structure)
+        #expect(coordinator.parkedTableLoad == nil, "Structure must not ask for the rows")
+    }
+
     // MARK: - Protected content
 
     @Test("An executed query tab holds protected content")

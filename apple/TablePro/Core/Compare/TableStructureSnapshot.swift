@@ -80,10 +80,24 @@ internal struct TableStructureSnapshot: Hashable {
         return copy
     }
 
+    internal func droppingUnreadableColumns() -> TableStructureSnapshot {
+        var copy = self
+        copy.columns = columns.filter(\.isReadable)
+        return copy
+    }
+
     internal func droppingIdentityOptions() -> TableStructureSnapshot {
         var copy = self
         for index in copy.columns.indices {
             copy.columns[index].dropIdentityOptions()
+        }
+        return copy
+    }
+
+    internal func droppingUnreadIdentityOptions() -> TableStructureSnapshot {
+        var copy = self
+        for index in copy.columns.indices {
+            copy.columns[index].dropUnreadIdentityOptions()
         }
         return copy
     }

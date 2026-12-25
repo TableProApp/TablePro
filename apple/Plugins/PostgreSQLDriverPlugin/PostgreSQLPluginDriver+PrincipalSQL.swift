@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import os
 import TableProPluginKit
 
 extension PostgreSQLPluginDriver {
@@ -87,7 +88,16 @@ extension PostgreSQLPluginDriver {
     }
 
     func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]? {
-        PostgreSQLCatalogExport.generateRevokeSQL(changeSet: changeSet)
+        revokePlan(changeSet).statements
+    }
+
+    func revokeRefusal(changeSet: PluginPrincipalChangeSet) -> String? {
+        revokePlan(changeSet).refusal
+    }
+
+    private func revokePlan(_ changeSet: PluginPrincipalChangeSet) -> PostgreSQLRevokePlan {
+        let held = heldPrincipalGrants.withLock { $0[Array(changeSet.principal.name.utf8)] }
+        return PostgreSQLCatalogExport.revokePlan(changeSet: changeSet, held: held)
     }
 
     private var supportedRoleAttributes: Set<PostgreSQLRoleAttribute> {

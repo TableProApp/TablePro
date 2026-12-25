@@ -86,6 +86,9 @@ final class DataBrowserViewModel {
 
     var hasActiveSearch: Bool { !activeSearchText.isEmpty }
     var hasActiveFilters: Bool { filters.contains { $0.isEnabled && $0.isValid } }
+    var emptyRowsState: EmptyRowsState {
+        .resolve(searchText: activeSearchText, hasActiveFilters: hasActiveFilters)
+    }
     var activeFilterCount: Int { filters.filter { $0.isEnabled && $0.isValid }.count }
     var hasPrimaryKeys: Bool { columnDetails.contains(where: \.isPrimaryKey) }
 
@@ -104,20 +107,31 @@ final class DataBrowserViewModel {
     var canGoToPreviousPage: Bool { pagination.currentPage > 0 && !isLoading }
     var canGoToNextPage: Bool { pagination.hasNextPage && !isLoading && !isPastTheEnd }
 
+    // Changes with each page that finished loading. Nil while one is read and after one failed.
+    var settledPage: Int? {
+        isLoading || isPageLoading || loadError != nil ? nil : window.clears
+    }
+
     // An empty page after the first: Next or Go to Page went past the last row before the count said where it was.
     var isPastTheEnd: Bool { buffer.isEmpty && pagination.currentPage > 0 }
 
+    var pageRange: PageNumberRange {
+        PageNumberRange(totalRows: pagination.totalRows, pageSize: pagination.pageSize)
+    }
+
+    // A memory trim drops rows from the head of the page, so this is the first row still held.
+    var firstRowNumber: Int { pagination.currentOffset + window.firstAbsoluteIndex + 1 }
+
     var paginationLabel: String {
         guard !buffer.isEmpty else { return "" }
-        // A memory trim drops rows from the head of the page, so the range starts at the first row still held.
-        let start = pagination.currentOffset + window.firstAbsoluteIndex + 1
+        let start = firstRowNumber
         let end = start + buffer.count - 1
         guard let total = pagination.totalRows else { return "\(start)-\(end)" }
         return Self.pageRangeLabel(start: start, end: end, total: total)
     }
 
     nonisolated static func pageRangeLabel(start: Int, end: Int, total: Int, bundle: Bundle = .main) -> String {
-        String(format: String(localized: "%1$lld-%2$lld of %3$lld", bundle: bundle), start, end, total)
+        String.localizedStringWithFormat(String(localized: "%1$lld-%2$lld of %3$lld", bundle: bundle), start, end, total)
     }
 
     // MARK: - Attach
@@ -172,7 +186,8 @@ final class DataBrowserViewModel {
 
     // MARK: - Load
 
-    func load(isInitial: Bool = false) async {
+    // `keepsRows` is for reading the same page again, so the rows on screen stay until the new ones arrive.
+    func load(isInitial: Bool = false, keepsRows: Bool = false) async {
         loadGeneration += 1
         let generation = loadGeneration
         selection.clearRows()
@@ -182,14 +197,14 @@ final class DataBrowserViewModel {
                 category: .config,
                 title: String(localized: "Not Connected"),
                 message: String(localized: "No active database session."),
-                recovery: String(localized: "Go back and reconnect to the database."),
+                recovery: String(localized: "Reconnect and try again."),
                 underlying: nil
             )
             finishLoad()
             return
         }
 
-        if isInitial || buffer.isEmpty {
+        if (isInitial && !keepsRows) || buffer.isEmpty {
             isLoading = true
         } else {
             isPageLoading = true
@@ -202,7 +217,9 @@ final class DataBrowserViewModel {
                 if let reader = TableBrowseMode.keyContentsReader(of: session.driver) {
                     await loadKeyContents(reader: reader, key: table.name, generation: generation)
                 } else {
-                    await loadRows(session: session, table: table, isInitial: isInitial, generation: generation)
+                    await loadRows(
+                        session: session, table: table, isInitial: isInitial, keepsRows: keepsRows, generation: generation
+                    )
                 }
             }
         } catch {
@@ -234,7 +251,9 @@ final class DataBrowserViewModel {
         singleRowMatch = loadError == nil && buffer.count == 1 ? .found : .inactive
     }
 
-    private func loadRows(session: ConnectionSession, table: TableInfo, isInitial: Bool, generation: Int) async {
+    private func loadRows(
+        session: ConnectionSession, table: TableInfo, isInitial: Bool, keepsRows: Bool, generation: Int
+    ) async {
         do {
             if columnDetails.isEmpty || isInitial {
                 let fetched = try await session.driver.fetchColumns(table: table.name, schema: schema, database: database)
@@ -254,7 +273,7 @@ final class DataBrowserViewModel {
             } ?? buildSelectQuery(table: table)
 
             await loadPage(
-                options: pageOptions(lazyContext: lazyContext), startedAt: Date(), generation: generation
+                options: pageOptions(lazyContext: lazyContext), startedAt: Date(), keepsRows: keepsRows, generation: generation
             ) { options in
                 builder?.pageRows(query, options: options) ?? driver.executeStreaming(query: query, options: options)
             }
@@ -482,13 +501,7 @@ final class DataBrowserViewModel {
     }
 
     func goToPage(_ page: Int) async {
-        guard page >= 1 else { return }
-        if let total = pagination.totalRows {
-            let maxPage = max(1, (total + pagination.pageSize - 1) / pagination.pageSize)
-            pagination.currentPage = min(page - 1, maxPage - 1)
-        } else {
-            pagination.currentPage = page - 1
-        }
+        pagination.currentPage = pageRange.clamped(page) - 1
         await navigatePage()
     }
 
@@ -768,6 +781,19 @@ final class DataBrowserViewModel {
         )
     }
 
+    // Where an open row is on the page that replaced the one it was opened from. A table without a key gives it no
+    // locator, so there it is found by its values. The same key in another schema or database names another row.
+    func index(ofRowIn detail: RowDetailViewModel) -> Int? {
+        guard detail.schema == schema, detail.database == database else { return nil }
+        let rows = window.rows
+        if let locator = detail.currentLocator {
+            return rows.indices.first { rowLocator(forRowAt: $0)?.locatesSameRow(as: locator) == true }
+        }
+        guard detail.rows.indices.contains(detail.currentIndex) else { return nil }
+        let values = detail.rows[detail.currentIndex].legacyValues
+        return rows.firstIndex { $0.legacyValues == values }
+    }
+
     // MARK: - Lazy Cell Loading
 
     private func rowExists(
@@ -934,12 +960,17 @@ final class DataBrowserViewModel {
     private func loadPage(
         options: StreamOptions,
         startedAt start: Date,
+        keepsRows: Bool = false,
         generation: Int,
         stream makeStream: @escaping @Sendable (StreamOptions) -> AsyncThrowingStream<StreamElement, Error>
     ) async {
         fetchTask?.cancel()
         phase = .loading
-        buffer.reset()
+        if keepsRows {
+            buffer.beginReplacing()
+        } else {
+            buffer.reset()
+        }
         pageEndedOnItsOwn = false
         pageWasTrimmed = false
         // The notice belongs to the page that was trimmed, not to the empty result of a later load.
@@ -954,6 +985,8 @@ final class DataBrowserViewModel {
                 }
                 guard self.isCurrent(generation) else { return }
                 self.buffer.flush()
+                // Stopped before a row came, it says nothing about the rows on screen.
+                if !Task.isCancelled { self.buffer.finishReplacing() }
                 self.executionTime = Date().timeIntervalSince(start)
                 self.pageEndedOnItsOwn = !Task.isCancelled && self.buffer.truncation == nil && !self.pageWasTrimmed
                 if let reason = self.buffer.truncation {

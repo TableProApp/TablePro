@@ -314,6 +314,25 @@ struct ThemeEditorModelTests {
         editor.close()
     }
 
+    @Test("A deleted theme's Close and Escape close the editor, Keep Theme does not, nor does a question taken back")
+    func deletedThemeAlertAnswers() async throws {
+        let fixture = try Fixture()
+        try midnight(in: fixture)
+        let editor = try fixture.makeEditor(for: Self.midnightId, clock: ManualClock())
+        var closeRequests = 0
+        editor.onRequestClose = { closeRequests += 1 }
+        let request = ThemeEditorView.request(for: .deletedOnDisk(name: "Midnight"), model: editor)
+        #expect(request.content?.title == "“Midnight” Can't Be Found")
+        #expect(request.content?.kind == .command("Keep Theme", cancel: "Close"))
+
+        request.respond(AlertResult(role: .cancel, suppressed: false, withdrawn: true))
+        request.respond(AlertResult(role: .answer(0), suppressed: false, withdrawn: false))
+        request.respond(AlertResult(role: .cancel, suppressed: false, withdrawn: false))
+        try await waitUntil { closeRequests > 0 }
+        #expect(closeRequests == 1)
+        editor.close()
+    }
+
     // MARK: - Changes from elsewhere
 
     @Test("A file changed outside TablePro replaces the draft, with the alert, and no save writes over it")

@@ -255,11 +255,11 @@ struct StructureListGridToneTests {
         )
     }
 
-    @Test("Each tone is a system status color")
-    func tonesAreSystemColors() {
-        #expect(StructureListTone.positive.color == .systemGreen)
-        #expect(StructureListTone.caution.color == .systemOrange)
-        #expect(StructureListTone.critical.color == .systemRed)
+    @Test("Each tone is a system status hue, tuned to read as text")
+    func tonesAreStatusTextColors() {
+        #expect(StructureListTone.positive.color == NativeThemeColors.greenText)
+        #expect(StructureListTone.caution.color == NativeThemeColors.orangeText)
+        #expect(StructureListTone.critical.color == NativeThemeColors.redText)
         #expect(StructureListTone.secondary.color == .secondaryLabelColor)
     }
 
@@ -282,7 +282,7 @@ struct StructureListGridToneTests {
         let name = try #require(model.model.columns.column(at: 0))
         let state = try #require(model.model.columns.column(at: 1))
 
-        #expect(model.grid.gridTextTone(for: first, column: state) == .systemGreen)
+        #expect(model.grid.gridTextTone(for: first, column: state) == NativeThemeColors.greenText)
         #expect(model.grid.gridTextTone(for: first, column: name) == nil)
         #expect(model.grid.gridTextTone(for: second, column: state) == nil)
         #expect(model.grid.gridTextTone(for: .existing(99), column: state) == nil)

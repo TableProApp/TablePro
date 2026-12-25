@@ -23,10 +23,10 @@ struct ServerIdentityPresentationTests {
         #expect(presentation.help == nil)
     }
 
-    @Test("An engine inside the app is a library")
+    @Test("An engine inside the app reads as a database engine, not a server")
     func library() {
         let presentation = ServerIdentityPresentation(PluginServerIdentity(product: "SQLite", version: "3.53.4", kind: .library))
-        #expect(presentation.title == "Library")
+        #expect(presentation.title == "Database Engine")
         #expect(presentation.text == "SQLite 3.53.4")
     }
 

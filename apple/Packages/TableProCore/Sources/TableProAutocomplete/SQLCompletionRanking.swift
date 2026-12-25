@@ -18,6 +18,7 @@ extension SQLCompletionProvider {
     ) async -> SQLCompletionSession {
         let prefix = context.prefix
         let lowerPrefix = prefix.lowercased()
+        let startsOnly = isNumber(prefix, in: context)
         var selection = RankedSelection(capacity: pool)
         var items: [SQLCompletionItem] = []
         var indexes: [(index: SQLCompletionNameIndex, base: Int)] = []
@@ -27,7 +28,7 @@ extension SQLCompletionProvider {
         // Positions run over the segment as emitted, so a survivor keeps its place relative to every other one.
         func rank(_ segment: [SQLCompletionItem], base: Int) {
             let named = context.quotedName == nil ? segment : segment.filter { nameKinds.contains($0.kind) }
-            let survivors = prefix.isEmpty ? named : filterByPrefix(named, prefix: prefix)
+            let survivors = prefix.isEmpty ? named : filterByPrefix(named, prefix: prefix, startsOnly: startsOnly)
             matched += survivors.count
             for (offset, candidate) in survivors.enumerated() {
                 let key = RankedSelection.key(
@@ -109,7 +110,7 @@ extension SQLCompletionProvider {
         }.min() ?? 0
         let poolIsSettled = matched > pool
             && selection.worstKey.map { $0 < RankedSelection.key(score: bestOtherScore, position: 0) } == true
-        if !typed.isEmpty, !poolIsSettled {
+        if !typed.isEmpty, !startsOnly, !poolIsSettled {
             for (slot, entry) in indexes.enumerated() {
                 matched += rankNonPrefixRows(
                     of: entry.index, slot: slot, base: entry.base, typed: typed, context: context, into: &selection

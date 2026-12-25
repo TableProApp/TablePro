@@ -16,12 +16,13 @@ internal final class ConnectionNoticeTarget: ObservableObject {
     @Published fileprivate(set) var recovery: ConnectionRecoveryBarContent?
 }
 
-// Notices about the whole connection: the reconnect while it redials and each open transaction. They sit at the top of
-// the content column, in its split item accessory, where AppKit draws the scroll edge (HIG Windows: no critical status
-// in a bottom bar).
+// Notices about the whole connection: the reconnect while it redials, each open transaction and maintenance that goes
+// on in the background. They sit at the top of the content column, in its split item accessory, where AppKit draws the
+// scroll edge (HIG Windows: no critical status in a bottom bar).
 internal struct ConnectionNoticesView: View {
     @ObservedObject var target: ConnectionNoticeTarget
     @ObservedObject var databaseManager: DatabaseManager
+    let maintenanceRuns: MaintenanceRuns
     let onCancelRecovery: @MainActor (UUID) -> Void
     let onHeightChange: (CGFloat) -> Void
 
@@ -38,6 +39,7 @@ internal struct ConnectionNoticesView: View {
                     transactions: databaseManager.sessionTransactions,
                     databaseManager: databaseManager
                 )
+                MaintenanceRunNotices(connectionId: connectionId, runs: maintenanceRuns)
             }
         }
         .frame(maxWidth: .infinity)
@@ -57,20 +59,28 @@ internal final class ConnectionNoticesController: NSViewController {
     let target = ConnectionNoticeTarget()
     // Read before the view loads; a test hands in its own.
     var manager: DatabaseManager = .shared
+    var maintenanceRuns: MaintenanceRuns = .shared
     var onCancelRecovery: (UUID) -> Void = { _ in }
     var onVisibilityChange: (Bool) -> Void = { _ in }
     private var heightConstraint: NSLayoutConstraint?
     private var observation: AnyCancellable?
 
-    static func hasNotices(for connectionId: UUID?, in manager: DatabaseManager = .shared) -> Bool {
+    static func hasNotices(
+        for connectionId: UUID?,
+        in manager: DatabaseManager = .shared,
+        maintenanceRuns: MaintenanceRuns = .shared
+    ) -> Bool {
         guard let connectionId, let session = manager.session(for: connectionId) else { return false }
-        return session.recovery != nil || !manager.sessionTransactions.holds(for: connectionId).isEmpty
+        return session.recovery != nil
+            || !manager.sessionTransactions.holds(for: connectionId).isEmpty
+            || !maintenanceRuns.runs(for: connectionId).isEmpty
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         observation = manager.objectWillChange
             .merge(with: manager.sessionTransactions.objectWillChange, target.objectWillChange)
+            .merge(with: maintenanceRuns.objectWillChange)
             .merge(with: AppEvents.shared.connectionStatusChanged.map { _ in () })
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshVisibility() }
@@ -82,13 +92,16 @@ internal final class ConnectionNoticesController: NSViewController {
             session.recovery.map { ConnectionRecoveryBarContent(connectionName: session.connection.name, progress: $0) }
         }
         if target.recovery != recovery { target.recovery = recovery }
-        onVisibilityChange(Self.hasNotices(for: target.connectionId, in: manager))
+        onVisibilityChange(Self.hasNotices(
+            for: target.connectionId, in: manager, maintenanceRuns: maintenanceRuns
+        ))
     }
 
     override func loadView() {
         let host = NSHostingView(rootView: ConnectionNoticesView(
             target: target,
             databaseManager: manager,
+            maintenanceRuns: maintenanceRuns,
             onCancelRecovery: { [weak self] in self?.onCancelRecovery($0) },
             onHeightChange: { [weak self] in self?.apply(height: $0) }
         ))

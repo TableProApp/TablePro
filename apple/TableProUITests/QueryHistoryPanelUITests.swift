@@ -66,9 +66,9 @@ final class QueryHistoryPanelUITests: UITestCase {
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(
             waitForEditorText(editor) { $0.contains("FROM album") },
-            "Return must load the selected entry into the editor, got '\(editorText(editor))'"
+            "Return must open the selected entry in the editor, got '\(editorText(editor))'"
         )
-        XCTAssertEqual(editorTabs(in: window).count, tabCount, "Loading uses the tab in front instead of opening one")
+        XCTAssertEqual(editorTabs(in: window).count, tabCount, "An empty query tab in front takes the query instead of a second tab")
 
         app.typeShortcut(.toggleHistory)
         XCTAssertTrue(list.waitToExist(timeout: 5), "Cmd+Y reveals the navigator and never hides it")

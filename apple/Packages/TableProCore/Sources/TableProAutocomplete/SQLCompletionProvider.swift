@@ -734,7 +734,8 @@ public final class SQLCompletionProvider: Sendable {
     // MARK: - Filtering
 
     public func filterAndRank(_ items: [SQLCompletionItem], prefix: String, context: SQLContext) -> [SQLCompletionItem] {
-        Self.rankResults(Self.filterByPrefix(items, prefix: prefix), prefix: prefix, context: context)
+        let matches = Self.filterByPrefix(items, prefix: prefix, startsOnly: Self.isNumber(prefix, in: context))
+        return Self.rankResults(matches, prefix: prefix, context: context)
     }
 
     public func filterByPrefix(_ items: [SQLCompletionItem], prefix: String) -> [SQLCompletionItem] {
@@ -743,7 +744,11 @@ public final class SQLCompletionProvider: Sendable {
 
     // Resolves `matchedRanges` and the fuzzy-only `fuzzyPenalty` once per candidate, so ranking never matches again.
     // Both are assigned rather than accumulated, so filtering a filtered list is idempotent.
-    static func filterByPrefix(_ items: [SQLCompletionItem], prefix: String) -> [SQLCompletionItem] {
+    static func filterByPrefix(
+        _ items: [SQLCompletionItem],
+        prefix: String,
+        startsOnly: Bool = false
+    ) -> [SQLCompletionItem] {
         guard !prefix.isEmpty else {
             var reset = items
             for i in reset.indices {
@@ -765,6 +770,8 @@ public final class SQLCompletionProvider: Sendable {
             if nsFilterText.range(of: lowerPrefix, options: .anchored).location != NSNotFound {
                 item.matchedRanges = [0..<nsPrefix.length]
                 item.fuzzyPenalty = 0
+            } else if startsOnly {
+                continue
             } else if let containsRange = optionalRange(of: lowerPrefix, in: nsFilterText) {
                 item.matchedRanges = [containsRange]
                 item.fuzzyPenalty = 0
@@ -779,6 +786,14 @@ public final class SQLCompletionProvider: Sendable {
         }
 
         return kept
+    }
+
+    // `LIMIT 1` offered LOG10 and SHA1, and Return would have written one over the number. A name that starts with the
+    // digits, as a `2019` column does, still completes, and a table slot takes no number.
+    static func isNumber(_ prefix: String, in context: SQLContext) -> Bool {
+        guard !prefix.isEmpty, prefix.utf8.allSatisfy({ (0x30...0x39).contains($0) }) else { return false }
+        return context.quotedName == nil && context.dotPrefix == nil
+            && !context.expectsObjectName && context.clauseType != .dropObject
     }
 
     private static func optionalRange(of substring: String, in target: NSString) -> Range<Int>? {

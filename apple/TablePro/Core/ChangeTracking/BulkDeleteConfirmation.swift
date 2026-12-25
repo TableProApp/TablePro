@@ -29,11 +29,11 @@ struct BulkDeleteConfirmation {
         guard let tableName, !tableName.isEmpty else {
             return deletedRowCount == 1
                 ? String(localized: "Delete this row?")
-                : String(format: String(localized: "Delete %lld rows?"), deletedRowCount)
+                : String.localizedStringWithFormat(String(localized: "Delete %lld rows?"), deletedRowCount)
         }
         return deletedRowCount == 1
             ? String(format: String(localized: "Delete this row from %@?"), tableName)
-            : String(format: String(localized: "Delete %lld rows from %@?"), deletedRowCount, tableName)
+            : String.localizedStringWithFormat(String(localized: "Delete %lld rows from %@?"), deletedRowCount, tableName)
     }
 
     var message: String {
@@ -74,8 +74,8 @@ struct BulkDeleteConfirmation {
             }
             if gaps.contains(.tablesPastDepthLimit) {
                 sentences.append(
-                    String(
-                        format: String(localized: "Tables more than %lld foreign keys away weren't checked."),
+                    String.localizedStringWithFormat(
+                        String(localized: "Tables more than %lld foreign keys away weren't checked."),
                         CascadeDeletePlan.maximumDepth
                     )
                 )
@@ -115,25 +115,25 @@ struct BulkDeleteConfirmation {
         case (.delete, .rows(1)):
             return String(format: String(localized: "Deletes 1 row from %@"), table)
         case (.delete, .rows(let count)):
-            return String(format: String(localized: "Deletes %lld rows from %@"), count, table)
+            return String.localizedStringWithFormat(String(localized: "Deletes %lld rows from %@"), count, table)
         case (.delete, .unknown):
             return String(format: String(localized: "Deletes rows from %@ (not counted)"), table)
         case (.setNull(let columns), .rows(1)):
             return String(format: String(localized: "Sets %@ to NULL in 1 row of %@"), list(columns), table)
         case (.setNull(let columns), .rows(let count)):
-            return String(format: String(localized: "Sets %@ to NULL in %lld rows of %@"), list(columns), count, table)
+            return String.localizedStringWithFormat(String(localized: "Sets %@ to NULL in %lld rows of %@"), list(columns), count, table)
         case (.setNull(let columns), .unknown):
             return String(format: String(localized: "Sets %@ to NULL in rows of %@ (not counted)"), list(columns), table)
         case (.setDefault(let columns), .rows(1)):
             return String(format: String(localized: "Sets %@ to its default in 1 row of %@"), list(columns), table)
         case (.setDefault(let columns), .rows(let count)):
-            return String(format: String(localized: "Sets %@ to its default in %lld rows of %@"), list(columns), count, table)
+            return String.localizedStringWithFormat(String(localized: "Sets %@ to its default in %lld rows of %@"), list(columns), count, table)
         case (.setDefault(let columns), .unknown):
             return String(format: String(localized: "Sets %@ to its default in rows of %@ (not counted)"), list(columns), table)
         case (.block, .rows(1)):
             return String(format: String(localized: "1 row in %@ blocks the delete"), table)
         case (.block, .rows(let count)):
-            return String(format: String(localized: "%lld rows in %@ block the delete"), count, table)
+            return String.localizedStringWithFormat(String(localized: "%lld rows in %@ block the delete"), count, table)
         case (.block, .unknown):
             return String(format: String(localized: "Rows in %@ may block the delete (not counted)"), table)
         }

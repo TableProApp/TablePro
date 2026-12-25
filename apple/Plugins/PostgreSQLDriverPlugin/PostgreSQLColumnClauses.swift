@@ -11,16 +11,195 @@ import Foundation
 import TableProPluginKit
 
 nonisolated enum PostgreSQLColumnClauses {
-    /// `ddlSpelling` first, because it is the one spelling that names the type's schema and keeps its
-    /// modifier: `dataType` says `geometry` for `public.geometry(Point,4326)` and `ENUM` for an enum,
-    /// and PostgreSQL rejects both under a `search_path` that is only the target schema.
-    ///
-    /// The serial rewrite runs on whichever spelling was chosen, so a `bigint` read from the catalog
-    /// becomes `BIGSERIAL` exactly as a `BIGINT` typed into the structure editor does.
-    static func type(for column: PluginColumnDefinition) -> String {
+    // `ddlSpelling` first: it names the type's schema and keeps its modifier, where `dataType` says `geometry` or
+    // `ENUM`. The serial rewrite runs on either, so a catalog `bigint` becomes `BIGSERIAL` as a typed `BIGINT` does.
+    static func type(for column: PluginColumnDefinition, hasIdentityColumns: Bool = true) -> String {
         let declared = column.ddlSpelling ?? column.dataType
-        guard column.autoIncrement else { return declared }
-        return bigIntegerSpellings.contains(declared.uppercased()) ? "BIGSERIAL" : "SERIAL"
+        guard column.autoIncrement, identityKind(of: column, hasIdentityColumns: hasIdentityColumns) == nil else {
+            return declared
+        }
+        let spelling = declared.uppercased()
+        return bigIntegerSpellings.contains(spelling) || isNumeric(spelling) ? "BIGSERIAL" : "SERIAL"
+    }
+
+    // A sequence counts in bigint, so a NUMERIC key, such as one from Oracle's NUMBER, keeps that range.
+    private static func isNumeric(_ spelling: String) -> Bool {
+        ["NUMERIC", "DECIMAL", "NUMBER"].contains { spelling == $0 || spelling.hasPrefix($0 + "(") }
+    }
+
+    // Nil for a serial: an auto-increment column with no kind read, any one on a server before 10, which has no
+    // identity columns, and one whose type is not an integer, such as Oracle's NUMBER, which an identity refuses.
+    static func identityKind(of column: PluginColumnDefinition, hasIdentityColumns: Bool = true) -> IdentityKind? {
+        guard column.autoIncrement, hasIdentityColumns,
+              identityTypeSpellings.contains((column.ddlSpelling ?? column.dataType).uppercased()) else { return nil }
+        return column.identity?.kind
+    }
+
+    static func identityClause(for column: PluginColumnDefinition, hasIdentityColumns: Bool = true) -> String? {
+        guard let kind = identityKind(of: column, hasIdentityColumns: hasIdentityColumns) else { return nil }
+        let clause = "GENERATED \(kind.rawValue) AS IDENTITY"
+        guard let options = identityOptions(column.identity) else { return clause }
+        return "\(clause) (\(options))"
+    }
+
+    // MINVALUE and MAXVALUE are not carried, so the sequence takes its direction's defaults, and those refuse a START
+    // below 1 going up or above -1 going down.
+    static func identityOptions(_ identity: PluginIdentityOptions?) -> String? {
+        guard let increment = number(identity?.increment), increment != 0 else { return nil }
+        guard let seed = number(identity?.seed), increment > 0 ? seed >= 1 : seed <= -1 else {
+            return "INCREMENT BY \(increment)"
+        }
+        return "START WITH \(seed) INCREMENT BY \(increment)"
+    }
+
+    // A sequence holds a bigint, so a number past Int64 is one PostgreSQL refuses, and an empty one was not read.
+    private static func number(_ text: String?) -> Int64? {
+        text.flatMap { Int64($0.trimmingCharacters(in: .whitespaces)) }
+    }
+
+    // Before the column's other changes: an identity column refuses DROP NOT NULL, SET DEFAULT and a non-integer type.
+    // A new column that is still auto-increment, with no kind read, keeps the identity.
+    static func identityRemoval(old: PluginColumnDefinition, new: PluginColumnDefinition) -> String? {
+        guard identityKind(of: old) != nil, !new.autoIncrement else { return nil }
+        return "DROP IDENTITY IF EXISTS"
+    }
+
+    // After them, since ADD GENERATED needs the column NOT NULL and without a default.
+    static func identityChange(
+        old: PluginColumnDefinition,
+        new: PluginColumnDefinition,
+        hasIdentityColumns: Bool = true
+    ) -> String? {
+        guard let kind = identityKind(of: new, hasIdentityColumns: hasIdentityColumns) else { return nil }
+        guard let oldKind = identityKind(of: old) else {
+            return identityClause(for: new).map { "ADD \($0)" }
+        }
+        var clauses: [String] = []
+        if kind != oldKind {
+            clauses.append("SET GENERATED \(kind.rawValue)")
+        }
+        // A seed or an increment one side did not read says nothing.
+        if let increment = number(new.identity?.increment), let oldIncrement = number(old.identity?.increment),
+           increment != 0, increment != oldIncrement {
+            clauses.append("SET INCREMENT BY \(increment)")
+        }
+        if let seed = number(new.identity?.seed), let oldSeed = number(old.identity?.seed), seed != oldSeed {
+            clauses.append("SET START WITH \(seed)")
+        }
+        return clauses.isEmpty ? nil : clauses.joined(separator: " ")
+    }
+
+    // Past the largest key the table's own rows hold within the sequence's bounds and direction, and only when the next
+    // value would reach it, so a pending RESTART or a sequence already further keeps its place. A cycling sequence wraps
+    // past any key and is left alone. A partitioned table's rows sit in its partitions; an inheritance child's are its
+    // own. The names resolve on the session's path, and the rest runs on pg_catalog alone. The identity's sequence comes
+    // before a serial's the column still owns, which `pg_get_serial_sequence` can answer with instead.
+    static func identityRestart(qualifiedTable: String, column: String) -> String {
+        let tableLiteral = PostgreSQLObjectQueries.quoteLiteral(qualifiedTable)
+        let columnLiteral = PostgreSQLObjectQueries.quoteLiteral(column)
+        let body = [
+            "DECLARE",
+            "  tp_saved pg_catalog.text := pg_catalog.current_setting('search_path');",
+            "  tp_table pg_catalog.oid := \(tableLiteral)::pg_catalog.regclass;",
+            "  tp_seq pg_catalog.regclass;",
+            "  tp_kind pg_catalog.\"char\";",
+            "  tp_increment pg_catalog.numeric;",
+            "  tp_min pg_catalog.numeric;",
+            "  tp_max pg_catalog.numeric;",
+            "  tp_cycles pg_catalog.bool;",
+            "  tp_last pg_catalog.numeric;",
+            "  tp_called pg_catalog.bool;",
+            "  tp_key pg_catalog.numeric;",
+            "  tp_rls pg_catalog.text;",
+            "BEGIN",
+            "  PERFORM pg_catalog.set_config('search_path', 'pg_catalog', true);",
+            // A policy that would hide keys from the owner fails the read instead of seeding below them. The setting
+            // arrived in 9.5, and an Object Copy restart also runs on older servers.
+            "  IF pg_catalog.current_setting('server_version_num')::int >= 90500 THEN",
+            "    tp_rls := pg_catalog.current_setting('row_security');",
+            "    PERFORM pg_catalog.set_config('row_security', 'off', true);",
+            "  END IF;",
+            ownedSequenceLookup(column: columnLiteral, kinds: "'i', 'a'", into: "tp_seq"),
+            "  IF tp_seq IS NOT NULL THEN",
+            "    SELECT relkind INTO tp_kind FROM pg_class WHERE oid = tp_table;",
+            "    IF pg_catalog.current_setting('server_version_num')::int >= 100000 THEN",
+            "      EXECUTE 'SELECT seqincrement, seqmin, seqmax, seqcycle FROM pg_sequence WHERE seqrelid = $1'",
+            "        INTO tp_increment, tp_min, tp_max, tp_cycles USING tp_seq;",
+            "    ELSE",
+            "      EXECUTE pg_catalog.format('SELECT increment_by, min_value, max_value, is_cycled FROM %s', tp_seq)",
+            "        INTO tp_increment, tp_min, tp_max, tp_cycles;",
+            "    END IF;",
+            "    IF NOT tp_cycles THEN",
+            "      EXECUTE pg_catalog.format('SELECT last_value, is_called FROM %s', tp_seq) INTO tp_last, tp_called;",
+            "      EXECUTE pg_catalog.format('SELECT %s(%I)::numeric FROM %s%s WHERE %I BETWEEN $1 AND $2',",
+            "          CASE WHEN tp_increment > 0 THEN 'max' ELSE 'min' END, \(columnLiteral),",
+            "          CASE WHEN tp_kind = 'p' THEN '' ELSE 'ONLY ' END, tp_table::regclass, \(columnLiteral))",
+            "        INTO tp_key USING tp_min::pg_catalog.int8, tp_max::pg_catalog.int8;",
+            "      IF tp_called THEN",
+            "        tp_last := tp_last + tp_increment;",
+            "      END IF;",
+            "      IF tp_key IS NOT NULL",
+            "          AND ((tp_increment > 0 AND tp_key >= tp_last) OR (tp_increment < 0 AND tp_key <= tp_last)) THEN",
+            "        PERFORM pg_catalog.setval(tp_seq, tp_key::bigint, true);",
+            "      END IF;",
+            "    END IF;",
+            "  END IF;",
+            "  IF tp_rls IS NOT NULL THEN",
+            "    PERFORM pg_catalog.set_config('row_security', tp_rls, true);",
+            "  END IF;",
+            "  PERFORM pg_catalog.set_config('search_path', tp_saved, true);",
+            "END"
+        ].joined(separator: "\n")
+        return doBlock(body)
+    }
+
+    // After ADD GENERATED over a serial the column owns two sequences, and `pg_get_serial_sequence` answers with the old
+    // one. Each sequence the column owns as a serial is disowned, never dropped: code can call it by name, as with
+    // `currval('orders_id_seq')`, and no catalog row shows that.
+    static func serialSequenceRelease(qualifiedTable: String, column: String) -> String {
+        let tableLiteral = PostgreSQLObjectQueries.quoteLiteral(qualifiedTable)
+        let columnLiteral = PostgreSQLObjectQueries.quoteLiteral(column)
+        let body = [
+            "DECLARE",
+            "  tp_saved pg_catalog.text := pg_catalog.current_setting('search_path');",
+            "  tp_table pg_catalog.oid := \(tableLiteral)::pg_catalog.regclass;",
+            "  tp_seq pg_catalog.regclass;",
+            "BEGIN",
+            "  PERFORM pg_catalog.set_config('search_path', 'pg_catalog', true);",
+            "  FOR tp_seq IN SELECT d.objid::regclass FROM pg_depend d",
+            "    JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid",
+            "    JOIN pg_class s ON s.oid = d.objid",
+            "    WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass",
+            "      AND d.refobjid = tp_table AND a.attname = \(columnLiteral) AND s.relkind = 'S' AND d.deptype = 'a'",
+            "  LOOP",
+            "    EXECUTE pg_catalog.format('ALTER SEQUENCE %s OWNED BY NONE', tp_seq);",
+            "  END LOOP;",
+            "  PERFORM pg_catalog.set_config('search_path', tp_saved, true);",
+            "END"
+        ].joined(separator: "\n")
+        return doBlock(body)
+    }
+
+    // The sequence `tp_table`'s column depends on as its identity ('i') or its owned serial ('a'), the first of `kinds`.
+    private static func ownedSequenceLookup(column: String, kinds: String, into variable: String) -> String {
+        [
+            "  SELECT d.objid::regclass INTO \(variable) FROM pg_depend d",
+            "    JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid",
+            "    JOIN pg_class s ON s.oid = d.objid",
+            "    WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass",
+            "      AND d.refobjid = tp_table AND a.attname = \(column) AND s.relkind = 'S' AND d.deptype IN (\(kinds))",
+            "    ORDER BY d.deptype = 'i' DESC LIMIT 1;",
+        ].joined(separator: "\n")
+    }
+
+    private static func doBlock(_ body: String) -> String {
+        var tag = "$tablepro$"
+        var attempt = 0
+        while body.contains(tag) {
+            attempt += 1
+            tag = "$tablepro\(attempt)$"
+        }
+        return "DO \(tag)\n\(body)\n\(tag)"
     }
 
     /// The same choice for `ALTER COLUMN ... TYPE`, which takes no serial pseudo-type: a serial column
@@ -67,6 +246,7 @@ nonisolated enum PostgreSQLColumnClauses {
     }
 
     private static let bigIntegerSpellings: Set<String> = ["BIGINT", "INT8"]
+    private static let identityTypeSpellings: Set<String> = ["SMALLINT", "INT2", "INTEGER", "INT", "INT4", "BIGINT", "INT8"]
 
     /// Every spelling PostgreSQL's grammar gives `text`, `varchar` and `bpchar`, with any modifier and
     /// array bounds after it. Measured on PostgreSQL 17.11, each takes `COLLATE pg_catalog."C"`.

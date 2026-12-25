@@ -22,15 +22,28 @@ struct JumpHostsSection: View {
             } header: {
                 Text("Jump Hosts")
             } footer: {
-                Text("Jump hosts are connected in order before reaching the SSH server above.")
+                FormSectionFooter(
+                    failure: unreadableKeysMessage,
+                    note: Text("Jump hosts are connected in order before reaching the SSH server above.")
+                )
             }
         } else if !viewModel.jumpHosts.isEmpty {
-            Section("Jump Hosts") {
+            Section {
                 ForEach(viewModel.jumpHosts) { hop in
                     link(to: hop)
                 }
+            } header: {
+                Text("Jump Hosts")
+            } footer: {
+                FormSectionFooter(failure: unreadableKeysMessage)
             }
         }
+    }
+
+    // With no jump host of its own here, the Mac's route section says it.
+    private var unreadableKeysMessage: String? {
+        guard viewModel.jumpHostCredentialsUnreadable, !viewModel.jumpHosts.isEmpty else { return nil }
+        return ConnectionFormViewModel.jumpHostKeysUnreadableMessage
     }
 
     private func link(to hop: JumpHostDraft) -> some View {

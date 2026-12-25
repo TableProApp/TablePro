@@ -40,7 +40,7 @@ struct SavedQueriesSheet: View {
             Button("Try Again") {
                 appState.savedQueries.retryLoadIfFailed()
             }
-            .buttonStyle(.borderedProminent)
+            .mainActionButton()
         }
         .navigationTitle("Saved Queries")
         .navigationBarTitleDisplayMode(.inline)

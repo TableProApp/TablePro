@@ -11,16 +11,16 @@ struct SSHServerFields: View {
     // Revealing a secret the Keychain handed over asks for authentication first.
     var savedSecrets: Set<SSHSecret> = []
 
+    @State private var selectedJumpHosts: Set<UUID> = []
+    @FocusState private var jumpHostFocus: JumpHostFocus?
+
     var body: some View {
         serverSection
         authenticationSection
         if draft.authMethod.supportsTwoFactorAuthentication {
             twoFactorSection
         }
-        jumpHostsSection
-        ForEach(draft.jumpHosts) { hop in
-            jumpHostSection(hop)
-        }
+        jumpHostSections
     }
 
     private var serverSection: some View {
@@ -179,81 +179,32 @@ struct SSHServerFields: View {
         }
     }
 
-    private var jumpHostsSection: some View {
-        Section {
-            SettingsHelpRow(
-                "Jump hosts are connected in order before reaching the SSH server above. Only key and agent auth are supported for jumps."
-            )
-        } header: {
-            Text("Jump Hosts")
-        } footer: {
-            SettingsSectionActions {
-                Button(String(localized: "Add Jump Host")) {
-                    withMotion { draft.addJumpHost() }
-                }
-                .accessibilityIdentifier("\(identifierPrefix)-add-jump-host")
-            }
-        }
-    }
-
-    private func jumpHostSection(_ hop: SSHJumpHost) -> some View {
-        let position = draft.jumpHosts.firstIndex { $0.id == hop.id } ?? 0
-        let binding = $draft.jumpHosts.element(hop)
-        let identifier = "\(identifierPrefix)-jump-host-\(position + 1)"
-        return Section(String(format: String(localized: "Jump Host %lld"), Int64(position + 1))) {
-            TextField(String(localized: "Host"), text: binding.host, prompt: Text(verbatim: "bastion.example.com"))
-                .accessibilityIdentifier("\(identifier)-host")
-            TextField(String(localized: "Port"), text: Self.portText(binding.port), prompt: Text(verbatim: "22"))
-                .accessibilityIdentifier("\(identifier)-port")
-            TextField(String(localized: "Username"), text: binding.username, prompt: Text(verbatim: "admin"))
-                .accessibilityIdentifier("\(identifier)-username")
-            Picker(String(localized: "Authentication"), selection: binding.authMethod) {
-                ForEach(SSHJumpAuthMethod.allCases) { method in
-                    Text(method.displayName).tag(method)
-                }
-            }
-            if hop.authMethod == .privateKey {
-                keyFileRow(
-                    title: String(localized: "Key File"),
-                    subtitle: nil,
-                    path: binding.privateKeyPath,
-                    prompt: "~/.ssh/id_rsa",
-                    panelMessage: String(localized: "Choose a private key file"),
-                    identifier: "\(identifier)-key-file"
-                )
-            }
-            HStack(spacing: 8) {
-                Button {
-                    withMotion { draft.moveJumpHost(id: hop.id, by: -1) }
-                } label: {
-                    Label(String(localized: "Move Up"), systemImage: "chevron.up")
-                        .labelStyle(.iconOnly)
-                }
-                .help(String(localized: "Move Up"))
-                .disabled(position == 0)
-                Button {
-                    withMotion { draft.moveJumpHost(id: hop.id, by: 1) }
-                } label: {
-                    Label(String(localized: "Move Down"), systemImage: "chevron.down")
-                        .labelStyle(.iconOnly)
-                }
-                .help(String(localized: "Move Down"))
-                .disabled(position == draft.jumpHosts.count - 1)
-                Spacer()
-                Button(String(localized: "Remove Jump Host"), role: .destructive) {
-                    withMotion { draft.removeJumpHost(id: hop.id) }
-                }
-                .accessibilityIdentifier("\(identifier)-remove")
-            }
-            .buttonStyle(.bordered)
-        }
-    }
-
-    private static func portText(_ port: Binding<Int?>) -> Binding<String> {
-        Binding(
-            get: { port.wrappedValue.map(String.init) ?? "" },
-            set: { port.wrappedValue = Int($0.trimmingCharacters(in: .whitespaces)) }
+    private var jumpHostSections: some View {
+        JumpHostSections(
+            hops: draft.jumpHosts,
+            selection: $selectedJumpHosts,
+            focus: $jumpHostFocus,
+            identifier: "\(identifierPrefix)-jump-hosts",
+            hop: { $draft.jumpHosts.element($0) },
+            onAdd: addJumpHost,
+            onRemove: { ids in withMotion { draft.removeJumpHosts(ids) } },
+            onMove: { source, destination in
+                withMotion { draft.moveJumpHosts(fromOffsets: source, toOffset: destination) }
+            },
+            chooseKeyFile: { onChoose in
+                Self.chooseKeyFile(message: String(localized: "Choose a private key file"), onSelect: onChoose)
+            },
+            hostRow: { _ in EmptyModifier() }
         )
+    }
+
+    // The new hop's fields are on screen a turn later, and take the keyboard then.
+    private func addJumpHost() {
+        var added = UUID()
+        withMotion { added = draft.addJumpHost() }
+        selectedJumpHosts = [added]
+        let focus = JumpHostFocus(hop: added, field: .host)
+        DispatchQueue.main.async { jumpHostFocus = focus }
     }
 
     private func keyFileRow(
@@ -283,7 +234,7 @@ struct SSHServerFields: View {
     }
 
     // A sheet on the window that asked, so the panel cannot slip behind it.
-    private static func chooseKeyFile(message: String, onSelect: @escaping (String) -> Void) {
+    private static func chooseKeyFile(message: String, onSelect: @escaping @MainActor (String) -> Void) {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false

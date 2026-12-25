@@ -89,6 +89,7 @@ enum QueryPlanPresentation {
 
 struct QueryPlanResultView: View {
     let rawText: String
+    let databaseType: DatabaseType
     let executionTime: TimeInterval?
     let plan: QueryPlan?
     let planContext: QueryPlanContext?
@@ -97,7 +98,6 @@ struct QueryPlanResultView: View {
     let onAnalyze: ((ExplainVariant) -> Void)?
     let onSelectStep: (() -> Void)?
 
-    @AppStorage(CodeTextSize.key, store: AppStorageEnvironment.shared.defaults) private var fontSize = CodeTextSize.defaultSize
     @AppStorage(PreferenceKeys.queryPlanBarMetric.name) private var storedBarMetric: String = ""
     @ObservedObject var tabState: QueryPlanTabState
     @ObservedObject var planState: QueryPlanViewState
@@ -112,6 +112,7 @@ struct QueryPlanResultView: View {
 
     init(
         rawText: String,
+        databaseType: DatabaseType,
         executionTime: TimeInterval?,
         plan: QueryPlan?,
         planContext: QueryPlanContext? = nil,
@@ -123,6 +124,7 @@ struct QueryPlanResultView: View {
         planState: QueryPlanViewState
     ) {
         self.rawText = rawText
+        self.databaseType = databaseType
         self.executionTime = executionTime
         self.plan = plan
         self.planContext = planContext
@@ -184,8 +186,13 @@ struct QueryPlanResultView: View {
 
         case (_, .rawOnly(let text)):
             VStack(spacing: 0) {
-                unparsedBanner
-                DDLTextView(ddl: text, fontSize: $fontSize)
+                NoticeBar(
+                    severity: .info,
+                    message: QueryPlanLabels.unreadablePlan,
+                    detail: String(localized: "The database's own output shows instead.")
+                )
+                Divider()
+                rawViewer(text)
             }
 
         case (.diagram, .parsed(let plan)):
@@ -193,24 +200,15 @@ struct QueryPlanResultView: View {
         case (.tree, .parsed(let plan)):
             QueryPlanTreeView(plan: plan, metric: barMetric, selectedNodeId: $planState.selectedNodeId)
         case (.raw, .parsed):
-            DDLTextView(ddl: rawText, fontSize: $fontSize)
+            rawViewer(rawText)
         case (.compare, .parsed):
             QueryPlanComparisonView(model: comparison)
         }
     }
 
-    private var unparsedBanner: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "info.circle")
-                .foregroundStyle(.secondary)
-            Text(String(localized: "This plan could not be read as a tree. Showing the raw output."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer()
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .paneBarBackground(Color(nsColor: .controlBackgroundColor))
+    // Lines stay unwrapped: a text plan draws its tree with leading spaces.
+    private func rawViewer(_ text: String) -> some View {
+        CodeViewer(text, databaseType: databaseType, layout: .source, accessibilityIdentifier: "query-plan-raw")
     }
 
     // MARK: - Toolbar
@@ -281,6 +279,7 @@ struct QueryPlanResultView: View {
                     comparison.setPinned(!selected.isPinned, snapshotId: selected.id)
                 } label: {
                     Image(systemName: selected.isPinned ? "pin.fill" : "pin")
+                        .iconControlArea()
                 }
                 .buttonStyle(.borderless)
                 .controlSize(.small)
@@ -369,13 +368,13 @@ struct QueryPlanResultView: View {
                     .accessibilityIdentifier("query-plan-total-cost")
                 }
                 if includesTimings, let planTime = plan.planningTime {
-                    summaryText(String(format: String(localized: "Planning: %.3fms"), planTime))
+                    summaryText(String(format: String(localized: "Planning: %@"), QueryPlanLabels.milliseconds(planTime)))
                 }
                 if includesTimings, let execTime = plan.executionTime {
-                    summaryText(String(format: String(localized: "Execution: %.3fms"), execTime))
+                    summaryText(String(format: String(localized: "Execution: %@"), QueryPlanLabels.milliseconds(execTime)))
                 }
             } else if let executionTime {
-                summaryText(formattedDuration(executionTime))
+                summaryText(QueryDurationFormatter.string(from: executionTime))
             }
         }
     }
@@ -391,15 +390,5 @@ struct QueryPlanResultView: View {
     private func copyText() {
         ClipboardService.shared.writeText(rawText)
         AccessibilityAnnouncement.post(String(localized: "Copied to clipboard"))
-    }
-
-    private func formattedDuration(_ duration: TimeInterval) -> String {
-        if duration < 0.001 {
-            return "<1ms"
-        } else if duration < 1.0 {
-            return String(format: "%.0fms", duration * 1_000)
-        } else {
-            return String(format: "%.2fs", duration)
-        }
     }
 }

@@ -8,36 +8,59 @@ import TableProPluginKit
 
 // MARK: - Export Mode
 
-// `scope` is the container the named tables live in, since `orders` exists in every schema and database. Nil where no
-// one container holds them all, which falls back to the current one. Names are kept by their bytes: a server keeps
-// apart two spellings String equates.
+// `scope` is the container the table lives in, since `orders` exists in every schema and database. Nil means the
+// current one. The name is kept by its bytes: a server keeps apart two spellings String equates.
+struct PreselectedTable: Hashable {
+    let name: CatalogName
+    let scope: DatabaseContainerRef?
+}
+
+// Looked up once per listed object, so a selection of thousands is keyed by name rather than scanned.
+struct PreselectedTables: Equatable {
+    let scopesByName: [CatalogName: Set<DatabaseContainerRef?>]
+    let scopes: Set<DatabaseContainerRef>
+
+    init(_ tables: Set<PreselectedTable>) {
+        scopesByName = Dictionary(grouping: tables, by: \.name).mapValues { Set($0.map(\.scope)) }
+        scopes = Set(tables.compactMap(\.scope))
+    }
+}
+
 enum ExportPreselection: Equatable {
-    case tables(names: Set<CatalogName>, scope: DatabaseContainerRef?)
+    case tables(PreselectedTables)
     case containers([DatabaseContainerRef])
+
+    static func tables(names: Set<CatalogName>, scope: DatabaseContainerRef?) -> ExportPreselection {
+        .tables(PreselectedTables(Set(names.map { PreselectedTable(name: $0, scope: scope) })))
+    }
 
     // An engine that groups by database draws no schema rows, and several of those still report a schema per table,
     // so a schema-shaped scope would match nothing there.
     static func scope(
         for ref: DatabaseTreeTableRef,
-        grouping: GroupingStrategy
+        grouping: GroupingStrategy,
+        browsedSchema: String? = nil
     ) -> DatabaseContainerRef? {
-        guard grouping != .byDatabase, let schema = ref.qualifyingSchema else {
-            return ref.database.map { .database($0) }
+        // A row that names no schema is the browsed one's: its database would cover the copy in every schema.
+        if grouping != .byDatabase, let schema = ref.qualifyingSchema ?? browsedSchema?.nilIfEmpty {
+            return .schema(database: ref.database, schema: schema)
         }
-        return .schema(database: ref.database, schema: schema)
+        guard grouping != .bySchema, grouping != .hierarchicalSchema else { return nil }
+        return ref.database.map { .database($0) }
     }
 
-    // A scope only when every row agrees on one, the rule `scopedDatabase` applies to containers.
+    // Each row keeps its own scope, so `sales.orders` and `audit.orders` stay two tables.
     static func tables(
         fromSidebarSelection refs: Set<DatabaseTreeTableRef>,
-        grouping: GroupingStrategy
+        grouping: GroupingStrategy,
+        browsedSchema: String? = nil
     ) -> ExportPreselection {
-        let names = Set(refs.map { CatalogName($0.table.name) })
-        let scopes = refs.map { scope(for: $0, grouping: grouping) }
-        guard let first = scopes.first, scopes.allSatisfy({ $0 == first }) else {
-            return .tables(names: names, scope: nil)
-        }
-        return .tables(names: names, scope: first)
+        .tables(PreselectedTables(Set(refs.map { ref in
+            PreselectedTable(
+                name: CatalogName(ref.table.name),
+                scope: scope(for: ref, grouping: grouping, browsedSchema: browsedSchema)
+            )
+        })))
     }
 
     // `container` is the listed ref, not its bare name: a database name matched against schema names selected nothing
@@ -50,24 +73,27 @@ enum ExportPreselection: Equatable {
         isCurrentContainer: Bool
     ) -> Bool {
         switch self {
-        case .tables(let names, let scope):
+        case .tables(let tables):
             guard kind == .table || kind == .view || kind == .materializedView || kind == .foreignTable
                 || kind == .sequence else {
                 return false
             }
-            guard names.contains(CatalogName(object)) else { return false }
+            guard let scopes = tables.scopesByName[CatalogName(object)] else { return false }
             // `isCurrentContainer` comes from the engine's default schema name, "" on engines that hang tables off
             // schemas, so only a named scope answers there.
-            guard let scope else { return isCurrentContainer }
-            return scope.covers(container)
+            return scopes.contains(container)
+                || scopes.contains(.database(container.database ?? ""))
+                || (isCurrentContainer && scopes.contains(nil))
         case .containers(let refs):
             return refs.contains { $0.covers(container) }
         }
     }
 
     var singleTableName: String? {
-        guard case .tables(let names, _) = self, names.count == 1 else { return nil }
-        return names.first?.text
+        guard case .tables(let tables) = self, tables.scopesByName.count == 1,
+              let (name, scopes) = tables.scopesByName.first, scopes.count == 1
+        else { return nil }
+        return name.text
     }
 
     // A file-based engine's database is a path: `/path/to/shop.sqlite` exports as `shop.csv`.
@@ -87,15 +113,14 @@ enum ExportPreselection: Equatable {
     }
 
     // Only a scoped table preselection limits the containers it reaches.
-    func scope(covers container: DatabaseContainerRef) -> Bool {
-        guard case .tables(_, let scope) = self, let scope else { return true }
-        return scope.covers(container)
+    func everyScopeCovers(_ container: DatabaseContainerRef) -> Bool {
+        tableScopes.allSatisfy { $0.covers(container) }
     }
 
-    // The schema the dialog opens expanded: a ticked row inside a collapsed section reads as nothing selected.
-    var scopedSchema: String? {
-        guard case .tables(_, let scope) = self, scope?.kind == .schema else { return nil }
-        return scope?.schema
+    // The containers the dialog opens expanded: a ticked row inside a collapsed section reads as nothing selected.
+    var tableScopes: Set<DatabaseContainerRef> {
+        guard case .tables(let tables) = self else { return [] }
+        return tables.scopes
     }
 
     var containerNames: [String] {

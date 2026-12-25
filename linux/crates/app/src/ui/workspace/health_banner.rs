@@ -50,8 +50,8 @@ impl WorkspaceModel {
             return;
         };
         let (label, action) = match banner_button(review.as_ref()) {
-            BannerButton::Retry => (crate::i18n::gettext("Retry"), "win.reconnect".to_owned()),
-            BannerButton::ReviewKey => (crate::i18n::gettext("Review Key…"), format!("win.{REVIEW_HOST_KEY}")),
+            BannerButton::Retry => (crate::i18n::gettext("_Try Again"), "win.reconnect".to_owned()),
+            BannerButton::ReviewKey => (crate::i18n::gettext("_Review Key…"), format!("win.{REVIEW_HOST_KEY}")),
         };
         let news = !self.reconnect_banner.is_revealed() || self.reconnect_banner.title() != title;
         self.reconnect_banner.set_title(&title);
@@ -263,17 +263,17 @@ fn host_key_banner_text(failure: &HostKeyFailure) -> String {
 fn failed_banner_text(cause: FailureCause) -> String {
     match cause {
         FailureCause::Authentication => {
-            crate::i18n::gettext("The server refused the login. Retry to enter the password again.")
+            crate::i18n::gettext("The server refused the login. Try again to enter the password.")
         }
-        FailureCause::Tls => crate::i18n::gettext("The secure connection failed. Check the connection's TLS settings."),
+        FailureCause::Tls => crate::i18n::gettext("The secure connection failed. Check the connection’s TLS settings."),
         FailureCause::Configuration => {
-            crate::i18n::gettext("The connection settings no longer work. Check them and retry.")
+            crate::i18n::gettext("The connection settings no longer work. Check them and try again.")
         }
-        FailureCause::HostKeyUnknown => crate::i18n::gettext("The SSH server's host key is not trusted yet."),
+        FailureCause::HostKeyUnknown => crate::i18n::gettext("The SSH server’s host key is not trusted yet."),
         FailureCause::HostKeyChanged => crate::i18n::gettext(
-            "The SSH server's host key changed. Check with its administrator before connecting again.",
+            "The SSH server’s host key changed. Check with its administrator before connecting again.",
         ),
-        FailureCause::HostKeyRevoked => crate::i18n::gettext("The SSH server's host key was revoked."),
+        FailureCause::HostKeyRevoked => crate::i18n::gettext("The SSH server’s host key was revoked."),
     }
 }
 
@@ -470,7 +470,7 @@ mod tests {
     fn banner_offers_review_for_host_key_failure() {
         let test = parked("ReviewOffered", vec![asks("bastion", FINGERPRINT)], None);
 
-        let banner = wait_for_button(&test, "Review Key…");
+        let banner = wait_for_button(&test, "_Review Key…");
 
         assert!(banner.title().contains("bastion"), "{}", banner.title());
         assert_eq!(
@@ -484,7 +484,7 @@ mod tests {
     fn the_banner_is_said_when_it_shows() {
         let test = parked("BannerSaid", vec![asks("bastion", FINGERPRINT)], None);
 
-        let banner = wait_for_button(&test, "Review Key…");
+        let banner = wait_for_button(&test, "_Review Key…");
 
         assert_eq!(
             crate::ui::a11y::announced_in(&banner).last(),
@@ -499,7 +499,7 @@ mod tests {
             vec![asks("bastion", FINGERPRINT), asks("bastion", FINGERPRINT)],
             None,
         );
-        wait_for_button(&test, "Review Key…");
+        wait_for_button(&test, "_Review Key…");
 
         review_and_answer(&test, "trust");
 
@@ -519,7 +519,7 @@ mod tests {
     #[gtk4::test]
     fn dismiss_keeps_session_parked() {
         let test = parked("ReviewDismiss", vec![asks("bastion", FINGERPRINT)], None);
-        wait_for_button(&test, "Review Key…");
+        wait_for_button(&test, "_Review Key…");
 
         review_and_answer(&test, "cancel");
         std::thread::sleep(Duration::from_millis(200));
@@ -548,7 +548,7 @@ mod tests {
             },
         ))));
         let test = parked("ReviewRetry", vec![strict, FakeEstablish::Connect(healthy())], None);
-        wait_for_button(&test, "Review Key…");
+        wait_for_button(&test, "_Review Key…");
 
         review_and_answer(&test, "retry");
 
@@ -564,11 +564,11 @@ mod tests {
         let test = parked("RejectionText", vec![refused], None);
 
         // The banner follows the session's health after it changes, and offers
-        // Retry while reconnecting too, so the button alone can come too early.
+        // Try Again while reconnecting too, so the button alone can come too early.
         let banner = banner(&test);
         wait_until(WAIT, || banner.title().contains("no pg_hba.conf entry"))
             .unwrap_or_else(|_| panic!("the banner said {}", banner.title()));
-        assert_eq!(banner.button_label().as_deref(), Some("Retry"));
+        assert_eq!(banner.button_label().as_deref(), Some("_Try Again"));
     }
 
     /// A database dropped under the session parks it rather than
@@ -592,7 +592,7 @@ mod tests {
         let refused = FakeEstablish::Fail(ConnectError::Driver(DriverError::auth(None)));
         let test = parked("ReviewAuth", vec![refused], None);
 
-        let banner = wait_for_button(&test, "Retry");
+        let banner = wait_for_button(&test, "_Try Again");
 
         assert_eq!(banner.action_name().as_deref(), Some("win.reconnect"));
         assert!(!review_enabled(&test));
@@ -683,7 +683,7 @@ mod tests {
             Some(resolving_ssh(dir.path(), &known_hosts)),
             Some(tunnel()),
         );
-        let banner = wait_for_button(&test, "Review Key…");
+        let banner = wait_for_button(&test, "_Review Key…");
         assert!(banner.title().contains("does not match"), "{}", banner.title());
 
         review_and_answer(&test, "replace");
@@ -716,7 +716,7 @@ mod tests {
             Some(ssh),
             Some(tunnel()),
         );
-        wait_for_button(&test, "Review Key…");
+        wait_for_button(&test, "_Review Key…");
         review_and_answer(&test, "replace");
         drain_main_context();
 
@@ -754,7 +754,7 @@ mod tests {
                 Some(resolving_ssh(dir.path(), &known_hosts)),
                 Some(tunnel()),
             );
-            wait_for_button(&test, "Review Key…");
+            wait_for_button(&test, "_Review Key…");
 
             review_and_answer(&test, "replace");
 
@@ -783,7 +783,7 @@ mod tests {
             Some(resolving_ssh(dir.path(), &known_hosts)),
             Some(tunnel()),
         );
-        wait_for_button(&test, "Review Key…");
+        wait_for_button(&test, "_Review Key…");
 
         let dialog = open_review(&test);
 
@@ -806,7 +806,7 @@ mod tests {
             vec![asks("bastion", FINGERPRINT), asks("jump", FINGERPRINT)],
             None,
         );
-        wait_for_button(&test, "Review Key…");
+        wait_for_button(&test, "_Review Key…");
 
         review_and_answer(&test, "trust");
 

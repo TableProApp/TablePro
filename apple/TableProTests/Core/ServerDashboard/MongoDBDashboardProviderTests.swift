@@ -71,7 +71,7 @@ struct MongoDBDashboardProviderTests {
         }
     }
 
-    @Test("killOp is Cancel Query, and nothing ends a MongoDB connection")
+    @Test("killOp is Stop Query, and nothing ends a MongoDB connection")
     func cancelIsKillOp() {
         let provider = MongoDBDashboardProvider()
         #expect(provider.cancelQuerySQL(processId: "31745") == "db.adminCommand({ killOp: 1, op: 31745 })")

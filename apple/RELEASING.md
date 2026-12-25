@@ -14,10 +14,10 @@ The macOS app, its registry plugins, the static libraries and the manual iOS flo
 
 ## Storage check
 
-Sparkle never downgrades, so a release never writes storage the previous stable cannot read, apart from the one exception in `.claude/rules/data-sync-storage.md`. Before beta.1, before every stable, and on a pick that touches the `.claude/rules/data-sync-storage.md` paths, list the commits on those paths and read each for a changed storage or sync format:
+Sparkle never downgrades, so a release never writes storage the previous stable cannot read, apart from the one exception in `.claude/rules/storage.md`. Before beta.1, before every stable, and on a pick that touches the paths of `.claude/rules/storage.md` or `.claude/rules/sync.md`, list the commits on those paths and read each for a changed storage or sync format:
 
 ```bash
-awk -F'"' '/^  - "/ {print ":(glob)" $2}' .claude/rules/data-sync-storage.md \
+awk -F'"' '/^  - "/ {print ":(glob)" $2}' .claude/rules/storage.md .claude/rules/sync.md \
   | xargs git log --oneline --no-merges v<previous stable>..<commit> --
 ```
 
@@ -106,7 +106,8 @@ A beta gets no `CHANGELOG.md` section: its notes are a towncrier draft of the fr
 ### Notes
 
 - `assemble` builds the section from `changelog.d/`, credits outside authors and deletes the fragments. It needs the towncrier venv (root `RELEASING.md`, Notes).
-- The lead, X.Y.0 only, is at most 6 plain lines, none starting with `#` or `- `, naming what a reader would change their behavior over. What's New, the Sparkle notes and the Telegram post then show only the lead.
+- The lead, X.Y.0 only, is at most 6 lines, naming what a reader would change their behavior over. What's New, the Sparkle notes and the Telegram post then show only the lead.
+- Each lead line is a row in What's New: `**SQL editor.** Find uses the macOS find bar. <!-- symbol: magnifyingglass -->`. The bold title ends with a period, one short sentence follows, and the comment names an SF Symbol that macOS 13 has. `notes.py` leaves the comment out everywhere else.
 
 ## Forward-port
 
@@ -121,7 +122,7 @@ gh pr merge --auto --squash
 
 - A newer open line gets the same PR from `origin/release/<line>`, with `--base release/<line>`.
 - A conflict on a fragment: `git rm` it. On `CHANGELOG.md`: keep both sections, in version order.
-- Once the release publishes, `python3 apple/scripts/release/notes.py docs X.Y.Z --ref vX.Y.Z --mdx ../tablepro-docs/changelog.mdx` goes into a `docs(changelog): vX.Y.Z` PR in TableProApp/docs, merged by hand once green.
+- Once the release publishes, `python3 apple/scripts/release/notes.py docs X.Y.Z --ref vX.Y.Z --mdx ../tablepro-docs/changelog.mdx` goes into a `docs(changelog): vX.Y.Z` PR in TableProApp/docs, merged by hand once green. A version without a lead gets one to three sentences above its **All changes** link, written by hand.
 
 ## Homebrew
 
@@ -195,8 +196,9 @@ gh workflow run withdraw.yml --ref v<newest tag> -f version=X.Y.Z
 By hand, on a Mac with the team's signing identity.
 
 1. A PR raises `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `Configs/Version-iOS.xcconfig`. The build goes up on every upload.
-2. `apple/scripts/download-libs.sh && apple/scripts/build-core.sh ios && apple/scripts/generate-project.sh ios`, then archive the `TableProMobile` scheme for Any iOS Device in Xcode. `Configs/Secrets.xcconfig` sets `POSTHOG_PROJECT_KEY` to the repository secret of that name; without it the build sends no usage data.
-3. Organizer: Distribute App to App Store Connect. App Privacy in App Store Connect lists the data types `TableProMobile/TableProMobile/PrivacyInfo.xcprivacy` declares.
-4. TestFlight: test with internal testers.
-5. Submit for App Store review, and release once approved.
-6. `git tag -s ios-vX.Y.Z -m ios-vX.Y.Z <bump commit> && git push origin ios-vX.Y.Z`. Never a `v*` tag: that starts `release.yml` and moves the PluginKit ABI baseline.
+2. When the release changes what people see, the same PR checks its three or four highlights in `TableProMobile/TableProMobile/Onboarding/FeatureHighlights.swift`: each one ships in this build, and their key is the exact new version. What's New after an update and its row in Settings > About show only for a version with an entry. A fix-only release has none.
+3. `apple/scripts/download-libs.sh && apple/scripts/build-core.sh ios && apple/scripts/generate-project.sh ios`, then archive the `TableProMobile` scheme for Any iOS Device in Xcode. `Configs/Secrets.xcconfig` sets `POSTHOG_PROJECT_KEY` to the repository secret of that name; without it the build sends no usage data.
+4. Organizer: Distribute App to App Store Connect. App Privacy in App Store Connect lists the data types `TableProMobile/TableProMobile/PrivacyInfo.xcprivacy` declares.
+5. TestFlight: test with internal testers.
+6. Submit for App Store review, and release once approved.
+7. `git tag -s ios-vX.Y.Z -m ios-vX.Y.Z <bump commit> && git push origin ios-vX.Y.Z`. Never a `v*` tag: that starts `release.yml` and moves the PluginKit ABI baseline.

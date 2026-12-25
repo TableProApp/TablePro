@@ -34,7 +34,7 @@ Rust started programs by bare name with the app's whole environment. An empty or
 - Rust has one launch boundary:
   - `Program` is an absolute path to an executable regular file, checked when it is made.
   - `command` and `tokio_command` set PATH to the login shell's, keep the environment the caller names (`Inherit::All` or `Inherit::Minimal`) and close stdin.
-  - They are the only places a `Command` is made. Clippy's `disallowed-methods` holds the code Linux compiles to it; `scripts/ci/check-rust-process-launches.py` also reads the code other platforms' `cfg` hides.
+  - They are the only places a `Command` is made. Clippy's `disallowed-methods` holds the code Linux compiles to it.
 - The FFI's `tool_environment`, `refresh_tool_environment`, `locate_tool` and `locate_tools` give an app outside Rust the PATH, `DOTNET_ROOT`, `DOTNET_ROOT_ARM64`, `DOTNET_ROOT_X64` and the tools found. No other variable crosses, since any other may hold a secret.
 - The Mac's `ShellEnvironmentService` starts the reading at launch, off the main thread. Each lookup and child PATH reads it when it runs. Plugins read PATH through PluginKit's `PluginToolEnvironment`, which the app sets on each new generation; a plugin awaits its `resolve()` before a connect looks up or starts a tool.
 - The `tablepro` command line and the MCP bridge keep the environment they inherit. A terminal or an AI client started them, and the app they open reads its own.

@@ -384,6 +384,7 @@ struct TableHealthViewModelTests {
         await viewModel.refresh()
         #expect(viewModel.loadError == "No active connection")
         #expect(viewModel.report == nil)
+        #expect(viewModel.notices.isEmpty)
         #expect(metadata.server.queries.isEmpty)
 
         metadata.leaseFails = false
@@ -403,6 +404,12 @@ struct TableHealthViewModelTests {
 
         #expect(viewModel.report?.findingCount == 1)
         #expect(viewModel.loadError != nil)
+        #expect(viewModel.notices.map(\.title) == [String(localized: "Couldn't Refresh Table Health")])
+        #expect(viewModel.notices.first?.detail == "No active connection")
+
+        metadata.leaseFails = false
+        await viewModel.refresh()
+        #expect(viewModel.notices.isEmpty)
     }
 
     @Test("A check that fails on refresh keeps its findings and its selection, under the error")
@@ -521,6 +528,33 @@ struct TableHealthViewModelTests {
         #expect(viewModel.rows.count == 2)
     }
 
+    @Test("The preview pane's button ignores the selected findings, then stops ignoring them")
+    func ignoreFollowsTheSelection() async throws {
+        let metadata = HealthMetadata()
+        metadata.server.tablesWithoutKey = ["logs", "events"]
+        let viewModel = makeViewModel(metadata)
+        await viewModel.refresh()
+        viewModel.showIgnored = true
+        let logs = try #require(row(viewModel, table: "logs"))
+        let events = try #require(row(viewModel, table: "events"))
+
+        viewModel.selection = []
+        #expect(!viewModel.isSelectionIgnored)
+
+        viewModel.selection = [logs.id]
+        #expect(!viewModel.isSelectionIgnored)
+        viewModel.setSelectionIgnored(true)
+        #expect(viewModel.isSelectionIgnored)
+        #expect(row(viewModel, table: "logs")?.status == .ignored)
+        #expect(row(viewModel, table: "events")?.status != .ignored)
+
+        viewModel.selection = [logs.id, events.id]
+        #expect(!viewModel.isSelectionIgnored, "one of the two is not ignored yet")
+        viewModel.selection = [logs.id]
+        viewModel.setSelectionIgnored(false)
+        #expect(row(viewModel, table: "logs")?.status != .ignored)
+    }
+
     @Test("When every finding is ignored the pane says how many are hidden")
     func everyFindingIgnored() async throws {
         let metadata = HealthMetadata()
@@ -546,6 +580,7 @@ struct TableHealthViewModelTests {
         #expect(viewModel.report?.findingCount == 1)
         #expect(viewModel.storeError == "The disk is full")
         #expect(viewModel.loadError == nil)
+        #expect(viewModel.notices.map(\.detail) == ["The disk is full"])
 
         history.failsWrites = false
         await viewModel.refresh()

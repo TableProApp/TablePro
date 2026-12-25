@@ -9,7 +9,12 @@ import AppKit
 internal protocol TreeOutlineCommands: AnyObject {
     var canCopySelection: Bool { get }
     func copySelection()
+    func offersOnSelection(_ command: TreeOutlineMenuCommand) -> Bool
+    func performOnSelection(_ command: TreeOutlineMenuCommand)
     func openSelectedLink() -> Bool
+    var canExpandRows: Bool { get }
+    func expandAllRows()
+    func collapseAllRows()
     func fieldEditorMenu(forRow row: Int, hasTextSelection: Bool) -> NSMenu?
 }
 
@@ -30,6 +35,7 @@ internal final class TreeOutlineView: SidebarOutlineView {
         outlineView.allowsEmptySelection = true
         outlineView.autosaveExpandedItems = false
         outlineView.setAccessibilityIdentifier("tree-outline")
+        outlineView.setAccessibilityLabel(String(localized: "Tree"))
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("TreeOutlineColumn"))
         column.resizingMask = .autoresizingMask
@@ -54,8 +60,20 @@ internal final class TreeOutlineView: SidebarOutlineView {
 
     /// A disabled Copy still owns Command-C, so it never falls through to the window's own Copy.
     override internal func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
-        guard item.action == #selector(copy(_:)) else { return super.validateUserInterfaceItem(item) }
-        return commands?.canCopySelection ?? false
+        switch item.action {
+        case #selector(copy(_:)):
+            return commands?.canCopySelection ?? false
+        case #selector(expandAllRows(_:)), #selector(collapseAllRows(_:)):
+            return commands?.canExpandRows ?? false
+        case #selector(copyTreeKeys(_:)):
+            return commands?.offersOnSelection(.copyKey) ?? false
+        case #selector(copyTreeKeyPaths(_:)):
+            return commands?.offersOnSelection(.copyKeyPath) ?? false
+        case #selector(copyTreeLink(_:)):
+            return commands?.offersOnSelection(.copyLink) ?? false
+        default:
+            return super.validateUserInterfaceItem(item)
+        }
     }
 
     override internal func cancelOperation(_ sender: Any?) {
@@ -102,6 +120,30 @@ internal final class TreeOutlineView: SidebarOutlineView {
         enumerateAvailableRowViews { rowView, _ in
             (rowView as? TreeOutlineRowView)?.reapplyEmphasis()
         }
+    }
+}
+
+extension TreeOutlineView: OutlineExpansionCommandResponding {
+    internal func expandAllRows(_ sender: Any?) {
+        commands?.expandAllRows()
+    }
+
+    internal func collapseAllRows(_ sender: Any?) {
+        commands?.collapseAllRows()
+    }
+}
+
+extension TreeOutlineView: TreeCopyCommandResponding {
+    internal func copyTreeKeys(_ sender: Any?) {
+        commands?.performOnSelection(.copyKey)
+    }
+
+    internal func copyTreeKeyPaths(_ sender: Any?) {
+        commands?.performOnSelection(.copyKeyPath)
+    }
+
+    internal func copyTreeLink(_ sender: Any?) {
+        commands?.performOnSelection(.copyLink)
     }
 }
 

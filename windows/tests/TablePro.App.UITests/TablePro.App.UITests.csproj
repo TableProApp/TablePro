@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Drives the built app through UI Automation. TABLEPRO_APP names TablePro.exe; windows/AGENTS.md, Commands. -->
+  <!-- Drives the built app through UI Automation. TABLEPRO_APP names TablePro.exe; windows/CONTRIBUTING.md, UI tests. -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -21,6 +21,7 @@
     <Using Include="Xunit" />
     <Compile Include="../Shared/SshTestEnvironment.cs" Link="SshTestEnvironment.cs" />
     <Compile Include="../Shared/FakeAiServer.cs" Link="FakeAiServer.cs" />
+    <Compile Include="../Shared/HeldClipboard.cs" Link="HeldClipboard.cs" />
   </ItemGroup>
 
 </Project>

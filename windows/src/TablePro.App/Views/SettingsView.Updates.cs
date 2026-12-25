@@ -15,13 +15,14 @@ public sealed partial class SettingsView
     {
         var channel = Updater.ChannelFor(_workbench.Settings.UpdateChannel);
         UpdateChannelBox.SelectedIndex = channel == UpdateChannel.Beta ? 1 : 0;
+        UpdateChannelCard.Visibility = AppStorage.IsFromStore ? Visibility.Collapsed : Visibility.Visible;
         ShowUpdateState();
     }
 
-    // The Help menu's Check for updates: the section in view, and a check unless one is running or found something.
+    // The Help menu's Check for updates: its page in view, and a check unless one is running or found something.
     public void ShowUpdates(bool check)
     {
-        UpdatesHeader.StartBringIntoView();
+        BringIntoView(SettingsPage.Updates, UpdatesHeader);
         if (check && _workbench.Updates.State is UpdateState.NotChecked or UpdateState.Current or UpdateState.Failed)
         {
             _ = _workbench.Updates.CheckAsync(_workbench.Settings.UpdateChannel);
@@ -36,6 +37,11 @@ public sealed partial class SettingsView
         (string Header, string Description, string? Action, bool Busy) shown = _workbench.Updates.State switch
         {
             UpdateState.Unsupported => (current, Strings.Get("UpdateUnsupported"), null, false),
+            UpdateState.FromStore => (
+                current,
+                Strings.Get("UpdateFromStore"),
+                Strings.Get("UpdateOpenStoreButton"),
+                false),
             UpdateState.Managed => (current, Strings.Get("UpdateManaged"), null, false),
             UpdateState.Checking => (current, Strings.Get("UpdateChecking"), Strings.Get("UpdateCheckButton"), true),
             UpdateState.Current state => (current, LastChecked(state.CheckedAt), Strings.Get("UpdateCheckButton"), false),
@@ -74,6 +80,12 @@ public sealed partial class SettingsView
 
     private async void OnUpdateButton(object sender, RoutedEventArgs e)
     {
+        if (_workbench.Updates.State is UpdateState.FromStore)
+        {
+            await Launcher.LaunchUriAsync(StoreListing.Page);
+            return;
+        }
+
         if (_workbench.Updates.State is UpdateState.Available)
         {
             await _shell.InstallUpdateAsync();

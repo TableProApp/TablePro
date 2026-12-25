@@ -93,7 +93,7 @@ private struct DiffColumnView: View {
                         HStack(alignment: .top, spacing: 8) {
                             Text(verbatim: "\(row.id + 1)")
                                 .font(.caption2.monospaced())
-                                .themeForeground(.editorLineNumber, native: .tertiary)
+                                .themeForeground(.editorLineNumber, native: .secondary)
                                 .frame(width: 32, alignment: .trailing)
 
                             Text(row.text ?? " ")

@@ -108,11 +108,18 @@ public sealed partial class ShellTests
         // With a connection open the rail holds Settings; the File menu reaches it from anywhere.
         app.Click(app.Find("FileMenu"), () => app.TryFindMenuItem("Settings") is not null);
         app.FindMenuItem("Settings").Patterns.Invoke.Pattern.Invoke();
-        app.Find("SettingsPage");
-        // The section sits near the page's end, and the expander's items are realized only once it is in view.
-        app.Find("SettingsPage").Patterns.Scroll.Pattern.SetScrollPercent(-1, 100);
-        var clients = app.Find("McpClientsExpander").FindFirstDescendant(condition =>
-            condition.ByControlType(ControlType.Button).And(condition.ByName("Clients")));
+        app.ShowSettingsPage("Mcp");
+        // The expander's items are realized only once it is in view, which a page still being laid out may miss.
+        var clients = Retry.WhileNull(
+            () =>
+            {
+                var expander = app.Find("McpClientsExpander");
+                expander.Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView();
+                return expander.FindFirstDescendant(condition =>
+                    condition.ByControlType(ControlType.Button).And(condition.ByName("Clients")));
+            },
+            AppSession.Wait,
+            throwOnTimeout: false).Result;
         Assert.NotNull(clients);
         clients.Patterns.ExpandCollapse.Pattern.Expand();
         app.FindByName("Command Line", app.Find("McpClientsExpander"));

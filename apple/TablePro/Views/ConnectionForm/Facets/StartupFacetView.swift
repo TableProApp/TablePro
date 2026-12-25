@@ -15,8 +15,10 @@ struct StartupFacetView: View {
                     Text(verbatim: title)
                 }
             } footer: {
-                if let footer = footer(for: section) {
-                    Text(verbatim: footer)
+                FormFooter {
+                    if let footer = footer(for: section) {
+                        Text(verbatim: footer)
+                    }
                 }
             }
         }

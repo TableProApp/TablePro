@@ -68,6 +68,7 @@ struct TypePickerContentView: View {
                     ChooserList(
                         sections: sections,
                         selection: $selection,
+                        accessibilityLabel: String(localized: "Types"),
                         search: searchText.count,
                         onCommit: { row in
                             onCommit(row.type)

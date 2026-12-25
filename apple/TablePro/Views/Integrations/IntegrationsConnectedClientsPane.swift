@@ -2,6 +2,7 @@ import SwiftUI
 import TableProMCPClients
 
 struct IntegrationsConnectedClientsPane: View {
+    @Binding var section: IntegrationsActivitySection
     @ObservedObject private var manager = MCPServerManager.shared
     @State private var selection: MCPServerManager.SessionSnapshot.ID?
     @State private var disconnectCandidate: MCPServerManager.SessionSnapshot?
@@ -29,19 +30,17 @@ struct IntegrationsConnectedClientsPane: View {
         .task(id: ambiguousClientIDs) { await detectAmbiguousClients() }
         .navigationSubtitle(subtitle)
         .task { await manager.refreshClientsWhileShown() }
-        .toolbar(content: toolbar)
-        .alert(
-            String(localized: "Disconnect client?"),
-            isPresented: disconnectAlertBinding,
-            presenting: disconnectCandidate,
-            actions: alertActions,
-            message: alertMessage
-        )
-        .alert(String(localized: "Couldn't Save the Revocation"), isPresented: $revocationNotSaved) {
-            Button(String(localized: "OK")) {}
-        } message: {
-            Text(String(localized: "TablePro could not save the change to the Keychain. The token works again after TablePro restarts."))
+        .secondaryWindowBar(toolbar: toolbar) {
+            IntegrationsActivitySwitcher(section: $section)
+            Spacer(minLength: 0)
+            connectButton
+            disconnectButton
         }
+        .messageAlert($disconnectCandidate, request: disconnectRequest)
+        .errorAlert(Binding(
+            get: { revocationNotSaved ? MCPTokenAlert.revocationNotSaved.presentation : nil },
+            set: { if $0 == nil { revocationNotSaved = false } }
+        ))
         .sheet(isPresented: $showSetupSheet) {
             MCPClientSetupSheet()
         }
@@ -53,16 +52,23 @@ struct IntegrationsConnectedClientsPane: View {
         } description: {
             Text(emptyStateDescription)
         } actions: {
-            Button(String(localized: "Connect a Client…")) {
-                showSetupSheet = true
+            if manager.isRunning {
+                Button(String(localized: "Connect a Client…")) {
+                    showSetupSheet = true
+                }
+                .accessibilityIdentifier("connected-clients-connect")
+            } else if let recovery = MCPServerRecovery(state: manager.state) {
+                Button(recovery.title) {
+                    recovery.perform()
+                }
+                .accessibilityIdentifier("connected-clients-server-recovery")
             }
-            .accessibilityIdentifier("connected-clients-connect")
         }
     }
 
     private var emptyStateTitle: String {
         switch manager.state {
-        case .running: String(localized: "No clients connected")
+        case .running: String(localized: "No Clients Connected")
         case .starting: String(localized: "MCP Server Starting")
         case .stopped: String(localized: "MCP Server Off")
         case .failed: String(localized: "MCP Server Couldn't Start")
@@ -85,9 +91,10 @@ struct IntegrationsConnectedClientsPane: View {
         case .starting:
             String(localized: "Clients can connect once the MCP server is running.")
         case .stopped:
-            String(localized: "Clients can connect while the MCP server is on. Turn it on in Settings > AI.")
+            String(localized: "Clients can connect while the MCP server is on.")
         case .failed:
-            String(localized: "Clients cannot connect until it runs. Open Settings > AI to see why and try again.")
+            MCPServerStatusPresentation(state: manager.state, configuredPort: 0).detail
+                ?? String(localized: "Clients can't connect until it runs.")
         }
     }
 
@@ -125,71 +132,57 @@ struct IntegrationsConnectedClientsPane: View {
 
     @ToolbarContentBuilder
     private func toolbar() -> some ToolbarContent {
-        ToolbarItem {
-            Button {
-                showSetupSheet = true
-            } label: {
-                Label(String(localized: "Connect a Client…"), systemImage: "plus")
-            }
-            .help(String(localized: "Set up an app to use TablePro's MCP server"))
-            .accessibilityIdentifier("connected-clients-toolbar-connect")
-        }
-        ToolbarItem {
-            Button(role: .destructive) {
-                disconnectSelection()
-            } label: {
-                Label(String(localized: "Disconnect"), systemImage: ToolbarSymbols.disconnect())
-            }
-            .help(String(localized: "Disconnect the selected client"))
-            .disabled(selection == nil)
-        }
+        ToolbarItem { connectButton }
+        ToolbarItem { disconnectButton }
     }
 
-    @ViewBuilder
-    private func alertActions(client: MCPServerManager.SessionSnapshot) -> some View {
-        Button(String(localized: "Cancel"), role: .cancel) {
-            disconnectCandidate = nil
+    private var connectButton: some View {
+        Button {
+            showSetupSheet = true
+        } label: {
+            Label(String(localized: "Connect a Client…"), systemImage: "plus")
         }
-        Button(String(localized: "Disconnect"), role: .destructive) {
+        .help(String(localized: "Set up an app to use TablePro's MCP server"))
+        .accessibilityIdentifier("connected-clients-toolbar-connect")
+    }
+
+    private var disconnectButton: some View {
+        Button(role: .destructive) {
+            disconnectSelection()
+        } label: {
+            Label(String(localized: "Disconnect"), systemImage: ToolbarSymbols.disconnect())
+        }
+        .help(String(localized: "Disconnect the selected client"))
+        .disabled(selection == nil)
+    }
+
+    private func disconnectRequest(_ client: MCPServerManager.SessionSnapshot) -> MessageAlertRequest {
+        .command(
+            String(format: String(localized: "Disconnect “%@”?"), client.clientDisplayName(detected: detectedClientIDs)),
+            message: Self.disconnectConsequence(client.transport),
+            verb: String(localized: "Disconnect")
+        ) {
             Task {
                 if !(await manager.disconnectClient(client.id)) {
                     revocationNotSaved = true
                 }
             }
-            disconnectCandidate = nil
         }
     }
 
-    private func alertMessage(client: MCPServerManager.SessionSnapshot) -> some View {
-        switch client.transport {
+    private static func disconnectConsequence(_ transport: MCPServerManager.SessionSnapshot.Transport) -> String {
+        switch transport {
         case .http:
-            Text(String(
-                format: String(localized: "“%@” will be disconnected and its token revoked. Any in-flight requests will be cancelled."),
-                client.clientDisplayName(detected: detectedClientIDs)
-            ))
+            String(localized: "Its token is revoked, and its running requests are cancelled.")
         case .stdioBridge:
-            Text(String(
-                // swiftlint:disable:next line_length
-                format: String(localized: "“%@”'s running requests will be cancelled, but it can send new ones right away. To stop it, remove TablePro from it in Connect a Client, or turn off the MCP server."),
-                client.clientDisplayName(detected: detectedClientIDs)
-            ))
+            // swiftlint:disable:next line_length
+            String(localized: "Its running requests are cancelled, but it can send new ones right away. To stop it, remove TablePro from it in Connect a Client, or turn off the MCP server.")
         }
     }
 
     private var subtitle: String {
         let count = manager.connectedClients.count
         return String(format: String(localized: "%d connected"), count)
-    }
-
-    private var disconnectAlertBinding: Binding<Bool> {
-        Binding(
-            get: { disconnectCandidate != nil },
-            set: { isPresented in
-                if !isPresented {
-                    disconnectCandidate = nil
-                }
-            }
-        )
     }
 }
 
@@ -248,6 +241,7 @@ private struct ConnectedClientsTable: View {
                     .contextMenu { contextMenu(for: row.session) }
             }
         }
+        .accessibilityLabel(String(localized: "Connected Clients"))
     }
 
     @ViewBuilder

@@ -63,22 +63,50 @@ struct ConnectionEditorStoreAuthTests {
         #expect(store.credentialProfileFromCurrentCredentials().passwordMode == .source(source))
     }
 
-    @Test("The profile being saved keeps one id while its sheet is up, so a retried Save finds what it wrote")
+    @Test("The profile being saved keeps one id while its page is up, so a retried Save finds what it wrote")
     func promotedProfileKeepsItsId() throws {
         let fixture = try ConnectionEditorStoreFixture()
         let store = editing(connection(source: nil), in: fixture)
 
         store.presentSaveCredentialsAsProfile()
-        let presented = try #require(store.credentialProfileToSave)
+        guard case .saveCredential(let presented) = store.profilePage else {
+            Issue.record("Expected the profile page")
+            return
+        }
         #expect(presented.username == "app")
         #expect(fixture.credentialProfiles.addProfile(presented))
-        #expect(store.credentialProfileToSave?.id == presented.id)
+        #expect(store.profilePage == .saveCredential(presented))
 
         store.didSaveCredentialProfile(presented)
-        #expect(store.credentialProfileToSave == nil)
+        #expect(store.profilePage == nil)
         #expect(store.draft.credentials.mode == .profile(id: presented.id))
         store.presentSaveCredentialsAsProfile()
-        #expect(store.credentialProfileToSave == nil)
+        #expect(store.profilePage == nil)
+    }
+
+    @Test("A new credential profile is linked once saved; an edited one leaves the page and the sign-in as they were")
+    func credentialProfilePages() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let store = editing(connection(source: nil), in: fixture)
+        let profile = CredentialProfile(name: "Reader", username: "reader", passwordMode: .prompt)
+
+        store.presentCredentialProfileEditing()
+        #expect(store.profilePage == nil)
+        store.presentCredentialProfileCreation()
+        #expect(store.profilePage == .newCredential)
+        #expect(fixture.credentialProfiles.addProfile(profile))
+        store.didSaveCredentialProfile(profile)
+
+        #expect(store.profilePage == nil)
+        #expect(store.draft.credentials.mode == .profile(id: profile.id))
+
+        let linked = try #require(store.selectedCredentialProfile)
+        store.presentCredentialProfileEditing()
+        #expect(store.profilePage == .editCredential(linked))
+        store.didSaveCredentialProfile(profile)
+
+        #expect(store.profilePage == nil)
+        #expect(store.draft.credentials.mode == .profile(id: profile.id))
     }
 
     @Test("A source from a connections file something else changed becomes a prompt, never a profile source")

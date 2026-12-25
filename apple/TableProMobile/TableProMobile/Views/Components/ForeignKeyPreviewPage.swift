@@ -39,7 +39,8 @@ struct ForeignKeyPreviewPage: View {
 
     var body: some View {
         content
-            .tableTitle(reference.table, schema: reference.displaySchema(current: currentSchema))
+            .navigationTitle(Text(verbatim: reference.table))
+            .navigationLocation(reference.displaySchema(current: currentSchema))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbarContent }
             .task {

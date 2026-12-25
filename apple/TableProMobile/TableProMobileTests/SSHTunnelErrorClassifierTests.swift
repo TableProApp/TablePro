@@ -62,15 +62,15 @@ struct SSHTunnelErrorClassifierTests {
         ))
     }
 
-    @Test("A rejected host key keeps its title")
-    func rejectedHostKeyKeepsItsTitle() {
+    @Test("A rejected host key says the connection failed")
+    func rejectedHostKeySaysTheConnectionFailed() {
         let error = ErrorClassifier.classify(
             SSHTunnelError.hostKeyRejected(String(localized: "The server's host key was not trusted.")),
             context: Self.context
         )
 
         #expect(error.category == .system)
-        #expect(error.title == String(localized: "Error"))
+        #expect(error.title == String(localized: "Couldn't Connect"))
     }
 
     @Test("Only the named cases are classified by case", arguments: SSHTunnelErrorClassifierTests.fallThrough)

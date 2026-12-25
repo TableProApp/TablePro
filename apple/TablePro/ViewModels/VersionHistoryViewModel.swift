@@ -144,6 +144,11 @@ internal final class VersionHistoryViewModel: ObservableObject {
         }
     }
 
+    func retryDetail() {
+        guard case .failed = detailState else { return }
+        loadDetail()
+    }
+
     private func loadDetail() {
         detailTask?.cancel()
         guard let entry = selectedEntry else {

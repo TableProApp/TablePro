@@ -1,12 +1,11 @@
-using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using TablePro.Interop;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 
 namespace TablePro.App.Views;
@@ -993,7 +992,7 @@ internal static class KeyDialogs
         return grid;
     }
 
-    // Kept out of the clipboard's history and off other devices, since it unlocks the account's keys.
+    // Kept out of the clipboard's history, off other devices and gone when the app closes, since it unlocks the account's keys.
     private static StackPanel CopyButton(string key, IReadOnlyList<string>? printed = null)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
@@ -1003,19 +1002,8 @@ internal static class KeyDialogs
         AutomationProperties.SetLiveSetting(note, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         button.Click += (_, _) =>
         {
-            var package = new DataPackage();
-            package.SetText(key);
-            try
-            {
-                var copied = Clipboard.SetContentWithOptions(
-                    package,
-                    new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
-                note.Text = Strings.Get(copied ? "KeysCopied" : "McpCopyFailed");
-            }
-            catch (COMException)
-            {
-                note.Text = Strings.Get("McpCopyFailed");
-            }
+            var copied = ClipboardText.TrySet(key, inHistory: false, keep: false);
+            note.Text = Strings.Get(copied ? "KeysCopied" : "McpCopyFailed");
         };
         row.Children.Add(button);
         if (printed is not null && RecoveryKeyPrint.IsSupported)

@@ -1,4 +1,3 @@
-using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -203,7 +202,7 @@ internal sealed partial class QueryPlanView : UserControl
             {
                 Text = relation,
                 VerticalAlignment = VerticalAlignment.Center,
-                Foreground = Brush("TextFillColorSecondaryBrush"),
+                Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
                 TextTrimming = TextTrimming.CharacterEllipsis,
             });
         }
@@ -213,7 +212,7 @@ internal sealed partial class QueryPlanView : UserControl
             Text = row.MetricText ?? string.Empty,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Brush("TextFillColorSecondaryBrush"),
+            Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
         };
 
         var bar = Bar(row.Magnitude);
@@ -243,7 +242,7 @@ internal sealed partial class QueryPlanView : UserControl
             var filled = Math.Clamp(value, 0, 1);
             inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(filled, GridUnitType.Star) });
             inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - filled, GridUnitType.Star) });
-            var fill = new Border { Background = Brush("AccentFillColorDefaultBrush"), CornerRadius = new CornerRadius(4) };
+            var fill = new Border { Style = ThemedStyles.PlanBarFill, CornerRadius = new CornerRadius(4) };
             inner.Children.Add(fill);
         }
 
@@ -252,7 +251,7 @@ internal sealed partial class QueryPlanView : UserControl
             Height = 8,
             VerticalAlignment = VerticalAlignment.Center,
             CornerRadius = new CornerRadius(4),
-            Background = Brush("ControlFillColorSecondaryBrush"),
+            Style = ThemedStyles.PlanBarTrack,
             Child = inner,
         };
     }
@@ -291,9 +290,4 @@ internal sealed partial class QueryPlanView : UserControl
 
     private static string MetricLabel(PlanMetric metric) =>
         Strings.Get(metric == PlanMetric.Rows ? "PlanMetricRows" : "PlanMetricCost");
-
-    private static Brush Brush(string key) =>
-        Application.Current.Resources.TryGetValue(key, out var value) && value is Brush brush
-            ? brush
-            : new SolidColorBrush(Colors.Gray);
 }

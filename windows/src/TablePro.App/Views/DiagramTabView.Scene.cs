@@ -656,7 +656,7 @@ public sealed partial class DiagramTabView
         {
             if (_diagram is { } diagram && index < diagram.Tables.Count)
             {
-                WorkspaceView.CopyText(diagram.Tables[index].Table.Name);
+                AppClipboard.Copy(diagram.Tables[index].Table.Name, card);
             }
         }));
         if (args.TryGetPosition(card, out var point))

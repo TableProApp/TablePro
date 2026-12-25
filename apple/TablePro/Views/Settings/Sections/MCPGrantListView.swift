@@ -24,6 +24,7 @@ struct MCPGrantListView: View {
                         .tag(grant.id)
                 }
             }
+            .accessibilityLabel(String(localized: "Approved Connections"))
             .onDeleteCommand {
                 guard let grant = model.grants.first(where: { $0.id == selection }) else { return }
                 forget(grant)

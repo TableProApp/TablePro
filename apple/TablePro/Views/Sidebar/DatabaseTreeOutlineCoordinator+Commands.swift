@@ -40,31 +40,28 @@ extension DatabaseTreeOutlineCoordinator {
         case .copyDDL, .refreshMaterializedView, .editComment, .setSequenceNextValue, .editSequence:
             performObjectTool(command)
         case .showStructure(let ref):
-            activateThen(ref) { [weak self] in
-                self?.mainCoordinator?.openTableTab(
-                    ref.table,
-                    schema: ref.schema,
-                    showStructure: true,
-                    forceNonPreview: true,
-                    activateGridFocus: true
-                )
-            }
+            mainCoordinator?.showStructure(of: ref)
         case .showERDiagram:
             mainCoordinator?.showERDiagram()
         case .copyTableNames(let names):
             ClipboardService.shared.writeText(names.joined(separator: ","))
-        case .exportTables(let names, let ref):
+        case .exportTables(let targets, let ref):
+            // Read before activating, which can move the browsed schema a row without one belongs to.
+            let isBrowsed = CatalogName.same(ref.database ?? "", mainCoordinator?.browseDatabaseName)
+            let preselection = isBrowsed ? mainCoordinator?.exportPreselection(of: targets) : nil
             activateThen(ref) { [weak self] in
-                guard let self else { return }
-                self.mainCoordinator?.openExportDialog(
-                    preselectedTableNames: names,
-                    scope: self.exportScope(for: ref)
-                )
+                guard let coordinator = self?.mainCoordinator else { return }
+                coordinator.openExportDialog(preselection: preselection ?? coordinator.exportPreselection(of: targets))
             }
         case .transferTables(let names, let ref):
             activateThen(ref) { [weak self] in
-                self?.mainCoordinator?.openTableTransferSheet(
-                    TableTransferLaunch(tables: names, schema: ref.qualifyingSchema)
+                self?.mainCoordinator?.openCopyObjects(
+                    mode: .copyTo,
+                    database: ref.database,
+                    schema: ref.qualifyingSchema,
+                    preselection: .objects(names.sorted().map {
+                        ObjectCopySelection(kind: .table, name: $0.text, schema: ref.qualifyingSchema)
+                    })
                 )
             }
         case .importTables(let formatId, let ref):
@@ -79,7 +76,8 @@ extension DatabaseTreeOutlineCoordinator {
                     operation: operation,
                     tableName: tableName,
                     database: ref.database,
-                    schema: ref.qualifyingSchema
+                    schema: ref.qualifyingSchema,
+                    isTemporary: ref.table.isTemporary
                 )
             }
         case .truncateTables(let targets, let ref):
@@ -214,13 +212,6 @@ extension DatabaseTreeOutlineCoordinator {
         for database in databases {
             favoriteDatabasesStorage.removeFavorite(database: database, connectionId: connectionId)
         }
-    }
-
-    private func exportScope(for ref: DatabaseTreeTableRef) -> DatabaseContainerRef? {
-        ExportPreselection.scope(
-            for: ref,
-            grouping: PluginManager.shared.databaseGroupingStrategy(for: databaseType)
-        )
     }
 
     internal func activateThen(_ ref: DatabaseTreeTableRef, _ body: @escaping @MainActor () -> Void) {

@@ -56,6 +56,12 @@ struct UserTypeTabView: View {
         VStack(spacing: 0) {
             header
             Divider()
+            // A save whose type could not be read back has its own bar, which asks for the same reload.
+            if let reason = model.reloadFailure, !model.needsReload {
+                DefinitionReloadNotice(reason: reason) {
+                    Task { await model.load() }
+                }
+            }
             content
         }
         .task { await model.loadIfNeeded() }
@@ -72,6 +78,7 @@ struct UserTypeTabView: View {
         HStack(spacing: 8) {
             Image(systemName: model.objectRef.kindIconName)
                 .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
             Text(model.objectRef.displayIdentity)
                 .font(.headline)
                 .textSelection(.enabled)
@@ -97,6 +104,7 @@ struct UserTypeTabView: View {
                 Task { await model.load() }
             } label: {
                 Image(systemName: "arrow.clockwise")
+                    .iconControlArea()
             }
             .buttonStyle(.borderless)
             .disabled(model.isSaving)

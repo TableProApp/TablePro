@@ -21,9 +21,10 @@ HEADING = re.compile(
     r"## \[(?P<version>[^\]]+)\](?:\([^)]*\))?"
     r"(?: - (?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2}))?(?P<critical> \[CRITICAL\])?\s*"
 )
+# What only the What's New window reads: the symbol beside a lead line. No other reader of the lead shows it.
+SYMBOL_MARK = re.compile(r"\s*<!--\s*symbol:[^>]*-->")
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 MAINTAINER_ASSOCIATIONS = {"OWNER", "MEMBER"}
-DOCS_SECTIONS = {"Added": "New Features", "Changed": "Improvements", "Fixed": "Bug Fixes"}
 UPDATE_BLOCK = re.compile(r'^<Update label="v([^"]+)"[^\n]*>\n.*?^</Update>$', re.MULTILINE | re.DOTALL)
 
 Author = Tuple[str, str]
@@ -39,6 +40,7 @@ class Section(NamedTuple):
     is_critical: bool
     lead: List[str]
     entries: List[str]
+    marked_lead: Tuple[str, ...] = ()
 
     @property
     def body(self) -> str:
@@ -70,12 +72,14 @@ def find_section(changelog: str, version: str) -> Optional[Section]:
     if first_subsection is None:
         first_subsection = len(lines)
     details = HEADING.fullmatch(heading)
+    marked_lead = tuple(line for line in lines[:first_subsection] if line.strip())
     return Section(
         version=version,
         date=details.group("date") if details else None,
         is_critical=bool(details and details.group("critical")),
-        lead=[line for line in lines[:first_subsection] if line.strip()],
+        lead=[SYMBOL_MARK.sub("", line) for line in marked_lead],
         entries=lines[first_subsection:],
+        marked_lead=marked_lead,
     )
 
 
@@ -86,8 +90,8 @@ def whats_new(version: str, changelog: Path, out: Path) -> bool:
             out.unlink()
         return False
     text = f"# TablePro {version}\n"
-    if section.lead:
-        text += "\n" + "\n\n".join(section.lead) + "\n"
+    if section.marked_lead:
+        text += "\n" + "\n\n".join(section.marked_lead) + "\n"
     out.write_text(text, encoding="utf-8")
     return True
 
@@ -199,7 +203,8 @@ def feed(root: Path, version: str, author_of: Callable[[int], Author]) -> str:
 def lead(root: Path, version: str) -> str:
     if _parse(version).is_beta:
         return ""
-    lines = stable_section(root, version).lead
+    # Telegram gets the lead as plain text, where ** would show.
+    lines = [line.replace("**", "") for line in stable_section(root, version).lead]
     return "\n".join(lines) + "\n" if lines else ""
 
 
@@ -253,18 +258,9 @@ def render_update(section: Section, repository: str) -> str:
     lines = [f'<Update label="v{section.version}" description="{docs_date(section.date)}">']
     for line in section.lead:
         lines += [f"  {_mdx(line, repository)}", ""]
-    for line in section.entries:
-        subsection = re.fullmatch(r"### (.+?)\s*", line)
-        if subsection:
-            name = subsection.group(1)
-            lines.append(f"  ### {DOCS_SECTIONS.get(name, name)}")
-        elif line.strip():
-            lines.append(f"  {_mdx(line, repository)}")
-        else:
-            lines.append("")
-    while lines and not lines[-1]:
-        lines.pop()
-    lines.append("</Update>")
+    # The page holds every version, and the docs site sends all of them at once, so the entries stay on the release.
+    release = f"https://github.com/{repository}/releases/tag/v{section.version}"
+    lines += [f"  [All changes in {section.version}]({release})", "</Update>"]
     return "\n".join(lines)
 
 
@@ -288,7 +284,7 @@ def merge_update(mdx: str, version: str, block: str) -> str:
     return mdx[:matches[0].start()] + "\n\n".join(blocks[label] for label in ordered) + mdx[matches[-1].end():]
 
 
-def docs(root: Path, version: str, ref: str, mdx: Path, run: Callable = subprocess.run) -> None:
+def docs(root: Path, version: str, ref: str, mdx: Path, run: Callable = subprocess.run) -> Section:
     if _parse(version).is_beta:
         raise NotesError(f"{version} is a beta; the docs changelog lists stables only")
     # ./ reads the file beside this tree, apple/. A tag cut before the move, such as 0.82's, holds it
@@ -304,6 +300,7 @@ def docs(root: Path, version: str, ref: str, mdx: Path, run: Callable = subproce
         raise NotesError(f"CHANGELOG.md at {ref} has no ## [{version}]")
     block = render_update(section, _repository())
     mdx.write_text(merge_update(mdx.read_text(encoding="utf-8"), version, block), encoding="utf-8")
+    return section
 
 
 # Imported on use: the What's New build phase runs this file in Xcode's script sandbox, which
@@ -353,7 +350,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         elif args.command == "critical":
             print("true" if critical(ROOT, args.version) else "false")
         elif args.command == "docs":
-            docs(ROOT, args.version, args.ref, args.mdx)
+            if not docs(ROOT, args.version, args.ref, args.mdx).lead:
+                print(f"{args.version} has no lead; write one to three sentences above its link in {args.mdx}")
     except (NotesError, ValueError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

@@ -16,6 +16,11 @@ protocol DataGridMountedView: AnyObject {
     func emptyStateDidChange()
     @discardableResult func beginEditing(row: Int, displayColumn: Int) -> Bool
     var isEditing: Bool { get }
+    // Text in a detached value window, or a refused draft, that is not staged.
+    var holdsUnstagedDraft: Bool { get }
+    // A commit would end the editor and lose its text: a cell's text its column refuses, hex that does not parse, or an
+    // edit in an array or vector editor, which stages only from its own Done.
+    var holdsRefusedDraft: Bool { get }
     // A viewer, the value filter or the foreign key preview: a reload closes or repoints each of them.
     var holdsTransientUI: Bool { get }
     // A live scroll or a selection drag, which a reload would move rows under.
@@ -28,6 +33,8 @@ protocol DataGridMountedView: AnyObject {
 }
 
 extension DataGridMountedView {
+    var holdsUnstagedDraft: Bool { false }
+    var holdsRefusedDraft: Bool { false }
     var holdsTransientUI: Bool { false }
     var isTrackingInteraction: Bool { false }
     func emptyStateDidChange() {}
@@ -672,6 +679,8 @@ final class DataGridModel: ObservableObject {
     }
 
     var isEditing: Bool { mountedView?.isEditing ?? false }
+    var holdsUnstagedDraft: Bool { mountedView?.holdsUnstagedDraft ?? false }
+    var holdsRefusedDraft: Bool { mountedView?.holdsRefusedDraft ?? false }
     var holdsTransientUI: Bool { mountedView?.holdsTransientUI ?? false }
     var isTrackingInteraction: Bool { mountedView?.isTrackingInteraction ?? false }
 

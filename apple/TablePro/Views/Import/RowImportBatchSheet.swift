@@ -112,8 +112,13 @@ struct RowImportBatchSheet: View {
                             readsRows: lookup.requiresTargetTable
                         ))
                     }
-                if !batch.leftOut.isEmpty || batch.tableListError != nil {
-                    notes
+                if let error = batch.tableListError {
+                    TableListErrorNotice(reason: error) {
+                        Task { await batch.loadTables() }
+                    }
+                }
+                if !batch.leftOut.isEmpty {
+                    leftOutNote
                 }
                 optionsForm
             }
@@ -174,6 +179,7 @@ struct RowImportBatchSheet: View {
             }
             .width(min: 170, ideal: 230)
         }
+        .accessibilityLabel(String(localized: "Files"))
     }
 
     private func destinationPicker(_ file: RowImportBatch.File) -> some View {
@@ -207,8 +213,8 @@ struct RowImportBatchSheet: View {
     private func columnsCell(_ file: RowImportBatch.File) -> some View {
         HStack(spacing: 6) {
             if let problem = batch.problem(of: file), file.isIncluded {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                Image(systemName: NoticeSeverity.warning.symbolName)
+                    .foregroundStyle(NoticeSeverity.warning.tint)
                     .help(problem)
                     .accessibilityLabel(Text(problem))
             }
@@ -228,34 +234,15 @@ struct RowImportBatchSheet: View {
         }
     }
 
-    @ViewBuilder
-    private var notes: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if !batch.leftOut.isEmpty {
-                Label(
-                    String(
-                        format: String(localized: "Left out, because they do not import into a table: %@"),
-                        batch.leftOut.map(\.lastPathComponent).formatted(.list(type: .and))
-                    ),
-                    systemImage: "info.circle"
-                )
-                .lineLimit(2)
-            }
-            if let error = batch.tableListError {
-                HStack(spacing: 6) {
-                    Label(
-                        String(format: String(localized: "Could not read the table list. %@"), error),
-                        systemImage: "exclamationmark.triangle"
-                    )
-                    .lineLimit(2)
-                    Button(String(localized: "Try Again")) {
-                        Task { await batch.loadTables() }
-                    }
-                    .buttonStyle(.link)
-                    .disabled(batch.isLoadingTables)
-                }
-            }
-        }
+    private var leftOutNote: some View {
+        Label(
+            String(
+                format: String(localized: "Left out, because they do not import into a table: %@"),
+                batch.leftOut.map(\.lastPathComponent).formatted(.list(type: .and))
+            ),
+            systemImage: "info.circle"
+        )
+        .lineLimit(2)
         .font(.caption)
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)

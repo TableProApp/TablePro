@@ -70,6 +70,40 @@ struct PluginConnectTimeoutTests {
         )
     }
 
+    @Test("Every pair of fields the app writes reads back as its milliseconds", arguments: [
+        ("1", "1", 1), ("3", "2500", 2_500), ("30", "30000", 30_000), ("600", "599999", 599_999), ("600", "600000", 600_000)
+    ])
+    func hostWrittenFields(seconds: String, milliseconds: String, expected: Int) {
+        let fields = ["connectTimeoutSeconds": seconds, "connectTimeoutMilliseconds": milliseconds]
+
+        #expect(PluginConnectTimeout.milliseconds(in: fields, default: 10_000) == expected)
+        #expect(PluginConnectTimeout.seconds(in: fields, default: 10) == TimeInterval(expected) / 1_000)
+    }
+
+    @Test("The configured timeout ignores what the first connect has left")
+    func configuredTimeoutIgnoresRemainder() {
+        let fields = ["connectTimeoutSeconds": "30", "connectTimeoutMilliseconds": "1200"]
+
+        #expect(PluginConnectTimeout.configuredMilliseconds(in: fields, default: 10_000) == 30_000)
+        #expect(PluginConnectTimeout.configuredMilliseconds(in: [:], default: 10_000) == 10_000)
+        #expect(PluginConnectTimeout.configuredMilliseconds(in: ["other": "7"], key: "other", default: 10_000) == 7_000)
+    }
+
+    @Test("Values past the range of Int are clamped", arguments: [
+        ("-1e300", 1), (String(Int64.min), 1), ("1e300", 3_600_000), ("1e308", 3_600_000), (String(Int64.max), 3_600_000)
+    ])
+    func clampsValuesPastIntRange(raw: String, expected: Int) {
+        #expect(PluginConnectTimeout.milliseconds(in: ["connectTimeoutMilliseconds": raw], default: 10_000) == expected)
+        #expect(PluginConnectTimeout.milliseconds(in: ["connectTimeoutSeconds": raw], default: 10_000) == expected)
+    }
+
+    @Test("A native timeout is clamped to the supported bounds")
+    func clampsMilliseconds() {
+        #expect(PluginConnectTimeout.clamped(Int.min) == 1)
+        #expect(PluginConnectTimeout.clamped(4_200) == 4_200)
+        #expect(PluginConnectTimeout.clamped(Int.max) == PluginConnectTimeout.maximumMilliseconds)
+    }
+
     @Test("Connect deadline reports the remaining monotonic budget")
     func remainingDeadlineBudget() {
         let start = ContinuousClock.now

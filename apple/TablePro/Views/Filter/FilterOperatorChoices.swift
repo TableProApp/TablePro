@@ -9,9 +9,11 @@ import SwiftUI
 // own, so each operator is a toggle, whose label a menu shows with a subtitle.
 struct FilterOperatorChoices: View {
     @Binding var selection: FilterOperator
+    // Leaves out the ones the database cannot answer.
+    var operators: [FilterOperator] = FilterOperator.allCases
 
     var body: some View {
-        ForEach(FilterOperator.allCases) { filterOperator in
+        ForEach(operators) { filterOperator in
             Toggle(isOn: Binding(
                 get: { selection == filterOperator },
                 set: { isOn in

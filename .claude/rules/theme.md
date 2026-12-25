@@ -1,65 +1,53 @@
 ---
 paths:
+  - "apple/Packages/TableProEditor/**/*"
   - "apple/TablePro/Theme/**/*"
-  - "apple/TablePro/Views/**/*"
-  - "apple/TablePro/Core/Services/Infrastructure/*Window*"
+  - "apple/TablePro/Views/Editor/**/*"
+  - "apple/TablePro/Views/RowInspector/**/*"
+  - "apple/TablePro/Views/Settings/Appearance/**/*"
+  - "apple/TablePro/Views/Components/DesignSystem/**/*"
+  - "apple/TablePro/Core/Windows/**/*Window*"
   - "apple/Packages/TableProCore/Sources/TableProTheme/**/*"
 ---
 
-# Theme
+# Themes and the editor
 
-## Content, never chrome
+A theme colors content: code, the grid, values, trees, diffs, diagrams, charts and the window behind them. Toolbars, sidebars, tabs, sheets, popovers, forms and Settings stay system.
 
-- **A theme colors content and the window backdrop, never chrome.** Content: code, the grid, values and wells (an editable value is a `ValueTextField`, not a bezeled control), value trees, diffs, record tables, diagrams, charts, and their stand-in states. Chrome: controls, Accent, Highlight, sidebar, inspector frame, toolbar, titlebar, tab strip, bars, Settings, Welcome, the connection form, sheets, popovers, and `List`, `Form` and `Table` backgrounds. `NSApp.appearance` is the only lever on chrome, apart from the Reduce Transparency fill below.
-- **Chrome never reads a slot.** It asks `ThemeBackdropState.isThemed` and picks a system style: `.paneBarBackground(_:ignoresSafeAreaEdges:)` on a pane bar (nothing while themed; no edges, so a top bar never reaches under the toolbar), `.statusBarChrome()` on a status bar, `.splitItemGlassBackground()` on a list filling a glass sidebar or inspector item. No `.tint` with a theme color.
-- **Reduce Transparency is the one fill on chrome.** It swaps the sidebar and inspector glass for an opaque system fill that drops the window color. So while it is on, on macOS 26 and later, and the theme sets `window.background`, each glass sidebar and inspector pane draws that color under its whole pane (Windows). Its lists stay clear, so the selection and controls stay system. Increase Contrast keeps the system fill.
-- **A bar is themed only where the window color reaches what is behind it.** Before macOS 26 nothing colors a sidebar or inspector, so a bar there keeps its material: the pane says it sits on a split item, and `ThemeBackdropState` asks `canReachChrome` for it.
-- **The slot family follows the surface.** Code, values, trees, wells: `editor.*`, so a code field in a form (Startup Commands, Agent SQL) wears it while the form stays system. Records, schema objects, diagram nodes, chart plots, grid stand-ins: `dataGrid.*`. Diff rows: `dataGrid.inserted`, `modified`, `deleted`. Behind panes: `window.background`. Identity, severity and status hues stay system.
-- **Every call site passes the exact system color it drew before as the fallback**, so an unset slot draws an unthemed app. A default changes only on purpose, named in the PR and a changelog fragment.
+## Using a color
 
-## Model
-
-- `TableProTheme` is Foundation only, so the iOS app can adopt it; AppKit and SwiftUI code stays in `apple/TablePro/Theme`.
-- **`ThemeSlot` is the one registry.** A slot exists only while a view reads it: removing its last reader removes the slot.
-- `isOverridden(_:)` means the slot draws a theme color, set or derived: ask it before swapping a native drawing path (a code table's selection, the caret). Only the theme editor asks `hasExplicitColor(_:)`.
-- **Adding a slot bumps `ThemeSchema.current`, and the slot records the schema that introduced it.** `ThemeFileFormat` reads every schema from 3 to the current one. A newer schema, an unknown key, or a key newer than the file's schema is refused rather than loaded without colors its author wrote. It writes the oldest schema that holds every key the theme sets, so a theme that sets no new slot stays readable by the previous stable (`.claude/rules/data-sync-storage.md`). The bump renames the sync content kind (Sync).
-- **An imported file is untrusted.** `ThemeFileImporter` checks the size before it reads, mints a fresh id every time, and never follows a VS Code `include` out of the file's folder.
-
-## Reading colors
-
-- **A scoped carrier reads through its `ThemeScope`, never `ThemeEngine.shared`.** Only the theme editor preview uses `.fixed(_:)`, and a new definition is a new scope.
-- `palette.color(_:otherwise:)` returns a new object on every call: never compare it to skip a write. Bake `resolved` into a `CGColor` only inside the drawing view's appearance (`resolved.cgColor(_:otherwise:in:)`).
-- **Hold every AppKit carrier** (`ThemeTextViewStyle`, `ThemeTableChrome`, never on a source list) **as a stored property.** Its subscription and row views hold it weakly, so one held in a local stops at the first theme change.
-- **A records table's header and selection have one drawing path.** The header band, its titles, the selection, the inactive selection, selected text and the data grid's active-cell border always draw `dataGrid.headerBackground`, `headerText`, `selection`, `inactiveSelection`, `selectionText` and `focusBorder`; an unset slot resolves to the system color. AppKit's header cell paints an opaque band and colors a title only from its attributes, so a records header is a `ThemeTableHeaderView` with `ThemeTableHeaderCell` columns: the cell paints the band and AppKit's interior draws the title and sort arrow, which the view styles before each draw. A code table recolors its selection with `editor.selection` only while the theme sets it.
-- **A theme change has to reach the view.** SwiftUI caches `Color(nsColor:)` by object identity, so a view reading the engine holds `@ObservedObject private var themeEngine = ThemeEngine.shared`; an AppKit view that bakes a color re-bakes on `AppEvents.shared.themeChanged`. `withAlphaComponent` on a system color outside `NSColor(name:dynamicProvider:)` freezes it.
-- **No theme color on selectable-row text**: it does not turn white on the emphasized selection. Never put `.themeForeground` on a container of selectable rows; `ThemeTableChrome.recordsTextSlot(...)` picks a records cell's slot.
+- **Pick the slot by what you draw.** Code and values use `editor.*`. Records, schema objects, diagrams and charts use `dataGrid.*`. The space behind panes is `window.background`.
+- **Pass the system color the view had before as the fallback**, so the app looks the same without a theme.
+- **Read through the view's `ThemeScope`.** Only the theme editor's preview uses a fixed one.
+- **Make the view follow a theme change.** A SwiftUI view observes `ThemeEngine.shared`, because SwiftUI caches `Color(nsColor:)`. An AppKit view that bakes a color redraws on `AppEvents.shared.themeChanged`.
+- **Keep AppKit theme objects in a stored property** (`ThemeTextViewStyle`, `ThemeTableChrome`). One held in a local variable stops at the first theme change.
+- **Don't theme the text of selectable rows.** It wouldn't turn white on the selection.
+- **Chrome asks `ThemeBackdropState.isThemed`**, then uses `.paneBarBackground`, `.statusBarChrome()` or `.splitItemGlassBackground()`. It never reads a slot.
+- `palette.color(_:otherwise:)` returns a new object each time, so don't compare the results.
 
 ## Windows
 
-- **A content window subclasses `ContentWindow`** and holds a `ThemeWindowBackdrop`. On macOS 26 and later the backdrop sets `window.background` only while the theme sets it; earlier the window keeps its own color. Code asks `ThemeWindowBackdrop.canReachChrome`, never an `#available` of its own.
-- `ContentWindow` owns the titlebar. Before macOS 26 it stays opaque: a transparent one there swaps its material for a flat fill.
-- **In full screen the titlebar stays opaque too.** There it moves into a window of its own, and transparent under a custom window color it draws an opaque system backstop over one titlebar section, the sidebar's when the window has an inspector. Handing the color back once full screen has begun does not remove it (`apple/scripts/probes/check-fullscreen-titlebar-backstop.sh`). So the full-screen toolbar is the system material in every theme.
-- **The editor tab strip is the content column's top accessory, not a titlebar accessory.** It draws two things: its selection, system glass (`EditorTabSelectionSurface`), and the track behind its tabs (`EditorTabTrack`), a translucent system fill it resolves in its window's appearance, so over a theme's window color it takes that color. No slot, theme or vibrancy rule reaches either. Never build an appearance by name for chrome: `NSAppearance(named:)` returns nil for the high-contrast names, and the window's appearance already carries Increase Contrast.
-- **A delegate of a content window forwards `windowDidFailToEnterFullScreen(_:)` to `ContentWindow.fullScreenEntryDidFail()`.** AppKit can refuse full screen after `willEnterFullScreen` and tells only the delegate.
-- The detail column sits on `DetailColumnBackdrop`, so a pane that draws nothing shows `window.background`. `DetailPaneBackdropFill` goes only there.
-- A glass sidebar or inspector pane sits on `SplitItemBackdrop`, pinned to the pane's edges and not its safe area, so it covers the titlebar band too. It draws only under Reduce Transparency (Content, never chrome) and is clear otherwise, so the glass shows.
+- A content window subclasses `ContentWindow`, which owns the titlebar, and its delegate forwards `windowDidFailToEnterFullScreen(_:)` to `fullScreenEntryDidFail()`.
+- Ask `ThemeWindowBackdrop.canReachChrome` whether a theme can color the chrome. Don't check the macOS version yourself.
+- The titlebar stays opaque before macOS 26 and in full screen. A transparent one draws wrong there.
 
-## Engine and catalog
+## Adding or changing a slot
 
-- **`ThemeEngine` never writes settings and follows `ThemeCatalog.$themes` itself**: a view never asks it to reapply. A burst resolves once per run loop turn, scheduled in the common modes, since a color well drag runs the event-tracking mode.
-- **`ThemeResolver` is pure.** A missing, rejected or wrong-appearance theme draws the default and the saved id stays, so the theme returns with its file.
-- A user theme is its JSON `id`, whatever its file name.
-- **A file changed on disk wins.** Save, rename or trash of a theme whose file changed or vanished since it was read throws `changedOnDisk` or `deletedOnDisk` and reloads; it never overwrites or recreates the file. Two themes with one name show as "Name 2" in the list only, never in the file, so a display fix never syncs.
+- `ThemeSlot` is the only list, and a slot nothing reads gets removed.
+- A new slot raises `ThemeSchema.current` and records that number. A theme file is written at the oldest schema that holds its colors, so the previous stable can still read a theme that doesn't use the new slot.
+- Refuse a file with a newer schema or an unknown key.
+- Bundled themes have to pass `ThemeContrastTests`.
 
-## Theme editor
+## Files and sync
 
-- The preview is a real `SourceEditor` and `DataGridView` on `ThemeScope.fixed(_:)`. It never takes focus: its editor and grid answer Undo with their own histories. It still draws the focused selection (`drawsSelectionEmphasized`, `DataGridConfiguration.drawsFocused`), so the selection slots show in it; the grid's inactive selection shows only in a window.
-- **Every bundled theme's selections clear the floors in `ThemeContrastTests`**: CIEDE2000 15 from each surface they fill (7 for the grid's inactive one), and every color drawn on them keeps half its contrast (a third for whitespace marks). The SQL editor keeps syntax colors on its selection, so a brighter fill costs keywords and comments their contrast.
-- **Set the window's delegate before its content.** A window whose undo manager was read with no delegate keeps its own and never asks `windowWillReturnUndoManager(_:)`.
+- An imported or synced theme is untrusted. `ThemeFileImporter` and `ThemeCatalog.applyRemote` check its size and contents first.
+- When a theme file changed on disk, the disk wins. Don't overwrite or recreate it.
+- Theme files and the light and dark choice sync. Appearance mode and fonts stay on the device.
+- `ThemeEngine` follows the catalog itself and never writes settings.
 
-## Sync
+## The editor
 
-- **Each user theme syncs as the `AppSettings` record `theme.<id>`** holding `ThemeFileFormat.encode(_:)` bytes, at the oldest schema that holds its keys. A user edit journals it, a trash journals its deletion once the trash lands, and a load or migration journals nothing. Built-ins never sync.
-- **A record at a newer schema is skipped by an older Mac**, which keeps it as the merge base, so that Mac shows its default theme and its next edit of the theme drops the newer keys. A theme that sets no newer key stays at the old schema and syncs with it. This lasts only while an older build shares the zone, and it is named in the release that bumps the schema.
-- **A synced theme is untrusted.** `ThemeCatalog.applyRemote(category:data:)` checks the category id (never a built-in), a 64 KB cap, nesting depth, a full decode and the file id, and never writes over bytes it has not read. A validation failure is a logged skip; only a disk failure returns `.failed`. A remote delete trashes the file through `removeWithoutSync(ids:)`.
-- The light and dark theme ids sync. The appearance mode and fonts are device-local, and a received `appearance` record never changes them.
+- `EditorThemeFactory` builds the colors. Aliases and parameters use the text color, and keywords are bold.
+- Code shown anywhere else highlights through `CodeBlockHighlighter`. Don't add a second highlighter.
+- Code uses `editorFonts`. A stored value uses `ThemeEngine.valueFont`, so it looks the same in the grid, the inspector and a popover.
+- `TableProEditor` still builds in Swift 5 mode. Moving it to Swift 6 is a change of its own.

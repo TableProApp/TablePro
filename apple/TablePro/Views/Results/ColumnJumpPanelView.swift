@@ -88,6 +88,7 @@ struct ColumnJumpPanelContent: View {
             ChooserList(
                 sections: [ChooserSection(id: "columns", title: nil, items: viewModel.matches)],
                 selection: Binding(get: { viewModel.selectedId }, set: { viewModel.selectedId = $0 }),
+                accessibilityLabel: String(localized: "Columns"),
                 search: viewModel.searchGeneration,
                 onCommit: { onCommit($0.entry) },
                 row: columnRow

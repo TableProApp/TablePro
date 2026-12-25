@@ -1,6 +1,6 @@
 //! Emptying a table and creating or dropping a database from the
-//! sidebar: what each asks, what it refuses, what it runs and records,
-//! and what it closes.
+//! sidebar: what each asks, what it refuses, what waits for Save, what
+//! Save runs and records, and what it closes.
 
 use std::sync::Arc;
 
@@ -9,16 +9,18 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use tablepro_core::ddl::{CharacterSet, DatabaseChoices, DatabaseDefaults, InboundForeignKey, TableDefinition};
+use tablepro_core::ddl::{
+    CharacterSet, DatabaseChoices, DatabaseDefaults, DropSchemaOptions, InboundForeignKey, TableDefinition,
+};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::CellInput;
 use tablepro_core::meta::{SchemaInfo, TableRef};
-use tablepro_core::{ForeignKeyInfo, SafeModeLevel, ServerInfo, Value, WriteReport};
+use tablepro_core::{DriverError, ForeignKeyInfo, LossPhase, SafeModeLevel, ServerInfo, Value, WriteReport};
 use tablepro_storage::query_history::{HistoryPageRequest, HistoryQuery};
 use tablepro_test_support::{CallCounters, FakeConnection, FakeReply};
 use uuid::Uuid;
 
-use super::super::catalog_ops::{TRUNCATE, droppable_schema};
+use super::super::catalog_ops::{CatalogInput, TRUNCATE, droppable_schema};
 use super::super::{OpenMode, Workspace, WorkspaceInput};
 use super::shell_of;
 use crate::runtime::DeliverInput;
@@ -28,7 +30,7 @@ use crate::services::tracker_edit::TrackerEdit;
 use crate::test_support::{descendants, drain_main_context, finish_on_main, wait_until};
 use crate::ui::session_window::tests::{TestWindow, WAIT};
 use crate::workspace::test_workspace::integer;
-use crate::workspace::{PendingState, answer, visible_alert};
+use crate::workspace::{CloseScope, PendingState, WorkspaceHandle, answer, visible_alert};
 
 fn postgres() -> Arc<dyn SqlDialect> {
     Arc::new(tablepro_driver_postgres::PgDialect::new(&ServerInfo::new(
@@ -194,6 +196,60 @@ fn written(connection: &FakeConnection) -> Vec<String> {
     connection.observed_sql("write_batch").into_iter().flatten().collect()
 }
 
+fn handle(test: &TestWindow) -> WorkspaceHandle {
+    test.workspace().handle().expect("the workspace's handle")
+}
+
+/// What waits for Save, as the bar over the tabs names it.
+fn waiting(test: &TestWindow) -> Vec<String> {
+    handle(test).catalog_titles()
+}
+
+/// Choose the drops of `tables`, which wait in that order.
+fn drops_waiting(test: &TestWindow, tables: &[&str]) {
+    for table in tables {
+        let table = (*table).to_owned();
+        test.workspace()
+            .with_model(|model| model.on_drop_table_confirmed(Some("public".to_owned()), table));
+    }
+    assert_eq!(waiting(test).len(), tables.len());
+    drain_main_context();
+    assert!(
+        written(&test.connection()).is_empty(),
+        "a drop reached the server before Save"
+    );
+}
+
+/// Choose the drop of a schema with everything in it, as its question
+/// does once answered.
+fn schema_drop_waiting(test: &TestWindow, schema: &str) {
+    let before = waiting(test).len();
+    test.workspace()
+        .sender()
+        .expect("the workspace's input")
+        .deliver(WorkspaceInput::Catalog(CatalogInput::DropSchemaConfirmed {
+            schema: schema.to_owned(),
+            options: DropSchemaOptions { cascade: true },
+        }));
+    wait_until(WAIT, || waiting(test).len() == before + 1).expect("the schema's drop to wait");
+    assert!(
+        written(&test.connection()).is_empty(),
+        "a drop reached the server before Save"
+    );
+}
+
+fn save(test: &TestWindow) {
+    test.workspace().with_model(|model| model.on_save_pending_catalog());
+}
+
+/// Wait for the save of the drops to end, however it went.
+fn save_ended(test: &TestWindow) {
+    let handle = handle(test);
+    let scope = CloseScope::Tab(handle.catalog_tab());
+    wait_until(WAIT, || handle.ledger().in_flight_in(scope) == 0).expect("the save to end");
+    drain_main_context();
+}
+
 fn toast_shown(test: &TestWindow, text: &str) -> bool {
     test.window.shell().is_some_and(|shell| {
         descendants(&shell.toast_overlay())
@@ -219,13 +275,13 @@ fn recorded(test: &TestWindow) -> Vec<String> {
 }
 
 #[gtk4::test]
-fn a_dropped_table_is_in_the_history() {
+fn a_dropped_table_is_in_the_history_once_saved() {
     let test = postgres_writing("DropRecorded", Vec::new());
     let availability = test.services.history().availability();
     wait_until(WAIT, || availability.borrow().is_ready()).expect("the query database to open");
 
-    test.workspace()
-        .with_model(|model| model.on_drop_table_confirmed(Some("public".to_owned()), "users".to_owned()));
+    drops_waiting(&test, &["users"]);
+    save(&test);
 
     wait_until(WAIT, || {
         recorded(&test)
@@ -245,7 +301,7 @@ fn a_read_only_connection_empties_nothing() {
     test.workspace()
         .with_model(|model| model.on_truncate_table_prompt(users()));
 
-    wait_until(WAIT, || toast_shown(&test, "This connection is read-only.")).expect("the refusal");
+    wait_until(WAIT, || toast_shown(&test, "This connection is read-only")).expect("the refusal");
     drain_main_context();
     assert!(
         visible_alert(&test.window).is_none(),
@@ -257,26 +313,195 @@ fn a_read_only_connection_empties_nothing() {
 }
 
 #[gtk4::test]
-fn under_confirm_writes_the_truncate_shows_its_sql_and_cancel_is_the_default() {
+fn a_truncate_waits_and_under_confirm_writes_save_shows_its_sql() {
     let test = postgres_writing("TruncateConfirmWrites", Vec::new());
     confirm_writes(&test);
+    let connection = test.connection();
 
     test.workspace()
         .with_model(|model| model.on_truncate_table_prompt(users()));
 
     let alert = alert_titled(&test, "Truncate “public.users”?");
-    let sql = shown_sql(&alert);
-    assert!(sql.contains("TRUNCATE TABLE \"public\".\"users\""), "{sql}");
-    assert!(alert.body().contains("asks before every change"), "{}", alert.body());
+    assert!(alert.body().contains("when you save"), "{}", alert.body());
     assert_eq!(alert.default_response().as_deref(), Some("cancel"));
     assert_eq!(alert.close_response(), "cancel");
     assert_eq!(
         alert.response_appearance(TRUNCATE),
         adw::ResponseAppearance::Destructive
     );
+    assert!(answer(&test.window, TRUNCATE));
+    wait_until(WAIT, || waiting(&test) == ["Truncate public.users"]).expect("the truncate to wait");
+    assert!(written(&connection).is_empty(), "the truncate ran before Save");
+
+    save(&test);
+    let alert = alert_titled(&test, "Save 1 Change?");
+    let sql = shown_sql(&alert);
+    assert!(sql.contains("TRUNCATE TABLE \"public\".\"users\""), "{sql}");
+    assert!(alert.body().contains("asks before every change"), "{}", alert.body());
     assert!(answer(&test.window, "cancel"));
+    wait_until(WAIT, || visible_alert(&test.window).is_none()).expect("the question to close");
     drain_main_context();
-    assert!(written(&test.connection()).is_empty(), "a cancelled truncate ran");
+    assert!(written(&connection).is_empty(), "a cancelled save ran");
+    assert_eq!(waiting(&test), ["Truncate public.users"]);
+
+    save(&test);
+    alert_titled(&test, "Save 1 Change?");
+    assert!(answer(&test.window, "proceed"));
+    wait_until(WAIT, || waiting(&test).is_empty()).expect("the truncate to land");
+    assert!(written(&connection).iter().any(|sql| sql.contains("TRUNCATE TABLE")));
+}
+
+/// The tables land in one write or not at all, and what comes after them
+/// waits with them.
+#[gtk4::test]
+fn a_failed_save_leaves_everything_waiting() {
+    let test = TestWindow::connected_with("DropsRefused", |script| {
+        script.dialect = postgres();
+        script
+            .write_batch
+            .once(FakeReply::err(DriverError::server("permission denied")));
+        script.write_batch.always(FakeReply::ok(WriteReport::new(vec![None])));
+    });
+    let connection = test.connection();
+    drops_waiting(&test, &["users", "orders"]);
+    schema_drop_waiting(&test, "sales");
+
+    save(&test);
+    let alert = alert_titled(&test, "Could Not Save");
+    assert!(alert.body().contains("permission denied"), "{}", alert.body());
+    assert!(answer(&test.window, "close"));
+    save_ended(&test);
+
+    let all = ["Drop public.users", "Drop public.orders", "Drop schema sales"];
+    assert_eq!(waiting(&test), all);
+    let sent = written(&connection);
+    assert!(
+        !sent.iter().any(|sql| sql.contains("DROP SCHEMA")),
+        "the save went on after a failure: {sent:?}"
+    );
+
+    save(&test);
+    wait_until(WAIT, || waiting(&test).is_empty()).expect("the next save to finish them");
+    let sent = written(&connection);
+    let last_table = sent.iter().rposition(|sql| sql.contains("DROP TABLE"));
+    let schema = sent.iter().position(|sql| sql.contains("DROP SCHEMA"));
+    assert!(
+        last_table.is_some() && last_table < schema,
+        "the schema did not go last: {sent:?}"
+    );
+}
+
+/// The table may be empty already, and rows added since would go with a
+/// second truncate.
+#[gtk4::test]
+fn a_truncate_that_may_have_run_is_not_saved_again() {
+    let test = TestWindow::connected_with("TruncateUnknown", |script| {
+        script.dialect = postgres();
+        script
+            .write_batch
+            .always(FakeReply::err(DriverError::CommitOutcomeUnknown {
+                token: None,
+                source: Box::new(DriverError::ConnectionLost {
+                    during: LossPhase::Commit,
+                }),
+            }));
+    });
+    test.workspace()
+        .with_model(|model| model.on_truncate_table_prompt(users()));
+    alert_titled(&test, "Truncate “public.users”?");
+    assert!(answer(&test.window, TRUNCATE));
+    wait_until(WAIT, || !waiting(&test).is_empty()).expect("the truncate to wait");
+
+    save(&test);
+    alert_titled(&test, "Save Result Unknown");
+    assert!(answer(&test.window, "close"));
+    save_ended(&test);
+    let sent = written(&test.connection()).len();
+
+    save(&test);
+    alert_titled(&test, "Could Not Save");
+    assert!(answer(&test.window, "close"));
+    assert_eq!(written(&test.connection()).len(), sent, "the table was emptied again");
+    let bar = test.workspace().imp().pending_bar.get();
+    assert!(!bar.imp().save_button.is_sensitive());
+    assert!(bar.imp().discard_button.is_sensitive());
+}
+
+#[gtk4::test]
+fn choosing_a_waiting_drop_again_takes_it_back() {
+    let test = postgres_writing("DropTakenBack", Vec::new());
+    drops_waiting(&test, &["users", "orders"]);
+    schema_drop_waiting(&test, "sales");
+
+    test.workspace().with_model(|model| {
+        model.on_drop_table_prompt(Some("public".to_owned()), "users".to_owned());
+        model.on_drop_schema_prompt("sales".to_owned());
+    });
+
+    assert_eq!(waiting(&test), ["Drop public.orders"]);
+    drain_main_context();
+    assert!(visible_alert(&test.window).is_none(), "taking a drop back asked");
+    assert!(written(&test.connection()).is_empty());
+}
+
+/// With no tab open, Ctrl+S still has the drops to save.
+#[gtk4::test]
+fn the_windows_save_key_runs_what_waits() {
+    let test = postgres_writing("DropsWindowSave", Vec::new());
+    let action = test
+        .window
+        .lookup_action("save-pending-changes")
+        .expect("the window's save");
+    assert!(!action.is_enabled(), "Save was on with nothing to save");
+    drops_waiting(&test, &["users"]);
+    wait_until(WAIT, || action.is_enabled()).expect("Save to come on");
+
+    action.activate(None);
+
+    wait_until(WAIT, || waiting(&test).is_empty()).expect("the drop to land");
+    assert!(written(&test.connection()).iter().any(|sql| sql.contains("DROP TABLE")));
+    wait_until(WAIT, || !action.is_enabled()).expect("Save to go off");
+}
+
+#[gtk4::test]
+fn closing_the_connection_asks_about_a_waiting_drop() {
+    let test = postgres_writing("DropAsksOnClose", Vec::new());
+    let connection = test.connection();
+    drops_waiting(&test, &["users"]);
+    let disconnect = || {
+        test.window
+            .send(crate::ui::SessionWindowInput::DisconnectSession(test.key()));
+        alert_titled(&test, "Save Changes?");
+    };
+
+    disconnect();
+    assert!(answer(&test.window, "cancel"));
+    wait_until(WAIT, || visible_alert(&test.window).is_none()).expect("the prompt to close");
+    drain_main_context();
+    assert_eq!(waiting(&test), ["Drop public.users"]);
+
+    disconnect();
+    assert!(answer(&test.window, "discard"));
+    test.wait_for_page("picker");
+    assert!(written(&connection).is_empty(), "a discarded drop ran");
+}
+
+#[gtk4::test]
+fn save_in_the_close_prompt_runs_the_drop_first() {
+    let test = postgres_writing("DropSavedOnClose", Vec::new());
+    let connection = test.connection();
+    drops_waiting(&test, &["users"]);
+
+    test.window
+        .send(crate::ui::SessionWindowInput::DisconnectSession(test.key()));
+    alert_titled(&test, "Save Changes?");
+    assert!(answer(&test.window, "save"));
+
+    test.wait_for_page("picker");
+    assert!(
+        written(&connection).iter().any(|sql| sql.contains("DROP TABLE")),
+        "the connection closed without the drop"
+    );
 }
 
 #[gtk4::test]
@@ -299,7 +524,7 @@ fn a_table_other_tables_point_at_is_refused_where_the_server_refuses_it() {
     test.workspace()
         .with_model(|model| model.on_truncate_table_prompt(shop_users));
 
-    let alert = alert_titled(&test, "Cannot Truncate Table");
+    let alert = alert_titled(&test, "Could Not Truncate Table");
     let body = alert.body();
     assert!(body.contains("orders (user_id)"), "{body}");
     assert!(body.contains("Drop those foreign keys first"), "{body}");
@@ -333,14 +558,18 @@ fn on_postgres_cascade_lets_a_referenced_table_be_emptied_and_says_so_in_the_sql
         !alert.is_response_enabled(TRUNCATE),
         "a referenced table could be emptied without Cascade"
     );
-    assert!(!shown_sql(&alert).contains("CASCADE"));
     switch_titled(&alert, "Cascade").set_active(true);
     assert!(alert.is_response_enabled(TRUNCATE));
-    let sql = shown_sql(&alert);
-    assert!(sql.contains("CASCADE"), "{sql}");
 
     let connection = test.connection();
     assert!(answer(&test.window, TRUNCATE));
+    wait_until(WAIT, || waiting(&test).len() == 1).expect("the truncate to wait");
+    assert!(written(&connection).is_empty(), "the truncate ran before Save");
+
+    save(&test);
+    let confirm = alert_titled(&test, "Save 1 Change?");
+    assert!(shown_sql(&confirm).contains("CASCADE"), "{}", shown_sql(&confirm));
+    assert!(answer(&test.window, "proceed"));
     wait_until(WAIT, || written(&connection).iter().any(|sql| sql.contains("CASCADE")))
         .expect("the truncate with Cascade");
 }
@@ -389,9 +618,10 @@ fn a_new_database_waits_for_its_name_and_shows_only_its_engines_options() {
         .into_iter()
         .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
         // An entry row's own apply button is suggested-action too.
-        .find(|button| button.has_css_class("suggested-action") && button.label().as_deref() == Some("_Create"))
+        .find(|button| button.has_css_class("suggested-action") && button.label().as_deref() == Some("C_reate"))
         .expect("the Create button");
     assert!(!create.is_sensitive(), "Create was on with no name");
+    crate::test_support::assert_button_access_keys(&form);
 
     descendants(&form)
         .into_iter()
@@ -429,7 +659,13 @@ fn tabs_closed_by_a_drop_cannot_be_reopened() {
     // Finishing the close of a page the view never started closing logs a critical and keeps the
     // page, which this makes abort the test.
     let previous = gtk::glib::log_set_always_fatal(gtk::glib::LogLevels::LEVEL_CRITICAL);
-    workspace.with_model(|model| model.on_drop_table_confirmed(Some("public".to_owned()), "users".to_owned()));
+    drops_waiting(&test, &["users"]);
+    assert_eq!(
+        workspace.open_tabs().map(|tabs| tabs.len()),
+        Some(1),
+        "a waiting drop closed the tab before Save"
+    );
+    save(&test);
     let closed = wait_until(WAIT, || workspace.open_tabs().is_some_and(|tabs| tabs.is_empty()));
     gtk::glib::log_set_always_fatal(previous);
 
@@ -506,7 +742,12 @@ fn a_cascading_truncate_reloads_every_table_it_empties() {
     assert!(named.contains("unsaved changes"), "{named}");
     let reads = CallCounters::get(&counters.fetch_columns);
     assert!(answer(&test.window, TRUNCATE));
+    wait_until(WAIT, || waiting(&test).len() == 1).expect("the truncate to wait");
+    assert_eq!(pending(&workspace, orders), Some(PendingState::Unsaved));
+    assert_eq!(pending(&workspace, lines), Some(PendingState::Unsaved));
+    assert!(written(&connection).is_empty(), "the truncate ran before Save");
 
+    save(&test);
     wait_until(WAIT, || {
         pending(&workspace, orders) == Some(PendingState::Clean)
             && pending(&workspace, lines) == Some(PendingState::Clean)
@@ -611,5 +852,47 @@ fn the_tables_that_point_at_one_are_named_once_each() {
     assert_eq!(
         super::super::catalog_ops::referencing_tables(&users(), &keys),
         ["orders", "audit.log"]
+    );
+}
+
+#[gtk4::test]
+fn the_bar_follows_what_waits_and_its_buttons_act_on_it() {
+    let test = postgres_writing("CatalogPendingBar", Vec::new());
+    let workspace = test.workspace();
+    let shown = workspace.imp().pending_bar.get();
+    let bar = shown.imp();
+    let shows = || bar.revealer.reveals_child();
+    assert!(!shows());
+    assert!(
+        shown.is_ancestor(&shell_of(&workspace)),
+        "the shell does not show the session's bar"
+    );
+
+    drops_waiting(&test, &["users", "orders"]);
+    wait_until(WAIT, || {
+        bar.changes_label.label() == "Drop public.users, Drop public.orders"
+    })
+    .expect("the bar");
+    assert!(shows() && bar.save_button.is_sensitive());
+
+    bar.preview_button.emit_clicked();
+    let sql = shown_sql(&alert_titled(&test, "SQL of 2 Changes"));
+    assert!(sql.contains("\"users\"") && sql.contains("\"orders\""), "{sql}");
+    assert!(answer(&test.window, "close"));
+    assert!(written(&test.connection()).is_empty(), "the preview ran the drops");
+
+    bar.discard_button.emit_clicked();
+    wait_until(WAIT, || waiting(&test).is_empty() && !shows()).expect("Discard to undo them");
+    assert!(written(&test.connection()).is_empty(), "a discarded drop ran");
+
+    drops_waiting(&test, &["users"]);
+    wait_until(WAIT, shows).expect("the bar to come back");
+    bar.save_button.emit_clicked();
+    wait_until(WAIT, || waiting(&test).is_empty() && !shows()).expect("Save to run the drop");
+    let sent = written(&test.connection());
+    assert!(
+        sent.iter()
+            .any(|sql| sql.contains("DROP TABLE") && sql.contains("\"users\"")),
+        "{sent:?}"
     );
 }

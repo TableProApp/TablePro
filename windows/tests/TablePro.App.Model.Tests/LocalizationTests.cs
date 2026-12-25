@@ -28,6 +28,9 @@ public sealed partial class LocalizationTests
 
     private static readonly Lazy<Dictionary<string, string>> s_strings = new(ReadStrings);
 
+    private static readonly Lazy<string> s_wordList =
+        new(() => File.ReadAllText(Path.Combine(Sources, "..", "docs", "wording.md")));
+
     [Fact]
     public void XamlTypesNoWordsOfItsOwn()
     {
@@ -71,6 +74,36 @@ public sealed partial class LocalizationTests
             .ToList();
 
         Assert.Empty(missing);
+    }
+
+    // Alt walks the menu bar by these letters, and two items with one letter leave it nowhere to go.
+    [Fact]
+    public void EveryMenuBarItemHasAnAccessKeyThatNoOtherItemInItsMenuHas()
+    {
+        var menus = XDocument.Load(Path.Combine(Sources, "TablePro.App", "MainWindow.xaml")).Descendants()
+            .Where(element => element.Name.LocalName is "MenuBar" or "MenuBarItem" or "MenuFlyoutSubItem")
+            .ToList();
+        var problems = new List<string>();
+        foreach (var menu in menus)
+        {
+            var taken = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in menu.Elements().Where(element => element.Name.LocalName.EndsWith("Item", StringComparison.Ordinal)))
+            {
+                var name = item.Attribute(Xaml + "Name")?.Value ?? item.Name.LocalName;
+                if (!s_strings.Value.TryGetValue(item.Attribute(Xaml + "Uid")?.Value + ".AccessKey", out var key)
+                    || string.IsNullOrWhiteSpace(key))
+                {
+                    problems.Add($"{name} has no access key");
+                }
+                else if (!taken.TryAdd(key, name))
+                {
+                    problems.Add($"{name} and {taken[key]} both have {key}");
+                }
+            }
+        }
+
+        Assert.NotEmpty(menus);
+        Assert.Empty(problems);
     }
 
     [Fact]
@@ -147,6 +180,13 @@ public sealed partial class LocalizationTests
         Assert.Empty(missing);
     }
 
+    // This app has no table or database favorites, so a switch that doesn't say so looks like one that does nothing.
+    [Theory]
+    [InlineData("SyncTableFavoritesCard.Description")]
+    [InlineData("SyncDatabaseFavoritesCard.Description")]
+    public void AFavoritesSwitchSaysWhereItsFavoritesComeFrom(string name) =>
+        Assert.Contains("Mac app", s_strings.Value.GetValueOrDefault(name), StringComparison.Ordinal);
+
     // The core refuses these connections here, since this PC cannot run what they open through.
     [Theory]
     [InlineData("config.duckdb_not_a_file")]
@@ -166,6 +206,15 @@ public sealed partial class LocalizationTests
         Assert.Contains(s_strings.Value["FileAccessCard.Header"], s_strings.Value[name], StringComparison.Ordinal);
 
     [Fact]
+    public void AQuestionAboutOneObjectAsksByItsNameInCurlyQuotes()
+    {
+        var questions = s_strings.Value.Where(entry => ObjectQuestion().IsMatch(entry.Key)).ToList();
+
+        Assert.NotEmpty(questions);
+        Assert.All(questions, entry => Assert.EndsWith(" “{0}”?", entry.Value, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void EveryPluralFormHasTheOtherForm()
     {
         var strings = s_strings.Value;
@@ -177,6 +226,86 @@ public sealed partial class LocalizationTests
             .ToList();
 
         Assert.Empty(missing);
+    }
+
+    // docs/wording.md holds both lists, so a form is refused, or a name let through, by writing it there.
+    [Fact]
+    public void NoStringUsesAFormTheWordListReplaces()
+    {
+        var forms = WordListRow().Matches(s_wordList.Value)
+            .SelectMany(row => InBackticks().Matches(row.Groups["not"].Value))
+            .Select(match => match.Groups["text"].Value)
+            .ToList();
+        var found = forms
+            .Select(form => (Form: form, Pattern: WholeWords(form)))
+            .SelectMany(banned => s_strings.Value
+                .Where(entry => banned.Pattern.IsMatch(entry.Value))
+                .Select(entry => $"{entry.Key} says \"{banned.Form}\": {entry.Value}"))
+            .ToList();
+
+        Assert.Contains("retry", forms);
+        Assert.Empty(found);
+    }
+
+    // A label is a string of up to four words; a longer one can name a command or a setting in passing.
+    [Fact]
+    public void ALabelIsInSentenceCase()
+    {
+        var names = KeptName().Matches(s_wordList.Value).Select(match => match.Groups["text"].Value).ToList();
+        var found = s_strings.Value
+            // A key is named as it's printed, and a palette hint is a key and what it does.
+            .Where(entry => !entry.Key.StartsWith("Key_", StringComparison.Ordinal)
+                && !entry.Key.StartsWith("PaletteHint", StringComparison.Ordinal))
+            .Where(entry =>
+            {
+                var label = names.Aggregate(
+                    entry.Value,
+                    (text, name) => text.Replace(name, "name", StringComparison.Ordinal));
+                return label.Split(' ').Length <= 4 && CapitalInside().IsMatch(label);
+            })
+            .Select(entry => $"{entry.Key}: {entry.Value}")
+            .ToList();
+
+        Assert.Contains("Team Library", names);
+        Assert.Empty(found);
+    }
+
+    [Fact]
+    public void EveryLevelOfTheAssistantHasItsNameAndDescription()
+    {
+        var missing = Enum.GetNames<AssistantLevel>()
+            .SelectMany(level => new[] { "AssistantPermission_" + level, "AssistantPermissionDescription_" + level })
+            .Where(name => !s_strings.Value.ContainsKey(name))
+            .ToList();
+
+        Assert.Empty(missing);
+    }
+
+    [Fact]
+    public void EveryShortcutTheUserCanChangeHasItsNameAndGroup()
+    {
+        var missing = Keymap.Rebindable
+            .SelectMany(command => new[] { Keymap.NameKey(command.Action), Keymap.GroupKey(command.Scope) })
+            .Where(name => !s_strings.Value.ContainsKey(name))
+            .Distinct()
+            .ToList();
+
+        Assert.Empty(missing);
+    }
+
+    [Fact]
+    public void APaneHasOneNameInTheMenuAndInTheShortcuts()
+    {
+        var strings = s_strings.Value;
+
+        Assert.Equal(strings["MenuShowObjects.Text"], strings["ShortcutName_toggleTableBrowser"]);
+        Assert.Equal(strings["MenuShowHistory.Text"], strings["ShortcutName_toggleHistory"]);
+        Assert.Equal(strings["MenuCommandPalette.Text"], strings["ShortcutName_quickSwitcher"]);
+        Assert.Equal(strings["HistoryHeader.Text"], strings["MenuShowHistory.Text"]);
+        Assert.Equal(strings["SavedQueriesHeader.Text"], strings["MenuShowSavedQueries.Text"]);
+        Assert.Equal(strings["AssistantHeader.Text"], strings["MenuShowAssistant.Text"]);
+        Assert.Equal(strings["AssistantHeader.Text"], strings["AssistantPage.Content"]);
+        Assert.Equal(strings["AssistantHeader.Text"], strings["AiPolicyCard.Header"]);
     }
 
     [Fact]
@@ -219,6 +348,13 @@ public sealed partial class LocalizationTests
             data => data.Element("value")?.Value ?? string.Empty,
             StringComparer.OrdinalIgnoreCase);
 
+    // As the list writes it or with a capital first letter. SQL keeps its own words, as in "is not NULL".
+    private static Regex WholeWords(string form)
+    {
+        var words = $"(?:{Regex.Escape(form)}|{Regex.Escape(char.ToUpperInvariant(form[0]) + form[1..])})";
+        return new Regex(char.IsLetter(form[0]) ? $@"\b{words}\b(?! NULL)" : words, RegexOptions.CultureInvariant);
+    }
+
     private static bool HasWords(string text) => text.Any(char.IsLetter);
 
     // An interpolated string counts its own text, not its holes: a join of two worded values is still words to word.
@@ -255,9 +391,26 @@ public sealed partial class LocalizationTests
     [GeneratedRegex(@"\b(?:Strings|HostStrings)\.(?<method>Get|Format|Plural)\(\s*""(?<name>[^""]+)""\s*[,)]")]
     private static partial Regex StringsCall();
 
+    // A refusal names no object and asks nothing.
+    [GeneratedRegex(@"^(?:Drop|Truncate|Maintenance|ReplaceSavedQuery)\w*(?<!Refused)Title$")]
+    private static partial Regex ObjectQuestion();
+
     [GeneratedRegex(@"_(?:zero|one|two|few|many)$")]
     private static partial Regex PluralForm();
 
     [GeneratedRegex(@"\{[^{}]*\}")]
     private static partial Regex Hole();
+
+    [GeneratedRegex(@"^\|[^|\n]*\|(?<not>[^|\n]*)\|\s*$", RegexOptions.Multiline)]
+    private static partial Regex WordListRow();
+
+    [GeneratedRegex("`(?<text>[^`]+)`")]
+    private static partial Regex InBackticks();
+
+    [GeneratedRegex("^- `(?<text>[^`]+)`", RegexOptions.Multiline)]
+    private static partial Regex KeptName();
+
+    // A capital after a full stop or a colon starts a sentence of its own.
+    [GeneratedRegex(@"(?<=[^\s.?!:] )[A-Z][a-z]")]
+    private static partial Regex CapitalInside();
 }

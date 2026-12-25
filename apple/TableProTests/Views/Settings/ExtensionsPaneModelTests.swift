@@ -70,14 +70,18 @@ struct ExtensionsPaneModelTests {
         PluginManager(builtInPluginsURL: nil, userPluginsDir: root.appendingPathComponent("Plugins", isDirectory: true))
     }
 
-    private func makeContext(_ navigation: SettingsNavigationModel, registry: OfflineRegistry) -> SettingsPaneContext {
+    private func makeContext(
+        _ navigation: SettingsNavigationModel,
+        registry: OfflineRegistry,
+        presentError: @escaping (String, String) -> Void = { _, _ in }
+    ) -> SettingsPaneContext {
         SettingsPaneContext(
             pane: .plugins,
             settings: AppSettingsManager.shared,
             navigation: navigation,
             models: SettingsWindowModels(),
             registryClient: registry.client,
-            presentError: { _, _ in }
+            presentError: presentError
         )
     }
 
@@ -216,6 +220,50 @@ struct ExtensionsPaneModelTests {
             try #require(URL(string: "https://example.com/d.zip")),
         ]
         #expect(ExtensionsPaneModel.installableFiles(urls).map(\.lastPathComponent) == ["a.zip", "b.TablePlugin"])
+    }
+
+    @Test("A catalog that can't be read says so, and trying again brings it in")
+    func catalogFailureIsShownUntilARetryWorks() async throws {
+        let defaults = try EphemeralDefaults()
+        let url = try #require(URL(string: "https://registry.invalid/\(UUID().uuidString)/plugins/v3.json"))
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [RegistryStubProtocol.self]
+        let client = SignedRegistryManifest.client(
+            manifestURL: url,
+            session: URLSession(configuration: configuration),
+            defaults: defaults.defaults
+        )
+        let model = ExtensionsPaneModel(manager: makeManager(), registryClient: client)
+        #expect(model.catalog == .loading)
+
+        await model.loadCatalog()
+        #expect(model.catalog == .failed)
+
+        await model.retryCatalog()
+        #expect(model.catalog == .failed)
+
+        try RegistryStubProtocol.enqueueSigned([(200, SignedRegistryManifest.manifest())], at: url)
+        await model.retryCatalog()
+        #expect(model.catalog == .loaded)
+    }
+
+    @Test("A picked file that can't install says why, and a cancelled pick says nothing")
+    func unusablePickIsReported() throws {
+        let registry = try OfflineRegistry()
+        let model = ExtensionsPaneModel(manager: makeManager(), registryClient: registry.client)
+        let navigation = SettingsNavigationModel(initial: .root(.plugins), isRouteAvailable: { _ in true })
+        var messages: [String] = []
+        let context = makeContext(navigation, registry: registry) { messages.append($1) }
+
+        model.installPicked(.failure(CocoaError(.userCancelled)), context: context)
+        #expect(messages.isEmpty)
+
+        let unreadable = CocoaError(.fileReadNoPermission)
+        model.installPicked(.failure(unreadable), context: context)
+        #expect(messages == [unreadable.localizedDescription])
+
+        model.installPicked(.success([URL(fileURLWithPath: "/tmp/notes.txt")]), context: context)
+        #expect(messages.count == 2)
     }
 
     @Test("A reveal asked for before the plugin loaded opens its page once the plugin is listed")

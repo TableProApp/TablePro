@@ -21,4 +21,6 @@ struct SchemaEntityOperations<Entity: Identifiable & Equatable> where Entity.ID 
     let deleteActionName: String
     // Whether the working copy needs a statement; a column's key flag is the table's key change, not the column's.
     var needsStatement: (_ loaded: Entity, _ working: Entity) -> Bool = { $0 != $1 }
+    // What an addition still owes once the table has the definition, as it should end up. Nil when nothing is left.
+    var unfinishedAddition: (_ loaded: Entity, _ added: Entity) -> Entity? = { _, _ in nil }
 }

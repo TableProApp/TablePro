@@ -136,7 +136,7 @@ The examples share the connection `6F1C2A9E-0B4D-4C8E-9A51-3D7E2B1F0C44` and its
 
 - 0017's integer ids are superseded, and its per-connection folders and keywords are amended. Its other rules stand.
 - `tablepro-records` computes every id here, tested against fixtures the Mac's code produces. The collision fixtures include two records created in one second whose ids sort the other way, and a theme whose file name differs from its `id`.
-- `history.db` gets a new migration, never an edit to one that shipped, with the copy [0012](0012-copies-before-a-format-upgrade.md) makes before it runs. Linux 0.1.0 betas shipped that database, so theirs upgrade through the migration (`linux/docs/storage.md`, Changing a format). Landing it before the first stable Linux release gives that release the final format. The Windows app has not released, so its files need no step.
+- `history.db` gets a new migration, never an edit to one that shipped, with the copy [0012](0012-copies-before-a-format-upgrade.md) makes before it runs. Linux 0.1.0 betas shipped that database, so theirs upgrade through the migration (`core/docs/storage.md`, Changing a format). Landing it before the first stable Linux release gives that release the final format. The Windows app has not released, so its files need no step.
 - The FFI gives saved query and folder ids as UUID text. The Linux app, the Windows interop and its committed C# change with it.
 - A Mac with two favorites of one name in one place gets one renamed when its store moves into the core, and the rename syncs.
 - An older Mac's resolver contests only keywords held in one connection. The core also settles a keyword with no connection, which an older Mac applies as an ordinary edit.

@@ -677,6 +677,11 @@ nonisolated enum PostgreSQLTableDDL {
                    ps.seqstart, ps.seqincrement, ps.seqmax, ps.seqmin, ps.seqcache, ps.seqcycle,
                    s.relpersistence::text,
                    c.relpersistence::text,
+                   CASE WHEN pg_catalog.has_sequence_privilege(s.oid, 'SELECT,USAGE')
+                        THEN pg_catalog.pg_sequence_last_value(s.oid) END,
+                   pg_catalog.has_sequence_privilege(s.oid, 'SELECT'),
+                   sn.nspname,
+                   s.relname,
                    c.relname
             FROM pg_catalog.pg_class c
             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -710,6 +715,11 @@ nonisolated enum PostgreSQLTableDDL {
         let cycles: Bool
         // LOGGED or UNLOGGED, written only where the sequence's persistence is not its table's.
         let persistence: String?
+        // NULL from `pg_sequence_last_value` before the first nextval and after a RESTART, so then read from the relation.
+        var position: PostgreSQLSequencePosition?
+        let needsPositionRead: Bool
+        let sequenceSchema: String?
+        let sequenceName: String?
 
         // Every number is parsed, so nothing but an integer reaches the statement.
         init?(row: [String?], capabilities: PostgreSQLCapabilities) {
@@ -743,6 +753,17 @@ nonisolated enum PostgreSQLTableDDL {
             } else {
                 self.persistence = nil
             }
+            self.position = text(12).flatMap { Int64($0) }.map { PostgreSQLSequencePosition(lastValue: $0, isCalled: true) }
+            self.sequenceSchema = text(14)
+            self.sequenceName = text(15)
+            self.needsPositionRead = position == nil && PostgreSQLCatalogBoolean.isTrue(text(13))
+                && sequenceSchema != nil && sequenceName != nil
+        }
+
+        // Inside the identity clause, so the position is set in the step that creates the sequence.
+        private var restart: Int64? {
+            guard let position, position.isCalled || position.lastValue != start else { return nil }
+            return position.nextValue(increment: increment, minValue: minValue, maxValue: maxValue, cycles: cycles)
         }
 
         // The type's own bounds in the sequence's direction, which pg_dump writes as NO MINVALUE and NO MAXVALUE.
@@ -766,6 +787,7 @@ nonisolated enum PostgreSQLTableDDL {
             options.append(maxValue == bounds?.max ? "NO MAXVALUE" : "MAXVALUE \(maxValue)")
             options.append("CACHE \(cache)")
             if cycles { options.append("CYCLE") }
+            if let restart { options.append("RESTART WITH \(restart)") }
             let generated = isAlways ? "ALWAYS" : "BY DEFAULT"
             return "ALTER TABLE \(table) ALTER COLUMN \(PostgreSQLObjectQueries.quoteIdentifier(column))"
                 + " ADD GENERATED \(generated) AS IDENTITY (\n  " + options.joined(separator: "\n  ") + "\n);"
@@ -773,11 +795,10 @@ nonisolated enum PostgreSQLTableDDL {
     }
 
     static func identityStatements(
-        _ rows: [[String?]],
-        table: String,
-        capabilities: PostgreSQLCapabilities
+        _ sequences: [IdentitySequence],
+        table: String
     ) -> [String] {
-        rows.compactMap { IdentitySequence(row: $0, capabilities: capabilities)?.statement(table: table) }
+        sequences.map { $0.statement(table: table) }
     }
 
     private static func elementList(_ elements: [String]) -> String {

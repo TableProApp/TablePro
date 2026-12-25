@@ -24,7 +24,7 @@ The driver uses duckdb `~1.10506` with `bundled`, `json` and `parquet` and no de
 - **One engine on every channel.** Only Ubuntu 26.10 could link a system library. A system build would leave 26.04 and Fedora without the driver, or ship two DuckDB versions with different file formats and SQL.
 - **A release, not a snapshot.** The tilde requirement keeps Cargo on 1.5.x patch releases until a stable 2.x crate is checked.
 - **Offline.** The `cc` backend compiles the sources in the crate and fetches nothing. The `bundled-cmake` features (ICU, autocomplete, TPC-H) need CMake and add build time for no driver feature.
-- **No extension loads by itself.** The bundled build turns on DuckDB's extension autoinstall and autoload, so the driver sets `autoinstall_known_extensions` and `autoload_known_extensions` off when it opens a file ([duckdb.md](../drivers/duckdb.md#extensions)).
+- **No extension loads by itself.** The bundled build turns on DuckDB's extension autoinstall and autoload, so the driver sets `autoinstall_known_extensions` and `autoload_known_extensions` off when it opens a file ([duckdb.md](../../../core/docs/drivers/duckdb.md#extensions)).
 
 ## Consequences
 

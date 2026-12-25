@@ -40,6 +40,11 @@ public struct BigtableRowSet: Sendable, Equatable {
         self.absentCells = absent
     }
 
+    // What the row's cells weigh once laid out: the key's text, and each value as many bytes as text or as binary.
+    public static func byteCount(of row: BigtableRow) -> Int {
+        row.cells.values.reduce(BigtableBytes.display(row.key).utf8.count) { $0 + $1.value.count }
+    }
+
     /// A value that is not text, or text a write would read back as base64, goes to the grid as
     /// bytes, so writing it back reproduces the same bytes.
     static func cell(_ value: Data) -> Cell {

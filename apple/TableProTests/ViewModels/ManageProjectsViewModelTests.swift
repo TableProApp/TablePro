@@ -74,10 +74,11 @@ struct ManageProjectsViewModelTests {
         model.selection = acme.id
 
         model.requestDeleteSelection()
-        #expect(model.projectPendingDeletion?.id == acme.id)
+        let pending = try #require(model.projectPendingDeletion)
+        #expect(pending.id == acme.id)
         #expect(fixture.projects.loadProjects().count == 1)
 
-        model.confirmDelete()
+        model.confirmDelete(pending)
 
         #expect(model.projects.isEmpty)
         #expect(model.selection == nil)

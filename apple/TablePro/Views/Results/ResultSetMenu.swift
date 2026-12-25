@@ -11,9 +11,17 @@ struct ResultSetActions {
     let compare: (UUID) -> Void
     let close: (UUID) -> Void
     let closeOthers: (UUID) -> Void
+    let closeAll: () -> Void
 
     static var none: ResultSetActions {
-        ResultSetActions(activate: { _ in }, togglePin: { _ in }, compare: { _ in }, close: { _ in }, closeOthers: { _ in })
+        ResultSetActions(
+            activate: { _ in },
+            togglePin: { _ in },
+            compare: { _ in },
+            close: { _ in },
+            closeOthers: { _ in },
+            closeAll: {}
+        )
     }
 }
 
@@ -50,6 +58,9 @@ struct ResultSetMenu: View {
 
                 Button(String(localized: "Close Other Results")) { actions.closeOthers(active.id) }
                     .disabled(!model.canCloseOthers(active))
+
+                Button(String(localized: "Close All Results")) { actions.closeAll() }
+                    .disabled(!model.canCloseAll)
             }
         } label: {
             HStack(spacing: 4) {

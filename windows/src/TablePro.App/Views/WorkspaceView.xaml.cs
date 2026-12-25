@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -13,8 +12,8 @@ using TablePro.DataGrid.Model;
 using TablePro.Editor;
 using TablePro.Editor.Model;
 using TablePro.Editor.Model.Vim;
+using TablePro.Graphics;
 using TablePro.Interop;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 
 namespace TablePro.App.Views;
@@ -22,10 +21,6 @@ namespace TablePro.App.Views;
 // The closing and reopening of tabs is WorkspaceTabs'; the tree, the bars and the strip's moves are drawn here.
 public sealed partial class WorkspaceView : UserControl
 {
-    private const double SidePaneWidth = 320;
-    private const double NarrowBreakpoint = 640;
-    private const double LargeBreakpoint = 1008;
-
     private readonly Workbench _workbench;
     private readonly OpenConnection _connection;
     private TabManager _tabManager = null!;
@@ -35,53 +30,14 @@ public sealed partial class WorkspaceView : UserControl
     private DatabaseSession? _session;
     private Control? _focusBeforeHold;
     private readonly HashSet<object> _editingHolders = [];
-    private ObjectCatalog? _everyObject;
-
-    // Bumped as the catalog is dropped, so a read started before a refresh or a reconnect is not kept.
-    private int _catalogGeneration;
-    private bool _singleSchema;
-    private string _failureDetails = string.Empty;
-    private int _filterGeneration;
-    private CancellationTokenSource? _filtering;
-
-    // Schemas a refresh reads again, the next time each one opens.
-    private readonly HashSet<string> _stale = [];
-
-    // The schema and folder rows that are open, which a refresh opens again in the tree it rebuilds.
-    private readonly HashSet<(ObjectNodeKind Kind, string? Schema, FolderKind? Folder)> _openRows = [];
-
-    // Above zero while the tree clears or opens rebuilt rows, whose collapses are not the user's.
-    private int _treeRebuilds;
 
     // What each query tab's text read at its document's version, since the session is written every few seconds.
     private readonly Dictionary<ITabContent, (long Version, LineEnding Ending, SessionTab Tab)> _snapshots = [];
-    private CancellationTokenSource? _watching;
-    private CancellationTokenSource? _loadingTree;
     private WindowId _tearOutWindow;
-    private CancellationTokenSource? _recoveringHostKey;
-    private HostKeyFailure? _hostKeyFailure;
-    private LayoutSize _layoutSize;
-    private bool _objectsVisibleBeforeNarrow = true;
-    private readonly ObservableCollection<BreadcrumbItem> _breadcrumbItems = [];
-
-    // The pane reads one connection's runs, so a session of another id builds a new one.
-    private HistoryPane? _historyPane;
-    private Guid _historyConnection;
-    private bool _openingHistory;
-    private SavedQueriesPane? _savedPane;
-    private bool _openingSaved;
 
     // Whether each editor held text at its last change, so Save query... follows the shown one going blank or not.
     private readonly Dictionary<SqlEditor, bool> _editorHasText = [];
-    private CancellationTokenSource? _exporting;
     private string? _cueColor;
-
-    // Where the server's databases are the catalog's schemas: the one new query tabs run in; null for the connection's.
-    private string? _defaultDatabase;
-
-    // The database the server listed as the connection's own, for a connection saved with none.
-    private string? _listedOwnDatabase;
-    private CancellationTokenSource? _listingDatabases;
 
     internal WorkspaceView(Workbench workbench, OpenConnection connection)
     {
@@ -89,10 +45,7 @@ public sealed partial class WorkspaceView : UserControl
         _connection = connection;
         _pending.Changed += OnPendingChanged;
         InitializeComponent();
-        DisplaySettings.FollowKeys(
-            this,
-            () => ToolTipService.SetToolTip(DatabaseButton, DisplaySettings.Tip(Strings.Get("DatabaseButtonTip"), "openDatabase")));
-        ObjectList.ContainerContentChanging += OnObjectContainerChanging;
+        AttachControls();
         for (var number = 1; number <= 9; number++)
         {
             var position = number;
@@ -128,7 +81,7 @@ public sealed partial class WorkspaceView : UserControl
             _workbench.SettingsChanged += OnSettingsChanged;
             // A clear, an import or a scope change while another page showed reached no handler here, so the panes
             // read again; the every-connection list reads once, in the scope as it is now.
-            if (_historyPane is { ListsEveryConnection: true })
+            if (SidePane.ListsEveryConnection)
             {
                 OnScopeChanged(this, EventArgs.Empty);
             }
@@ -155,7 +108,7 @@ public sealed partial class WorkspaceView : UserControl
         _tabManager.Emptied += (_, _) => Emptied?.Invoke(this, EventArgs.Empty);
         _tabManager.CommandsChanged += (_, _) =>
         {
-            UpdateElsewhereBar();
+            ShowElsewhere();
             CommandsChanged?.Invoke(this, EventArgs.Empty);
         };
         _tabManager.SessionChanged += (_, _) => SessionChanged?.Invoke(this, EventArgs.Empty);
@@ -163,7 +116,8 @@ public sealed partial class WorkspaceView : UserControl
         _tabManager.TabDetaching += OnTabDetaching;
         _tabManager.ContextMenuRequested += (item, point) =>
             ShowTabContextMenu(item, point);
-        _tabManager.RenameFinished += (_, _) => UpdateTearOut();
+        _tabManager.RenameFinished += (_, _) => TransfersChanged();
+        _tabManager.ClosingChanged += (_, _) => TransfersChanged();
         _tabManager.ConfirmCloseHeldRequested = ConfirmCloseHeldAsync;
     }
 
@@ -189,18 +143,15 @@ public sealed partial class WorkspaceView : UserControl
 
     internal IWorkspaceHost? Host { get; set; }
 
+    internal string ConnectionTitle => _connection.Title;
+
     public int TabCount => _tabManager.Count;
 
-    // A tab may leave a window that keeps another, or the window with the rail.
-    public bool CanMoveActiveTab => Host is { CanMoveTabs: true } && !EditingHeld && ActiveTab is not null && (Host is { IsPrimary: true } || TabCount > 1);
-
-    public ObservableCollection<ObjectNode> Objects { get; } = [];
+    public bool CanMoveActiveTab => _tabManager.SelectedItem is { } item && CanMove(item);
 
     public bool IsConnected => _session is not null;
 
     public bool CanSwitchDatabase => _session is { Layout: not DatabaseLayout.OneDatabase };
-
-    public bool ObjectsVisible => ObjectsPane.Visibility == Visibility.Visible;
 
     internal bool HasTabs => _tabManager.Count > 0;
 
@@ -210,19 +161,32 @@ public sealed partial class WorkspaceView : UserControl
     {
         if (_tabManager.SelectedItem is { } item && _tabManager.ContentOf(item) is UIElement view)
         {
-            TabContentHost.Child = view;
+            // Setting the child it already has takes the view out of the window and puts it back.
+            if (!ReferenceEquals(TabContentHost.Child, view))
+            {
+                TabContentHost.Child = view;
+            }
         }
         else
         {
             TabContentHost.Child = null;
         }
+
+        FollowActiveTab();
     }
+
+    // A tab moved here can show another server's rows than the tree lists.
+    private void FollowActiveTab() =>
+        Sidebar.Follow(ActiveTab is IPaneContent pane && ReferenceEquals(pane.Share, _share) ? ShownObject.InTree(pane) : null);
+
+    // The tab this connection shows when it next comes to the front.
+    internal void RememberTab(TabViewItem item) => _lastSelectedTab = item;
 
     internal void RememberSelectedTab()
     {
         if (_tabManager.SelectedItem is { } item)
         {
-            _lastSelectedTab = item;
+            RememberTab(item);
         }
     }
 
@@ -251,10 +215,6 @@ public sealed partial class WorkspaceView : UserControl
         ShowActiveTabContent();
     }
 
-    public bool HistoryVisible => SideHost.Visibility == Visibility.Visible && SideHost.Child is HistoryPane;
-
-    public bool SavedQueriesVisible => SideHost.Visibility == Visibility.Visible && SideHost.Child is SavedQueriesPane;
-
     private ConnectionContext TabContext => new(_connection.Name, _connection.Origin.EngineId, _connection.Color, _connection.Database);
 
     // A file opened without saving gets a new id each time it opens, so only a saved connection keeps queries.
@@ -270,7 +230,7 @@ public sealed partial class WorkspaceView : UserControl
     // One export at a time, of rows the tab shows now.
     // Rows still arriving would be written as if they were all of them.
     public bool CanExport =>
-        _exporting is null
+        !_activity.IsBusy
         && _session is not null
         && ActiveTab is { IsRunning: false } tab
         && ResultsOf(tab)?.ShownSet is { IsFinished: true };
@@ -289,15 +249,6 @@ public sealed partial class WorkspaceView : UserControl
         _cueColor = color;
     }
 
-    // Every workspace shares the width the last one was given.
-    public void ApplyPaneWidth()
-    {
-        if (ObjectsVisible)
-        {
-            ObjectsColumn.Width = new GridLength(_workbench.ObjectPaneWidth);
-        }
-    }
-
     internal CredentialDialogs CredentialPrompter => new CredentialDialogs(this);
 
     internal async Task<SecretAnswer?> AskSecretAsync(SecretKind kind, CancellationToken cancellationToken)
@@ -314,66 +265,27 @@ public sealed partial class WorkspaceView : UserControl
         return answer is { Values.Count: 1 } ? new SecretAnswer(answer.Values[0], answer.Remember) : null;
     }
 
-    public void Rename(string name)
-    {
-        if (ConnectingPanel.Visibility == Visibility.Visible)
-        {
-            ConnectingText.Text = Strings.Format("ConnectingTo", name);
-        }
-    }
-
-    public void ShowConnecting()
-    {
-        WorkspaceGrid.Visibility = Visibility.Collapsed;
-        FailedPanel.Visibility = Visibility.Collapsed;
-        FailureBar.IsOpen = false;
-        ConnectingPanel.Visibility = Visibility.Visible;
-        ConnectingRing.IsActive = true;
-        ConnectingText.Text = Strings.Format("ConnectingTo", _connection.Title);
-        CancelConnectButton.Focus(FocusState.Programmatic);
-    }
-
-    public void ShowFailed(string message, string details)
-    {
-        _failureDetails = details;
-        ConnectingRing.IsActive = false;
-        ConnectingPanel.Visibility = Visibility.Collapsed;
-        WorkspaceGrid.Visibility = Visibility.Collapsed;
-        FailedPanel.Visibility = Visibility.Visible;
-        EditConnectionButton.Visibility = _connection.ConnectionId is null ? Visibility.Collapsed : Visibility.Visible;
-        FailureBar.Title = Strings.Format("ConnectFailedTitle", _connection.Title);
-        FailureBar.Message = message;
-        // Narrator reads an InfoBar when it opens, not when its text changes, so it opens again.
-        FailureBar.IsOpen = false;
-        FailureBar.IsOpen = true;
-        RetryButton.Focus(FocusState.Programmatic);
-    }
-
     // A workspace a tab is moved into starts with none, and reads its tree once the tab is there (Start).
     internal void ShowConnected(SessionShare<DatabaseSession> share, SessionConnection? restore, bool adopted = false)
     {
         _share = share;
         _session = share.Session;
-        ForgetCatalog();
-        ConnectingRing.IsActive = false;
-        ConnectingPanel.Visibility = Visibility.Collapsed;
-        FailedPanel.Visibility = Visibility.Collapsed;
-        WorkspaceGrid.Visibility = Visibility.Visible;
-        _listedOwnDatabase = null;
+        _database.Connect(share.Session.Layout, share.Session.Database);
+        if (restore is not null && !adopted)
+        {
+            _database.Restore(restore.DefaultDatabase);
+        }
+
+        Status.Hide();
+        ObjectsSplit.Visibility = Visibility.Visible;
+        SidePane.SetSession(share.Session);
+        Sidebar.SetSession(share.Session);
         if (adopted)
         {
-            ShowDatabase();
             UpdateTearOut();
             CommandsChanged?.Invoke(this, EventArgs.Empty);
             return;
         }
-
-        if (restore is not null)
-        {
-            _defaultDatabase = restore.DefaultDatabase;
-        }
-
-        ShowDatabase();
 
         // A client ended with the session it ran on, so its tab does not come back; a shell kept running and does.
         var (restored, selected) = SessionTabs.Reconnected(WithKeptShells(restore?.Tabs ?? []), restore?.SelectedTab ?? 0);
@@ -407,11 +319,11 @@ public sealed partial class WorkspaceView : UserControl
         Start();
         if (HistoryVisible)
         {
-            _ = ShowHistoryAsync(focus: false);
+            _ = SidePane.ShowHistoryAsync(focus: false);
         }
         else if (SavedQueriesVisible)
         {
-            _ = ShowSavedQueriesAsync(focus: false);
+            _ = SidePane.ShowSavedQueriesAsync(focus: false);
         }
     }
 
@@ -424,8 +336,8 @@ public sealed partial class WorkspaceView : UserControl
 
         UpdateTearOut();
         CommandsChanged?.Invoke(this, EventArgs.Empty);
-        WatchHealth(session);
-        await LoadTreeAsync().ConfigureAwait(true);
+        Notices.Watch(session);
+        await Sidebar.LoadAsync().ConfigureAwait(true);
     }
 
     // withWork adds each tab's pending work, which only the session file keeps.
@@ -446,10 +358,15 @@ public sealed partial class WorkspaceView : UserControl
         return origin with
         {
             Tabs = tabs,
-            SelectedTab = Math.Max(0, _tabManager.SelectedIndex),
-            DefaultDatabase = _defaultDatabase,
+            SelectedTab = ShownTabIndex,
+            DefaultDatabase = _database.Default,
         };
     }
+
+    // Only the front connection's tab is selected in the strip the connections share.
+    private int ShownTabIndex => _tabManager.SelectedIndex is >= 0 and var selected
+        ? selected
+        : Math.Max(0, _lastSelectedTab is { } last ? _tabManager.IndexOf(last) : 0);
 
     // The text is copied out again only once it changed; a rename and every other state change drop the copy.
     private SessionTab SnapshotOf(ITabContent content)
@@ -500,11 +417,13 @@ public sealed partial class WorkspaceView : UserControl
 
     public async Task CloseTabsAsync(bool keepClosed = false)
     {
-        CancelRecovery();
-        _hostKeyFailure = null;
+        Notices.Stop();
         // A pending individual close must not create a replacement while disconnect is awaiting it.
         _share = null;
         _session = null;
+        SidePane.SetSession(null);
+        Sidebar.EndSession();
+        _database.Disconnect();
         if (keepClosed)
         {
             KeepShells();
@@ -516,35 +435,21 @@ public sealed partial class WorkspaceView : UserControl
 
         _pending.Clear();
         EndAssistant();
-        _exporting?.Cancel();
+        _activity.Cancel();
         _tabManager.FinishRename(commit: false, focus: false);
         _tabManager.Leave();
-        _watching?.Cancel();
-        _watching = null;
-        _loadingTree?.Cancel();
-        _loadingTree = null;
-        _filtering?.Cancel();
-        _filtering = null;
-        _listingDatabases?.Cancel();
-        _listingDatabases = null;
-        HealthBar.IsOpen = false;
-        ElsewhereBar.IsOpen = false;
-        HideChangesOnConnect();
         await _tabManager.CloseAllAsync(keepClosed).ConfigureAwait(true);
         _tabManager.ClearAll();
         UpdateTearOut();
         _snapshots.Clear();
-        Objects.Clear();
-        ObjectList.ItemsSource = null;
-        ForgetCatalog();
-        WorkspaceGrid.Visibility = Visibility.Collapsed;
+        ObjectsSplit.Visibility = Visibility.Collapsed;
         CommandsChanged?.Invoke(this, EventArgs.Empty);
         SessionChanged?.Invoke(this, EventArgs.Empty);
     }
 
     // Also how SQL from elsewhere opens in an editor: a definition's text or a run from the history.
     public void NewQueryTab(string? sql = null, string? title = null) =>
-        AddQuery(sql, title ?? NextQueryTitle(), null, _defaultDatabase);
+        AddQuery(sql, title ?? NextQueryTitle(), null, _database.Default);
 
     // A definition read from another database runs there; rolledBack says the app ended in the tab's transaction.
     private void AddQuery(
@@ -616,6 +521,7 @@ public sealed partial class WorkspaceView : UserControl
                 Title = Strings.Format("FileOpenFailedTitle", Path.GetFileName(path)),
                 Content = exception.Message,
                 CloseButtonText = Strings.Get("Close"),
+                DefaultButton = ContentDialogButton.Close,
             };
             await WindowDialogs.ShowAsync(dialog, this).ConfigureAwait(true);
             return true;
@@ -626,7 +532,7 @@ public sealed partial class WorkspaceView : UserControl
             return false;
         }
 
-        AddQuery(read.Text, Path.GetFileName(path), null, _defaultDatabase, path, onDisk: read);
+        AddQuery(read.Text, Path.GetFileName(path), null, _database.Default, path, onDisk: read);
         FileUsed?.Invoke(this, path);
         return true;
     }
@@ -666,7 +572,7 @@ public sealed partial class WorkspaceView : UserControl
             _workbench, _share, TabContext, schema, name, kind, restore, TableFilters,
             _workbench.ColumnLayouts.For(FilterConnection, _session?.Database),
             _workbench.HighlightRules.For(FilterConnection, _session?.Database));
-        AddTab(table, IconOf(kind), index);
+        AddTab(table, ObjectNode.IconOf(kind), index);
         return table;
     }
 
@@ -678,7 +584,7 @@ public sealed partial class WorkspaceView : UserControl
         }
 
         var view = new NewTableTabView(_share, TabContext, schema);
-        AddTab(view, IconOf(ObjectKind.Table), index);
+        AddTab(view, ObjectNode.IconOf(ObjectKind.Table), index);
         view.Load();
     }
 
@@ -748,7 +654,7 @@ public sealed partial class WorkspaceView : UserControl
         }
 
         var view = new KeyTabView(_share, TabContext, key);
-        AddTab(view, IconOf(ObjectKind.Key), index);
+        AddTab(view, ObjectNode.IconOf(ObjectKind.Key), index);
         view.Load();
     }
 
@@ -760,7 +666,7 @@ public sealed partial class WorkspaceView : UserControl
         }
 
         var definition = new DefinitionTabView(_share, TabContext, entry);
-        AddTab(definition, IconOf(entry.Kind), index);
+        AddTab(definition, ObjectNode.IconOf(entry.Kind), index);
         definition.Load();
     }
 
@@ -800,6 +706,38 @@ public sealed partial class WorkspaceView : UserControl
         }
     }
 
+    // A copy on its own connection: a file stays with the tab that has it open, and edits and transactions stay behind.
+    // A tab moved here can still run on the session it came from, whose server an edited connection may have left.
+    internal bool CanDuplicate(TabViewItem item) =>
+        !EditingHeld
+        && _tabManager.ContentOf(item) is IPaneContent { Share: { } share } content
+        && ReferenceEquals(share, _share)
+        // Until its page is read, a table's page and order are of two reads.
+        && content is not TableTabView { IsRunning: true }
+        && content is QueryTabView or TableTabView or DefinitionTabView or KeyTabView or DiagramTabView;
+
+    internal void DuplicateTab(TabViewItem item)
+    {
+        if (!CanDuplicate(item) || _tabManager.ContentOf(item) is not { } content)
+        {
+            return;
+        }
+
+        // A page is the same rows only in the same order and at the same size.
+        var tab = SessionTabs.Copy(SnapshotOf(content));
+        if (content is TableTabView table)
+        {
+            tab = tab with { Sort = table.Model.ShownSort, PageSize = table.Model.Page.Size };
+        }
+
+        if (tab.Kind == TabKind.Query)
+        {
+            tab = tab with { Title = QueryTitles.Next(TakenQueryTitles(), Strings.Get("QueryTabTitle")) };
+        }
+
+        Restore(tab, _tabManager.IndexOf(item) + 1);
+    }
+
     public void CloseActiveTab()
     {
         if (_tabManager.SelectedItem is { } item)
@@ -809,92 +747,6 @@ public sealed partial class WorkspaceView : UserControl
     }
 
     internal void CloseTab(TabViewItem item) => _ = _tabManager.CloseAsync(item);
-
-    public void ToggleObjects()
-    {
-        var show = !ObjectsVisible;
-        ObjectsPane.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        ObjectsSplitter.Visibility = ObjectsPane.Visibility;
-
-        if (show)
-        {
-            ObjectsColumn.MaxWidth = _layoutSize == LayoutSize.Large
-                ? ObjectPane.MaxWidth
-                : ObjectPane.CompactMaxWidth;
-            ObjectsColumn.MinWidth = ObjectPane.MinWidth;
-            var width = _layoutSize == LayoutSize.Large
-                ? _workbench.ObjectPaneWidth
-                : ObjectPane.ClampCompact(_workbench.ObjectPaneWidth);
-            ObjectsColumn.Width = new GridLength(width);
-        }
-        else
-        {
-            ObjectsColumn.MinWidth = 0;
-            ObjectsColumn.Width = new GridLength(0);
-        }
-
-        SidebarToggleIcon.Glyph = show ? "\uE89F" : "\uE8A0";
-    }
-
-    private void OnSidebarToggle(object sender, RoutedEventArgs e) => ToggleObjects();
-
-    private void OnBreadcrumbItemClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
-    {
-        if (args.Item is not BreadcrumbItem crumb)
-        {
-            return;
-        }
-
-        if (crumb.TreeNode is { } treeNode)
-        {
-            ObjectTree.SelectedNode = treeNode;
-        }
-
-        UpdateBreadcrumb();
-    }
-
-    internal void UpdateBreadcrumb()
-    {
-        _breadcrumbItems.Clear();
-        var database = DatabaseButtonText.Text;
-        if (!string.IsNullOrEmpty(database))
-        {
-            _breadcrumbItems.Add(new BreadcrumbItem(database, null));
-        }
-
-        if (ObjectTree.SelectedNode is { } selectedTreeNode)
-        {
-            CollectTreePath(selectedTreeNode);
-        }
-
-        ObjectBreadcrumb.ItemsSource = _breadcrumbItems;
-        ObjectBreadcrumb.Visibility = _breadcrumbItems.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void CollectTreePath(TreeViewNode treeNode)
-    {
-        var ancestors = new List<TreeViewNode>();
-        var current = treeNode.Parent;
-        while (current is not null)
-        {
-            ancestors.Add(current);
-            current = current.Parent;
-        }
-
-        ancestors.Reverse();
-        foreach (var ancestor in ancestors)
-        {
-            if (ancestor.Content is ObjectNode node && node.Kind is ObjectNodeKind.Schema or ObjectNodeKind.Folder)
-            {
-                _breadcrumbItems.Add(new BreadcrumbItem(node.Title, ancestor));
-            }
-        }
-
-        if (treeNode.Content is ObjectNode selected)
-        {
-            _breadcrumbItems.Add(new BreadcrumbItem(selected.Title, treeNode));
-        }
-    }
 
     public void ReopenClosedTab()
     {
@@ -906,149 +758,6 @@ public sealed partial class WorkspaceView : UserControl
         // A new tab may have taken the closed one's number meanwhile, as the lowest free one.
         var tab = QueryTitles.Reopened(closed.Tab, TakenQueryTitles(), Strings.Get("QueryTabTitle"));
         Restore(tab, Math.Min(closed.Index, _tabManager.Count));
-        CommandsChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    public async Task ToggleHistoryAsync()
-    {
-        if (HistoryVisible)
-        {
-            HideSidePane();
-            return;
-        }
-
-        await ShowHistoryAsync(focus: true).ConfigureAwait(true);
-    }
-
-    // The store opens once for the app; a pane without one says the history is unavailable.
-    private async Task ShowHistoryAsync(bool focus)
-    {
-        if (_session is not { } session || _openingHistory)
-        {
-            return;
-        }
-
-        var pane = _historyPane;
-        if (pane is null || _historyConnection != session.Id)
-        {
-            _openingHistory = true;
-            QueryHistory? history;
-            try
-            {
-                history = await _workbench.GetHistoryAsync().ConfigureAwait(true);
-            }
-            finally
-            {
-                _openingHistory = false;
-            }
-
-            if (!ReferenceEquals(_session, session))
-            {
-                return;
-            }
-
-            // A file opened without saving gets a new id each time it opens, so its pane lists the runs of every
-            // connection the active project holds.
-            var connection = _connection.ConnectionId is null ? (Guid?)null : session.Id;
-            var project = connection is null ? _workbench.ActiveProject : null;
-            var list = history is null
-                ? null
-                : new HistoryList(new CoreHistoryStore(history), connection, projectId: project);
-            pane = new HistoryPane(list)
-            {
-                CanSaveQuery = CanShowSavedQueries,
-            };
-            pane.OpenRequested += (_, sql) => NewQueryTab(sql);
-            pane.SaveRequested += async (_, sql) => await SaveQueryAsync(sql).ConfigureAwait(true);
-            pane.CloseRequested += (_, _) =>
-            {
-                HideSidePane();
-                ActiveTab?.FocusContent();
-            };
-            _historyPane = pane;
-            _historyConnection = session.Id;
-        }
-
-        ShowSidePane(pane);
-        if (focus)
-        {
-            pane.FocusSearch();
-        }
-
-        await pane.RefreshAsync().ConfigureAwait(true);
-    }
-
-    public async Task ToggleSavedQueriesAsync()
-    {
-        if (SavedQueriesVisible)
-        {
-            HideSidePane();
-            return;
-        }
-
-        await ShowSavedQueriesAsync(focus: true).ConfigureAwait(true);
-    }
-
-    // The store opens once for the app, in the saved queries' database; a pane without one says they are unavailable.
-    private async Task ShowSavedQueriesAsync(bool focus)
-    {
-        if (_session is not { } session || _connection.ConnectionId is not { } connectionId || _openingSaved)
-        {
-            return;
-        }
-
-        var pane = _savedPane;
-        if (pane is null)
-        {
-            _openingSaved = true;
-            SavedQueries? store;
-            try
-            {
-                store = await _workbench.GetSavedQueriesAsync().ConfigureAwait(true);
-            }
-            finally
-            {
-                _openingSaved = false;
-            }
-
-            if (!ReferenceEquals(_session, session))
-            {
-                return;
-            }
-
-            pane = new SavedQueriesPane(store, connectionId, () => _connection.Name, _workbench);
-            pane.InsertRequested += (_, sql) => InsertQuery(sql);
-            pane.OpenRequested += (_, sql) => NewQueryTab(sql);
-            pane.CloseRequested += (_, _) =>
-            {
-                HideSidePane();
-                ActiveTab?.FocusContent();
-            };
-            _savedPane = pane;
-        }
-
-        ShowSidePane(pane);
-        await pane.RefreshAsync().ConfigureAwait(true);
-        if (focus)
-        {
-            pane.FocusTree();
-        }
-    }
-
-    // One pane at a time beside the tabs, so showing one puts the other away.
-    private void ShowSidePane(UserControl pane)
-    {
-        SideHost.Child = pane;
-        ApplyHold(pane);
-        SideColumn.Width = new GridLength(SidePaneWidth);
-        SideHost.Visibility = Visibility.Visible;
-        CommandsChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void HideSidePane()
-    {
-        SideHost.Visibility = Visibility.Collapsed;
-        SideColumn.Width = new GridLength(0);
         CommandsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1084,10 +793,9 @@ public sealed partial class WorkspaceView : UserControl
         }
 
         if (await SaveQueryDialog.SaveAsync(this, store, connectionId, _connection.Name, sql).ConfigureAwait(true)
-                is { } place
-            && _savedPane is { } pane)
+            is { } place)
         {
-            await pane.RevealAsync(place).ConfigureAwait(true);
+            await SidePane.RevealAsync(place).ConfigureAwait(true);
         }
     }
 
@@ -1136,32 +844,6 @@ public sealed partial class WorkspaceView : UserControl
         return false;
     }
 
-    private async void OnHistoryRecorded(object? sender, EventArgs e)
-    {
-        if (HistoryVisible && _historyPane is { } pane)
-        {
-            await pane.RefreshAsync().ConfigureAwait(true);
-        }
-    }
-
-    // One connection's pane is its own whatever the project; only the every-connection list follows the scope,
-    // which a move or a delete changes as a switch does.
-    private async void OnScopeChanged(object? sender, EventArgs e)
-    {
-        if (_historyPane is { } pane)
-        {
-            await pane.ShowProjectAsync(_workbench.ActiveProject).ConfigureAwait(true);
-        }
-    }
-
-    private async void OnSavedQueriesChanged(object? sender, EventArgs e)
-    {
-        if (SavedQueriesVisible && _savedPane is { } pane)
-        {
-            await pane.RefreshAsync().ConfigureAwait(true);
-        }
-    }
-
     private void OnOpenInEditor(object? sender, ObjectSource source) =>
         AddQuery(source.Sql, NextQueryTitle(), null, source.Database);
 
@@ -1176,19 +858,19 @@ public sealed partial class WorkspaceView : UserControl
         var table = (tab as TableTabView)?.Model.Table;
         var plan = ExportPlan.For(table, Strings.Get("ExportResultsName"));
         if (await ExportDialog.AskAsync(this, _workbench, plan).ConfigureAwait(true) is not { } request
-            || _exporting is not null
-            || !ReferenceEquals(_share, share))
+            || !ReferenceEquals(_share, share)
+            || _activity.TryBegin() is not { } run)
         {
             return;
         }
 
         // Read now, since the dialogs left the tab free to run again or page meanwhile.
-        using var exporting = new CancellationTokenSource();
+        using var exporting = run;
         var name = Path.GetFileName(request.Path);
         Task<long> export;
         long? total = null;
         // Reported on this thread, so the bar counts the rows written as they go.
-        var progress = new Progress<long>(rows => ShowExportRows(name, rows, total));
+        var progress = new Progress<long>(rows => Activity.ShowRows(name, rows, total));
         if (request.Scope == ExportScope.EntireTable && tab is TableTabView whole)
         {
             var sort = results.Sort is { Direction: not SortDirection.None } shown
@@ -1208,69 +890,57 @@ public sealed partial class WorkspaceView : UserControl
         }
         else
         {
-            ShowExport(InfoBarSeverity.Error, Strings.Get("ExportRowsGone"), running: false);
+            Activity.ShowEnded(InfoBarSeverity.Error, Strings.Get("ExportRowsGone"));
             return;
         }
 
-        _exporting = exporting;
-        ShowExport(InfoBarSeverity.Informational, Strings.Format("ExportRunning", name), running: true);
-        CommandsChanged?.Invoke(this, EventArgs.Empty);
+        Activity.ShowRunning(Strings.Format("ExportRunning", name));
         try
         {
             var written = await export.ConfigureAwait(true);
-            ShowExport(
-                InfoBarSeverity.Success,
-                Strings.Plural("ExportDone", written, written, name),
-                running: false);
+            Activity.ShowEnded(InfoBarSeverity.Success, Strings.Plural("ExportDone", written, written, name));
         }
         catch (OperationCanceledException)
         {
-            ShowExport(InfoBarSeverity.Informational, Strings.Get("ExportCancelled"), running: false);
+            Activity.ShowEnded(InfoBarSeverity.Informational, Strings.Get("ExportCancelled"));
         }
         catch (TableProException exception)
         {
-            ShowExport(InfoBarSeverity.Error, Strings.Error(exception.Error), running: false);
+            Activity.ShowEnded(InfoBarSeverity.Error, Strings.Error(exception.Error));
         }
         catch (ObjectDisposedException)
         {
             // A new run or a close let go of the rows as the export began.
-            ShowExport(InfoBarSeverity.Error, Strings.Get("ExportRowsGone"), running: false);
-        }
-        finally
-        {
-            _exporting = null;
-            CommandsChanged?.Invoke(this, EventArgs.Empty);
+            Activity.ShowEnded(InfoBarSeverity.Error, Strings.Get("ExportRowsGone"));
         }
     }
 
     // One at a time with exports, so the bar and its Stop button belong to it while the rows go in.
     private async Task ImportCsvAsync(ObjectEntry entry)
     {
-        if (_session is not { } session || _exporting is not null)
+        if (_session is not { } session || _activity.TryBegin() is not { } run)
         {
             return;
         }
 
         var table = new TableName(entry.Schema, entry.Name);
-        var importing = new CancellationTokenSource();
-        _exporting = importing;
-        CommandsChanged?.Invoke(this, EventArgs.Empty);
+        using var importing = run;
         try
         {
             var result = await ImportCsvDialog.RunAsync(
                     this,
                     session,
                     table,
-                    rows => ShowExport(InfoBarSeverity.Informational, Strings.Format("ImportCsvRunning", rows, entry.Name), running: true),
+                    rows => Activity.ShowRunning(Strings.Format("ImportCsvRunning", rows, entry.Name)),
                     importing.Token)
                 .ConfigureAwait(true);
             if (result is null)
             {
-                ExportBar.IsOpen = false;
+                Activity.Close();
                 return;
             }
 
-            ShowExport(result.Succeeded ? InfoBarSeverity.Success : InfoBarSeverity.Error, result.Message, running: false);
+            Activity.ShowEnded(result.Succeeded ? InfoBarSeverity.Success : InfoBarSeverity.Error, result.Message);
             if (result.TableChanged)
             {
                 // Taken before the first refresh, since a tab can open, close or move while one runs.
@@ -1290,52 +960,9 @@ public sealed partial class WorkspaceView : UserControl
         }
         finally
         {
-            _exporting = null;
             importing.Dispose();
-            CommandsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
-
-    private void ShowExport(InfoBarSeverity severity, string message, bool running)
-    {
-        ExportBar.Severity = severity;
-        ExportBar.Message = message;
-        ExportBar.IsClosable = !running;
-        ExportProgress.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
-        ExportProgress.IsIndeterminate = true;
-        CancelExportButton.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
-        // A closed InfoBar keeps its margin, so the bar is collapsed while it is closed.
-        ExportBar.Visibility = Visibility.Visible;
-        // Narrator reads an InfoBar when it opens, not when its text changes.
-        ExportBar.IsOpen = false;
-        ExportBar.IsOpen = true;
-    }
-
-    // Only the text and the bar change, so Narrator is not read the bar again for every count.
-    private void ShowExportRows(string name, long rows, long? total)
-    {
-        if (_exporting is null || !ExportBar.IsOpen)
-        {
-            return;
-        }
-
-        if (total is { } all && all > 0)
-        {
-            ExportBar.Message = Strings.Plural("ExportRunningRowsOf", all, name, rows, all);
-            ExportProgress.IsIndeterminate = false;
-            ExportProgress.Maximum = all;
-            ExportProgress.Value = Math.Min(rows, all);
-        }
-        else
-        {
-            ExportBar.Message = Strings.Plural("ExportRunningRows", rows, name, rows);
-        }
-    }
-
-    private void OnExportBarClosed(InfoBar sender, InfoBarClosedEventArgs args) =>
-        ExportBar.Visibility = Visibility.Collapsed;
-
-    private void OnCancelExport(object sender, RoutedEventArgs e) => _exporting?.Cancel();
 
     public Task ShareAsync(ShareKind kind) => ShareAsync(ActiveTab, kind);
 
@@ -1414,16 +1041,6 @@ public sealed partial class WorkspaceView : UserControl
         _ => null,
     };
 
-    public void FocusFilter()
-    {
-        if (!ObjectsVisible)
-        {
-            ToggleObjects();
-        }
-
-        ObjectFilter.Focus(FocusState.Keyboard);
-    }
-
     public async Task RefreshAsync()
     {
         if (_session is null)
@@ -1431,8 +1048,7 @@ public sealed partial class WorkspaceView : UserControl
             return;
         }
 
-        ForgetCatalog();
-        await LoadTreeAsync(refresh: true).ConfigureAwait(true);
+        await Sidebar.RefreshAsync().ConfigureAwait(true);
     }
 
     // Vim's :q closes the tab it was typed in; the tab commands select as VimCommandLine.TargetTab reads them.
@@ -1655,7 +1271,7 @@ public sealed partial class WorkspaceView : UserControl
         }
 
         // TabManager raises this before the tab leaves the strip; native tear-out cannot drop back into an empty primary strip.
-        if (!closed && _tabManager.Count == 1 && Host is { IsPrimary: true })
+        if (_session is not null && _tabManager.Count == 1 && Host is { IsPrimary: true })
         {
             NewQueryTab(title: NextQueryTitle(view as QueryTabView));
         }
@@ -1678,7 +1294,21 @@ public sealed partial class WorkspaceView : UserControl
 
     internal void UpdateTearOut() => _tabManager?.UpdateTearOut();
 
-    internal bool GivesUpTabs => _session is not null && !EditingHeld && !_tabManager.IsRenaming;
+    internal bool GivesUpTabs =>
+        _session is not null && !EditingHeld && !_tabManager.IsRenaming && !_tabManager.IsClosing;
+
+    // A tab may leave a window that keeps another, or the window with the rail.
+    private bool CanMove(TabViewItem item) =>
+        GivesUpTabs
+        && Host is { CanMoveTabs: true }
+        && _tabManager.ContentOf(item) is not null
+        && (Host is { IsPrimary: true } || TabCount > 1);
+
+    private void TransfersChanged()
+    {
+        UpdateTearOut();
+        CommandsChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     internal bool EditingHeld => _editingHolders.Count > 0;
 
@@ -1698,8 +1328,8 @@ public sealed partial class WorkspaceView : UserControl
             ApplyHold(content as Control);
         }
 
-        ApplyHold(SideHost.Child as Control);
-        UpdatePendingButtons();
+        SidePane.SetHeld(EditingHeld);
+        ShowPendingAnswers();
         UpdateTearOut();
         _focusBeforeHold = EditingHeld ? focused : null;
         if (!EditingHeld && focused is not null)
@@ -1776,16 +1406,17 @@ public sealed partial class WorkspaceView : UserControl
 
     private void OnSessionWriteRequested(object? sender, EventArgs e) => Host?.WriteSessionNow();
 
+    // The strip is shared, so the tab can be another connection's, whose workspace asks before it closes the tab.
     internal bool ShowTabContextMenu(Windows.Graphics.PointInt32 screenPoint)
     {
-        if (_tabManager.TabAt(screenPoint, out _) is not { } item)
+        if (_tabManager.TabAt(screenPoint, out _) is not { } item || HolderOf(item) is not { } holder)
         {
             return false;
         }
 
         var local = XamlRoot.CoordinateConverter.ConvertScreenToLocal(screenPoint);
         var point = XamlRoot.Content.TransformToVisual(item).TransformPoint(local);
-        ShowTabContextMenu(item, point);
+        holder.ShowTabContextMenu(item, point);
         return true;
     }
 
@@ -1797,7 +1428,7 @@ public sealed partial class WorkspaceView : UserControl
         _tabManager.ShowContextMenuFor(
             item,
             position,
-            CanMoveActiveTab,
+            CanMove,
             tab => Host?.MoveToNewWindow(tab),
             tab => _tabManager.CloseAsync(tab));
 
@@ -1870,1170 +1501,10 @@ public sealed partial class WorkspaceView : UserControl
         return await WindowDialogs.ShowAsync(dialog, this) == ContentDialogResult.Primary;
     }
 
-    // A saved change only a new connection takes, kept back because a held transaction would go with this one.
-    internal void ShowChangesOnConnect(bool asksBeforeWrites)
-    {
-        ChangesBar.Title = Strings.Get("ChangesOnConnectTitle");
-        ChangesBar.Message = asksBeforeWrites ? Strings.Get("ChangesOnConnectAsks") : string.Empty;
-        // A closed InfoBar keeps its margin, so the bar is collapsed while it is closed.
-        ChangesBar.Visibility = Visibility.Visible;
-        // Narrator reads an InfoBar when it opens, not when its text changes.
-        ChangesBar.IsOpen = false;
-        ChangesBar.IsOpen = true;
-    }
-
-    internal bool ShowsChangesOnConnect => ChangesBar.IsOpen;
-
-    internal void HideChangesOnConnect()
-    {
-        ChangesBar.IsOpen = false;
-        ChangesBar.Visibility = Visibility.Collapsed;
-    }
-
-    // The tab shown names its own transaction; this bar names one another tab holds.
-    private void UpdateElsewhereBar()
-    {
-        var tabs = new List<HeldTab>();
-        foreach (var item in _tabManager.TabItems)
-        {
-            if (_tabManager.ContentOf(item) is ITabContent content)
-            {
-                tabs.Add(new HeldTab(content.Title, content.Transaction, ReferenceEquals(item, _tabManager.SelectedItem)));
-            }
-        }
-
-        if (WorkspaceNotices.Elsewhere(tabs) is not { } elsewhere)
-        {
-            ElsewhereBar.IsOpen = false;
-            return;
-        }
-
-        var message = elsewhere.Count > 1
-            ? Strings.Plural("TransactionElsewhereTabs", elsewhere.Count, elsewhere.Count)
-            : Strings.Format(
-                elsewhere.Transaction == TransactionState.Failed ? "TransactionElsewhereFailed" : "TransactionElsewhere",
-                elsewhere.Title);
-        ShowTransactionTabButton.Tag = elsewhere.Target;
-        if (!ElsewhereBar.IsOpen || ElsewhereBar.Message != message)
-        {
-            ElsewhereBar.Message = message;
-            // Narrator reads an InfoBar when it opens, not when its text changes.
-            ElsewhereBar.IsOpen = false;
-            ElsewhereBar.IsOpen = true;
-        }
-    }
-
-    private void OnShowTransactionTab(object sender, RoutedEventArgs e)
-    {
-        if (ShowTransactionTabButton.Tag is int target && target < _tabManager.Count)
-        {
-            _tabManager.SelectedIndex = target;
-        }
-    }
-
-    private async void WatchHealth(DatabaseSession session)
-    {
-        _watching?.Cancel();
-        using var watching = new CancellationTokenSource();
-        _watching = watching;
-        var health = session.Health;
-        ShowHealth(health);
-        try
-        {
-            while (!watching.IsCancellationRequested)
-            {
-                health = await session.WaitForHealthChangeAsync(health, watching.Token).ConfigureAwait(true);
-                if (!ReferenceEquals(_session, session) || watching.IsCancellationRequested)
-                {
-                    break;
-                }
-
-                ShowHealth(health);
-            }
-        }
-        catch (Exception exception) when (exception is TableProException or OperationCanceledException or ObjectDisposedException)
-        {
-            // The session closed, or the workspace stopped watching it.
-        }
-        finally
-        {
-            if (ReferenceEquals(_watching, watching))
-            {
-                _watching = null;
-            }
-        }
-    }
-
-    private void ShowHealth(SessionHealth health)
-    {
-        var hostKey = health is SessionHealth.Failed { Reason.HostKey: { TrustAllowed: true } failure }
-            ? failure : null;
-        if (hostKey != _hostKeyFailure)
-        {
-            CancelRecovery();
-            _hostKeyFailure = hostKey;
-        }
-
-        if (WorkspaceNotices.For(health) is not { } notice)
-        {
-            HealthBar.IsOpen = false;
-            return;
-        }
-
-        HealthBar.Severity = notice.Kind == HealthNoticeKind.Failed ? InfoBarSeverity.Error : InfoBarSeverity.Warning;
-        HealthBar.Title = notice.Kind switch
-        {
-            HealthNoticeKind.Reconnecting => Strings.Format("HealthReconnecting", notice.Attempt),
-            HealthNoticeKind.Offline => Strings.Get("HealthOffline"),
-            _ => Strings.Get("HealthFailed"),
-        };
-        HealthBar.Message = notice.Reason is { } reason ? Strings.Error(reason) : string.Empty;
-        ReconnectButton.Visibility = notice.OffersReconnect ? Visibility.Visible : Visibility.Collapsed;
-        // Narrator reads an InfoBar when it opens, not when its text changes.
-        HealthBar.IsOpen = false;
-        HealthBar.IsOpen = true;
-    }
-
-    internal void CancelRecovery() => _recoveringHostKey?.Cancel();
-
-    private async void OnReconnect(object sender, RoutedEventArgs e)
-    {
-        var session = _session;
-        if (session is null || _recoveringHostKey is not null)
-        {
-            return;
-        }
-
-        if (_hostKeyFailure is not { } failure || _connection.ConnectionId is not { } id)
-        {
-            session.Reconnect();
-            return;
-        }
-
-        using var recovering = new CancellationTokenSource();
-        _recoveringHostKey = recovering;
-        ReconnectButton.IsEnabled = false;
-        try
-        {
-            var snapshot = await _workbench.Library.GetSnapshotAsync().ConfigureAwait(true);
-            recovering.Token.ThrowIfCancellationRequested();
-            var saved = snapshot.Connections.FirstOrDefault(connection => connection.Id == id);
-            if (saved is null || !await CredentialPrompter.RecoverHostKeyAsync(
-                _workbench.Core, saved, failure, recovering.Token).ConfigureAwait(true))
-            {
-                return;
-            }
-
-            recovering.Token.ThrowIfCancellationRequested();
-            if (ReferenceEquals(_session, session) && _hostKeyFailure == failure)
-            {
-                session.Reconnect();
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Closing the workspace or a new health state ends this recovery attempt.
-        }
-        catch (TableProException exception)
-        {
-            if (ReferenceEquals(_session, session) && !recovering.IsCancellationRequested)
-            {
-                HealthBar.Message = Strings.Error(exception.Error);
-            }
-        }
-        finally
-        {
-            if (ReferenceEquals(_recoveringHostKey, recovering))
-            {
-                _recoveringHostKey = null;
-                ReconnectButton.IsEnabled = true;
-            }
-        }
-    }
-
-    private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        var size = e.NewSize.Width < NarrowBreakpoint ? LayoutSize.Narrow
-            : e.NewSize.Width < LargeBreakpoint ? LayoutSize.Medium
-            : LayoutSize.Large;
-
-        if (size == _layoutSize)
-        {
-            return;
-        }
-
-        if (size == LayoutSize.Narrow && _layoutSize != LayoutSize.Narrow)
-        {
-            _objectsVisibleBeforeNarrow = ObjectsVisible;
-        }
-
-        _layoutSize = size;
-        var state = size switch
-        {
-            LayoutSize.Narrow => "NarrowLayout",
-            LayoutSize.Medium => "MediumLayout",
-            _ => "LargeLayout",
-        };
-        VisualStateManager.GoToState(this, state, true);
-
-        switch (size)
-        {
-            case LayoutSize.Narrow:
-                ObjectsPane.Visibility = Visibility.Collapsed;
-                ObjectsSplitter.Visibility = Visibility.Collapsed;
-                ObjectsColumn.MinWidth = 0;
-                ObjectsColumn.MaxWidth = 0;
-                SidebarToggleIcon.Glyph = "\uE8A0";
-                break;
-            case LayoutSize.Medium:
-                ObjectsColumn.MaxWidth = ObjectPane.CompactMaxWidth;
-                ObjectsColumn.MinWidth = ObjectPane.MinWidth;
-                if (WorkspaceGrid.Visibility == Visibility.Visible && _objectsVisibleBeforeNarrow)
-                {
-                    ObjectsPane.Visibility = Visibility.Visible;
-                    ObjectsSplitter.Visibility = Visibility.Visible;
-                    ObjectsColumn.Width = new GridLength(
-                        ObjectPane.ClampCompact(_workbench.ObjectPaneWidth));
-                    SidebarToggleIcon.Glyph = "\uE89F";
-                }
-
-                break;
-            default:
-                ObjectsColumn.MaxWidth = ObjectPane.MaxWidth;
-                ObjectsColumn.MinWidth = ObjectPane.MinWidth;
-                if (WorkspaceGrid.Visibility == Visibility.Visible && _objectsVisibleBeforeNarrow)
-                {
-                    ObjectsPane.Visibility = Visibility.Visible;
-                    ObjectsSplitter.Visibility = Visibility.Visible;
-                    ObjectsColumn.Width = new GridLength(_workbench.ObjectPaneWidth);
-                    SidebarToggleIcon.Glyph = "\uE89F";
-                }
-
-                break;
-        }
-
-        CommandsChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private enum LayoutSize
-    {
-        Narrow,
-        Medium,
-        Large,
-    }
-
-    private void OnObjectsPaneSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (ObjectsVisible && e.NewSize.Width > 0)
-        {
-            _workbench.ObjectPaneWidth = ObjectPane.Clamp(e.NewSize.Width);
-            SessionChanged?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
-    private async Task LoadTreeAsync(bool refresh = false)
-    {
-        var session = _session;
-        if (session is null)
-        {
-            return;
-        }
-
-        // Each load clears the tree before it adds, so a refresh pressed again ends the load still running.
-        _loadingTree?.Cancel();
-        using var loading = new CancellationTokenSource();
-        _loadingTree = loading;
-        try
-        {
-            // A refresh reads the schemas again too, so one made or dropped in the editor shows.
-            var schemas = refresh
-                ? await session.RefreshSchemasAsync(loading.Token).ConfigureAwait(true)
-                : await session.GetSchemasAsync(loading.Token).ConfigureAwait(true);
-            loading.Token.ThrowIfCancellationRequested();
-            var shown = schemas.Where(schema => !schema.IsSystem).ToList();
-            if (shown.Count == 0)
-            {
-                shown = [.. schemas];
-            }
-
-            if (!refresh)
-            {
-                _openRows.Clear();
-            }
-
-            var wasSingleSchema = _singleSchema;
-            var listedSchema = Objects.FirstOrDefault()?.Schema;
-            ClearRows(Objects);
-            _singleSchema = shown.Count <= 1;
-            if (_singleSchema)
-            {
-                var objects = refresh
-                    ? await session.RefreshObjectsAsync(ObjectScope.DefaultSchema, loading.Token).ConfigureAwait(true)
-                    : await session.GetObjectsAsync(ObjectScope.DefaultSchema, loading.Token).ConfigureAwait(true);
-                // The core may answer after the cancel, and its answer then is the replaced load's.
-                loading.Token.ThrowIfCancellationRequested();
-                var folders = await GroupAsync(objects).ConfigureAwait(true);
-                loading.Token.ThrowIfCancellationRequested();
-                AddFolders(Objects, shown.FirstOrDefault()?.Name, folders);
-                // Tables opens on the first load; a refresh opens what was open.
-                foreach (var folder in Objects.Where(node =>
-                    refresh ? _openRows.Contains(RowKey(node)) : node.Folder?.Kind == FolderKind.Tables))
-                {
-                    RealizeFolder(folder);
-                    folder.StartsExpanded = true;
-                }
-
-                OpenRows(Objects);
-                return;
-            }
-
-            // A second schema puts schema rows above the folders, and the schema they listed stays open.
-            if (refresh && wasSingleSchema
-                && (listedSchema ?? shown.FirstOrDefault(schema => schema.IsDefault)?.Name) is { } kept)
-            {
-                _openRows.Add((ObjectNodeKind.Schema, kept, null));
-            }
-
-            foreach (var schema in shown.OrderByDescending(schema => schema.IsDefault))
-            {
-                if (refresh)
-                {
-                    _stale.Add(schema.Name);
-                }
-
-                // The default schema opens, or after a refresh each one that was open, and its objects load when it does.
-                var node = new ObjectNode(ObjectNodeKind.Schema, schema.Name)
-                {
-                    Icon = Symbol.Folder,
-                    Schema = schema.Name,
-                    HasUnrealizedChildren = true,
-                };
-                node.StartsExpanded = refresh ? _openRows.Contains(RowKey(node)) : schema.IsDefault;
-                Objects.Add(node);
-            }
-
-            OpenRows(Objects);
-        }
-        catch (Exception exception) when (loading.IsCancellationRequested
-            && exception is OperationCanceledException or TableProException)
-        {
-            // A newer load, or the session closing, took over the tree.
-        }
-        catch (TableProException exception)
-        {
-            ShowListMessage(Strings.Error(exception.Error));
-        }
-        finally
-        {
-            if (ReferenceEquals(_loadingTree, loading))
-            {
-                _loadingTree = null;
-            }
-        }
-    }
-
-    // A bound TreeViewItem.IsExpanded is overwritten when the row joins the tree, so a row opens once it has loaded.
-    private void OnObjectRowLoaded(object sender, RoutedEventArgs e)
-    {
-        if (sender is TreeViewItem row && ObjectTree.ItemFromContainer(row) is ObjectNode { StartsExpanded: true } node)
-        {
-            node.StartsExpanded = false;
-            row.IsExpanded = true;
-        }
-    }
-
-    // A rebuilt tree gives its rows the containers the old rows had, which raise no Loaded again, so the rows open here.
-    // The tree sets each new row's state in a later pass, which can fold a row opened here, as HomeView.Rebuild finds,
-    // so two more passes open the rows again.
-    private void OpenRows(IEnumerable<ObjectNode> nodes)
-    {
-        var opening = nodes.Where(node => node.StartsExpanded).ToList();
-        if (opening.Count == 0)
-        {
-            return;
-        }
-
-        _treeRebuilds++;
-        Open(opening);
-        Settle(2);
-
-        void Settle(int passes)
-        {
-            var queued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-            {
-                Open(opening);
-                if (passes > 1)
-                {
-                    Settle(passes - 1);
-                }
-                else
-                {
-                    _treeRebuilds--;
-                }
-            });
-            if (!queued)
-            {
-                _treeRebuilds--;
-            }
-        }
-    }
-
-    // A row with no container yet keeps StartsExpanded, and OnObjectRowLoaded opens it.
-    private void Open(List<ObjectNode> nodes)
-    {
-        ObjectTree.UpdateLayout();
-        foreach (var node in nodes)
-        {
-            if (ObjectTree.ContainerFromItem(node) is TreeViewItem row)
-            {
-                node.StartsExpanded = false;
-                row.IsExpanded = true;
-            }
-        }
-    }
-
-    // Rows leaving the tree are not closed by the user, so they stay in _openRows.
-    private void ClearRows(ObservableCollection<ObjectNode> rows)
-    {
-        _treeRebuilds++;
-        try
-        {
-            rows.Clear();
-        }
-        finally
-        {
-            _treeRebuilds--;
-        }
-    }
-
-    private static (ObjectNodeKind Kind, string? Schema, FolderKind? Folder) RowKey(ObjectNode node) =>
-        (node.Kind, node.Schema, node.Folder?.Kind);
-
-    private void OnTreeCollapsed(TreeView sender, TreeViewCollapsedEventArgs args)
-    {
-        if (_treeRebuilds == 0 && args.Item is ObjectNode node)
-        {
-            _openRows.Remove(RowKey(node));
-        }
-    }
-
-    private async Task RealizeSchemaAsync(ObjectNode node)
-    {
-        if (_session is null || node.Schema is null)
-        {
-            return;
-        }
-
-        node.HasUnrealizedChildren = false;
-        var scope = ObjectScope.Schema(node.Schema);
-        var objects = _stale.Remove(node.Schema)
-            ? await _session.RefreshObjectsAsync(scope).ConfigureAwait(true)
-            : await _session.GetObjectsAsync(scope).ConfigureAwait(true);
-        var folders = await GroupAsync(objects).ConfigureAwait(true);
-        ClearRows(node.Children);
-        AddFolders(node.Children, node.Schema, folders);
-        foreach (var folder in node.Children.Where(folder => _openRows.Contains(RowKey(folder))))
-        {
-            RealizeFolder(folder);
-            folder.StartsExpanded = true;
-        }
-
-        OpenRows(node.Children);
-    }
-
-    // A schema can hold tens of thousands of objects, and a culture-aware sort of them would stall the UI thread.
-    private static Task<IReadOnlyList<ObjectFolder>> GroupAsync(IReadOnlyList<ObjectEntry> objects)
-    {
-        var culture = CultureInfo.CurrentCulture;
-        return Task.Run(() => ObjectFolders.Group(objects, culture));
-    }
-
-    private static void AddFolders(ObservableCollection<ObjectNode> target, string? schema, IReadOnlyList<ObjectFolder> folders)
-    {
-        foreach (var folder in folders)
-        {
-            target.Add(new ObjectNode(ObjectNodeKind.Folder, Strings.Get("Folder_" + folder.Kind))
-            {
-                Icon = Symbol.Folder,
-                Detail = folder.Objects.Count.ToString(CultureInfo.CurrentCulture),
-                Schema = schema,
-                Folder = folder,
-                HasUnrealizedChildren = folder.Objects.Count > 0,
-            });
-        }
-    }
-
-    // TreeView realizes a container per item, so a folder holds its first page; the rest is a list away.
-    private void RealizeFolder(ObjectNode node)
-    {
-        if (node.Folder is not { } folder || !node.HasUnrealizedChildren)
-        {
-            return;
-        }
-
-        node.HasUnrealizedChildren = false;
-        foreach (var entry in folder.Objects.Take(ObjectFolders.PageSize))
-        {
-            node.Children.Add(MarkPending(EntryNode(entry, showSchema: false)));
-        }
-
-        if (folder.Objects.Count > ObjectFolders.PageSize)
-        {
-            node.Children.Add(new ObjectNode(
-                ObjectNodeKind.ShowAll,
-                Strings.Format("ShowAllObjects", folder.Objects.Count))
-            {
-                Icon = Symbol.More,
-                Folder = folder,
-                Schema = node.Schema,
-            });
-            node.Children.Add(new ObjectNode(ObjectNodeKind.FilterHint, Strings.Get("TypeToFilter"))
-            {
-                Icon = Symbol.Find,
-            });
-        }
-    }
-
-    // A row that has columns opens into its columns, indexes and foreign keys (WorkspaceView.Structure).
-    private static ObjectNode EntryNode(ObjectEntry entry, bool showSchema) =>
-        new(ObjectNodeKind.Item, entry.Name)
-        {
-            Entry = entry,
-            Schema = entry.Schema,
-            Detail = showSchema ? entry.Schema ?? string.Empty : string.Empty,
-            Icon = IconOf(entry.Kind),
-            HasUnrealizedChildren = HasStructure(entry),
-        };
-
-    // The tree's row and the object's tab show the same symbol.
-    private static Symbol IconOf(ObjectKind kind) => kind switch
-    {
-        ObjectKind.View or ObjectKind.MaterializedView => Symbol.View,
-        ObjectKind.Sequence => Symbol.Sort,
-        ObjectKind.Function or ObjectKind.Procedure => Symbol.Calculator,
-        ObjectKind.Trigger => Symbol.Flag,
-        ObjectKind.Key => Symbol.Tag,
-        _ => Symbol.ViewAll,
-    };
-
-    private async void OnTreeExpanding(TreeView sender, TreeViewExpandingEventArgs args)
-    {
-        if (args.Item is not ObjectNode node)
-        {
-            return;
-        }
-
-        if (node.Kind is ObjectNodeKind.Schema or ObjectNodeKind.Folder)
-        {
-            _openRows.Add(RowKey(node));
-        }
-
-        if (!node.HasUnrealizedChildren)
-        {
-            return;
-        }
-
-        if (node.Kind == ObjectNodeKind.Schema)
-        {
-            try
-            {
-                await RealizeSchemaAsync(node).ConfigureAwait(true);
-            }
-            catch (TableProException exception)
-            {
-                node.HasUnrealizedChildren = true;
-                ShowListMessage(Strings.Error(exception.Error));
-            }
-        }
-        else if (node.Kind == ObjectNodeKind.Item)
-        {
-            await RealizeStructureAsync(node).ConfigureAwait(true);
-        }
-        else
-        {
-            RealizeFolder(node);
-        }
-    }
-
-    private void OnTreeItemInvoked(TreeView sender, TreeViewItemInvokedEventArgs args)
-    {
-        if (args.InvokedItem is not ObjectNode node)
-        {
-            return;
-        }
-
-        switch (node.Kind)
-        {
-            // A table's row opens it; only its chevron opens the columns under it.
-            case ObjectNodeKind.Item:
-                args.Handled = true;
-                Open(node);
-                break;
-            case ObjectNodeKind.ShowAll when node.Folder is { } folder:
-                ShowList(
-                    [.. folder.Objects.Select(entry => EntryNode(entry, showSchema: false))],
-                    Strings.Format("FolderListHeader", Strings.Get("Folder_" + folder.Kind), folder.Objects.Count));
-                break;
-            case ObjectNodeKind.Column or ObjectNodeKind.Index or ObjectNodeKind.ForeignKey when node.Owner is { } owner:
-                args.Handled = true;
-                OpenTable(owner)?.ShowStructure();
-                break;
-            case ObjectNodeKind.FilterHint:
-                FocusFilter();
-                break;
-            default:
-                break;
-        }
-
-        UpdateBreadcrumb();
-    }
-
-    // A list item's name comes from its container, not from the template inside it.
-    private static void OnObjectContainerChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
-    {
-        if (args.Item is ObjectNode node)
-        {
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(args.ItemContainer, node.AccessibleName);
-        }
-    }
-
-    private void OnObjectListClick(object sender, ItemClickEventArgs args)
-    {
-        if (args.ClickedItem is ObjectNode node)
-        {
-            Open(node);
-        }
-    }
-
-    // Rows open a table tab, code a definition tab; a key or an unknown kind has nothing to open.
-    private void Open(ObjectNode node)
-    {
-        if (node.Entry is not { } entry)
-        {
-            return;
-        }
-
-        if (ObjectFolders.HasRows(entry.Kind))
-        {
-            OpenTable(entry);
-        }
-        else if (ObjectFolders.HasDefinition(entry.Kind))
-        {
-            OpenDefinition(entry);
-        }
-        else if (entry.Kind == ObjectKind.Key)
-        {
-            OpenKey(entry);
-        }
-    }
-
-    private void OnObjectRowContextRequested(UIElement sender, ContextRequestedEventArgs args)
-    {
-        if (sender is not TreeViewItem row)
-        {
-            return;
-        }
-
-        switch (ObjectTree.ItemFromContainer(row))
-        {
-            case ObjectNode { Entry: { } entry }:
-                args.Handled = true;
-                ShowObjectMenu(row, entry, args);
-                break;
-            case ObjectNode { Kind: ObjectNodeKind.Schema, Schema: { } schema }:
-                args.Handled = true;
-                ShowSchemaMenu(row, schema, args, copyName: true);
-                break;
-            case ObjectNode { Kind: ObjectNodeKind.Column or ObjectNodeKind.Index or ObjectNodeKind.ForeignKey, Owner: { } owner } part:
-                args.Handled = true;
-                ShowStructureMenu(row, owner, part, args);
-                break;
-
-            // With one schema the tree shows its folders with no row of its own, so they carry its commands.
-            case ObjectNode { Kind: ObjectNodeKind.Folder, Schema: { } schema } when _singleSchema:
-                args.Handled = true;
-                ShowSchemaMenu(row, schema, args, copyName: false);
-                break;
-            default:
-                break;
-        }
-    }
-
-    // A key asks from the focused row, which is the list item around the template, so the list takes the event.
-    private void OnObjectListContextRequested(UIElement sender, ContextRequestedEventArgs args)
-    {
-        if (ListItemAt(args.OriginalSource) is { } row
-            && ObjectList.ItemFromContainer(row) is ObjectNode { Entry: { } entry })
-        {
-            args.Handled = true;
-            ShowObjectMenu(row, entry, args);
-        }
-    }
-
-    private static ListViewItem? ListItemAt(object? source)
-    {
-        var element = source as DependencyObject;
-        while (element is not null and not ListViewItem)
-        {
-            element = VisualTreeHelper.GetParent(element);
-        }
-
-        return element as ListViewItem;
-    }
-
-    // Built when asked for, as the tab menu is, with the macOS sidebar's commands for the object's kind.
-    private void ShowObjectMenu(FrameworkElement row, ObjectEntry entry, ContextRequestedEventArgs args)
-    {
-        var menu = new MenuFlyout();
-        if (ObjectFolders.HasRows(entry.Kind))
-        {
-            menu.Items.Add(ObjectMenuItem("ObjectMenuOpen", Symbol.OpenFile, () => OpenTable(entry)));
-            menu.Items.Add(ObjectMenuItem(
-                "ObjectMenuOpenInNewTab", Symbol.NewWindow, () => AddTable(entry.Schema, entry.Name, entry.Kind, null, null)));
-            menu.Items.Add(ObjectMenuItem(
-                "ObjectMenuShowStructure", Symbol.List, () => OpenTable(entry)?.ShowStructure()));
-            menu.Items.Add(ObjectMenuItem("ObjectMenuShowDdl", Symbol.Preview, () => OpenTable(entry)?.ShowDdl()));
-            if (entry.Kind is ObjectKind.Table or ObjectKind.PartitionedTable)
-            {
-                menu.Items.Add(ObjectMenuItem("ObjectMenuImportCsv", Symbol.Import, async () => await ImportCsvAsync(entry).ConfigureAwait(true)));
-                if (CanCreateTable)
-                {
-                    menu.Items.Add(ObjectMenuItem("ObjectMenuNewTable", Symbol.Add, () => NewTable(entry.Schema)));
-                }
-            }
-
-            menu.Items.Add(new MenuFlyoutSeparator());
-        }
-        else if (ObjectFolders.HasDefinition(entry.Kind))
-        {
-            menu.Items.Add(ObjectMenuItem("ObjectMenuShowDdl", Symbol.Preview, () => OpenDefinition(entry)));
-            menu.Items.Add(new MenuFlyoutSeparator());
-        }
-        else if (entry.Kind == ObjectKind.Key)
-        {
-            menu.Items.Add(ObjectMenuItem("ObjectMenuOpen", Symbol.OpenFile, () => OpenKey(entry)));
-            menu.Items.Add(new MenuFlyoutSeparator());
-        }
-
-        menu.Items.Add(ObjectMenuItem("ObjectMenuCopyName", Symbol.Copy, () => CopyText(entry.Name)));
-        AddChangeItems(menu, entry);
-        AddMaintenanceItems(menu, entry);
-        ShowMenu(menu, row, args);
-    }
-
-    // A schema row is a database where the server's databases are its schemas, as MySQL's are.
-    private void ShowSchemaMenu(FrameworkElement row, string schema, ContextRequestedEventArgs args, bool copyName)
-    {
-        var menu = new MenuFlyout();
-        var abilities = Abilities;
-        if (abilities.CreateTable)
-        {
-            menu.Items.Add(ObjectMenuItem("ObjectMenuNewTable", Symbol.Add, () => NewTable(schema)));
-        }
-
-        if (_session is { Layout: DatabaseLayout.AsSchemas } session)
-        {
-            if (abilities.CreateDatabase)
-            {
-                menu.Items.Add(ObjectMenuItem(
-                    abilities.Keyspaces ? "ObjectMenuNewKeyspace" : "ObjectMenuNewDatabase",
-                    Symbol.Add,
-                    async () => await NewDatabaseAsync().ConfigureAwait(true)));
-            }
-
-            if (abilities.DropDatabase && Droppable(session, schema))
-            {
-                menu.Items.Add(NamedMenuItem(
-                    abilities.Keyspaces ? "ObjectMenuDropKeyspace" : "ObjectMenuDropDatabase",
-                    schema,
-                    async () => await DropDatabaseAsync(schema).ConfigureAwait(true)));
-            }
-        }
-        else if (_session is { } other)
-        {
-            if (abilities.CreateSchema)
-            {
-                menu.Items.Add(ObjectMenuItem("ObjectMenuNewSchema", Symbol.Add, async () => await NewSchemaAsync().ConfigureAwait(true)));
-            }
-
-            if (abilities.DropSchema && !other.ProtectsSchema(schema))
-            {
-                menu.Items.Add(NamedMenuItem(
-                    "ObjectMenuDropSchema", schema, async () => await DropSchemaAsync(schema).ConfigureAwait(true)));
-            }
-        }
-
-        menu.Items.Add(ObjectMenuItem("ObjectMenuERDiagram", Symbol.PreviewLink, () => OpenDiagram(schema)));
-        AddTransferItems(menu, schema, schemaRow: copyName);
-        if (copyName)
-        {
-            if (menu.Items.Count > 0)
-            {
-                menu.Items.Add(new MenuFlyoutSeparator());
-            }
-
-            menu.Items.Add(ObjectMenuItem("ObjectMenuCopyName", Symbol.Copy, () => CopyText(schema)));
-        }
-
-        if (menu.Items.Count > 0)
-        {
-            ShowMenu(menu, row, args);
-        }
-    }
-
-    // Never the engine's own, nor the one this window is in, as macOS offers a drop. A server can resolve the name the
-    // connection gave in another case, so case is ignored.
-    private bool Droppable(DatabaseSession session, string database) =>
-        !session.ProtectsDatabase(database)
-        && !string.Equals(database, CurrentDatabase, StringComparison.OrdinalIgnoreCase)
-        && !string.Equals(database, session.Database, StringComparison.OrdinalIgnoreCase)
-        && !string.Equals(database, _listedOwnDatabase, StringComparison.OrdinalIgnoreCase);
-
-    private static void ShowMenu(MenuFlyout menu, FrameworkElement row, ContextRequestedEventArgs args)
-    {
-        if (args.TryGetPosition(row, out var point))
-        {
-            menu.ShowAt(row, new FlyoutShowOptions { Position = point });
-        }
-        else
-        {
-            menu.ShowAt(row);
-        }
-    }
-
-    private static MenuFlyoutItem NamedMenuItem(string text, string name, Action invoke)
-    {
-        var item = new MenuFlyoutItem { Text = Strings.Format(text, name), Icon = new SymbolIcon(Symbol.Delete) };
-        item.Click += (_, _) => invoke();
-        return item;
-    }
-
-    private static MenuFlyoutItem ObjectMenuItem(string text, Symbol icon, Action invoke)
-    {
-        var item = new MenuFlyoutItem { Text = Strings.Get(text), Icon = new SymbolIcon(icon) };
-        item.Click += (_, _) => invoke();
-        return item;
-    }
-
-    internal static void CopyText(string text)
-    {
-        var package = new DataPackage();
-        package.SetText(text);
-        try
-        {
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
-        }
-        catch (COMException)
-        {
-            // Another program holds the clipboard open; copying again works once it lets go.
-        }
-    }
-
-    // Each keystroke scans the catalog on the thread pool and stops the scan it replaces.
-    private async void OnFilterChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
-    {
-        var text = sender.Text;
-        var generation = ++_filterGeneration;
-        _filtering?.Cancel();
-        _filtering = null;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            ShowTree();
-            return;
-        }
-
-        if (_session is not { } session)
-        {
-            return;
-        }
-
-        using var filtering = new CancellationTokenSource();
-        _filtering = filtering;
-        try
-        {
-            var catalog = _everyObject;
-            while (catalog is null)
-            {
-                var reading = _catalogGeneration;
-                var objects = await session
-                    .GetObjectsAsync(_singleSchema ? ObjectScope.DefaultSchema : ObjectScope.AllSchemas)
-                    .ConfigureAwait(true);
-                var culture = CultureInfo.CurrentCulture;
-                var read = await Task.Run(() => new ObjectCatalog(objects, culture)).ConfigureAwait(true);
-                if (filtering.IsCancellationRequested || !ReferenceEquals(_session, session))
-                {
-                    return;
-                }
-
-                // A refresh during the read dropped the catalog, so the one it reads now is the one to keep.
-                if (reading == _catalogGeneration)
-                {
-                    catalog = _everyObject ??= read;
-                }
-            }
-
-            // Typing on while the catalog loads leaves only the newest text to show.
-            if (generation != _filterGeneration)
-            {
-                return;
-            }
-
-            var showSchema = !_singleSchema;
-            var token = filtering.Token;
-            var nodes = await Task.Run(
-                    () => catalog.Filter(text, token).Select(entry => EntryNode(entry, showSchema)).ToList(),
-                    token)
-                .ConfigureAwait(true);
-            if (generation != _filterGeneration || token.IsCancellationRequested)
-            {
-                return;
-            }
-
-            ShowList(nodes, Strings.Format("FilterMatches", nodes.Count));
-        }
-        catch (OperationCanceledException) when (filtering.IsCancellationRequested)
-        {
-            // A newer keystroke took over the list.
-        }
-        catch (TableProException exception)
-        {
-            ShowListMessage(Strings.Error(exception.Error));
-        }
-        finally
-        {
-            if (ReferenceEquals(_filtering, filtering))
-            {
-                _filtering = null;
-            }
-        }
-    }
-
-    private void ForgetCatalog()
-    {
-        _everyObject = null;
-        _catalogGeneration++;
-    }
-
-    private void OnBackToTree(object sender, RoutedEventArgs e)
-    {
-        ObjectFilter.Text = string.Empty;
-        ShowTree();
-        ObjectTree.Focus(FocusState.Keyboard);
-    }
-
-    private void ShowTree()
-    {
-        ObjectList.ItemsSource = null;
-        ObjectList.Visibility = Visibility.Collapsed;
-        ListHeader.Visibility = Visibility.Collapsed;
-        NoMatchesText.Visibility = Visibility.Collapsed;
-        ObjectTree.Visibility = Visibility.Visible;
-    }
-
-    private void ShowList(List<ObjectNode> nodes, string header)
-    {
-        foreach (var node in nodes)
-        {
-            MarkPending(node);
-        }
-
-        ObjectTree.Visibility = Visibility.Collapsed;
-        ObjectList.ItemsSource = nodes;
-        ObjectList.Visibility = nodes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        NoMatchesText.Text = Strings.Get("NoMatches");
-        NoMatchesText.Visibility = nodes.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
-        ListHeaderText.Text = header;
-        ListHeader.Visibility = Visibility.Visible;
-    }
-
-    private void ShowListMessage(string message)
-    {
-        NoMatchesText.Text = message;
-        NoMatchesText.Visibility = Visibility.Visible;
-    }
-
-    private void OnAddTab(TabView sender, object args) => NewQueryTab();
-
-    // Ctrl+K: the database menu, from the pane, which opens for it.
-    public void OpenDatabaseMenu()
-    {
-        if (!CanSwitchDatabase)
-        {
-            return;
-        }
-
-        if (!ObjectsVisible)
-        {
-            ToggleObjects();
-        }
-
-        _ = ShowDatabaseMenuAsync();
-    }
-
-    // The tab's database, else the connection's: the name it was opened with, or the one the server calls its own.
-    private string? CurrentDatabase =>
-        (_session is { Layout: DatabaseLayout.AsSchemas } ? _defaultDatabase : null)
-        ?? _session?.Database
-        ?? _listedOwnDatabase;
-
-    private void ShowDatabase()
-    {
-        if (_session is not { Layout: not DatabaseLayout.OneDatabase } session)
-        {
-            DatabaseButton.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        var current = CurrentDatabase;
-        DatabaseButton.Visibility = Visibility.Visible;
-        DatabaseButtonText.Text = current ?? Strings.Get("DatabaseNone");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
-            DatabaseButton, Strings.Format("DatabaseButtonName", current ?? Strings.Get("DatabaseNone")));
-        UpdateBreadcrumb();
-        if (current is null)
-        {
-            _ = LearnOwnDatabaseAsync(session);
-        }
-    }
-
-    // A connection saved with no database is in the one the server gives the login, which the listing marks.
-    private async Task LearnOwnDatabaseAsync(DatabaseSession session)
-    {
-        try
-        {
-            var databases = await session.GetDatabasesAsync().ConfigureAwait(true);
-            if (ReferenceEquals(_session, session)
-                && databases.FirstOrDefault(database => database.IsDefault) is { } own)
-            {
-                _listedOwnDatabase = own.Name;
-                ShowDatabase();
-            }
-        }
-        catch (TableProException)
-        {
-            // The button still lists the databases when opened, and names none until then.
-        }
-    }
-
-    private async void OnDatabaseButtonClick(object sender, RoutedEventArgs e) => await ShowDatabaseMenuAsync();
-
-    // Read from the server each time, so a database made or dropped since is there, the user's first, then the engine's.
-    private async Task ShowDatabaseMenuAsync()
-    {
-        if (_session is not { } session)
-        {
-            return;
-        }
-
-        _listingDatabases?.Cancel();
-        using var listing = new CancellationTokenSource();
-        _listingDatabases = listing;
-        IReadOnlyList<SchemaEntry> databases;
-        try
-        {
-            databases = await session.GetDatabasesAsync(listing.Token).ConfigureAwait(true);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (TableProException exception)
-        {
-            ShowListMessage(Strings.Error(exception.Error));
-            return;
-        }
-        finally
-        {
-            if (ReferenceEquals(_listingDatabases, listing))
-            {
-                _listingDatabases = null;
-            }
-        }
-
-        if (!ReferenceEquals(_session, session) || !DatabaseButton.IsLoaded)
-        {
-            return;
-        }
-
-        _listedOwnDatabase = databases.FirstOrDefault(database => database.IsDefault)?.Name ?? _listedOwnDatabase;
-        var current = CurrentDatabase;
-        var menu = new MenuFlyout();
-        foreach (var system in new[] { false, true })
-        {
-            var group = databases.Where(database => database.IsSystem == system).ToList();
-            if (group.Count > 0 && menu.Items.Count > 0)
-            {
-                menu.Items.Add(new MenuFlyoutSeparator());
-            }
-
-            foreach (var database in group)
-            {
-                var item = new RadioMenuFlyoutItem
-                {
-                    Text = database.Name,
-                    GroupName = "Databases",
-                    IsChecked = database.Name == current,
-                };
-                var name = database.Name;
-                item.Click += (_, _) => PickDatabase(session, name);
-                menu.Items.Add(item);
-            }
-        }
-
-        if (menu.Items.Count == 0)
-        {
-            menu.Items.Add(new MenuFlyoutItem { Text = Strings.Get("DatabaseNoneListed"), IsEnabled = false });
-        }
-
-        AddDatabaseCommands(menu, session, databases);
-        menu.ShowAt(DatabaseButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
-    }
-
-    // New database at the foot of the list, as macOS has it, and a drop of any but the engine's own and this one.
-    private void AddDatabaseCommands(MenuFlyout menu, DatabaseSession session, IReadOnlyList<SchemaEntry> databases)
-    {
-        var abilities = Abilities;
-        var droppable = abilities.DropDatabase
-            ? databases.Where(database => !database.IsSystem && Droppable(session, database.Name)).ToList()
-            : [];
-        if (!abilities.CreateDatabase && droppable.Count == 0)
-        {
-            return;
-        }
-
-        menu.Items.Add(new MenuFlyoutSeparator());
-        if (abilities.CreateDatabase)
-        {
-            menu.Items.Add(ObjectMenuItem(
-                abilities.Keyspaces ? "ObjectMenuNewKeyspace" : "ObjectMenuNewDatabase",
-                Symbol.Add,
-                async () => await NewDatabaseAsync().ConfigureAwait(true)));
-        }
-
-        if (droppable.Count > 0)
-        {
-            var drop = new MenuFlyoutSubItem
-            {
-                Text = Strings.Get(abilities.Keyspaces ? "DatabaseMenuDropKeyspace" : "DatabaseMenuDropDatabase"),
-                Icon = new SymbolIcon(Symbol.Delete),
-            };
-            foreach (var database in droppable)
-            {
-                var name = database.Name;
-                var item = new MenuFlyoutItem { Text = name };
-                item.Click += async (_, _) => await DropDatabaseAsync(name).ConfigureAwait(true);
-                drop.Items.Add(item);
-            }
-
-            menu.Items.Add(drop);
-        }
-    }
-
     // Where each database holds schemas of its own, another one is another session, opened beside this one.
     private void PickDatabase(DatabaseSession session, string name)
     {
-        if (!ReferenceEquals(_session, session) || name == CurrentDatabase)
+        if (!ReferenceEquals(_session, session) || name == _database.Current)
         {
             return;
         }
@@ -3044,37 +1515,11 @@ public sealed partial class WorkspaceView : UserControl
             return;
         }
 
-        _defaultDatabase = name == (session.Database ?? _listedOwnDatabase) ? null : name;
-        ShowDatabase();
-        RevealSchema(name);
+        _database.Pick(name);
+        Sidebar.ShowDatabase();
+        Sidebar.RevealSchema(name);
         SessionChanged?.Invoke(this, EventArgs.Empty);
     }
-
-    // The tree lists each database as a schema, so the pick opens that schema's row and brings it into view.
-    private void RevealSchema(string name)
-    {
-        if (ObjectFilter.Text.Length > 0)
-        {
-            ObjectFilter.Text = string.Empty;
-        }
-
-        ShowTree();
-        var node = Objects.FirstOrDefault(each => each.Kind == ObjectNodeKind.Schema && each.Schema == name);
-        if (node is null)
-        {
-            return;
-        }
-
-        ObjectTree.SelectedItem = node;
-        if (ObjectTree.ContainerFromItem(node) is TreeViewItem row)
-        {
-            row.IsExpanded = true;
-            row.StartBringIntoView();
-        }
-    }
-
-    private async void OnTabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args) =>
-        await _tabManager.CloseAsync(args.Tab).ConfigureAwait(true);
 
     // The window asks again when it is activated, as another program may have changed the file meanwhile.
     public Task CheckFileAsync() => ActiveTab is QueryTabView query ? query.CheckDiskAsync() : Task.CompletedTask;
@@ -3082,14 +1527,17 @@ public sealed partial class WorkspaceView : UserControl
     // The window's strip selected one of this workspace's tabs.
     internal void ActiveTabSelected()
     {
+        RememberSelectedTab();
         ShowActiveTabContent();
         if (!_restoringTab)
         {
+            // The focus goes to the tab, which a pane over it would leave out of sight.
+            UncoverTabs();
             FocusActiveTab();
         }
 
         _ = CheckFileAsync();
-        UpdateElsewhereBar();
+        ShowElsewhere();
         CommandsChanged?.Invoke(this, EventArgs.Empty);
         SessionChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -3111,6 +1559,19 @@ public sealed partial class WorkspaceView : UserControl
         void OnLoaded(object sender, RoutedEventArgs args)
         {
             view.Loaded -= OnLoaded;
+            // The tab's menu closes when the focus leaves it, so a menu opened before the tab loaded keeps it.
+            if (_tabManager.OpenMenu is { } menu)
+            {
+                menu.Closed += (_, _) => FocusTab();
+            }
+            else
+            {
+                FocusTab();
+            }
+        }
+
+        void FocusTab()
+        {
             if (ReferenceEquals(ActiveTab, tab))
             {
                 tab.FocusContent();
@@ -3134,19 +1595,5 @@ public sealed partial class WorkspaceView : UserControl
         return false;
     }
 
-    private void OnCancelConnect(object sender, RoutedEventArgs e) => _connection.CancelConnect();
-
-    private async void OnRetry(object sender, RoutedEventArgs e) =>
-        await _connection.ConnectAsync(byPerson: true).ConfigureAwait(true);
-
-    private void OnEditConnection(object sender, RoutedEventArgs e) => EditRequested?.Invoke(this, EventArgs.Empty);
-
     private void OnFileAccessRequested(object? sender, EventArgs e) => FileAccessRequested?.Invoke(this, EventArgs.Empty);
-
-    private void OnCopyDetails(object sender, RoutedEventArgs e) => CopyText(_failureDetails);
-}
-
-internal sealed record BreadcrumbItem(string Label, TreeViewNode? TreeNode)
-{
-    public override string ToString() => Label;
 }

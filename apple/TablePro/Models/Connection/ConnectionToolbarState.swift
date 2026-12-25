@@ -137,7 +137,7 @@ final class ConnectionToolbarState: ObservableObject {
     // How many changes Save writes, when that is one number; nil keeps the plain verb.
     @Published var pendingChangeCount: Int?
 
-    /// Whether there are pending data grid changes (for SQL preview button)
+    /// Whether there are pending data grid changes (for Review Changes)
     @Published var hasDataPendingChanges: Bool = false
 
 
@@ -160,8 +160,14 @@ final class ConnectionToolbarState: ObservableObject {
     /// dashboard or diagram tab is neither, and the Run item has to be disabled on all of them.
     var isQueryTab: Bool = false
 
-    /// SQL statements rendered in the SQL preview sheet
+    /// SQL statements listed in the Review Changes sheet
     @Published var previewStatements: [String] = []
+
+    /// The rows behind `previewStatements`, nil where the review has none
+    @Published var previewChanges: ChangeReview?
+
+    /// Why some or all of the statements couldn't be built. Such a review offers no Save Changes.
+    @Published var previewFailure: String?
 
     // MARK: - Initialization
 

@@ -34,6 +34,16 @@ struct SecondaryWindowsShellTests {
         }
     }
 
+    @Test("Compare & Sync opens at its own size, not at the size of what it holds")
+    func compareKeepsItsSize() {
+        let window = CompareSyncWindowController.makeWindow()
+        let size = window.contentLayoutRect.size
+        let content = NSViewController()
+        content.view = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        CompareSyncWindowController.install(content, in: window)
+        #expect(window.contentLayoutRect.size == size)
+    }
+
     @Test("Compare & Sync shows Compare until a comparison finds differences it can write, then Apply…")
     func comparePrimaryAction() {
         let now = Date()

@@ -29,16 +29,29 @@ final class ConnectionEditorStore: ObservableObject {
         case notFound
     }
 
-    enum SSHProfileSheet: Identifiable, Equatable {
-        case create
-        case edit(SSHProfile)
-        case saveCurrent(SSHProfile)
+    // The profile the editor's sheet shows in place of the form. A profile being saved from the form is made once per
+    // page: the page saves, retries and leases Test Source's user under its id.
+    enum ProfilePage: Equatable {
+        case newSSH
+        case editSSH(SSHProfile)
+        case saveSSH(SSHProfile)
+        case newCredential
+        case editCredential(CredentialProfile)
+        case saveCredential(CredentialProfile)
 
-        var id: String {
+        var isSSH: Bool {
             switch self {
-            case .create: return "create"
-            case .edit(let profile): return "edit-\(profile.id.uuidString)"
-            case .saveCurrent: return "saveCurrent"
+            case .newSSH, .editSSH, .saveSSH: return true
+            case .newCredential, .editCredential, .saveCredential: return false
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .newSSH, .saveSSH: return String(localized: "New SSH Profile")
+            case .editSSH: return String(localized: "Edit SSH Profile")
+            case .newCredential, .saveCredential: return String(localized: "New Credential Profile")
+            case .editCredential: return String(localized: "Edit Credential Profile")
             }
         }
     }
@@ -67,6 +80,8 @@ final class ConnectionEditorStore: ObservableObject {
     @Published var hasUnsavedChanges = false
     @Published var selectedFacet: ConnectionFacet = .general
     @Published var focusRequest: FocusRequest?
+    // The hop whose fields show. Kept here, so a focus request brings up its fields before the pane scrolls to them.
+    @Published var selectedJumpHosts: Set<UUID> = []
     @Published private(set) var revealedRows: Set<EditorRow> = []
     @Published private(set) var revealsAllIssues = false
 
@@ -81,9 +96,7 @@ final class ConnectionEditorStore: ObservableObject {
 
     @Published var isChoosingType = false
     @Published var pendingRetype: RetypeProposal?
-    @Published var sshProfileSheet: SSHProfileSheet?
-    // Made once per presentation: the sheet saves, retries and leases Test Source's user under this id.
-    @Published var credentialProfileToSave: CredentialProfile?
+    @Published var profilePage: ProfilePage?
     @Published var saveError: ConnectionEditorSaveError?
     // A quit waits on it, so a Save it asked for finishes before the app goes.
     @Published var teamPublish: Task<TeamLibraryPublishOutcome, Never>?
@@ -136,6 +149,8 @@ final class ConnectionEditorStore: ObservableObject {
     var openEditorAction: (UUID) -> Void = { WindowOpener.shared.openConnectionForm(editing: $0) }
     // Set by the sheet that hosts the editor, which closes for New Group and returns with the group chosen.
     var newGroupAction: (() -> Void)?
+    // Set by the same sheet, which closes for Rename Tag and returns with the tag renamed.
+    var renameTagAction: ((ConnectionTag) -> Void)?
     var presentTeamPublishOutcome: (TeamLibraryPublishOutcome) async -> Void = { outcome in
         await TeamLibraryPublishing.present(outcome) {
             WelcomeRouter.shared.route(.resolveTeamLibraryConflicts)
@@ -335,6 +350,9 @@ final class ConnectionEditorStore: ObservableObject {
 
     func focus(facet: ConnectionFacet, row: EditorRow) {
         selectedFacet = facet
+        if case .builtIn(.jumpHost(let id)) = row {
+            selectedJumpHosts = [id]
+        }
         focusRequest = FocusRequest(facet: facet, row: row, token: UUID())
     }
 

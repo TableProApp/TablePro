@@ -65,18 +65,16 @@ struct PreviewTabTests {
         #expect(manager.selectedTab?.isPreview == false)
     }
 
-    @Test("TabSettings decodes with missing enablePreviewTabs key (backward compat)")
-    func tabSettingsBackwardCompatDecoding() throws {
-        let json = Data("{}".utf8)
-        let decoded = try JSONDecoder().decode(TabSettings.self, from: json)
-        #expect(decoded.enablePreviewTabs == true)
+    @Test("A click opens a preview tab until another action is chosen")
+    func tableClickDefaultsToPreview() throws {
+        let decoded = try JSONDecoder().decode(TabSettings.self, from: Data("{}".utf8))
+        #expect(decoded.tableClickAction == .openInPreviewTab)
     }
 
-    @Test("TabSettings decodes with enablePreviewTabs set to false")
-    func tabSettingsDecodesExplicitFalse() throws {
-        let json = Data(#"{"enablePreviewTabs":false}"#.utf8)
-        let decoded = try JSONDecoder().decode(TabSettings.self, from: json)
-        #expect(decoded.enablePreviewTabs == false)
+    @Test("Every table click action survives a round trip", arguments: TableClickAction.allCases)
+    func tableClickRoundTrips(action: TableClickAction) throws {
+        let data = try JSONEncoder().encode(TabSettings(tableClickAction: action))
+        #expect(try JSONDecoder().decode(TabSettings.self, from: data).tableClickAction == action)
     }
 
     @Test("EditorTabPayload isPreview defaults to false")

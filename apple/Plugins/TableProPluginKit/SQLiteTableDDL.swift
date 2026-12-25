@@ -114,6 +114,32 @@ public enum SQLiteTableDDL {
         PluginSQLQuoting.identifier(identifier)
     }
 
+    // SQLite carries the new name into every index, trigger and view itself.
+    public static func renameColumnStatement(table: String, from oldName: String, to newName: String) -> String {
+        "ALTER TABLE \(quote(table)) RENAME COLUMN \(quote(oldName)) TO \(quote(newName))"
+    }
+
+    /// For a driver's `generateModifyColumnSQL`: the rename, the only thing about a column `ALTER TABLE` changes. Nil
+    /// for any other change, a rename that comes with one included.
+    public static func modifyColumnStatement(
+        table: String,
+        oldColumn: PluginColumnDefinition,
+        newColumn: PluginColumnDefinition
+    ) -> String? {
+        guard oldColumn.name != newColumn.name, !needsRebuild(oldColumn: oldColumn, newColumn: newColumn) else { return nil }
+        return renameColumnStatement(table: table, from: oldColumn.name, to: newColumn.name)
+    }
+
+    /// Whether the change goes past the column's name, which takes a new `CREATE TABLE`.
+    public static func needsRebuild(oldColumn: PluginColumnDefinition, newColumn: PluginColumnDefinition) -> Bool {
+        oldColumn.dataType != newColumn.dataType
+            || oldColumn.isNullable != newColumn.isNullable
+            || oldColumn.defaultValue != newColumn.defaultValue
+            || oldColumn.autoIncrement != newColumn.autoIncrement
+            || oldColumn.generationExpression != newColumn.generationExpression
+            || oldColumn.generationKind != newColumn.generationKind
+    }
+
     enum TableOption: String, CaseIterable {
         case withoutRowid = "WITHOUT ROWID"
         case strict = "STRICT"

@@ -24,11 +24,11 @@ impl BrowseModel {
             PagingInput::NextPage => self.turn_page(self.pager.next(self.rows_on_page()), fx),
             PagingInput::LastPage => self.turn_page(self.pager.last(&self.total), fx),
             PagingInput::PageSizeChanged(size) => {
-                if self.suppress_combo_emit.get() || self.pager.page_size() == size {
+                if self.pager.page_size() == size {
                     return;
                 }
                 self.pager.resize(size);
-                self.show_page_size(size);
+                self.actions.page_size.set_state(&size.to_variant());
                 self.fetch(BrowseRequestKind::Page, fx);
                 fx.output(BrowseTabOutput::StateChanged);
             }
@@ -99,17 +99,6 @@ impl BrowseModel {
         self.pager.move_to(target);
         self.fetch(BrowseRequestKind::Page, fx);
         fx.output(BrowseTabOutput::StateChanged);
-    }
-
-    /// The dropdown and the More menu each pick a size, so each shows
-    /// the one the other picked.
-    fn show_page_size(&self, size: u64) {
-        if let Some(position) = self.widgets.page_sizes.iter().position(|n| *n == size) {
-            self.widgets
-                .page_size_dropdown
-                .set_selected(u32::try_from(position).unwrap_or_default());
-        }
-        self.actions.page_size.set_state(&size.to_variant());
     }
 
     pub(super) fn refresh_filter_chrome(&self) {

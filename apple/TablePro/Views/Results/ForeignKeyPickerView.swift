@@ -27,7 +27,8 @@ struct ForeignKeyPickerView: View {
     @State private var hasLoadedColumns = false
     @State private var hasSearched = false
     @State private var termIsNotSearchable = false
-    @State private var errorMessage: String?
+    @State private var failure: ForeignKeyReadFailure?
+    @State private var attempt = 0
     @State private var selection: ForeignKeyPickerEntry.ID?
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "ForeignKeyPicker")
@@ -37,7 +38,7 @@ struct ForeignKeyPickerView: View {
     var body: some View {
         picker
             .frame(width: 360)
-        .task {
+        .task(id: attempt) {
             await loadColumns()
         }
         .task(id: SearchKey(term: searchText, labels: labelColumnNames, isReady: hasLoadedColumns)) {
@@ -109,18 +110,10 @@ struct ForeignKeyPickerView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let errorMessage {
-            Label {
-                RevealedTextView(errorMessage)
-                    .foregroundStyle(.secondary)
-            } icon: {
-                Image(systemName: NoticeSeverity.error.symbolName)
-                    .foregroundStyle(NoticeSeverity.error.tint)
-                    .accessibilityHidden(true)
-            }
-            .font(.callout)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: Self.listHeight)
+        if let failure {
+            ForeignKeyReadFailureView(failure: failure, onRetry: retry)
+                .frame(minHeight: Self.listHeight)
+                .fixedSize(horizontal: false, vertical: true)
         } else if entries.isEmpty {
             emptyState
         } else {
@@ -162,6 +155,7 @@ struct ForeignKeyPickerView: View {
                     .accessibilityAction { commit(entry) }
             }
             .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .accessibilityLabel(referencedTableDisplay)
             .frame(height: Self.listHeight)
             .onChange(of: selection) { newValue in
                 guard let newValue else { return }
@@ -341,6 +335,14 @@ struct ForeignKeyPickerView: View {
 
     // MARK: - Loading
 
+    // The columns are read again too, since a missing key column is one of the failures. The search waits for them.
+    private func retry() {
+        failure = nil
+        isLoading = true
+        hasLoadedColumns = false
+        attempt += 1
+    }
+
     private func loadColumns() async {
         do {
             let fetched = try await ForeignKeyLookupService.referencedColumns(
@@ -351,9 +353,10 @@ struct ForeignKeyPickerView: View {
             columns = fetched
             hasLoadedColumns = true
         } catch {
+            guard !Task.isCancelled else { return }
             Self.logger.error("Referenced column read failed: \(error.localizedDescription)")
             isLoading = false
-            errorMessage = String(localized: "Could not read the referenced table")
+            failure = ForeignKeyReadFailure(table: fkInfo.referencedTable, error: error)
         }
     }
 
@@ -362,10 +365,13 @@ struct ForeignKeyPickerView: View {
         guard let key = keyColumn else {
             isLoading = false
             hasSearched = true
-            errorMessage = String(
-                format: String(localized: "%@ has no column named %@"),
-                referencedTableDisplay,
-                fkInfo.referencedColumn
+            failure = ForeignKeyReadFailure(
+                table: fkInfo.referencedTable,
+                message: String(
+                    format: String(localized: "%@ has no column named %@"),
+                    referencedTableDisplay,
+                    fkInfo.referencedColumn
+                )
             )
             return
         }
@@ -373,7 +379,7 @@ struct ForeignKeyPickerView: View {
         selection = nil
         isLoading = true
         termIsNotSearchable = false
-        errorMessage = nil
+        failure = nil
 
         if hasSearched {
             try? await Task.sleep(for: Self.searchDebounce)
@@ -401,7 +407,7 @@ struct ForeignKeyPickerView: View {
             guard !Task.isCancelled else { return }
             Self.logger.error("Foreign key row search failed: \(error.localizedDescription)")
             rows = []
-            errorMessage = String(localized: "Could not search the referenced table")
+            failure = ForeignKeyReadFailure(table: fkInfo.referencedTable, error: error)
         }
         isLoading = false
         hasSearched = true

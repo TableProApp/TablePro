@@ -16,14 +16,12 @@ internal final class CompareSplitViewController: NSSplitViewController {
     private static let detailMinimumThickness: CGFloat = 360
 
     private let session: CompareSyncSession
-    private let onCompare: () -> Void
-    private let onGenerateScript: () -> Void
+    private let actions: CompareResultsActions
     private var topBar: SplitItemTopBar?
 
-    internal init(session: CompareSyncSession, onCompare: @escaping () -> Void, onGenerateScript: @escaping () -> Void) {
+    internal init(session: CompareSyncSession, actions: CompareResultsActions) {
         self.session = session
-        self.onCompare = onCompare
-        self.onGenerateScript = onGenerateScript
+        self.actions = actions
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -37,7 +35,7 @@ internal final class CompareSplitViewController: NSSplitViewController {
         splitView.isVertical = true
         splitView.dividerStyle = .thin
 
-        let results = NSHostingController(rootView: CompareResultsPane(session: session, onCompare: onCompare)
+        let results = NSHostingController(rootView: CompareResultsPane(session: session, actions: actions)
             .environment(\.appServices, .live))
         results.sizingOptions = []
         results.view.frame.size.width = 360
@@ -49,8 +47,8 @@ internal final class CompareSplitViewController: NSSplitViewController {
 
         let detail = NSHostingController(rootView: CompareDetailColumn(
             session: session,
-            onCompare: onCompare,
-            onGenerateScript: onGenerateScript
+            onCompare: actions.compare,
+            onGenerateScript: actions.generateScript
         )
         .environment(\.appServices, .live))
         detail.sizingOptions = []
@@ -65,17 +63,25 @@ internal final class CompareSplitViewController: NSSplitViewController {
     }
 }
 
+// What the results pane asks its window to do.
+internal struct CompareResultsActions {
+    internal var compare: () -> Void = {}
+    internal var generateScript: () -> Void = {}
+    internal var showOptions: () -> Void = {}
+    internal var chooseEndpoint: (DatabaseEndpointSide) -> Void = { _ in }
+}
+
 internal struct CompareResultsPane: View {
     @ObservedObject internal var session: CompareSyncSession
-    internal var onCompare: () -> Void
+    internal var actions: CompareResultsActions
 
     internal var body: some View {
         Group {
             switch session.mode {
             case .structure:
-                CompareResultsView(session: session, onCompare: onCompare)
+                CompareResultsView(session: session, actions: actions)
             case .data:
-                CompareDataPlansView(session: session, onCompare: onCompare)
+                CompareDataPlansView(session: session, actions: actions)
             }
         }
         .themeBackground(.windowBackdrop, native: Color.clear)

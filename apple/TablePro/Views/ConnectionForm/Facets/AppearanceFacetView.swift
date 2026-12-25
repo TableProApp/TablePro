@@ -26,8 +26,10 @@ struct AppearanceFacetView: View {
                         Text(verbatim: title)
                     }
                 } footer: {
-                    if let footer = section.footer {
-                        Text(verbatim: footer)
+                    FormFooter {
+                        if let footer = section.footer {
+                            Text(verbatim: footer)
+                        }
                     }
                 }
             }
@@ -54,7 +56,10 @@ struct AppearanceFacetView: View {
         case .builtIn(.tags):
             // The editor names its tag menu `connection-form-tags` and confirms a delete that reaches every connection.
             LabeledContent {
-                ConnectionTagEditor(tagIds: store.tracking(store.binding(\.appearance.tagIds), row: row))
+                ConnectionTagEditor(
+                    tagIds: store.tracking(store.binding(\.appearance.tagIds), row: row),
+                    onRename: { store.renameTagAction?($0) }
+                )
             } label: {
                 EditorRowLabel(String(localized: "Tags"), row: row, store: store)
             }

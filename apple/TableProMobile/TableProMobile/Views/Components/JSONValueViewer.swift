@@ -11,7 +11,8 @@ struct JSONValueViewer: View {
     @State private var expanded: Set<JSONOutlineNode.ID> = []
 
     var body: some View {
-        Group {
+        // Not a Group: empty until the text is laid out, it has no view to run onChange on in a sheet.
+        ZStack {
             switch mode {
             case .text:
                 if let displayText {
@@ -77,9 +78,11 @@ struct JSONValueViewer: View {
 }
 
 extension JSONValueViewer {
-    struct Route: Hashable {
+    struct Route: Hashable, Identifiable {
         let title: String
         let text: String
+
+        var id: Self { self }
     }
 
     init(route: Route) {

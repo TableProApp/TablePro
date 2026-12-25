@@ -179,18 +179,18 @@ mod tests {
         let cases = [
             (
                 CommandError::ServerOff,
-                "TablePro's MCP server is off. Turn on Preferences > MCP > Enable MCP Server, then run the command \
+                "TablePro's MCP server is off. Turn on Preferences > AI > Enable MCP Server, then run the command \
 again.",
                 "TablePro's MCP server is off. Turn on Settings > MCP > Enable MCP Server, then run the command again.",
             ),
             (
                 CommandError::NoToken,
-                "TablePro's MCP server has not started. Preferences > MCP shows why.",
+                "TablePro's MCP server has not started. Preferences > AI shows why.",
                 "TablePro's MCP server has not started. Settings > MCP shows why.",
             ),
             (
                 CommandError::NotAnswering { port: 7 },
-                "TablePro's MCP server does not answer on port 7. Preferences > MCP shows why.",
+                "TablePro's MCP server does not answer on port 7. Preferences > AI shows why.",
                 "TablePro's MCP server does not answer on port 7. Settings > MCP shows why.",
             ),
             (
@@ -203,7 +203,7 @@ again.",
             (
                 CommandError::Host(HostError::ForeignServer { port: 7 }),
                 "Another program holds port 7, so the command did not send it TablePro's token. Quit that program, \
-or pick another port in Preferences > MCP.",
+or pick another port in Preferences > AI.",
                 "Another program holds port 7, so the command did not send it TablePro's token. Quit that program, \
 or pick another port in Settings > MCP.",
             ),

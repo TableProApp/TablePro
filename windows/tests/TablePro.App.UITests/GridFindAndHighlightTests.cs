@@ -74,7 +74,7 @@ public sealed partial class ShellTests
         app.Screenshot("361-grid-highlight");
 
         app.RightClick(CellOf(grid, 2, 1), () => app.TryFindMenuItem("Highlight") is not null);
-        app.Click(app.OpenSubmenu("Highlight", "Highlight rules…"), () => app.TryFindMenuItem("Highlight rules…") is null);
+        app.Click(app.OpenSubmenu("Highlight", "Highlight rules..."), () => app.TryFindMenuItem("Highlight rules...") is null);
         var rule = app.Find("HighlightRule0");
         rule.Patterns.ExpandCollapse.Pattern.Expand();
         Assert.Equal("Rock", app.Find("HighlightRuleValue0").AsTextBox().Text);

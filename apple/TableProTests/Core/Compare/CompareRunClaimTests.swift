@@ -178,6 +178,48 @@ final class CompareRunClaimTests: XCTestCase {
         XCTAssertEqual(session.actions.count, 0)
     }
 
+    // MARK: - Failing
+
+    /// The activity is idle again before the error is on screen, so the error remembers what it stopped.
+    func testAnErrorKeepsTheWorkItStoppedAfterTheActivityEnds() {
+        let expected: [(CompareSyncActivity, CompareFailedWork)] = [
+            (.connecting, .comparison), (.comparing, .comparison), (.buildingScript, .script), (.applying, .run)
+        ]
+        for (activity, work) in expected {
+            let session = makeSession()
+            session.activity = activity
+            session.errorMessage = "Timed out."
+            session.activity = .idle
+
+            XCTAssertEqual(session.failedWork, work)
+        }
+    }
+
+    /// The script is refused until the two databases are compared again, so building it again cannot help.
+    func testAScriptRefusedForAChangedDatabaseOffersACompare() {
+        let refusals: [(CompareSyncError, CompareFailedWork)] = [
+            (.objectsChangedSinceComparison("orders changed."), .outdatedScript),
+            (.rowsChangedSinceComparison("Rows in orders changed."), .outdatedScript),
+            (.readFailed("Timed out."), .script)
+        ]
+        for (error, work) in refusals {
+            let session = makeSession()
+            session.activity = .buildingScript
+            session.reportScriptFailure(error)
+            session.activity = .idle
+
+            XCTAssertEqual(session.failedWork, work)
+            XCTAssertEqual(session.errorMessage, error.localizedDescription)
+        }
+        XCTAssertEqual(CompareFailedWork.outdatedScript.nextStepTitle, "Compare")
+    }
+
+    func testAFailedRunOffersACompareRatherThanAnotherRun() {
+        XCTAssertEqual(CompareFailedWork.run.nextStepTitle, "Compare")
+        XCTAssertEqual(CompareFailedWork.comparison.nextStepTitle, "Try Again")
+        XCTAssertEqual(CompareFailedWork.script.nextStepTitle, "Try Again")
+    }
+
     // MARK: - Stopping
 
     func testStoppingAComparisonSaysSoWithoutWaitingForTheTaskToNotice() {
@@ -186,7 +228,7 @@ final class CompareRunClaimTests: XCTestCase {
 
         session.stopRunningWork()
 
-        XCTAssertEqual(session.informationalMessage, "Comparison cancelled.")
+        XCTAssertEqual(session.notice, CompareNotice(title: "Comparison Cancelled"))
     }
 
     func testStoppingAScriptBuildNamesTheScript() {
@@ -195,7 +237,7 @@ final class CompareRunClaimTests: XCTestCase {
 
         session.stopRunningWork()
 
-        XCTAssertEqual(session.informationalMessage, "Script generation cancelled.")
+        XCTAssertEqual(session.notice, CompareNotice(title: "Script Generation Cancelled"))
     }
 
     /// A sync writes as it goes, so stopping one is not the same as stopping a read: the statements
@@ -206,7 +248,10 @@ final class CompareRunClaimTests: XCTestCase {
 
         session.stopRunningWork()
 
-        XCTAssertEqual(session.informationalMessage, "Sync stopped. Statements that already ran stay applied.")
+        XCTAssertEqual(
+            session.notice,
+            CompareNotice(title: "Sync Stopped", detail: "Statements that already ran stay applied.")
+        )
     }
 
     func testStoppingWithNothingRunningSaysNothing() {
@@ -214,7 +259,7 @@ final class CompareRunClaimTests: XCTestCase {
 
         session.stopRunningWork()
 
-        XCTAssertNil(session.informationalMessage)
+        XCTAssertNil(session.notice)
     }
 
     func testResettingTheSetupCancelsTheWorkTheOldSetupStarted() {

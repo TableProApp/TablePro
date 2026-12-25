@@ -9,7 +9,7 @@ import Foundation
 import TableProPluginKit
 
 extension MainContentCoordinator {
-    // MARK: - SQL Preview
+    // MARK: - Review Changes
 
     // A Structure view with nothing staged previews the grid edits, which is what its Save would write.
     func handlePreviewSQL(
@@ -48,13 +48,24 @@ extension MainContentCoordinator {
                 pendingDeletes: pendingDeletes,
                 tableOperationOptions: tableOperationOptions
             )
-            toolbarState.previewStatements = plan.displayStatements + stagedObjectStatements()
+            let review = plan.changeReview(followedBy: stagedObjectStatements(), cells: changeReviewCells())
+            presentChangeReview(review.statements, changes: review.holdsRows ? review : nil)
         } catch {
-            toolbarState.previewStatements = [
-                String(format: String(localized: "-- Error generating SQL: %@"), error.localizedDescription)
-            ]
+            presentChangeReview([], failure: error.localizedDescription)
         }
+    }
+
+    // All are written each time, so one review's failure or rows never show with the next one's statements.
+    func presentChangeReview(_ statements: [String], changes: ChangeReview? = nil, failure: String? = nil) {
+        toolbarState.previewStatements = statements
+        toolbarState.previewChanges = changes
+        toolbarState.previewFailure = failure
         activeSheet = .sqlPreview
+    }
+
+    private func changeReviewCells() -> ChangeReviewCells {
+        guard let tabId = tabManager.selectedTab?.id else { return ChangeReviewCells() }
+        return ChangeReviewCells(tabSessionRegistry.tableRows(for: tabId))
     }
 
     // A table using what the catalog queries miss is better rebuilt by hand than by a button that reports success.
@@ -78,7 +89,7 @@ extension MainContentCoordinator {
         activeSheet = nil
     }
 
-    // Save and Preview SQL both read this, so what the user is shown is what runs.
+    // Save and Review Changes both read this, so what the user is shown is what runs.
     func buildDataWritePlan(
         pendingTruncates: Set<DatabaseTreeTableRef>,
         pendingDeletes: Set<DatabaseTreeTableRef>,
@@ -102,6 +113,7 @@ extension MainContentCoordinator {
         )
 
         var rowOperations: [RowWriteOperation] = []
+        var rowTable: RowWriteTable?
         let viewTarget = changeManager.hasChanges ? activeViewWriteTarget : nil
         if changeManager.hasChanges {
             // The scope's schema, not the tab's: a record stored under one spelling is never found under the other.
@@ -115,6 +127,7 @@ extension MainContentCoordinator {
             )
             steps.append(contentsOf: rowWrite.steps)
             rowOperations = rowWrite.operations
+            rowTable = rowWrite.table
         }
 
         if hasPendingTableOps {
@@ -138,6 +151,7 @@ extension MainContentCoordinator {
             epilogue: epilogue
         )
         plan.viewTarget = viewTarget
+        plan.rowTable = rowTable
         plan.sessionLexicalState = services.databaseManager.sessionDriver(holding: scope)?.sessionLexicalState
         return plan
     }

@@ -91,6 +91,8 @@ struct CredentialProfileEditorSheet: View {
     var onDelete: (() -> Void)?
     // Settings lists remove a profile themselves, so their sheet offers Cancel and Save only.
     var allowsDeletion = true
+    // Set in the connection editor, where this is a page of the sheet: Back leaves it, and it never sizes the sheet.
+    var page: ProfileEditorPage?
 
     @State private var draft = CredentialProfileDraft()
     @State private var baseline = CredentialProfileDraft()
@@ -111,6 +113,7 @@ struct CredentialProfileEditorSheet: View {
 
     @State private var pendingDeletion: PendingProfileDeletion?
     @State private var saveError: String?
+    @FocusState private var isNameFocused: Bool
 
     private var storage: CredentialProfileStorage { .shared }
 
@@ -150,11 +153,20 @@ struct CredentialProfileEditorSheet: View {
                     identifier: "credential-profile-save",
                     perform: saveProfile
                 ),
-                cancel: DialogAction(String(localized: "Cancel"), identifier: "credential-profile-cancel") { dismiss() }
+                cancel: DialogAction(
+                    page == nil ? String(localized: "Cancel") : String(localized: "Back"),
+                    identifier: page == nil ? "credential-profile-cancel" : "credential-profile-back",
+                    perform: goBackOrDismiss
+                )
             )
         }
-        .frame(minWidth: 520, idealWidth: 520, minHeight: 440, idealHeight: 560)
-        .onAppear(perform: load)
+        .profileEditorSize(isPage: page != nil)
+        .onAppear {
+            load()
+            // A sheet puts the keyboard in its first field; a page swapped into one has to ask.
+            if page != nil { isNameFocused = true }
+        }
+        .onChange(of: draft != baseline) { page?.onChangesUpdate($0) }
     }
 
     private var profileSection: some View {
@@ -165,6 +177,7 @@ struct CredentialProfileEditorSheet: View {
                     NoticeLabel(String(localized: "Another profile already has this name."))
                 }
             }
+            .focused($isNameFocused)
             .accessibilityIdentifier("credential-profile-name")
             TextField(
                 String(localized: "Username"),
@@ -391,10 +404,12 @@ struct CredentialProfileEditorSheet: View {
 
     @ViewBuilder private var footerStatus: some View {
         if isStored, allowsDeletion {
-            Button(String(localized: "Delete Profile"), role: .destructive) {
+            Button(String(localized: "Delete Profile…"), role: .destructive) {
                 pendingDeletion = PendingProfileDeletion.make(kind: .credential, id: profileId, name: baseline.trimmedName)
             }
+            .secondaryActionStyle()
             .disabled(usageUnknown)
+            .fixedSize()
             .accessibilityIdentifier("credential-profile-delete")
             .profileDeletionAlert($pendingDeletion) { _ in deleteProfile() }
         }
@@ -532,7 +547,7 @@ struct CredentialProfileEditorSheet: View {
         }
         saveError = nil
         onSave?(record)
-        dismiss()
+        finish()
     }
 
     private func apply(_ change: ProfileSecretChange, write: (String) -> Bool, delete: () -> Void) -> Bool {
@@ -555,11 +570,25 @@ struct CredentialProfileEditorSheet: View {
         }
     }
 
+    private func goBackOrDismiss() {
+        if let page {
+            page.goBack()
+        } else {
+            dismiss()
+        }
+    }
+
+    // A page ends when its owner hears of the save or the delete.
+    private func finish() {
+        guard page == nil else { return }
+        dismiss()
+    }
+
     private func deleteProfile() {
         guard let stored = storage.profile(for: profileId) else {
             guard storage.lastLoadFailed else {
                 onDelete?()
-                dismiss()
+                finish()
                 return
             }
             saveError = ConnectionCountCopy.deleteFailedMessage
@@ -570,7 +599,7 @@ struct CredentialProfileEditorSheet: View {
             return
         }
         onDelete?()
-        dismiss()
+        finish()
     }
 
     private static let reusePresets = [300, 900, 3_600, 28_800]

@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Editor.Model;
@@ -184,16 +183,15 @@ internal sealed partial class ShortcutRecorderButton : Button
     {
         if (_armed)
         {
-            Background = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
-            Foreground = (Brush)Application.Current.Resources["TextOnAccentFillColorPrimaryBrush"];
+            Style = (Style)Application.Current.Resources["AccentButtonStyle"];
             Opacity = 1;
             Content = HeldText();
             AutomationProperties.SetName(this, Strings.Get("ShortcutRecording"));
             return;
         }
 
-        Background = null;
-        Foreground = null;
+        // Cleared, not set to null: a null Foreground paints no text, so the key stayed invisible.
+        ClearValue(StyleProperty);
         AutomationProperties.SetName(this, Strings.Format("ShortcutRecorderName", _name));
         var placeholder = string.IsNullOrEmpty(_label);
         Content = placeholder ? Strings.Get("ShortcutNone") : _label;

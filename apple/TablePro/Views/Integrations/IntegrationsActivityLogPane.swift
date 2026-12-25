@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct IntegrationsActivityLogPane: View {
+    @Binding var section: IntegrationsActivitySection
     @ObservedObject private var mcpServerManager = MCPServerManager.shared
     @State private var entries: [AuditEntry] = []
     @State private var tokens: [MCPAuthToken] = []
@@ -20,6 +21,8 @@ struct IntegrationsActivityLogPane: View {
     @State private var showInspector = false
     @State private var showsClientSetup = false
 
+    private static let searchPrompt = String(localized: "Search activity")
+
     var body: some View {
         ActivityLogTable(
             entries: filteredEntries,
@@ -28,13 +31,22 @@ struct IntegrationsActivityLogPane: View {
             connectionLabel: connectionName
         )
         .overlay(alignment: .center) { overlay }
-        .searchable(text: $searchText, placement: .toolbar, prompt: Text(String(localized: "Search activity")))
+        .secondaryWindowSearch(text: $searchText, prompt: Self.searchPrompt)
         .modifier(ActivityLogInspectorPane(
             isPresented: $showInspector,
             entry: selectedEntry,
             connectionLabel: connectionName
         ))
-        .toolbar(content: toolbar)
+        .secondaryWindowBar(toolbar: toolbar) {
+            IntegrationsActivitySwitcher(section: $section)
+            Spacer(minLength: 0)
+            filterMenu
+                .fixedSize()
+            exportButton
+            refreshButton
+            inspectorToggle
+            SecondaryWindowSearchField(text: $searchText, prompt: Self.searchPrompt, identifier: "mcp-activity-search")
+        }
         .sheet(isPresented: $showsClientSetup) {
             MCPClientSetupSheet()
         }
@@ -186,9 +198,13 @@ struct IntegrationsActivityLogPane: View {
         Button {
             showInspector.toggle()
         } label: {
-            Label(String(localized: "Details"), systemImage: "sidebar.trailing")
+            Label(Self.inspectorToggleTitle(isShown: showInspector), systemImage: "sidebar.trailing")
         }
-        .help(String(localized: "Show details"))
+        .help(Self.inspectorToggleTitle(isShown: showInspector))
+    }
+
+    static func inspectorToggleTitle(isShown: Bool) -> String {
+        isShown ? String(localized: "Hide Details") : String(localized: "Show Details")
     }
 
     private var hasActiveFilters: Bool {
@@ -301,6 +317,24 @@ struct IntegrationsActivityLogPane: View {
         return ([header] + rows).joined(separator: "\n") + "\n"
     }
 
+    static func detailsText(for entry: AuditEntry, connectionName: (UUID?) -> String?) -> String {
+        let outcome = AuditOutcome(rawValue: entry.outcome)?.displayName ?? entry.outcome
+        let tokenLine = entry.tokenName.map {
+            String(format: String(localized: "Token: %@"), IntegrationsFormatting.displayTokenName($0))
+        }
+        let lines = [
+            String(format: String(localized: "Time: %@"), entry.timestamp.formatted(date: .complete, time: .standard)),
+            String(format: String(localized: "Category: %@"), entry.category.displayName),
+            String(format: String(localized: "Action: %@"), entry.action),
+            String(format: String(localized: "Outcome: %@"), outcome),
+            entry.clientName.map { String(format: String(localized: "Client: %@"), $0) },
+            tokenLine,
+            connectionName(entry.connectionId).map { String(format: String(localized: "Connection: %@"), $0) },
+            entry.details.map { String(format: String(localized: "Details: %@"), $0) }
+        ].compactMap { $0 }
+        return lines.joined(separator: "\n")
+    }
+
     private static func fileTimestamp() -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -357,6 +391,11 @@ private struct ActivityLogTable: View {
                     .contextMenu { contextMenu(for: entry) }
             }
         }
+        .accessibilityLabel(String(localized: "Activity Log"))
+        .onCopyCommand {
+            guard let entry = entries.first(where: { $0.id == selection }) else { return [] }
+            return [NSItemProvider(object: detailsText(for: entry) as NSString)]
+        }
     }
 
     @ViewBuilder
@@ -412,35 +451,17 @@ private struct ActivityLogTable: View {
     @ViewBuilder
     private func contextMenu(for entry: AuditEntry) -> some View {
         Button(String(localized: "Copy Details")) {
-            copyDetails(for: entry)
+            ClipboardService.shared.writeText(detailsText(for: entry))
         }
-        if entry.connectionId != nil {
+        if let id = entry.connectionId {
             Button(String(localized: "Copy Connection ID")) {
-                if let id = entry.connectionId {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(id.uuidString, forType: .string)
-                }
+                ClipboardService.shared.writeText(id.uuidString)
             }
         }
     }
 
-    private func copyDetails(for entry: AuditEntry) {
-        let outcome = AuditOutcome(rawValue: entry.outcome)?.displayName ?? entry.outcome
-        let tokenLine = entry.tokenName.map {
-            String(format: String(localized: "Token: %@"), IntegrationsFormatting.displayTokenName($0))
-        }
-        let lines = [
-            String(format: String(localized: "Time: %@"), entry.timestamp.formatted(date: .complete, time: .standard)),
-            String(format: String(localized: "Category: %@"), entry.category.displayName),
-            String(format: String(localized: "Action: %@"), entry.action),
-            String(format: String(localized: "Outcome: %@"), outcome),
-            entry.clientName.map { String(format: String(localized: "Client: %@"), $0) },
-            tokenLine,
-            connectionLabel(entry.connectionId).map { String(format: String(localized: "Connection: %@"), $0) },
-            entry.details.map { String(format: String(localized: "Details: %@"), $0) }
-        ].compactMap { $0 }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+    private func detailsText(for entry: AuditEntry) -> String {
+        IntegrationsActivityLogPane.detailsText(for: entry, connectionName: connectionLabel)
     }
 }
 
@@ -480,19 +501,24 @@ private struct ActivityLogInspector: View {
             Section(String(localized: "Source")) {
                 LabeledContent(String(localized: "Client")) {
                     Text(entry.clientName ?? String(localized: "None"))
-                        .foregroundStyle(entry.clientName == nil ? .tertiary : .primary)
+                        .foregroundStyle(entry.clientName == nil ? .secondary : .primary)
                         .textSelection(.enabled)
                 }
                 LabeledContent(String(localized: "Token")) {
                     let tokenText = entry.tokenName.map(IntegrationsFormatting.displayTokenName) ?? String(localized: "None")
                     Text(tokenText)
-                        .foregroundStyle(entry.tokenName == nil ? .tertiary : .primary)
+                        .foregroundStyle(entry.tokenName == nil ? .secondary : .primary)
                         .textSelection(.enabled)
                 }
                 LabeledContent(String(localized: "Connection")) {
-                    Text(connectionLabel(entry.connectionId) ?? String(localized: "None"))
-                        .foregroundStyle(entry.connectionId == nil ? .tertiary : .primary)
-                        .textSelection(.enabled)
+                    HStack(spacing: 4) {
+                        Text(connectionLabel(entry.connectionId) ?? String(localized: "None"))
+                            .foregroundStyle(entry.connectionId == nil ? .secondary : .primary)
+                            .textSelection(.enabled)
+                        if let id = entry.connectionId {
+                            copyConnectionIDButton(id)
+                        }
+                    }
                 }
             }
 
@@ -516,6 +542,18 @@ private struct ActivityLogInspector: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func copyConnectionIDButton(_ id: UUID) -> some View {
+        Button {
+            ClipboardService.shared.writeText(id.uuidString)
+        } label: {
+            Image(systemName: "doc.on.doc")
+                .iconControlArea()
+        }
+        .buttonStyle(.borderless)
+        .help(String(localized: "Copy Connection ID"))
+        .accessibilityLabel(String(localized: "Copy Connection ID"))
     }
 
     private func outcomeLabel(for entry: AuditEntry) -> some View {

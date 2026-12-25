@@ -4,7 +4,7 @@ import Foundation
 import TableProPluginKit
 import Testing
 
-// An off module leaves nothing behind (apple/AGENTS.md, Scope). With it off no path opens a debug tab, so none can
+// An off module leaves nothing behind (apple/AGENTS.md, Where a feature belongs). With it off no path opens a debug tab, so none can
 // reach an MCP snapshot, AppleScript or recent tabs; the debug tab's own tests pin that one left open is excluded.
 @MainActor
 struct AppModuleResidueTests {

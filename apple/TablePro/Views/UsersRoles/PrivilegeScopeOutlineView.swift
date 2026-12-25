@@ -35,6 +35,7 @@ struct PrivilegeScopeOutlineView: NSViewRepresentable {
         outlineView.autosaveTableColumns = outlineView.autosaveName != nil
         outlineView.autosaveExpandedItems = false
         outlineView.setAccessibilityIdentifier("usersroles-scope-tree")
+        outlineView.setAccessibilityLabel(String(localized: "Objects"))
 
         coordinator.configureColumns(on: outlineView)
         outlineView.outlineTableColumn = outlineView.tableColumns.first

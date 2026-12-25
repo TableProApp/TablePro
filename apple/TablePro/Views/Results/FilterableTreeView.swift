@@ -57,24 +57,28 @@ internal struct FilterableTreeView<Node: FilterableTreeNode>: View {
                 accessibilityIdentifier: "tree-filter"
             )
             if projection.isFiltered {
-                Text(String(format: String(localized: "%lld matches"), projection.matchCount))
+                Text(projection.matchCount == 1
+                    ? String(localized: "1 match")
+                    : String.localizedStringWithFormat(String(localized: "%lld matches"), Int64(projection.matchCount)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                     .accessibilityLabel(
-                        String(format: String(localized: "%lld matching rows"), projection.matchCount)
+                        projection.matchCount == 1
+                            ? String(localized: "1 matching row")
+                            : String.localizedStringWithFormat(String(localized: "%lld matching rows"), Int64(projection.matchCount))
                     )
             }
             Button(String(localized: "Expand All"), systemImage: "rectangle.expand.vertical") {
                 expandAll(isFiltered: projection.isFiltered)
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconControl)
             .buttonStyle(.borderless)
             .help(String(localized: "Expand All"))
             Button(String(localized: "Collapse All"), systemImage: "rectangle.compress.vertical") {
                 collapseAll(isFiltered: projection.isFiltered)
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconControl)
             .buttonStyle(.borderless)
             .help(String(localized: "Collapse All"))
         }

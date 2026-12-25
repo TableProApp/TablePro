@@ -1,55 +1,43 @@
 # TablePro for Linux
 
-The native Linux app: Rust, GTK 4 and libadwaita through gtk-rs, built with Meson and Cargo, over the shared Rust core in `core/` (`core/AGENTS.md`). The platform floor is GNOME 50; `docs/decisions/0015-gnome-50-platform-floor.md` has the library versions.
+The Linux app is Rust with GTK 4 and libadwaita, built with Meson and Cargo, on the shared core in `core/`. It needs GNOME 50.
 
-This is the guide for work under `linux/`. The root `AGENTS.md` holds the rules both apps share, and `apple/AGENTS.md` covers the macOS and iOS apps. Claude Code loads this file through `linux/CLAUDE.md` once a file under `linux/` is read; Codex reads it when started in `linux/`, so otherwise read it yourself.
+Use the widget GTK or libadwaita already has, the way the [GNOME guidelines](https://developer.gnome.org/hig/) describe it, before you draw your own. How screens are built: `.claude/rules/design-linux.md`.
 
-## Principles
+## Where things are
 
-1. **Tests define behavior**, as in the root `AGENTS.md`.
-2. **Native only.** GTK 4 and libadwaita, used the way the GNOME Human Interface Guidelines describe, with the widget the toolkit provides before anything drawn by hand. No web views, no cross-platform toolkit.
-3. **One-directional crates.** The domain crate (`tablepro-core`) never imports the GUI or a driver, and a new database engine is one crate. `core/ARCHITECTURE.md` has the graph.
-4. **Drivers are linked in at compile time**, for good (`core/docs/decisions/0025-linux-and-windows-link-their-drivers.md`).
-5. **Decisions are recorded.** A change that reverses a decision in `docs/decisions/` adds an ADR that supersedes it; the old one, once Accepted, changes only its Status line, while a Proposed one is amended in place (`docs/decisions/README.md`).
+- `crates/app`: the app, its windows and views. `crates/platform`: settings, passwords and folders on Linux.
+- `../core/crates`: everything without a window, drivers included. See `core/AGENTS.md`.
+- `data/`: the desktop files, settings schema, icons and metainfo. `po/`: translations.
+- `build-aux/`: Flatpak, .deb, .rpm and their tests.
+- `ARCHITECTURE.md` explains how it fits together, and `docs/` has testing, storage and state. Read the one for your area.
 
-## Map
-
-- `crates/app`: the binary, the GTK application, its windows and views. `crates/platform`: GSettings, the Secret Service through oo7 and GLib's XDG directories, which the core leaves to each platform.
-- The crates the app builds on are the shared core's, under `core/crates` at the top of the repository (`core/AGENTS.md`). The Cargo workspace is the top of the repository.
-- `data/`: desktop entry, D-Bus service, metainfo and screenshots, GSettings schema, man page, icons, GResource and license notices. `po/`: translations.
-- `build-aux/flatpak/`: the Flatpak manifest. `build-aux/debian/`, `build-aux/rpm/` and `build-aux/packaging/`: the .deb and .rpm and the scripts that build them. `build-aux/zig/`: the `zig0.17` package the .deb and .rpm build the terminal with. `build-aux/about/`: the license templates. `build-aux/tests/`: the packaging tests.
-- `ARCHITECTURE.md`, `CONTRIBUTING.md` and `docs/` (testing, storage, error handling, state management, adding a driver, decisions) are the reference. Read the one for the area you touch.
+A driver is one crate, linked into the app when it's built. If you reverse a decision in `docs/decisions/`, add a new record that replaces it.
 
 ## Commands
 
-From the repository root, through the verification wrapper, which keeps the full log and prints a verdict:
+From the top of the repository:
 
 ```bash
-.claude/skills/fix-issue/scripts/verify.sh --platform linux setup    # once per tree
+.claude/skills/fix-issue/scripts/verify.sh --platform linux setup    # once per worktree
 .claude/skills/fix-issue/scripts/verify.sh --platform linux build
 .claude/skills/fix-issue/scripts/verify.sh --platform linux test <package> [filter]
 .claude/skills/fix-issue/scripts/verify.sh --platform linux lint
 ```
 
-`--help` lists the rest. By hand, from `linux/`: `meson setup _build -Dprofile=development`, `meson compile -C _build`, `meson devenv -C _build ./crates/app/tablepro` to run the app, and every `cargo` command as `meson devenv -C _build cargo ...` so it reuses the build. `CONTRIBUTING.md` has the CI fast-job sequence.
+All the steps, and what a failure means: `.claude/skills/fix-issue/references/linux.md`. By hand, run `cargo` inside `meson devenv -C _build` from `linux/`, so it uses the same build. `CONTRIBUTING.md` has the details.
 
-## Code style
+## Code
 
-`rustfmt.toml`, `clippy.toml` and the workspace lints in `Cargo.toml`, all at the top of the repository, are the source of truth. Beyond them:
-
-- **Comments say why, never what**, as in the root guide.
-- No `unwrap`, `expect`, `panic!`, `todo!` or `unimplemented!` outside tests; return a real error. Errors cross crate boundaries as `thiserror` enums (`docs/error-handling.md`).
-- Logging goes through `tracing`, never `println!` or `eprintln!`; the lints deny both.
-- An `#[ignore]` or `#[expect]` always carries its reason.
+- rustfmt and clippy decide the style. An `#[ignore]` or `#[expect]` gives its reason.
+- Return a real error instead of `unwrap` or `expect`. Errors between crates are `thiserror` enums: `core/docs/error-handling.md`.
+- Log with `tracing`.
 
 ## Every change
 
-1. **Tests.** A unit test for testable behavior, a `#[gtk4::test]` widget test for UI behavior, and a test against the real engine, ignored with `requires docker`, for driver behavior. No mocks. Details: `docs/testing.md`.
-2. **Changelog.** A user-visible change adds `linux/changelog.d/<PR>.<type>.md`, never `apple/changelog.d/`; only a release PR edits `linux/CHANGELOG.md`. Format: the root `.claude/rules/changelog.md`.
-3. **Translations.** User-facing strings go through `crate::i18n` (`gettext`, `gettext_f` with named placeholders, `ngettext_f`, `pgettext`). A new or removed file under `crates/app/src` or `data/resources` regenerates `po/POTFILES.in`. See `po/README.md`.
-4. **Lint** the workspace: rustfmt, then clippy with and without default features.
-5. **Commits and pull requests** follow the root rules: Conventional Commits, scope `linux` or `linux-<area>` (for example `linux-grid`, `linux-storage`), and the root `.github/pull_request_template.md`.
+These come on top of the list in the root `AGENTS.md`.
 
-## CI
-
-The Linux workflows are `.github/workflows/build-linux.yml`, `.github/workflows/linux-packages.yml`, `.github/workflows/linux-zig-packages.yml` and `.github/workflows/release-linux.yml`; `ci.yml` calls the first three and `nightly.yml` the first two (`docs/testing.md`, CI). Each one's `on:`, job `if:` and steps are the record of what runs and when; read the workflow before changing it or reading a red check. Every action is pinned by commit SHA; a new one is too.
+- **Tests.** Logic gets a unit test, a view gets a `#[gtk4::test]`, and a driver gets a test against the real database, marked `requires docker`. We don't use mocks. See `docs/testing.md`.
+- **Changelog** fragments go in `linux/changelog.d/`.
+- **Strings** go through `crate::i18n`. When you add or remove a file under `crates/app/src` or `data/resources`, regenerate `po/POTFILES.in`: `po/README.md`.
+- **Scope** is `linux`, or `linux-<area>` such as `linux-grid`.

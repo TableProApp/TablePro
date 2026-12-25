@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -6,11 +5,10 @@ using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Interop;
-using Windows.ApplicationModel.DataTransfer;
 
 namespace TablePro.App.Views;
 
-// A table tab's questions about its pending changes, as macOS words them; Enter cancels all but the close question.
+// A table tab's questions about its pending changes, as macOS words them; Enter cancels all but those that offer Save.
 internal static class RowEditDialogs
 {
     public static async Task<bool> ConfirmDiscardAsync(FrameworkElement owner) =>
@@ -23,23 +21,22 @@ internal static class RowEditDialogs
             DefaultButton = ContentDialogButton.Close,
         }) == ContentDialogResult.Primary;
 
-    public static async Task<bool> ConfirmReloadAsync(FrameworkElement owner, string message) =>
-        await ShowAsync(owner, new ContentDialog
-        {
-            Title = Strings.Get("ReloadDiscardTitle"),
-            Content = message,
-            PrimaryButtonText = Strings.Get("ReloadDiscardAction"),
-            CloseButtonText = Strings.Get("Cancel"),
-            DefaultButton = ContentDialogButton.Close,
-        }) == ContentDialogResult.Primary;
+    public static Task<SaveBeforeClose> AskSaveBeforeCloseAsync(FrameworkElement owner, string tab, bool offerSave) =>
+        AskSaveBeforeAsync(owner, tab, Strings.Get("SaveBeforeCloseMessage"), offerSave);
+
+    // The close question where something else would take the changes with it; the reason says what.
+    public static Task<SaveBeforeClose> AskSaveBeforeReloadAsync(
+        FrameworkElement owner, string table, string reason, bool offerSave) =>
+        AskSaveBeforeAsync(owner, table, Strings.Sentences(reason, Strings.Get("SaveBeforeCloseMessage")), offerSave);
 
     // Enter saves, as macOS asks; with no Save to offer, Enter cancels.
-    public static async Task<SaveBeforeClose> AskSaveBeforeCloseAsync(FrameworkElement owner, string tab, bool offerSave)
+    private static async Task<SaveBeforeClose> AskSaveBeforeAsync(
+        FrameworkElement owner, string name, string message, bool offerSave)
     {
         var result = await ShowAsync(owner, new ContentDialog
         {
-            Title = Strings.Format("SaveBeforeCloseTab", tab),
-            Content = Strings.Get("SaveBeforeCloseMessage"),
+            Title = Strings.Format("SaveBeforeCloseTab", name),
+            Content = message,
             PrimaryButtonText = offerSave ? Strings.Get("SaveBeforeCloseSave") : string.Empty,
             SecondaryButtonText = Strings.Get("SaveBeforeCloseDontSave"),
             CloseButtonText = Strings.Get("Cancel"),
@@ -76,7 +73,17 @@ internal static class RowEditDialogs
         }) == ContentDialogResult.Primary;
 
     // Safe Mode's question before a save: every statement in full with the values it binds.
-    public static async Task<bool> ConfirmSaveAsync(FrameworkElement owner, string connection, IReadOnlyList<PlannedStatement> statements)
+    public static Task<bool> ConfirmSaveAsync(FrameworkElement owner, string connection, IReadOnlyList<PlannedStatement> statements) =>
+        ReviewAsync(
+            owner, Title("SaveReviewTitle", statements.Count), Strings.Get("SaveReviewAction"), connection, statements);
+
+    // The same question before a statement that runs at once and saves nothing; the title asks what it does.
+    public static Task<bool> ConfirmRunAsync(
+        FrameworkElement owner, string title, string connection, IReadOnlyList<PlannedStatement> statements) =>
+        ReviewAsync(owner, title, Strings.Get("RunReviewAction"), connection, statements);
+
+    private static async Task<bool> ReviewAsync(
+        FrameworkElement owner, string title, string action, string connection, IReadOnlyList<PlannedStatement> statements)
     {
         var content = new StackPanel { Spacing = 12 };
         content.Children.Add(new TextBlock
@@ -88,9 +95,9 @@ internal static class RowEditDialogs
         content.Children.Add(CopyAllButton(statements));
         return await ShowAsync(owner, new ContentDialog
         {
-            Title = Title("SaveReviewTitle", statements.Count),
+            Title = title,
             Content = new ScrollViewer { Content = content, MaxHeight = 480 },
-            PrimaryButtonText = Strings.Get("SaveReviewAction"),
+            PrimaryButtonText = action,
             CloseButtonText = Strings.Get("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         }) == ContentDialogResult.Primary;
@@ -138,7 +145,7 @@ internal static class RowEditDialogs
         {
             Title = Strings.Get(incomplete ? "SaveIncompleteTitle" : "SaveFailedTitle"),
             Content = content,
-            CloseButtonText = Strings.Get("PreviewSqlDone"),
+            CloseButtonText = Strings.Get("Close"),
             DefaultButton = ContentDialogButton.Close,
         });
     }
@@ -172,20 +179,7 @@ internal static class RowEditDialogs
     {
         var button = new Button { Content = Strings.Get("CopyAllButton") };
         AutomationProperties.SetAutomationId(button, "CopyAllStatements");
-        button.Click += (_, _) =>
-        {
-            var package = new DataPackage();
-            package.SetText(Text(statements));
-            try
-            {
-                Clipboard.SetContent(package);
-                Clipboard.Flush();
-            }
-            catch (COMException)
-            {
-                // Another program holds the clipboard open; pressing the button again copies once it lets go.
-            }
-        };
+        button.Click += (_, _) => AppClipboard.Copy(Text(statements), button);
         return button;
     }
 

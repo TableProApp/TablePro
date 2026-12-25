@@ -49,9 +49,9 @@ internal struct ImportConnectionRowView: View {
                     resolutionControl
                 }
             } else if row.unsupportedTypeId != nil {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(systemName: NoticeSeverity.warning.symbolName)
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(NoticeSeverity.warning.tint)
                     .accessibilityLabel(String(localized: "Unsupported"))
             }
         }

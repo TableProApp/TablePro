@@ -40,6 +40,7 @@ extension PluginMetadataRegistry {
                     supportsDropIndex: true,
                     supportsModifyPrimaryKey: false,
                     exactRowCountIsFullScan: true,
+                    regexFilters: .driver,
                     supportsRawFilter: false
                 ),
                 schema: PluginMetadataSnapshot.SchemaInfo(
@@ -95,7 +96,8 @@ extension PluginMetadataRegistry {
                     supportsDropDatabase: true,
                     supportsRenameTable: true,
                     supportsRenameView: true,
-                    supportsRoutines: true
+                    supportsRoutines: true,
+                    regexFilters: .regexpContains
                 ),
                 schema: PluginMetadataSnapshot.SchemaInfo(
                     defaultSchemaName: "",
@@ -299,7 +301,8 @@ extension PluginMetadataRegistry {
                     supportsQueryProgress: false,
                     requiresReconnectForDatabaseSwitch: false,
                     supportsDropDatabase: false,
-                    exactRowCountIsFullScan: true
+                    exactRowCountIsFullScan: true,
+                    regexFilters: .driver
                 ),
                 schema: PluginMetadataSnapshot.SchemaInfo(
                     defaultSchemaName: "(default)",

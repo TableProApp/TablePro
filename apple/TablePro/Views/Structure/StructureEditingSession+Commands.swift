@@ -90,7 +90,7 @@ internal extension StructureEditingSession {
         Task {
             let message = count == 1
                 ? String(localized: "The change to this table's structure will be lost.")
-                : String(format: String(localized: "%d changes to this table's structure will be lost."), count)
+                : String.localizedStringWithFormat(String(localized: "%d changes to this table's structure will be lost."), count)
             guard await confirmDiscard(message: message) else { return }
             discardChanges()
         }
@@ -112,6 +112,7 @@ internal extension StructureEditingSession {
         editor.commitPendingEdits()
         guard hasChanges, let coordinator else {
             coordinator?.toolbarState.previewStatements = []
+            coordinator?.toolbarState.previewChanges = nil
             return
         }
         guard changeManager.canCommit else {

@@ -20,7 +20,7 @@ extension InfluxDBPluginDriver {
         }
     }
 
-    // Flux and InfluxQL on 2.x name their columns by the union of every table or series, so those come whole.
+    // An InfluxQL read cut short has the columns of the series it read, as a Flux read has those of its tables.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -36,13 +36,73 @@ extension InfluxDBPluginDriver {
             return Self.classified(try await boundedQueryFromStream(query: query, rowCap: rowCap, context: context))
         }
         let (_, server) = try requireConnection()
-        guard server.generation == .v3, rememberedGrid(query) == nil else {
+        guard rememberedGrid(query) == nil else {
             return PluginBoundedStream.trimmed(try await execute(query: query), rowCap: rowCap, byteLimit: byteLimit)
         }
-        return try await boundedCSVRead(
-            InfluxStatement.route(query, generation: server.generation),
-            rowLimit: rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax,
-            byteLimit: byteLimit
+        let statement = try InfluxStatement.route(query, generation: server.generation)
+        let rowLimit = rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax
+        switch (server.generation, statement.language) {
+        case (.v3, _):
+            return try await boundedCSVRead(statement, rowLimit: rowLimit, byteLimit: byteLimit)
+        case (_, .flux):
+            return try await boundedFluxRead(statement, rowLimit: rowLimit, byteLimit: byteLimit)
+        default:
+            return try await boundedInfluxQLRead(statement, rowLimit: rowLimit, byteLimit: byteLimit)
+        }
+    }
+
+    // The body is the same one JSON document `execute` reads. `chunked` would split a series over several.
+    private func boundedInfluxQLRead(
+        _ statement: InfluxStatement,
+        rowLimit: Int,
+        byteLimit: Int
+    ) async throws -> PluginQueryResult {
+        let started = Date()
+        let (connection, _, request) = try await queryRequest(statement)
+        var reader = InfluxBoundedJSON(statement: statement.text, rowLimit: rowLimit, byteLimit: byteLimit)
+        do {
+            try await connection.stream(request) { chunk in
+                reader.consume(chunk)
+                if reader.isFinished { throw InfluxReadIsFull() }
+            }
+        } catch is InfluxReadIsFull {}
+        let table = try reader.finish()
+        let result = PluginQueryResult(
+            columns: table.columns,
+            columnTypeNames: table.typeNames,
+            rows: Self.cells(table.rows),
+            rowsAffected: 0,
+            timing: PluginQueryTiming(total: Date().timeIntervalSince(started)),
+            isTruncated: reader.isTruncated,
+            columnMeta: Self.columnMeta(columns: table.columns, typeNames: table.typeNames)
+        )
+        return PluginBoundedStream.trimmed(result, rowCap: rowLimit, byteLimit: byteLimit)
+    }
+
+    // Flux streams its CSV whether or not the request asks for chunks.
+    private func boundedFluxRead(
+        _ statement: InfluxStatement,
+        rowLimit: Int,
+        byteLimit: Int
+    ) async throws -> PluginQueryResult {
+        let started = Date()
+        let (connection, _, request) = try await queryRequest(statement)
+        var reader = InfluxBoundedFluxCSV(rowLimit: rowLimit, byteLimit: byteLimit)
+        do {
+            try await connection.stream(request) { chunk in
+                try reader.consume(chunk)
+                if reader.isFull { throw InfluxReadIsFull() }
+            }
+        } catch is InfluxReadIsFull {}
+        let table = try reader.finish()
+        return PluginQueryResult(
+            columns: table.columns,
+            columnTypeNames: table.typeNames,
+            rows: Self.cells(table.rows),
+            rowsAffected: 0,
+            timing: PluginQueryTiming(total: Date().timeIntervalSince(started)),
+            isTruncated: reader.isFull,
+            columnMeta: Self.columnMeta(columns: table.columns, typeNames: table.typeNames)
         )
     }
 

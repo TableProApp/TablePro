@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import TableProHTTP
+import TableProUIModels
 
 internal struct AccountRemote<Value: Equatable>: Equatable {
     var value: Value?
@@ -15,6 +16,10 @@ internal struct AccountActionFailure: Equatable, Identifiable {
     var offersRetry = false
 
     var id: String { title + message }
+
+    var presentation: ErrorPresentation {
+        ErrorPresentation(title: title, message: message, actions: offersRetry ? [.retry] : [])
+    }
 }
 
 internal struct AccountSignOutConfirmation: Equatable {
@@ -351,7 +356,7 @@ internal final class AccountSettingsModel: ObservableObject {
         let deleted = await teamLibrary.signOut(session: session) { [services] in await services.signOut() }
         guard deleted == false else { return }
         actionFailure = AccountActionFailure(
-            title: String(localized: "Team Library data is still on this Mac"),
+            title: String(localized: "Team Library Data Is Still on This Mac"),
             message: String(localized: "TablePro couldn't delete the Team Library data of the account you signed out of. Team Library stays off until it can.")
         )
     }
@@ -391,7 +396,7 @@ internal final class AccountSettingsModel: ObservableObject {
         } catch {
             actionFailure = error.deviceRemovalDescription(signedInWith: services.access.state.signInMethod).map {
                 AccountActionFailure(
-                    title: String(format: String(localized: "Could not remove “%@”"), device.name),
+                    title: String(format: String(localized: "Couldn't Remove “%@”"), device.name),
                     message: $0
                 )
             }
@@ -406,14 +411,14 @@ internal final class AccountSettingsModel: ObservableObject {
             try await services.importOfflineFile(at: url)
         } catch {
             actionFailure = error.offlineFileDescription.map {
-                AccountActionFailure(title: String(localized: "Could not import the offline file"), message: $0)
+                AccountActionFailure(title: String(localized: "Couldn't Import the Offline File"), message: $0)
             }
         }
     }
 
     func offlineFilePickerFailed(_ error: any Error) {
         actionFailure = AccountActionFailure(
-            title: String(localized: "Could not import the offline file"),
+            title: String(localized: "Couldn't Import the Offline File"),
             message: error.localizedDescription
         )
     }

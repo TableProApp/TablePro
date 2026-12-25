@@ -37,8 +37,8 @@ final class TeradataAsyncConnection: @unchecked Sendable {
         try await run { try $0.execute(sql) }
     }
 
-    func execute(_ sql: String, rowCap: Int?) async throws -> TeradataCappedResult {
-        try await run { try $0.execute(sql, rowCap: rowCap) }
+    func execute(_ sql: String, rowCap: Int?, byteLimit: Int?) async throws -> TeradataCappedResult {
+        try await run { try $0.execute(sql, rowCap: rowCap, byteLimit: byteLimit) }
     }
 
     // One queue item for the whole answer: the session holds one request, so no other call may run between its replies.

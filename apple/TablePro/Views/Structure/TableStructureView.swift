@@ -129,7 +129,8 @@ struct TableStructureView: View {
                 tableName: session.tableName,
                 scope: session.scope,
                 connection: session.connection,
-                reloadToken: session.partsReloadToken
+                reloadToken: session.partsReloadToken,
+                pane: $session.storageParts
             )
         }
     }
@@ -138,13 +139,13 @@ struct TableStructureView: View {
         var notes: [StructureSectionNote] = []
         if let note = InvalidIndexNote(indexes: session.indexes) {
             notes.append(StructureSectionNote(
-                systemImage: note.systemImage, text: note.text, identifier: "structure-invalid-index-note"
+                severity: .warning, title: note.title, detail: note.detail, identifier: "structure-invalid-index-note"
             ))
         }
         if session.objectKind == .materializedView,
            let note = MaterializedViewConcurrentRefreshNote(state: session.concurrentRefresh) {
             notes.append(StructureSectionNote(
-                systemImage: note.systemImage, text: note.text, identifier: "structure-concurrent-refresh-note"
+                severity: note.severity, title: note.title, detail: note.detail, identifier: "structure-concurrent-refresh-note"
             ))
         }
         return notes

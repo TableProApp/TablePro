@@ -45,11 +45,24 @@ private final class MockPrincipalDriver: PluginPrincipalManagement, @unchecked S
     }
 
     func generateGrantSQL(changeSet: PluginPrincipalChangeSet) -> [String]? {
-        ["GRANT TO \(changeSet.principal.name)"]
+        grantRefusal == nil ? ["GRANT TO \(changeSet.principal.name)"] : nil
     }
 
+    var grantRefusal: String?
+
+    func grantRefusal(changeSet: PluginPrincipalChangeSet) -> String? {
+        grantRefusal
+    }
+
+    var revokeResult: [String]? = ["REVOKE FROM alice"]
+    var refusal: String?
+
     func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]? {
-        ["REVOKE FROM \(changeSet.principal.name)"]
+        revokeResult
+    }
+
+    func revokeRefusal(changeSet: PluginPrincipalChangeSet) -> String? {
+        refusal
     }
 }
 
@@ -79,6 +92,21 @@ struct PrincipalStatementGeneratorTests {
             "GRANT TO alice",
             "DROP ROLE bob"
         ])
+    }
+
+    @Test("A grant the driver cannot make refuses the review with the driver's reason")
+    func refusedGrantSaysWhy() {
+        let driver = MockPrincipalDriver()
+        driver.grantRefusal = "Set them when you make the key."
+        let change = PrincipalChange.modifyGrants(PluginPrincipalChangeSet(
+            principal: alice, grantsToAdd: [PluginGrantInfo(privilege: "search", scope: .server)]
+        ))
+
+        #expect {
+            try PrincipalStatementGenerator(driver: driver).generate(changes: [change])
+        } throws: { error in
+            error.localizedDescription.contains("Set them when you make the key.")
+        }
     }
 
     @Test("Drops and revokes are marked destructive")
@@ -143,5 +171,22 @@ struct PrincipalStatementGeneratorTests {
 
         #expect(script.text == "CREATE ROLE alice;\n\nALTER ROLE alice PASSWORD;")
         #expect(!script.hidesPasswords)
+    }
+
+    @Test("A revoke the driver refuses fails with the driver's reason")
+    func refusedRevokeCarriesTheReason() {
+        let driver = MockPrincipalDriver()
+        driver.revokeResult = nil
+        driver.refusal = "Revoke the column grants first."
+        let change = PrincipalChange.modifyGrants(PluginPrincipalChangeSet(
+            principal: alice,
+            grantsToRemove: [PluginGrantInfo(privilege: "SELECT", scope: .table(database: "app", schema: "s", table: "t"))]
+        ))
+
+        #expect {
+            _ = try PrincipalStatementGenerator(driver: driver).generate(changes: [change])
+        } throws: { error in
+            error.localizedDescription.contains("Revoke the column grants first.")
+        }
     }
 }

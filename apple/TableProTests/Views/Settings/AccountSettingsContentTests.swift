@@ -497,6 +497,29 @@ struct AccountSettingsContentTests {
         #expect(!AccountSettingsContent.Notice.verificationFailed(message: nil).isInformational)
     }
 
+    @Test("Every account notice and key lock has its title in title case")
+    func titlesShareOneCase() {
+        let plan = AccountSettingsContent.PlanRow(id: "lic_1", title: "Pro", owner: "Personal", status: .paymentProblem, billing: nil)
+        let notices: [AccountSettingsContent.Notice] = [
+            .deviceLimit,
+            .paymentProblem(plan),
+            .canceling(plan, endsAt: nil),
+            .expiringSoon(expiresAt: Self.now, isOfflineFile: false),
+            .expiringSoon(expiresAt: Self.now, isOfflineFile: true),
+            .expired(at: Self.now, isOfflineFile: false),
+            .expired(at: Self.now, isOfflineFile: true),
+            .verificationFailed(message: nil)
+        ]
+        let locks: [LockCauseTag] = [.deviceRemoved, .leftOutOfRotation, .ownAccountReset, .accountEnded, .unanchored, .personalStopped]
+        let titles = notices.map { $0.title } + locks.map { AccountKeysText.lockTitle($0) } + [LicensePresentation.licenseKeySignInTitle]
+        let short: Set<String> = ["a", "from", "in", "on", "the", "to", "with"]
+
+        for title in titles {
+            let lowercased = title.split(separator: " ").filter { $0.first?.isLowercase == true && !short.contains(String($0)) }
+            #expect(lowercased.isEmpty, "\(title)")
+        }
+    }
+
     @Test("This Mac's row says so and reads as seen now; another device keeps its last check")
     func deviceDetail() {
         let lastSeen = Date().addingTimeInterval(-3 * Self.day)

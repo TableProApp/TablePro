@@ -57,17 +57,26 @@ struct ExportPreselectionTests {
         ))
     }
 
-    @Test("A sidebar selection carries its scope only when every row agrees")
-    func sidebarSelectionCarriesAgreedScope() {
-        #expect(ExportPreselection.tables(fromSidebarSelection: [
-            Self.ref("orders", schema: "reporting"),
-            Self.ref("totals", schema: "reporting"),
-        ], grouping: .bySchema).scopedSchema == "reporting")
+    @Test("Each row of a sidebar selection keeps its own schema")
+    func sidebarSelectionKeepsEachScope() {
+        let preselection = ExportPreselection.tables(fromSidebarSelection: [
+            Self.ref("orders", schema: "sales"),
+            Self.ref("orders", schema: "audit"),
+            Self.ref("users", schema: "audit"),
+        ], grouping: .bySchema)
+        func selects(_ name: String, in schema: String, isCurrent: Bool = false) -> Bool {
+            preselection.selects(
+                object: name, kind: .table,
+                inContainer: .schema(database: "app", schema: schema), isCurrentContainer: isCurrent
+            )
+        }
 
-        #expect(ExportPreselection.tables(fromSidebarSelection: [
-            Self.ref("orders", schema: "reporting"),
-            Self.ref("users", schema: "public"),
-        ], grouping: .bySchema).scopedSchema == nil)
+        #expect(selects("orders", in: "sales"))
+        #expect(selects("orders", in: "audit"))
+        #expect(selects("users", in: "audit"))
+        #expect(!selects("users", in: "sales"))
+        #expect(!selects("orders", in: "public", isCurrent: true))
+        #expect(preselection.singleTableName == nil)
     }
 
     /// Cassandra reports its keyspace as a schema and Teradata writes the database into one, yet
@@ -102,10 +111,52 @@ struct ExportPreselectionTests {
 
     /// The section holding the preselected table opens, or a correctly ticked row sits inside a
     /// collapsed section and reads as nothing selected.
-    @Test("A container preselection exposes no schema scope")
-    func containerPreselectionHasNoSchemaScope() {
-        #expect(ExportPreselection.containers([.database("sales")]).scopedSchema == nil)
-        #expect(ExportPreselection.tables(names: ["orders"], scope: .database("app")).scopedSchema == nil)
+    @Test("A row that names no schema is ticked in the current schema only")
+    func unqualifiedRowStaysInTheCurrentSchema() {
+        let preselection = ExportPreselection.tables(fromSidebarSelection: [
+            Self.ref("orders", schema: nil),
+            Self.ref("users", schema: "audit"),
+        ], grouping: .bySchema)
+        func selectsOrders(in schema: String, isCurrent: Bool) -> Bool {
+            preselection.selects(
+                object: "orders", kind: .table,
+                inContainer: .schema(database: "app", schema: schema), isCurrentContainer: isCurrent
+            )
+        }
+
+        #expect(selectsOrders(in: "public", isCurrent: true))
+        #expect(!selectsOrders(in: "audit", isCurrent: false))
+    }
+
+    @Test("A row that names no schema belongs to the browsed one, whatever the default is")
+    func unqualifiedRowBelongsToTheBrowsedSchema() {
+        let preselection = ExportPreselection.tables(
+            fromSidebarSelection: [Self.ref("orders", schema: nil)], grouping: .bySchema, browsedSchema: "sales"
+        )
+
+        #expect(preselection.tableScopes == [.schema(database: "app", schema: "sales")])
+        #expect(!preselection.selects(
+            object: "orders", kind: .table,
+            inContainer: .schema(database: "app", schema: "public"), isCurrentContainer: true
+        ))
+    }
+
+    @Test("A connection with no database matches its schema whether that reads as nil or empty")
+    func absentDatabaseMatches() {
+        let preselection = ExportPreselection.tables(
+            names: ["orders"], scope: .schema(database: nil, schema: "reporting")
+        )
+
+        #expect(preselection.selects(
+            object: "orders", kind: .table,
+            inContainer: .schema(database: "", schema: "reporting"), isCurrentContainer: false
+        ))
+    }
+
+    @Test("Only a table preselection has table scopes")
+    func containerPreselectionHasNoTableScope() {
+        #expect(ExportPreselection.containers([.database("sales")]).tableScopes.isEmpty)
+        #expect(ExportPreselection.tables(names: ["orders"], scope: .database("app")).tableScopes == [.database("app")])
     }
 
     private static func ref(_ name: String, schema: String?) -> DatabaseTreeTableRef {
@@ -295,12 +346,12 @@ struct ExportPreselectionTests {
         #expect(preselection.singleTableName == nil)
     }
 
-    @Test("Rows in two spellings of a schema carry no single scope")
-    func sidebarSelectionAcrossSchemaSpellingsHasNoScope() {
+    @Test("Rows in two spellings of a schema keep two scopes")
+    func sidebarSelectionAcrossSchemaSpellingsKeepsBoth() {
         #expect(ExportPreselection.tables(fromSidebarSelection: [
             Self.ref("orders", schema: "caf\u{E9}"),
             Self.ref("orders", schema: "cafe\u{301}"),
-        ], grouping: .bySchema).scopedSchema == nil)
+        ], grouping: .bySchema).tableScopes.count == 2)
     }
 
     @Test("Two spellings of a name are two containers")

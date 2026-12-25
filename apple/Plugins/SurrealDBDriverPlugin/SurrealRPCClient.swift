@@ -5,30 +5,7 @@
 
 import Foundation
 import os
-import Security
 import TableProPluginKit
-
-private final class TaskBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var task: URLSessionTask?
-    private var isCancelled = false
-
-    func set(_ task: URLSessionTask) {
-        let shouldCancel = lock.withLock {
-            self.task = task
-            return isCancelled
-        }
-        if shouldCancel { task.cancel() }
-    }
-
-    func cancel() {
-        let pending = lock.withLock {
-            isCancelled = true
-            return task
-        }
-        pending?.cancel()
-    }
-}
 
 public struct SurrealStatementResult: Sendable {
     public let status: String
@@ -40,7 +17,7 @@ public struct SurrealStatementResult: Sendable {
     }
 }
 
-public final class SurrealRPCClient: NSObject, @unchecked Sendable {
+public final class SurrealRPCClient: @unchecked Sendable {
     private static let logger = Logger(subsystem: "com.TablePro", category: "SurrealDBDriver")
     private static let defaultRequestTimeout: TimeInterval = 60
 
@@ -48,12 +25,11 @@ public final class SurrealRPCClient: NSObject, @unchecked Sendable {
     private let lock = NSLock()
     private var session: URLSession?
     private var bearerToken: String?
-    private var inFlight: [URLSessionTask] = []
+    private let inFlight = PluginURLSessionTaskRegistry()
     private var requestId: Int = 0
     private var timeoutSeconds: Int?
     private var connectDeadline: PluginConnectDeadline?
-    private var serverTrust: PluginServerTrust?
-    private var trustRefusal: SSLHandshakeError?
+    private var tlsDelegate: PluginServerTrustDelegate?
 
     private var _serverVersion: String?
 
@@ -67,19 +43,22 @@ public final class SurrealRPCClient: NSObject, @unchecked Sendable {
 
     public init(config: SurrealDBConnectionConfig) {
         self.config = config
-        super.init()
     }
 
     public func start(connectTimeoutMilliseconds: Int = 60_000) throws {
-        let trust = try config.serverTrust()
+        let tlsDelegate = try PluginServerTrustDelegate(
+            ssl: config.ssl,
+            skipsVerification: config.skipTLSVerify,
+            serverName: config.tunneledServerName
+        )
         let deadline = PluginConnectDeadline(milliseconds: connectTimeoutMilliseconds)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpAdditionalHeaders = [:]
         configuration.timeoutIntervalForRequest = deadline.remainingSeconds()
         lock.withLock {
-            serverTrust = trust
+            self.tlsDelegate = tlsDelegate
             connectDeadline = deadline
-            session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+            session = URLSession(configuration: configuration, delegate: tlsDelegate, delegateQueue: nil)
         }
     }
 
@@ -91,19 +70,13 @@ public final class SurrealRPCClient: NSObject, @unchecked Sendable {
         lock.withLock {
             session?.invalidateAndCancel()
             session = nil
-            inFlight.removeAll()
             bearerToken = nil
             connectDeadline = nil
         }
     }
 
     public func cancelInFlight() {
-        let tasks = lock.withLock {
-            let snapshot = inFlight
-            inFlight.removeAll()
-            return snapshot
-        }
-        tasks.forEach { $0.cancel() }
+        inFlight.cancelAll()
     }
 
     public func applyTimeout(_ seconds: Int) {
@@ -246,7 +219,9 @@ public final class SurrealRPCClient: NSObject, @unchecked Sendable {
     }
 
     private func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
-        let box = TaskBox()
+        let box = PluginURLSessionTaskBox()
+        inFlight.add(box)
+        defer { inFlight.remove(box) }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 lock.withLock {
@@ -254,10 +229,10 @@ public final class SurrealRPCClient: NSObject, @unchecked Sendable {
                         continuation.resume(throwing: SurrealDBError.notConnected)
                         return
                     }
-                    let task = session.dataTask(with: request) { [weak self] data, response, error in
-                        self?.finish()
+                    let task = session.dataTask(with: request) { [tlsDelegate] data, response, error in
+                        box.finish()
                         if let error {
-                            let refusal: Error? = (error as? URLError)?.code == .cancelled ? self?.takeTrustRefusal() : nil
+                            let refusal: Error? = (error as? URLError)?.code == .cancelled ? tlsDelegate?.takeRefusal() : nil
                             continuation.resume(throwing: refusal ?? error)
                             return
                         }
@@ -267,19 +242,12 @@ public final class SurrealRPCClient: NSObject, @unchecked Sendable {
                         }
                         continuation.resume(returning: (data, response))
                     }
-                    inFlight.append(task)
                     box.set(task)
                     task.resume()
                 }
             }
         } onCancel: {
             box.cancel()
-        }
-    }
-
-    private func finish() {
-        lock.withLock {
-            inFlight.removeAll { $0.state == .completed || $0.state == .canceling }
         }
     }
 
@@ -342,51 +310,5 @@ public final class SurrealRPCClient: NSObject, @unchecked Sendable {
             return value * scale
         }
         return 0
-    }
-}
-
-extension SurrealRPCClient: URLSessionTaskDelegate {
-    public func urlSession(
-        _ session: URLSession,
-        didReceive challenge: URLAuthenticationChallenge,
-        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-    ) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        if config.skipTLSVerify {
-            completionHandler(.useCredential, URLCredential(trust: trust))
-            return
-        }
-        guard let serverTrust = lock.withLock({ self.serverTrust }) else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        if let refusal = serverTrust.refusal(of: trust, host: challenge.protectionSpace.host) {
-            lock.withLock { trustRefusal = refusal }
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
-        }
-        completionHandler(.useCredential, URLCredential(trust: trust))
-    }
-
-    private func takeTrustRefusal() -> SSLHandshakeError? {
-        lock.withLock {
-            defer { trustRefusal = nil }
-            return trustRefusal
-        }
-    }
-
-    // A redirect would carry the credentials to wherever it points.
-    public func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
     }
 }

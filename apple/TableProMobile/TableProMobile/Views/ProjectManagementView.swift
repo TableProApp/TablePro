@@ -8,6 +8,7 @@ struct ProjectManagementView: View {
     @State private var editingProject: ConnectionProject?
     @State private var showingAddProject = false
     @State private var projectPendingDeletion: ConnectionProject?
+    @State private var editMode: EditMode = .inactive
 
     var body: some View {
         let projects = appState.orderedProjects
@@ -24,11 +25,12 @@ struct ProjectManagementView: View {
                             Text(verbatim: project.name)
                                 .foregroundStyle(.primary)
                             Spacer()
-                            Text("\(counts[project.id] ?? 0)")
+                            Text(verbatim: TagRow.usage(connectionCount: counts[project.id] ?? 0))
                                 .foregroundStyle(.secondary)
                                 .font(.subheadline)
                         }
                     }
+                    .tint(.primary)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button {
                             projectPendingDeletion = project
@@ -60,6 +62,11 @@ struct ProjectManagementView: View {
                     appState.reorderProjects(ordered)
                 }
             }
+            .environment(\.editMode, $editMode)
+            .onChange(of: projects.count) { _, count in
+                guard count < 2 else { return }
+                editMode = .inactive
+            }
             .confirmationDialog(
                 deletionTitle,
                 isPresented: deletionPresented,
@@ -85,10 +92,10 @@ struct ProjectManagementView: View {
                     } actions: {
                         if appState.areProjectsWritable {
                             Button("New Project…") { showingAddProject = true }
-                                .buttonStyle(.borderedProminent)
+                                .mainActionButton()
                         } else {
                             Button("Try Again") { appState.retryLoadIfFailed() }
-                                .buttonStyle(.borderedProminent)
+                                .mainActionButton()
                         }
                     }
                 }
@@ -96,6 +103,13 @@ struct ProjectManagementView: View {
             .navigationTitle("Projects")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // Edit brings up the reorder handles, so one project alone has nothing to edit.
+                if projects.count > 1 {
+                    ToolbarItem(placement: .topBarLeading) {
+                        editButton
+                            .disabled(!appState.areProjectsWritable)
+                    }
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
                         showingAddProject = true
@@ -111,6 +125,20 @@ struct ProjectManagementView: View {
             }
             .sheet(item: $editingProject) { project in
                 ProjectFormSheet(editing: project)
+            }
+        }
+    }
+
+    private var editButton: some View {
+        Button {
+            withMotion {
+                editMode = editMode == .active ? .inactive : .active
+            }
+        } label: {
+            if editMode == .active {
+                Text("Done")
+            } else {
+                Text("Edit")
             }
         }
     }

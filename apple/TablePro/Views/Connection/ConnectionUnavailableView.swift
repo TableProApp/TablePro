@@ -13,16 +13,41 @@ internal struct ConnectionUnavailableView: View {
     internal let onPrimaryAction: () -> Void
     internal let onRetry: () -> Void
     internal let onShowConnections: () -> Void
+    @ObservedObject internal var shell: ServerShell
+    // Nil where the connection has no SSH server to open one on.
+    internal var onOpenSSHShell: (() -> Void)?
 
+    @ObservedObject private var modules = AppModuleSettings.shared
     @State private var showsDetails = false
 
     internal var body: some View {
         if let work = activity.work {
             ConnectionPaneActivityView(work: work, activity: activity)
+        } else if shell.isShown {
+            ServerShellPane(
+                shell: shell,
+                headline: headline,
+                severity: Self.offersSSHShell(for: reason) ? .error : .info,
+                recovery: recoveryActions
+            )
         } else {
             reasonPane
                 .task(id: reason) { loadDownloadSizeIfNeeded() }
         }
+    }
+
+    // The pane's own buttons, over the shell. What was wrong may be fixed on the server, so Try Again stays.
+    private var recoveryActions: [PaneAction] {
+        var actions = [PaneAction(
+            Self.primaryActionTitle(for: reason, canEditConnection: canEditConnection),
+            identifier: "connection-unavailable-primary"
+        ) { onPrimaryAction() }]
+        if Self.offersRetry(for: reason, canEditConnection: canEditConnection) {
+            actions.append(PaneAction(
+                Self.retryTitle(for: reason), identifier: "connection-unavailable-retry"
+            ) { onRetry() })
+        }
+        return actions
     }
 
     private func loadDownloadSizeIfNeeded() {
@@ -100,8 +125,17 @@ internal struct ConnectionUnavailableView: View {
             .accessibilityIdentifier("connection-unavailable-retry")
         }
 
+        if Self.offersSSHShell(for: reason), modules.isEnabled(.terminal), let onOpenSSHShell {
+            Button(action: onOpenSSHShell) {
+                Text(TerminalSSHShellLauncher.title)
+            }
+            .secondaryActionStyle()
+            .help(String(localized: "Open a shell on the connection's SSH server, whatever its database does"))
+            .accessibilityIdentifier("connection-unavailable-ssh-shell")
+        }
+
         Button(action: onShowConnections) {
-            Text(String(localized: "Show Connections"))
+            Text(String(localized: "Manage Connections"))
         }
         .secondaryActionStyle()
         .help(String(localized: "Open the Welcome window with every saved connection"))
@@ -187,7 +221,7 @@ internal struct ConnectionUnavailableView: View {
         case .declined(let kind):
             return kind.headline
         case .failed(let info), .actionRequired(let info, _):
-            return info.title ?? String(format: String(localized: "Could not connect to %@"), connectionName)
+            return info.title ?? ConnectionFailureClassifier.alertTitle(connectionName: connectionName)
         }
     }
 
@@ -213,6 +247,22 @@ internal struct ConnectionUnavailableView: View {
         case .actionRequired(_, let action):
             return action.offersRetry
         default:
+            return false
+        }
+    }
+
+    // Where the database or its server is what failed. A connection that was never dialed, or that the user ended, offers
+    // the shell from the menu alone.
+    internal static func offersSSHShell(for reason: ConnectionUnavailableReason) -> Bool {
+        switch reason {
+        case .failed, .disconnected:
+            return true
+        case .actionRequired(_, let action):
+            switch action {
+            case .installPlugin, .openPluginSettings: return false
+            case .editConnection, .editSignIn, .openLocalNetworkSettings, .signIn: return true
+            }
+        case .notConnected, .cancelled, .declined, .disconnectedByUser:
             return false
         }
     }
@@ -312,6 +362,7 @@ extension ConnectConsentKind {
         case .envVarReferences: String(localized: "Environment Variables Not Read")
         case .preConnectScript: String(localized: "Pre-Connect Script Not Run")
         case .extensions: String(localized: "Extensions Not Loaded")
+        case .several: String(localized: "Connection Not Allowed")
         }
     }
 
@@ -325,6 +376,8 @@ extension ConnectConsentKind {
             String(localized: "You chose not to run this connection’s pre-connect script, so TablePro did not connect.")
         case .extensions:
             String(localized: "You chose not to load this connection’s extensions, so TablePro did not connect.")
+        case .several:
+            String(localized: "You chose not to allow what this connection asks for, so TablePro did not connect.")
         }
     }
 
@@ -334,13 +387,14 @@ extension ConnectConsentKind {
         case .envVarReferences: "terminal"
         case .preConnectScript: "applescript"
         case .extensions: "puzzlepiece.extension"
+        case .several: "hand.raised"
         }
     }
 
     // The editor page that holds what the person declined.
     var settingsFacet: ConnectionFacet {
         switch self {
-        case .localCredential, .envVarReferences: .general
+        case .localCredential, .envVarReferences, .several: .general
         case .preConnectScript: .startup
         case .extensions: .advanced
         }

@@ -23,6 +23,11 @@ final class RecordingClipboard: ClipboardProvider {
     func readGridRows() -> GridRowsClipboardPayload? { gridRows }
     func readGridCells() -> GridCellsClipboardPayload? { gridCells }
 
+    func clear() -> Int {
+        replace(text: nil)
+        return changeCount
+    }
+
     func writeText(_ text: String) { replace(text: text) }
 
     func writeSecretText(_ text: String) {
@@ -50,12 +55,12 @@ final class RecordingClipboard: ClipboardProvider {
         replace(text: tsv, html: lazyHTML?(), gridRows: lazyGridRows())
     }
 
-    func writeText(_ text: String, gridRows: GridRowsClipboardPayload) {
-        replace(text: text, gridRows: gridRows)
+    func writeText(_ text: String, lazyGridRows: @escaping @Sendable () -> GridRowsClipboardPayload?) {
+        replace(text: text, gridRows: lazyGridRows())
     }
 
-    func writeCsv(_ csv: String, gridRows: GridRowsClipboardPayload) {
-        replace(text: csv, gridRows: gridRows)
+    func writeCsv(_ csv: String, lazyGridRows: @escaping @Sendable () -> GridRowsClipboardPayload?) {
+        replace(text: csv, gridRows: lazyGridRows())
     }
 
     func writeCells(_ cells: GridCellsClipboardPayload) {

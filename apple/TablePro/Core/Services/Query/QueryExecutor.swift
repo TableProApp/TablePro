@@ -117,31 +117,34 @@ final class QueryExecutor {
         rowCap: Int?,
         safeModeIsReadOnly: Bool = false,
         allowsColumnSink: Bool = false,
+        filling browse: UUID? = nil,
         capturingOutputInto failureOutput: ServerOutputBox?
     ) async throws -> QueryFetchResult {
         guard let failureOutput else {
             return try await executeQuery(
                 driver: driver, sql: sql, parameters: parameters, rowCap: rowCap,
-                safeModeIsReadOnly: safeModeIsReadOnly, allowsColumnSink: allowsColumnSink
+                safeModeIsReadOnly: safeModeIsReadOnly, allowsColumnSink: allowsColumnSink, filling: browse
             )
         }
         return try await ServerOutputCapture.running(on: driver, failureOutput: failureOutput) {
             try await executeQuery(
                 driver: driver, sql: sql, parameters: parameters, rowCap: rowCap,
-                safeModeIsReadOnly: safeModeIsReadOnly, allowsColumnSink: allowsColumnSink
+                safeModeIsReadOnly: safeModeIsReadOnly, allowsColumnSink: allowsColumnSink, filling: browse
             )
         }
     }
 
+    // `browse` is the grid tab the rows fill, set on that tab's own reads only.
     func executeQuery(
         driver: DatabaseDriver,
         sql: String,
         parameters: [Any?]? = nil,
         rowCap: Int?,
         safeModeIsReadOnly: Bool = false,
-        allowsColumnSink: Bool = false
+        allowsColumnSink: Bool = false,
+        filling browse: UUID? = nil
     ) async throws -> QueryFetchResult {
-        let context = driver.readOnlyRunContext(safeModeIsReadOnly: safeModeIsReadOnly)
+        let context = driver.runContext(safeModeIsReadOnly: safeModeIsReadOnly, filling: browse)
         if let parameters {
             return try await Self.fetchQueryDataParameterized(
                 driver: driver,
@@ -228,7 +231,8 @@ final class QueryExecutor {
         )
     }
 
-    // A non-nil context is Read-Only's, which the bounded read and its fallback both carry.
+    // A non-nil context is what the run carries (Read-Only's, the grid tab it fills), which the bounded read and its
+    // fallback both carry.
     @concurrent
     nonisolated static func fetchQueryData(
         driver: DatabaseDriver,

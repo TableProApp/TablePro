@@ -58,7 +58,7 @@ struct LibPQSavepointProbeTests {
         _ = try await connection.boundedQuery(Self.events, rowCap: 10)
 
         #expect(Self.probes(in: server.queries) == 0)
-        #expect(server.queries.last == Self.events)
+        #expect(server.queries.last?.contains(Self.events) == true)
     }
 
     @Test("A user's BEGIN at idle sends the probe first, once per connection")

@@ -6,7 +6,7 @@ use libadwaita::prelude::*;
 
 use tablepro_core::ddl::Permission;
 
-use super::columns::gate;
+use super::column_detail::gate;
 use super::foreign_key_object::ForeignKeyObject;
 use super::referential_action_label::action_text;
 use super::{ForeignKeysInput, StructureTabSender};

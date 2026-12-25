@@ -1,6 +1,6 @@
 # TablePro Linux
 
-Native Linux database client, the Linux sibling of the macOS TablePro app. It builds on the shared Rust core in [`../core`](../core/ARCHITECTURE.md), which the macOS app does not use yet.
+Native Linux database client, the Linux sibling of the macOS TablePro app. It builds on the shared Rust core in [`../core`](../core/ARCHITECTURE.md).
 
 ## Status
 
@@ -8,7 +8,7 @@ The first release is [0.1.0](https://github.com/TableProApp/TablePro/releases/ta
 
 ## Supported servers
 
-TablePro supports the server releases their vendors still support, and PostgreSQL back to 10. CI runs each driver's whole Docker suite on every release in the second column ([docs/testing.md](docs/testing.md#server-releases)).
+TablePro supports the server releases their vendors still support, and PostgreSQL back to 10. CI runs each driver's whole Docker suite on every release in the second column ([core/docs/testing.md](../core/docs/testing.md#server-releases)).
 
 | Engine | Tested releases | Not supported |
 |---|---|---|
@@ -517,13 +517,13 @@ worth knowing:
   or a CNAME usually does not.
 
 Under Flatpak the app brings its own Kerberos configuration and reads
-tickets from the KCM cache. [Kerberos inside Flatpak](docs/drivers/sql-server.md#kerberos-inside-flatpak)
+tickets from the KCM cache. [Kerberos inside Flatpak](../core/docs/drivers/sql-server.md#kerberos-inside-flatpak)
 says where the realm, the KDC and the tickets come from there.
 
 ## SQL Server with strict encryption
 
 A server set to Force Strict Encryption takes only TDS 8.0 logins, which
-start with TLS. Pick **Encryption → Strict** in the connect dialog. It
+start with TLS. Pick **Network → Encryption → Strict** in the connect dialog. It
 needs SQL Server 2022 or later on Windows, or 2025 or later on Linux, and
 checks the server's certificate as Verify full does, so a self-signed
 certificate works once you choose it as the connection's CA certificate.
@@ -545,21 +545,21 @@ Each request bills to your own account with that provider. The key is kept in th
 
 **Suggest While Typing**, off by default, asks for a completion when you pause at the end of a line and shows it dimmed after the cursor: Tab accepts it, Escape or typing on drops it. Each pause sends the text around the cursor.
 
-Each connection's **AI Assistant** setting, under Options in its connect dialog, decides what leaves it:
+Each connection's **AI Assistant** setting, on the Safety page of its connect dialog, decides what leaves it:
 
 | Setting | The assistant |
 |---|---|
 | Ask Each Time, the default | asks before its first request in a window, naming the provider and its address; the answer lasts until the window disconnects |
 | Allow | sends without asking |
-| Never | sends nothing from the connection: not its structure, its SQL or a question asked beside it |
+| Never | sends nothing from the connection: not its structure, its SQL or a question asked beside it. MCP clients and the `tablepro` command don't see the connection either |
 
 The assistant reads no rows: the structure comes from the catalog, and a statement it writes runs only when you run it, under the connection's Safe Mode. What leaves the computer is what you type, the SQL it acts on, that structure, and for **Fix with AI** the server's error message, which can quote a value.
 
 ## MCP server
 
-MCP clients on this computer, such as Claude Code, can use your saved connections through TablePro ([ADR 0022](docs/decisions/0022-ai-assistant-and-mcp-server.md)). The server is off until you turn on **Preferences > MCP > Enable MCP Server**, and runs while TablePro is open. It listens on `127.0.0.1` only, on port 23508 unless you change it there, and answers only programs running as your user: another account on the computer is refused even with the access token.
+MCP clients on this computer, such as Claude Code, can use your saved connections through TablePro ([ADR 0022](docs/decisions/0022-ai-assistant-and-mcp-server.md)). The server is off until you turn on **Preferences > AI > Enable MCP Server**, and runs while TablePro is open. It listens on `127.0.0.1` only, on port 23508 unless you change it there, and answers only programs running as your user: another account on the computer is refused even with the access token.
 
-**Clients** on that page lists the clients TablePro knows, the ones set up or found on this computer first, each with its state, such as Not set up, Set up, or set up with an old access token:
+**MCP Clients** on that page lists the clients TablePro knows, the ones set up or found on this computer first, each with its state, such as Not set up, Set up, or set up with an old access token:
 
 - **Install** and **Update** write TablePro's entry into the client's own configuration file and keep the rest of it, comments included. **Update** changes only what TablePro sets in its entry and keeps your other settings there. The file as it was is kept beside it as `<file>.tablepro-backup`, and a file that holds the token is readable only by you.
 - Claude Code is set up through its own `claude mcp add` command, which TablePro runs without a shell. The Flatpak cannot start it, so there you copy the command instead.
@@ -577,15 +577,17 @@ claude mcp add --scope user --transport http tablepro http://127.0.0.1:23508/mcp
 
 **Regenerate Access Token** on that page, with the server on or off, turns the old token away from the next request. While the server runs, the clients set up with the old token show **Update**.
 
-Each connection's **External Clients** level, under Options in its connect dialog, decides what a client may do there:
+Each connection's **MCP Clients** level, on the Safety page of its connect dialog, decides what a client may do there:
 
 | Level | A client |
 |---|---|
 | Blocked | does not see the connection |
-| Read Only, the default | reads the schema and the data |
+| Read-Only, the default | reads the schema and the data |
 | Read & Write | also writes, each statement after you approve it |
 
-Read Only stops statements that write. A function the connection's login may call that reads files on the server still runs, so give such a connection a login without that privilege.
+Two settings hide a connection from clients and from the `tablepro` command: **MCP Clients** on **Blocked**, and **AI Assistant** on **Never**. The other **AI Assistant** choices are for the assistant alone, and a client is not asked about under **Ask Each Time**.
+
+Read-Only stops statements that write. A function the connection's login may call that reads files on the server still runs, so give such a connection a login without that privilege.
 
 A client works on a connection open in a TablePro window; its `connect` tool opens one there, and anything the connect needs, such as a password, is asked in that window. A read runs on a read-only connection. A write runs one statement per call, never under Safe Mode Read-Only, and only after you click **Run** in Safe Mode's dialog in the connection's window, whatever the Safe Mode level. What a client runs with `execute_query` goes into the query history as the editor's runs do.
 
@@ -593,7 +595,7 @@ The 11 tools are `list_connections`, `connect`, `list_databases`, `list_schemas`
 
 ## TablePro account
 
-TablePro for Linux is licensed as the macOS app is: the same plans and accounts, and a license covers 3 devices at a time, Mac or Linux. Signing in uses your plan on this computer; everything else works without an account ([ADR 0038](docs/decisions/0038-account-page-and-license-ask.md), [ADR 0042](docs/decisions/0042-account-page-lists-this-platforms-features.md)).
+TablePro for Linux is licensed as the macOS app is: the same plans and accounts, and a license covers 3 devices at a time. Signing in uses your plan on this computer; everything else works without an account ([ADR 0038](docs/decisions/0038-account-page-and-license-ask.md), [ADR 0042](docs/decisions/0042-account-page-lists-this-platforms-features.md)).
 
 **Preferences > Account > Sign In** opens `account.tablepro.app` in your browser, which sends you back to TablePro once you approve. The page lists your plan, your devices with **Remove**, and your teams. A computer that never reaches the internet imports an offline file made for the Machine ID the page shows. What is sent, and when: [Privacy](#privacy).
 
@@ -608,10 +610,10 @@ From the 30th day you use TablePro without a license, a toast asks whether you w
 | The work left, for Linux, Windows and the core | [ROADMAP.md](../ROADMAP.md) |
 | The 0.1.0 release criteria | [docs/releasing.md](docs/releasing.md#release-criteria) |
 | Contributing: dev workflow, lint, commits, PRs | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| **Adding a database driver** | [docs/adding-drivers.md](docs/adding-drivers.md) |
+| **Adding a database driver** | [core/docs/adding-drivers.md](../core/docs/adding-drivers.md) |
 | State management: windows, sessions, background work | [docs/state-management.md](docs/state-management.md) |
 | Persistence: secrets, settings, files | [docs/storage.md](docs/storage.md) |
-| Error handling conventions | [docs/error-handling.md](docs/error-handling.md) |
+| Error handling conventions | [core/docs/error-handling.md](../core/docs/error-handling.md) |
 | Testing conventions and suites | [docs/testing.md](docs/testing.md) |
 | Saved passwords, SSH, Kerberos, logs and crash reports, for users | [docs/troubleshooting.md](docs/troubleshooting.md) |
 | Release setup, releases and packaging fixes | [docs/releasing.md](docs/releasing.md) |

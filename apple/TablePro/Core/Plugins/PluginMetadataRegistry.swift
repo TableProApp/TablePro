@@ -81,7 +81,8 @@ struct PluginMetadataSnapshot: Sendable {
         // A URL or port that asks for TLS without naming a mode gets Verify Identity rather than Required. Kept apart from
         // `verifiesServerWithSystemTrust`: a libpq server on a private CA that connects with `ssl=true` today would stop.
         var requestedTLSVerifiesIdentity: Bool = false
-        // Whether the form offers a client certificate and key. FreeTDS sends neither, so SQL Server has none.
+        // Whether the form offers a client certificate and key. SQL Server's FreeTDS and Teradata's
+        // driver send neither.
         var supportsClientCertificates: Bool = true
         var supportsClientKeyPassphrase: Bool = false
         var supportsConnectionPooling: Bool = true
@@ -111,6 +112,9 @@ struct PluginMetadataSnapshot: Sendable {
         var supportsColumnSort: Bool = true
         // Whether filters can ask for rows matching any one of several conditions. CQL has no `OR`.
         var supportsMatchAnyFilters: Bool = true
+        // Who writes a regex filter. An engine whose dialect has none is offered no regex operator unless its driver
+        // writes one of its own.
+        var regexFilters: RegexFilterSyntax = .dialect
         // Whether a filter row can hold a condition written in the engine's own query language. A
         // driver that answers one with an error, such as etcd or DynamoDB, or reads it as a column
         // name, is not offered the row at all.
@@ -172,6 +176,9 @@ struct PluginMetadataSnapshot: Sendable {
         var supportsRemoteDatabaseSession: Bool = false
 
         var supportsPrincipalConnectionLimit: Bool = true
+
+        // False where the server makes the secret itself, so there is no password to type for a new principal.
+        var supportsPrincipalPassword: Bool = true
 
         // False where users and roles are different kinds: there a role never logs in, and Can log in is a user's lock.
         var supportsRoleLogin: Bool = true
@@ -873,6 +880,7 @@ final class PluginMetadataRegistry: @unchecked Sendable {
                 exactRowCountIsFullScan: existingSnapshot?.capabilities.exactRowCountIsFullScan ?? false,
                 supportsColumnSort: existingSnapshot?.capabilities.supportsColumnSort ?? true,
                 supportsMatchAnyFilters: existingSnapshot?.capabilities.supportsMatchAnyFilters ?? true,
+                regexFilters: existingSnapshot?.capabilities.regexFilters ?? .dialect,
                 supportsRawFilter: existingSnapshot?.capabilities.supportsRawFilter ?? true,
                 columnsAreSampled: existingSnapshot?.capabilities.columnsAreSampled ?? false,
                 patternFiltersReadAnyColumn: existingSnapshot?.capabilities.patternFiltersReadAnyColumn ?? false,
@@ -888,6 +896,7 @@ final class PluginMetadataRegistry: @unchecked Sendable {
                     .supportsRemoteDatabaseSession ?? false,
                 supportsPrincipalConnectionLimit: existingSnapshot?.capabilities
                     .supportsPrincipalConnectionLimit ?? true,
+                supportsPrincipalPassword: existingSnapshot?.capabilities.supportsPrincipalPassword ?? true,
                 supportsRoleLogin: existingSnapshot?.capabilities.supportsRoleLogin ?? true,
                 largeValueFunctions: existingSnapshot?.capabilities.largeValueFunctions,
                 readsCheckListsFromDDL: existingSnapshot?.capabilities.readsCheckListsFromDDL ?? true,

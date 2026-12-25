@@ -38,7 +38,7 @@ internal struct LinkedFolderCommitSheet: View {
             }
             .keyboardShortcut(.cancelAction)
             .secondaryActionStyle()
-            Button(String(localized: "Commit")) {
+            Button(String(localized: "git.commit", defaultValue: "Commit", comment: "The button that makes a Git commit")) {
                 Task {
                     if await model.commit() {
                         dismiss()

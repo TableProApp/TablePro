@@ -1,4 +1,5 @@
 import Foundation
+import TableProWireIO
 
 public struct GoogleRESTCredential: Sendable {
     public let token: @Sendable () async throws -> String?
@@ -67,12 +68,13 @@ public struct GoogleRESTRequester: Sendable {
         url: URL,
         body: Data? = nil,
         headers: [String: String] = [:],
-        timeoutOverride: TimeInterval? = nil
+        timeoutOverride: TimeInterval? = nil,
+        limit: JSONReplyLimit? = nil
     ) async throws -> GoogleRESTResponse {
-        var response = try await attempt(method, url, body, headers, timeoutOverride)
+        var response = try await attempt(method, url, body, headers, timeoutOverride, limit)
         if response.statusCode == 401 {
             await credential.invalidate()
-            response = try await attempt(method, url, body, headers, timeoutOverride)
+            response = try await attempt(method, url, body, headers, timeoutOverride, limit)
         }
         return response
     }
@@ -82,7 +84,8 @@ public struct GoogleRESTRequester: Sendable {
         _ url: URL,
         _ body: Data?,
         _ extraHeaders: [String: String],
-        _ timeoutOverride: TimeInterval?
+        _ timeoutOverride: TimeInterval?,
+        _ limit: JSONReplyLimit?
     ) async throws -> GoogleRESTResponse {
         var headers = extraHeaders
         if let token = try await credential.token() {
@@ -95,12 +98,15 @@ public struct GoogleRESTRequester: Sendable {
             headers["Content-Type"] = "application/json"
         }
         try Task.checkCancellation()
-        return try await transport.send(GoogleRESTRequest(
-            method: method,
-            url: url,
-            headers: headers,
-            body: body,
-            timeoutInterval: timeoutOverride ?? timeout()
-        ))
+        return try await transport.send(
+            GoogleRESTRequest(
+                method: method,
+                url: url,
+                headers: headers,
+                body: body,
+                timeoutInterval: timeoutOverride ?? timeout()
+            ),
+            limit: limit
+        )
     }
 }

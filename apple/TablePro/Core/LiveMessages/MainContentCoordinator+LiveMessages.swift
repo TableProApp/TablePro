@@ -82,6 +82,10 @@ extension MainContentCoordinator {
         let controller = LiveMessageController(
             kind: kind,
             request: request,
+            connectionId: connectionId,
+            databaseType: connection.type,
+            services: services,
+            gate: executionGate,
             makeSource: { LiveMessageSessionSource.live(scope: scope) },
             subscribe: { source in try await messaging.subscribe(request, sessions: source) }
         )

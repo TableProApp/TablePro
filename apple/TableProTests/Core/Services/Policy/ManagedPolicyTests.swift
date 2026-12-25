@@ -168,7 +168,8 @@ struct ManagedPolicyReaderTests {
             ManagedPolicy.personalSyncProvider.key: ["tablepro-sync", "off"],
             ManagedPolicy.usageDataAllowed.key: false,
             ManagedPolicy.pluginCatalogAllowed.key: false,
-            ManagedPolicy.iCloudSyncAllowed.key: false
+            ManagedPolicy.iCloudSyncAllowed.key: false,
+            ManagedPolicy.minimumSafeModeLevel.key: SafeModeLevel.readOnly.rawValue
         ]
 
         let forced = ManagedPolicySnapshot(reading: ManagedPolicyReader(preferences: FakePreferences(forced: values)))
@@ -180,7 +181,8 @@ struct ManagedPolicyReaderTests {
             personalSyncProvider: ["tablepro-sync", "off"],
             usageDataAllowed: false,
             pluginCatalogAllowed: false,
-            iCloudSyncAllowed: false
+            iCloudSyncAllowed: false,
+            minimumSafeModeLevel: SafeModeLevel.readOnly.rawValue
         ))
         #expect(!forced.allowsUsageData && !forced.allowsPluginCatalog && !forced.allowsICloudSync)
         #expect(written == ManagedPolicySnapshot())

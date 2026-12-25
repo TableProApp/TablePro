@@ -143,7 +143,7 @@ private struct SearchNavigatorContent: View {
         .menuAccessibilityLabel(String(localized: "Tables to Search"))
         .popover(isPresented: $showsTablePicker, arrowEdge: .bottom) {
             DatabaseSearchTableListView(session: session)
-                .frame(width: 320, height: 420)
+                .frame(width: DatabaseSearchTableListSizing.width)
         }
     }
 
@@ -158,7 +158,7 @@ private struct SearchNavigatorContent: View {
     private var content: some View {
         if case .failed(let message) = session.catalogState {
             UnavailableStateView {
-                Label(String(localized: "Cannot Read the Tables"), systemImage: "exclamationmark.triangle")
+                Label(String(localized: "Couldn't Load Tables"), systemImage: "exclamationmark.triangle")
             } description: {
                 RevealedTextView(message)
             } actions: {

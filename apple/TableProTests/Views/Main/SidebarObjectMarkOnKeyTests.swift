@@ -55,7 +55,7 @@ struct SidebarObjectMarkOnKeyTests {
         openTable("users", in: fixture)
         coordinator.handleWindowDidBecomeKey()
         let batch = refs(["orders", "items"], in: coordinator)
-        coordinator.windowSidebarState.select(tables: batch, rowCount: batch.count)
+        coordinator.windowSidebarState.pick(tables: batch, rowCount: batch.count)
 
         coordinator.handleWindowDidResignKey()
         coordinator.handleWindowDidBecomeKey()
@@ -71,7 +71,7 @@ struct SidebarObjectMarkOnKeyTests {
         openTable("users", in: fixture)
         coordinator.syncSidebarObjectSelection()
         let batch = refs(["orders", "items"], in: coordinator)
-        coordinator.windowSidebarState.select(tables: batch, rowCount: batch.count)
+        coordinator.windowSidebarState.pick(tables: batch, rowCount: batch.count)
 
         coordinator.handleWindowDidBecomeKey()
 
@@ -132,7 +132,7 @@ struct SidebarObjectMarkOnKeyTests {
         let tab = fixture.addTab(QueryTab(title: "Query 1", query: "SELECT * FROM users", tabType: .query))
         coordinator.handleWindowDidBecomeKey()
         let batch = refs(["orders", "items"], in: coordinator)
-        coordinator.windowSidebarState.select(tables: batch, rowCount: batch.count)
+        coordinator.windowSidebarState.pick(tables: batch, rowCount: batch.count)
 
         #expect(fixture.tabManager.mutate(tabId: tab.id) { $0.tableContext.tableName = "users" })
         coordinator.selectedTabDidRetarget()

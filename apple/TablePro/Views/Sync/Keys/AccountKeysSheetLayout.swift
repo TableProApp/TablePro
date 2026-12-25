@@ -60,7 +60,7 @@ internal struct AccountRecoveryKeyGrid: View {
                                 .font(.system(.title3, design: .monospaced).weight(.medium))
                             Text(verbatim: (cell.index + 1).formatted())
                                 .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
                         .accessibilityElement(children: .ignore)

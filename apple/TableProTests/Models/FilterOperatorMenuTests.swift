@@ -57,7 +57,7 @@ struct FilterOperatorMenuTests {
         try expectCondition(of: filterOperator, on: Self.mysql, toRead: filterOperator.symbol)
     }
 
-    // A regex is the one operator these engines spell their own way: ~ on PostgreSQL, and contains on SQLite.
+    // A regex is the one operator these engines do not spell like MySQL: ~ on PostgreSQL, and nothing on SQLite.
     @Test(
         "The SQL form matches the condition PostgreSQL and SQLite run",
         arguments: FilterOperator.allCases.filter { $0 != .regex }
@@ -65,6 +65,20 @@ struct FilterOperatorMenuTests {
     func postgresAndSQLiteCondition(_ filterOperator: FilterOperator) throws {
         try expectCondition(of: filterOperator, on: Self.postgres, toRead: filterOperator.symbol)
         try expectCondition(of: filterOperator, on: Self.sqlite, toRead: filterOperator.symbol)
+    }
+
+    @Test("The menu leaves out the regex operator, and only that one, where the engine has no regex", arguments: [
+        ("SQL Server", false), ("SQLite", false), ("libSQL", false), ("Cloudflare D1", false), ("Cassandra", false),
+        ("SAP HANA", false), ("Beancount", false), ("Teradata", false), ("ScyllaDB", false), ("DynamoDB", true),
+        ("MySQL", true), ("PostgreSQL", true), ("MongoDB", true), ("BigQuery", true), ("Spanner", true), ("SurrealDB", true),
+    ])
+    @MainActor
+    func regexIsOfferedWhereItRuns(typeId: String, offersRegex: Bool) {
+        let supports = PluginManager.shared.supportsRegexFilters(for: DatabaseType(rawValue: typeId))
+
+        #expect(supports == offersRegex)
+        #expect(Set(FilterOperator.allCases).subtracting(FilterOperator.choices(offeringRegex: supports))
+            == (offersRegex ? [] : [.regex]))
     }
 
     @Test("Before macOS 15 a menu row carries the SQL after the word")

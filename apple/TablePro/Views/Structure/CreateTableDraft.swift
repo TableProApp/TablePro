@@ -404,7 +404,7 @@ internal final class CreateTableDraft: ObservableObject {
         form?.preview(tableName: tableName) { request in try formStatements(for: request) }
     }
 
-    // MARK: - Preview SQL
+    // MARK: - Review
 
     // Refuses what Create Table refuses, so the statements shown are the ones it would run.
     internal func previewSQL(coordinator: MainContentCoordinator) {
@@ -447,8 +447,7 @@ internal final class CreateTableDraft: ObservableObject {
 
     private func presentPreview(_ statements: [String], on coordinator: MainContentCoordinator) {
         guard coordinator.activeSheet == nil, coordinator.activeCreateTableDraft === self else { return }
-        coordinator.toolbarState.previewStatements = statements
-        coordinator.activeSheet = .sqlPreview
+        coordinator.presentChangeReview(statements)
     }
 
     private func reportIncomplete(_ messages: [String], on coordinator: MainContentCoordinator) {
@@ -463,7 +462,7 @@ internal final class CreateTableDraft: ObservableObject {
         Self.logger.error("Create Table preview failed: \(error.publicLogShape, privacy: .public)")
         AlertHelper.showError(
             error,
-            title: String(localized: "Couldn't Preview the SQL"),
+            title: String(localized: "Couldn't Build the Statements"),
             window: coordinator.contentWindow
         )
     }

@@ -93,7 +93,8 @@ struct SchemaStatementGenerator {
         //    replaces it in one statement and no column changes in the same save)
         // 3. Drop columns
         // 4. Table character set: after the drops a convert trips on, before the columns added under a new default
-        // 5. Modify columns, then add columns
+        // 5. Modify columns, then add columns. `ColumnChangeOrdering` moves one of 3 to 5 whose expression, or whose
+        //    name, another one needs
         // 6. Modify primary key
         // 7. AUTO_INCREMENT counter, after a MODIFY that turns AUTO_INCREMENT on, which resets it
         // 8. Add indexes
@@ -181,8 +182,9 @@ struct SchemaStatementGenerator {
         let keyHandoff = Self.keyDropsBeforeColumnDrops(pkChanges, columnDeletes: columnDeletes)
 
         return constraintDeletes + constraintHandoffs.drops + constraintHandoffs.ordered + fkDeletes
-            + indexDeletes + indexHandoffs.drops + keyHandoff.drops + columnDeletes + characterSetChanges
-            + columnModifies + columnAdds + keyHandoff.adds + autoIncrementChanges + indexHandoffs.ordered + fkAdds
+            + indexDeletes + indexHandoffs.drops + keyHandoff.drops
+            + ColumnChangeOrdering.ordered(columnDeletes + characterSetChanges + columnModifies + columnAdds)
+            + keyHandoff.adds + autoIncrementChanges + indexHandoffs.ordered + fkAdds
             + constraintAdds + commentChanges
     }
 
@@ -352,9 +354,9 @@ struct SchemaStatementGenerator {
     private func generateStatements(for change: SchemaChange) throws -> [SchemaStatement] {
         switch change {
         case .addColumn(let column):
-            return generateAddColumn(column).map { [$0] } ?? []
+            return generateAddColumn(column)
         case .modifyColumn(let old, let new):
-            return generateModifyColumn(old: old, new: new).map { [$0] } ?? []
+            return generateModifyColumn(old: old, new: new)
         case .deleteColumn(let column):
             return generateDeleteColumn(column).map { [$0] } ?? []
         case .addIndex(let index):
@@ -388,27 +390,27 @@ struct SchemaStatementGenerator {
 
     // MARK: - Column Operations
 
-    private func generateAddColumn(_ column: EditableColumnDefinition) -> SchemaStatement? {
-        guard let sql = pluginDriver.generateAddColumnSQL(table: tableName, schema: schema, column: column.toPlugin()) else {
-            return nil
+    private func generateAddColumn(_ column: EditableColumnDefinition) -> [SchemaStatement] {
+        let sqls = pluginDriver.generateAddColumnStatements(table: tableName, schema: schema, column: column.toPlugin())
+        return (sqls ?? []).map { sql in
+            SchemaStatement(sql: sql, description: "Add column '\(column.name)'", isDestructive: false)
         }
-        return SchemaStatement(sql: sql, description: "Add column '\(column.name)'", isDestructive: false)
     }
 
-    private func generateModifyColumn(old: EditableColumnDefinition, new: EditableColumnDefinition) -> SchemaStatement? {
-        guard let sql = pluginDriver.generateModifyColumnSQL(
+    private func generateModifyColumn(old: EditableColumnDefinition, new: EditableColumnDefinition) -> [SchemaStatement] {
+        let sqls = pluginDriver.generateModifyColumnStatements(
             table: tableName,
             schema: schema,
             oldColumn: old.toPlugin(),
             newColumn: new.toPlugin()
-        ) else {
-            return nil
-        }
-        return SchemaStatement(
-            sql: sql,
-            description: "Modify column '\(old.name)' to '\(new.name)'",
-            isDestructive: old.dataType != new.dataType
         )
+        return (sqls ?? []).map { sql in
+            SchemaStatement(
+                sql: sql,
+                description: "Modify column '\(old.name)' to '\(new.name)'",
+                isDestructive: old.dataType != new.dataType
+            )
+        }
     }
 
     private func generateDeleteColumn(_ column: EditableColumnDefinition) -> SchemaStatement? {

@@ -326,6 +326,54 @@ extension GlobalStateSuites {
             }
         }
 
+        @Test("Edit > Copy Special's key and link copies take the tree's selection, and dim where a row has none")
+        func menuBarCopies() throws {
+            try TreeOutlineFixture.withClipboard { clipboard in
+                let keys = NSMenuItem(title: "", action: #selector(TreeCopyCommandResponding.copyTreeKeys(_:)), keyEquivalent: "")
+                let paths = NSMenuItem(title: "", action: #selector(TreeCopyCommandResponding.copyTreeKeyPaths(_:)), keyEquivalent: "")
+                let link = NSMenuItem(title: "", action: #selector(TreeCopyCommandResponding.copyTreeLink(_:)), keyEquivalent: "")
+                let harness = try TreeOutlineHarness(json: TreeOutlineFixture.profile)
+                for item in [keys, paths, link] {
+                    #expect(!harness.outline.validateUserInterfaceItem(item))
+                }
+
+                try harness.select("name", "brand")
+                #expect(harness.outline.validateUserInterfaceItem(keys))
+                #expect(harness.outline.validateUserInterfaceItem(paths))
+                #expect(!harness.outline.validateUserInterfaceItem(link))
+                harness.outline.copyTreeKeys(nil)
+                harness.outline.copyTreeKeyPaths(nil)
+
+                try harness.select("site")
+                #expect(harness.outline.validateUserInterfaceItem(link))
+                harness.outline.copyTreeLink(nil)
+
+                #expect(clipboard.writes == ["name\nbrand", "$.name\n$.brand", "https://example.com/docs"])
+            }
+        }
+
+        @Test("View > Expand All and Collapse All reach the focused tree, and dim over a value with nothing to open")
+        func menuBarExpansion() throws {
+            let expand = NSMenuItem(
+                title: "", action: #selector(OutlineExpansionCommandResponding.expandAllRows(_:)), keyEquivalent: ""
+            )
+            let collapse = NSMenuItem(
+                title: "", action: #selector(OutlineExpansionCommandResponding.collapseAllRows(_:)), keyEquivalent: ""
+            )
+            let harness = try TreeOutlineHarness(json: TreeOutlineFixture.profile)
+            #expect(harness.outline.validateUserInterfaceItem(expand))
+            #expect(harness.outline.validateUserInterfaceItem(collapse))
+
+            harness.outline.expandAllRows(nil)
+            harness.outline.collapseAllRows(nil)
+            #expect(harness.expandAllCount == 1)
+            #expect(harness.collapseAllCount == 1)
+
+            let flat = try TreeOutlineHarness(json: #"{"a":1,"b":2}"#)
+            #expect(!flat.outline.validateUserInterfaceItem(expand))
+            #expect(!flat.outline.validateUserInterfaceItem(collapse))
+        }
+
         // MARK: - Expansion
 
         @Test("Closing a row in the outline is reported, and the row stays closed over a reload")

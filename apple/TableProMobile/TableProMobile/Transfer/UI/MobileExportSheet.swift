@@ -6,7 +6,7 @@ struct MobileExportItem: Identifiable {
     let input: MobileExportInput
 }
 
-// Format, scope, options, generate, then the share sheet: the order Numbers follows for Export.
+// Format, scope, options, generate, then share.
 struct MobileExportSheet: View {
     @State private var model: MobileExportModel
     @Environment(\.dismiss) private var dismiss
@@ -25,16 +25,6 @@ struct MobileExportSheet: View {
         .interactiveDismissDisabled(model.isRunning)
         .task { await model.loadObjectsIfNeeded() }
         .onDisappear { model.close() }
-        .sheet(isPresented: sharing, onDismiss: { model.shareEnded() }) {
-            ActivityViewController(items: model.finished?.files ?? [])
-        }
-    }
-
-    private var sharing: Binding<Bool> {
-        Binding(
-            get: { model.phase == .sharing },
-            set: { if !$0 { model.shareEnded() } }
-        )
     }
 
     @ViewBuilder
@@ -45,12 +35,6 @@ struct MobileExportSheet: View {
         case .running(let progress):
             Form {
                 TransferProgressSection(progress: progress)
-            }
-        case .sharing:
-            Form {
-                Section {
-                    Label("Ready to Share", systemImage: "checkmark.circle")
-                }
             }
         case .finished:
             finishedView
@@ -87,7 +71,7 @@ struct MobileExportSheet: View {
         switch model.phase {
         case .configuring:
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+                CancelButton { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Export") { model.start() }
@@ -95,11 +79,11 @@ struct MobileExportSheet: View {
             }
         case .running:
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel", role: .cancel) { model.cancel() }
+                CancelButton { model.cancel() }
             }
-        case .sharing, .finished, .failed, .cancelled:
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+        case .finished, .failed, .cancelled:
+            ToolbarItem(placement: .topBarTrailing) {
+                CloseButton { dismiss() }
             }
         }
     }
@@ -108,7 +92,8 @@ struct MobileExportSheet: View {
 
     private var configuration: some View {
         @Bindable var model = model
-        return Form {
+        // The rows with a control have no circle and still take taps in edit mode; only the objects are picked.
+        return List(selection: Binding(get: { model.selectedObjectIds }, set: { model.selectObjects($0) })) {
             Section {
                 Picker("Format", selection: Binding(get: { model.formatId }, set: { model.selectFormat($0) })) {
                     ForEach(model.formatChoices) { choice in
@@ -124,14 +109,24 @@ struct MobileExportSheet: View {
                     Text(verbatim: ".\(plugin.currentFileExtension)")
                 }
             }
+            .selectionDisabled()
             scopeSection
+                .selectionDisabled()
             if model.scope?.listsObjects == true {
                 ExportObjectsSections(model: model)
             }
             if let plugin = model.plugin {
                 ExportFormatOptionsSection(plugin: plugin)
+                    .selectionDisabled()
             }
         }
+        .listStyle(.insetGrouped)
+        .environment(\.editMode, .constant(picksObjects ? .active : .inactive))
+    }
+
+    // Try Again is a button in a row, so the list goes into edit mode only once there are objects to pick.
+    private var picksObjects: Bool {
+        model.scope?.listsObjects == true && !model.objectGroups.isEmpty
     }
 
     @ViewBuilder
@@ -147,10 +142,7 @@ struct MobileExportSheet: View {
                         Text(verbatim: scope.title).tag(scope.kind)
                     }
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } header: {
-                Text("Export")
+                .pickerStyle(.menu)
             } footer: {
                 if let detail = model.scope?.detail {
                     Text(verbatim: detail)
@@ -171,9 +163,9 @@ struct MobileExportSheet: View {
             if let finished = model.finished {
                 Section {
                     Label {
-                        Text(verbatim: String(
-                            format: String(localized: "%@ rows written."), finished.rowsWritten.formatted()
-                        ))
+                        Text(verbatim: finished.rowsWritten == 1
+                            ? String(localized: "1 row written.")
+                            : String(format: String(localized: "%@ rows written."), finished.rowsWritten.formatted()))
                     } icon: {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(.green)
@@ -183,6 +175,13 @@ struct MobileExportSheet: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
+                }
+                Section {
+                    ShareLink(items: finished.files) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                } footer: {
+                    Text("The file is deleted when you close this.")
                 }
                 if !finished.warnings.isEmpty {
                     Section {
@@ -204,11 +203,6 @@ struct MobileExportSheet: View {
                         ForEach(finished.notes, id: \.self) { note in
                             Text(verbatim: note)
                         }
-                    }
-                }
-                Section {
-                    ShareLink(items: finished.files) {
-                        Label("Share Again", systemImage: "square.and.arrow.up")
                     }
                 }
             }
@@ -245,6 +239,7 @@ private struct ExportObjectsSections: View {
                     Text("Nothing here can be exported in this format.")
                         .foregroundStyle(.secondary)
                 }
+                .selectionDisabled()
             }
             ForEach(groups) { group in
                 Section {
@@ -290,30 +285,17 @@ private struct ExportObjectRowView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Button {
-                model.setSelected(!row.isSelected, for: row.id)
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: row.isSelected ? "checkmark.circle.fill" : "circle")
-                        .imageScale(.large)
-                        .foregroundStyle(row.isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                    Image(systemName: ExportObjectKindLabel.systemImage(for: row.object.kind))
+            Image(systemName: ExportObjectKindLabel.systemImage(for: row.object.kind))
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: row.object.name)
+                if let parent = row.object.parentTable, !parent.isEmpty {
+                    Text(verbatim: parent)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
-                        .frame(width: 20)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: row.object.name)
-                            .foregroundStyle(.primary)
-                        if let parent = row.object.parentTable, !parent.isEmpty {
-                            Text(verbatim: parent)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(row.isSelected ? .isSelected : [])
             Spacer(minLength: 0)
             if row.isSelected, !supportedColumns.isEmpty {
                 optionsMenu

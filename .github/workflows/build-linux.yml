@@ -37,7 +37,7 @@ env:
   CARGO_SHEAR_VERSION: 1.13.4
   LYCHEE_VERSION: 0.24.2
   LYCHEE_SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
-  # The fixtures' Docker Hub images, as the job images below (.claude/rules/ci.md, Writing workflow and lint code).
+  # The fixtures' Docker Hub images, as the job images below (.claude/rules/ci.md, Writing a workflow).
   TABLEPRO_TEST_DOCKER_HUB_MIRROR: mirror.gcr.io
 
 jobs:
@@ -376,7 +376,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.98"
-      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-deny@${{ env.CARGO_DENY_VERSION }},cargo-shear@${{ env.CARGO_SHEAR_VERSION }},cargo-about@${{ env.CARGO_ABOUT_VERSION }}
       - name: Bans, licenses and sources
@@ -522,7 +522,8 @@ jobs:
           flatpak-builder-lint --exceptions --user-exceptions linux/build-aux/flatpak/lint-exceptions.json \
             manifest linux/build-aux/flatpak/app.tablepro.TablePro.Devel.json
 
-  # Each fixture starts its engine's default release (docs/testing.md, Server releases).
+  # Each fixture starts its engine's default release (core/docs/testing.md, Server releases).
+  # No Cargo cache here or in the session job (.claude/rules/ci.md, Writing a workflow).
   integration:
     name: Docker tests (${{ matrix.package }})
     if: ${{ !inputs.docs-only }}
@@ -572,17 +573,8 @@ jobs:
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.98"
-      # Saved from main only: a pull request's cache serves that pull request alone and pushes main's out.
-      # Without the job's id, the nightly's other server releases reuse each package's cache rather than keep a copy.
-      - &docker-cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: .
-          key: ${{ matrix.package }}
-          add-job-id-key: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - &docker-nextest
-        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-nextest@${{ env.CARGO_NEXTEST_VERSION }}
       - &docker-available
@@ -600,7 +592,7 @@ jobs:
           name: junit-${{ matrix.package }}
           path: target/nextest/ci/junit.xml
 
-  # Nightly: each driver's whole suite again on every other release it supports (docs/testing.md, Server releases).
+  # Nightly: each driver's whole suite again on every other release it supports (core/docs/testing.md, Server releases).
   integration-releases:
     name: Docker tests (${{ matrix.package }}, ${{ matrix.release }})
     if: ${{ inputs.extended }}
@@ -662,7 +654,6 @@ jobs:
       - *docker-checkout
       - *docker-system
       - *docker-toolchain
-      - *docker-cache
       - *docker-nextest
       - *docker-available
       - name: Docker tests
@@ -731,12 +722,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.98"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: .
-          key: tablepro-session
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-nextest@${{ env.CARGO_NEXTEST_VERSION }}
       - name: Verify docker is available
@@ -815,7 +801,7 @@ jobs:
       - uses: ./.github/actions/setup-ghostty-vt
         with:
           target: x86_64-unknown-linux-gnu
-      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-nextest@${{ env.CARGO_NEXTEST_VERSION }}
       - name: Verify docker is available

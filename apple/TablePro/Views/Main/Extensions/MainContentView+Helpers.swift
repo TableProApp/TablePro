@@ -15,12 +15,14 @@ extension MainContentView {
         let tabId: UUID
         let table: TableTabIdentity?
         let hasRows: Bool
+        let showsStructure: Bool
         let isInspectorOnScreen: Bool
 
         init(tab: QueryTab, table: TableTabIdentity?, isInspectorOnScreen: Bool) {
             tabId = tab.id
             self.table = table
             hasRows = tab.execution.lastExecutedAt != nil
+            showsStructure = tab.display.resultsViewMode == .structure
             self.isInspectorOnScreen = isInspectorOnScreen
         }
     }
@@ -159,7 +161,7 @@ extension MainContentView {
         }
 
         if rowCount > maxRows {
-            lines.append(String(format: String(localized: "(showing %d of %d rows)"), maxRows, rowCount))
+            lines.append(String.localizedStringWithFormat(String(localized: "(showing %d of %d rows)"), maxRows, rowCount))
         }
 
         return lines.joined(separator: "\n")

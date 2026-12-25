@@ -11,7 +11,7 @@ struct HistoryRowView: View {
             if !entry.wasSuccessful {
                 // A fixed red does not switch with the selection fill, so it follows it through `selectionAwareTint`.
                 Image(systemName: "exclamationmark.circle.fill")
-                    .selectionAwareTint(.red)
+                    .selectionAwareTint(NoticeSeverity.error.tint)
                     .accessibilityLabel(String(localized: "Failed"))
             }
 

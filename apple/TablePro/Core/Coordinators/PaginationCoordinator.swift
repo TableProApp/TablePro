@@ -24,7 +24,7 @@ final class PaginationCoordinator: ObservableObject {
 
     func goToNextPage() {
         guard canSeek, let (tab, _) = parent.tabManager.selectedTabAndIndex, tab.tabType == .table else { return }
-        let loadedRowCount = parent.tabSessionRegistry.tableRows(for: tab.id).rows.count
+        let loadedRowCount = parent.tabSessionRegistry.tableRows(for: tab.id).fetchedRowCount
         guard tab.pagination.canGoToNextPage(loadedRowCount: loadedRowCount) else { return }
         paginateAfterConfirmation(tabId: tab.id, move: .next) { $0.goToNextPage(loadedRowCount: loadedRowCount) }
     }

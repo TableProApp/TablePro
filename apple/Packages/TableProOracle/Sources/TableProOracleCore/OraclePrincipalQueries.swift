@@ -30,6 +30,12 @@ public enum OraclePrincipalQueries {
     public static let dbaProbe = "SELECT 1 FROM \(OracleDictionary.view("DBA_USERS")) WHERE ROWNUM = 1"
     public static let currentUser = "SELECT USER FROM \(OracleDictionary.dual)"
 
+    // Local users and roles belong to one pluggable database. CON_NAME came with multitenant in 12.1; 11g answers
+    // ORA-02003 and holds one database per instance.
+    public static func containerName(release: OracleServerRelease) -> String? {
+        release.major >= 12 ? "SELECT SYS_CONTEXT('USERENV', 'CON_NAME') FROM \(OracleDictionary.dual)" : nil
+    }
+
     // SYSDBA and the like are granted through the password file and never appear in DBA_SYS_PRIVS.
     public static let systemPrivilegeMap = """
         SELECT NAME FROM \(OracleDictionary.view("SYSTEM_PRIVILEGE_MAP"))

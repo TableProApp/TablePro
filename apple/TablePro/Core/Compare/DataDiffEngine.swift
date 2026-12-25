@@ -431,8 +431,8 @@ internal struct DataDiffEngine {
     /// nothing. Both answer with silence, and a comparison that quietly drops differences reads as
     /// two databases that agree.
     private static func vanishedRowsError(count: Int, side: ComparisonSide) -> CompareSyncError {
-        .rowsChangedSinceComparison(String(
-            format: side == .source
+        .rowsChangedSinceComparison(String.localizedStringWithFormat(
+            side == .source
                 ? String(localized: "%d rows could not be read back from the source by key. Compare again.")
                 : String(localized: "%d rows could not be read back from the target by key. Compare again."),
             count

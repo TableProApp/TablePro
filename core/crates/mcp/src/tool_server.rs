@@ -77,7 +77,7 @@ pub async fn dispatch_tool(
 ) -> Result<String, ToolError> {
     match name {
         "list_connections" => connection_tools::list_connections(context, parse(arguments)?).await,
-        "connect" => connection_tools::connect(context, parse(arguments)?).await,
+        "connect" => connection_tools::connect(context, parse(arguments)?, cancel).await,
         "list_databases" => schema_tools::list_databases(context, parse(arguments)?, cancel).await,
         "list_schemas" => schema_tools::list_schemas(context, parse(arguments)?, cancel).await,
         "list_tables" => schema_tools::list_tables(context, parse(arguments)?, cancel).await,

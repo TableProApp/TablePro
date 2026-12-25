@@ -28,7 +28,7 @@ public sealed partial class ShellTests
 
             app.Screenshot("package-first-run");
             app.Find("SettingsButton").AsButton().Invoke();
-            app.Find("SettingsPage");
+            app.ShowSettingsPage("Updates");
             if (!string.IsNullOrEmpty(version))
             {
                 var shown = AppSession.WaitForText(

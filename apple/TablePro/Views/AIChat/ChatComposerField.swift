@@ -17,6 +17,7 @@ struct ChatComposerField: NSViewRepresentable {
     let focusRequest: Int
     let mentionCandidates: (String) -> [MentionCandidate]
     let onSubmit: () -> Void
+    let onCancel: () -> Void
     let onAttach: (ContextItem) -> Void
     let onPasteImageData: (Data, String) -> Void
     let onPasteImageFailed: (String) -> Void
@@ -57,6 +58,7 @@ struct ChatComposerField: NSViewRepresentable {
         var lastFocusRequest = 0
         private var text: Binding<String>
         private var onSubmit: () -> Void = {}
+        private var onCancel: () -> Void = {}
 
         init(text: Binding<String>) {
             self.text = text
@@ -65,6 +67,7 @@ struct ChatComposerField: NSViewRepresentable {
         func refresh(from parent: ChatComposerField) {
             text = parent._text
             onSubmit = parent.onSubmit
+            onCancel = parent.onCancel
             guard let editor = field?.composerEditor else { return }
             editor.mentionCandidates = parent.mentionCandidates
             editor.onAttachMention = parent.onAttach
@@ -81,7 +84,7 @@ struct ChatComposerField: NSViewRepresentable {
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-            Self.handle(commandSelector, in: textView, modifiers: NSApp.currentEvent?.modifierFlags ?? [], submit: onSubmit)
+            Self.handle(commandSelector, in: textView, modifiers: NSApp.currentEvent?.modifierFlags ?? [], submit: onSubmit, cancel: onCancel)
         }
 
         // Return sends; Shift- or Option-Return adds a line. Escape stays out of AppKit's word completion.
@@ -89,7 +92,8 @@ struct ChatComposerField: NSViewRepresentable {
             _ selector: Selector,
             in textView: NSTextView,
             modifiers: NSEvent.ModifierFlags,
-            submit: () -> Void
+            submit: () -> Void,
+            cancel: () -> Void = {}
         ) -> Bool {
             switch selector {
             case #selector(NSResponder.insertNewline(_:)):
@@ -106,7 +110,9 @@ struct ChatComposerField: NSViewRepresentable {
                 return (textView as? ChatComposerFieldEditor)?.attachFirstMention() ?? false
             // Escape is AppKit's completion key: over an @ it opens the list, elsewhere it stays out of word completion.
             case #selector(NSResponder.cancelOperation(_:)):
-                return (textView as? ChatComposerFieldEditor)?.currentMention == nil
+                guard (textView as? ChatComposerFieldEditor)?.currentMention == nil else { return false }
+                cancel()
+                return true
             default:
                 return false
             }

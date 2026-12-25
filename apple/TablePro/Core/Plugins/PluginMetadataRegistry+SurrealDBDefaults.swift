@@ -37,6 +37,7 @@ extension PluginMetadataRegistry {
                     supportsDropSchema: true,
                     supportsOpportunisticTLS: false,
                     exactRowCountIsFullScan: true,
+                    regexFilters: .driver,
                     // The statements that make, change and remove records (SurrealQL statements reference, 2.x and 3.x).
                     // CREATE makes records only: `CREATE TABLE` does not parse.
                     dataCommands: ["CREATE", "INSERT", "UPDATE", "UPSERT", "DELETE", "RELATE"]

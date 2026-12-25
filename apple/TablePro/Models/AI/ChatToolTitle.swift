@@ -9,6 +9,11 @@ import TableProSQLGrammar
 
 // A tool card says what the call does; the wire name stays in the card's disclosure and in help.
 internal enum ChatToolTitle {
+    // What the tool does whatever it is given, for a choice that covers every call to it.
+    internal static func title(forTool name: String) -> String {
+        title(forTool: name, input: .null)
+    }
+
     internal static func title(forTool name: String, input: JsonValue) -> String {
         let table = stringArgument("table", in: input)
         switch name {

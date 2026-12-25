@@ -81,7 +81,7 @@ struct CompareWindowThemeTests {
     func resultsBarDropsItsMaterial() throws {
         let (session, suite) = try makeSession()
         defer { withExtendedLifetime(suite) {} }
-        let view = CompareResultsView(session: session, onCompare: {})
+        let view = CompareResultsView(session: session, actions: CompareResultsActions())
         let bar = CGPoint(x: 0.005, y: 0.01)
         try ThemeTestFixture.adopting(.builtIn, appearance: .dark) {
             let native = try ThemeTestFixture.filled(.bar, colorScheme: .dark)

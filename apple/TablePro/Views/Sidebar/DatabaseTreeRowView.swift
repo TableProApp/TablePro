@@ -19,7 +19,7 @@ enum DatabaseTreeRowLabel {
         let row = String(format: String(localized: "%@: %@"), String(localized: "Folder"), name)
         let count = memberCount == 1
             ? String(localized: "1 item")
-            : String(format: String(localized: "%lld items"), memberCount)
+            : String.localizedStringWithFormat(String(localized: "%lld items"), memberCount)
         return row + ", " + count
     }
 }
@@ -331,7 +331,7 @@ struct DatabaseTreeRowView: View {
         case .loading:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text(String(localized: "Loading\u{2026}"))
+                Text(String(localized: "Loading items…"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

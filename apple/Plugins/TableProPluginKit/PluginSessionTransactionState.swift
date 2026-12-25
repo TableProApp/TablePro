@@ -41,3 +41,7 @@ public enum PluginSessionTransactionState: Sendable, Equatable {
     /// The driver cannot tell. Either it has no way to ask, or the read failed.
     case unknown
 }
+
+public extension PluginDatabaseDriver {
+    func sessionTransactionState() async -> PluginSessionTransactionState { .unknown }
+}

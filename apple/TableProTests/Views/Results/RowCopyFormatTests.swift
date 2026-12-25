@@ -173,7 +173,7 @@ extension GlobalStateSuites {
             await controller.waitForPendingWork()
             clipboard.writeCsv(
                 "city,name\n\"Oslo, NO\",Bob\n",
-                gridRows: GridRowsClipboardPayload(columns: ["city", "name"], rows: [[.text("Oslo, NO"), .text("Bob")]])
+                lazyGridRows: { GridRowsClipboardPayload(columns: ["city", "name"], rows: [[.text("Oslo, NO"), .text("Bob")]]) }
             )
             let adapter = DataFileGridAdapter(model: DataGridModel())
             adapter.controller = controller
@@ -199,25 +199,139 @@ extension GlobalStateSuites {
             #expect(DataFilePasteParser.rows(from: hidden, into: ["name", "city"]) == [["", "Lima"]])
         }
 
-        @Test("A formatted copy past the row cap stops there, in the text and the paste payload alike")
-        func formattedCopyStopsAtTheCap() throws {
+        @Test("Every format copies the whole selection, however long", arguments: RowCopyFormat.allCases)
+        func formattedCopyTakesEveryRow(format: RowCopyFormat) async throws {
             let clipboard = try #require(RecordingClipboard.current)
-            let cap = RowOperationsManager.maxClipboardRows
-            let rowCount = cap + 2
-            let rows = TableRows.from(
-                queryRows: (0..<rowCount).map { [.text("\($0)"), .text("v\($0)")] },
-                columns: ["id", "value"],
-                columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")]
-            )
-            let grid = CommandGrid(rows)
+            let rowCount = 50_002
+            let grid = Self.longGrid(rowCount: rowCount)
             grid.selectRows(0...(rowCount - 1))
 
-            grid.controller.copyRowsAsCsv(nil)
+            grid.commands.copyRows(.current(grid.model.selection), as: format)
+            await GridRowsCopy.drainForTesting()
 
-            let lines = clipboard.text?.split(separator: "\n") ?? []
-            #expect(lines.count == cap)
-            #expect(lines.last == "\(cap - 1),v\(cap - 1)")
-            #expect(clipboard.gridRows?.rows.count == cap)
+            #expect(clipboard.text?.components(separatedBy: "MARK").count == rowCount + 1)
+            #expect(clipboard.text?.contains("MARK\(rowCount - 1)") == true)
+            #expect(clipboard.gridRows?.rows.count == rowCount)
+        }
+
+        @Test("An IN list holds every selected row's value")
+        func inClauseTakesEveryRow() async throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            let rowCount = 50_002
+            let grid = Self.longGrid(rowCount: rowCount)
+            grid.selectRows(0...(rowCount - 1), activeColumn: 1)
+
+            grid.commands.copyRowsAsInClause(.current(grid.model.selection))
+            await GridRowsCopy.drainForTesting()
+
+            #expect(clipboard.text?.components(separatedBy: "MARK").count == rowCount + 1)
+        }
+
+        @Test("A long column's values take the clipboard at once and all arrive")
+        func columnCopyTakesEveryRow() async throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            clipboard.writeText("copied before")
+            let rowCount = 3_000
+            let grid = Self.longGrid(rowCount: rowCount)
+
+            grid.commands.copyColumnValues(try #require(grid.model.columns.column(at: 1)))
+            #expect(clipboard.text == nil)
+            await GridRowsCopy.drainForTesting()
+
+            #expect(clipboard.text?.components(separatedBy: "\n").count == rowCount)
+        }
+
+        @Test("A long copy still being written gives way to one made after it")
+        func laterCopyWins() async throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            let grid = Self.longGrid(rowCount: 50_002)
+            grid.selectRows(0...50_001)
+            grid.commands.copyRows(.current(grid.model.selection), as: .csv)
+
+            grid.selectRows(0...0)
+            grid.commands.copyRows(.current(grid.model.selection), as: .csv)
+            await GridRowsCopy.drainForTesting()
+
+            #expect(clipboard.text == "0,MARK0\n")
+        }
+
+        @Test("While a long copy is being written, the clipboard no longer holds what was copied before it")
+        func longCopyTakesTheClipboardAtOnce() async throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            clipboard.writeText("copied before")
+            let source = Self.longGrid(rowCount: 3_000)
+            source.select(rows: 0...2_999, columns: 1...1)
+            let target = CommandGrid(
+                TableRows.from(
+                    queryRows: [[.text("a"), .text("b"), .text("c")]],
+                    columns: ["x", "y", "z"],
+                    columnTypes: Array(repeating: .text(rawType: nil), count: 3)
+                ),
+                configuration: CommandGrid.editable()
+            )
+            target.selectCell(0, 1)
+            let scope = DataGridCommandScope.current(target.model.selection)
+
+            source.commands.copy(.current(source.model.selection))
+            #expect(clipboard.text == nil)
+            #expect(!clipboard.hasText)
+            #expect(!target.commands.canPaste(scope))
+            target.commands.paste(scope)
+            #expect(target.owner.commits.isEmpty)
+
+            await GridRowsCopy.drainForTesting()
+            #expect(target.commands.canPaste(scope))
+            target.commands.paste(scope)
+            #expect(target.owner.staged(0, 1)?.value == .text("MARK0"))
+        }
+
+        @Test("A copy made in another app during a long one can be pasted at once")
+        func pasteTakesACopyFromElsewhere() async throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            let grid = Self.longGrid(rowCount: 3_000)
+            grid.selectRows(0...2_999)
+            grid.commands.copyRows(.current(grid.model.selection), as: .csv)
+            #expect(clipboard.text == nil)
+
+            clipboard.writeText("copied since")
+            await GridRowsCopy.drainForTesting()
+
+            #expect(clipboard.text == "copied since")
+        }
+
+        @Test("A long copy that ends up with nothing to copy leaves the clipboard empty, not holding the content before it")
+        func longCopyWithNoContentLeavesNothing() async throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            clipboard.writeText("copied before")
+
+            GridRowsCopy.write(
+                rowCount: GridRowsCopy.inlineRowLimit + 1,
+                building: { String?.none },
+                commit: { ClipboardService.shared.writeText($0) }
+            )
+            await GridRowsCopy.drainForTesting()
+
+            #expect(clipboard.text == nil)
+        }
+
+        @Test("A short copy with nothing to copy leaves the clipboard as it was")
+        func shortCopyWithNoContentKeepsTheClipboard() throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            clipboard.writeText("copied before")
+
+            GridRowsCopy.write(
+                rowCount: 1, building: { String?.none }, commit: { ClipboardService.shared.writeText($0) }
+            )
+
+            #expect(clipboard.text == "copied before")
+        }
+
+        private static func longGrid(rowCount: Int) -> CommandGrid {
+            CommandGrid(TableRows.from(
+                queryRows: (0..<rowCount).map { [.text("\($0)"), .text("MARK\($0)")] },
+                columns: ["id", "value"],
+                columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")]
+            ))
         }
 
         // MARK: - Copy Cell Value

@@ -56,14 +56,6 @@ jobs:
       - name: Generate the Xcode project
         run: scripts/generate-project.sh ios
 
-      - name: Restore Swift package checkouts
-        id: spm
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.spm-cache-ios
-          key: spm-ios-${{ runner.os }}-${{ hashFiles('apple/TableProMobile/TableProMobile.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: spm-ios-${{ runner.os }}-
-
       # Built for no device, so the simulator is picked after the build. The prebuilt iOS libraries have arm64
       # simulator slices only, and a generic destination builds every architecture.
       - name: Build for testing
@@ -94,20 +86,7 @@ jobs:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |
           set -o pipefail
-          xcodebuild test-without-building \
-            -project TableProMobile/TableProMobile.xcodeproj -scheme TableProMobile \
-            -destination "id=$UDID" -only-testing:TableProMobileTests \
-            -parallel-testing-enabled NO -clonedSourcePackagesDirPath ~/.spm-cache-ios \
-            -skipPackagePluginValidation -resultBundlePath iOS.xcresult \
-            | xcbeautify --renderer github-actions
-
-      # Saved by a push or the nightly only: a cache saved on a pull request ref is visible to it alone.
-      - name: Save Swift package checkouts
-        if: (github.event_name == 'push' || github.event_name == 'schedule') && steps.tests.outcome == 'success' && steps.spm.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.spm-cache-ios
-          key: ${{ steps.spm.outputs.cache-primary-key }}
+          PYTHONUNBUFFERED=1 python3 scripts/ci/run-ios-tests.py "$UDID" | xcbeautify --renderer github-actions
 
       # Only Xcode adds a new string to the catalog. A command-line build extracts it and moves on.
       # The widget extension has its own catalog.

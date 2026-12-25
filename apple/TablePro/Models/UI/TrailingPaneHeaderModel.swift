@@ -9,6 +9,8 @@ import Foundation
 internal enum TrailingPaneMenuSection: Hashable {
     // Copy Visible, the expansion commands and Always Expand Foreign Keys act on the JSON rendering alone.
     case jsonReading
+    // Copy Node Details and Copy Operation, for the step the inspector shows.
+    case queryPlanStep
     case conversations
     // Kept apart from the conversations because it deletes.
     case clearRecents
@@ -27,11 +29,14 @@ internal struct TrailingPaneHeaderModel: Equatable {
         surface: TrailingPaneSurface,
         isAIEnabled: Bool,
         inspectorRendering: InspectorViewMode? = nil,
+        showsQueryPlan: Bool = false,
         hasContent: Bool = true
     ) {
         self.surface = surface
         self.segments = TrailingPaneSurfaceResolver.selectable(isAIEnabled: isAIEnabled)
-        self.menuSections = hasContent ? Self.sections(for: surface, inspectorRendering: inspectorRendering) : []
+        self.menuSections = hasContent
+            ? Self.sections(for: surface, inspectorRendering: inspectorRendering, showsQueryPlan: showsQueryPlan)
+            : []
     }
 
     // A single segment is a control with nothing to choose, so the header names the surface instead.
@@ -53,9 +58,12 @@ internal struct TrailingPaneHeaderModel: Equatable {
 
     private static func sections(
         for surface: TrailingPaneSurface,
-        inspectorRendering: InspectorViewMode?
+        inspectorRendering: InspectorViewMode?,
+        showsQueryPlan: Bool
     ) -> [TrailingPaneMenuSection] {
         switch surface {
+        case .inspector where showsQueryPlan:
+            [.queryPlanStep]
         case .inspector:
             inspectorRendering == .json ? [.jsonReading] : []
         case .assistant:

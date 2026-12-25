@@ -5,8 +5,8 @@ using Microsoft.UI.Xaml.Controls;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.DataGrid;
+using TablePro.Graphics;
 using TablePro.Interop;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 
 namespace TablePro.App.Views;
@@ -29,6 +29,8 @@ internal sealed partial class DetailsPane : UserControl
     private bool _refreshQueued;
     private int _infoReads;
     private TextBlock? _rowStatus;
+    private readonly Grid _root = new() { Style = (Style)Application.Current.Resources["PaneDividerStyle"] };
+    private bool? _beside;
 
     // Longer values open read only and whole in View value: a wrapping TextBox lays out every character it holds.
     private const int FieldCharacters = 10_000;
@@ -38,7 +40,6 @@ internal sealed partial class DetailsPane : UserControl
         _model = model;
         _grid = grid;
         _refusalText = refusalText;
-        Width = 320;
         AutomationProperties.SetAutomationId(this, "DetailsPane");
         AutomationProperties.SetName(this, Strings.Get("DetailsPaneName"));
         _rowItem.Text = Strings.Get("DetailsRowView");
@@ -50,13 +51,12 @@ internal sealed partial class DetailsPane : UserControl
         _views.Items.Add(_tableItem);
         _views.SelectionChanged += (_, _) => ShowView();
         _scroller.Content = _rowPanel;
-        var root = new Grid { Style = (Style)Application.Current.Resources["PaneDividerStyle"] };
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow(_scroller, 1);
-        root.Children.Add(_views);
-        root.Children.Add(_scroller);
-        Content = root;
+        _root.Children.Add(_views);
+        _root.Children.Add(_scroller);
+        Content = _root;
         grid.FocusedCellChanged += (_, _) => QueueRefresh();
         model.StateChanged += (_, _) => QueueRefresh();
         model.ShownRowsChanged += (_, _) => QueueRefresh(rowsChanged: true);
@@ -91,6 +91,21 @@ internal sealed partial class DetailsPane : UserControl
 
         _shownRow = -1;
         QueueRefresh();
+    }
+
+    // Beside the grid at its own width, or below it across the tab.
+    public void Place(bool beside)
+    {
+        if (_beside == beside)
+        {
+            return;
+        }
+
+        _beside = beside;
+        Width = beside ? AdaptiveLayout.DetailsWidth : double.NaN;
+        _root.BorderThickness = beside ? new Thickness(1, 0, 0, 0) : new Thickness(0, 1, 0, 0);
+        // The other shape shows other fields, so the one being typed in is brought back into view.
+        _entries.FirstOrDefault(entry => entry.Box.FocusState != FocusState.Unfocused)?.Box.StartBringIntoView();
     }
 
     public void Show()
@@ -137,7 +152,7 @@ internal sealed partial class DetailsPane : UserControl
         }
 
         _refreshQueued = true;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueueUi(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             _refreshQueued = false;
             RefreshRow();
@@ -213,9 +228,19 @@ internal sealed partial class DetailsPane : UserControl
             Text = field.Name,
             Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
             TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
         };
-        var type = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        CutText.SetTip(name, field.Name);
+        var type = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+        };
+        var title = new Grid { ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Left };
+        title.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        title.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(type, 1);
         title.Children.Add(name);
         title.Children.Add(type);
 
@@ -275,7 +300,9 @@ internal sealed partial class DetailsPane : UserControl
             VerticalAlignment = VerticalAlignment.Top,
             Flyout = FieldMenu(entry),
         };
-        AutomationProperties.SetName(more, Strings.Format("DetailsFieldMenu", field.Name));
+        var moreName = Strings.Format("DetailsFieldMenu", field.Name);
+        AutomationProperties.SetName(more, moreName);
+        ToolTipService.SetToolTip(more, moreName);
         AutomationProperties.SetAutomationId(more, "DetailsFieldMenu_" + id);
         var line = new Grid { ColumnSpacing = 4 };
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -287,6 +314,8 @@ internal sealed partial class DetailsPane : UserControl
         var view = new StackPanel { Spacing = 4 };
         view.Children.Add(title);
         view.Children.Add(line);
+        // An enum's type lists its values, which would leave the name no room.
+        view.SizeChanged += (_, e) => type.MaxWidth = e.NewSize.Width / 2;
         return view;
     }
 
@@ -296,6 +325,7 @@ internal sealed partial class DetailsPane : UserControl
         var edited = _model.Edits is { } edits && !edits.IsAdded(entry.Row)
             && edits.GetCell(entry.Row, entry.Field.Column) is not null;
         entry.Type.Text = edited ? Strings.Format("DetailsTypeEdited", entry.Field.TypeName) : entry.Field.TypeName;
+        CutText.SetTip(entry.Type, entry.Type.Text);
         entry.Type.Style = (Style)Application.Current.Resources[
             edited ? "AccentCaptionTextBlockStyle" : "SecondaryCaptionTextBlockStyle"];
     }
@@ -348,13 +378,7 @@ internal sealed partial class DetailsPane : UserControl
 
         menu.Items.Add(new MenuFlyoutSeparator());
         var copy = new MenuFlyoutItem { Text = Strings.Get("DetailsCopyValue"), Icon = new SymbolIcon(Symbol.Copy) };
-        copy.Click += (_, _) =>
-        {
-            var package = new DataPackage();
-            package.SetText(entry.Shown ?? string.Empty);
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
-        };
+        copy.Click += (_, _) => AppClipboard.Copy(entry.Shown ?? string.Empty, menu.Target ?? this);
         menu.Items.Add(copy);
         menu.Opening += (_, _) =>
         {

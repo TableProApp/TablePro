@@ -52,7 +52,7 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
 
     func streamExportRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         if object.rowScope.isUnrestricted, let documents = catalog.streamExportRows(for: object) {
-            return unreadableText.counting(documents, table: UnreadableTextTally.tableName(of: object))
+            return unreadableText.counting(documents, of: object)
         }
         return streamQueriedRows(for: object, from: nil)
     }
@@ -87,7 +87,7 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         }
         return unreadableText.counting(
             PluginExportStreamElement.wrapping(rows.exportRows(query: query, readOnly: readOnly)),
-            table: UnreadableTextTally.tableName(of: object)
+            of: object
         )
     }
 
@@ -104,7 +104,8 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
                 object.name
             ))
         }
-        let projection = scope.columns.isEmpty ? "*" : scope.columns.map { catalog.quoteIdentifier($0) }.joined(separator: ", ")
+        let columns = scope.columns.isEmpty ? ["*"] : scope.columns.map { catalog.quoteIdentifier($0) }
+        let projection = (columns + object.addedSelectItems).joined(separator: ", ")
         var sql = "SELECT \(projection) FROM \(source?.from ?? qualifiedName(of: object))"
         let conditions = [source?.condition, scope.sanitizedFilter.isEmpty ? nil : scope.sanitizedFilter].compactMap { $0 }
         if conditions.count > 1 {
@@ -202,6 +203,10 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
 
     func fetchObjectDDL(_ object: PluginExportTable) async throws -> String {
         try await catalog.fetchObjectDDL(object)
+    }
+
+    func fetchSequence(_ object: PluginExportTable) async throws -> PluginSequenceInfo? {
+        try await catalog.fetchSequence(object)
     }
 
     func scriptText(for ddl: String) -> String {

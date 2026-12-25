@@ -64,7 +64,7 @@ for source in "$SSH"/*.swift "$SSH"/Auth/*.swift; do
     esac
 done
 APP_SOURCES+=(
-    "$ROOT/TablePro/Core/Database/ConnectionDeadline.swift"
+    "$ROOT/TablePro/Core/Database/Session/ConnectionDeadline.swift"
     "$ROOT/TablePro/Core/Diagnostics/LogRedaction.swift"
     "$ROOT/TablePro/Core/Transport/TransportActivityRegistry.swift"
     "$ROOT/TablePro/Core/Transport/TransportByteCounter.swift"

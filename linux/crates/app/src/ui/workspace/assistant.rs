@@ -48,7 +48,7 @@ pub(super) fn access(
 }
 
 /// The session's pane, bound once to its tabs and its access.
-pub(super) fn install(parts: &WorkspaceTabParts, input: &WorkspaceSender) -> AssistantColumn {
+pub(super) fn install(key: &SessionKey, parts: &WorkspaceTabParts, input: &WorkspaceSender) -> AssistantColumn {
     let access = parts.assistant.clone();
     let (tabs, index, view) = (
         parts.workspace_tabs.clone(),
@@ -60,6 +60,7 @@ pub(super) fn install(parts: &WorkspaceTabParts, input: &WorkspaceSender) -> Ass
         access.follow_front(move || active_editor_home(&tabs, &index, &view));
     }
     let pane: AssistantPane = glib::Object::new();
+    pane.set_connection(key);
     pane.bind(PaneHooks {
         access: access.clone(),
         editor_text: Rc::new(move || active_editor_text(&tabs, &index, &view)),

@@ -104,6 +104,14 @@ internal struct TransferStopPolicy: Equatable, Sendable {
         }
     }
 
+    // A question about cancelling cannot also be left with Cancel.
+    internal var dismissButton: String {
+        switch action {
+        case .cancel: return String(localized: "Continue")
+        case .stop: return String(localized: "Cancel")
+        }
+    }
+
     internal var stoppingTitle: String {
         switch action {
         case .cancel: return String(localized: "Cancelling…")

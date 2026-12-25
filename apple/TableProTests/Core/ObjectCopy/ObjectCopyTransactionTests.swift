@@ -184,7 +184,11 @@ struct ObjectCopyTransactionTests {
     }
 
     private func dataStep(
-        _ table: String, clears: Bool = false, keyChecks: [ObjectCopyKeyCheck] = [], rollsBack: Bool = true
+        _ table: String,
+        clears: Bool = false,
+        keyChecks: [ObjectCopyKeyCheck] = [],
+        rollsBack: Bool = true,
+        restarts: Bool = false
     ) -> ObjectCopyTableStep {
         ObjectCopyTableStep(
             selection: ObjectCopySelection(kind: .table, name: table, schema: nil),
@@ -204,9 +208,14 @@ struct ObjectCopyTransactionTests {
             copiesIdentityColumn: false,
             note: nil,
             keyChecks: keyChecks,
-            rollsBack: rollsBack
+            rollsBack: rollsBack,
+            identityRestartStatements: restarts
+                ? [SyncStatement(sql: Self.restart(table), objectName: table, summary: "restart")]
+                : []
         )
     }
+
+    private static func restart(_ table: String) -> String { "RESTART \(table)" }
 
     private func dataPlan(
         _ steps: [ObjectCopyTableStep],
@@ -480,6 +489,149 @@ struct ObjectCopyTransactionTests {
         ])
     }
 
+    // MARK: - After the rows
+
+    /// After the commit, a role that may write keys but not move the sequence left them ahead of it.
+    @Test("Under Stop and roll back the identity restarts run inside the rows' transaction")
+    func restartsRunBeforeTheRowsCommit() async throws {
+        let log = CopyEventLog()
+
+        _ = try await run(
+            dataPlan([dataStep("orders", restarts: true)]),
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver("target", log: log)
+        )
+
+        #expect(log.events == [
+            "target begin",
+            "target open relaxedForeignKeys",
+            "source SELECT id FROM orders",
+            "target insert",
+            "target close relaxedForeignKeys",
+            "target \(Self.restart("orders"))",
+            "target commit",
+        ])
+    }
+
+    @Test("A restart the target refuses takes the rows back with it")
+    func refusedRestartRollsTheRowsBack() async throws {
+        let log = CopyEventLog()
+
+        let result = try await run(
+            dataPlan([dataStep("orders", restarts: true)]),
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver("target", log: log, failing: [Self.restart("orders")])
+        )
+
+        #expect(result.rowsCopied == 0)
+        #expect(result.failures.count == 1)
+        #expect(log.events.last == "target rollback")
+        #expect(log.events.filter { $0 == "target \(Self.restart("orders"))" }.count == 1)
+    }
+
+    /// A table that kept copied keys still hands them out next unless its identity moves past them.
+    @Test("A later table's failure still restarts the identity of a table whose rows were kept, not its own")
+    func failedRunStillRestartsKeptTables() async throws {
+        let log = CopyEventLog()
+
+        let result = try await run(
+            dataPlan(
+                [dataStep("orders", restarts: true), dataStep("lines", restarts: true)], errorHandling: .stopAndCommit
+            ),
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver("target", log: log, failsInsertsAfter: 1)
+        )
+
+        #expect(result.failures.count == 1)
+        #expect(log.events.last == "target \(Self.restart("orders"))")
+        #expect(!log.events.contains("target \(Self.restart("lines"))"))
+    }
+
+    @Test("A stopped run restarts the identity of a table whose rows were kept, and no table it never reached")
+    func stoppedRunStillRestartsKeptTables() async throws {
+        let log = CopyEventLog()
+
+        let result = try await Task {
+            try await run(
+                dataPlan(
+                    [dataStep("orders", restarts: true), dataStep("lines", restarts: true)],
+                    errorHandling: .stopAndCommit
+                ),
+                source: RecordingCopyDriver("source", log: log),
+                target: RecordingCopyDriver("target", log: log, cancelsOnInsert: true)
+            )
+        }.value
+
+        #expect(result.cancelled)
+        #expect(log.events.last == "target \(Self.restart("orders"))")
+        #expect(!log.events.contains("target \(Self.restart("lines"))"))
+    }
+
+    private func createdStep(_ table: String, drops: Bool = false, indexed: Bool = false) -> ObjectCopyTableStep {
+        let create = [SyncStatement(sql: "CREATE TABLE \(table)", objectName: table, summary: "create")]
+        let index = [SyncStatement(sql: "CREATE INDEX \(table)_id", objectName: table, summary: "index")]
+        return ObjectCopyTableStep(
+            selection: ObjectCopySelection(kind: .table, name: table, schema: nil),
+            dropStatements: drops ? [SyncStatement(sql: "DROP TABLE \(table)", objectName: table, summary: "drop")] : [],
+            sequenceStatements: [],
+            createStatements: indexed ? create + index : create,
+            truncateStatements: [],
+            columns: ["id"],
+            primaryKeyColumns: ["id"],
+            sourceQuery: "SELECT id FROM \(table)",
+            targetTable: table,
+            targetSchema: nil,
+            estimatedRows: nil,
+            copiesData: true,
+            copiesIdentityColumn: false,
+            note: nil,
+            identityRestartStatements: [SyncStatement(sql: Self.restart(table), objectName: table, summary: "restart")]
+        )
+    }
+
+    private func runStoppedStructure(_ steps: [ObjectCopyTableStep], failing: Set<String>) async throws -> [String] {
+        let log = CopyEventLog()
+        let plan = ObjectCopyPlan(
+            request: request(steps.map(\.selection), content: .structureAndData, errorHandling: .stopAndCommit),
+            createsDatabase: false,
+            tableSteps: steps,
+            definitionSteps: [],
+            keysInside: ObjectCopyKeysInside(created: false, rows: false)
+        )
+        let result = try await run(
+            plan, source: RecordingCopyDriver("source", log: log), target: RecordingCopyDriver("target", log: log, failing: failing)
+        )
+        #expect(result.failures.count == 1)
+        #expect(!log.events.contains("target insert"))
+        return log.events
+    }
+
+    // Oracle commits each CREATE, so a table made BY DEFAULT ON NULL for an ALWAYS identity stays so unless repaired.
+    @Test("A structure phase that stops still repairs the identity of each table it created, and copies no rows")
+    func stoppedStructureRepairsCreatedTables() async throws {
+        let events = try await runStoppedStructure(
+            [createdStep("orders"), createdStep("lines")], failing: ["CREATE TABLE lines"]
+        )
+
+        #expect(events.last == "target \(Self.restart("orders"))")
+        #expect(!events.contains("target \(Self.restart("lines"))"))
+    }
+
+    @Test("A table whose index fails after its CREATE is still repaired")
+    func failedIndexStillRepairsTheTable() async throws {
+        let events = try await runStoppedStructure([createdStep("orders", indexed: true)], failing: ["CREATE INDEX orders_id"])
+
+        #expect(events.last == "target \(Self.restart("orders"))")
+    }
+
+    @Test("A replaced table whose CREATE fails after its DROP gets no repair")
+    func droppedTableIsNotRepaired() async throws {
+        let events = try await runStoppedStructure([createdStep("orders", drops: true)], failing: ["CREATE TABLE orders"])
+
+        #expect(events.contains("target DROP TABLE orders"))
+        #expect(!events.contains("target \(Self.restart("orders"))"))
+    }
+
     /// PostgreSQL commits an aborted transaction as a ROLLBACK, so a table wrapped in one lost
     /// every batch written ahead of its failure.
     @Test("Stop and keep what ran commits each batch with the checks on, and counts what a failure kept")
@@ -751,5 +903,105 @@ struct ObjectCopyTransactionTests {
             "source SELECT id FROM estates",
             "target insert",
         ])
+    }
+
+    private func trigger(on table: String) -> ObjectCopyDefinitionStep {
+        ObjectCopyDefinitionStep(
+            selection: ObjectCopySelection(kind: .trigger, name: "\(table)_audit", schema: nil, owner: table),
+            dropStatements: [],
+            createStatements: [SyncStatement(sql: "CREATE TRIGGER \(table)_audit", objectName: table, summary: "trigger")]
+        )
+    }
+
+    /// A CREATE the server refuses because it already holds a table it takes for that name, `orders` beside
+    /// `Orders` on SQLite, would send the rows into that table. A failed index leaves its table in place.
+    @Test("Under Skip and continue a table whose CREATE failed gets no rows, restart or trigger, and one whose index failed does")
+    func failedCreateGetsNoRows() async throws {
+        let log = CopyEventLog()
+        let steps = [createdStep("orders"), createdStep("lines", indexed: true)]
+        let plan = ObjectCopyPlan(
+            request: request(steps.map(\.selection), content: .structureAndData, errorHandling: .skipAndContinue),
+            createsDatabase: false,
+            tableSteps: steps,
+            definitionSteps: [trigger(on: "orders"), trigger(on: "lines")],
+            keysInside: ObjectCopyKeysInside(created: false, rows: false)
+        )
+
+        let result = try await run(
+            plan,
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver("target", log: log, failing: ["CREATE TABLE orders", "CREATE INDEX lines_id"])
+        )
+
+        let events = log.events
+        #expect(!events.contains("source SELECT id FROM orders"))
+        #expect(!events.contains("target \(Self.restart("orders"))"))
+        #expect(!events.contains("target CREATE TRIGGER orders_audit"))
+        #expect(events.contains("source SELECT id FROM lines"))
+        #expect(events.contains("target \(Self.restart("lines"))"))
+        #expect(events.contains("target CREATE TRIGGER lines_audit"))
+        #expect(result.rowsCopied == 1)
+        #expect(Set(result.failures.map { $0.outcome.selection.name }) == ["orders", "lines", "orders_audit"])
+    }
+
+    @Test("Only a trigger on the failed table's own spelling is left out, not one on a case-distinct table")
+    func exactOwnerFollowsTheFailedTable() {
+        let steps = [createdStep("Orders"), createdStep("lines")]
+        let onLower = ObjectCopyDefinitionStep(
+            selection: ObjectCopySelection(kind: .trigger, name: "audit", schema: nil, owner: "orders"),
+            dropStatements: [],
+            createStatements: [SyncStatement(sql: "CREATE TRIGGER audit", objectName: "orders", summary: "trigger")]
+        )
+        let plan = ObjectCopyPlan(
+            request: request(steps.map(\.selection), content: .structureAndData, errorHandling: .skipAndContinue),
+            createsDatabase: false,
+            tableSteps: steps,
+            definitionSteps: [onLower, trigger(on: "Orders"), trigger(on: "lines")]
+        )
+
+        let orphaned = plan.triggers(onTables: plan.uncreatedTables(created: [steps[1].id]))
+
+        #expect(orphaned.map { $0.selection.name } == ["Orders_audit"])
+    }
+
+    /// DuckDB writes the sequence an auto-increment column defaults from ahead of the CREATE TABLE.
+    @Test("A sequence that runs before a failed CREATE TABLE does not count the table as created")
+    func sequenceBeforeFailedCreateIsNotTheTable() async throws {
+        let log = CopyEventLog()
+        let step = ObjectCopyTableStep(
+            selection: ObjectCopySelection(kind: .table, name: "orders", schema: nil),
+            dropStatements: [],
+            sequenceStatements: [],
+            createStatements: [
+                SyncStatement(sql: "CREATE SEQUENCE orders_id_seq", objectName: "orders", summary: "sequence"),
+                SyncStatement(sql: "CREATE TABLE orders", objectName: "orders", summary: "create"),
+            ],
+            truncateStatements: [],
+            columns: ["id"],
+            primaryKeyColumns: ["id"],
+            sourceQuery: "SELECT id FROM orders",
+            targetTable: "orders",
+            targetSchema: nil,
+            estimatedRows: nil,
+            copiesData: true,
+            copiesIdentityColumn: false,
+            note: nil
+        )
+        let plan = ObjectCopyPlan(
+            request: request([step.selection], content: .structureAndData, errorHandling: .skipAndContinue),
+            createsDatabase: false,
+            tableSteps: [step],
+            definitionSteps: [],
+            keysInside: ObjectCopyKeysInside(created: false, rows: false)
+        )
+
+        _ = try await run(
+            plan,
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver("target", log: log, failing: ["CREATE TABLE orders"])
+        )
+
+        #expect(log.events.contains("target CREATE SEQUENCE orders_id_seq"))
+        #expect(!log.events.contains("source SELECT id FROM orders"))
     }
 }

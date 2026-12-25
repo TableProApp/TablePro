@@ -44,7 +44,7 @@ enum FileMenuBuilder {
             ),
             MenuItemFactory.item(.newTab, action: #selector(MainSplitViewController.newEditorTab(_:)), keyboard: keyboard),
             MenuItemFactory.item(
-                String(localized: "Open in New Query Tab"),
+                String(localized: "Open in New Tab"),
                 action: #selector(MainSplitViewController.openShownCodeInNewQueryTab(_:))
             ),
             MenuItemFactory.item(
@@ -89,8 +89,9 @@ enum FileMenuBuilder {
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Close Connection"),
-                action: #selector(MainSplitViewController.closeConnection(_:))
+                .closeConnection,
+                action: #selector(MainSplitViewController.closeConnection(_:)),
+                keyboard: keyboard
             ),
             MenuItemFactory.item(
                 .reopenClosedTab,

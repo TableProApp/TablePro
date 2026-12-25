@@ -110,11 +110,11 @@ extension DataGridCommands {
         case (1, let column?):
             return String(format: String(localized: "1 cell in “%@”"), column)
         case (let count, let column?):
-            return String(format: String(localized: "%1$lld cells in “%2$@”"), Int64(count), column)
+            return String.localizedStringWithFormat(String(localized: "%1$lld cells in “%2$@”"), Int64(count), column)
         case (1, nil):
             return String(localized: "1 cell")
         case (let count, nil):
-            return String(format: String(localized: "%lld cells"), Int64(count))
+            return String.localizedStringWithFormat(String(localized: "%lld cells"), Int64(count))
         }
     }
 
@@ -122,7 +122,7 @@ extension DataGridCommands {
         if rows == 1 {
             return String(format: String(localized: "The loaded row of “%@”"), column)
         }
-        return String(format: String(localized: "All %1$lld loaded rows of “%2$@”"), Int64(rows), column)
+        return String.localizedStringWithFormat(String(localized: "All %1$lld loaded rows of “%2$@”"), Int64(rows), column)
     }
 }
 

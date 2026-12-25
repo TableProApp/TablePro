@@ -90,8 +90,8 @@ public sealed partial class ShellTests
 
         // The pane's Insert in editor gives a blank tab the query with its first field selected.
         app.Chord(() => Opened("Query 3"), VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_T);
-        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Show saved queries") is not null);
-        app.Click(app.FindMenuItem("Show saved queries"), () => app.TryFind("SavedQueriesTree") is { IsOffscreen: false });
+        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Saved queries") is not null);
+        app.Click(app.FindMenuItem("Saved queries"), () => app.TryFind("SavedQueriesTree") is { IsOffscreen: false });
         InsertSaved(app, () => app.FindByNamePrefix("Tracks ranked,", app.Find("SavedQueriesTree")), "Query 3");
         Assert.Equal("SELECT * FROM Track ORDER BY 1 ASC;", TabLines(app, "Query 3"));
         Assert.True(Retry.WhileFalse(

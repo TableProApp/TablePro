@@ -51,6 +51,7 @@ extension MainContentCoordinator {
         quickSwitcherPanel.present(
             panelView,
             over: contentWindow,
+            title: String(localized: "Open Quickly"),
             identity: Self.openQuicklyPanelIdentity,
             retainsPanel: true,
             onClose: { [weak viewModel] in viewModel?.releaseResults() }

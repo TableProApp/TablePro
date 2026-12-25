@@ -13,8 +13,30 @@ import TableProPluginKit
 internal struct RoutineDebugTabView: View {
     @ObservedObject var controller: RoutineDebugController
     let databaseType: DatabaseType
+    let onDebugAgain: @MainActor () -> Void
 
     var body: some View {
+        VStack(spacing: 0) {
+            if let notice = RoutineDebugNotice(controller) {
+                NoticeBar(
+                    severity: notice.severity,
+                    message: notice.title,
+                    detail: notice.detail,
+                    actions: [
+                        NoticeCopyAction.make(notice.copyTitle, text: notice.detail, identifier: "routine-debug-copy-message"),
+                        PaneAction(String(localized: "Debug Again"), identifier: "routine-debug-again", perform: onDebugAgain),
+                    ],
+                    detailLineLimit: 12,
+                    detailIdentifier: "routine-debug-message"
+                )
+                .accessibilityIdentifier("routine-debug-notice")
+                Divider()
+            }
+            panes
+        }
+    }
+
+    private var panes: some View {
         AutosavingSplitView(
             autosaveName: "com.TablePro.routineDebug.sourceAndPanes",
             isVertical: false,
@@ -50,6 +72,30 @@ internal struct RoutineDebugTabView: View {
     }
 }
 
+// What a run that failed, or a stop the plugin had words for, says over the panes it leaves on screen.
+internal struct RoutineDebugNotice: Equatable {
+    let severity: NoticeSeverity
+    let title: String
+    let detail: String
+    let copyTitle: String
+
+    @MainActor
+    init?(_ controller: RoutineDebugController) {
+        guard let message = controller.outcomeMessage, !message.isEmpty else { return nil }
+        let name = RoutineDebugController.shortName(of: controller.plan.target.name)
+        detail = message
+        if case .failed = controller.state {
+            severity = .error
+            title = String(format: String(localized: "Couldn't Debug “%@”"), name)
+            copyTitle = String(localized: "Copy Error")
+        } else {
+            severity = controller.unconfirmedStop == nil ? .info : .warning
+            title = String(localized: "Debugging Stopped")
+            copyTitle = String(localized: "Copy Message")
+        }
+    }
+}
+
 // The Debug menu's commands as one-click controls, with the run's status beside them.
 internal struct RoutineDebugBar: View {
     @ObservedObject var controller: RoutineDebugController
@@ -69,13 +115,14 @@ internal struct RoutineDebugBar: View {
                 .help(String(localized: "Stop Debugging"))
                 .disabled(!controller.canStop)
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconControl)
             .buttonStyle(.borderless)
 
             Divider()
                 .frame(height: 16)
 
             statusIcon
+                .accessibilityHidden(true)
             Text(controller.statusText)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -132,13 +179,22 @@ internal struct RoutineDebugBar: View {
 internal struct RoutineDebugTabContent: View {
     let tabId: UUID
     let databaseType: DatabaseType
+    let onDebugAgain: @MainActor () -> Void
+    // Nil while the connection can't debug a routine.
+    let onChooseRoutine: (@MainActor () -> Void)?
 
     var body: some View {
         if let controller = RoutineDebugSessions.shared.controller(forTab: tabId) {
-            RoutineDebugTabView(controller: controller, databaseType: databaseType)
+            RoutineDebugTabView(controller: controller, databaseType: databaseType, onDebugAgain: onDebugAgain)
         } else {
-            UnavailableStateView(String(localized: "Debug Session Ended"), systemImage: "ladybug")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            StatePane(.empty(PaneState.Empty(
+                title: String(localized: "Debug Session Ended"),
+                message: String(localized: "Choose a routine to debug it again."),
+                systemImage: "ladybug",
+                primary: onChooseRoutine.map {
+                    PaneAction(String(localized: "Debug Routine…"), identifier: "routine-debug-choose", perform: $0)
+                }
+            )))
         }
     }
 }

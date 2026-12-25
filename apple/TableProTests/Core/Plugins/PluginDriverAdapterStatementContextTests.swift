@@ -451,6 +451,32 @@ struct PluginDriverAdapterReadOnlyModeTests {
         #expect(older.readOnlyRunContext(safeModeIsReadOnly: true) == nil)
     }
 
+    @Test("A grid tab's own read carries the tab it fills beside Read-Only, and no other read carries one")
+    func gridReadCarriesItsTab() {
+        let enforcing = adapter(ContextRecordingDriver(capabilities: .enforcesReadOnlyMode))
+        let tab = UUID()
+
+        let both = enforcing.runContext(safeModeIsReadOnly: true, filling: tab)
+        #expect(both?.browse == tab)
+        #expect(both?.enforcesReadOnly == true)
+        #expect(enforcing.runContext(safeModeIsReadOnly: false, filling: tab)?.browse == tab)
+        #expect(enforcing.runContext(safeModeIsReadOnly: false, filling: nil) == nil)
+    }
+
+    @Test("The tab a read fills reaches the driver")
+    @MainActor
+    func filledTabReachesTheDriver() async throws {
+        let driver = ContextRecordingDriver()
+        let adapter = adapter(driver)
+        let executor = QueryExecutor(connection: DatabaseConnection(name: "Test", type: .postgresql))
+        let tab = UUID()
+
+        _ = try await executor.executeQuery(driver: adapter, sql: "SELECT 1", rowCap: nil, filling: tab)
+        _ = try await executor.executeQuery(driver: adapter, sql: "SELECT 1", rowCap: nil)
+
+        #expect(driver.contexts.map(\.browse) == [tab, nil])
+    }
+
     @Test("Every entry point that takes a context forwards the field to the driver")
     func everyEntryPointForwardsTheField() async throws {
         let driver = ContextRecordingDriver(capabilities: .enforcesReadOnlyMode)

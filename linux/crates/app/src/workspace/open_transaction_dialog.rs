@@ -19,7 +19,7 @@ pub(crate) async fn confirm_open_transactions(parent: &gtk::Widget, tabs: &[Dirt
         )),
     );
     dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
-    dialog.add_response(CLOSE, &crate::i18n::gettext("_Close Anyway"));
+    dialog.add_response(CLOSE, &crate::i18n::gettext("Close _Anyway"));
     dialog.set_response_appearance(CLOSE, adw::ResponseAppearance::Destructive);
     dialog.set_default_response(Some(CANCEL));
     dialog.set_close_response(CANCEL);

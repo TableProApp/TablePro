@@ -41,6 +41,10 @@ final class AIChatViewModel: ObservableObject {
     private var modelListGenerations: [UUID: Int] = [:]
     @Published var attachedContext: [ContextItem] = []
     @Published var attachedImages: [ChatImageInput] = []
+    // Files an edit brought back. The stored conversation may still show them, so detaching keeps the file.
+    var imagesFromTranscript: Set<String> = []
+    // The sent message being rewritten. The conversation keeps it and its replies until the new one is sent.
+    @Published var messageEdit: ChatMessageEdit?
     @Published var savedQueries: [SQLFavorite] = []
 
     @Published var connection: DatabaseConnection?
@@ -203,6 +207,8 @@ final class AIChatViewModel: ObservableObject {
     func sendMessage() {
         let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachedImages.isEmpty else { return }
+        // The turn being streamed may be one the edit replaces.
+        guard messageEdit == nil || !isStreaming else { return }
 
         if let composed = composedCustomCommand,
            let invocation = SlashCommand.invocation(in: text),
@@ -231,6 +237,13 @@ final class AIChatViewModel: ObservableObject {
             return
         }
 
+        // An edit brings back images sent to another model, and the model can change after an image is attached.
+        guard attachedImages.isEmpty || activeModelTakesImages ?? true else {
+            clearError()
+            errorMessage = Self.imagesNotReadable
+            return
+        }
+
         var blocks: [ChatContentBlock] = []
         if !text.isEmpty {
             blocks.append(.text(text))
@@ -238,11 +251,12 @@ final class AIChatViewModel: ObservableObject {
         blocks.append(contentsOf: attachedContext.map { .attachment($0) })
         blocks.append(contentsOf: attachedImages.map { .image($0) })
 
-        messages.append(ChatTurn(role: .user, blocks: blocks))
-        trimMessagesIfNeeded()
         inputText = ""
         attachedContext = []
         attachedImages = []
+        applyMessageEdit()
+        messages.append(ChatTurn(role: .user, blocks: blocks))
+        trimMessagesIfNeeded()
         clearError()
 
         startStreaming()
@@ -258,19 +272,40 @@ final class AIChatViewModel: ObservableObject {
 
     func detachImage(at index: Int) {
         guard attachedImages.indices.contains(index) else { return }
-        if case .cacheFile(let filename, _) = attachedImages[index].source {
-            AIImageCache.shared.delete(filename: filename)
-        }
+        deleteDraftFile(of: attachedImages[index])
         attachedImages.remove(at: index)
     }
 
+    func deleteDraftFile(of image: ChatImageInput) {
+        guard let filename = image.cacheFilename, !imagesFromTranscript.contains(filename) else { return }
+        AIImageCache.shared.delete(filename: filename)
+    }
+
     var activeProviderSupportsImages: Bool {
+        activeModelTakesImages ?? false
+    }
+
+    // Nil when no provider is set up.
+    private var activeModelTakesImages: Bool? {
         let settings = services.appSettings.ai
         let configID = selectedProviderId ?? settings.activeProviderID
         guard let configID,
               let config = settings.providers.first(where: { $0.id == configID })
-        else { return false }
+        else { return nil }
         return Self.acceptsImages(config: config, model: selectedModel ?? config.model, catalog: .shared)
+    }
+
+    static var imagesNotReadable: String {
+        String(localized: "This model can't read images. Choose another model or remove the image.")
+    }
+
+    // Asking again is about the picture, unlike a new question later in the same conversation.
+    func questionNeedsAnotherModel(before index: Int) -> Bool {
+        guard activeModelTakesImages == false else { return false }
+        let question = messages[..<index].last { turn in
+            turn.role == .user && !turn.blocks.contains { if case .toolResult = $0.kind { true } else { false } }
+        }
+        return question?.blocks.contains { if case .image = $0.kind { true } else { false } } ?? false
     }
 
     // A router lists text-only models beside vision ones, so the provider's own list narrows its type.
@@ -333,6 +368,11 @@ final class AIChatViewModel: ObservableObject {
 
     func retry() {
         guard lastMessageFailed else { return }
+        // The failure stays, so Try Again still works once another model is chosen.
+        guard !questionNeedsAnotherModel(before: messages.endIndex) else {
+            errorMessage = Self.imagesNotReadable
+            return
+        }
 
         if let lastMessage = messages.last, lastMessage.role == .assistant {
             messages.removeLast()
@@ -350,6 +390,11 @@ final class AIChatViewModel: ObservableObject {
         guard !isStreaming,
               let lastAssistantIndex = messages.lastIndex(where: { $0.role == .assistant })
         else { return }
+        guard !questionNeedsAnotherModel(before: lastAssistantIndex) else {
+            clearError()
+            errorMessage = Self.imagesNotReadable
+            return
+        }
 
         let answeredOnDevice = messages[lastAssistantIndex].providerId == AppleIntelligenceAvailability.providerID
         if !answeredOnDevice {
@@ -378,6 +423,7 @@ final class AIChatViewModel: ObservableObject {
         cancelStream()
         persistCurrentConversation()
         conversationToRestore = nil
+        cancelMessageEdit()
         messages.removeAll()
         activeConversationID = nil
         permission = services.appSettings.ai.chatMode
@@ -444,6 +490,7 @@ final class AIChatViewModel: ObservableObject {
     func showTranscript(_ conversation: AIConversation?) {
         conversationToRestore = nil
         guard let conversation else { return }
+        cancelMessageEdit()
         activeConversationID = conversation.id
         permission = AIChatMode.reopened(stored: conversation.permission, current: services.appSettings.ai.chatMode)
         // A stored card can never be answered, and older builds saved some still waiting.
@@ -474,6 +521,7 @@ final class AIChatViewModel: ObservableObject {
                 conversationToRestore = activeConversationID
             }
             activeConversationID = nil
+            cancelMessageEdit()
             messages = []
         }
         conversations = conversations.filter { entry in

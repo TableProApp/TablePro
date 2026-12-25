@@ -90,8 +90,8 @@ impl EditController {
         }
         if skipped > 0 {
             grid.toast(ngettext_f(
-                "{count} row can't take this value and was left as it was",
-                "{count} rows can't take this value and were left as they were",
+                "{count} row can’t take this value and was left as it was",
+                "{count} rows can’t take this value and were left as they were",
                 skipped as u32,
                 &[("count", &skipped.to_string())],
             ));
@@ -119,7 +119,7 @@ impl EditController {
             CellPreset::Null if presets.null => Ok(CellInput::Value(Value::Null)),
             CellPreset::Null => Err(edit_parse_message(&EditParseError::Required)),
             CellPreset::Default if presets.default => Ok(CellInput::Default),
-            CellPreset::Default => Err(gettext("This cell can't take the column's default")),
+            CellPreset::Default => Err(gettext("This cell can’t take the column’s default")),
         }?;
         Ok(Some((grid_column, input)))
     }

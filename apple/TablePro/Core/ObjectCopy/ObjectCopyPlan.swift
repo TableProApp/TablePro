@@ -61,6 +61,8 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
     // reports them.
     internal let rollsBack: Bool
     internal let columnChoices: ObjectCopyColumnChoices?
+    // Moves each identity the rows wrote keys into past them. Runs once the rows are in.
+    internal let identityRestartStatements: [SyncStatement]
 
     // Spelled out so the fields only a crossing or a same-connection copy sets can default.
     internal init(
@@ -86,10 +88,12 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
         keyChecks: [ObjectCopyKeyCheck]? = [],
         rollsBack: Bool = true,
         columnChoices: ObjectCopyColumnChoices? = nil,
-        identityInsert: ObjectCopyIdentityInsert? = nil
+        identityInsert: ObjectCopyIdentityInsert? = nil,
+        identityRestartStatements: [SyncStatement] = []
     ) {
         self.columnChoices = columnChoices
         self.identityInsert = identityInsert
+        self.identityRestartStatements = identityRestartStatements
         self.keyChecks = keyChecks
         self.rollsBack = rollsBack
         self.selection = selection
@@ -188,17 +192,22 @@ internal struct ObjectCopyStatementGroup: Sendable {
     // opening changed never outlives the object it was set for.
     internal let opening: [SyncStatement]
     internal let closing: [SyncStatement]
+    // The statement whose success means the table exists: a later index or comment in the group can still fail after
+    // an engine committed the CREATE.
+    internal let createsTableAt: Int?
 
     internal init(
         _ selection: ObjectCopySelection,
         _ statements: [SyncStatement],
         opening: [SyncStatement] = [],
-        closing: [SyncStatement] = []
+        closing: [SyncStatement] = [],
+        createsTableAt: Int? = nil
     ) {
         self.selection = selection
         self.statements = statements
         self.opening = opening
         self.closing = closing
+        self.createsTableAt = createsTableAt
     }
 
     internal var scriptStatements: [SyncStatement] {
@@ -350,7 +359,22 @@ internal struct ObjectCopyPlan: Sendable {
     }
 
     internal var tableCreationGroups: [ObjectCopyStatementGroup] {
-        tableSteps.map { ObjectCopyStatementGroup($0.selection, $0.sequenceStatements + $0.createStatements) }
+        tableSteps.map {
+            ObjectCopyStatementGroup(
+                $0.selection,
+                $0.sequenceStatements + $0.createStatements,
+                createsTableAt: $0.createStatements.isEmpty
+                    ? nil : $0.sequenceStatements.count + Self.createTableIndex(in: $0.createStatements)
+            )
+        }
+    }
+
+    // DuckDB writes a table's auto-increment sequences ahead of its CREATE TABLE, so the first statement is not it.
+    nonisolated internal static func createTableIndex(in statements: [SyncStatement]) -> Int {
+        statements.firstIndex { statement in
+            let words = statement.sql.split(whereSeparator: \.isWhitespace).prefix(4).map { $0.uppercased() }
+            return words.first == "CREATE" && words.contains("TABLE")
+        } ?? 0
     }
 
     internal var definitionCreationGroups: [ObjectCopyStatementGroup] {
@@ -376,9 +400,45 @@ internal struct ObjectCopyPlan: Sendable {
         request.wrapEachTableInTransaction && request.errorHandling == .stopAndRollback
     }
 
-    // A trigger would fire on the copy, and a materialized view fills when created, so both wait for the rows.
+    // An identity moves past keys only once they are in. A trigger would fire on the copy, and a materialized view
+    // fills when created, so both wait for the rows too.
     internal var afterDataGroups: [ObjectCopyStatementGroup] {
+        identityRestartGroups + afterDataDefinitionGroups
+    }
+
+    internal var identityRestartGroups: [ObjectCopyStatementGroup] {
+        restartGroups(for: dataSteps)
+    }
+
+    internal func restartGroups(for steps: [ObjectCopyTableStep]) -> [ObjectCopyStatementGroup] {
+        steps.filter { !$0.identityRestartStatements.isEmpty }
+            .map { ObjectCopyStatementGroup($0.selection, $0.identityRestartStatements) }
+    }
+
+    internal var afterDataDefinitionGroups: [ObjectCopyStatementGroup] {
         definitionSteps.filter(\.runsAfterData).map(\.creationGroup)
+    }
+
+    // The tables `created` lacks though their step creates them. Under Skip and continue the CREATE can fail on a
+    // table the server takes for the same name, `orders` beside `Orders` on SQLite, and the rows would go there.
+    internal func uncreatedTables(created: Set<String>) -> Set<String> {
+        Set(tableSteps.filter { !$0.createStatements.isEmpty && !created.contains($0.id) }.map(\.id))
+    }
+
+    // The triggers on those tables, matched by the source's own spelling, which one catalog gives both: a fold
+    // could reach a case-distinct table the copy never selected, whose trigger the cleanup may have dropped.
+    // MySQL names the schema on a trigger and not on its table, so a missing schema matches either.
+    internal func triggers(onTables ids: Set<String>) -> [ObjectCopyDefinitionStep] {
+        let tables = tableSteps.filter { ids.contains($0.id) }.map(\.selection)
+        guard !tables.isEmpty else { return [] }
+        return definitionSteps.filter { step in
+            guard step.selection.kind == .trigger, let owner = step.selection.owner else { return false }
+            return tables.contains { table in
+                CatalogName.same(table.name, owner)
+                    && (table.schema == nil || step.selection.schema == nil
+                        || CatalogName.same(table.schema, step.selection.schema))
+            }
+        }
     }
 
     internal var cleanupStatements: [SyncStatement] { cleanupGroups.flatMap(\.statements) }

@@ -15,6 +15,8 @@ import Testing
 private final class MockPluginDriver: PluginDriverStub, @unchecked Sendable {
     var addColumnHandler: ((String, PluginColumnDefinition) -> String?)?
     var modifyColumnHandler: ((String, PluginColumnDefinition, PluginColumnDefinition) -> String?)?
+    var addColumnStatements: [String]?
+    var modifyColumnStatements: [String]?
     var dropColumnHandler: ((String, String) -> String?)?
     var addIndexHandler: ((String, PluginIndexDefinition) -> String?)?
     var dropIndexHandler: ((String, String) -> String?)?
@@ -31,6 +33,17 @@ private final class MockPluginDriver: PluginDriverStub, @unchecked Sendable {
 
     func generateModifyColumnSQL(table: String, oldColumn: PluginColumnDefinition, newColumn: PluginColumnDefinition) -> String? {
         modifyColumnHandler?(table, oldColumn, newColumn)
+    }
+
+    func generateAddColumnStatements(table: String, schema: String?, column: PluginColumnDefinition) -> [String]? {
+        addColumnStatements ?? generateAddColumnSQL(table: table, column: column).map { [$0] }
+    }
+
+    func generateModifyColumnStatements(
+        table: String, schema: String?, oldColumn: PluginColumnDefinition, newColumn: PluginColumnDefinition
+    ) -> [String]? {
+        modifyColumnStatements
+            ?? generateModifyColumnSQL(table: table, oldColumn: oldColumn, newColumn: newColumn).map { [$0] }
     }
 
     func generateDropColumnSQL(table: String, columnName: String) -> String? {
@@ -127,6 +140,24 @@ struct SchemaStatementGeneratorPluginTests {
             onDelete: .cascade,
             onUpdate: .noAction
         )
+    }
+
+    // MARK: - Statements per request
+
+    @Test("Each statement a driver writes for a column goes out on its own")
+    func columnStatementsStaySeparate() throws {
+        let mock = MockPluginDriver()
+        mock.addColumnStatements = ["ADD a", "COMMENT a"]
+        mock.modifyColumnStatements = ["RENAME a", "ADD b NULL"]
+        let generator = SchemaStatementGenerator(tableName: "users", pluginDriver: mock)
+
+        let added = try generator.generate(changes: [.addColumn(makeColumn(name: "a"))])
+        #expect(added.map(\.sql) == ["ADD a;", "COMMENT a;"])
+        let modified = try generator.generate(changes: [
+            .modifyColumn(old: makeColumn(name: "a"), new: makeColumn(name: "b"))
+        ])
+        #expect(modified.map(\.sql) == ["RENAME a;", "ADD b NULL;"])
+        #expect(Set(modified.map(\.description)).count == 1)
     }
 
     // MARK: - Nil Return Tests (plugin returns nil -> throws error)

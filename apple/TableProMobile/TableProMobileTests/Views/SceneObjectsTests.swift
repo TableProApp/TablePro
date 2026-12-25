@@ -33,6 +33,20 @@ struct SceneObjectsTests {
         try expectRenders(ConnectionFormSheet(connection: nil, objects: objects) { _ in })
     }
 
+    @Test("A row renders with no coordinator from the stack that pushed it", arguments: [TableInfo(name: "users"), nil])
+    func rowRendersOnItsOwn(table: TableInfo?) throws {
+        let absent = DatabaseConnection(name: "Absent", type: .sqlite, host: "", port: 0, database: "absent.sqlite")
+        let coordinator = objects.coordinatorStore.coordinator(for: absent, appState: objects.appState)
+        let row = RowDetailViewModel(
+            columns: [ColumnInfo(name: "id", typeName: "INTEGER", ordinalPosition: 0)],
+            rows: [Row(cells: [.text("1")])],
+            initialIndex: 0,
+            table: table
+        )
+        let pushed = PushedRowDetail(viewModel: row, coordinator: coordinator)
+        try expectRenders(NavigationStack { pushed }.sceneObjects(objects))
+    }
+
     private func expectRenders(_ root: some View) throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)

@@ -65,6 +65,10 @@ struct ConnectionFormViewModelMongoTests {
     func newConnectionWritesTheMacKeys() {
         let viewModel = ConnectionFormViewModel()
         viewModel.type = .mongodb
+        #expect(viewModel.mongoHosts.isEmpty)
+        #expect(!viewModel.canSave)
+
+        viewModel.mongoHosts = "db.example.com"
         viewModel.mongoAuthSource = "admin"
         viewModel.mongoAuthMechanism = "SCRAM-SHA-256"
         viewModel.mongoReplicaSet = "rs0"
@@ -73,13 +77,25 @@ struct ConnectionFormViewModelMongoTests {
         let built = viewModel.buildConnection()
 
         #expect(viewModel.port == "27017")
-        #expect(built.host == "127.0.0.1")
+        #expect(built.host == "db.example.com")
         #expect(built.port == 27_017)
-        #expect(built.additionalFields["mongoHosts"] == "127.0.0.1:27017")
+        #expect(built.additionalFields["mongoHosts"] == "db.example.com:27017")
         #expect(built.additionalFields["mongoAuthSource"] == "admin")
         #expect(built.additionalFields["mongoAuthMechanism"] == "SCRAM-SHA-256")
         #expect(built.additionalFields["mongoReplicaSet"] == "rs0")
         #expect(built.additionalFields["mongoUseSrv"] == "true")
+    }
+
+    @Test("Turning the SSH tunnel on fills Hosts with the SSH server's own address, and off empties it")
+    func tunnelFillsHosts() {
+        let viewModel = ConnectionFormViewModel()
+        viewModel.type = .mongodb
+
+        viewModel.sshEnabled = true
+        #expect(viewModel.mongoHosts == "127.0.0.1:27017")
+
+        viewModel.sshEnabled = false
+        #expect(viewModel.mongoHosts.isEmpty)
     }
 
     @Test("An entry that is not a host or host:port, or no entry, keeps Save off")

@@ -10,10 +10,15 @@ struct AWSDiscoveryConfigurationStep: View {
     // Read once when the step opens: the regions chosen then lead the list and stay put while boxes are ticked.
     @State private var leadingRegionIds: Set<String> = []
 
+    // Names what RDSDiscoveryClient searches.
+    static var lead: String {
+        String(localized: "TablePro lists the RDS and Aurora databases a profile can reach in the regions you choose.")
+    }
+
     var body: some View {
         DialogScaffold(
             String(localized: "Import from AWS"),
-            lead: String(localized: "TablePro lists the RDS, Aurora and Redshift databases a profile can reach in the regions you choose.")
+            lead: Self.lead
         ) {
             Form {
                 Section(String(localized: "Profile")) {
@@ -40,6 +45,7 @@ struct AWSDiscoveryConfigurationStep: View {
                         .toggleStyle(.checkbox)
                     }
                     .listStyle(.bordered(alternatesRowBackgrounds: false))
+                    .accessibilityLabel(String(localized: "Regions"))
                     .frame(minHeight: 160, idealHeight: 220)
                 } header: {
                     HStack {

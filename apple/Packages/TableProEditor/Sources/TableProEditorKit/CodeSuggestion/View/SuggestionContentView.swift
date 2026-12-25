@@ -95,7 +95,11 @@ struct SuggestionContentView: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(index == model.selectedIndex ? .isSelected : [])
+        .accessibilityAddTraits(index == model.selectedIndex ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction {
+            model.selectedIndex = index
+            model.applySelectedItem(item: item)
+        }
     }
 
     private var font: NSFont {

@@ -54,12 +54,16 @@ internal struct TeamLibrarySyncStatusContent: View {
             }
             if conflictCount > 0 {
                 Button(action: resolveConflicts) {
-                    Label(TeamLibrarySyncDescription.conflicts(conflictCount), systemImage: "exclamationmark.triangle.fill")
-                        .labelStyle(.titleAndIcon)
+                    Label {
+                        Text(TeamLibrarySyncDescription.conflicts(conflictCount))
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(NoticeSeverity.warning.tint)
+                    }
+                    .labelStyle(.titleAndIcon)
                 }
                 .buttonStyle(.borderless)
                 .controlSize(.small)
-                .foregroundStyle(.orange)
                 .help(String(localized: "Choose which version the team library keeps"))
                 .accessibilityIdentifier("team-library-resolve-conflicts")
             }
@@ -97,6 +101,11 @@ internal enum TeamLibrarySyncDescription {
              .stateUnreadable, .unavailable:
             return TeamLibraryPublishing.failureText(failure)
         }
+    }
+
+    // Short enough for a sidebar, where the button leaves the title little room.
+    static var failureTitle: String {
+        String(localized: "Couldn't Sync", comment: "Title over the reason the team library's last sync failed")
     }
 
     // The header's tooltip, so the time of the last sync is a hover away without taking room in the sidebar.
@@ -139,6 +148,28 @@ internal struct TeamLibraryHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(TeamLibrarySyncDescription.help(for: library.status) ?? "")
+    }
+}
+
+// A failed sync over the saved queries, with its message and a way to run it again.
+internal struct TeamLibraryFailureNoticeBar: View {
+    @ObservedObject private var library = TeamLibrary.shared
+
+    var body: some View {
+        if case .failed(let failure) = library.status {
+            NoticeBar(
+                severity: .warning,
+                message: TeamLibrarySyncDescription.failureTitle,
+                detail: TeamLibrarySyncDescription.failure(failure),
+                actions: [
+                    PaneAction(String(localized: "Try Again"), identifier: "team-library-sync-retry") {
+                        Task { await TeamLibrary.shared.sync() }
+                    }
+                ],
+                detailLineLimit: 6
+            )
+            .accessibilityIdentifier("team-library-sync-failed")
+        }
     }
 }
 

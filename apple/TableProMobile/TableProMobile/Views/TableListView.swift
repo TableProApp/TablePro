@@ -31,15 +31,17 @@ struct TableListView: View {
     /// to a list that never shows it.
     @SceneStorage private var searchText: String
 
-    init(connectionId: UUID) {
+    // Asks first where the switch ends an open transaction, as the title menu does.
+    private let switchDatabase: (String) -> Void
+
+    init(connectionId: UUID, switchDatabase: @escaping (String) -> Void) {
+        self.switchDatabase = switchDatabase
         _searchText = SceneStorage(wrappedValue: "", "tableList.searchText.\(connectionId.uuidString)")
     }
 
-    @FocusState private var searchFocused: Bool
     @State private var tableToTruncate: PendingTableAction?
     @State private var tableToDrop: PendingTableAction?
-    @State private var errorMessage = ""
-    @State private var showError = false
+    @State private var failure: TableActionFailure?
     @State private var exportItem: MobileExportItem?
     @State private var showFilePicker = false
     @State private var filePickerTypes: [UTType] = []
@@ -90,6 +92,21 @@ struct TableListView: View {
         )
     }
 
+    private var showFailure: Binding<Bool> {
+        Binding(
+            get: { failure != nil },
+            set: { if !$0 { failure = nil } }
+        )
+    }
+
+    // The same text as New Query from Table on the table's own screen.
+    private func newQueryTemplate(for table: TableInfo) -> String? {
+        QueryTemplate.selectAll(
+            table: table.name, schema: coordinator.tableQualifier, type: connection.type,
+            oracleRelease: SQLBuilder.oracleRelease(of: session?.driver)
+        )
+    }
+
     private var filteredTables: [TableInfo] {
         let filtered = searchText.isEmpty ? tables : tables.filter {
             $0.name.localizedCaseInsensitiveContains(searchText)
@@ -103,13 +120,13 @@ struct TableListView: View {
         let grouped = Dictionary(grouping: filteredTables, by: \.type.listSection)
         return TableInfo.TableKind.ListSection.allCases.compactMap { section in
             guard let items = grouped[section], !items.isEmpty else { return nil }
-            return (Self.sectionTitle(section), items)
+            return (sectionTitle(section), items)
         }
     }
 
-    private static func sectionTitle(_ section: TableInfo.TableKind.ListSection) -> String {
+    private func sectionTitle(_ section: TableInfo.TableKind.ListSection) -> String {
         switch section {
-        case .tables: return String(localized: "Tables")
+        case .tables: return coordinator.objectNoun.plural
         case .views: return String(localized: "Views")
         }
     }
@@ -133,9 +150,20 @@ struct TableListView: View {
                 Section {
                     // By bytes: `id` is the name, which merges two Redis keys spelled é two ways.
                     ForEach(items, id: \.nameBytes) { table in
-                        TableRow(table: table)
+                        TableRow(table: table, noun: coordinator.objectNoun)
+                        .dimmedWhenDisabled()
                         .tag(table)
                         .contextMenu {
+                            if let template = newQueryTemplate(for: table) {
+                                Button {
+                                    coordinator.openQueryEditor(with: template)
+                                    presenter.showDetail()
+                                } label: {
+                                    Label("New Query from Table", systemImage: "square.and.pencil")
+                                }
+                                Divider()
+                            }
+
                             Button {
                                 ClipboardExporter.copyToClipboard(table.name)
                             } label: {
@@ -158,16 +186,18 @@ struct TableListView: View {
                                     Button(role: .destructive) {
                                         tableToTruncate = PendingTableAction(table: table, placement: coordinator.tablePlacement)
                                     } label: {
-                                        Label("Truncate Table", systemImage: "trash.slash")
+                                        Label("Delete All Rows…", systemImage: "trash.slash")
                                     }
+                                    .disabled(session == nil)
                                 }
 
                                 if table.type.allowsDrop {
                                     Button(role: .destructive) {
                                         tableToDrop = PendingTableAction(table: table, placement: coordinator.tablePlacement)
                                     } label: {
-                                        Label("Drop Table", systemImage: "trash")
+                                        Label("Drop Table…", systemImage: "trash")
                                     }
+                                    .disabled(session == nil)
                                 }
                             }
                         }
@@ -179,7 +209,7 @@ struct TableListView: View {
                         Spacer()
                         Text("\(items.count)")
                             .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(Color.secondary)
                     }
                 }
             }
@@ -203,8 +233,11 @@ struct TableListView: View {
             .environment(appState)
             .environment(coordinator)
         }
-        .searchable(text: $searchText, prompt: "Search tables")
-        .searchFocused($searchFocused)
+        .navigatorSearch(
+            text: $searchText,
+            prompt: Text(verbatim: coordinator.objectNoun.searchPrompt),
+            isCovered: exportItem != nil || importFile != nil || showFilePicker
+        )
         .textInputAutocapitalization(.never)
         .refreshable {
             await coordinator.refreshTables()
@@ -216,32 +249,24 @@ struct TableListView: View {
                 presenter.showDetail()
             }
         }
-        .background {
-            Button("") { searchFocused = true }
-                .keyboardShortcut("f", modifiers: .command)
-                .accessibilityLabel(Text("Focus search"))
-                .hidden()
-        }
         .overlay {
             if tables.isEmpty {
-                ContentUnavailableView(
-                    "No Tables",
-                    systemImage: "tablecells",
-                    description: Text("This database has no tables.")
-                )
+                emptyObjects
             } else if filteredTables.isEmpty && !searchText.isEmpty {
                 ContentUnavailableView.search(text: searchText)
             }
         }
         .confirmationDialog(
-            String(localized: "Truncate Table"),
+            ConfirmationText.truncateTitle(tableToTruncate?.table.name ?? ""),
             isPresented: showTruncateConfirmation,
             titleVisibility: .visible
         ) {
-            Button(String(localized: "Truncate"), role: .destructive) {
+            Button(String(localized: "Delete All Rows"), role: .destructive) {
                 if let action = tableToTruncate {
                     Task {
-                        guard await provedOwner(), let driver = driver(for: action) else { return }
+                        let title = TableActionFailure.truncateTitle(action.table.name)
+                        guard await provedOwner(orFailAs: title),
+                              let driver = driver(for: action, orFailAs: title) else { return }
                         do {
                             let statement = SQLBuilder.truncateStatement(
                                 table: action.table.name, schema: action.placement.schema,
@@ -250,29 +275,33 @@ struct TableListView: View {
                             _ = try await coordinator.track { try await driver.executeWrite([statement]) }
                             await coordinator.refreshTables()
                         } catch {
-                            errorMessage = error.localizedDescription
-                            showError = true
+                            failure = TableActionFailure(title: title, message: error.localizedDescription)
                         }
                     }
                 }
             }
         } message: {
             if let action = tableToTruncate {
-                Text(ddlConfirmation(String(
-                    format: String(localized: "All data in \"%@\" will be permanently deleted."),
-                    action.table.name
-                )))
+                Text(ddlConfirmation(
+                    String(
+                        format: String(localized: "All data in \"%@\" will be permanently deleted."),
+                        action.table.name
+                    ),
+                    at: action.placement
+                ))
             }
         }
         .confirmationDialog(
-            String(localized: "Drop Table"),
+            ConfirmationText.dropTitle(tableToDrop?.table.name ?? ""),
             isPresented: showDropConfirmation,
             titleVisibility: .visible
         ) {
             Button(String(localized: "Drop"), role: .destructive) {
                 if let action = tableToDrop {
                     Task {
-                        guard await provedOwner(), let driver = driver(for: action) else { return }
+                        let title = TableActionFailure.dropTitle(action.table.name)
+                        guard await provedOwner(orFailAs: title),
+                              let driver = driver(for: action, orFailAs: title) else { return }
                         do {
                             let quoted = SQLBuilder.qualifiedIdentifier(
                                 table: action.table.name, schema: action.placement.schema,
@@ -282,39 +311,103 @@ struct TableListView: View {
                             await coordinator.refreshTables()
                             coordinator.noteCatalogChanged(.tables, reloadedHere: true)
                         } catch {
-                            errorMessage = error.localizedDescription
-                            showError = true
+                            failure = TableActionFailure(title: title, message: error.localizedDescription)
                         }
                     }
                 }
             }
         } message: {
             if let action = tableToDrop {
-                Text(ddlConfirmation(String(
-                    format: String(localized: "The table \"%@\" and all its data will be permanently deleted."),
-                    action.table.name
-                )))
+                Text(ddlConfirmation(
+                    String(
+                        format: String(localized: "The table \"%@\" and all its data will be permanently deleted."),
+                        action.table.name
+                    ),
+                    at: action.placement
+                ))
             }
         }
         .onChange(of: coordinator.tablePlacement) {
             tableToTruncate = nil
             tableToDrop = nil
         }
-        .alert("Error", isPresented: $showError) {
+        .alert(failure?.title ?? "", isPresented: showFailure, presenting: failure) { _ in
             Button("OK", role: .cancel) {}
-        } message: {
-            Text(errorMessage)
+        } message: { failure in
+            Text(verbatim: failure.message)
         }
     }
 
     // The proof levels check it's you once the person confirmed, before the statement runs; the placement is checked after it.
-    private func provedOwner() async -> Bool {
+    private func provedOwner(orFailAs title: String) async -> Bool {
         let outcome = await SafeModeProof().checkWrite { connection.safeModeLevel }
         if let error = outcome.error {
-            errorMessage = [error.message, error.recovery].compactMap { $0 }.joined(separator: " ")
-            showError = true
+            failure = TableActionFailure(
+                title: title,
+                message: [error.message, error.recovery].compactMap { $0 }.joined(separator: " ")
+            )
         }
         return outcome == .passed
+    }
+
+    private var emptyState: EmptyObjectsState {
+        EmptyObjectsState(
+            noun: coordinator.objectNoun,
+            listsOneSchema: coordinator.supportsSchemas,
+            listFailed: coordinator.tablesUnread,
+            offers: EmptyObjectsState.Offers(
+                otherDatabases: coordinator.offersOtherDatabases,
+                otherSchemas: coordinator.offersOtherSchemas,
+                runsSQLFile: canRunSQLFile,
+                importsFiles: !importFormats.isEmpty
+            )
+        )
+    }
+
+    private var emptyObjects: some View {
+        let state = emptyState
+        return ContentUnavailableView {
+            Label(state.title, systemImage: "tablecells")
+        } description: {
+            Text(verbatim: state.message)
+        } actions: {
+            ForEach(state.actions, id: \.self) { action in
+                if action == state.actions.first {
+                    emptyObjectsButton(action)
+                        .mainActionButton()
+                } else {
+                    emptyObjectsButton(action)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func emptyObjectsButton(_ action: EmptyObjectsState.Action) -> some View {
+        switch action {
+        case .tryAgain:
+            Button("Try Again") {
+                Task { await coordinator.refreshTables() }
+            }
+        case .switchDatabase:
+            Menu("Switch Database") {
+                DatabasePicker(coordinator: coordinator, select: switchDatabase)
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+            }
+            .menuStyle(.button)
+        case .switchSchema:
+            Menu("Switch Schema") {
+                SchemaPicker(coordinator: coordinator)
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+            }
+            .menuStyle(.button)
+        case .runSQLFile:
+            Button("Run SQL File…") { pickFile(for: [MobileImportFormats.sql]) }
+        case .importFile:
+            Button("Import…") { pickFile(for: importFormats) }
+        }
     }
 
     @ToolbarContentBuilder
@@ -390,18 +483,20 @@ struct TableListView: View {
 
     // Another window can switch the shared session between the tap and the confirmation; the table named in the dialog
     // may then sit in another database or schema, so nothing runs.
-    private func driver(for action: PendingTableAction) -> (any DatabaseDriver)? {
+    private func driver(for action: PendingTableAction, orFailAs title: String) -> (any DatabaseDriver)? {
         guard action.placement == coordinator.tablePlacement, let driver = session?.driver else {
-            errorMessage = String(localized: "The connection moved to another database or schema. Choose the table again.")
-            showError = true
+            failure = TableActionFailure(
+                title: title,
+                message: String(localized: "The connection moved to another database or schema. Choose the table again.")
+            )
             return nil
         }
         return driver
     }
 
-    private func ddlConfirmation(_ message: String) -> String {
+    private func ddlConfirmation(_ message: String, at placement: ConnectionCoordinator.TablePlacement) -> String {
         OpenTransactionWarning.ddlConfirmation(
-            message,
+            coordinator.location(database: placement.database, schema: placement.schema).confirming(message),
             type: connection.type,
             holdsTransaction: coordinator.transactionHold != nil
         )
@@ -413,8 +508,22 @@ private struct PendingTableAction {
     let placement: ConnectionCoordinator.TablePlacement
 }
 
+nonisolated struct TableActionFailure: Equatable, Sendable {
+    let title: String
+    let message: String
+
+    static func dropTitle(_ table: String) -> String {
+        String(format: String(localized: "Couldn't Drop “%@”"), table)
+    }
+
+    static func truncateTitle(_ table: String) -> String {
+        String(format: String(localized: "Couldn't Delete All Rows from “%@”"), table)
+    }
+}
+
 private struct TableRow: View {
     let table: TableInfo
+    let noun: DatabaseObjectNoun
 
     var body: some View {
         RowItemLabel(title: table.name) {
@@ -423,28 +532,19 @@ private struct TableRow: View {
                 .frame(width: 24)
         } trailing: {
             if let rowCount = table.rowCount {
-                MetadataBadge(formatRowCount(rowCount))
+                MetadataBadge(CountText.compact(rowCount))
             }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityHint(Text("Opens table data"))
+        .accessibilityHint(Text(verbatim: noun.openHint))
     }
 
     private var accessibilityLabel: Text {
-        let kind = TableKindPresentation.accessibilityKind(for: table.type)
+        let kind = TableKindPresentation.accessibilityKind(for: table.type, noun: noun)
         if let rowCount = table.rowCount {
-            return Text("\(kind), \(table.name), \(rowCount) rows")
+            return Text("\(kind), \(table.name), \(CountText.rows(rowCount))")
         }
         return Text("\(kind), \(table.name)")
-    }
-
-    private func formatRowCount(_ count: Int) -> String {
-        if count >= 1_000_000 {
-            return String(format: "%.1fM", Double(count) / 1_000_000)
-        } else if count >= 1_000 {
-            return String(format: "%.1fK", Double(count) / 1_000)
-        }
-        return "\(count)"
     }
 }

@@ -324,8 +324,19 @@ private struct AbortedStretchLog {
         var isCutShort = false
     }
 
-    func page(wanted: Int, remembering memory: KafkaEmptyRangeMemory, id: KafkaUUID = topicId(1)) -> Page {
-        let visit = memory.visit(topic: "orders", id: id, epochs: [0: 1], earliest: [0: 0], latest: [0: latest])
+    // `pinned` false is a broker that takes no leader epoch on a fetch; `opensWindow` a browse's page one at new ends.
+    func page(
+        wanted: Int,
+        remembering memory: KafkaEmptyRangeMemory,
+        id: KafkaUUID = topicId(1),
+        browse: String? = nil,
+        pinned: Bool = true,
+        opensWindow: Bool = false
+    ) -> Page {
+        let readAt: Int32? = pinned ? 1 : nil
+        let visit = memory.visit(
+            topic: "orders", id: id, epochs: [0: 1], earliest: [0: 0], latest: [0: latest], browse: browse, opensWindow: opensWindow
+        )
         let key = KafkaTailScanKey(end: latest, floor: 0, wanted: wanted)
         let resumed = visit.interruptedScan(in: 0, for: key)
         var walk = resumed ?? KafkaTailWalk<KafkaRecord>(
@@ -364,7 +375,7 @@ private struct AbortedStretchLog {
                 }
             }
             tracker.close()
-            memory.remember(tracker.runs, in: 0, during: visit, readAt: 1)
+            memory.remember(tracker.runs, in: 0, during: visit, readAt: readAt)
             page.bytesRead += read
             if isStopped {
                 walk.interrupt(continuingAt: offset, holding: found)
@@ -374,7 +385,7 @@ private struct AbortedStretchLog {
             walk.absorb(found)
         }
         page.isCutShort = walk.nextRange != nil
-        memory.keep(interrupted: page.isCutShort ? walk : nil, for: key, in: 0, during: visit, readAt: 1)
+        memory.keep(interrupted: page.isCutShort ? walk : nil, for: key, in: 0, during: visit, readAt: readAt)
         page.records = walk.records.map(\.offset)
         return page
     }
@@ -405,6 +416,57 @@ struct KafkaAbortedStretchTests {
         let again = log.page(wanted: Self.wanted, remembering: memory)
         #expect(again.records == page.records)
         #expect(again.bytesRead <= 100)
+    }
+
+    // Brokers before 2.8 send no topic id, and one that takes no pin reads unpinned: a browse keeps its own progress.
+    @Test("A browse gets past the stretch on a broker with no topic id or no pin, and a read outside it does not")
+    func browseGetsPastWithoutTopicIds() {
+        let log = AbortedStretchLog(records: Array(0 ..< 1_000), latest: 10_000, stable: 10_000, byteBudget: 2_000)
+        for pinned in [true, false] {
+            let memory = KafkaEmptyRangeMemory()
+            var page = log.page(wanted: Self.wanted, remembering: memory, id: .zero, browse: "tab", pinned: pinned, opensWindow: true)
+            #expect(page.isCutShort)
+            var pages = 1
+            while page.isCutShort, pages < 20 {
+                page = log.page(wanted: Self.wanted, remembering: memory, id: .zero, browse: "tab", pinned: pinned)
+                pages += 1
+            }
+            #expect(page.records == Array(990 ..< 1_000))
+            #expect(pages > 2)
+
+            let outside = log.page(wanted: Self.wanted, remembering: memory, id: .zero, pinned: pinned)
+            #expect(outside.isCutShort)
+            #expect(outside.records.isEmpty)
+            let otherTab = log.page(wanted: Self.wanted, remembering: memory, id: .zero, browse: "other", pinned: pinned)
+            #expect(otherTab.isCutShort)
+        }
+    }
+
+    @Test("Without a topic id a browse's progress lasts until its page one opens a new window; with one it carries on")
+    func newWindowForgetsProgressWithoutAnId() {
+        let log = AbortedStretchLog(records: Array(0 ..< 1_000), latest: 10_000, stable: 10_000, byteBudget: 2_000)
+        for (id, carriesOn) in [(KafkaUUID.zero, false), (topicId(1), true)] {
+            let memory = KafkaEmptyRangeMemory()
+            var page = log.page(wanted: Self.wanted, remembering: memory, id: id, browse: "tab", opensWindow: true)
+            for _ in 0 ..< 20 where page.isCutShort {
+                page = log.page(wanted: Self.wanted, remembering: memory, id: id, browse: "tab")
+            }
+            #expect(!page.isCutShort)
+            let reopened = log.page(wanted: Self.wanted, remembering: memory, id: id, browse: "tab", opensWindow: true)
+            #expect(reopened.isCutShort != carriesOn)
+        }
+    }
+
+    @Test("A browse lets go of an unpinned partition once the metadata names another leader epoch")
+    func browseForgetsAfterLeaderChange() {
+        let memory = KafkaEmptyRangeMemory()
+        let visit = memory.visit(topic: "orders", id: .zero, epochs: [0: 4], earliest: [0: 0], browse: "tab")
+        memory.remember([KafkaEmptyRange(start: 10, end: 20, bytes: 5)], in: 0, during: visit, readAt: nil)
+        memory.remember([KafkaEmptyRange(start: 30, end: 40, bytes: 5)], in: 0, during: visit, readAt: 3)
+        #expect(memory.rangeCount == 1)
+        #expect(memory.visit(topic: "orders", id: .zero, epochs: [0: 4], earliest: [0: 0], browse: "tab").ranges(in: 0).ranges.count == 1)
+        #expect(memory.visit(topic: "orders", id: .zero, epochs: [0: 5], earliest: [0: 0], browse: "tab").ranges(in: 0).ranges.isEmpty)
+        #expect(memory.rangeCount == 0)
     }
 
     @Test("With nothing remembered every page stops at the same place")

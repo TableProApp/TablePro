@@ -27,7 +27,7 @@ internal struct TeamFingerprintWords: View {
                     Text(verbatim: "\(index + 1)")
                         .font(.caption)
                         .monospacedDigit()
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .frame(minWidth: 12, alignment: .trailing)
                     Text(verbatim: word)
                         .font(prominence == .primary ? .title3.weight(.medium) : .body)

@@ -38,12 +38,18 @@ internal struct SafeModePicker: View {
             .accessibilityLabel(String(localized: "Safe Mode"))
 
             HStack {
-                Text(verbatim: SafeModePresentation.everyStatementTitle)
-                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: SafeModeLevel.everyStatementTitle)
+                    Text(verbatim: SafeModeLevel.everyStatementDetail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityHidden(true)
                 Spacer(minLength: 8)
-                Toggle(SafeModePresentation.everyStatementTitle, isOn: everyStatementBinding)
+                Toggle(SafeModeLevel.everyStatementTitle, isOn: everyStatementBinding)
                     .toggleStyle(.switch)
                     .labelsHidden()
+                    .accessibilityHint(SafeModeLevel.everyStatementDetail)
                     .accessibilityIdentifier("safe-mode-every-statement")
             }
             .disabled(!options.offersEveryStatementSwitch(at: current))
@@ -67,9 +73,7 @@ internal struct SafeModePicker: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .toggleStyle(.button)
-        .buttonBorderShape(.roundedRectangle)
-        .flexibleButtonSizing()
+        .modifier(ChoiceTileStyle())
         .controlSize(.large)
         .disabled(!options.offers(tile))
         .accessibilityIdentifier("safe-mode-\(tile.rawValue)")

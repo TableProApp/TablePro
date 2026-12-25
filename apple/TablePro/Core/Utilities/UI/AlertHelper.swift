@@ -60,11 +60,16 @@ final class AlertHelper {
     // the alert's own width, so the accessory never widens it; an overlay scroller would hide that more is below.
     static func revealedTextAccessory(_ text: String, for alert: NSAlert, visibleLines: Int = 6) -> NSScrollView {
         let width = accessoryWidth(for: alert)
+        let height = revealedTextHeight(text, width: width, visibleLines: visibleLines)
+        return textScrollView(RevealedText(text).plainText, width: width, height: height)
+    }
+
+    // The height a `textScrollView` takes to show `text` revealed, up to `visibleLines`; past that it scrolls.
+    static func revealedTextHeight(_ text: String, width: CGFloat, visibleLines: Int) -> CGFloat {
         let font = NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-        let shown = RevealedText(text).plainText
         let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
-        let used = usedHeight(of: shown, font: font, width: width)
-        return textScrollView(shown, width: width, height: min(used, lineHeight * CGFloat(visibleLines)) + 8, font: font)
+        let used = usedHeight(of: RevealedText(text).plainText, font: font, width: width)
+        return min(used, lineHeight * CGFloat(visibleLines)) + 8
     }
 
     // A hand-built text view in a scroll view lays out no text until told to grow and track its width.
@@ -238,7 +243,7 @@ final class AlertHelper {
     }
 
     static func infoAlert(title: String, message: String) -> NSAlert {
-        makeAlert(AlertContent(title: title, message: message, kind: .acknowledge, style: .informational))
+        makeAlert(AlertContent(title: title, message: message, kind: .acknowledge(), style: .informational))
     }
 
     // MARK: - Approvals
@@ -358,7 +363,8 @@ final class AlertHelper {
                 isDestructive: isDestructive,
                 takesDefaultAction: false,
                 work: .immediate { gate.deliver(.success(true)) }
-            )
+            ),
+            fillsHeight: false
         )
         guard !Task.isCancelled else { return false }
         // A caller that gives up takes the review down as a no, the way Escape would.
@@ -377,7 +383,7 @@ final class AlertHelper {
     }
 
     // Both arms await the gate: `NSApp.runModal` nested an event loop in the routing job. `sizingOptions = []` stays (#1872), so the size is measured here.
-    private static func runHostedDecision<Value: Sendable>(
+    static func runHostedDecision<Value: Sendable>(
         title: String,
         fittingWidth: CGFloat,
         gate: ModalDecisionGate<Value>,

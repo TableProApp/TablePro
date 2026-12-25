@@ -65,15 +65,67 @@ struct ConnectionLibrarySurfaceTests {
         #expect(entries.others.map(\.name) == ["c5"])
     }
 
+    private struct Row: Identifiable {
+        let id: Int
+    }
+
+    private func section(_ id: String, title: String? = nil, rows: Int) -> FieldDrivenListSection<Row> {
+        FieldDrivenListSection(id: id, title: title, items: (0..<rows).map { Row(id: $0) })
+    }
+
+    // The numbers are what an inset NSTableView with these rows measures on macOS 27.
+    @Test("A list's height is its rows, its titles and the space above every title but the first")
+    func fieldDrivenListHeight() {
+        #expect(FieldDrivenListSizing.contentHeight(of: [section("a", rows: 3)], rowHeight: 28) == 110)
+        #expect(FieldDrivenListSizing.contentHeight(of: [section("a", title: "A", rows: 2)], rowHeight: 40) == 134)
+        let grouped = [section("a", title: "A", rows: 1), section("empty", title: "E", rows: 0), section("b", title: "B", rows: 2)]
+        #expect(FieldDrivenListSizing.contentHeight(of: grouped, rowHeight: 40) == 226)
+        #expect(FieldDrivenListSizing.contentHeight(of: grouped, rowHeight: 28) == 190)
+    }
+
     @Test("The database switcher is as tall as its rows, from two rows up to its cap")
     func switcherHeightFollowsRows() {
-        let one = DatabaseSwitcherSizing.listHeight(rows: 1, titledSections: 0)
-        let four = DatabaseSwitcherSizing.listHeight(rows: 4, titledSections: 0)
-        let many = DatabaseSwitcherSizing.listHeight(rows: 200, titledSections: 1)
+        let one = DatabaseSwitcherSizing.listHeight(for: [section("containers", rows: 1)])
+        let four = DatabaseSwitcherSizing.listHeight(for: [section("containers", rows: 4)])
+        let withSystem = DatabaseSwitcherSizing.listHeight(
+            for: [section("containers", rows: 4), section("system", title: "System", rows: 1)]
+        )
+        let many = DatabaseSwitcherSizing.listHeight(for: [section("containers", rows: 200)])
 
         #expect(one == DatabaseSwitcherSizing.rowHeight * 2)
         #expect(four > one)
+        #expect(withSystem > four + DatabaseSwitcherSizing.rowHeight * 2)
         #expect(many == DatabaseSwitcherSizing.maximumListHeight)
+    }
+
+    @Test("The connection switcher is as tall as its rows, up to its cap")
+    func connectionSwitcherHeightFollowsRows() {
+        let two = ConnectionSwitcherSizing.listHeight(
+            for: [section("active", title: "Active", rows: 1), section("saved", title: "Saved", rows: 1)]
+        )
+        let three = ConnectionSwitcherSizing.listHeight(
+            for: [section("active", title: "Active", rows: 1), section("saved", title: "Saved", rows: 2)]
+        )
+        let many = ConnectionSwitcherSizing.listHeight(for: [section("saved", title: "Saved", rows: 200)])
+
+        #expect(three == two + ConnectionSwitcherSizing.rowHeight + FieldDrivenListSizing.rowSpacing)
+        #expect(three < ConnectionSwitcherSizing.maximumListHeight)
+        #expect(many == ConnectionSwitcherSizing.maximumListHeight)
+    }
+
+    @Test("Choose Tables is as tall as its tables and schemas, from two rows up to its cap")
+    func tableListHeightFollowsRows() {
+        let none = DatabaseSearchTableListSizing.listHeight(rows: 0, schemas: 0)
+        let two = DatabaseSearchTableListSizing.listHeight(rows: 2, schemas: 0)
+        let six = DatabaseSearchTableListSizing.listHeight(rows: 6, schemas: 0)
+        let grouped = DatabaseSearchTableListSizing.listHeight(rows: 6, schemas: 2)
+        let many = DatabaseSearchTableListSizing.listHeight(rows: 500, schemas: 1)
+
+        #expect(none == two)
+        #expect(two < six)
+        #expect(six < grouped)
+        #expect(grouped < DatabaseSearchTableListSizing.maximumListHeight)
+        #expect(many == DatabaseSearchTableListSizing.maximumListHeight)
     }
 
     @Test("Only a path on this Mac gets a path control; a URL or an in-memory name stays text")
@@ -83,6 +135,16 @@ struct ConnectionLibrarySurfaceTests {
         #expect(PathControl.url(for: ":memory:") == nil)
         #expect(PathControl.url(for: "md:analytics") == nil)
         #expect(PathControl.url(for: "  ") == nil)
+    }
+
+    @Test("A path control takes a folder only where the path it shows may be one")
+    func pathControlTakesWhatItsPathMayBe() {
+        #expect(PathControl.Accepted.files.takes(isDirectory: false))
+        #expect(!PathControl.Accepted.files.takes(isDirectory: true))
+        #expect(PathControl.Accepted.folders.takes(isDirectory: true))
+        #expect(!PathControl.Accepted.folders.takes(isDirectory: false))
+        #expect(PathControl.Accepted.filesAndFolders.takes(isDirectory: true))
+        #expect(PathControl.Accepted.filesAndFolders.takes(isDirectory: false))
     }
 
     @Test("Regions chosen when the step opened lead the list, the rest keep their order")

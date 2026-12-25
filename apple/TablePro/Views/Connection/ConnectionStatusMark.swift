@@ -11,16 +11,16 @@ internal extension ConnectionStatusTint {
     var nsColor: NSColor {
         switch self {
         case .secondary: .secondaryLabelColor
-        case .warning: .systemOrange
-        case .critical: .systemRed
+        case .warning: NoticeSeverity.warning.nsTint
+        case .critical: NoticeSeverity.error.nsTint
         }
     }
 
     var color: Color {
         switch self {
         case .secondary: .secondary
-        case .warning: .orange
-        case .critical: .red
+        case .warning: NoticeSeverity.warning.tint
+        case .critical: NoticeSeverity.error.tint
         }
     }
 }

@@ -88,7 +88,7 @@ struct DataFileStatusBar: View {
             Button(String(localized: "Cancel"), systemImage: "xmark.circle.fill") {
                 controller.cancelActivity()
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconControl)
             .buttonStyle(.plain)
             .help(String(localized: "Cancel"))
         }
@@ -99,7 +99,7 @@ struct DataFileStatusBar: View {
             Button(String(localized: "Previous page"), systemImage: "chevron.left") {
                 controller.goToPage(offsetBy: -1)
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconControl)
             .buttonStyle(.plain)
             .disabled(controller.pageOffset == 0)
 
@@ -108,7 +108,7 @@ struct DataFileStatusBar: View {
             Button(String(localized: "Next page"), systemImage: "chevron.right") {
                 controller.goToPage(offsetBy: 1)
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconControl)
             .buttonStyle(.plain)
             .disabled(currentPage >= controller.pageCount)
         }

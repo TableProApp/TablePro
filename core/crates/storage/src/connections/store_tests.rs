@@ -15,8 +15,9 @@ use uuid::Uuid;
 
 use super::*;
 use crate::journal::recording::Recording;
+use crate::journal::{JournalEntry, RecordKind, RecordRef};
 use crate::store_identity::StoreContinuity;
-use crate::{ConnectionColor, ConnectionGroupName, StoragePaths};
+use crate::{ConnectionColor, ConnectionGroup, ConnectionGroupName, StoragePaths};
 
 fn paths(root: &TempDir) -> StoragePaths {
     StoragePaths::under(root.path(), "tablepro", "app.tablepro.TablePro")

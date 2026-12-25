@@ -33,9 +33,8 @@ internal enum SidebarPartitionRow {
 
     internal static func tableAccessibilitySuffix(partitionCount: Int?) -> String? {
         guard let partitionCount else { return nil }
-        return String(
-            format: String(localized: "%lld partitions"),
-            Int64(partitionCount)
-        )
+        return partitionCount == 1
+            ? String(localized: "1 partition")
+            : String(format: String(localized: "%lld partitions"), Int64(partitionCount))
     }
 }

@@ -52,6 +52,19 @@ struct StructureCodeStandInThemeTests {
         try expectEditorStandIn(CreateTableSQLPreviewStandIn(content: .composing))
     }
 
+    @Test("A statement that could not be written is a failure, never an empty preview")
+    func createTableFailure() throws {
+        try expectEditorStandIn(CreateTableSQLPreviewStandIn(content: .failed("server unreachable")))
+
+        let standIn = CreateTableSQLPreviewStandIn(content: .failed("server unreachable"), onRetry: {})
+        guard case .failed(let failure) = standIn.state else {
+            Issue.record("a failed composition did not read as failed")
+            return
+        }
+        #expect(failure.message == "server unreachable")
+        #expect(failure.primary?.title == String(localized: "Try Again"))
+    }
+
     @Test("The form's preview message sits on the editor background")
     func formPreviewMessage() throws {
         try expectEditorStandIn(CreateTableFormPreview(preview: .message("No columns yet"), databaseType: .mysql))

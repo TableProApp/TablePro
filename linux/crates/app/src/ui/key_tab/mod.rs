@@ -139,19 +139,15 @@ impl KeyTab {
         let stack = gtk::Stack::new();
         stack.set_vexpand(true);
         root.append(&stack);
-        let spinner = adw::Spinner::builder()
-            .halign(gtk::Align::Center)
-            .valign(gtk::Align::Center)
-            .width_request(32)
-            .height_request(32)
-            .build();
-        stack.add_named(&spinner, Some(LOADING));
+        let loading = crate::ui::loading_page::loading_page(&crate::i18n::gettext("Loading Key"));
+        stack.add_named(&loading, Some(LOADING));
         let error = adw::StatusPage::builder()
             .icon_name(crate::ui::icons::DIALOG_ERROR)
             .title(crate::i18n::gettext("Could Not Read the Key"))
             .build();
         let retry = gtk::Button::builder()
-            .label(crate::i18n::gettext("Try Again"))
+            .label(crate::i18n::gettext("_Try Again"))
+            .use_underline(true)
             .halign(gtk::Align::Center)
             .build();
         retry.add_css_class("pill");
@@ -328,8 +324,16 @@ fn content_page(grid: &DataGrid) -> (gtk::Box, ContentParts) {
         &crate::i18n::gettext("Row Details"),
         Some("grid.show-details"),
     );
+    let export = gtk::Button::builder()
+        .label(crate::i18n::gettext("_Export Rows…"))
+        .use_underline(true)
+        .action_name("grid.export")
+        .build();
+    export.add_css_class("flat");
+    crate::ui::a11y::announce_key_shortcuts(&export, "win.export-results");
     header.append(&type_label);
     header.append(&summary);
+    header.append(&export);
     header.append(&details);
     header.append(&refresh);
     let body = gtk::Stack::builder().vexpand(true).build();
@@ -351,7 +355,8 @@ fn content_page(grid: &DataGrid) -> (gtk::Box, ContentParts) {
     footer.add_css_class("dimmed");
     footer.add_css_class("caption");
     let more = gtk::Button::builder()
-        .label(crate::i18n::gettext("Load More"))
+        .label(crate::i18n::gettext("_Load More"))
+        .use_underline(true)
         .visible(false)
         .build();
     more.add_css_class("flat");
@@ -610,7 +615,7 @@ impl Inner {
     /// A type the tab does not read: its name, and no rows.
     fn show_unreadable(&self, type_name: &str) {
         let description = crate::i18n::gettext_f(
-            "TablePro does not read values of type {type}. Read it with the module's own commands in a query tab.",
+            "TablePro does not read values of type {type}. Read it with the module’s own commands in a query tab.",
             &[("type", type_name)],
         );
         // The page reads its description as markup.

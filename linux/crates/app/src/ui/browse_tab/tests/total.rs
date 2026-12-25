@@ -58,7 +58,7 @@ fn large_estimate_offers_count_without_counting() {
 
     assert_eq!(count_calls(&harness), 0, "a large table was counted on its own");
     assert!(count_button(&harness).is_visible() && count_button(&harness).is_sensitive());
-    assert_eq!(count_label(&harness), "Count Rows");
+    assert_eq!(count_label(&harness), "Cou_nt Rows");
     assert!(!harness.tab().imp().pager_bar.imp().last_button.is_sensitive());
 }
 
@@ -147,7 +147,7 @@ fn count_is_cancelled_when_filter_changes() {
     harness.tab().send(PagingInput::FilterApplied(not_null_name()));
 
     wait_until(WAIT, || CallCounters::get(&counters.stopped) == 1).expect("the filter left the count running");
-    wait_until(WAIT, || count_label(&harness) == "Count Rows").expect("the stopped count still shows");
+    wait_until(WAIT, || count_label(&harness) == "Cou_nt Rows").expect("the stopped count still shows");
     settle();
     assert_eq!(count_calls(&harness), 1, "the filter counted on its own");
 }
@@ -190,7 +190,7 @@ fn count_failure_shows_unavailable_with_reason() {
 
     // The count and the page are separate reads, and either can land first.
     wait_until(WAIT, || {
-        count_label(&harness) == "Try Again" && paginator(&harness) == "Rows 1 – 2 of about 40"
+        count_label(&harness) == "_Try Again" && paginator(&harness) == "Rows 1 – 2 of about 40"
     })
     .expect("the failed count under the first page");
     let tooltip = count_button(&harness)
@@ -234,7 +234,7 @@ fn save_on_filtered_view_demotes_total_to_about() {
         .send(SaveInput::SaveCommitted(ChangeOrigins { inserts: 1, deletes: 0 }));
 
     assert_eq!(paginator(&harness), "Rows 1 – 2 of about 3");
-    assert_eq!(count_label(&harness), "Count Rows");
+    assert_eq!(count_label(&harness), "Cou_nt Rows");
     assert!(count_button(&harness).is_visible());
 }
 
@@ -308,9 +308,9 @@ fn a_failed_count_does_not_run_again_after_a_reconnect() {
     );
     wait_until(WAIT, || paginator(&harness).contains("of about")).expect("the estimate in the paginator");
     count_button(&harness).emit_clicked();
-    wait_until(WAIT, || count_label(&harness) == "Try Again").expect("the count that ran out of time");
+    wait_until(WAIT, || count_label(&harness) == "_Try Again").expect("the count that ran out of time");
     harness.tab().send(PagingInput::FilterApplied(not_null_name()));
-    wait_until(WAIT, || count_label(&harness) == "Count Rows").expect("the filtered total");
+    wait_until(WAIT, || count_label(&harness) == "Cou_nt Rows").expect("the filtered total");
 
     harness.connection.mark_lost();
     wait_until(WAIT, || harness.session.link_generation().get() == 1).expect("the reconnect");
@@ -394,7 +394,7 @@ fn count_rows_under_a_filter_that_no_longer_fits_says_why() {
 
     assert_eq!(
         count_label(&harness),
-        "Try Again",
+        "_Try Again",
         "Count Rows did nothing and said nothing"
     );
     assert_eq!(count_button(&harness).tooltip_text(), banner.tooltip_text());
@@ -464,7 +464,7 @@ fn a_count_started_before_saving_cannot_replace_the_adjusted_total() {
         .expect("the count is running beside the loaded page");
 
     harness.tab().send(SaveInput::SaveStarted);
-    assert_eq!(count_label(&harness), "Count Rows");
+    assert_eq!(count_label(&harness), "Cou_nt Rows");
     assert!(!count_button(&harness).is_sensitive());
     harness.tab().send(PagingInput::CountRows);
     harness

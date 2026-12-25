@@ -48,6 +48,8 @@ pub struct DriverInfo {
     pub supports_client_identity: bool,
     // Whether a connection carries the choice to let its SQL reach files outside the database.
     pub offers_file_access: bool,
+    // Whether a connect is refused until a database is named.
+    pub database_required: bool,
 }
 
 /// Where the certificate can be checked against a name other than the host.
@@ -127,6 +129,7 @@ impl DriverInfo {
             supports_integrated_auth: capabilities.supports(AuthMode::Kerberos),
             supports_client_identity: capabilities.tls.is_some_and(|tls| tls.client_identity),
             offers_file_access: offers_file_access(driver.id()),
+            database_required: capabilities.database_required,
             endpoint: match &capabilities.endpoint {
                 EndpointKind::Network { default_port } => EndpointInfo::Network {
                     default_port: *default_port,
@@ -196,6 +199,18 @@ mod tests {
             .collect();
 
         assert_eq!(offering, ["duckdb"]);
+    }
+
+    #[test]
+    fn only_mysql_needs_a_database_named_before_it_connects() {
+        let needing: Vec<String> = registry()
+            .iter()
+            .map(|driver| DriverInfo::of(driver.as_ref()))
+            .filter(|info| info.database_required)
+            .map(|info| info.id)
+            .collect();
+
+        assert_eq!(needing, ["mysql"]);
     }
 
     #[test]

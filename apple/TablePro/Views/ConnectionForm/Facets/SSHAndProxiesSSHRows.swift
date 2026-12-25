@@ -214,7 +214,7 @@ struct SSHAndProxiesProfileRows: View {
 
     var body: some View {
         Picker(selection: choice) {
-            Text(String(localized: "Inline Configuration")).tag(Choice.profile(nil))
+            Text(String(localized: "Enter Below")).tag(Choice.profile(nil))
             // A selection with no matching item reads as nothing chosen, so a profile this Mac lacks gets one.
             if store.sshProfileIsUnresolved, let missingId = store.draft.ssh.profileId {
                 Text(String(localized: "Missing Profile")).tag(Choice.profile(missingId))
@@ -313,7 +313,7 @@ private struct SSHAndProxiesMissingProfileRow: View {
 
     var body: some View {
         LabeledContent {
-            Button(String(localized: "Switch to Inline Configuration")) {
+            Button(String(localized: "Enter Here")) {
                 store.switchSSHProfileToInline()
             }
             .accessibilityIdentifier(row.accessibilityIdentifier)
