@@ -32,6 +32,7 @@ core/crates/
 ├── cli/                           the tablepro command line: parsing, the MCP client and the output formats
 ├── terminal/                      the terminal engine: VT state, sessions, frames and a connection's own client
 ├── ghostty-vt-sys/                libghostty-vt built with Zig from sha256-locked sources, and its bindings
+├── sqlcipher-sys/                 SQLCipher compiled on aws-lc: the SQLite of Linux and Windows, empty on Apple targets
 ├── ffi/                           the library C# and Swift load: one UniFFI API, the grid's and the terminal's C ABI
 ├── bindgen/                       uniffi-bindgen-swift, which writes the Swift bindings from a built ffi
 ├── test-fixtures/                 dev-only container fixtures with a generated PKI
@@ -54,18 +55,20 @@ core/crates/
 | Crate | Depends on |
 |---|---|
 | `core` | no workspace crate |
-| `net`, `storage` | `core` |
+| `net` | `core` |
+| `storage` | `core`; `sqlcipher-sys` on Linux and Windows |
 | `process` | no workspace crate |
 | `ssh` | `core`, `process`, and `net` with its `in-process` feature |
 | `foreign-import` | `core`, `storage` |
 | `records` | `core`, `storage` |
 | `drivers/postgres`, `drivers/mysql`, `drivers/mssql`, `drivers/clickhouse`, `drivers/cassandra`, `drivers/redis`, `drivers/mongodb` | `core`, `net` |
-| `drivers/sqlite`, `drivers/duckdb` | `core` |
+| `drivers/sqlite` | `core`; `sqlcipher-sys` on Linux and Windows |
+| `drivers/duckdb` | `core` |
 | `drivers/hana` | `core`, `process` |
 | `session` | `core`, `net`, `process`, `ssh`, `storage` |
 | `mcp` | `core`, `session`, `storage`; `net` on Windows |
 | `cli` | no workspace crate |
-| `ghostty-vt-sys` | no workspace crate |
+| `ghostty-vt-sys`, `sqlcipher-sys` | no workspace crate |
 | `terminal` | `core`, `process`; `ghostty-vt-sys` on macOS, Linux and Windows |
 | `ai` | `core`, `net` |
 | `cloud-api` | no workspace crate |
@@ -115,7 +118,7 @@ The rest is a `cfg` split inside a crate:
 | `FileIdentity` and the descriptors that hold a file (`tablepro-core`) | device and inode, `/proc/self/fd` | device and inode, `/dev/fd` read with fstat | volume and file index; a claim alone holds the file |
 | The private safe write (`tablepro-storage`) | temporary 0600 file, fsync, rename, directory fsync | the same | temporary file, fsync, rename |
 | `TCP_USER_TIMEOUT` (`tablepro-net`) | set | not set | not set |
-| SQLite | the distribution's | bundled | bundled |
+| SQLite | SQLCipher, compiled in ([0150](docs/decisions/0150-linux-and-windows-link-sqlcipher.md)) | the system's | the same as Linux |
 | DuckDB's file lock while a file is replaced | fcntl | fcntl | LockFileEx |
 | SQL Server integrated login | MIT Kerberos, behind the `kerberos` feature | the system's GSS framework, behind the `kerberos` feature | SSPI, NTLM only (winauth) |
 | `ffi`'s system secret store | none | none | Credential Manager, under names that start with `TablePro/`; a secret too big for one entry goes on in the next ([0088](docs/decisions/0088-windows-keeps-profile-secrets-in-credential-manager.md)) |

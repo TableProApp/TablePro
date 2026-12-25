@@ -38,7 +38,7 @@ case "$ENGINE" in
     sqlite)
         FOLDER=SQLiteDriverPlugin CLASS=SQLitePlugin TYPE_ID=SQLite
         PRODUCTS="CSQLite TableProSQLiteCore TableProSQLQuoting TableProSQLVocabulary TableProWireIO"
-        LINK="$ROOT/Libs/libsqlite3_vendored.a"
+        LINK="$ROOT/Libs/libsqlite3_vendored.a -framework Security"
         command -v sqlite3 > /dev/null || { echo "FAIL: sqlite3 not found" >&2; exit 2; }
         ;;
     duckdb)

@@ -424,11 +424,15 @@ impl ConnectionLibrary {
         let kinds = typed.iter().map(|(kind, _)| *kind).collect();
         let _held = self.hold_writes().await;
         // Read before anything is written, for a refused secret to put back.
-        let previous = match id {
+        let mut previous = match id {
             Some(id) => self.held_values(id, kinds).await?,
             None => Vec::new(),
         };
-        let (saved, before, shown) = self
+        let dropped = match id {
+            Some(id) => self.drop_password_of_other_kind(id, &record.driver_id).await?,
+            None => None,
+        };
+        let written = self
             .blocking(move |store| {
                 // A snapshot files a connection whose group has not arrived at the top; saving that keeps its group.
                 let list = store.list_blocking()?;
@@ -468,8 +472,23 @@ impl ConnectionLibrary {
                 let shown = shown_project(store, &listed);
                 Ok((listed, None, shown))
             })
-            .await?;
-        if let Some((error, tried)) = self.store_secrets(&saved, typed).await? {
+            .await;
+        let (saved, before, shown) = match written {
+            Ok(written) => written,
+            Err(error) => {
+                if let Some((entry, password)) = dropped {
+                    self.return_password(entry, password).await;
+                }
+                return Err(error);
+            }
+        };
+        if let Some((error, mut tried)) = self.store_secrets(&saved, typed).await? {
+            if let Some((_, password)) = dropped {
+                let kind = SecretKind::DatabasePassword;
+                previous.retain(|(held, _)| *held != kind);
+                previous.push((kind, Some(password)));
+                tried.push(kind);
+            }
             match before {
                 Some(before) => self.put_back(before, previous, tried).await,
                 // Every kind before the refused one went in.

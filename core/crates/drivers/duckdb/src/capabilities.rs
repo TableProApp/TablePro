@@ -15,6 +15,7 @@ pub(crate) const FILE_FORMAT: FileFormat = FileFormat {
     suffixes: &["duckdb", "ddb"],
     mime_types: &[],
     empty_file_is_database: false,
+    opens_encrypted_files: false,
 };
 
 /// A file with no login and no TLS, opened read-only by DuckDB itself

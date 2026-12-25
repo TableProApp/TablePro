@@ -25,6 +25,7 @@ internal static class PaletteSettings
         ("LightSchemeCard", SettingsPage.Editor, "EditorPage/Content"),
         ("DarkSchemeCard", SettingsPage.Editor, "EditorPage/Content"),
         ("TerminalCard", SettingsPage.General, "TerminalHeader/Text"),
+        ("ShareUsageDataCard", SettingsPage.General, "PrivacyHeader/Text"),
         ("GridFontCard", SettingsPage.Data, "GridHeader/Text"),
         ("GridFontSizeCard", SettingsPage.Data, "GridHeader/Text"),
         ("GridRowHeightCard", SettingsPage.Data, "GridHeader/Text"),
@@ -54,7 +55,7 @@ internal static class PaletteSettings
         (DataFolder, SettingsPage.Updates, "AboutHeader/Text"),
     ];
 
-    public static IReadOnlyList<PaletteItem> Build(AppSettings settings)
+    public static IReadOnlyList<PaletteItem> Build(AppSettings settings, bool hasUsageData)
     {
         ArgumentNullException.ThrowIfNull(settings);
         var items = new List<PaletteItem>();
@@ -62,7 +63,7 @@ internal static class PaletteSettings
         {
             // A string for x:Uid, whose property the resource map keeps after a slash. The account card words its header as it signs in and out.
             var header = Strings.Get(cardKey == "AccountCard" ? "AccountTitle" : cardKey + "/Header");
-            if (header.Length == 0 || !IsShown(cardKey, settings.AiProvider))
+            if (header.Length == 0 || !IsShown(cardKey, settings.AiProvider, hasUsageData))
             {
                 continue;
             }
@@ -95,11 +96,13 @@ internal static class PaletteSettings
         settings.ShowCard(Entries.First(entry => entry.CardKey == cardKey).Page, cardKey);
     }
 
-    // Settings hides the cards the chosen provider has no use for, and the channel of an app the Store updates.
-    private static bool IsShown(string cardKey, AiProvider? provider) => cardKey switch
+    // Settings hides the cards the chosen provider has no use for, the channel of an app the Store updates, and
+    // the usage data of a build that sends none.
+    private static bool IsShown(string cardKey, AiProvider? provider, bool hasUsageData) => cardKey switch
     {
         "AiAddressCard" => provider == AiProvider.OpenAICompatible,
         "AiKeyCard" or "AiModelCard" => provider is not null,
+        "ShareUsageDataCard" => hasUsageData,
         "UpdateChannelCard" => !AppStorage.IsFromStore,
         _ => true,
     };

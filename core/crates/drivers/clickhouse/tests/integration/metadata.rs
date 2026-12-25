@@ -290,6 +290,55 @@ async fn objects_and_schemas_are_listed_by_kind() {
     connection.close().await.expect("a close");
 }
 
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn every_schema_lists_its_objects_except_the_servers_own() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let (other, here, there) = (unique("other"), unique("here"), unique("there"));
+    let function = unique("fn");
+    setup(
+        connection.as_ref(),
+        &[
+            &format!("CREATE DATABASE {}", quoted(&other)),
+            &format!(
+                "CREATE TABLE {} (id UInt64) ENGINE = MergeTree ORDER BY id",
+                quoted(&here)
+            ),
+            &format!(
+                "CREATE TABLE {}.{} (id UInt64) ENGINE = MergeTree ORDER BY id",
+                quoted(&other),
+                quoted(&there)
+            ),
+            &format!("CREATE FUNCTION {function} AS (x) -> x + 1"),
+        ],
+    )
+    .await;
+
+    let objects = connection
+        .list_objects(&ObjectScope::AllSchemas, within(CALL))
+        .await
+        .expect("the objects");
+
+    let schema_of = |name: &str| {
+        objects
+            .iter()
+            .find(|object| object.name == name)
+            .map(|object| object.schema.as_deref())
+    };
+    assert_eq!(schema_of(&here), Some(Some(DATABASE)));
+    assert_eq!(schema_of(&there), Some(Some(other.as_str())));
+    assert_eq!(schema_of(&function), Some(None));
+    let own = ["system", "INFORMATION_SCHEMA", "information_schema"];
+    assert!(
+        objects
+            .iter()
+            .all(|object| object.schema.as_deref().is_none_or(|schema| !own.contains(&schema))),
+        "{objects:?}"
+    );
+    connection.close().await.expect("a close");
+}
+
 /// A stock single server lists a `default` cluster of one host and has
 /// no Keeper, so ON CLUSTER would fail there and none is offered.
 #[tokio::test]

@@ -27,8 +27,9 @@ extension DatabaseManager {
         // Through its SSH profile as it stands, as `pinSSHRoute` takes it for the dial.
         let source = SSHProfileStorage.shared.refreshingLinkedProfile(connection)
         var refused = false
+        var fileKeyRefusal: String?
         while true {
-            let prompt = PasswordPromptRecord(refused: refused)
+            let prompt = PasswordPromptRecord(refused: refused, fileKeyRefusal: fileKeyRefusal)
             do {
                 try await PasswordPromptRecord.$current.withValue(prompt) {
                     try await DialedSecrets.$source.withValue(source) {
@@ -43,6 +44,13 @@ extension DatabaseManager {
                 }
                 return
             } catch {
+                // Only opening the file tells that it is encrypted, so a saved connection and a file opened from Finder
+                // both ask here, and ask again after a wrong key.
+                if trigger == .request, pluginManager.takesFileEncryptionKey(for: connection.type),
+                   ConnectionFailureClassifier.isFileKeyRefusal(error) {
+                    fileKeyRefusal = error.localizedDescription
+                    continue
+                }
                 // A password typed into the prompt and refused by the server asks again in place.
                 guard prompt.asked, ConnectionFailureClassifier.isAuthenticationFailure(error) else { throw error }
                 refused = true
@@ -209,9 +217,9 @@ extension DatabaseManager {
                 // Only once it authenticated: a mistyped answer shared with the profile locked every connection out.
                 if promptsForPassword {
                     promptedPasswords[promptCacheKey] = passwordOverride
-                    if let record = PasswordPromptRecord.current, record.remember, let typedFor = record.destination {
-                        rememberPromptedPassword(passwordOverride, for: connection, typedFor: typedFor)
-                    }
+                }
+                if let record = PasswordPromptRecord.current, record.remember, let typedFor = record.destination {
+                    rememberPromptedPassword(passwordOverride, for: connection, typedFor: typedFor)
                 }
             }
             setSession(session, for: connection.id)
@@ -257,6 +265,14 @@ extension DatabaseManager {
     ) async throws -> (String?, Bool, PromptedPasswordKey) {
         let promptsForPassword = ConnectionCredentialResolver.promptsForPassword(connection)
         let promptCacheKey = Self.promptCacheKey(for: connection)
+        if let refusal = PasswordPromptRecord.current?.fileKeyRefusal {
+            let request = PasswordPromptHelper.fileKeyRequest(
+                connectionName: connection.name,
+                refusal: refusal,
+                offersRemember: Self.keepsItsOwnPassword(connection)
+            )
+            return (try await askForPassword(request, for: connection, attempt: attempt), false, promptCacheKey)
+        }
         guard incoming == nil else { return (incoming, false, promptCacheKey) }
         guard promptsForPassword, !pluginManager.hidesPassword(for: connection) else {
             return (nil, promptsForPassword, promptCacheKey)
@@ -273,17 +289,24 @@ extension DatabaseManager {
             return (cached, promptsForPassword, promptCacheKey)
         }
 
-        let isApiOnly = pluginManager.connectionMode(for: connection.type) == .apiOnly
-        reportStage(.awaitingCredentials, attempt: attempt, for: connection.id)
-        let record = PasswordPromptRecord.current
         let request = PasswordPromptHelper.request(
             connectionName: connection.name,
             user: connection.username,
             host: connection.host,
-            isAPIToken: isApiOnly,
-            refused: record?.refused ?? false,
+            isAPIToken: pluginManager.connectionMode(for: connection.type) == .apiOnly,
+            refused: PasswordPromptRecord.current?.refused ?? false,
             offersRemember: Self.offersRememberingPassword(for: connection)
         )
+        return (try await askForPassword(request, for: connection, attempt: attempt), promptsForPassword, promptCacheKey)
+    }
+
+    private func askForPassword(
+        _ request: SecretPromptRequest,
+        for connection: DatabaseConnection,
+        attempt: Int
+    ) async throws -> String {
+        reportStage(.awaitingCredentials, attempt: attempt, for: connection.id)
+        let record = PasswordPromptRecord.current
         record?.asked = true
         record?.destination = connection.dialedDestination.digest
         guard let answer = await PasswordPromptHelper.ask(request, window: WindowManager.shared.window(for: connection.id)) else {
@@ -295,13 +318,16 @@ extension DatabaseManager {
             throw CancellationError()
         }
         record?.remember = answer.remember
-        return (answer.password, promptsForPassword, promptCacheKey)
+        return answer.password
     }
 
     // Only a connection of the library's own that asks for itself: a profile's answer is shared by every connection on it.
     static func offersRememberingPassword(for connection: DatabaseConnection) -> Bool {
+        connection.promptForPassword && keepsItsOwnPassword(connection)
+    }
+
+    private static func keepsItsOwnPassword(_ connection: DatabaseConnection) -> Bool {
         connection.credentialMode == .inline
-            && connection.promptForPassword
             && ConnectionStorage.shared.loadConnections().contains { $0.id == connection.id }
     }
 
@@ -311,12 +337,13 @@ extension DatabaseManager {
     func rememberPromptedPassword(_ password: String, for dialed: DatabaseConnection, typedFor destination: String) {
         let storage = ConnectionStorage.shared
         guard let stored = storage.loadConnections().first(where: { $0.id == dialed.id }),
-              stored.promptForPassword,
+              stored.promptForPassword || pluginManager.takesFileEncryptionKey(for: stored.type),
               stored.credentialMode == .inline,
               stored.username == dialed.username,
               stored.dialedDestination.digest == destination,
               storage.savePassword(password, for: dialed.id)
         else { return }
+        guard stored.promptForPassword else { return }
         storage.mutateConnections(ids: [dialed.id]) { $0.promptForPassword = false }
     }
 
@@ -1360,12 +1387,15 @@ internal final class PasswordPromptRecord: @unchecked Sendable {
     @TaskLocal static var current: PasswordPromptRecord?
 
     let refused: Bool
+    // Why the driver did not open an encrypted file, which makes this dial ask for the file's key.
+    let fileKeyRefusal: String?
     var asked = false
     var remember = false
     // Where the connection dialed when the prompt asked, the place the password was typed for.
     var destination: String?
 
-    init(refused: Bool) {
+    init(refused: Bool, fileKeyRefusal: String? = nil) {
         self.refused = refused
+        self.fileKeyRefusal = fileKeyRefusal
     }
 }

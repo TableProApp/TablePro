@@ -36,9 +36,9 @@ A provider the policy takes away stops at once, and the computer keeps its data.
 
 Not configured, or disabled: every provider stays a choice.</string>
       <string id="UsageDataAllowed">Allow usage data</string>
-      <string id="UsageDataAllowed_Explain">Disabled: TablePro sends no usage data.
+      <string id="UsageDataAllowed_Explain">Disabled: TablePro sends no usage data, and the switch in Settings is off and locked.
 
-Enabled or not configured: the person's own setting applies, where TablePro offers one.</string>
+Enabled or not configured: the person's own setting applies, which starts on.</string>
       <string id="UpdateChecksAllowed">Allow update checks</string>
       <string id="UpdateChecksAllowed_Explain">Disabled: TablePro does not check for updates itself, and Settings says that your organization manages updates.
 

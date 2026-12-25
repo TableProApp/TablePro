@@ -1,6 +1,6 @@
 # 0035: Managed policy from the registry, and the policy and grace notices
 
-- **Status**: Accepted; amends [0029](0029-tablepro-sync.md) and [0036](0036-signing-in-to-a-company-server.md)
+- **Status**: Accepted; amends [0029](0029-tablepro-sync.md) and [0036](0036-signing-in-to-a-company-server.md); amended by [0062](0062-usage-data.md), where `UsageDataAllowed` turns usage data off
 - **Date**: 2026-11-29
 
 ## Context

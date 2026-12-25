@@ -10,7 +10,7 @@ use tablepro_core::meta::{
 };
 use tablepro_core::statement::Statement;
 use tablepro_core::{
-    CallOptions, ColumnInfo, CommitResolution, CommitToken, Connection, DriverError, EditorSession,
+    CallOptions, ColumnInfo, CommitResolution, CommitToken, Connection, ConnectionWarning, DriverError, EditorSession,
     EditorSessionOptions, ErrorCategory, ForeignKeyInfo, IndexInfo, LinkState, LinkWatch, QueryResult, ReadStatement,
     ResultSink, RowLimit, ServerInfo, SinkFlow, StreamSummary, TableRef, TimeoutPhase, WriteBatch, WriteReport,
     send_query_result,
@@ -33,6 +33,7 @@ pub struct FakeConnection {
     dialect: Arc<dyn SqlDialect>,
     read_only: bool,
     default_database: Option<String>,
+    warnings: Vec<ConnectionWarning>,
     close_behaviour: CloseBehaviour,
     close_started: AtomicBool,
     close_finished: AtomicBool,
@@ -59,6 +60,7 @@ impl FakeConnection {
             dialect: script.dialect.clone(),
             read_only: script.read_only,
             default_database: script.default_database.clone(),
+            warnings: script.warnings.clone(),
             close_behaviour: script.close,
             close_started: AtomicBool::new(false),
             close_finished: AtomicBool::new(false),
@@ -186,6 +188,10 @@ impl Connection for FakeConnection {
 
     fn default_database(&self) -> Option<&str> {
         self.default_database.as_deref()
+    }
+
+    fn warnings(&self) -> Vec<ConnectionWarning> {
+        self.warnings.clone()
     }
 
     fn link_state(&self) -> LinkState {

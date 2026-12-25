@@ -31,10 +31,10 @@ uuid.workspace = true
 zeroize.workspace = true
 
 # The same SQLite as tablepro-storage links (its manifest says why).
-[target.'cfg(any(target_os = "linux", target_vendor = "apple"))'.dependencies]
+[target.'cfg(target_vendor = "apple")'.dependencies]
 sqlx = { workspace = true, features = ["sqlite-unbundled"] }
 
-[target.'cfg(not(any(target_os = "linux", target_vendor = "apple")))'.dependencies]
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
 sqlx = { workspace = true, features = ["sqlite"] }
 
 [dev-dependencies]

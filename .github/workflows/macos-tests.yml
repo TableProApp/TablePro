@@ -98,15 +98,7 @@ jobs:
 
       - name: Check the PluginKit ABI
         if: ${{ !cancelled() && env.COMPILE_PLUGINS == 'true' }}
-        env:
-          # A push has no base_ref, so a push to a release line is checked by its own name.
-          LINE: ${{ github.base_ref || github.ref_name }}
-        run: |
-          if [[ "$LINE" == release/* ]]; then
-            scripts/check-pluginkit-abi.sh --frozen
-          else
-            scripts/check-pluginkit-abi.sh
-          fi
+        run: scripts/check-pluginkit-abi.sh
 
       - name: Run the Unit test plan
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

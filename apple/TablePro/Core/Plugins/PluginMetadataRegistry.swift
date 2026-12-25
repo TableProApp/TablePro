@@ -175,6 +175,10 @@ struct PluginMetadataSnapshot: Sendable {
         // remote agent opens the file with the server's `libsqlite3`.
         var supportsRemoteDatabaseSession: Bool = false
 
+        // Whether the file can be encrypted, with the connection's password as its key. The form shows a row for it,
+        // and a connect the driver refuses for the key asks for one.
+        var takesFileEncryptionKey: Bool = false
+
         var supportsPrincipalConnectionLimit: Bool = true
 
         // False where the server makes the secret itself, so there is no password to type for a new principal.
@@ -894,6 +898,7 @@ final class PluginMetadataRegistry: @unchecked Sendable {
                     .supportsRemoteDatabaseFile ?? false,
                 supportsRemoteDatabaseSession: existingSnapshot?.capabilities
                     .supportsRemoteDatabaseSession ?? false,
+                takesFileEncryptionKey: existingSnapshot?.capabilities.takesFileEncryptionKey ?? false,
                 supportsPrincipalConnectionLimit: existingSnapshot?.capabilities
                     .supportsPrincipalConnectionLimit ?? true,
                 supportsPrincipalPassword: existingSnapshot?.capabilities.supportsPrincipalPassword ?? true,

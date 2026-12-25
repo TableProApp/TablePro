@@ -82,6 +82,7 @@ async fn open(core: &Core, path: &Path) -> Arc<DatabaseSession> {
         driver_id: None,
         read_only: false,
         create: true,
+        key: None,
     };
     core.open_file(request, None).await.unwrap()
 }

@@ -18,8 +18,12 @@ mod decode;
 mod dialect;
 #[cfg(test)]
 mod dump;
+#[cfg(all(test, any(not(target_vendor = "apple"), feature = "sqlcipher")))]
+mod encryption;
 #[cfg(test)]
 mod file_locked;
+#[cfg(all(test, any(not(target_vendor = "apple"), feature = "sqlcipher")))]
+mod linked_sql;
 #[cfg(test)]
 mod lock_wait;
 #[cfg(test)]
