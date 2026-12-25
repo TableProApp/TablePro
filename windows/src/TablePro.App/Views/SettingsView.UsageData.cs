@@ -1,5 +1,7 @@
 using Microsoft.UI.Xaml;
+using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Graphics;
 
 namespace TablePro.App.Views;
 
