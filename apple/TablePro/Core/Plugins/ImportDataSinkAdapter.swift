@@ -42,6 +42,8 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
     private let transaction = OSAllocatedUnfairLock<AppWriteTransaction?>(initialState: nil)
     private let disabledForeignKeys = OSAllocatedUnfairLock(initialState: false)
     private let joinsTransaction: Bool
+    // Emptied before any file of the run was read, so the file's own Delete existing rows has nothing left to do.
+    private let targetIsEmptied: Bool
     private let commitMode: ConnectionCommitMode
     private let transactionRecord = OSAllocatedUnfairLock(initialState: TransactionRecord())
 
@@ -81,6 +83,7 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         fileIndex: Int? = 0,
         identityInsert: IdentityInsertSession? = nil,
         targetColumns: [ColumnInfo]? = nil,
+        targetIsEmptied: Bool = false,
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) {
         self.importControl = importRun.map {
@@ -94,6 +97,7 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         self.mappedColumns = Set(columnMapping.values)
         self.identityInsert = identityInsert
         self.knownTargetColumns = targetColumns
+        self.targetIsEmptied = targetIsEmptied
         self.rowWriter = ImportRowWriter(
             databaseTypeId: databaseType.rawValue,
             columnMapping: columnMapping,
@@ -517,12 +521,18 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         guard targetTable != nil, let rowGenerator else {
             throw PluginImportError.importFailed("No target table configured for row import")
         }
+        guard !targetIsEmptied else { return }
         let statement = try rowWriter.clearingStatement(using: rowGenerator.importStatements)
         // A caller that did not prepare the rows still reads the columns while the target holds its rows.
         _ = try await targetColumnValues()
         try await importedData(writes: true, deletes: true) {
             _ = try await self.driver.execute(query: statement)
         }
+    }
+
+    // False for a transaction this sink joined, which a failure here does not roll back.
+    var holdsOwnTransaction: Bool {
+        ownsTransaction.withLock { $0 }
     }
 
     func beginTransaction() async throws {

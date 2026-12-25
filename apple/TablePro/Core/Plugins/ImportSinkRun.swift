@@ -76,7 +76,8 @@ internal final class ImportSinkRun: @unchecked Sendable {
                     $0.unseenStatements = grammar.contains(.batchSeparatorLines)
                 }
             }
-            guard let fileIndex = self.fileIndex else { return }
+            // A file whose table was emptied ahead of the rows already has its entry, with the delete in it.
+            guard let fileIndex = self.fileIndex, self.run.snapshot.effects[fileIndex] == nil else { return }
             let rollback = await self.tableRollback()
             self.run.record {
                 $0.effects[fileIndex] = ImportFileEffect(index: fileIndex, table: self.targetTable, rollback: rollback)

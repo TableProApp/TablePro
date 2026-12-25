@@ -143,6 +143,10 @@ struct TransferProgressTests {
             TransferJob.tableTransfer(wrapsEachTable: true).stopPolicy.consequence
                 == "Tables already transferred stay."
         )
+        #expect(
+            TransferJob.tableTransfer(wrapsEachTable: true, linksTables: true).stopPolicy.consequence
+                == "Tables already transferred stay, except the ones linked to this table by foreign keys."
+        )
         #expect(TransferJob.tableTransfer(wrapsEachTable: false).stopPolicy.consequence == "Rows already transferred stay.")
         #expect(TransferJob.objectCopy.stopPolicy.consequence == "Objects already copied stay.")
         #expect(TransferJob.export.stopPolicy.confirmationTitle == "Stop Export?")

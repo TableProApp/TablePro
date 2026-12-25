@@ -33,6 +33,42 @@ internal struct RowImportBatchPolicy: Sendable, Equatable {
     }
 }
 
+// The order the files run in, so a file's rows find the rows they point to already there.
+internal struct RowImportFileOrder: Equatable, Sendable {
+    // Positions in the chosen files. The files stay in the order they were listed where no key links their tables.
+    internal let files: [Int]
+    // The files whose tables are emptied before any row goes in, children first. A table no key links is left to its
+    // own file, so a file that cannot run leaves it as it was.
+    internal let emptiedFirst: [Int]
+
+    internal init(files: [Int], emptiedFirst: [Int] = []) {
+        self.files = files
+        self.emptiedFirst = emptiedFirst
+    }
+
+    // `tables` holds each file's table, which two files can share, and `order` is made from `distinctTables(in:)`.
+    internal init(tables: [String], emptying: Set<Int>, order: ForeignKeyWriteOrder) {
+        guard order.groups.contains(where: { $0.members.count > 1 }) else {
+            self.init(files: Array(tables.indices))
+            return
+        }
+        let filesByTable = Dictionary(grouping: tables.indices) { CatalogName(tables[$0]) }
+        let distinct = Self.distinctTables(in: tables)
+        func files(of member: Int) -> [Int] { filesByTable[CatalogName(distinct[member])] ?? [] }
+        self.init(
+            files: order.groups.flatMap { $0.members.flatMap(files(of:)) },
+            emptiedFirst: order.groups.filter { $0.members.count > 1 }.flatMap { group in
+                group.members.reversed().flatMap(files(of:)).filter(emptying.contains)
+            }
+        )
+    }
+
+    internal static func distinctTables(in tables: [String]) -> [String] {
+        var seen: Set<CatalogName> = []
+        return tables.filter { seen.insert(CatalogName($0)).inserted }
+    }
+}
+
 internal struct RowImportBatchReport: Sendable {
     internal enum FileOutcome: Sendable {
         case imported(PluginImportResult)

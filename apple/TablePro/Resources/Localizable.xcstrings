@@ -432459,6 +432459,9 @@
         }
       }
     },
+    "Tables already transferred stay, except the ones linked to this table by foreign keys." : {
+
+    },
     "Tables already transferred stay." : {
       "localizations" : {
         "fr" : {

@@ -10,7 +10,8 @@ internal enum TransferJob: Equatable, Sendable {
     case dataImport
     case backup(databaseCount: Int)
     case restore
-    case tableTransfer(wrapsEachTable: Bool)
+    // `linksTables`: the current table shares its transaction with the tables its foreign keys link it to.
+    case tableTransfer(wrapsEachTable: Bool, linksTables: Bool = false)
     case objectCopy
 
     internal var title: String {
@@ -22,6 +23,13 @@ internal enum TransferJob: Equatable, Sendable {
         case .tableTransfer: return String(localized: "Transferring")
         case .objectCopy: return String(localized: "Copying")
         }
+    }
+
+    private static func transferLeaves(wrapsEachTable: Bool, linksTables: Bool) -> String {
+        guard wrapsEachTable else { return String(localized: "Rows already transferred stay.") }
+        return linksTables
+            ? String(localized: "Tables already transferred stay, except the ones linked to this table by foreign keys.")
+            : String(localized: "Tables already transferred stay.")
     }
 
     internal var stopPolicy: TransferStopPolicy {
@@ -64,15 +72,13 @@ internal enum TransferJob: Equatable, Sendable {
                 confirmButton: String(localized: "Stop Restore"),
                 consequence: String(localized: "The database may be left partly restored.")
             )
-        case .tableTransfer(let wrapsEachTable):
+        case .tableTransfer(let wrapsEachTable, let linksTables):
             return TransferStopPolicy(
                 action: .stop,
                 confirmationTitle: String(localized: "Stop Transfer?"),
                 confirmButton: String(localized: "Stop Transfer"),
                 // The checkbox asks for a transaction; an engine without one cannot roll back, so nothing is promised.
-                consequence: wrapsEachTable
-                    ? String(localized: "Tables already transferred stay.")
-                    : String(localized: "Rows already transferred stay.")
+                consequence: Self.transferLeaves(wrapsEachTable: wrapsEachTable, linksTables: linksTables)
             )
         case .objectCopy:
             return TransferStopPolicy(

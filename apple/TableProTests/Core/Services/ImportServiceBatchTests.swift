@@ -12,6 +12,9 @@ import Testing
 private final class RecordingDriver: PluginDriverStub, @unchecked Sendable {
     var transactionState: PluginSessionTransactionState = .unknown
     var failingValue: String?
+    var failingStatement: String?
+    // Each table's parents.
+    var foreignKeys: [String: [String]] = [:]
     private(set) var events: [String] = []
 
     func execute(query: String) async throws -> PluginQueryResult {
@@ -19,10 +22,22 @@ private final class RecordingDriver: PluginDriverStub, @unchecked Sendable {
         if let failingValue, query.contains("'\(failingValue)'") {
             throw DatabaseError.queryFailed("Duplicate entry '\(failingValue)'")
         }
+        if let failingStatement, query.contains(failingStatement) {
+            throw DatabaseError.queryFailed("Cannot delete or update a parent row")
+        }
         return .empty
     }
 
     func switchDatabase(to database: String) async throws {}
+
+    func fetchForeignKeys(table: String, schema: String?) async throws -> [PluginForeignKeyInfo] {
+        (foreignKeys[table] ?? []).map {
+            PluginForeignKeyInfo(
+                name: "fk", column: "id", referencedTable: $0, referencedColumn: "id",
+                referencedDatabase: nil, referencedSchema: "shop"
+            )
+        }
+    }
 
     func sessionTransactionState() async -> PluginSessionTransactionState {
         transactionState
@@ -30,6 +45,15 @@ private final class RecordingDriver: PluginDriverStub, @unchecked Sendable {
 
     var inserts: [String] {
         events.filter { $0.hasPrefix("INSERT") }
+    }
+
+    // The deletes and inserts as "DELETE 2" and "INSERT 1", by the number of their table.
+    var writes: [String] {
+        events.compactMap { event in
+            guard let verb = ["DELETE", "INSERT"].first(where: { event.hasPrefix($0) }),
+                  let name = event.range(of: #"table\d+"#, options: .regularExpression) else { return nil }
+            return "\(verb) \(event[name].dropFirst("table".count))"
+        }
     }
 }
 
@@ -105,11 +129,15 @@ struct ImportServiceBatchTests {
         policy: RowImportBatchPolicy,
         configuration: RowImportRunner.Configuration? = nil,
         failingValue: String? = nil,
+        failingStatement: String? = nil,
+        foreignKeys: [String: [String]] = [:],
         sessionState: PluginSessionTransactionState = .unknown,
         stopsFirst: Bool = false
     ) async throws -> Run {
         let driver = RecordingDriver()
         driver.failingValue = failingValue
+        driver.failingStatement = failingStatement
+        driver.foreignKeys = foreignKeys
         driver.transactionState = sessionState
         let connection = TestFixtures.makeConnection(database: "shop", type: .mysql)
         var session = ConnectionSession(
@@ -250,6 +278,61 @@ struct ImportServiceBatchTests {
         #expect(!run.driver.events.contains("BEGIN"))
         #expect(!run.driver.events.contains("COMMIT"))
         #expect(!run.driver.events.contains("ROLLBACK"))
+    }
+
+    private static func emptying(_ errorHandling: ImportErrorHandling) -> RowImportRunner.Configuration {
+        RowImportRunner.Configuration(errorHandling: errorHandling, wrapInTransaction: true, deleteExistingRows: true)
+    }
+
+    @Test("A file whose table points at another file's table runs after it, and the report follows that order")
+    func parentsAreImportedFirst() async throws {
+        let run = try await runFiles(
+            ["child", "parent", "other"], policy: Self.rollback, foreignKeys: ["table1": ["table2"]]
+        )
+
+        #expect(run.report.ending == .completed)
+        #expect(run.driver.writes == ["INSERT 2", "INSERT 1", "INSERT 3"])
+        #expect(run.report.files.map(\.sourceName) == ["file2.lines", "file1.lines", "file3.lines"])
+    }
+
+    @Test("Linked tables are emptied children first before any row goes in, and each only once")
+    func childrenAreEmptiedFirst() async throws {
+        let run = try await runFiles(
+            ["child", "parent", "other"], policy: Self.rollback, configuration: Self.emptying(.stopAndRollback),
+            foreignKeys: ["table1": ["table2"]]
+        )
+
+        #expect(run.driver.writes == ["DELETE 1", "DELETE 2", "INSERT 2", "INSERT 1", "DELETE 3", "INSERT 3"])
+        #expect(run.driver.events.first(where: { $0 == "BEGIN" || $0.hasPrefix("DELETE") }) == "BEGIN")
+        #expect(run.report.stopResult?.ledger.effects.values.allSatisfy { $0.deletedRows } == true)
+        #expect(run.report.transaction == .committed)
+    }
+
+    @Test("A table that cannot be emptied stops the run, and is the file the report names")
+    func refusedDeleteStopsTheRun() async throws {
+        let run = try await runFiles(
+            ["child", "parent"], policy: Self.rollback, configuration: Self.emptying(.stopAndRollback),
+            failingStatement: "table2", foreignKeys: ["table1": ["table2"]]
+        )
+
+        #expect(run.report.ending == .failed(file: 0))
+        #expect(run.report.files.first?.targetTable == "table2")
+        #expect(run.driver.inserts.isEmpty)
+        #expect(run.report.transaction == .rolledBack)
+    }
+
+    @Test("Skip and Continue leaves out the file whose table cannot be emptied and goes on")
+    func skipAndContinuePassesARefusedDelete() async throws {
+        let run = try await runFiles(
+            ["child", "parent"],
+            policy: RowImportBatchPolicy(errorHandling: .skipAndContinue, wrapInTransaction: true),
+            configuration: Self.emptying(.skipAndContinue),
+            failingStatement: "table2", foreignKeys: ["table1": ["table2"]]
+        )
+
+        #expect(run.report.ending == .completed)
+        #expect(run.report.hasFailures)
+        #expect(run.driver.writes == ["DELETE 1", "DELETE 2", "INSERT 1"])
     }
 
     /// The progress sheet is up while the new tables are created, before any file's progress exists to cancel.
