@@ -46,6 +46,14 @@ public sealed class SupportReferrer
     public string Code => Native.CoreMethods.SupportReferrerCode(Value);
 }
 
+// How the ask was answered; closing it is Not now.
+public enum SupportAskAnswer
+{
+    Buy,
+    NotNow,
+    SignIn,
+}
+
 // The ask's counts the app keeps in its own settings, AskedDays oldest first; none of it leaves the computer.
 public sealed record SupportAskState(
     int UsageDays,
@@ -88,6 +96,14 @@ public static class Support
 
     public static bool IsQuietMoment(TimeSpan sinceLaunch, TimeSpan sinceInput, bool busy) =>
         Native.CoreMethods.SupportAskIsQuiet(sinceLaunch.TotalSeconds, sinceInput.TotalSeconds, busy);
+
+    // As usage data names the answer in every app.
+    public static string AnswerCode(SupportAskAnswer answer) => Native.CoreMethods.SupportAskAnswerCode(answer switch
+    {
+        SupportAskAnswer.Buy => Native.SupportAskAnswerTag.Buy,
+        SupportAskAnswer.SignIn => Native.SupportAskAnswerTag.SignIn,
+        _ => Native.SupportAskAnswerTag.NotNow,
+    });
 
     public static Uri Page(SupportPage page, SupportReferrer referrer)
     {

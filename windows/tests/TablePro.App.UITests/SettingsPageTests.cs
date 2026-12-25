@@ -43,6 +43,20 @@ public sealed partial class ShellTests
         }
     }
 
+    // Only a release build has the PostHog key (docs/decisions/0062-usage-data.md); this one sends nothing to turn off.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void ABuildWithoutAKeySaysNothingOfUsageData(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.Find("SettingsButton").AsButton().Invoke();
+        app.Find("ReopenSwitch");
+
+        Assert.Null(app.TryFind("UsageDataBar"));
+        Assert.Null(app.TryFind("ShareUsageDataSwitch"));
+        Assert.False(File.Exists(Path.Combine(app.DataFolder, "telemetry.json")));
+    }
+
     [Theory]
     [MemberData(nameof(Themes))]
     public void ASettingsLinkOpensThePageItNames(string theme)

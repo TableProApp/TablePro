@@ -75,7 +75,7 @@ public sealed partial class MainWindow
         _paletteCommands = invoke;
         items.AddRange(commands);
 
-        items.AddRange(PaletteSettings.Build(_workbench.Settings));
+        items.AddRange(PaletteSettings.Build(_workbench.Settings, _workbench.UsageData is not null));
 
         model.SetItems(items);
     }
