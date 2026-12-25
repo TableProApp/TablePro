@@ -1052,8 +1052,10 @@
   textFile: texts/sqlcipher.txt
   source: sh:SQLCIPHER_VERSION
   patched: false
-  notes: 'SQLite with a page codec, built by scripts/build-sqlite.sh from the tagged source and linked
-    statically into the SQLite and libSQL driver plugins. The cryptography is CommonCrypto from macOS.'
+  platforms: [macos, ios]
+  notes: 'SQLite with a page codec, built from the tagged source: by scripts/build-sqlite.sh for the SQLite
+    and libSQL driver plugins, and by scripts/ios/build-sqlite-ios.sh for the iOS app. Both link it statically.
+    The cryptography is CommonCrypto from the system.'
 - id: sqlite
   name: SQLite
   version: 3.55.0
@@ -1064,9 +1066,10 @@
   textFile: texts/sqlite.txt
   source: sh:SQLITE_VERSION
   patched: false
-  notes: 'The SQLite inside SQLCipher, which scripts/build-sqlite.sh builds and links statically into the
-    SQLite and libSQL driver plugins, with its symbols hidden. The app itself still uses the macOS
-    libsqlite3 for its own storage. Public domain; the SPDX id "blessing" names the notice the sources
+  platforms: [macos, ios]
+  notes: 'The SQLite inside SQLCipher, linked statically with its symbols hidden into the SQLite and libSQL
+    driver plugins and into the iOS app. The Mac app itself still uses the macOS libsqlite3 for its own
+    storage. Public domain; the SPDX id "blessing" names the notice the sources
     carry in place of a license.'
 - id: libghostty-vt
   name: libghostty-vt

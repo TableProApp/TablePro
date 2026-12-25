@@ -600,6 +600,10 @@ final class ConnectionFormViewModel {
         if !hasNetworkTransport {
             sshEnabled = false
         }
+        // A file's key is no server's password, and the other way round.
+        if type == .sqlite || oldType == .sqlite {
+            password = ""
+        }
         selectedFileURL = nil
         database = ""
         pendingFile = nil
@@ -846,6 +850,8 @@ final class ConnectionFormViewModel {
                 testConn.database = scratchPath
             }
             let session = try await manager.connect(testConn, prompter: prompts)
+            // The test asks for a missing key, and the save would leave that answer out.
+            if type == .sqlite, let key = Self.storedSecret(.password, for: tempId, in: secrets) { password = key }
             let serverVersion = session.driver.serverVersion.flatMap { $0.isEmpty ? nil : $0 }
             await manager.disconnect(tempId)
             testResult = TestResult(
@@ -1055,6 +1061,16 @@ final class ConnectionFormViewModel {
     private func storeSecrets(appState: AppState, secureStore: any SecureStore) -> Bool {
         let writes = secretWrites
         var storageFailed = !persistCertificates(for: connectionId)
+
+        if writes.deletesPassword {
+            do {
+                try appState.connectionManager.deletePassword(for: connectionId)
+                storedSecrets.password = ""
+            } catch {
+                Self.logger.error("Failed to delete password: \(LogRedaction.publicDescription(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)")
+                storageFailed = true
+            }
+        }
 
         if let changed = writes.password {
             do {

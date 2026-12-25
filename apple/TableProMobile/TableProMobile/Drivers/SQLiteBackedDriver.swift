@@ -1,6 +1,6 @@
+import CSQLite
 import Foundation
 import os
-import SQLite3
 import TableProDatabase
 import TableProModels
 import TableProPluginKit
@@ -20,13 +20,15 @@ nonisolated final class SQLiteBackedDriver: PluginBackedDriver, DedicatedTransfe
     private let openMode: LocalDatabaseOpenMode
     private let access: SQLiteAccess
     private let busyTimeoutSeconds: Int
+    private let encryptionKey: String
     private let fileAccess = LocalDatabaseFileAccess()
 
     init(
         source: LocalDatabaseFileSource,
         openMode: LocalDatabaseOpenMode = .existingOnly,
         access: SQLiteAccess = .readWrite,
-        busyTimeoutSeconds: Int? = nil
+        busyTimeoutSeconds: Int? = nil,
+        encryptionKey: String = ""
     ) {
         let path = switch source {
         case .inMemory: LocalDatabaseLocation.inMemoryPath
@@ -35,8 +37,12 @@ nonisolated final class SQLiteBackedDriver: PluginBackedDriver, DedicatedTransfe
         // Only the file the app resolved: a connection from the Mac can carry attached databases, extensions or a remote
         // session, none of which this app opens.
         let sqlite = SQLitePluginDriver(
-            config: DriverConnectionConfig(host: "", port: 0, username: "", password: "", database: path),
-            backend: SQLiteLocalBackend(path: path, openFlags: Self.openFlags(source: source, openMode: openMode, access: access))
+            config: DriverConnectionConfig(host: "", port: 0, username: "", password: encryptionKey, database: path),
+            backend: SQLiteLocalBackend(
+                path: path,
+                openFlags: Self.openFlags(source: source, openMode: openMode, access: access),
+                encryptionKey: encryptionKey
+            )
         )
         let busyTimeout = busyTimeoutSeconds ?? Self.defaultBusyTimeoutSeconds
         self.sqlite = sqlite
@@ -44,6 +50,7 @@ nonisolated final class SQLiteBackedDriver: PluginBackedDriver, DedicatedTransfe
         self.openMode = openMode
         self.access = access
         self.busyTimeoutSeconds = busyTimeout
+        self.encryptionKey = encryptionKey
         super.init(
             plugin: sqlite,
             dialedHosts: [],
@@ -209,7 +216,9 @@ nonisolated final class SQLiteBackedDriver: PluginBackedDriver, DedicatedTransfe
     func openTransferDriver() async throws -> any DatabaseDriver {
         guard access == .readWrite, source != .inMemory, await sessionTransactionState() == .idle else { return self }
         if await journalMode() == "wal" {
-            let reader = SQLiteBackedDriver(source: source, access: .readOnly, busyTimeoutSeconds: busyTimeoutSeconds)
+            let reader = SQLiteBackedDriver(
+                source: source, access: .readOnly, busyTimeoutSeconds: busyTimeoutSeconds, encryptionKey: encryptionKey
+            )
             do {
                 try await reader.connect()
                 return reader
@@ -219,7 +228,9 @@ nonisolated final class SQLiteBackedDriver: PluginBackedDriver, DedicatedTransfe
             }
         }
         guard let copy = await snapshot(into: Self.snapshotDirectory) else { return self }
-        let snapshot = SQLiteBackedDriver(source: .file(copy), access: .snapshot, busyTimeoutSeconds: busyTimeoutSeconds)
+        let snapshot = SQLiteBackedDriver(
+            source: .file(copy), access: .snapshot, busyTimeoutSeconds: busyTimeoutSeconds, encryptionKey: encryptionKey
+        )
         do {
             try await snapshot.connect()
             return snapshot

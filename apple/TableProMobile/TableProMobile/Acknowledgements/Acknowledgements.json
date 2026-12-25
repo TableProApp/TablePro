@@ -155,6 +155,26 @@
     "textFile": "texts/posthog-ios.txt"
   },
   {
+    "id": "sqlcipher",
+    "name": "SQLCipher",
+    "version": "4.22.0",
+    "spdx": "BSD-3-Clause",
+    "copyrights": [
+      "Copyright (c) 2025, ZETETIC LLC"
+    ],
+    "homepageURL": "https://www.zetetic.net/sqlcipher/",
+    "textFile": "texts/sqlcipher.txt"
+  },
+  {
+    "id": "sqlite",
+    "name": "SQLite",
+    "version": "3.55.0",
+    "spdx": "blessing",
+    "copyrights": [],
+    "homepageURL": "https://sqlite.org",
+    "textFile": "texts/sqlite.txt"
+  },
+  {
     "id": "swift-asn1",
     "name": "swift-asn1",
     "version": "1.7.1",

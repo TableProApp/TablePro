@@ -3,11 +3,7 @@
 //  TablePro
 //
 
-#if os(iOS)
-import SQLite3
-#else
 import CSQLite
-#endif
 import Foundation
 import os
 import TableProPluginKit
@@ -916,12 +912,7 @@ nonisolated extension SQLitePluginError: PluginDriverError {
         case .safeModeReadOnlyStatement:
             return String(localized: "Safe Mode is set to Read-Only for this connection, and the database refused the statement.")
         case .encryptedOrNotADatabase:
-            #if os(iOS)
-            // The system's SQLite cannot decrypt, so there is no key to ask for.
-            return String(localized: "This file is encrypted, or it is not a SQLite database.")
-            #else
             return String(localized: "This file is encrypted, or it is not a SQLite database. If it is encrypted with SQLCipher, enter its encryption key.")
-            #endif
         case .wrongEncryptionKey:
             return String(localized: "The encryption key does not open this file. Check the key, and that the file uses SQLCipher’s default settings.")
         }

@@ -3,11 +3,7 @@
 //  TablePro
 //
 
-#if os(iOS)
-import SQLite3
-#else
 import CSQLite
-#endif
 import Foundation
 import TableProSQLiteCore
 import TableProSQLQuoting

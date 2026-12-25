@@ -3,11 +3,7 @@
 //  TablePro
 //
 
-#if os(iOS)
-import SQLite3
-#else
 import CSQLite
-#endif
 import Foundation
 import os
 import TableProPluginKit
@@ -477,7 +473,7 @@ actor SQLiteLocalBackend: SQLiteExecutionBackend {
     private func loadExtensions(_ extensions: [LoadableExtension], into db: OpaquePointer) throws {
         guard !extensions.isEmpty else { return }
         #if os(iOS)
-        // The SDK's SQLite has no loader, and the iOS driver never passes a list.
+        // The iOS app's SQLite has no loader, and the iOS driver never passes a list.
         throw SQLitePluginError.unsupportedOperation
         #else
         let loading = SQLiteExtensionLoading(db: db)
