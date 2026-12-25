@@ -118,6 +118,12 @@ impl<S: Server> DumpEngine for MySqlEngine<S> {
         }
         statements.push(&typed.1);
         statements.push("INSERT INTO typed (id) VALUES (2)");
+        // Past what a DECIMAL literal holds: magnitude, digits, the smallest subnormal and the sign of zero.
+        statements.extend([
+            "CREATE TABLE doubles (id int NOT NULL PRIMARY KEY, reading double)",
+            "INSERT INTO doubles VALUES (1, 4.2e-85), (2, 3.123456789012345e-60), (3, 1e82), (4, -1e300), \
+             (5, 1.7976931348623157e308), (6, 5e-324), (7, 1234567890123456.7), (8, -0e0)",
+        ]);
         statements.into_iter().map(str::to_owned).collect()
     }
 

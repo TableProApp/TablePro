@@ -1,5 +1,5 @@
 use tablepro_core::Value;
-use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnKind, ResultColumn};
+use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnKind, ReadForm, ResultColumn};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::{CellInput, EditContext, parse_edit_text, read_only_reason, value_for_column};
 use tablepro_core::export::value_to_text;
@@ -65,7 +65,8 @@ pub(super) fn copies_exactly(
 // The value a copy of `row` writes in column `index`, or None where none names the stored value exactly. A key matches
 // only what `stored_value` reads, but a copy also takes the text of a float or JSON value read typed, as typing it
 // would, where the column is of that type; server text a key could not match, a value of another type than its
-// column's (a document store's sampled schema), and a value the driver could not decode, copy as nothing.
+// column's (a document store's sampled schema), a value the server rounded, and one the driver could not decode, copy as
+// nothing.
 pub(super) fn copied_value(
     read: &[ResultColumn],
     columns: &[ColumnInfo],
@@ -79,7 +80,7 @@ pub(super) fn copied_value(
         return value_for_column(&value, read_type, &column.column_type);
     }
     let kind = rows.cell_kind(row, index)??;
-    if kind == ValueKind::Undecodable {
+    if kind == ValueKind::Undecodable || read_type.read_form == ReadForm::Rounded {
         return None;
     }
     // A document store's JSON column has no declared type, and its text is extended JSON, where a document holding
@@ -195,7 +196,7 @@ mod tests {
     use std::sync::Arc;
 
     use tablepro_core::column::{
-        CatalogType, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, SqlTypeExpr, TextLength,
+        CatalogType, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, SqlTypeExpr, TextLength,
     };
     use tablepro_core::value::JsonText;
 
@@ -292,6 +293,26 @@ mod tests {
         let rows = ResultSet::new(0, store);
 
         assert!(!copies_exactly(&read, &columns, &rows, 0, |_| false));
+        assert!(copies_exactly(&read, &columns, &rows, 1, |_| false));
+    }
+
+    #[test]
+    fn a_float_the_server_rounded_is_not_copied() {
+        let columns = [catalog("ratio", ColumnKind::Float(FloatWidth::F32))];
+        let read: Arc<[ResultColumn]> = vec![ResultColumn::new(
+            "ratio",
+            ColumnType {
+                read_form: ReadForm::Rounded,
+                ..columns[0].column_type.clone()
+            },
+        )]
+        .into();
+        let store = Arc::new(ResultStore::new(read.clone()));
+        store.append_rows(vec![vec![Value::Float32(16_777_200.0)], vec![Value::Null]]);
+        let rows = ResultSet::new(0, store);
+
+        assert!(!copies_exactly(&read, &columns, &rows, 0, |_| false));
+        assert!(copies_exactly(&read, &columns, &rows, 0, |index| index == 0));
         assert!(copies_exactly(&read, &columns, &rows, 1, |_| false));
     }
 

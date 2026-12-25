@@ -208,7 +208,7 @@ impl SqlDialect for PgDialect {
         match column.column_type.read_form {
             ReadForm::ServerText => format!("{name}::text AS {name}"),
             ReadForm::ServerNumeric => format!("{name}::numeric AS {name}"),
-            ReadForm::Native => name,
+            ReadForm::Native | ReadForm::Rounded => name,
         }
     }
 

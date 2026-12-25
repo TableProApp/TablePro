@@ -165,7 +165,8 @@ fn bind_typed(
         column: column.name.clone(),
         source,
     })?;
-    Ok(builder.bind(dialect, value, BindTarget::Column(column))?)
+    let marker = builder.bind(dialect, value, BindTarget::Column(column))?;
+    Ok(dialect.compared_marker(column, marker))
 }
 
 /// Text the user typed, bound as text to compare with `text_operand`.

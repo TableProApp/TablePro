@@ -7,7 +7,7 @@ use gtk4::gio;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use tablepro_core::browse::PageLayout;
-use tablepro_core::column::{ColumnDefault, ColumnInfo, ResultColumn};
+use tablepro_core::column::{ColumnDefault, ColumnInfo, ReadForm, ResultColumn};
 use tablepro_core::edit::{ResultSource, result_source, result_target, value_for_column};
 use tablepro_core::meta::{RowIdentity, TableRef};
 use tablepro_core::{TransactionState, Value};
@@ -660,10 +660,13 @@ fn unwritable(index: usize, column: &ResultColumn) -> ColumnInfo {
     }
 }
 
-// PostgreSQL's editor reads text; keys and copied values have to be the columns' own types.
+// PostgreSQL's editor reads text; keys and copied values have to be the columns' own types. MySQL's rounds a FLOAT.
 fn typed_rows(target: &EditTarget, read: &[ResultColumn], rows: Vec<Arc<[Value]>>) -> Vec<Arc<[Value]>> {
     let retyped = |value: &Value| matches!(value, Value::Text(_) | Value::Timestamp(_));
-    if !rows.iter().flat_map(|row| row.iter()).any(retyped) {
+    let rounded = read
+        .iter()
+        .any(|column| column.column_type.read_form == ReadForm::Rounded);
+    if !rounded && !rows.iter().flat_map(|row| row.iter()).any(retyped) {
         return rows;
     }
     rows.into_iter()
