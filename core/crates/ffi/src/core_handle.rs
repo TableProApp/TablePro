@@ -1466,6 +1466,57 @@ mod tests {
         assert_eq!(after_save.as_deref(), Some("saved since"));
     }
 
+    // A key replaces a stored one, so a connect that ends after its file became a server must not reach that rule.
+    #[tokio::test]
+    async fn a_file_s_key_is_not_kept_for_the_server_its_connection_became() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConnectionStore::new(&storage_paths(dir.path()));
+        let vault: Arc<dyn SecretVault> = Arc::new(Vault::default());
+        let writes = LibraryWrites::default();
+        let tasks = runtime::tasks().unwrap();
+        let library = ConnectionLibrary::new(
+            store.clone(),
+            vault.clone(),
+            Arc::new(NoItems),
+            tasks.clone(),
+            writes.clone(),
+        );
+        let mut file = blank(Uuid::new_v4());
+        file.name = "notes".to_owned();
+        file.driver_id = "sqlite".to_owned();
+        file.database = "/data/notes.db".to_owned();
+        store.upsert_blocking(file.clone()).unwrap();
+        let mut server = ConnectionRecord::from(&file);
+        server.driver_id = "postgres".to_owned();
+        server.host = "db.internal".to_owned();
+        server.port = 5432;
+        server.database = "shop".to_owned();
+        let key = || vec![(SecretKind::DatabasePassword, SecretString::from("key"))];
+        let held = || async {
+            let found = vault.load(file.id, SecretKind::DatabasePassword).await.unwrap().found();
+            found.map(|secret| secret.expose_secret().to_owned())
+        };
+
+        keep_proved_secrets(&store, &vault, &writes, &tasks, &file, key(), true).await;
+        let as_file = held().await;
+        library
+            .save(server.clone(), ConnectionSecrets::default())
+            .await
+            .unwrap();
+        keep_proved_secrets(&store, &vault, &writes, &tasks, &file, key(), true).await;
+        let as_server = held().await;
+        let password = ConnectionSecrets {
+            database_password: Some(SecretString::from("password")),
+            ..ConnectionSecrets::default()
+        };
+        library.save(server, password).await.unwrap();
+        keep_proved_secrets(&store, &vault, &writes, &tasks, &file, key(), true).await;
+
+        assert_eq!(as_file.as_deref(), Some("key"));
+        assert_eq!(as_server, None);
+        assert_eq!(held().await.as_deref(), Some("password"));
+    }
+
     struct Answer {
         value: &'static str,
         asked: Mutex<Vec<CredentialPrompt>>,

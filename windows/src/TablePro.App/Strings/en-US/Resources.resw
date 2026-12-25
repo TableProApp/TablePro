@@ -1615,7 +1615,7 @@
     <value>Encryption key for “{0}”</value>
   </data>
   <data name="FileKeyRequiredMessage" xml:space="preserve">
-    <value>This file is encrypted, or it isn't a SQLite database. Enter its encryption key to open it.</value>
+    <value>This file is encrypted or damaged. If it's encrypted, enter its encryption key.</value>
   </data>
   <data name="SaveSecret" xml:space="preserve">
     <value>Save it in Credential Manager</value>
