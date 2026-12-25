@@ -2,9 +2,12 @@
 
 use tablepro_core::browse::{ReferenceError, RowReference, build_count};
 use tablepro_core::column::{ColumnType, ResultColumn};
-use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue};
-use tablepro_core::meta::TableRef;
-use tablepro_core::{Connection, Value};
+use tablepro_core::edit::{EditContext, parse_edit_text};
+use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter};
+use tablepro_core::meta::{RowIdentity, TableRef};
+use tablepro_core::save::{ChangeSet, RowChange, RowUpdate, plan_save};
+use tablepro_core::statement::StatementBuilder;
+use tablepro_core::{Connection, RowLimit, Value};
 
 use crate::support::{TestFile, apply, call, query};
 
@@ -114,6 +117,160 @@ async fn a_followed_key_opens_the_rows_it_matches() {
         );
     }
     assert_eq!(inbound.len(), 2);
+    connection.close().await.unwrap();
+}
+
+/// The `id`s a filter on `column` finds, in order.
+async fn ids_where(
+    connection: &dyn Connection,
+    table: &str,
+    column: &str,
+    op: FilterOp,
+    value: FilterValue,
+) -> Vec<i64> {
+    let table = TableRef::unqualified(table);
+    let columns = connection.fetch_columns(&table, call()).await.unwrap();
+    let filter = FilterSet {
+        rules: vec![FilterRule {
+            column: column.to_owned(),
+            op,
+            value: Some(value),
+        }],
+        ..FilterSet::default()
+    };
+    let dialect = connection.dialect();
+    let mut select = StatementBuilder::new();
+    select.push_sql(&format!("SELECT id FROM {} WHERE ", table.name));
+    assert!(build_filter(&mut select, dialect.as_ref(), &columns, &filter).unwrap());
+    select.push_sql(" ORDER BY id");
+    let rows = connection
+        .query_bound(&select.finish(), RowLimit::EDITOR_DEFAULT, call())
+        .await
+        .unwrap()
+        .rows;
+    rows.iter()
+        .map(|row| match row.first() {
+            Some(Value::Int(id)) => *id,
+            other => panic!("an id: {other:?}"),
+        })
+        .collect()
+}
+
+/// A column of no declared type holds 2 and '2' as two values, and a
+/// filter for 2 finds both.
+#[tokio::test]
+async fn a_filter_on_a_column_of_no_declared_type_finds_numbers_and_their_text() {
+    let file = TestFile::new().await;
+    let connection = file.open().await;
+    apply(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE loose (id INTEGER PRIMARY KEY, v)",
+            "INSERT INTO loose VALUES (1, 2), (2, 10), (3, '2'), (4, 'abc'), (5, 2.5), (6, NULL), (7, '10')",
+            "CREATE TABLE anything (id INTEGER PRIMARY KEY, v ANY) STRICT",
+            "INSERT INTO anything SELECT id, v FROM loose",
+            "CREATE VIEW totals AS SELECT id, v + 0 AS n FROM loose WHERE id < 3",
+            "CREATE TABLE counted AS SELECT id, v + 0 AS n FROM loose WHERE id < 3",
+        ],
+    )
+    .await
+    .unwrap();
+    let single = |text: &str| FilterValue::Single(text.to_owned());
+    let list = |items: &[&str]| FilterValue::List(items.iter().map(|item| (*item).to_owned()).collect());
+    let pair = |low: &str, high: &str| FilterValue::Pair(low.to_owned(), high.to_owned());
+
+    for table in ["loose", "anything"] {
+        for (op, value, expected) in [
+            (FilterOp::Eq, single("2"), vec![1, 3]),
+            (FilterOp::NotEq, single("2"), vec![2, 4, 5, 7]),
+            (FilterOp::Eq, single("2.5"), vec![5]),
+            (FilterOp::Eq, single("abc"), vec![4]),
+            (FilterOp::In, list(&["2", "abc"]), vec![1, 3, 4]),
+            (FilterOp::NotIn, list(&["2", "abc"]), vec![2, 5, 7]),
+            // Text that is no number sorts after every number, as SQLite orders the two.
+            (FilterOp::Gt, single("2"), vec![2, 4, 5, 7]),
+            (FilterOp::Lt, single("10"), vec![1, 3, 5]),
+            (FilterOp::Between, pair("2", "9"), vec![1, 3, 5]),
+        ] {
+            let found = ids_where(connection.as_ref(), table, "v", op, value.clone()).await;
+            assert_eq!(found, expected, "{table}: {op:?} {value:?}");
+        }
+    }
+    for table in ["totals", "counted"] {
+        assert_eq!(
+            ids_where(connection.as_ref(), table, "n", FilterOp::Eq, single("2")).await,
+            [1],
+            "{table}"
+        );
+    }
+    connection.close().await.unwrap();
+}
+
+/// Each edit, saved, leaves the storage class the cell had.
+#[tokio::test]
+async fn an_edited_number_keeps_its_storage_class() {
+    let file = TestFile::new().await;
+    let connection = file.open().await;
+    apply(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE loose (id INTEGER PRIMARY KEY, v, price INTEGER, at DATETIME)",
+            "INSERT INTO loose VALUES (1, 10, 9.99, 1710037800), (2, 1.5, 9.99, 1710037800), \
+             (3, '10', 9.99, 1710037800)",
+        ],
+    )
+    .await
+    .unwrap();
+    let table = TableRef::unqualified("loose");
+    let columns = connection.fetch_columns(&table, call()).await.unwrap();
+    let identity = connection.row_identity(&table, call()).await.unwrap();
+    assert!(matches!(identity, RowIdentity::UniqueKey { .. }), "{identity:?}");
+    let (_, rows) = table_rows(connection.as_ref(), "loose").await;
+    let changes = rows
+        .iter()
+        .map(|row| {
+            let cells = [(1, "11"), (2, "8.99"), (3, "1710037801")];
+            RowChange::Update(RowUpdate {
+                key: vec![row[0].clone()],
+                assignments: cells
+                    .iter()
+                    .map(|(cell, text)| {
+                        let read = Some(&row[*cell]);
+                        let input = parse_edit_text(text, &columns[*cell], EditContext::UpdateRow, read).unwrap();
+                        (*cell, input)
+                    })
+                    .collect(),
+                read: cells.iter().map(|(cell, _)| (*cell, row[*cell].clone())).collect(),
+            })
+        })
+        .collect();
+    let plan = plan_save(
+        connection.dialect().as_ref(),
+        &table,
+        &columns,
+        &identity,
+        &ChangeSet { changes },
+    )
+    .unwrap();
+    connection.write_batch(&plan.batch, call()).await.unwrap();
+
+    let saved = query(
+        connection.as_ref(),
+        "SELECT typeof(v), v, price, at FROM loose ORDER BY id",
+    )
+    .await
+    .rows;
+    let class = |name: &str| Value::Text(name.to_owned());
+    let rest = [Value::Float64(8.99), Value::Int(1_710_037_801)];
+    let expected: Vec<Vec<Value>> = [
+        [class("integer"), Value::Int(11)],
+        [class("real"), Value::Float64(11.0)],
+        [class("text"), Value::Text("11".to_owned())],
+    ]
+    .iter()
+    .map(|cells| [cells.as_slice(), rest.as_slice()].concat())
+    .collect();
+    assert_eq!(saved, expected);
     connection.close().await.unwrap();
 }
 

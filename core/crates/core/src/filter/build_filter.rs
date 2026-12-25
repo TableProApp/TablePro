@@ -1,6 +1,6 @@
 use crate::column::ColumnInfo;
 use crate::dialect::{BindTarget, LikeForm, SqlDialect};
-use crate::edit::parse_filter_text;
+use crate::edit::{parse_filter_text, parse_untyped_number};
 use crate::statement::StatementBuilder;
 use crate::value::Value;
 
@@ -83,8 +83,16 @@ fn rule_sql(
             let marker = bind_text(builder, dialect, require_single(rule)?)?;
             Ok(format!("{text_sql} {} {marker}", comparison_operator(rule.op)))
         }
-        FilterOp::Eq | FilterOp::NotEq | FilterOp::Lt | FilterOp::LtEq | FilterOp::Gt | FilterOp::GtEq => {
-            let marker = bind_typed(builder, dialect, column, require_single(rule)?)?;
+        FilterOp::Eq | FilterOp::NotEq => {
+            let markers = bind_equal(builder, dialect, column, require_single(rule)?)?;
+            Ok(match (markers.as_slice(), rule.op) {
+                ([marker], op) => format!("{compared_sql} {} {marker}", comparison_operator(op)),
+                (_, FilterOp::Eq) => format!("{compared_sql} IN ({})", markers.join(", ")),
+                _ => format!("{compared_sql} NOT IN ({})", markers.join(", ")),
+            })
+        }
+        FilterOp::Lt | FilterOp::LtEq | FilterOp::Gt | FilterOp::GtEq => {
+            let marker = bind_bound(builder, dialect, column, require_single(rule)?)?;
             Ok(format!("{compared_sql} {} {marker}", comparison_operator(rule.op)))
         }
         FilterOp::Contains | FilterOp::StartsWith | FilterOp::EndsWith => {
@@ -116,13 +124,13 @@ fn rule_sql(
             if list.is_empty() {
                 return Err(BuildFilterError::EmptyInList);
             }
-            let markers = list
-                .iter()
-                .map(|text| match equality_as_text {
-                    true => bind_text(builder, dialect, text),
-                    false => bind_typed(builder, dialect, column, text),
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let mut markers = Vec::with_capacity(list.len());
+            for text in list {
+                match equality_as_text {
+                    true => markers.push(bind_text(builder, dialect, text)?),
+                    false => markers.extend(bind_equal(builder, dialect, column, text)?),
+                }
+            }
             let keyword = match rule.op {
                 FilterOp::In => "IN",
                 _ => "NOT IN",
@@ -135,8 +143,8 @@ fn rule_sql(
         }
         FilterOp::Between => {
             let (low, high) = require_pair(rule)?;
-            let low = bind_typed(builder, dialect, column, low)?;
-            let high = bind_typed(builder, dialect, column, high)?;
+            let low = bind_bound(builder, dialect, column, low)?;
+            let high = bind_bound(builder, dialect, column, high)?;
             Ok(format!("{compared_sql} BETWEEN {low} AND {high}"))
         }
     }
@@ -166,6 +174,38 @@ fn bind_typed(
         source,
     })?;
     Ok(builder.bind(dialect, value, BindTarget::Column(column))?)
+}
+
+/// What `=` looks for: the text as a value of the column, and the number
+/// it spells where the column would not match the two.
+fn bind_equal(
+    builder: &mut StatementBuilder,
+    dialect: &dyn SqlDialect,
+    column: &ColumnInfo,
+    text: &str,
+) -> Result<Vec<String>, BuildFilterError> {
+    let mut markers = vec![bind_typed(builder, dialect, column, text)?];
+    if let (Some(_), Some(number)) = (dialect.untyped_number_cast(column), parse_untyped_number(text)) {
+        markers.push(builder.bind(dialect, number, BindTarget::Column(column))?);
+    }
+    Ok(markers)
+}
+
+/// What `<` and BETWEEN compare with: a number by its value where the
+/// column has no type to say so.
+fn bind_bound(
+    builder: &mut StatementBuilder,
+    dialect: &dyn SqlDialect,
+    column: &ColumnInfo,
+    text: &str,
+) -> Result<String, BuildFilterError> {
+    match (dialect.untyped_number_cast(column), parse_untyped_number(text)) {
+        (Some(target), Some(number)) => {
+            let marker = builder.bind(dialect, number, BindTarget::Column(column))?;
+            Ok(format!("CAST({marker} AS {target})"))
+        }
+        _ => bind_typed(builder, dialect, column, text),
+    }
 }
 
 /// Text the user typed, bound as text to compare with `text_operand`.

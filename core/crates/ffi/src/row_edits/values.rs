@@ -1,9 +1,10 @@
 use tablepro_core::Value;
 use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnKind, ResultColumn};
 use tablepro_core::dialect::SqlDialect;
+use tablepro_core::document::OBJECT_ID_TYPE;
 use tablepro_core::edit::{CellInput, EditContext, parse_edit_text, read_only_reason, value_for_column};
 use tablepro_core::export::value_to_text;
-use tablepro_core::value::{UndecodableReason, UndecodedValue};
+use tablepro_core::value::{JsonText, OtherValue, UndecodableReason, UndecodedValue};
 
 use super::{PendingCell, PendingKind};
 use crate::error::CoreError;
@@ -120,6 +121,20 @@ fn same_double(parsed: &Value, read: &Value) -> bool {
     }
 }
 
+// The value an edit takes its type from, where `stored_value` names none: a float, and in a document store's sampled
+// column a date, a document or an ObjectId, which that column's own type does not read back. It is never written.
+pub(super) fn typed_read(rows: &ResultSet, row: u64, index: usize) -> Option<Value> {
+    match rows.cell_kind(row, index)?? {
+        ValueKind::Float | ValueKind::TimestampWithOffset => Some(rows.copy_value(row, index)),
+        ValueKind::Json => JsonText::parse(rows.full_text(row, index)??).ok().map(Value::Json),
+        ValueKind::Other => Some(Value::Other(Box::new(OtherValue {
+            type_name: OBJECT_ID_TYPE.to_owned(),
+            text: rows.full_text(row, index)??,
+        }))),
+        _ => None,
+    }
+}
+
 // The original of an edit to a cell `stored` has no typed read for. A float or JSON value is not NULL, so a NULL set
 // over it is an edit: its exact copy where one names it, so typing it back drops the edit, the double it was read as
 // for a float, and otherwise a value equal to no edit, as its text may spell another type's (a document's `{}`).
@@ -197,7 +212,6 @@ mod tests {
     use tablepro_core::column::{
         CatalogType, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, SqlTypeExpr, TextLength,
     };
-    use tablepro_core::value::JsonText;
 
     use super::*;
     use crate::results::ResultStore;

@@ -36,9 +36,10 @@ pub fn parse_edit_text(
 #[cfg(test)]
 mod tests {
     use crate::column::{
-        ColumnDefault, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, SqlExpression,
-        TextLength,
+        BoolStorage, CatalogType, ColumnDefault, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth,
+        ReadForm, SqlExpression, SqlTypeExpr, TemporalZone, TextLength,
     };
+    use crate::value::{JsonText, OtherValue};
 
     use super::*;
 
@@ -301,6 +302,187 @@ mod tests {
             Ok(CellInput::Value(decimal("9007199254740993"))),
             "a number no double holds was rounded to one"
         );
+    }
+
+    fn text_field() -> ColumnInfo {
+        column(
+            ColumnKind::Text {
+                length: TextLength::Unbounded,
+            },
+            true,
+        )
+    }
+
+    fn date_field() -> ColumnInfo {
+        column(
+            ColumnKind::Timestamp {
+                fractional_digits: Some(3),
+                zone: TemporalZone::Offset,
+            },
+            true,
+        )
+    }
+
+    fn object_id(text: &str) -> Value {
+        Value::Other(Box::new(OtherValue {
+            type_name: "objectId".to_owned(),
+            text: text.to_owned(),
+        }))
+    }
+
+    #[test]
+    fn text_a_sampled_column_does_not_type_stays_text() {
+        let read = || Value::Text("02500".to_owned());
+        let kept = |text: &str| Ok(CellInput::Value(Value::Text(text.to_owned())));
+
+        for sampled in [
+            integer(true),
+            column(ColumnKind::Bool(BoolStorage::Native), true),
+            column(ColumnKind::Uuid, true),
+            column(ColumnKind::Other, true),
+            date_field(),
+        ] {
+            for text in ["01234", "K1A 0B1", " padded "] {
+                assert_eq!(
+                    edited(text, &sampled, read()),
+                    kept(text),
+                    "{:?}",
+                    sampled.column_type.kind
+                );
+            }
+            assert_eq!(
+                parse_edit_text("NULL", &integer(true), EditContext::UpdateRow, Some(&read())),
+                Ok(CellInput::Value(Value::Null))
+            );
+        }
+        let mut declared = integer(true);
+        declared.column_type.catalog = Some(CatalogType {
+            declaration: SqlTypeExpr::from_catalog_text("integer"),
+            cast_target: SqlTypeExpr::from_catalog_text("integer"),
+        });
+        assert_eq!(
+            edited("K1A 0B1", &declared, read()),
+            Err(EditParseError::InvalidInteger),
+            "a column the server typed took text"
+        );
+    }
+
+    #[test]
+    fn a_value_in_a_field_sampled_as_text_keeps_its_type() {
+        let json = |text: &str| Value::Json(JsonText::parse(text.to_owned()).expect("JSON"));
+        let instant = |text: &str| crate::edit::parse_timestamp_with_offset(text).expect("an instant");
+        let text = |text: &str| Value::Text(text.to_owned());
+        let id = "5f1d7a0c9b1e8b2a3c4d5e6f";
+        for (read, input, expected) in [
+            (Value::Int32(5), "6", Value::Int32(6)),
+            (Value::Int32(5), "3000000000", Value::Int(3_000_000_000)),
+            (Value::Int32(5), "2.5", Value::Float64(2.5)),
+            (Value::Float64(2.5), "4", Value::Float64(4.0)),
+            (Value::Int32(5), "six", text("six")),
+            (Value::Int32(2500), "02500", text("02500")),
+            (Value::Bool(true), "false", Value::Bool(false)),
+            (Value::Bool(true), "no", text("no")),
+            (
+                instant("2024-01-01 00:00:00Z"),
+                "2024-01-02 00:00:00Z",
+                instant("2024-01-02 00:00:00Z"),
+            ),
+            (json("{\"a\": 1}"), "{\"a\": 2}", json("{\"a\": 2}")),
+            (object_id("5f1d7a0c9b1e8b2a3c4d5e6a"), id, object_id(id)),
+            (object_id(id), "nobody", text("nobody")),
+        ] {
+            assert_eq!(
+                edited(input, &text_field(), read.clone()),
+                Ok(CellInput::Value(expected)),
+                "{input} over {read:?}"
+            );
+        }
+    }
+
+    // As SQLite reads a column of a table that is not STRICT.
+    fn sqlite(declared: &str, kind: ColumnKind) -> ColumnInfo {
+        let mut info = column(kind, true);
+        info.column_type.name = declared.to_owned();
+        info.column_type.dynamic_storage = true;
+        info.column_type.catalog = Some(CatalogType {
+            declaration: SqlTypeExpr::from_catalog_text(declared),
+            cast_target: SqlTypeExpr::from_catalog_text(declared),
+        });
+        info
+    }
+
+    #[test]
+    fn a_number_in_a_column_of_no_declared_type_stays_a_number() {
+        let typed = |text: &str| {
+            Value::Other(Box::new(OtherValue {
+                type_name: String::new(),
+                text: text.to_owned(),
+            }))
+        };
+        let loose = sqlite("", ColumnKind::Other);
+        for (read, input, expected) in [
+            (Value::Int(10), "11", Value::Int(11)),
+            (Value::Int(10), "2.5", Value::Float64(2.5)),
+            (Value::Float64(1.5), "4", Value::Float64(4.0)),
+            (
+                Value::Float64(1.5),
+                "9007199254740993",
+                Value::Int(9_007_199_254_740_993),
+            ),
+            (Value::Int(10), "eleven", typed("eleven")),
+            (Value::Int(10), "nan", typed("nan")),
+            (Value::Int(2500), "02500", typed("02500")),
+            (Value::Int(10), "0", Value::Int(0)),
+            (Value::Float64(1.5), "-0.5", Value::Float64(-0.5)),
+            (Value::Text("10".to_owned()), "11", typed("11")),
+            (Value::Null, "11", typed("11")),
+        ] {
+            assert_eq!(
+                edited(input, &loose, read.clone()),
+                Ok(CellInput::Value(expected)),
+                "{input} over {read:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_number_sqlite_keeps_against_the_declared_type_stays_a_number() {
+        let whole = sqlite("INTEGER", integer(true).column_type.kind);
+        let moment = sqlite(
+            "DATETIME",
+            ColumnKind::Timestamp {
+                fractional_digits: None,
+                zone: TemporalZone::Naive,
+            },
+        );
+
+        assert_eq!(
+            edited("8.99", &whole, Value::Float64(9.99)),
+            Ok(CellInput::Value(Value::Float64(8.99)))
+        );
+        assert_eq!(
+            edited("1710037801", &moment, Value::Int(1_710_037_800)),
+            Ok(CellInput::Value(Value::Int(1_710_037_801)))
+        );
+        assert_eq!(
+            edited("2024-03-10", &moment, Value::Int(1_710_037_800)),
+            Ok(CellInput::Value(Value::Text("2024-03-10".to_owned())))
+        );
+        assert_eq!(
+            edited("8.99", &whole, Value::Int(9)),
+            Err(EditParseError::InvalidInteger)
+        );
+    }
+
+    #[test]
+    fn a_number_only_the_server_names_the_type_of_is_sent_as_its_text() {
+        // PostgreSQL's oid: read as an integer, bound as text cast to the type.
+        let oid = sqlite("oid", ColumnKind::Other);
+
+        assert!(matches!(
+            edited("11", &oid, Value::Int(10)),
+            Ok(CellInput::Value(Value::Other(_)))
+        ));
     }
 
     #[test]

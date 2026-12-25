@@ -766,6 +766,31 @@ async fn a_float_in_a_column_of_no_declared_type_is_duplicated_as_a_real() {
 }
 
 #[tokio::test]
+async fn an_edited_number_in_a_column_of_no_declared_type_stays_a_number() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("loose.sqlite");
+    let core = core(dir.path());
+    let (session, editor, shown) = table_page(
+        &core,
+        &path,
+        "CREATE TABLE loose (id INTEGER PRIMARY KEY, v); \
+         INSERT INTO loose VALUES (1, 10), (2, 1.5), (3, '10')",
+        "loose",
+    )
+    .await;
+
+    for row in 0..3 {
+        set(&editor, &shown, row, 1, text("11"));
+    }
+    editor.save(shown, false, None).await.unwrap();
+    let stored = run(&session, "SELECT typeof(v) FROM loose ORDER BY id").await.unwrap();
+    let classes: Vec<_> = (0..3).map(|row| stored.cell_text(row, 0).unwrap().unwrap()).collect();
+    session.close().await.unwrap();
+
+    assert_eq!(classes, ["integer", "real", "text"]);
+}
+
+#[tokio::test]
 async fn a_float_set_to_null_is_an_edit_a_duplicate_copies() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("measured.sqlite");

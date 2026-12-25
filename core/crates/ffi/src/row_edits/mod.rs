@@ -34,7 +34,7 @@ use save::planned;
 pub(crate) use save::{resolve_commit, save_gate};
 use values::{
     copied_value, copies_exactly, editable, editable_in_new_row, exact_float, keeps_float_storage, key_value,
-    not_copyable, pending_cell, takes_default, unread_original, unwritable,
+    not_copyable, pending_cell, takes_default, typed_read, unread_original, unwritable,
 };
 
 // Tells one editor's pasted rows from another's.
@@ -838,7 +838,8 @@ impl TableEditor {
         let tracker_edit = if row < data_rows {
             self.check_layout(&rows, &read)?;
             let original = self.stored(&rows, &read, row, index);
-            let value = self.check_cell(dialect.as_deref(), info, &edit, false, original.as_ref())?;
+            let typed = typed_read(&rows, row, index).or_else(|| original.clone());
+            let value = self.check_cell(dialect.as_deref(), info, &edit, false, typed.as_ref())?;
             let row_key = self.row_key(&rows, &read, row)?;
             TrackerEdit::Cell {
                 row_key,
