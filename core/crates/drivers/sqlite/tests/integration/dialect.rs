@@ -177,7 +177,6 @@ async fn a_filter_on_a_column_of_no_declared_type_finds_numbers_and_their_text()
     .unwrap();
     let single = |text: &str| FilterValue::Single(text.to_owned());
     let list = |items: &[&str]| FilterValue::List(items.iter().map(|item| (*item).to_owned()).collect());
-    let pair = |low: &str, high: &str| FilterValue::Pair(low.to_owned(), high.to_owned());
 
     for table in ["loose", "anything"] {
         for (op, value, expected) in [
@@ -187,10 +186,6 @@ async fn a_filter_on_a_column_of_no_declared_type_finds_numbers_and_their_text()
             (FilterOp::Eq, single("abc"), vec![4]),
             (FilterOp::In, list(&["2", "abc"]), vec![1, 3, 4]),
             (FilterOp::NotIn, list(&["2", "abc"]), vec![2, 5, 7]),
-            // Text that is no number sorts after every number, as SQLite orders the two.
-            (FilterOp::Gt, single("2"), vec![2, 4, 5, 7]),
-            (FilterOp::Lt, single("10"), vec![1, 3, 5]),
-            (FilterOp::Between, pair("2", "9"), vec![1, 3, 5]),
         ] {
             let found = ids_where(connection.as_ref(), table, "v", op, value.clone()).await;
             assert_eq!(found, expected, "{table}: {op:?} {value:?}");

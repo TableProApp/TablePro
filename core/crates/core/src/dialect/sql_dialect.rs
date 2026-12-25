@@ -224,15 +224,6 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
         None
     }
 
-    /// The type a number is cast to where a filter compares it with a
-    /// column that never matches a number with the text of one. The cast
-    /// makes the engine read the column's text as numbers for `<` and
-    /// BETWEEN; `=` and IN look for the number and the text. `None` when
-    /// the column's type decides what a value typed for it is.
-    fn untyped_number_cast(&self, _column: &ColumnInfo) -> Option<&'static str> {
-        None
-    }
-
     /// `!` rather than a backslash: a backslash means something else
     /// inside a string literal under some PostgreSQL and MySQL session
     /// modes, and is no escape at all on SQLite and SQL Server.

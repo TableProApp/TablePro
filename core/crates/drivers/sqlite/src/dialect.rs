@@ -146,13 +146,6 @@ impl SqlDialect for SqliteDialect {
         }
     }
 
-    /// A column of no declared type converts neither side of a
-    /// comparison. An operand of NUMERIC affinity converts it, and leaves
-    /// text that is no number alone (datatype3 section 4.2).
-    fn untyped_number_cast(&self, column: &ColumnInfo) -> Option<&'static str> {
-        column.column_type.stores_any_type().then_some("NUMERIC")
-    }
-
     fn row_window(&self, order_by: Option<&str>, limit: u64, offset: u64) -> String {
         match order_by.map(str::trim).filter(|order| !order.is_empty()) {
             Some(order) => format!(" ORDER BY {order} LIMIT {limit} OFFSET {offset}"),

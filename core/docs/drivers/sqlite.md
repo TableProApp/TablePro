@@ -111,7 +111,7 @@ The grid names a row by its primary key, then by a unique index whose columns ar
 
 ### Columns with no type
 
-A column with no declared type, or `ANY` in a STRICT table, keeps each value as it was given, so the number 2 and the text `'2'` are two values and `v = '2'` finds only the text. A filter types nothing, so it looks for both: `=` and `<>` become `IN` and `NOT IN` over the text and the number it spells, and `<` or BETWEEN compares with `CAST(? AS NUMERIC)`, whose affinity makes SQLite read the column's text as numbers ([datatype3](https://www.sqlite.org/datatype3.html#type_conversions_prior_to_comparison), section 4.2). A cell that holds a number stays one when it is edited ([ADR 0021](../decisions/0021-an-int32-keeps-its-width.md)).
+A column with no declared type, or `ANY` in a STRICT table, keeps each value as it was given, so the number 2 and the text `'2'` are two values and `v = '2'` finds only the text. A filter types nothing, so it looks for both: `=` and `<>` become `IN` and `NOT IN` over the text and the number it spells. A cell that holds a number stays one when it is edited ([ADR 0021](../decisions/0021-an-int32-keeps-its-width.md)).
 
 ## Structure changes
 
