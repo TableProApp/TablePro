@@ -151,8 +151,10 @@ public enum Neo4jCypher {
             lines.append(filter)
         }
         lines.append("RETURN n")
-        if !sort.isEmpty {
-            let keys = sort.map { expression(for: $0.column, usesElementId: usesElementId) + ($0.ascending ? " ASC" : " DESC") }
+        // Entities that tie on the sort come back in any order, so pages would repeat some and skip others.
+        if let last = sort.last {
+            let ordered = sort.contains { $0.column == idColumn } ? sort : sort + [(idColumn, last.ascending)]
+            let keys = ordered.map { expression(for: $0.column, usesElementId: usesElementId) + ($0.ascending ? " ASC" : " DESC") }
             lines.append("ORDER BY " + keys.joined(separator: ", "))
         }
         lines.append("SKIP \(max(0, offset)) LIMIT \(max(0, limit))")

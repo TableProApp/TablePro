@@ -64,7 +64,11 @@ extension MCPConnectionBridge {
                 dialectQuote: dialect.map { quoteIdentifierFromDialect($0, databaseType: databaseType) } ?? { SQLEscaping.quoteIdentifier($0) },
                 sessionDriver: driver
             )
-            let sortState = try MCPConnectionBridge.sortState(from: request.sort, columns: names)
+            let sortState = builder.pageOrder(
+                try MCPConnectionBridge.sortState(from: request.sort, columns: names),
+                primaryKeys: columnInfos.filter { $0.isPrimaryKey && $0.isReadable }.map(\.name),
+                columns: names
+            )
             let requested = try MCPConnectionBridge.validatedSelection(request.columns, available: names)
             let sortColumnNames = sortState?.columns.compactMap(\.columnName) ?? []
             // Some drivers order only by a column they select, so a sort column joins the SELECT; the answer is cut

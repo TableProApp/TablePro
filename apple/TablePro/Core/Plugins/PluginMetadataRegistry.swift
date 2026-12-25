@@ -110,6 +110,10 @@ struct PluginMetadataSnapshot: Sendable {
         // Whether a table can be ordered by any of its columns. CQL orders rows only by clustering columns inside
         // one partition, so a Cassandra table offers no column sort and a query result sorts the rows it holds.
         var supportsColumnSort: Bool = true
+        // Whether a sorted page of an engine with a SQL dialect takes the primary key after the sorted columns. False
+        // where the driver breaks ties itself, as SurrealDB's does, or where a second column costs the engine's own
+        // order: DynamoDB runs an ORDER BY of its sort key alone, and the driver keeps ties in the order it read them.
+        var sortsTiesByPrimaryKey: Bool = true
         // Whether filters can ask for rows matching any one of several conditions. CQL has no `OR`.
         var supportsMatchAnyFilters: Bool = true
         // Who writes a regex filter. An engine whose dialect has none is offered no regex operator unless its driver
@@ -883,6 +887,7 @@ final class PluginMetadataRegistry: @unchecked Sendable {
                 seeksKeyedPages: existingSnapshot?.capabilities.seeksKeyedPages ?? false,
                 exactRowCountIsFullScan: existingSnapshot?.capabilities.exactRowCountIsFullScan ?? false,
                 supportsColumnSort: existingSnapshot?.capabilities.supportsColumnSort ?? true,
+                sortsTiesByPrimaryKey: existingSnapshot?.capabilities.sortsTiesByPrimaryKey ?? true,
                 supportsMatchAnyFilters: existingSnapshot?.capabilities.supportsMatchAnyFilters ?? true,
                 regexFilters: existingSnapshot?.capabilities.regexFilters ?? .dialect,
                 supportsRawFilter: existingSnapshot?.capabilities.supportsRawFilter ?? true,

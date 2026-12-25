@@ -40,6 +40,7 @@ extension PluginMetadataRegistry {
                     supportsDropIndex: true,
                     supportsModifyPrimaryKey: false,
                     exactRowCountIsFullScan: true,
+                    sortsTiesByPrimaryKey: false,
                     regexFilters: .driver,
                     supportsRawFilter: false
                 ),
