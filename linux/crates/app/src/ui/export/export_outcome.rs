@@ -17,7 +17,6 @@ pub(crate) enum ExportOutcome {
     Saved,
     /// A whole database or schema, with what it could not carry.
     Dumped(Box<tablepro_core::dump::DumpReport>),
-    /// A consistent copy of a database file written atomically into place.
     BackedUp,
     StoppedBackup,
     Stopped(AbortOutcome),
@@ -68,10 +67,12 @@ pub(crate) enum ExportFailure {
     /// The session the dump read through failed.
     #[error("the database could not be read: {0}")]
     DumpSession(OperationError),
-    /// Backing up the database file failed.
-    #[error("the database could not be backed up: {0}")]
-    Backup(OperationError),
-    /// The backup task panicked or was aborted before completing.
+    /// `path` is where the backup was to go.
+    #[error("the database could not be backed up: {error}")]
+    Backup {
+        path: std::path::PathBuf,
+        error: Box<OperationError>,
+    },
     #[error("the backup stopped unexpectedly: {0}")]
     BackupTask(TaskFailure),
 }

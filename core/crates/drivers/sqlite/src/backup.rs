@@ -1,744 +1,398 @@
-//! Consistent SQLite backups written atomically with `VACUUM INTO`.
+//! A copy of the whole database in a file of its own, made with
+//! `VACUUM INTO`.
 //!
-//! SQLite requires a fresh target path that does not exist yet (macOS 27's
-//! SQLite refuses even an empty pre-created file). We run `VACUUM INTO` to a
-//! unique sibling `.partial` file, restrict its permissions to `0600` on Unix,
-//! sync the file, rename it over the destination, and sync the parent folder
-//! (`core/docs/decisions/0012-copies-before-a-format-upgrade.md`).
+//! The copy is written beside the destination and renamed over it once it
+//! is whole and on the disk, so a stop, a failure or a full disk leaves
+//! the file that was there as it was.
 
 use std::io::ErrorKind;
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use sqlx::AssertSqlSafe;
-use sqlx::error::DatabaseError;
-use sqlx::sqlite::{SqliteConnection as SqlxConnection, SqliteError};
-use tablepro_core::{BusyReason, DriverError, FileIdentity, StopRequest};
-use uuid::Uuid;
+use sqlx::Executor as _;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection as SqlxConnection};
+use tablepro_core::{
+    CallOptions, DriverError, FileIdentity, LossPhase, OwnedCalls, StopReason, StopRequest, deadline_elapsed,
+};
 
-use crate::errors::{SQLITE_CANTOPEN, SQLITE_READONLY, map_error};
+use crate::cipher::{self, Access};
+use crate::cipher_default::CipherDefault;
+use crate::connection::{StandaloneUse, open_standalone, stopped_before_running};
+use crate::create_file::{beside, file_error, private_file, remove_sidecars, rename_error, sidecars, target};
+use crate::errors::{SQLITE_FULL, map_error, primary_of};
+use crate::interrupt::{InterruptFlag, SqliteStop};
+use crate::sqlite_standalone::SqliteStandalone;
 
-const SQLITE_FULL: i32 = 13;
-const SIDECARS: [&str; 3] = ["-journal", "-wal", "-shm"];
-const MAX_PARTIAL_ATTEMPTS: u32 = 16;
-
-#[derive(Debug, Clone)]
-pub(crate) struct BackupTarget {
-    pub parent: PathBuf,
-    pub partial: PathBuf,
-    pub destination: PathBuf,
+/// The database a backup copies, and how to open it.
+#[derive(Debug)]
+pub(crate) struct BackupSource {
+    pub path: PathBuf,
+    pub options: SqliteConnectOptions,
+    pub access: Access,
+    pub lock_timeout: Duration,
 }
 
-/// Validate `destination` against `source` and choose a free sibling `.partial`
-/// path in the destination's folder.
-pub(crate) fn prepare_target(source: &Path, destination: &Path) -> Result<BackupTarget, DriverError> {
-    if destination.as_os_str().is_empty() {
-        return Err(invalid_path(destination));
-    }
-    let Some(file_name) = destination.file_name() else {
-        return Err(invalid_path(destination));
-    };
-    validate_sql_path(destination, destination)?;
-    if std::fs::metadata(destination).is_ok_and(|meta| meta.is_dir()) {
-        return Err(DriverError::FileIo {
-            path: destination.to_path_buf(),
-            kind: ErrorKind::IsADirectory,
-        });
-    }
-    if is_same_or_sidecar(source, destination) {
-        return Err(invalid_path(destination));
-    }
-    // A file another window or engine holds open would be pulled out from under it.
-    if tablepro_core::held_by_this_process(destination) {
-        return Err(DriverError::Busy(BusyReason::FileLocked));
-    }
-    let parent = parent_of(destination).to_path_buf();
-    let parent_meta = std::fs::metadata(&parent).map_err(|error| file_error(error.kind(), destination))?;
-    if !parent_meta.is_dir() {
-        return Err(DriverError::FileIo {
-            path: destination.to_path_buf(),
-            kind: ErrorKind::NotADirectory,
-        });
-    }
-    let partial = unique_partial_path(&parent, &file_name.to_string_lossy(), destination)?;
-    Ok(BackupTarget {
-        parent,
-        partial,
-        destination: destination.to_path_buf(),
-    })
-}
-
-/// Run `VACUUM INTO` into a non-existent path and restrict it to `0600` on
-/// Unix. On any failure, remove the partial file and any SQLite sidecars.
-pub(crate) async fn vacuum_into_new_file(
-    connection: &mut SqlxConnection,
-    target: &Path,
-    destination: &Path,
+/// Copy `source` to `chosen` on a connection of its own: a large file
+/// takes minutes, and the workspace has one connection for everything
+/// else.
+pub(crate) async fn back_up(
+    calls: &OwnedCalls,
+    source: BackupSource,
+    chosen: &Path,
+    options: CallOptions,
 ) -> Result<(), DriverError> {
-    check_path_free_blocking(target, destination).await?;
-    let sql = vacuum_into_sql(target, destination)?;
-    if let Err(error) = sqlx::query(AssertSqlSafe(sql)).execute(&mut *connection).await {
-        let primary = raw_sqlite_primary(&error);
-        let parent_missing = cleanup_and_check_parent_blocking(target).await;
-        return Err(classify_vacuum_primary(primary, parent_missing, destination).unwrap_or_else(|| map_error(error)));
+    let (path, chosen) = (source.path.clone(), chosen.to_path_buf());
+    let target = blocking(move || BackupTarget::prepare(&path, &chosen)).await?;
+    copy(calls, source, &target, &options).await?;
+    // Apart from the copy, since nothing interrupts a flush: a stop waits for a slow disk no longer than the grace, and
+    // the flush then ends on its own.
+    let settled = Settled::default();
+    let abandon = settled.clone();
+    let mut finishing = calls.spawn_owned(blocking(move || target.finish(&settled)));
+    let _abandoned_with_the_caller = AbandonOnDrop(abandon.clone());
+    let stopped = tokio::select! {
+        biased;
+        finished = &mut finishing => return joined(finished),
+        () = options.cancel().cancelled() => StopReason::Cancelled,
+        () = deadline_elapsed(options.deadline()) => StopReason::DeadlineElapsed,
+    };
+    if !abandon.take() {
+        // The new file is being put in place, which takes no time.
+        return joined(finishing.await);
     }
-    #[cfg(unix)]
-    set_private_mode_blocking(target, destination).await?;
-    Ok(())
+    let _ = tokio::time::timeout(calls.cancel_grace(), finishing).await;
+    Err(stopped_before_running(Some(stopped)))
 }
 
-/// Flush the completed `.partial` file, re-check cancellation right before the
-/// atomic rename, replace the destination, remove stale sidecars, and sync the
-/// parent folder. Once called, this function owns `target.partial` exclusively.
-pub(crate) fn finalize_target(target: &BackupTarget, request: &StopRequest) -> Result<(), DriverError> {
-    // Windows flushes only a handle opened for writing.
-    let synced = std::fs::OpenOptions::new()
-        .write(true)
-        .open(&target.partial)
-        .and_then(|file| file.sync_all());
-    if let Err(error) = synced {
-        let _ = remove_with_sidecars(&target.partial);
-        return Err(file_error(error.kind(), &target.destination));
-    }
-    if request.is_requested() {
-        let _ = remove_with_sidecars(&target.partial);
-        return Err(crate::connection::stopped_before_running(request.reason()));
-    }
-    if let Err(error) = std::fs::rename(&target.partial, &target.destination) {
-        let _ = remove_with_sidecars(&target.partial);
-        return Err(file_error(error.kind(), &target.destination));
-    }
-    // Remove stale sidecars left by an earlier database at the destination so
-    // SQLite cannot replay them onto the freshly replaced backup.
-    remove_sidecars(&target.destination, &target.destination)?;
-    tablepro_core::sync_directory(&target.parent).map_err(|error| file_error(error.kind(), &target.destination))
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, DriverError> + Send + 'static,
+) -> Result<T, DriverError> {
+    joined(tokio::task::spawn_blocking(work).await)
 }
 
-/// Remove a partial backup file and its sidecars on a blocking thread.
-pub(crate) async fn remove_partial_blocking(path: PathBuf) {
-    let _ = tokio::task::spawn_blocking(move || {
-        let _ = remove_with_sidecars(&path);
-    })
-    .await;
+fn joined<T>(ended: Result<Result<T, DriverError>, tokio::task::JoinError>) -> Result<T, DriverError> {
+    ended.map_err(|error| DriverError::Protocol(format!("writing the backup stopped: {error}")))?
 }
 
-/// Remove SQLite sidecars before the database file so an interrupted cleanup
-/// still leaves the main file for the next pass to notice.
-pub(crate) fn remove_with_sidecars(path: &Path) -> std::io::Result<()> {
-    for suffix in SIDECARS {
-        remove_if_present(&sidecar_path(path, suffix))?;
-    }
-    remove_if_present(path)
-}
-
-fn remove_sidecars(path: &Path, reported: &Path) -> Result<(), DriverError> {
-    for suffix in SIDECARS {
-        remove_if_present(&sidecar_path(path, suffix)).map_err(|error| file_error(error.kind(), reported))?;
-    }
-    Ok(())
-}
-
-async fn check_path_free_blocking(target: &Path, destination: &Path) -> Result<(), DriverError> {
-    let target = target.to_path_buf();
-    let destination = destination.to_path_buf();
-    tokio::task::spawn_blocking(move || match std::fs::symlink_metadata(&target) {
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-        Ok(_) => Err(DriverError::FileIo {
-            path: destination,
-            kind: ErrorKind::AlreadyExists,
-        }),
-        Err(error) => Err(file_error(error.kind(), &destination)),
-    })
-    .await
-    .map_err(|error| DriverError::Protocol(format!("checking the backup path stopped: {error}")))?
-}
-
-async fn cleanup_and_check_parent_blocking(target: &Path) -> bool {
-    let target = target.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        let _ = remove_with_sidecars(&target);
-        matches!(std::fs::metadata(parent_of(&target)), Err(err) if err.kind() == ErrorKind::NotFound)
-    })
-    .await
-    .unwrap_or(false)
-}
-
-#[cfg(unix)]
-async fn set_private_mode_blocking(target: &Path, destination: &Path) -> Result<(), DriverError> {
-    let target = target.to_path_buf();
-    let destination = destination.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        if let Err(error) = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)) {
-            let _ = remove_with_sidecars(&target);
-            return Err(file_error(error.kind(), &destination));
+async fn copy(
+    calls: &OwnedCalls,
+    source: BackupSource,
+    target: &BackupTarget,
+    options: &CallOptions,
+) -> Result<(), DriverError> {
+    let sql = vacuum_into(&target.partial.0, &target.chosen)?;
+    let BackupSource {
+        path,
+        options: open,
+        access,
+        lock_timeout,
+    } = source;
+    let version = access.version();
+    let (standalone, close) = SqliteStandalone::opening(open_standalone(open, access, path, StandaloneUse::Backup));
+    let partial = target.partial.clone();
+    let close = async move {
+        close.await;
+        // Windows removes no file SQLite still has open.
+        drop(partial);
+    };
+    let flag = InterruptFlag::new();
+    let stop = Arc::new(SqliteStop::new(flag.clone()));
+    let work = move |held: SqliteStandalone, request: StopRequest| async move {
+        let opened = tokio::select! {
+            biased;
+            opened = held.connection() => opened,
+            () = request.requested() => Err(stopped_before_running(request.reason())),
+        };
+        let result = match opened {
+            Ok(mut connection) => match flag.install(&mut connection, lock_timeout).await {
+                Ok(()) => vacuum(&mut connection, sql, version, &request).await,
+                Err(error) => Err(error),
+            },
+            Err(error) => Err(error),
+        };
+        (held, result)
+    };
+    let copied = calls
+        .run_read_then_close(options.clone(), standalone, stop, work, close)
+        .await;
+    match copied {
+        Err(error) if primary_of(&error) == Some(SQLITE_FULL) => {
+            Err(file_error(ErrorKind::StorageFull, &target.chosen))
         }
-        Ok(())
-    })
-    .await
-    .map_err(|error| DriverError::Protocol(format!("setting backup permissions stopped: {error}")))?
+        // A write held up by the disk past the grace. Only the backup's own connection went with it.
+        Err(DriverError::ConnectionLost {
+            during: LossPhase::Statement,
+        }) if options.cancel().is_cancelled() => Err(DriverError::Cancelled),
+        copied => copied,
+    }
 }
 
-/// Build `VACUUM INTO '<escaped>'` as a literal rather than a bind parameter
-/// because `attach_guard` only inspects literal filenames; a bound parameter
-/// hands the authorizer `NULL` and would be denied whenever another engine
-/// holds a file open in this process.
-fn vacuum_into_sql(target: &Path, destination: &Path) -> Result<String, DriverError> {
-    let text = validate_sql_path(target, destination)?;
+async fn vacuum(
+    connection: &mut SqlxConnection,
+    sql: String,
+    version: Option<cipher::CipherVersion>,
+    request: &StopRequest,
+) -> Result<(), DriverError> {
+    // The copy takes this from the connection, and `finish` flushes it, where a stop does not have to wait for the disk.
+    // It reads the schema, so it runs here, where a stop reaches its wait for a lock.
+    connection
+        .execute("PRAGMA synchronous = OFF")
+        .await
+        .map_err(map_error)?;
+    let halt = || request.is_requested();
+    // The copy takes its settings from the process's default, not from the file it copies.
+    let _default = match version {
+        Some(version) => CipherDefault::holding(version, halt).await,
+        None => None,
+    };
+    if halt() {
+        return Err(stopped_before_running(request.reason()));
+    }
+    connection
+        .execute(AssertSqlSafe(sql))
+        .await
+        .map(|_| ())
+        .map_err(map_error)
+}
+
+/// The path is a literal rather than a bound value because the check in
+/// `attach_guard` sees only a name the statement spells.
+fn vacuum_into(partial: &Path, chosen: &Path) -> Result<String, DriverError> {
+    let text = partial
+        .to_str()
+        .ok_or_else(|| file_error(ErrorKind::InvalidInput, chosen))?;
     Ok(format!("VACUUM INTO '{}'", text.replace('\'', "''")))
 }
 
-fn validate_sql_path<'a>(path: &'a Path, reported: &Path) -> Result<&'a str, DriverError> {
-    let text = path.to_str().ok_or_else(|| invalid_path(reported))?;
-    if text.is_empty() || text.contains('\0') {
-        return Err(invalid_path(reported));
+/// Who had the last word on a copy: the caller, who gave up on it, or the
+/// rename. Whoever takes it first.
+#[derive(Debug, Clone, Default)]
+struct Settled(Arc<AtomicBool>);
+
+impl Settled {
+    fn take(&self) -> bool {
+        !self.0.swap(true, Ordering::SeqCst)
     }
-    Ok(text)
 }
 
-fn unique_partial_path(parent: &Path, file_name: &str, destination: &Path) -> Result<PathBuf, DriverError> {
-    for _ in 0..MAX_PARTIAL_ATTEMPTS {
-        let candidate = parent.join(format!(".{file_name}.{}.partial", Uuid::new_v4().simple()));
-        validate_sql_path(&candidate, destination)?;
-        match std::fs::symlink_metadata(&candidate) {
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(candidate),
-            Ok(_) => continue,
-            Err(error) => return Err(file_error(error.kind(), destination)),
+struct AbandonOnDrop(Settled);
+
+impl Drop for AbandonOnDrop {
+    fn drop(&mut self) {
+        self.0.take();
+    }
+}
+
+/// The file the copy is written to, gone with its last holder unless it
+/// was renamed.
+#[derive(Debug)]
+struct Partial(PathBuf);
+
+impl Partial {
+    /// Made before SQLite writes to it, which would let others read it.
+    fn create(path: PathBuf) -> std::io::Result<Self> {
+        private_file().open(&path)?;
+        let partial = Self(path);
+        // Apple's SQLite refuses a file that is there, even an empty one.
+        if !cipher::SUPPORTED {
+            std::fs::remove_file(&partial.0)?;
+        }
+        Ok(partial)
+    }
+
+    fn sync(&self) -> std::io::Result<()> {
+        // Windows flushes only a handle opened for writing.
+        let file = std::fs::OpenOptions::new().write(true).open(&self.0)?;
+        #[cfg(unix)]
+        if !cipher::SUPPORTED {
+            file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+        }
+        file.sync_all()
+    }
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        for path in sidecars(&self.0).chain([self.0.clone()]) {
+            match std::fs::remove_file(&path) {
+                Err(error) if error.kind() != ErrorKind::NotFound => {
+                    tracing::warn!(%error, "an unfinished backup was not removed");
+                }
+                _ => {}
+            }
         }
     }
-    Err(DriverError::FileIo {
-        path: destination.to_path_buf(),
-        kind: ErrorKind::AlreadyExists,
-    })
 }
 
-fn is_same_or_sidecar(source: &Path, destination: &Path) -> bool {
-    if source.as_os_str().is_empty() || source == Path::new(":memory:") {
-        return false;
-    }
-    let mut candidates = vec![source.to_path_buf()];
-    if let Ok(canon_source) = std::fs::canonicalize(source) {
-        candidates.push(canon_source);
-    }
-    if let Some(resolved_source) = resolve_via_parent(source) {
-        candidates.push(resolved_source);
-    }
-    let mut protected = Vec::with_capacity(candidates.len() * (SIDECARS.len() + 1));
-    for base in candidates {
-        for suffix in SIDECARS {
-            protected.push(sidecar_path(&base, suffix));
+#[derive(Debug)]
+struct BackupTarget {
+    source: PathBuf,
+    /// The path the user named, which is the one an error names.
+    chosen: PathBuf,
+    /// The file to replace: `chosen`, or the file it links to.
+    destination: PathBuf,
+    partial: Arc<Partial>,
+}
+
+impl BackupTarget {
+    fn prepare(source: &Path, chosen: &Path) -> Result<Self, DriverError> {
+        if chosen.is_dir() {
+            return Err(DriverError::FileIo {
+                path: chosen.to_path_buf(),
+                kind: ErrorKind::IsADirectory,
+            });
         }
-        protected.push(base);
+        let destination = match chosen.is_symlink() {
+            true => std::fs::canonicalize(chosen).map_err(|error| file_error(error.kind(), chosen))?,
+            false => chosen.to_path_buf(),
+        };
+        refuse_open_file(source, &destination, chosen)?;
+        let (parent, name) = target(&destination)?;
+        let partial = Partial::create(beside(parent, name)).map_err(|error| file_error(error.kind(), chosen))?;
+        Ok(Self {
+            source: source.to_path_buf(),
+            chosen: chosen.to_path_buf(),
+            destination,
+            partial: Arc::new(partial),
+        })
     }
-    if let Some(dest_id) = FileIdentity::of(destination)
-        && protected
-            .iter()
-            .any(|candidate| FileIdentity::of(candidate) == Some(dest_id))
-    {
-        return true;
-    }
-    let mut targets = vec![destination.to_path_buf()];
-    if let Ok(canon_dest) = std::fs::canonicalize(destination) {
-        targets.push(canon_dest);
-    }
-    if let Some(resolved_dest) = resolve_via_parent(destination) {
-        targets.push(resolved_dest);
-    }
-    targets
-        .iter()
-        .any(|target| protected.iter().any(|candidate| same_path(candidate, target)))
-}
 
-fn resolve_via_parent(path: &Path) -> Option<PathBuf> {
-    let file_name = path.file_name()?;
-    let parent = std::fs::canonicalize(parent_of(path)).ok()?;
-    Some(parent.join(file_name))
-}
-
-#[cfg(windows)]
-fn same_path(left: &Path, right: &Path) -> bool {
-    normalize_windows_path(left) == normalize_windows_path(right)
-}
-
-#[cfg(windows)]
-fn normalize_windows_path(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('/', "\\");
-    text.strip_prefix(r"\\?\").unwrap_or(&text).to_lowercase()
-}
-
-#[cfg(not(windows))]
-fn same_path(left: &Path, right: &Path) -> bool {
-    left == right
-}
-
-fn sidecar_path(base: &Path, suffix: &str) -> PathBuf {
-    let mut name = base.as_os_str().to_owned();
-    name.push(suffix);
-    PathBuf::from(name)
-}
-
-fn parent_of(path: &Path) -> &Path {
-    match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
+    /// Put the whole copy where the user asked for it.
+    fn finish(self, settled: &Settled) -> Result<(), DriverError> {
+        let failed = |error: std::io::Error| file_error(error.kind(), &self.chosen);
+        self.partial.sync().map_err(failed)?;
+        // The copy may have taken minutes, and a window opened since then may have the file.
+        let _opening = tablepro_core::opening_file_blocking();
+        refuse_open_file(&self.source, &self.destination, &self.chosen)?;
+        if !settled.take() {
+            return Err(DriverError::Cancelled);
+        }
+        std::fs::rename(&self.partial.0, &self.destination).map_err(|error| rename_error(&error, &self.chosen))?;
+        // What an earlier database left here would be replayed into the copy.
+        remove_sidecars(&self.destination)?;
+        // The copy is in place and whole, so this is no failed backup.
+        if let Ok((parent, _)) = target(&self.destination)
+            && let Err(error) = tablepro_core::sync_directory(parent)
+        {
+            tracing::warn!(%error, "the folder of a backup was not flushed");
+        }
+        Ok(())
     }
 }
 
-fn remove_if_present(path: &Path) -> std::io::Result<()> {
-    match std::fs::remove_file(path) {
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-        other => other,
+/// Refuse the database itself, what SQLite keeps beside it, and any other
+/// file this app has open, which would be pulled out from under it.
+fn refuse_open_file(source: &Path, destination: &Path, chosen: &Path) -> Result<(), DriverError> {
+    let same_file = FileIdentity::of(source).is_some_and(|source| FileIdentity::of(destination) == Some(source));
+    if same_file || is_beside(source, destination) || tablepro_core::held_by_this_process(destination) {
+        return Err(DriverError::FileIo {
+            path: chosen.to_path_buf(),
+            kind: ErrorKind::ResourceBusy,
+        });
     }
+    Ok(())
 }
 
-fn raw_sqlite_primary(error: &sqlx::Error) -> Option<i32> {
-    let sqlx::Error::Database(database) = error else {
-        return None;
-    };
-    database
-        .try_downcast_ref::<SqliteError>()
-        .and_then(|sqlite| sqlite.code())
-        .and_then(|code| code.parse::<i32>().ok())
-        .map(|extended| extended & 0xff)
-}
-
-/// Map `VACUUM INTO` filesystem errors before `errors::map_error` runs,
-/// because `errors::classify` turns `SQLITE_READONLY` into
-/// `ReadOnly(ServerRejected)` and loses its primary code. Preserve
-/// `SQLITE_INTERRUPT` and `SQLITE_BUSY` by returning `None`.
-fn classify_vacuum_primary(primary: Option<i32>, parent_missing: bool, destination: &Path) -> Option<DriverError> {
-    match primary {
-        Some(SQLITE_FULL) => Some(DriverError::FileIo {
-            path: destination.to_path_buf(),
-            kind: ErrorKind::StorageFull,
-        }),
-        Some(SQLITE_READONLY) => Some(DriverError::FileIo {
-            path: destination.to_path_buf(),
-            kind: ErrorKind::ReadOnlyFilesystem,
-        }),
-        Some(SQLITE_CANTOPEN) if parent_missing => Some(DriverError::FileNotFound {
-            path: destination.to_path_buf(),
-        }),
-        Some(SQLITE_CANTOPEN) => Some(DriverError::FileAccessDenied {
-            path: destination.to_path_buf(),
-        }),
-        _ => None,
-    }
-}
-
-fn invalid_path(path: &Path) -> DriverError {
-    DriverError::FileIo {
-        path: path.to_path_buf(),
-        kind: ErrorKind::InvalidInput,
-    }
-}
-
-fn file_error(kind: ErrorKind, path: &Path) -> DriverError {
-    let path = path.to_path_buf();
-    match kind {
-        ErrorKind::NotFound => DriverError::FileNotFound { path },
-        ErrorKind::PermissionDenied => DriverError::FileAccessDenied { path },
-        kind => DriverError::FileIo { path, kind },
-    }
+/// Whether SQLite keeps, or would make, the journal, log or index of
+/// `source` at `path`.
+fn is_beside(source: &Path, path: &Path) -> bool {
+    let source = std::fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
+    let folder = |path: &Path| path.parent().and_then(FileIdentity::of);
+    let name = |path: &Path| path.file_name().map(std::ffi::OsStr::to_ascii_lowercase);
+    folder(path).is_some()
+        && folder(path) == folder(&source)
+        && sidecars(&source).any(|sidecar| name(&sidecar) == name(path))
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
-    use tablepro_core::meta::TableRef;
-    use tablepro_core::statement::{GuardedStatement, StatementBuilder};
-    use tablepro_core::{
-        CallOptions, Connection, FileEndpoint, ForeignKeyMode, LivenessPolicy, WorkspaceSettings, WriteBatch, WriteKind,
-    };
-    use tokio_util::sync::CancellationToken;
+    use tempfile::TempDir;
 
     use super::*;
-    use crate::connection::SqliteConnection;
 
-    fn call() -> CallOptions {
-        CallOptions::new(None, CancellationToken::new())
+    /// A database, last week's backup of it, and a copy ready to replace
+    /// that.
+    fn replacing() -> (TempDir, PathBuf, BackupTarget) {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("shop.db");
+        let destination = directory.path().join("backup.db");
+        std::fs::write(&source, b"the database").unwrap();
+        std::fs::write(&destination, b"last week").unwrap();
+        let target = BackupTarget::prepare(&source, &destination).unwrap();
+        std::fs::write(&target.partial.0, b"today").unwrap();
+        (directory, destination, target)
     }
 
-    async fn seed_db(path: &Path, wal: bool) -> Option<SqlitePool> {
-        let options = SqliteConnectOptions::new().filename(path).create_if_missing(true);
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(options)
-            .await
-            .unwrap();
-        if wal {
-            sqlx::query("PRAGMA journal_mode = WAL").execute(&pool).await.unwrap();
-        }
-        sqlx::query("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO items (name) VALUES ('alpha'), ('beta')")
-            .execute(&pool)
-            .await
-            .unwrap();
-        if wal {
-            Some(pool)
-        } else {
-            pool.close().await;
-            None
-        }
-    }
-
-    async fn open_conn(path: &Path, read_only: bool) -> SqliteConnection {
-        let mut settings = WorkspaceSettings::workspace(read_only);
-        settings.lock_timeout = Duration::from_secs(2);
-        settings.statement_timeout = Duration::from_secs(5);
-        SqliteConnection::open(
-            &FileEndpoint::open_existing(path.to_path_buf()).unwrap(),
-            settings,
-            LivenessPolicy::DESKTOP,
-        )
-        .await
-        .unwrap()
-    }
-
-    async fn read_names(path: &Path) -> Vec<String> {
-        let options = SqliteConnectOptions::new().filename(path).read_only(true);
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(options)
-            .await
-            .unwrap();
-        let names: Vec<String> = sqlx::query_scalar("SELECT name FROM items ORDER BY id")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-        pool.close().await;
+    fn names_in(directory: &TempDir) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(directory.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
         names
     }
 
-    fn partial_files(dir: &Path) -> Vec<String> {
-        std::fs::read_dir(dir)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .filter(|name| name.ends_with(".partial"))
-            .collect()
-    }
+    #[test]
+    fn a_whole_copy_replaces_the_destination() {
+        let (directory, destination, target) = replacing();
 
-    #[tokio::test]
-    async fn round_trip_backup_copies_schema_and_rows() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("source.db");
-        let dest = dir.path().join("backup.db");
-        seed_db(&source, false).await;
-        let conn = open_conn(&source, false).await;
+        assert_eq!(target.finish(&Settled::default()), Ok(()));
 
-        assert!(conn.supports_file_backup());
-        conn.backup_to_file(&dest, call()).await.unwrap();
-        conn.close().await.unwrap();
-
-        assert_eq!(read_names(&dest).await, ["alpha", "beta"]);
-        assert!(partial_files(dir.path()).is_empty());
-        #[cfg(unix)]
-        assert_eq!(std::fs::metadata(&dest).unwrap().permissions().mode() & 0o777, 0o600);
-    }
-
-    #[tokio::test]
-    async fn backup_includes_uncheckpointed_wal_rows() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("wal.db");
-        let dest = dir.path().join("wal-backup.db");
-        // Keep the writer pool open so SQLite stays in WAL mode without
-        // checkpointing before the backup runs.
-        let writer = seed_db(&source, true).await.unwrap();
-        let conn = open_conn(&source, false).await;
-        let mut builder = StatementBuilder::new();
-        builder.push_sql("INSERT INTO items (name) VALUES ('gamma')");
-        let batch = WriteBatch::new(
-            WriteKind::RowChanges,
-            TableRef::unqualified("items"),
-            vec![GuardedStatement::unguarded(builder.finish())],
-            ForeignKeyMode::Enforced,
-        );
-        conn.write_batch(&batch, call()).await.unwrap();
-
-        conn.backup_to_file(&dest, call()).await.unwrap();
-        conn.close().await.unwrap();
-        writer.close().await;
-
-        assert_eq!(read_names(&dest).await, ["alpha", "beta", "gamma"]);
-        assert!(partial_files(dir.path()).is_empty());
-    }
-
-    #[tokio::test]
-    async fn backup_works_on_read_only_connection() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("ro.db");
-        let dest = dir.path().join("ro-backup.db");
-        seed_db(&source, false).await;
-        let conn = open_conn(&source, true).await;
-
-        assert!(conn.supports_file_backup());
-        conn.backup_to_file(&dest, call()).await.unwrap();
-        conn.close().await.unwrap();
-
-        assert_eq!(read_names(&dest).await, ["alpha", "beta"]);
-    }
-
-    #[tokio::test]
-    async fn backup_replaces_existing_other_file_atomically() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("source.db");
-        let dest = dir.path().join("existing.db");
-        seed_db(&source, false).await;
-        std::fs::write(&dest, b"old content").unwrap();
-        let conn = open_conn(&source, false).await;
-
-        conn.backup_to_file(&dest, call()).await.unwrap();
-        conn.close().await.unwrap();
-
-        assert_eq!(read_names(&dest).await, ["alpha", "beta"]);
-        assert!(partial_files(dir.path()).is_empty());
-    }
-
-    #[tokio::test]
-    async fn backup_refuses_overwriting_active_database_or_sidecar() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("active.db");
-        seed_db(&source, false).await;
-        let conn = open_conn(&source, false).await;
-
-        for target in [
-            source.clone(),
-            sidecar_path(&source, "-wal"),
-            sidecar_path(&source, "-shm"),
-            sidecar_path(&source, "-journal"),
-        ] {
-            let err = conn.backup_to_file(&target, call()).await.unwrap_err();
-            assert_eq!(
-                err,
-                DriverError::FileIo {
-                    path: target,
-                    kind: ErrorKind::InvalidInput,
-                }
-            );
-        }
-        #[cfg(unix)]
-        {
-            let link = dir.path().join("link.db");
-            std::os::unix::fs::symlink(&source, &link).unwrap();
-            let err = conn.backup_to_file(&link, call()).await.unwrap_err();
-            assert_eq!(
-                err,
-                DriverError::FileIo {
-                    path: link,
-                    kind: ErrorKind::InvalidInput,
-                }
-            );
-        }
-        conn.close().await.unwrap();
-        assert_eq!(read_names(&source).await, ["alpha", "beta"]);
-        assert!(partial_files(dir.path()).is_empty());
-    }
-
-    #[tokio::test]
-    async fn backup_refuses_empty_directory_and_nul_paths() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("source.db");
-        seed_db(&source, false).await;
-        let conn = open_conn(&source, false).await;
-
-        assert!(matches!(
-            conn.backup_to_file(Path::new(""), call()).await,
-            Err(DriverError::FileIo {
-                kind: ErrorKind::InvalidInput,
-                ..
-            })
-        ));
-        assert!(matches!(
-            conn.backup_to_file(dir.path(), call()).await,
-            Err(DriverError::FileIo {
-                kind: ErrorKind::IsADirectory,
-                ..
-            })
-        ));
-        let with_nul = dir.path().join("bad\0name.db");
-        assert!(matches!(
-            conn.backup_to_file(&with_nul, call()).await,
-            Err(DriverError::FileIo {
-                kind: ErrorKind::InvalidInput,
-                ..
-            })
-        ));
-        conn.close().await.unwrap();
-        assert!(partial_files(dir.path()).is_empty());
-    }
-
-    #[tokio::test]
-    async fn backup_escapes_single_quotes_in_destination_path() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("source.db");
-        let quoted_dir = dir.path().join("o'brien");
-        std::fs::create_dir(&quoted_dir).unwrap();
-        let dest = quoted_dir.join("it's a backup.db");
-        seed_db(&source, false).await;
-        let conn = open_conn(&source, false).await;
-
-        conn.backup_to_file(&dest, call()).await.unwrap();
-        conn.close().await.unwrap();
-
-        assert_eq!(read_names(&dest).await, ["alpha", "beta"]);
-        assert!(partial_files(&quoted_dir).is_empty());
-    }
-
-    #[tokio::test]
-    async fn vacuum_into_new_file_refuses_existing_target_and_cleans_up_on_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("source.db");
-        seed_db(&source, false).await;
-        let options = SqliteConnectOptions::new().filename(&source);
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(options)
-            .await
-            .unwrap();
-        let mut conn = pool.acquire().await.unwrap();
-
-        let existing = dir.path().join(".taken.partial");
-        std::fs::write(&existing, b"").unwrap();
-        let err = vacuum_into_new_file(&mut conn, &existing, &dir.path().join("dest.db"))
-            .await
-            .unwrap_err();
-        assert_eq!(
-            err,
-            DriverError::FileIo {
-                path: dir.path().join("dest.db"),
-                kind: ErrorKind::AlreadyExists,
-            }
-        );
-        assert_eq!(std::fs::metadata(&existing).unwrap().len(), 0);
-
-        let missing_dir = dir.path().join("missing").join(".copy.partial");
-        let err = vacuum_into_new_file(&mut conn, &missing_dir, &dir.path().join("missing/dest.db"))
-            .await
-            .unwrap_err();
-        assert!(matches!(err, DriverError::FileNotFound { .. }), "{err:?}");
-        assert!(!missing_dir.exists());
-    }
-
-    #[tokio::test]
-    async fn backup_honors_pre_cancelled_token_without_touching_destination() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("source.db");
-        let dest = dir.path().join("keep.db");
-        seed_db(&source, false).await;
-        std::fs::write(&dest, b"original").unwrap();
-        let conn = open_conn(&source, false).await;
-
-        let cancel = CancellationToken::new();
-        cancel.cancel();
-        let err = conn
-            .backup_to_file(&dest, CallOptions::new(None, cancel))
-            .await
-            .unwrap_err();
-        conn.close().await.unwrap();
-
-        assert_eq!(err, DriverError::Cancelled);
-        assert_eq!(std::fs::read(&dest).unwrap(), b"original");
-        assert!(partial_files(dir.path()).is_empty());
+        assert_eq!(std::fs::read(&destination).unwrap(), b"today");
+        assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
     }
 
     #[test]
-    fn vacuum_into_sql_doubles_single_quotes_and_rejects_nul() {
-        let dest = Path::new("/tmp/dest.db");
-        let target = Path::new("/tmp/o'brien/.it's.partial");
+    fn a_copy_the_caller_gave_up_on_replaces_nothing_and_is_removed() {
+        let (directory, destination, target) = replacing();
+        let settled = Settled::default();
+        drop(AbandonOnDrop(settled.clone()));
+
+        assert_eq!(target.finish(&settled), Err(DriverError::Cancelled));
+
+        assert_eq!(std::fs::read(&destination).unwrap(), b"last week");
+        assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
+    }
+
+    // Unix lists the descriptors this process holds; on Windows the rename itself is refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_destination_opened_during_the_copy_is_kept() {
+        let (directory, destination, target) = replacing();
+        let opened = std::fs::File::open(&destination).unwrap();
+
         assert_eq!(
-            vacuum_into_sql(target, dest).unwrap(),
-            "VACUUM INTO '/tmp/o''brien/.it''s.partial'"
-        );
-        assert!(matches!(
-            vacuum_into_sql(Path::new("/tmp/bad\0.partial"), dest),
+            target.finish(&Settled::default()),
             Err(DriverError::FileIo {
-                kind: ErrorKind::InvalidInput,
-                ..
+                path: destination.clone(),
+                kind: ErrorKind::ResourceBusy,
             })
-        ));
+        );
+
+        drop(opened);
+        assert_eq!(std::fs::read(&destination).unwrap(), b"last week");
+        assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
     }
 
-    #[tokio::test]
-    async fn backup_removes_stale_sidecars_beside_replaced_destination() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("source.db");
-        let dest = dir.path().join("existing.db");
-        seed_db(&source, false).await;
-        std::fs::write(&dest, b"old content").unwrap();
-        for suffix in SIDECARS {
-            std::fs::write(sidecar_path(&dest, suffix), b"stale").unwrap();
-        }
-        let conn = open_conn(&source, false).await;
+    #[cfg(all(unix, any(not(target_vendor = "apple"), feature = "sqlcipher")))]
+    #[test]
+    fn nobody_else_can_read_the_copy_while_it_is_written() {
+        use std::os::unix::fs::PermissionsExt;
 
-        conn.backup_to_file(&dest, call()).await.unwrap();
-        conn.close().await.unwrap();
+        let (_directory, _destination, target) = replacing();
 
-        assert_eq!(read_names(&dest).await, ["alpha", "beta"]);
-        for suffix in SIDECARS {
-            assert!(!sidecar_path(&dest, suffix).exists(), "stale {suffix} remained");
-        }
-    }
-
-    #[tokio::test]
-    async fn backup_refuses_destination_held_by_this_process() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("source.db");
-        let other = dir.path().join("other.db");
-        seed_db(&source, false).await;
-        seed_db(&other, false).await;
-        let conn = open_conn(&source, false).await;
-        #[cfg(unix)]
-        let _held = std::fs::File::open(&other).unwrap();
-        let _claim = tablepro_core::claim_file(&other, "sqlite").unwrap();
-
-        let err = conn.backup_to_file(&other, call()).await.unwrap_err();
-        conn.close().await.unwrap();
-
-        assert_eq!(err, DriverError::Busy(BusyReason::FileLocked));
-        assert_eq!(read_names(&other).await, ["alpha", "beta"]);
+        let mode = std::fs::metadata(&target.partial.0).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]
-    fn classify_vacuum_primary_maps_filesystem_codes_and_preserves_interrupt_and_busy() {
-        let dest = Path::new("/tmp/backup.db");
+    fn a_quote_in_the_path_stays_inside_the_name() {
         assert_eq!(
-            classify_vacuum_primary(Some(SQLITE_FULL), false, dest),
-            Some(DriverError::FileIo {
-                path: dest.to_path_buf(),
-                kind: ErrorKind::StorageFull,
-            })
-        );
-        assert_eq!(
-            classify_vacuum_primary(Some(SQLITE_READONLY), false, dest),
-            Some(DriverError::FileIo {
-                path: dest.to_path_buf(),
-                kind: ErrorKind::ReadOnlyFilesystem,
-            })
-        );
-        assert_eq!(
-            classify_vacuum_primary(Some(SQLITE_CANTOPEN), true, dest),
-            Some(DriverError::FileNotFound {
-                path: dest.to_path_buf(),
-            })
-        );
-        assert_eq!(
-            classify_vacuum_primary(Some(SQLITE_CANTOPEN), false, dest),
-            Some(DriverError::FileAccessDenied {
-                path: dest.to_path_buf(),
-            })
-        );
-        assert_eq!(
-            classify_vacuum_primary(Some(crate::errors::SQLITE_INTERRUPT), false, dest),
-            None
-        );
-        assert_eq!(
-            classify_vacuum_primary(Some(crate::errors::SQLITE_BUSY), false, dest),
-            None
+            vacuum_into(Path::new("/tmp/o'brien/it's.db"), Path::new("/tmp/chosen.db")),
+            Ok("VACUUM INTO '/tmp/o''brien/it''s.db'".to_owned())
         );
     }
 }

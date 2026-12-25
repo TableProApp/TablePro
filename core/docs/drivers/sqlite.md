@@ -56,12 +56,23 @@ The driver does not detect any of these. Open such a file read-only, or copy it 
 | Connection | Used for |
 |---|---|
 | One workspace connection (`WORKSPACE_POOL_MAX_SIZE` is 1) | The sidebar, the grid, counts, saves |
-| One read-only connection per call | `stream_read` (exports) |
+| One read-only connection per call | `stream_read` (exports), `backup_to_file` |
 | One connection per editor tab | `EditorSession` |
 
 One workspace connection is enough because SQLite takes one writer at a time anyway, and it keeps a temporary table or an attached database where the next call can see it. Calls wait for it for up to the pool wait (5 s).
 
 The health probe runs `SELECT 1` on the workspace connection when it is free. When it is busy, the probe opens a read-only connection of its own and closes it again without running a statement: opening runs only pragmas that set connection flags, which need no lock, whereas its first SELECT would read the schema on SQLite 3.51 and so wait for any lock another connection holds, often the one the busy call is waiting for too.
+
+## Backups
+
+`backup_to_file` copies the whole database with `VACUUM INTO` on a read-only connection of its own, so the workspace connection stays free however long the copy takes. In rollback-journal mode the copy holds a read lock on the file, so a save that commits meanwhile waits for it and can fail as `Busy(FileLocked)`; in WAL mode it does not.
+
+1. An empty file is made beside the destination with mode 0600, so nobody else can read the copy while it is written. Apple's SQLite refuses a file that is there, so on macOS SQLite makes it and the mode is set afterwards.
+2. `VACUUM INTO` fills it, with `CipherDefault` held at the file's own version, so the copy of an encrypted file opens with the same key ([Encrypted files](#encrypted-files)). `synchronous` is off for this connection.
+3. The copy is flushed in a step of its own, since nothing interrupts a flush: a stop during it answers within the cancel grace, and the copy is removed when the flush ends.
+4. It is renamed over the destination, and the sidecars an older database left there are removed. The rename is the point of success. A destination that is a symbolic link stays one, and the file it points to is replaced.
+
+Until the rename, the destination is as it was. The database itself, a file SQLite keeps beside it and any file this app has open are refused as `FileIo` with `ResourceBusy`, at the start and again before the rename.
 
 ## Stops and timeouts
 

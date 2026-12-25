@@ -150,13 +150,12 @@ pub trait Connection: Send + Sync {
         })
     }
 
-    /// Whether this connection can write a consistent backup straight to a
-    /// local file without external tools.
-    fn supports_file_backup(&self) -> bool {
-        false
-    }
-
-    /// Write a consistent backup of the database to `destination`.
+    /// Copy the whole database, as it is at one moment, into the file at
+    /// `destination`, which is replaced once the copy is complete and
+    /// untouched otherwise. An encrypted database stays encrypted with the
+    /// same key. A destination this app has open, the database itself
+    /// included, is `FileIo` with `ErrorKind::ResourceBusy`. Offered where
+    /// `FileFormat::backs_up_to_file` is set.
     async fn backup_to_file(&self, _destination: &Path, _options: CallOptions) -> Result<(), DriverError> {
         Err(DriverError::Unsupported {
             feature: UnsupportedFeature::FileBackup,

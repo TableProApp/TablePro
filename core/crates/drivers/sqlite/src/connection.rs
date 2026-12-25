@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -24,6 +24,7 @@ use tablepro_core::{
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
+use crate::backup::{BackupSource, back_up};
 use crate::cipher::Access;
 use crate::create_file::make_file;
 use crate::deadline;
@@ -262,12 +263,32 @@ pub(crate) fn stopped_before_running(reason: Option<StopReason>) -> DriverError 
     }
 }
 
+fn refuse_stopped(options: &CallOptions) -> Result<(), DriverError> {
+    if options.cancel().is_cancelled() {
+        return Err(DriverError::Cancelled);
+    }
+    if options.deadline().is_some_and(|deadline| deadline <= Instant::now()) {
+        return Err(stopped_before_running(Some(StopReason::DeadlineElapsed)));
+    }
+    Ok(())
+}
+
+/// What a connection opened for one call may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StandaloneUse {
+    /// Run SQL that only reads, the user's included.
+    Read,
+    /// Run `VACUUM INTO`, which attaches the file it writes.
+    Backup,
+}
+
 // Runs to its end whatever stops the read meanwhile: a connection dropped half made closes its file on its own thread,
 // after the read has returned.
-async fn open_standalone(
+pub(crate) async fn open_standalone(
     options: SqliteConnectOptions,
     access: Access,
     path: PathBuf,
+    purpose: StandaloneUse,
 ) -> Result<SqlxConnection, DriverError> {
     let mut connection = SqlxConnection::connect_with(&options)
         .await
@@ -275,8 +296,11 @@ async fn open_standalone(
     let set_up = async {
         access.unlock(&mut connection).await?;
         crate::statement_limit::install(&mut connection).await?;
-        // Last, since it refuses the pragmas that unlock the file.
-        crate::read_guard::install(&mut connection).await
+        match purpose {
+            // Last, since it refuses the pragmas that unlock the file.
+            StandaloneUse::Read => crate::read_guard::install(&mut connection).await,
+            StandaloneUse::Backup => crate::attach_guard::install(&mut connection).await,
+        }
     };
     match set_up.await {
         Ok(()) => Ok(connection),
@@ -418,91 +442,16 @@ impl Connection for SqliteConnection {
         .await
     }
 
-    fn supports_file_backup(&self) -> bool {
-        true
-    }
-
     async fn backup_to_file(&self, destination: &Path, options: CallOptions) -> Result<(), DriverError> {
         self.ensure_open()?;
-        if options.cancel().is_cancelled() {
-            return Err(DriverError::Cancelled);
-        }
-        if options.deadline().is_some_and(|deadline| deadline <= Instant::now()) {
-            return Err(DriverError::Timeout {
-                phase: TimeoutPhase::Statement,
-                server_cancelled: false,
-            });
-        }
-        let source = self.path.clone();
-        let target_path = destination.to_path_buf();
-        let target = tokio::task::spawn_blocking(move || crate::backup::prepare_target(&source, &target_path))
-            .await
-            .map_err(|error| DriverError::Protocol(format!("preparing the backup stopped: {error}")))??;
-        let partial_for_cleanup = target.partial.clone();
-        let pooled = match self.acquire(&options).await {
-            Ok(pooled) => pooled,
-            Err(error) => {
-                crate::backup::remove_partial_blocking(partial_for_cleanup).await;
-                return Err(error);
-            }
+        refuse_stopped(&options)?;
+        let source = BackupSource {
+            path: self.path.clone(),
+            options: self.options(true),
+            access: self.access.clone(),
+            lock_timeout: self.settings.lock_timeout,
         };
-        let flag = InterruptFlag::new();
-        let stop = Arc::new(SqliteStop::new(flag.clone()));
-        let lock_timeout = self.settings.lock_timeout;
-        let finalize_started = Arc::new(AtomicBool::new(false));
-        let finalize_in_task = Arc::clone(&finalize_started);
-        let backed_up = self
-            .calls
-            .run_read(options, pooled, stop, move |mut pooled, request| {
-                let target = target.clone();
-                let finalize_started = finalize_in_task;
-                async move {
-                    let result = if request.is_requested() {
-                        crate::backup::remove_partial_blocking(target.partial).await;
-                        Err(stopped_before_running(request.reason()))
-                    } else if let Err(error) = flag.install(pooled.connection(), lock_timeout).await {
-                        crate::backup::remove_partial_blocking(target.partial).await;
-                        Err(error)
-                    } else {
-                        match crate::backup::vacuum_into_new_file(
-                            pooled.connection(),
-                            &target.partial,
-                            &target.destination,
-                        )
-                        .await
-                        {
-                            Ok(()) if request.is_requested() => {
-                                crate::backup::remove_partial_blocking(target.partial).await;
-                                Err(stopped_before_running(request.reason()))
-                            }
-                            Ok(()) => {
-                                let fallback = target.partial.clone();
-                                // Once true, finalize_target owns the partial file and is
-                                // the only code allowed to remove or rename it.
-                                finalize_started.store(true, Ordering::SeqCst);
-                                match tokio::task::spawn_blocking(move || {
-                                    crate::backup::finalize_target(&target, &request)
-                                })
-                                .await
-                                {
-                                    Ok(outcome) => outcome,
-                                    Err(error) => {
-                                        crate::backup::remove_partial_blocking(fallback).await;
-                                        Err(DriverError::Protocol(format!("finishing the backup stopped: {error}")))
-                                    }
-                                }
-                            }
-                            Err(error) => Err(error),
-                        }
-                    };
-                    (pooled, result)
-                }
-            })
-            .await;
-        if backed_up.is_err() && !finalize_started.load(Ordering::SeqCst) {
-            crate::backup::remove_partial_blocking(partial_for_cleanup).await;
-        }
-        backed_up
+        back_up(&self.calls, source, destination, options).await
     }
 
     async fn fetch_columns(&self, table: &TableRef, options: CallOptions) -> Result<Vec<ColumnInfo>, DriverError> {
@@ -667,16 +616,12 @@ impl Connection for SqliteConnection {
         // starts opens nothing. One stopped during the open answers at
         // once and leaves the open running, and the close waits for it,
         // so no half-made connection is dropped with its file open.
-        if options.cancel().is_cancelled() {
-            return Err(DriverError::Cancelled);
-        }
-        if options.deadline().is_some_and(|deadline| deadline <= Instant::now()) {
-            return Err(stopped_before_running(Some(StopReason::DeadlineElapsed)));
-        }
+        refuse_stopped(&options)?;
         let (standalone, close) = SqliteStandalone::opening(open_standalone(
             self.options(true),
             self.access.clone(),
             self.path.clone(),
+            StandaloneUse::Read,
         ));
         let flag = InterruptFlag::new();
         let stop = Arc::new(SqliteStop::new(flag.clone()));

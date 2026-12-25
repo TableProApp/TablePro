@@ -14,6 +14,7 @@ pub(crate) const SQLITE_BUSY: i32 = 5;
 pub(crate) const SQLITE_READONLY: i32 = 8;
 pub(crate) const SQLITE_INTERRUPT: i32 = 9;
 pub(crate) const SQLITE_IOERR: i32 = 10;
+pub(crate) const SQLITE_FULL: i32 = 13;
 pub(crate) const SQLITE_CANTOPEN: i32 = 14;
 pub(crate) const SQLITE_CONSTRAINT: i32 = 19;
 pub(crate) const SQLITE_NOTADB: i32 = 26;

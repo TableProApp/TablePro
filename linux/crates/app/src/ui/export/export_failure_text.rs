@@ -195,7 +195,7 @@ pub(crate) fn failure_text(failure: &ExportFailure, file: Option<AbortOutcome>, 
         ExportFailure::Image(_) => gettext("The image couldn’t be drawn."),
         ExportFailure::Dump(error) => crate::ui::error_text::dump_error_message(error),
         ExportFailure::DumpSession(error) => operation_error_message(error),
-        ExportFailure::Backup(error) => crate::ui::error_text::backup_error_message(error),
+        ExportFailure::Backup { path, error } => crate::ui::error_text::backup_error_message(error, path),
         ExportFailure::BackupTask(_) => gettext("The backup stopped unexpectedly."),
         ExportFailure::Task(TaskFailure::Panicked(_) | TaskFailure::Aborted)
         | ExportFailure::Stream(ExportStreamFailure::Task(_)) => gettext("The export stopped unexpectedly."),
@@ -309,7 +309,7 @@ impl ExportReporter {
                 ),
                 None => self.toast_written(&dumped_text(report, name), file),
             },
-            ExportOutcome::BackedUp => self.toast_written(&gettext_f("Backed up {name}", &[("name", name)]), file),
+            ExportOutcome::BackedUp => self.toast_written(&gettext_f("Backed up to {name}", &[("name", name)]), file),
             ExportOutcome::Exported { .. } | ExportOutcome::Saved => {
                 let text = match outcome {
                     ExportOutcome::Exported { rows } => exported_text(*rows, name),
@@ -322,8 +322,8 @@ impl ExportReporter {
             ExportOutcome::Failed { failure, file: left } => {
                 tracing::warn!(%failure, "an export failed");
                 let (summary, heading) = match failure {
-                    ExportFailure::Backup(_) | ExportFailure::BackupTask(_) => (
-                        gettext_f("Could not back up {name}", &[("name", name)]),
+                    ExportFailure::Backup { .. } | ExportFailure::BackupTask(_) => (
+                        gettext_f("Could not back up to {name}", &[("name", name)]),
                         gettext("Could Not Back Up"),
                     ),
                     _ => (
@@ -649,7 +649,7 @@ pub(crate) mod tests {
             crate::test_support::descendants(&toasts)
                 .iter()
                 .filter_map(|widget| widget.downcast_ref::<gtk::Label>())
-                .any(|label| label.label() == "Backed up shop.db")
+                .any(|label| label.label() == "Backed up to shop.db")
         })
         .expect("the backup toast");
 
@@ -657,9 +657,12 @@ pub(crate) mod tests {
             &gio::File::for_path("/tmp/shop.db"),
             "shop.db",
             &ExportOutcome::Failed {
-                failure: ExportFailure::Backup(OperationError::Driver(DriverError::FileAccessDenied {
-                    path: std::path::PathBuf::from("/tmp/shop.db"),
-                })),
+                failure: ExportFailure::Backup {
+                    path: "/tmp/shop.db".into(),
+                    error: Box::new(OperationError::Driver(DriverError::FileAccessDenied {
+                        path: "/tmp/shop.db".into(),
+                    })),
+                },
                 file: Some(AbortOutcome::Untouched),
             },
         );

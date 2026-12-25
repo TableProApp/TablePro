@@ -131,6 +131,7 @@ The app runs on GNOME 50 ([ADR 0015](decisions/0015-gnome-50-platform-floor.md))
 | Scope | From a table tab, the current page with its pending edits, or every saved row under the filter and sort. From the editor, the rows shown, or every row by running the statement again on a separate read-only connection without the tab's USE or SET; a statement that writes is refused |
 | Running | Off the GTK thread with progress and Stop; closing or quitting asks about a running export |
 | Database | Export Database in the session menu writes a whole database or one schema to a `.sql` or `.sql.gz` file: tables, views, routines and triggers, and every table's rows as multi-row INSERTs, in the order `pg_dump` and `mysqldump` use, so `psql`, `mysql`, `sqlcmd`, `sqlite3` and `clickhouse-client` load it as well as Import SQL File does. Read in process from the connection, not by calling those tools ([core ADR 0011](../../core/docs/decisions/0011-sql-dump-and-import-in-process.md)); not offered on Redis, MongoDB, Cassandra and ScyllaDB ([README](../README.md#export-a-database-and-import-a-sql-file)) |
+| Backup | Back Up Database in the session menu copies an open SQLite database, encrypted or not, into another file while you keep working ([how](../../core/docs/drivers/sqlite.md#backups)) |
 
 ## Import
 
@@ -150,7 +151,7 @@ The app runs on GNOME 50 ([ADR 0015](decisions/0015-gnome-50-platform-floor.md))
 | Closing safely | Unsaved edits, a save in flight or of unknown outcome, an open editor transaction, or a running export ask before a window closes or the app quits; logout waits while any of those holds, and suspend while a save runs or an export writes |
 | Notifications | Work that finishes in a tab you are not looking at sends a notification |
 | Preferences | General: Restore Session, query history (on or off, retention, Clear, its location) and usage data. Data Grid: page size, alternate rows, row numbers, row height, Row Details on selection, invisible characters, Wrap Text for new tabs, date format, default sort, what Copy writes for several rows, NULL text, cell font and the bulk delete confirmation. Editor: font, scheme, Vim keybindings and the query timeout. AI, MCP and Account |
-| Workspace controls | The header has the sidebar toggle, Refresh Tab, New Query, the tab overview, the assistant, and a lock that shows the Safe Mode level and changes it. Main Menu holds the app's commands and Help, which opens the docs site; Session Menu holds the connection in front's: Open Quickly, Query History, Saved Queries, Export Database, Import SQL File, Disconnect and Safe Mode |
+| Workspace controls | The header has the sidebar toggle, Refresh Tab, New Query, the tab overview, the assistant, and a lock that shows the Safe Mode level and changes it. Main Menu holds the app's commands and Help, which opens the docs site; Session Menu holds the connection in front's: Open Quickly, Query History, Saved Queries, Export Database, Back Up Database, Import SQL File, Disconnect and Safe Mode |
 | Open Quickly | Ctrl+Shift+O finds tables and views across the connection's schemas, saved queries by name and successful past queries by their SQL; a query opens in a new editor tab |
 | Shortcuts and About | A shortcuts dialog, and About from the metainfo with third-party licenses and debug info |
 

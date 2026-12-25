@@ -15,12 +15,12 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::backup_job::{BackupJob, start_backup};
 use super::dump_job::{DumpJob, start_dump_producer};
 use super::export_producer::{start_query_producer, start_rows_producer};
 use super::{
-    ExportFailure, ExportJob, ExportJobId, ExportJobItem, ExportMessage, ExportOutcome, ExportQuery, ExportReporter,
-    ExportSinkParts, ExportSource, ExportStreamFailure, FinishError, ReplaceFileWriter,
+    AbortOutcome, BackupJob, ExportFailure, ExportJob, ExportJobId, ExportJobItem, ExportJobKind, ExportMessage,
+    ExportOutcome, ExportQuery, ExportReporter, ExportSinkParts, ExportSource, ExportStreamFailure, FinishError,
+    ReplaceFileWriter,
 };
 use crate::i18n::{gettext, ngettext_f};
 use crate::workspace::{CloseBlockPrompt, CloseBlocker, InhibitReason, WindowInhibitor, WorkOutcome};
@@ -61,15 +61,9 @@ struct LedgerState {
 }
 
 struct Running {
-    kind: JobKind,
+    kind: ExportJobKind,
     cancel: CancellationToken,
     _hold: HoldToken,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum JobKind {
-    Export,
-    Backup,
 }
 
 pub(crate) struct ExportLedgerInit {
@@ -136,7 +130,7 @@ impl ExportLedger {
         let (destination, tab) = (job.destination.clone(), job.tab);
         let tasks = self.tasks.clone();
         let running = item.clone();
-        self.start(item, JobKind::Export, cancel.clone(), destination, tab, async move {
+        self.start(item, cancel.clone(), destination, tab, async move {
             run(&tasks, job, &cancel, &running).await
         })
     }
@@ -149,20 +143,20 @@ impl ExportLedger {
         let destination = job.destination.clone();
         let tasks = self.tasks.clone();
         let running = item.clone();
-        self.start(item, JobKind::Export, cancel.clone(), destination, None, async move {
+        self.start(item, cancel.clone(), destination, None, async move {
             run_dump(&tasks, job, &cancel, &running).await
         })
     }
 
-    /// Start writing a consistent backup of a database straight to a local
-    /// file, listed with a pulsing bar and Stop.
+    /// Start copying a whole database into a file, listed with a moving
+    /// bar and Stop.
     pub(crate) fn begin_backup(self: &Rc<Self>, job: BackupJob) -> Option<ExportJobHandle> {
         let cancel = CancellationToken::new();
-        let item = ExportJobItem::whole_file(&file_name(&job.destination), cancel.clone());
+        let item = ExportJobItem::backup(&file_name(&job.destination), cancel.clone());
         let destination = job.destination.clone();
         let tasks = self.tasks.clone();
         let running = item.clone();
-        self.start(item, JobKind::Backup, cancel.clone(), destination, None, async move {
+        self.start(item, cancel.clone(), destination, None, async move {
             run_backup(&tasks, job, &cancel, &running).await
         })
     }
@@ -175,7 +169,7 @@ impl ExportLedger {
         let item = ExportJobItem::whole_file(&file_name(&image.destination), cancel.clone());
         let (destination, tab) = (image.destination.clone(), image.tab);
         let running = item.clone();
-        self.start(item, JobKind::Export, cancel.clone(), destination, tab, async move {
+        self.start(item, cancel.clone(), destination, tab, async move {
             run_image(image, &cancel, &running).await
         })
     }
@@ -183,7 +177,6 @@ impl ExportLedger {
     fn start(
         self: &Rc<Self>,
         item: ExportJobItem,
-        kind: JobKind,
         cancel: CancellationToken,
         destination: gio::File,
         tab: Option<Uuid>,
@@ -200,7 +193,7 @@ impl ExportLedger {
             state.running.insert(
                 id,
                 Running {
-                    kind,
+                    kind: item.kind(),
                     cancel,
                     _hold: self.hold.acquire(),
                 },
@@ -307,7 +300,11 @@ impl CloseBlocker for ExportLedger {
         let (running, backups) = {
             let state = self.state.borrow();
             let running = state.running.len();
-            let backups = state.running.values().filter(|job| job.kind == JobKind::Backup).count();
+            let backups = state
+                .running
+                .values()
+                .filter(|job| job.kind == ExportJobKind::Backup)
+                .count();
             (running, backups)
         };
         if running == 0 {
@@ -331,8 +328,8 @@ impl CloseBlocker for ExportLedger {
             CloseBlockPrompt {
                 heading: gettext("Stop Backups?"),
                 body: ngettext_f(
-                    "{n} backup is still running. Stopping it leaves no backup file.",
-                    "{n} backups are still running. Stopping them leaves no backup files.",
+                    "{n} backup is still running. Stopping it saves no new backup.",
+                    "{n} backups are still running. Stopping them saves no new backups.",
                     running,
                     &count,
                 ),
@@ -342,11 +339,8 @@ impl CloseBlocker for ExportLedger {
         } else {
             CloseBlockPrompt {
                 heading: gettext("Stop Exports and Backups?"),
-                body: ngettext_f(
-                    "{n} export or backup is still running. Stopping it leaves unfinished work.",
-                    "{n} exports and backups are still running. Stopping them leaves unfinished work.",
-                    running,
-                    &count,
+                body: gettext(
+                    "Exports and backups are still running. Stopping them leaves exported files unfinished and saves no new backup.",
                 ),
                 keep_label: gettext("_Keep Running"),
                 stop_label: gettext("_Stop All"),
@@ -533,25 +527,29 @@ async fn run_dump(tasks: &Tasks, job: DumpJob, cancel: &CancellationToken, item:
     }
 }
 
-/// Write a consistent database backup straight to a local file through the
-/// session. The driver writes a sibling `.partial` file and renames only on
-/// success, so a failed or stopped backup leaves the destination untouched.
+/// Copy the session's database into the job's file. The driver replaces
+/// the file only once the copy is complete, so any other end leaves it as
+/// it was.
 async fn run_backup(tasks: &Tasks, job: BackupJob, cancel: &CancellationToken, item: &ExportJobItem) -> ExportOutcome {
     show_display_name(&job.destination, item).await;
-    if cancel.is_cancelled() {
-        return ExportOutcome::StoppedBackup;
-    }
-    match start_backup(tasks, &job, cancel.clone()).await {
-        Ok(Ok(())) => ExportOutcome::BackedUp,
-        Ok(Err(OperationError::Cancelled)) => ExportOutcome::StoppedBackup,
-        Ok(Err(error)) => ExportOutcome::Failed {
-            failure: ExportFailure::Backup(error),
-            file: Some(AbortOutcome::Untouched),
+    let BackupJob { path, session, .. } = job;
+    let stop = cancel.clone();
+    let destination = path.clone();
+    let copied = tasks
+        .spawn_task(async move { session.backup_to_file(&destination, &stop).await })
+        .await;
+    let failure = match copied {
+        Ok(Ok(())) => return ExportOutcome::BackedUp,
+        Ok(Err(OperationError::Cancelled)) => return ExportOutcome::StoppedBackup,
+        Ok(Err(error)) => ExportFailure::Backup {
+            path,
+            error: Box::new(error),
         },
-        Err(failure) => ExportOutcome::Failed {
-            failure: ExportFailure::BackupTask(failure),
-            file: Some(AbortOutcome::Untouched),
-        },
+        Err(failure) => ExportFailure::BackupTask(failure),
+    };
+    ExportOutcome::Failed {
+        failure,
+        file: Some(AbortOutcome::Untouched),
     }
 }
 
