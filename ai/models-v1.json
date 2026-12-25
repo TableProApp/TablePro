@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-24T19:22:04Z",
+  "generated": "2026-12-25T19:53:15Z",
   "providers": {
     "anthropic": {
       "default": "claude-opus-5-5",
@@ -554,7 +554,7 @@
           "id": "gemini-4-argon",
           "images": true,
           "name": "Gemini 4 Argon",
-          "output": 32768,
+          "output": 65536,
           "reasoning": {
             "default": "medium"
           },
