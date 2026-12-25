@@ -16,12 +16,6 @@ internal struct AppearanceSettingsView: View {
             Section {
                 DockIconPicker(selection: $dockIcon)
                     .settingsRow(.dockIcon)
-            } header: {
-                Text(verbatim: SettingsRow.dockIcon.title)
-            } footer: {
-                if let detail = SettingsRow.dockIcon.detail {
-                    Text(verbatim: detail)
-                }
             }
 
             Section("Fonts") {

@@ -480,23 +480,15 @@ extension GlobalStateSuites {
             window.orderFront(nil)
             window.layoutIfNeeded()
 
-            try await waitUntil { Self.settingsElement("appearance-icon-dark") != nil }
-            let dark = try #require(Self.settingsElement("appearance-icon-dark"))
-            #expect(AXUIElementPerformAction(dark, kAXPressAction as CFString) == .success)
-            try await waitUntil { choice.value == .dark }
+            try await waitUntil { Self.settingsElement("dock-icon-black") != nil }
+            let black = try #require(Self.settingsElement("dock-icon-black"))
+            #expect(AXUIElementPerformAction(black, kAXPressAction as CFString) == .success)
+            try await waitUntil { choice.value == .black }
+            #expect(AppSettingsStorage.shared.loadDockIcon() == .black)
             // AppKit returns one rendered size, while the bundled icon has several resolutions.
-            let darkImage = try #require(NSApp.applicationIconImage.tiffRepresentation)
-            #expect(darkImage != defaultImage)
+            #expect(NSApp.applicationIconImage.tiffRepresentation != defaultImage)
 
-            let cyanBackground = try #require(Self.settingsElement("appearance-icon-cyanBackground"))
-            #expect(AXUIElementPerformAction(cyanBackground, kAXPressAction as CFString) == .success)
-            try await waitUntil { choice.value == .cyanBackground }
-            #expect(AppSettingsStorage.shared.loadDockIcon() == .cyanBackground)
-            let cyanImage = try #require(NSApp.applicationIconImage.tiffRepresentation)
-            #expect(cyanImage != darkImage)
-            #expect(cyanImage != defaultImage)
-
-            let reset = try #require(Self.settingsElement("appearance-icon-system"))
+            let reset = try #require(Self.settingsElement("dock-icon-system"))
             #expect(AXUIElementPerformAction(reset, kAXPressAction as CFString) == .success)
             try await waitUntil { choice.value == .system }
             #expect(AppSettingsStorage.shared.loadDockIcon() == .system)

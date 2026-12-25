@@ -56,7 +56,7 @@ The core's `ConnectionStore` holds it, read once into memory and written whole o
 | --- | --- | --- |
 | Preferences | UserDefaults | `AppSettingsStorage`, `AppSettingsManager` |
 | Editor and grid fonts; appearance mode | UserDefaults, local | `TypographySettings`, `AppSettingsManager.appearanceMode` |
-| Dock icon for the current Mac user | UserDefaults `com.TablePro.settings.dockIcon`, local | `AppSettingsStorage` saves the choice. `TableProDockTile` reads it at login or when pinned and listens for changes while loaded. |
+| Dock icon | UserDefaults, local | `AppSettingsManager.dockIcon`. The Dock plug-in `TableProDockTile` reads it too |
 | Light and dark theme ids (synced, category `appearance`) | UserDefaults | `AppearanceSettings` |
 | User themes (synced) | JSON, one file per theme | `ThemeCatalog` (`.claude/rules/theme.md`, Sync) |
 | Tab state | JSON | `TabPersistenceCoordinator`, `TabDiskActor` |
