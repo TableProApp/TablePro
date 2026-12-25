@@ -105,10 +105,11 @@ async fn stored(connection: &dyn Connection, name: &str) -> Vec<(i64, i64)> {
     .await
     .into_iter()
     .map(|row| match row.as_slice() {
-        [Value::Int(seconds), Value::Int(hits)] => (*seconds, *hits),
-        other => panic!("{other:?}"),
+        [Value::Int(seconds), Value::Int(hits)] => Some((*seconds, *hits)),
+        _ => None,
     })
-    .collect()
+    .collect::<Option<Vec<_>>>()
+    .expect("two integers a row")
 }
 
 #[tokio::test]
