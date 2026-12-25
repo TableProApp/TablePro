@@ -12,8 +12,8 @@ pub(super) fn bound_node(item: &gtk::ListItem) -> Option<(gtk::TreeListRow, Tree
     Some((row, node))
 }
 
-/// The session a row belongs to: its own database or connection, or its
-/// enclosing database/connection row.
+/// The session a row belongs to: its own, or that of the database or
+/// connection it is under.
 pub(super) fn owning_key(row: &gtk::TreeListRow) -> Option<SessionKey> {
     let mut current = Some(row.clone());
     while let Some(row) = current {
@@ -95,7 +95,6 @@ pub(super) fn rows_holding_nodes(row: &gtk::TreeListRow, node: &TreeNode) -> Vec
             (0..groups).filter_map(|position| row.child_row(position)).collect()
         }
         NodeKind::ObjectGroup | NodeKind::Placeholder => Vec::new(),
-        NodeKind::Database if !node.open() => Vec::new(),
         NodeKind::Group | NodeKind::Connection | NodeKind::Database => child_rows(row),
     }
 }

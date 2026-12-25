@@ -289,6 +289,16 @@ impl AppSettings {
         self.set_boolean(keys::RESTORE_SESSION, restore)
     }
 
+    /// Whether the connection tree lists the databases a server keeps for
+    /// itself.
+    pub fn show_system_databases(&self) -> bool {
+        self.settings.boolean(keys::SHOW_SYSTEM_DATABASES)
+    }
+
+    pub fn set_show_system_databases(&self, show: bool) -> Result<(), SettingsError> {
+        self.set_boolean(keys::SHOW_SYSTEM_DATABASES, show)
+    }
+
     // Empty or unreadable is All Connections; whether a project still has the id is the list's to say.
     pub fn active_project(&self) -> Option<Uuid> {
         Uuid::parse_str(self.settings.string(keys::ACTIVE_PROJECT).as_str()).ok()

@@ -156,7 +156,8 @@ pub(crate) struct WorkspaceModel {
     /// The last schema read the sidebar asked for; an older one landing
     /// late is not shown.
     sidebar_read: u64,
-    /// The last database list read asked for by the sidebar tree.
+    /// The last read of the server's databases; an older one landing late
+    /// is not shown.
     databases_read: u64,
     schema_filter: schema_chooser::SidebarFilter,
     definition_reads: u64,

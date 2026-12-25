@@ -19,8 +19,8 @@ pub(crate) enum NodeKind {
     /// A saved connection, or one the window opens or connects to that
     /// no saved connection names.
     Connection,
-    /// A database row under an open connection whose catalog covers one
-    /// database at a time.
+    /// One of the server's databases, under a connection whose catalog
+    /// describes only its own.
     Database,
     /// One schema, or database, of an open connection.
     Schema,
@@ -38,8 +38,6 @@ mod imp {
         pub(super) kind: Cell<NodeKind>,
         pub(super) key: RefCell<Option<SessionKey>>,
         pub(super) group_id: Cell<Option<Uuid>>,
-        pub(super) parent_connection: Cell<Option<Uuid>>,
-        pub(super) database_name: RefCell<Option<String>>,
         /// The schema a schema row lists. `None` for the objects an
         /// engine lists with no schema.
         pub(super) schema: RefCell<Option<String>>,
@@ -69,12 +67,9 @@ mod imp {
         /// lost, or empty.
         #[property(get, set)]
         pub(super) problem: RefCell<String>,
-        /// Whether a database row is the connection's own active database.
+        /// The database is one the server keeps for itself.
         #[property(get, set)]
-        pub(super) active_database: Cell<bool>,
-        /// Whether a database row represents a system or template database.
-        #[property(get, set)]
-        pub(super) system_database: Cell<bool>,
+        pub(super) system: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -113,34 +108,12 @@ impl TreeNode {
         node
     }
 
-    /// A database row under an open connection whose catalog covers one
-    /// database at a time. When unopened, it holds a single placeholder
-    /// child so `GtkTreeListModel` shows an expander without connecting.
-    pub(crate) fn database(
-        parent_connection: Uuid,
-        key: SessionKey,
-        title: &str,
-        database_name: Option<String>,
-        is_active: bool,
-        is_system: bool,
-    ) -> Self {
+    /// A database's row, which lists nothing until its session opens. The
+    /// connection's own database has the connection's key.
+    pub(crate) fn database(key: SessionKey, title: &str) -> Self {
         let node = Self::of(NodeKind::Database, title);
-        let imp = node.imp();
-        imp.parent_connection.set(Some(parent_connection));
-        imp.key.replace(Some(key));
-        imp.database_name.replace(database_name);
-        imp.active_database.set(is_active);
-        imp.system_database.set(is_system);
-        if !is_active {
-            node.set_placeholder_children();
-        }
+        node.imp().key.replace(Some(key));
         node
-    }
-
-    pub(crate) fn set_placeholder_children(&self) {
-        let store = gio::ListStore::new::<TreeNode>();
-        store.append(&TreeNode::placeholder(&crate::i18n::gettext("Loading…")));
-        self.set_children(Some(store.upcast()));
     }
 
     /// A schema's row, over its tables and the ones the search finds.
@@ -190,24 +163,13 @@ impl TreeNode {
         self.imp().key.borrow().clone()
     }
 
+    /// Whether the row is the database its connection opened.
+    pub(crate) fn is_active_database(&self) -> bool {
+        self.kind() == NodeKind::Database && matches!(*self.imp().key.borrow(), Some(SessionKey::Saved(_)))
+    }
+
     pub(crate) fn group_id(&self) -> Option<Uuid> {
         self.imp().group_id.get()
-    }
-
-    pub(crate) fn parent_connection_id(&self) -> Option<Uuid> {
-        self.imp().parent_connection.get()
-    }
-
-    pub(crate) fn database_name(&self) -> Option<String> {
-        self.imp().database_name.borrow().clone()
-    }
-
-    pub(crate) fn set_key(&self, key: Option<SessionKey>) {
-        self.imp().key.replace(key);
-    }
-
-    pub(crate) fn set_database_name(&self, name: Option<String>) {
-        self.imp().database_name.replace(name);
     }
 
     pub(crate) fn schema_name(&self) -> Option<String> {
@@ -273,15 +235,6 @@ impl TreeNode {
         }
         if self.problem() != problem {
             self.set_problem(problem);
-        }
-    }
-
-    pub(crate) fn update_database_flags(&self, is_active: bool, is_system: bool) {
-        if self.active_database() != is_active {
-            self.set_active_database(is_active);
-        }
-        if self.system_database() != is_system {
-            self.set_system_database(is_system);
         }
     }
 }

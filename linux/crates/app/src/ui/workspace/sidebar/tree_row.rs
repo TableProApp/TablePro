@@ -1,5 +1,4 @@
 use std::cell::{Cell, OnceCell, RefCell};
-use std::rc::Rc;
 
 use gtk4 as gtk;
 use gtk4::prelude::*;
@@ -43,8 +42,6 @@ mod imp {
         // The expander still says open or folded from an earlier row, which GTK leaves on it.
         pub(super) stated: Cell<bool>,
         pub(super) pending: Cell<Option<PendingCatalogKind>>,
-        /// Invoked when the user explicitly expands an unopened database row.
-        pub(super) on_expand_database: RefCell<Option<Rc<dyn Fn(&TreeNode)>>>,
     }
 
     // A widget's accessible role is fixed once it is made, so the parts a
@@ -72,7 +69,6 @@ mod imp {
                 counted: RefCell::new(None),
                 stated: Cell::new(false),
                 pending: Cell::new(None),
-                on_expand_database: RefCell::new(None),
             }
         }
     }
@@ -93,33 +89,25 @@ mod imp {
             // position, and a search binds two hundred rows at once.
             row.set_has_tooltip(true);
             row.connect_query_tooltip(|row, _, _, _, tooltip| {
-                let Some(shown) = row.shown() else {
+                let shown = row.shown();
+                // A database's row is indented, so a long name is cut off.
+                let database = shown
+                    .and_downcast_ref::<TreeNode>()
+                    .filter(|node| node.kind() == NodeKind::Database);
+                if let Some(node) = database {
+                    tooltip.set_text(Some(&node.title()));
+                    return true;
+                }
+                let Some(object) = shown.and_downcast::<SidebarObject>() else {
                     return false;
                 };
-                if let Some(object) = shown.downcast_ref::<SidebarObject>() {
-                    let name = object.qualified_name();
-                    let text = match row.imp().pending.get() {
-                        Some(pending) => when_saved(&name, pending),
-                        None => name,
-                    };
-                    tooltip.set_text(Some(&text));
-                    return true;
-                }
-                if let Some(node) = shown.downcast_ref::<TreeNode>()
-                    && node.kind() == NodeKind::Database
-                {
-                    let title = node.title();
-                    let text = if node.active_database() {
-                        crate::i18n::gettext_f("{database} (active)", &[("database", &title)])
-                    } else if node.system_database() {
-                        crate::i18n::gettext_f("{database} (system database)", &[("database", &title)])
-                    } else {
-                        return false;
-                    };
-                    tooltip.set_text(Some(&text));
-                    return true;
-                }
-                false
+                let name = object.qualified_name();
+                let text = match row.imp().pending.get() {
+                    Some(pending) => when_saved(&name, pending),
+                    None => name,
+                };
+                tooltip.set_text(Some(&text));
+                true
             });
             row.append(&self.icon);
             row.append(&self.name);
@@ -182,10 +170,6 @@ impl TreeRow {
         let row: Self = glib::Object::new();
         row.imp().item.set(Some(item));
         row
-    }
-
-    pub(super) fn set_database_opener(&self, opener: impl Fn(&TreeNode) + 'static) {
-        self.imp().on_expand_database.replace(Some(Rc::new(opener)));
     }
 
     /// What the row shows: a table, a key, or a node of the tree, under
@@ -328,19 +312,9 @@ impl TreeRow {
         }
         imp.stated.set(true);
         let shown = expander.downgrade();
-        let opener = imp.on_expand_database.borrow().clone();
         let watch = row.connect_expanded_notify(move |row| {
             if let Some(expander) = shown.upgrade() {
                 expander.update_state(&[gtk::accessible::State::Expanded(Some(row.is_expanded()))]);
-            }
-            if row.is_expanded()
-                && let Some(opener) = opener.as_ref()
-                && let Some(node) = row.item().and_downcast::<TreeNode>()
-                && node.kind() == NodeKind::Database
-                && !node.open()
-                && !node.busy()
-            {
-                opener(&node);
             }
         });
         if let Some((row, watch)) = imp.expansion.replace(Some((row.clone(), watch))) {
@@ -394,66 +368,13 @@ impl TreeRow {
         imp.icon.set_visible(!placeholder);
         match node.kind() {
             NodeKind::Group => self.show_plain(item, crate::ui::icons::FOLDER, &group_description(node)),
-            NodeKind::Database => self.show_database(item, node),
             NodeKind::Schema => {
                 self.show_plain(item, crate::ui::icons::DRIVE_HARDDISK, &crate::i18n::gettext("Schema"));
             }
             NodeKind::ObjectGroup => self.show_object_group(item, node),
             NodeKind::Placeholder => self.show_plain(item, crate::ui::icons::VIEW_GRID, ""),
             NodeKind::Connection => self.show_connection(node),
-        }
-    }
-
-    fn show_database(&self, item: &gtk::ListItem, node: &TreeNode) {
-        let imp = self.imp();
-        if imp.icon.icon_name().as_deref() != Some(crate::ui::icons::DRIVE_HARDDISK) {
-            imp.icon.set_icon_name(Some(crate::ui::icons::DRIVE_HARDDISK));
-        }
-        set_classes(&imp.icon, &[]);
-        imp.icon.set_visible(true);
-        let mut watches = Vec::new();
-        for property in ["open", "busy", "problem", "active-database", "system-database"] {
-            let row = self.downgrade();
-            watches.push(node.connect_notify_local(Some(property), move |node, _| {
-                if let Some(row) = row.upgrade() {
-                    row.follow_database(node);
-                }
-            }));
-        }
-        imp.watched.replace(Some((node.clone(), watches)));
-        self.follow_database(node);
-        set_choosable(item, true);
-    }
-
-    fn follow_database(&self, node: &TreeNode) {
-        let imp = self.imp();
-        let active = node.active_database();
-        let system = node.system_database();
-        let problem = node.problem();
-        let (open, busy, failed) = (node.open(), node.busy(), !problem.is_empty());
-        if active {
-            let label = self.kind();
-            label.set_label(&crate::i18n::gettext("Active"));
-            label.set_visible(true);
-        } else {
-            self.hide_kind();
-        }
-        let eject = open && !active && !busy && !failed;
-        self.show_suffix(busy, eject, !busy && failed);
-        if eject && let Some(key) = node.key() {
-            self.status()
-                .eject
-                .set_action_target_value(Some(&crate::ui::session_target::to_variant(&key)));
-        }
-        if failed
-            && let Some(status) = imp.status.get()
-            && status.problem.tooltip_text().as_deref() != Some(problem.as_str())
-        {
-            status.problem.set_tooltip_text(Some(&problem));
-        }
-        let description = database_description(active, system, open, busy, &problem);
-        if let Some(item) = imp.item.upgrade() {
-            describe(&item, &description);
+            NodeKind::Database => self.show_database(item, node),
         }
     }
 
@@ -517,6 +438,62 @@ impl TreeRow {
                 },
             )));
         self.follow(node);
+    }
+
+    /// A database, and what its session is doing, which follow the node
+    /// while the row shows it. The connection's own says it is active, and
+    /// its connection's row says how the session does.
+    fn show_database(&self, item: &gtk::ListItem, node: &TreeNode) {
+        self.show_plain(item, crate::ui::icons::DRIVE_HARDDISK, "");
+        if node.is_active_database() {
+            let label = self.kind();
+            // Translators: the database a connection opened, among the server's databases.
+            label.set_label(&crate::i18n::gettext("Active"));
+            label.set_visible(true);
+            describe(item, &crate::i18n::gettext("Database, active"));
+            return;
+        }
+        if let Some(key) = node.key() {
+            self.status()
+                .eject
+                .set_action_target_value(Some(&crate::ui::session_target::to_variant(&key)));
+        }
+        let mut watches = Vec::new();
+        for property in ["open", "busy", "problem", "system"] {
+            let row = self.downgrade();
+            watches.push(node.connect_notify_local(Some(property), move |node, _| {
+                if let Some(row) = row.upgrade() {
+                    row.follow_database(node);
+                }
+            }));
+        }
+        self.imp().watched.replace(Some((node.clone(), watches)));
+        self.follow_database(node);
+    }
+
+    fn follow_database(&self, node: &TreeNode) {
+        let problem = node.problem();
+        let (open, busy, failed) = (node.open(), node.busy(), !problem.is_empty());
+        self.show_suffix(busy, open && !busy && !failed, !busy && failed);
+        let shown = &self.status().problem;
+        if failed && shown.tooltip_text().as_deref() != Some(problem.as_str()) {
+            shown.set_tooltip_text(Some(&problem));
+        }
+        let description = if busy && !open {
+            crate::i18n::gettext("Database, opening")
+        } else if open && failed {
+            crate::i18n::gettext_f("Database, connected. {problem}", &[("problem", &problem)])
+        } else if open {
+            crate::i18n::gettext("Database, connected")
+        } else if node.system() {
+            // Translators: a database the server keeps for itself, such as postgres or master.
+            crate::i18n::gettext("System database")
+        } else {
+            crate::i18n::gettext("Database")
+        };
+        if let Some(item) = self.imp().item.upgrade() {
+            describe(&item, &description);
+        }
     }
 
     /// The connection's color, on its icon or, in high contrast, on the
@@ -596,29 +573,6 @@ fn when_saved(what: &str, pending: PendingCatalogKind) -> String {
         PendingCatalogKind::Drop => crate::i18n::gettext_f("{what}, dropped when you save", &args),
         // Translators: a table's name, or its kind, in a row whose truncate waits for Save.
         PendingCatalogKind::Truncate => crate::i18n::gettext_f("{what}, emptied when you save", &args),
-    }
-}
-
-fn database_description(active: bool, system: bool, open: bool, busy: bool, problem: &str) -> String {
-    let failed = !problem.is_empty();
-    if active && failed {
-        crate::i18n::gettext_f("Database, active. {problem}", &[("problem", problem)])
-    } else if active && busy {
-        crate::i18n::gettext("Database, active, busy")
-    } else if active {
-        crate::i18n::gettext("Database, active")
-    } else if open && failed {
-        crate::i18n::gettext_f("Database, connected. {problem}", &[("problem", problem)])
-    } else if open && busy {
-        crate::i18n::gettext("Database, connected, busy")
-    } else if open {
-        crate::i18n::gettext("Database, connected")
-    } else if busy {
-        crate::i18n::gettext("Database, opening")
-    } else if system {
-        crate::i18n::gettext("System database")
-    } else {
-        crate::i18n::gettext("Database")
     }
 }
 

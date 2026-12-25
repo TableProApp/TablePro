@@ -60,9 +60,9 @@ struct SidebarInner {
     relist: RefCell<Option<Box<dyn Fn()>>>,
     /// What waits for Save, which the rows mark.
     catalog: RefCell<PendingCatalogHandle>,
-    /// The database this session opened, when known.
+    /// The database the connection names, if it does.
     own_database: RefCell<Option<String>>,
-    /// The server's databases fetched for the nested sidebar tree.
+    /// The server's databases, on a connection whose row lists them.
     databases: RefCell<Arc<[SchemaInfo]>>,
     observers: RefCell<Vec<(u64, RowsObserver)>>,
     pending_observers: RefCell<Vec<(u64, RowsObserver)>>,
@@ -132,10 +132,10 @@ impl SidebarView {
         self.inner.holds.get()
     }
 
-    /// Whether databases nest under the connection row: engines whose
-    /// catalog covers one database at a time, excluding key-value engines
-    /// such as Redis whose numbered databases are not browsed as a tree.
-    pub(crate) fn uses_database_tree(&self) -> bool {
+    /// Whether the connection's row lists the server's databases: the
+    /// catalog describes only its own, and it is not a key-value engine,
+    /// whose numbered databases hold no schemas or tables.
+    pub(crate) fn nests_databases(&self) -> bool {
         self.affordances().opens_databases && self.holds() != Holds::Keys
     }
 

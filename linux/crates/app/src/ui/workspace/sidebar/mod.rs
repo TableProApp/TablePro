@@ -203,10 +203,10 @@ impl WorkspaceModel {
         self.list_sidebar_databases();
     }
 
-    /// Fetch the server's database names lazily on the open root connection
-    /// for engines whose databases nest in the sidebar tree.
+    /// Read the server's databases where the connection's row lists them,
+    /// which its own session does for every session of the connection.
     pub(super) fn list_sidebar_databases(&mut self) {
-        if !matches!(self.key, SessionKey::Saved(_)) || !self.sidebar.uses_database_tree() {
+        if !matches!(self.key, SessionKey::Saved(_)) || !self.sidebar.nests_databases() {
             return;
         }
         let Some(session) = self.context.active.get() else {
@@ -215,13 +215,13 @@ impl WorkspaceModel {
         self.databases_read += 1;
         let read = self.databases_read;
         let input = self.input.clone();
-        let listing = self.context.tasks.spawn_task(async move {
+        let listing = async move {
             session
                 .run(OperationKind::Metadata, |lease, options| async move {
                     Ok(lease.list_databases(options).await?)
                 })
                 .await
-        });
+        };
         crate::runtime::spawn_and_deliver(&self.context.tasks, listing, move |listed| match listed {
             Ok(Ok(databases)) => {
                 input.deliver(WorkspaceInput::SidebarDatabasesRead {
@@ -328,6 +328,9 @@ impl WorkspaceModel {
     pub(super) fn refresh_catalog(&mut self) {
         self.relist_editor_databases();
         self.list_sidebar_databases();
+        if let (SessionKey::SavedIn { .. }, Some(shell)) = (&self.key, self.shell.upgrade()) {
+            shell.tell_window(crate::ui::SessionWindowInput::ListDatabases(self.key.clone()));
+        }
         if self.keys.is_some() {
             self.list_keys();
             return;
@@ -405,16 +408,12 @@ impl WorkspaceModel {
         };
         self.read_sidebar(objects);
         self.list_all_schemas();
-        self.list_sidebar_databases();
     }
 
     /// The connection was replaced, perhaps by one to another server
     /// version, so what the sidebar offers is read again.
     pub(super) fn on_link_changed(&mut self) {
         self.show_affordances();
-        if let Some(session) = self.context.active.get() {
-            self.sidebar.set_own_database(session.database().map(str::to_owned));
-        }
         self.list_sidebar_databases();
     }
 

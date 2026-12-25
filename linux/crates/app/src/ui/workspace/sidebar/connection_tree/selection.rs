@@ -4,16 +4,40 @@ use gtk4::prelude::*;
 use tablepro_core::meta::TableRef;
 use tablepro_session::SessionKey;
 
-use super::super::tree_node::TreeNode;
+use super::super::tree_node::{NodeKind, TreeNode};
 use super::rows::{child_row, expand, focused_row, index_in, owning_key};
 use super::{Pane, TreeInner, Which};
 
 impl TreeInner {
-    /// Open the row of a connection that joined, and its group's.
-    pub(super) fn reveal(&self, node: &TreeNode) {
-        if let Some(row) = self.connection_row(node, true) {
+    /// Open the row of a session that joined, and the rows above it.
+    pub(super) fn reveal(&self, key: &SessionKey) {
+        if let Some(row) = self.session_row(key, true) {
             expand(&row);
         }
+    }
+
+    /// The row a session's schemas are under: its database's where the
+    /// connection lists those, else its connection's. `open` opens the
+    /// rows above it.
+    pub(super) fn session_row(&self, key: &SessionKey, open: bool) -> Option<gtk::TreeListRow> {
+        let Some(database) = self.database_node(key) else {
+            let node = self.nodes.borrow().get(key).cloned()?;
+            return self.connection_row(&node, open);
+        };
+        let connection = self.connection_row(&self.connection_node(key)?, open)?;
+        if open {
+            expand(&connection);
+        }
+        child_row(&connection, &database)
+    }
+
+    /// The node of the connection a session belongs to.
+    fn connection_node(&self, key: &SessionKey) -> Option<TreeNode> {
+        let connection = match key {
+            SessionKey::SavedIn { id, .. } if self.nests_databases(*id) => &SessionKey::Saved(*id),
+            _ => key,
+        };
+        self.nodes.borrow().get(connection).cloned()
     }
 
     // Down its group path from the roots; `open` opens each group on the way.
@@ -26,7 +50,11 @@ impl TreeInner {
         if held.as_ref() == Some(node.upcast_ref::<glib::Object>()) {
             return;
         }
-        if let Some(row) = self.connection_row(node, false) {
+        let row = match (node.kind(), node.key()) {
+            (NodeKind::Database, Some(key)) => self.session_row(&key, false),
+            _ => self.connection_row(node, false),
+        };
+        if let Some(row) = row {
             self.tree
                 .list_view
                 .scroll_to(row.position(), gtk::ListScrollFlags::FOCUS, None);
@@ -56,39 +84,23 @@ impl TreeInner {
         shown
     }
 
-    /// The tree row for `key`: its nested database row when nested under a
-    /// connection, else its connection row.
-    pub(super) fn session_row(&self, key: &SessionKey, open: bool) -> Option<gtk::TreeListRow> {
-        if self.uses_nested_databases(key) {
-            let (id, db_node) = match key {
-                SessionKey::Saved(id) => (*id, self.active_database_node(*id)?),
-                SessionKey::SavedIn { id, database } => (*id, self.database_node(*id, database)?),
-                SessionKey::File(_) => return None,
-            };
-            let root_node = self.nodes.borrow().get(&SessionKey::Saved(id)).cloned()?;
-            let conn_row = self.connection_row(&root_node, open)?;
-            if open {
-                expand(&conn_row);
-            }
-            return child_row(&conn_row, &db_node);
-        }
-        let node = self.nodes.borrow().get(key).cloned()?;
-        self.connection_row(&node, open)
-    }
-
-    /// Where the tree shows `table`, or the session's row when it does
-    /// not, and whether that is the row asked for.
+    /// Where the tree shows `table`, or the session's row when it does not,
+    /// and whether that is the row asked for. The connection's row stands
+    /// in while it is folded over its databases.
     fn tree_position(&self, key: &SessionKey, table: Option<&TableRef>, reveal: bool) -> Option<(u32, bool)> {
-        let row = self.session_row(key, reveal)?;
-        let found = table.and_then(|table| self.table_row(key, &row, table, reveal));
+        let Some(session) = self.session_row(key, reveal) else {
+            let connection = self.connection_row(&self.connection_node(key)?, false)?;
+            return Some((connection.position(), false));
+        };
+        let found = table.and_then(|table| self.table_row(key, &session, table, reveal));
         Some(match &found {
             Some(row) => (row.position(), true),
-            None => (row.position(), table.is_none()),
+            None => (session.position(), table.is_none()),
         })
     }
 
-    /// Where the search's list shows `table`, or the session's connection
-    /// when it names it and the table is not found.
+    /// Where the search's list shows `table`, or the session's database or
+    /// connection when it names one and the table is not found.
     fn found_position(&self, key: &SessionKey, table: Option<&TableRef>) -> Option<(u32, bool)> {
         let view = self.view_of(key);
         let located = table.zip(view).and_then(|(table, view)| view.locate_found(table));
@@ -96,13 +108,13 @@ impl TreeInner {
             let found = schema.found()?.upcast::<glib::Object>();
             return Some((self.section_start(&found)? + offset, true));
         }
-        let lookup = match key {
-            SessionKey::SavedIn { id, .. } if self.uses_nested_databases(key) => SessionKey::Saved(*id),
-            other => other.clone(),
-        };
-        let node = self.nodes.borrow().get(&lookup).cloned()?;
-        let at = index_in(&self.named, &node)?;
-        Some((self.section_start(self.named.upcast_ref())? + at, table.is_none()))
+        let database = self.named_databases(key).zip(self.database_node(key));
+        let connection = self.connection_node(key).map(|node| (self.named.clone(), node));
+        let at = database.into_iter().chain(connection).find_map(|(named, node)| {
+            let at = index_in(&named, &node)?;
+            Some(self.section_start(named.upcast_ref())? + at)
+        })?;
+        Some((at, table.is_none()))
     }
 
     /// What the list `which` shows at `position`, and the session whose

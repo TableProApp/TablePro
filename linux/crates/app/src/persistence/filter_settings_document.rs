@@ -16,8 +16,6 @@ pub struct FilterSettingsDocument {
     // database of a connection keeps its own.
     #[serde(default)]
     pub sidebar_schemas: HashMap<String, SidebarSchemas>,
-    #[serde(default)]
-    pub show_system_databases: bool,
 }
 
 pub type Schemas = HashMap<String, Tables>;
@@ -26,16 +24,11 @@ pub type SidebarSchemas = HashMap<String, BTreeSet<String>>;
 
 impl VersionedDocument for FilterSettingsDocument {
     const KIND: &'static str = "filter-settings";
-    const VERSION: u32 = 3;
-    const UPGRADES: &'static [Upgrade] = &[keep_v1, keep_v2];
+    const VERSION: u32 = 2;
+    const UPGRADES: &'static [Upgrade] = &[keep_v1];
 }
 
 // Version 1 had no sidebar filters, which read as none.
 fn keep_v1(document: serde_json::Value) -> Result<serde_json::Value, String> {
-    Ok(document)
-}
-
-// Version 2 had no system-database visibility setting, which defaults to false.
-fn keep_v2(document: serde_json::Value) -> Result<serde_json::Value, String> {
     Ok(document)
 }

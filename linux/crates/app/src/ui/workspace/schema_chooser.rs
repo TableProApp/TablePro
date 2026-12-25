@@ -48,8 +48,6 @@ pub(crate) struct SchemaChoices {
     filter: SchemaFilter,
     // Where the schemas are the server's databases, the user knows them as databases.
     databases: bool,
-    // `Some(shown)` for connections whose databases nest under the connection row.
-    show_system_databases: Option<bool>,
 }
 
 impl SchemaChoices {
@@ -84,15 +82,10 @@ fn showing(databases: bool, shown: usize, total: usize) -> String {
 
 impl WorkspaceModel {
     pub(super) fn schema_choices(&self) -> SchemaChoices {
-        let show_system_databases = self
-            .sidebar
-            .uses_database_tree()
-            .then(|| self.storage.filter_settings().show_system_databases());
         SchemaChoices {
             schemas: self.catalog_schemas.clone(),
             filter: self.schema_filter.filter(),
             databases: self.sidebar.affordances().lists_databases,
-            show_system_databases,
         }
     }
 
@@ -118,15 +111,6 @@ impl WorkspaceModel {
         }
     }
 
-    pub(super) fn on_show_system_databases(&mut self, shown: bool) {
-        self.storage.filter_settings().set_show_system_databases(shown);
-        if let Some(shell) = self.shell.upgrade()
-            && let Some(tree) = shell.tree()
-        {
-            tree.set_show_system_databases(shown);
-        }
-    }
-
     fn keep_schema_filter(&mut self) {
         if let Some(session) = self.context.active.get() {
             self.storage.filter_settings().set_sidebar_schemas(
@@ -142,9 +126,8 @@ impl WorkspaceModel {
     // A filtered list looks like a short one, so the banner says it is filtered.
     pub(super) fn show_schema_filter(&self) {
         let choices = self.schema_choices();
-        let has_schemas = choices.schemas.len() > 1;
-        let offered = self.keys.is_none() && (has_schemas || choices.show_system_databases.is_some());
-        let summary = choices.filter.summary(&choices.schemas).filter(|_| has_schemas);
+        let offered = self.keys.is_none() && choices.schemas.len() > 1;
+        let summary = choices.filter.summary(&choices.schemas).filter(|_| offered);
         if let Some((shown, total)) = summary {
             self.schema_filter
                 .banner
@@ -244,86 +227,63 @@ impl Chooser {
 // Built each time it opens, so it lists the schemas of the session in front as they are then.
 pub(super) fn popover(choices: SchemaChoices, input: WorkspaceSender) -> gtk::Popover {
     let databases = choices.databases;
-    let has_schemas = choices.schemas.len() > 1;
-    let show_system = choices.show_system_databases;
-    let system_input = input.clone();
+    let names = gtk::StringList::new(
+        &choices
+            .schemas
+            .iter()
+            .map(|schema| schema.name.as_str())
+            .collect::<Vec<_>>(),
+    );
+    let summary = gtk::Label::builder()
+        .xalign(0.0)
+        .hexpand(true)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["caption", "dimmed"])
+        .build();
+    let show_all = gtk::Button::builder()
+        .label(gettext("Show _All"))
+        .use_underline(true)
+        .css_classes(["flat"])
+        .build();
+    let chooser = Rc::new(Chooser {
+        choices: RefCell::new(choices),
+        input,
+        summary: summary.downgrade(),
+        show_all: show_all.downgrade(),
+        checks: RefCell::default(),
+    });
+    chooser.show_summary();
+    show_all.connect_clicked(glib::clone!(
+        #[strong]
+        chooser,
+        move |_| chooser.show_all()
+    ));
+    let (search, filter) = search_over_names(databases);
+    let list = gtk::ListView::builder()
+        .model(&gtk::NoSelection::new(Some(gtk::FilterListModel::new(
+            Some(names),
+            Some(filter),
+        ))))
+        .factory(&check_factory(&chooser))
+        .build();
+    let scrolled = gtk::ScrolledWindow::builder()
+        .child(&list)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(320)
+        .min_content_width(240)
+        .build();
+    let footer = gtk::Box::builder().spacing(12).build();
+    footer.append(&summary);
+    footer.append(&show_all);
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(6)
         .build();
-    if has_schemas {
-        let names = gtk::StringList::new(
-            &choices
-                .schemas
-                .iter()
-                .map(|schema| schema.name.as_str())
-                .collect::<Vec<_>>(),
-        );
-        let summary = gtk::Label::builder()
-            .xalign(0.0)
-            .hexpand(true)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .css_classes(["caption", "dimmed"])
-            .build();
-        let show_all = gtk::Button::builder()
-            .label(gettext("Show _All"))
-            .use_underline(true)
-            .css_classes(["flat"])
-            .build();
-        let chooser = Rc::new(Chooser {
-            choices: RefCell::new(choices),
-            input,
-            summary: summary.downgrade(),
-            show_all: show_all.downgrade(),
-            checks: RefCell::default(),
-        });
-        chooser.show_summary();
-        show_all.connect_clicked(glib::clone!(
-            #[strong]
-            chooser,
-            move |_| chooser.show_all()
-        ));
-        let (search, filter) = search_over_names(databases);
-        let list = gtk::ListView::builder()
-            .model(&gtk::NoSelection::new(Some(gtk::FilterListModel::new(
-                Some(names),
-                Some(filter),
-            ))))
-            .factory(&check_factory(&chooser))
-            .build();
-        let scrolled = gtk::ScrolledWindow::builder()
-            .child(&list)
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .propagate_natural_height(true)
-            .max_content_height(320)
-            .min_content_width(240)
-            .build();
-        let footer = gtk::Box::builder().spacing(12).build();
-        footer.append(&summary);
-        footer.append(&show_all);
-        content.append(&search);
-        content.append(&scrolled);
-        content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        content.append(&footer);
-    }
-    if let Some(shown) = show_system {
-        if has_schemas {
-            content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        }
-        let check = gtk::CheckButton::builder()
-            .label(gettext("Show _system databases"))
-            .use_underline(true)
-            .active(shown)
-            .margin_start(6)
-            .margin_end(6)
-            .margin_top(if has_schemas { 0 } else { 4 })
-            .margin_bottom(4)
-            .build();
-        check.connect_toggled(move |check| {
-            system_input.deliver(WorkspaceInput::ShowSystemDatabases(check.is_active()));
-        });
-        content.append(&check);
-    }
+    content.append(&search);
+    content.append(&scrolled);
+    content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    content.append(&footer);
     gtk::Popover::builder().child(&content).build()
 }
 

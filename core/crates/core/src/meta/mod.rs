@@ -13,7 +13,7 @@ mod table_info;
 mod table_ref;
 mod table_storage;
 
-pub use database_tree::{DatabaseTreeEntry, order_database_tree};
+pub use database_tree::databases_beside;
 pub use index_info::{IndexInfo, IndexKey};
 pub use object_definition::{EditorRefusal, ObjectDefinition};
 pub use object_info::{KeyKind, ObjectInfo, ObjectKind};

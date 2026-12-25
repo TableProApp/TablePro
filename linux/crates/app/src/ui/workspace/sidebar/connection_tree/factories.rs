@@ -20,14 +20,7 @@ pub(super) fn tree_factory(tree: Weak<TreeInner>, saved: Rc<SavedConnectionList>
         item.set_focusable(false);
         let expander = gtk::TreeExpander::new();
         expander.set_indent_for_icon(true);
-        let row = TreeRow::new(item);
-        let expanding = tree.clone();
-        row.set_database_opener(move |node| {
-            if let Some(tree) = expanding.upgrade() {
-                tree.on_database_expanded(node);
-            }
-        });
-        expander.set_child(Some(&row));
+        expander.set_child(Some(&TreeRow::new(item)));
         expander.add_controller(click_gesture(tree.clone(), Which::Tree, item));
         let (dragging, held) = (tree.clone(), item.downgrade());
         crate::ui::library_drag::drag_source(&expander, move || dragging.upgrade()?.dragged(&held.upgrade()?));

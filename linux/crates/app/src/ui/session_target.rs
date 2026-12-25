@@ -28,30 +28,13 @@ pub(crate) fn from_variant(value: &glib::Variant) -> Option<SessionKey> {
 
 // A session and the client a menu item named, which the item opens and no other.
 pub(crate) fn with_client(key: &SessionKey, client: &str) -> glib::Variant {
-    with_arg(key, client)
+    let key = to_variant(key).str().unwrap_or_default().to_owned();
+    (key, client.to_owned()).to_variant()
 }
 
 pub(crate) fn client_from_variant(value: &glib::Variant) -> Option<(SessionKey, String)> {
-    arg_from_variant(value)
-}
-
-// A session and one of its server's databases, for opening a database row.
-pub(crate) fn with_database(key: &SessionKey, database: &str) -> glib::Variant {
-    with_arg(key, database)
-}
-
-pub(crate) fn database_from_variant(value: &glib::Variant) -> Option<(SessionKey, String)> {
-    arg_from_variant(value)
-}
-
-fn with_arg(key: &SessionKey, arg: &str) -> glib::Variant {
-    let key = to_variant(key).str().unwrap_or_default().to_owned();
-    (key, arg.to_owned()).to_variant()
-}
-
-fn arg_from_variant(value: &glib::Variant) -> Option<(SessionKey, String)> {
-    let (key, arg) = value.get::<(String, String)>()?;
-    Some((parse(&key)?, arg))
+    let (key, client) = value.get::<(String, String)>()?;
+    Some((parse(&key)?, client))
 }
 
 fn parse(text: &str) -> Option<SessionKey> {

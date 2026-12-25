@@ -12,8 +12,9 @@ pub(super) const SHOW_SESSION: &str = "win.show-session";
 const NEW_QUERY_IN: &str = "win.new-query-in";
 const REFRESH_IN: &str = "win.refresh-in";
 const OPEN_DATABASE_IN: &str = "win.open-database-in";
-const OPEN_DATABASE: &str = "win.open-database";
-pub(super) const SHOW_SYSTEM_DATABASES: &str = "tree.show-system-databases";
+pub(super) const OPEN_DATABASE: &str = "win.open-database";
+// The setting itself, so the item is ticked while it is on.
+const SHOW_SYSTEM_DATABASES: &str = "tree.show-system-databases";
 const NEW_TABLE_IN: &str = "win.new-table-in";
 const NEW_DATABASE_IN: &str = "win.new-database-in";
 const NEW_SCHEMA_IN: &str = "win.new-schema-in";
@@ -36,15 +37,6 @@ pub(super) enum InWindow {
         failed: bool,
         stored: bool,
     },
-}
-
-/// What a nested database row is doing, which selects its context menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum DatabaseRowState {
-    Active,
-    Open,
-    Opening,
-    Closed,
 }
 
 /// The connection's menu sections for the window: `(lead, danger)`.
@@ -113,47 +105,43 @@ pub(super) fn session_section(
     (menu, danger)
 }
 
-/// Context menu for a database row nested under a connection whose catalog
-/// covers one database at a time.
+/// The menu of a database's row under its connection. The connection's
+/// own leaves what ends or drops its session to the connection's row, and
+/// a closed one offers to open. Each of them says which databases the
+/// server's rows hold.
 pub(super) fn database_menu(
     key: &SessionKey,
-    database: Option<&str>,
-    state: DatabaseRowState,
+    state: InWindow,
     affordances: SidebarAffordances,
     client: Option<&str>,
 ) -> gio::Menu {
-    let menu = gio::Menu::new();
-    match state {
-        DatabaseRowState::Active => {
+    let (lead, danger) = match (state, key) {
+        (InWindow::Open, SessionKey::Saved(_)) => {
             let target = crate::ui::session_target::to_variant(key);
             let lead = gio::Menu::new();
             lead.append_item(&item(&crate::i18n::gettext("New _Query"), NEW_QUERY_IN, &target));
             lead.append_item(&item(&crate::i18n::gettext("Re_fresh"), REFRESH_IN, &target));
             append_new_items(&lead, &target, affordances);
-            menu.append_section(None, &lead);
-            menu.append_section(None, &system_databases_section());
+            (lead, gio::Menu::new())
         }
-        DatabaseRowState::Open => {
-            let (lead, danger) = session_section(key, InWindow::Open, affordances, client);
-            if lead.n_items() > 0 {
-                menu.append_section(None, &lead);
-            }
-            menu.append_section(None, &system_databases_section());
-            if danger.n_items() > 0 {
-                menu.append_section(None, &danger);
-            }
+        (InWindow::Open, _) => session_section(key, state, affordances, client),
+        (InWindow::Connecting, _) => (gio::Menu::new(), gio::Menu::new()),
+        (InWindow::Closed { .. }, _) => {
+            let target = crate::ui::session_target::to_variant(key);
+            let lead = gio::Menu::new();
+            lead.append_item(&item(&crate::i18n::gettext("_Open"), OPEN_DATABASE, &target));
+            (lead, gio::Menu::new())
         }
-        DatabaseRowState::Opening | DatabaseRowState::Closed => {
-            if state == DatabaseRowState::Closed
-                && let Some(database) = database.filter(|name| !name.is_empty())
-                && let SessionKey::SavedIn { id, .. } = key
-            {
-                let open = gio::Menu::new();
-                let target = crate::ui::session_target::with_database(&SessionKey::Saved(*id), database);
-                open.append_item(&item(&crate::i18n::gettext("_Open"), OPEN_DATABASE, &target));
-                menu.append_section(None, &open);
-            }
-            menu.append_section(None, &system_databases_section());
+    };
+    let shown = gio::Menu::new();
+    shown.append(
+        Some(&crate::i18n::gettext("Show S_ystem Databases")),
+        Some(SHOW_SYSTEM_DATABASES),
+    );
+    let menu = gio::Menu::new();
+    for section in [lead, shown, danger] {
+        if section.n_items() > 0 {
+            menu.append_section(None, &section);
         }
     }
     menu
@@ -177,15 +165,6 @@ fn append_new_items(menu: &gio::Menu, target: &glib::Variant, affordances: Sideb
         (false, true) => menu.append_item(&item(&crate::i18n::gettext("New Sc_hema…"), NEW_SCHEMA_IN, target)),
         (false, false) => {}
     }
-}
-
-fn system_databases_section() -> gio::Menu {
-    let section = gio::Menu::new();
-    section.append(
-        Some(&crate::i18n::gettext("Show S_ystem Databases")),
-        Some(SHOW_SYSTEM_DATABASES),
-    );
-    section
 }
 
 // Empty when the engine makes none of these or the connection is read-only, which hides the Add button.
@@ -534,18 +513,25 @@ mod tests {
     }
 
     #[test]
-    fn database_menus_keep_access_keys_apart_across_states() {
+    fn a_databases_menu_offers_what_its_state_allows_and_the_servers_own_databases() {
         let id = Uuid::new_v4();
         let own = SessionKey::Saved(id);
-        let sibling = SessionKey::SavedIn {
+        let beside = SessionKey::SavedIn {
             id,
             database: "analytics".to_owned(),
         };
+        let closed = InWindow::Closed {
+            failed: false,
+            stored: false,
+        };
+        let menu = |key: &SessionKey, state| {
+            let menu = database_menu(key, state, databases(), Some("psql"));
+            assert_access_keys(&menu);
+            menu
+        };
 
-        let active = database_menu(&own, Some("app"), DatabaseRowState::Active, databases(), None);
-        assert_access_keys(&active);
         assert_eq!(
-            actions(&active),
+            actions(&menu(&own, InWindow::Open)),
             [
                 NEW_QUERY_IN,
                 REFRESH_IN,
@@ -554,31 +540,30 @@ mod tests {
                 SHOW_SYSTEM_DATABASES
             ]
         );
-
-        let open = database_menu(
-            &sibling,
-            Some("analytics"),
-            DatabaseRowState::Open,
-            databases(),
-            Some("psql"),
+        assert_eq!(
+            actions(&menu(&beside, InWindow::Open)),
+            [
+                NEW_QUERY_IN,
+                OPEN_CLI_IN,
+                REFRESH_IN,
+                NEW_DATABASE_IN,
+                NEW_SCHEMA_IN,
+                DISCONNECT_SESSION,
+                SHOW_SYSTEM_DATABASES,
+                DROP_DATABASE_IN
+            ]
         );
-        assert_access_keys(&open);
-        assert!(actions(&open).contains(&DISCONNECT_SESSION.to_owned()));
-        assert!(actions(&open).contains(&DROP_DATABASE_IN.to_owned()));
-        assert!(actions(&open).contains(&SHOW_SYSTEM_DATABASES.to_owned()));
-
-        let closed = database_menu(&sibling, Some("analytics"), DatabaseRowState::Closed, databases(), None);
-        assert_access_keys(&closed);
-        assert_eq!(actions(&closed), [OPEN_DATABASE, SHOW_SYSTEM_DATABASES]);
-
-        let opening = database_menu(
-            &sibling,
-            Some("analytics"),
-            DatabaseRowState::Opening,
-            databases(),
-            None,
+        assert_eq!(actions(&menu(&beside, InWindow::Connecting)), [SHOW_SYSTEM_DATABASES]);
+        let offered = items(menu(&beside, closed).upcast_ref());
+        assert_eq!(
+            offered,
+            [
+                (
+                    OPEN_DATABASE.to_owned(),
+                    crate::ui::session_target::to_variant(&beside).get::<String>()
+                ),
+                (SHOW_SYSTEM_DATABASES.to_owned(), None)
+            ]
         );
-        assert_access_keys(&opening);
-        assert_eq!(actions(&opening), [SHOW_SYSTEM_DATABASES]);
     }
 }

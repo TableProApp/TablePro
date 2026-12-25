@@ -128,7 +128,7 @@ Linux paths are under `linux/crates/app/src/`.
 - **S-42** An app theme override and custom themes (Linux follows the system; Windows has Light, Dark, System) · STD · Linux, Windows
 - **S-43** French, Korean, Turkish, Simplified and Traditional Chinese, which macOS ships · STD · Linux, Windows
 - **S-44** GNOME Shell search provider for connections · STD · Linux
-- **S-45** Every database on the server in the sidebar for PostgreSQL and SQL Server: the connection's own expanded and marked active, others opened on expand, system and template databases hidden behind a filter · STD · Linux, Windows (#4261)
+- **S-45** Every database on the server in the sidebar for PostgreSQL and SQL Server: the connection's own expanded and marked active, others opened when activated, system and template databases hidden behind a filter · STD · Windows (#4261)
 
 ## Phase 4: Advanced tier
 

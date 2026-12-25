@@ -198,40 +198,34 @@ pub(super) fn droppable(databases: &[SchemaInfo], own: Option<&str>, protects: i
 impl SessionWindow {
     /// Open the connection `id`'s database `database` beside it, with
     /// the stored secret and the connection's Safe Mode level. One open
-    /// or opening already is left as it is.
+    /// or opening already is left as it is, and one on its way to a drop
+    /// says so.
     pub(crate) fn open_database(&self, id: Uuid, database: String) {
         let connection = SessionKey::Saved(id);
         let Some(state) = self.state() else {
             return;
         };
+        // A menu, a row or a chooser can offer it until the drop has run.
+        if self.is_dropping(id, &database) {
+            self.show_toast(&gettext_f(
+                "“{database}” is being dropped, so it cannot open.",
+                &[("database", &database)],
+            ));
+            return;
+        }
         let origin = self.find_open(|open| {
             let wanted = open.claim.key() == &connection
                 && open.session.database() != Some(database.as_str())
-                && !open.databases.names().contains(&database)
-                && !open.databases.is_dropping(&database);
+                && !open.databases.names().contains(&database);
             wanted.then(|| open.session.clone())
         });
         let Some(origin) = origin else {
-            let already_taken = self
-                .find_open(|open| {
-                    (open.claim.key() == &connection
-                        && (open.session.database() == Some(database.as_str())
-                            || open.databases.names().contains(&database)))
-                    .then_some(())
-                })
-                .is_some();
-            if !already_taken && let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
-                tree.set_database_opening(id, &database, false);
-            }
             return;
         };
         let Some(claim) = self.claim(SessionKey::SavedIn {
             id,
             database: database.clone(),
         }) else {
-            if let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
-                tree.set_database_opening(id, &database, false);
-            }
             return;
         };
         let stop = CancellationToken::new();
@@ -239,9 +233,6 @@ impl SessionWindow {
         {
             let mut sessions = self.imp().sessions.borrow_mut();
             let Some(open) = sessions.iter_mut().find(|open| open.claim.key() == &connection) else {
-                if let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
-                    tree.set_database_opening(id, &database, false);
-                }
                 return;
             };
             open.databases.opening.push(Opening {
@@ -251,9 +242,7 @@ impl SessionWindow {
                 settled,
             });
         }
-        if let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
-            tree.set_database_opening(id, &database, true);
-        }
+        self.sync_openings(id);
         let opening = {
             let (database, origin) = (database.clone(), origin.clone());
             state
@@ -265,7 +254,11 @@ impl SessionWindow {
         glib::spawn_future_local(async move {
             let opened = opening.await;
             let closing = match window.upgrade() {
-                Some(window) => window.on_database_opened(id, &origin, database, opened),
+                Some(window) => {
+                    let closing = window.on_database_opened(id, &origin, database, opened);
+                    window.sync_openings(id);
+                    closing
+                }
                 None => opened.ok().and_then(Result::ok).map(shut_down),
             };
             if let Some(closing) = closing {
@@ -273,6 +266,19 @@ impl SessionWindow {
             }
             let _ = settle.send(());
         });
+    }
+
+    /// The tree shows the databases the connection `id` is opening.
+    fn sync_openings(&self, id: Uuid) {
+        let opening = self.find_open(|open| {
+            (open.claim.key() == &SessionKey::Saved(id)).then(|| {
+                let names = open.databases.opening.iter().map(|opening| opening.database.clone());
+                names.collect::<Vec<String>>()
+            })
+        });
+        if let (Some(opening), Some(tree)) = (opening, self.shell().and_then(|shell| shell.tree())) {
+            tree.set_opening(id, opening);
+        }
     }
 
     /// The claim is still the connection's only while the session that
@@ -302,9 +308,6 @@ impl SessionWindow {
             }
             (None, Ok(Ok(session))) => return Some(shut_down(session)),
             (Some(_), Ok(Err(error))) if !matches!(error, ConnectError::Cancelled) => {
-                if let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
-                    tree.set_database_opening(id, &database, false);
-                }
                 // A database restored at launch that no longer opens is
                 // not tried again at the next one.
                 self.forget_session(&SessionKey::SavedIn {
@@ -315,17 +318,6 @@ impl SessionWindow {
                     "Could not open the database “{database}”: {error}",
                     &[("database", &database), ("error", &connect_error_message(&error))],
                 ));
-            }
-            (Some(_), Ok(Err(_))) => {
-                if let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
-                    tree.set_database_opening(id, &database, false);
-                }
-            }
-            (Some(_), Err(failure)) => {
-                if let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
-                    tree.set_database_opening(id, &database, false);
-                }
-                tracing::warn!(%failure, "opening another database failed");
             }
             (_, Ok(Err(_))) => {}
             (_, Err(failure)) => tracing::warn!(%failure, "opening another database failed"),
@@ -581,14 +573,7 @@ impl SessionWindow {
             label: gettext("_Open"),
         };
         self.ask_which(chooser, names, move |window, database| {
-            // A drop can have started while the chooser was open.
-            match window.is_dropping(id, &database) {
-                true => window.show_toast(&gettext_f(
-                    "“{database}” is being dropped, so it cannot open.",
-                    &[("database", &database)],
-                )),
-                false => window.open_database(id, database),
-            }
+            window.open_database(id, database)
         });
     }
 
@@ -811,6 +796,9 @@ impl SessionWindow {
             Some(Opening { settled, .. }) => settled.map(drop).boxed_local(),
             None => Box::pin(std::future::ready(())),
         };
+        if let Some(id) = connection_of(&target.key) {
+            self.sync_openings(id);
+        }
         Some(settled)
     }
 
@@ -848,6 +836,14 @@ impl SessionWindow {
             if let Some(input) = workspace.sender() {
                 input.deliver(WorkspaceInput::DatabasesChanged);
             }
+        }
+    }
+
+    /// The connection's own session lists the server's databases again,
+    /// as the row they are under is the connection's.
+    pub(super) fn list_databases(&self, key: &SessionKey) {
+        if let Some(id) = connection_of(key) {
+            self.deliver_to(&SessionKey::Saved(id), WorkspaceInput::ListSidebarDatabases);
         }
     }
 

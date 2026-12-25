@@ -99,20 +99,6 @@ impl FilterSettingsStore {
         });
     }
 
-    pub fn show_system_databases(&self) -> bool {
-        self.file.read(|document| document.show_system_databases)
-    }
-
-    pub fn set_show_system_databases(&self, show: bool) {
-        self.file.update(|document| {
-            if document.show_system_databases == show {
-                return false;
-            }
-            document.show_system_databases = show;
-            true
-        });
-    }
-
     pub fn forget_connection(&self, connection_id: Uuid) {
         let connection = connection_id.to_string();
         self.file.update(|document| {
@@ -283,31 +269,6 @@ mod tests {
 
         assert_eq!(store.filters(id, None, "users"), sample_set());
         assert!(store.sidebar_schemas(id, "").is_empty());
-        assert!(!store.show_system_databases());
-    }
-
-    #[tokio::test]
-    async fn a_version_2_file_defaults_show_system_databases_to_false_and_persists_changes() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let path = root.path().join("filter-settings.json");
-        let id = Uuid::new_v4();
-        let written =
-            format!(r#"{{"version": 2, "connections": {{}}, "sidebar_schemas": {{"{id}": {{"shop": ["public"]}}}}}}"#);
-        std::fs::write(&path, written).expect("the v2 file");
-
-        let store = FilterSettingsStore::load(path.clone(), &paused_tasks());
-        assert!(!store.show_system_databases());
-        assert_eq!(store.sidebar_schemas(id, "shop"), BTreeSet::from(["public".to_owned()]));
-
-        store.set_show_system_databases(true);
-        store.flush().await.expect("saved");
-
-        let reopened = FilterSettingsStore::load(path, &paused_tasks());
-        assert!(reopened.show_system_databases());
-        assert_eq!(
-            reopened.sidebar_schemas(id, "shop"),
-            BTreeSet::from(["public".to_owned()])
-        );
     }
 
     #[tokio::test]
