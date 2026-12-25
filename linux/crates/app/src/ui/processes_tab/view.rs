@@ -99,12 +99,14 @@ impl ProcessesTab {
         stack.add_named(&error, Some(ERROR));
         let query = QueryPane::build();
 
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        body.append(&hidden_details);
+        body.append(&stale_banner);
+        body.append(&stack);
+        body.append(&query.pane);
         root.append(&toolbar.bar);
         root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        root.append(&hidden_details);
-        root.append(&stale_banner);
-        root.append(&stack);
-        root.append(&query.pane);
+        root.append(&scrolled_when_short(&body));
 
         let link = init.session.link_generation();
         let inner = Rc::new_cyclic(|this: &std::rc::Weak<Inner>| {
@@ -187,8 +189,20 @@ impl ProcessesTab {
     }
 }
 
+/// `body` fills the tab, and scrolls as a whole in a window too low for
+/// the banners, the list and the query at once.
+fn scrolled_when_short(body: &gtk::Box) -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder()
+        .child(body)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vexpand(true)
+        // Not a stop of its own for Tab.
+        .focusable(false)
+        .build()
+}
+
 pub(super) struct Toolbar {
-    bar: gtk::Box,
+    bar: adw::WrapBox,
     pub(super) server: gtk::Label,
     pub(super) status: gtk::Label,
     pub(super) cancel: gtk::Button,
@@ -198,20 +212,17 @@ pub(super) struct Toolbar {
 }
 
 impl Toolbar {
+    /// The actions go below the rest in a tab too narrow for one line.
     fn build() -> Self {
-        let bar = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(6)
+        let bar = adw::WrapBox::builder()
+            .child_spacing(12)
+            .line_spacing(6)
+            .justify(adw::JustifyMode::Spread)
+            .justify_last_line(true)
             .margin_start(12)
             .margin_end(12)
             .margin_top(6)
             .margin_bottom(6)
-            .build();
-        let about = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(8)
-            .hexpand(true)
-            .valign(gtk::Align::Center)
             .build();
         let server = gtk::Label::builder()
             .xalign(0.0)
@@ -223,25 +234,28 @@ impl Toolbar {
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
         status.add_css_class("dimmed");
-        about.append(&server);
-        about.append(&status);
-
-        let cancel = text_button(&gettext("Stop _Query"));
-        let terminate = text_button(&gettext("Terminate _Session"));
-        let refresh = text_button(&gettext("_Refresh"));
+        let refresh = gtk::Button::builder().icon_name(crate::ui::icons::VIEW_REFRESH).build();
+        a11y::describe_icon_button(&refresh, &gettext("Refresh"), None);
         let labels: Vec<String> = RefreshInterval::ALL.into_iter().map(RefreshInterval::label).collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let interval = gtk::DropDown::from_strings(&labels);
         interval.set_selected(RefreshInterval::default().index());
         interval.set_tooltip_text(Some(&gettext("Auto-Refresh Interval")));
         interval.update_property(&[gtk::accessible::Property::Label(&gettext("Auto-Refresh Interval"))]);
+        let about = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        about.append(&server);
+        about.append(&status);
+        about.append(&refresh);
+        about.append(&interval);
+
+        let cancel = text_button(&gettext("Stop _Query"));
+        let terminate = text_button(&gettext("Terminate _Session"));
+        let actions = adw::WrapBox::builder().child_spacing(6).line_spacing(6).build();
+        actions.append(&cancel);
+        actions.append(&terminate);
 
         bar.append(&about);
-        bar.append(&cancel);
-        bar.append(&terminate);
-        bar.append(&gtk::Separator::new(gtk::Orientation::Vertical));
-        bar.append(&refresh);
-        bar.append(&interval);
+        bar.append(&actions);
         Self {
             bar,
             server,
@@ -285,6 +299,7 @@ impl List {
             .child(&view)
             .vexpand(true)
             .hexpand(true)
+            .min_content_height(96)
             .build();
         Self {
             scrolled,
@@ -767,7 +782,11 @@ impl Inner {
             .selected
             .as_ref()
             .and_then(|process| process.query.clone());
-        self.query.show(query.as_deref().unwrap_or_default());
+        let query = query.unwrap_or_default();
+        if query.is_empty() {
+            self.move_focus_from(&self.query.pane);
+        }
+        self.query.show(&query);
     }
 
     fn sync_commands(&self) {
@@ -794,11 +813,12 @@ impl Inner {
         }
     }
 
-    /// Before a button turns off: GTK would drop the keyboard focus.
-    fn move_focus_from(&self, button: &gtk::Button) {
-        match self.list.view.is_mapped() {
-            true => a11y::pass_focus(button, &self.list.view),
-            false => a11y::pass_focus(button, &self.toolbar.refresh),
+    /// Before `widget` turns off or hides: GTK would drop the keyboard
+    /// focus. An empty list is about to leave the screen.
+    fn move_focus_from(&self, widget: &impl IsA<gtk::Widget>) {
+        match self.list.view.is_mapped() && self.list.store.n_items() > 0 {
+            true => a11y::pass_focus(widget, &self.list.view),
+            false => a11y::pass_focus(widget, &self.toolbar.refresh),
         };
     }
 

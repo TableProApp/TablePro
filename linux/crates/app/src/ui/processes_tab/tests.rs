@@ -519,6 +519,60 @@ fn a_session_that_moves_keeps_its_row_its_selection_and_the_focus() {
 }
 
 #[gtk4::test]
+fn a_query_that_goes_hands_the_focus_to_the_list_or_to_refresh() {
+    let mut script = script();
+    let (seven, eight) = (row(7, "a", "SELECT 7"), row(8, "b", "SELECT 8"));
+    let lists = [vec![seven, eight.clone()], vec![eight], Vec::new()];
+    for list in &lists {
+        script.query_bound.once(FakeReply::ok(listing(list)));
+    }
+    let shown = Shown::listed(script);
+    let inner = shown.inner();
+    let (list, refresh) = (&inner.list.view, &inner.toolbar.refresh);
+    for next in [list.upcast_ref::<gtk::Widget>(), refresh.upcast_ref()] {
+        shown.select(0);
+        drain_main_context();
+        inner.query.view.grab_focus();
+        assert!(holds_focus(&inner.query.pane));
+
+        shown.read_on_the_timer();
+        drain_main_context();
+
+        assert!(!inner.query.pane.is_visible());
+        assert!(holds_focus(next), "the focus left the sessions");
+    }
+    assert_eq!(shown.page().as_deref(), Some(EMPTY));
+}
+
+/// The narrowest window, as the workspace's tests measure it; the
+/// header bar above the tab takes the rest of its height.
+const FLOOR_WIDTH: i32 = 360;
+const FLOOR_TAB_HEIGHT: i32 = 240;
+
+#[gtk4::test]
+fn the_tab_fits_the_narrowest_window() {
+    let mut script = script();
+    script
+        .query_bound
+        .once(FakeReply::ok(listing(&[row(101, "a", "SELECT 1"), hidden_row(102)])));
+    script
+        .query_bound
+        .always(FakeReply::err(DriverError::server("no list")));
+    let shown = Shown::listed(script);
+    let inner = shown.inner();
+    shown.select(0);
+    shown.read_on_the_timer();
+    assert!(inner.hidden_details.is_revealed() && shown.stale_banner().is_revealed());
+    assert!(inner.query.pane.is_visible());
+
+    let (width, ..) = inner.root.measure(gtk::Orientation::Horizontal, -1);
+    let (height, ..) = inner.root.measure(gtk::Orientation::Vertical, FLOOR_WIDTH);
+
+    assert!(width <= FLOOR_WIDTH, "the tab needs {width} px wide");
+    assert!(height <= FLOOR_TAB_HEIGHT, "the tab needs {height} px high");
+}
+
+#[gtk4::test]
 fn the_same_statement_again_keeps_the_text_selected_in_it() {
     let shown = Shown::listed(script_listing(&[row(101, "a", "SELECT pg_sleep(60)")]));
     shown.select(0);
