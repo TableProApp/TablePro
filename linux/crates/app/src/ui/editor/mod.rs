@@ -13,6 +13,7 @@ mod find_bar;
 mod find_state;
 mod imp;
 mod inline_suggestion;
+pub(crate) mod query_plan;
 mod result_editing;
 mod result_item;
 mod result_widgets;
@@ -90,6 +91,8 @@ pub struct SqlEditorInit {
     pub hold: Rc<dyn ProcessHold>,
     pub close_timeout: Duration,
     pub snippets: Rc<SnippetLibrary>,
+    /// The non-executing query plan variant offered by this tab, if any.
+    pub explain_variant: Option<&'static tablepro_core::plan::ExplainVariant>,
 }
 
 /// What one run sends, planned before Safe Mode asks about it, so the
@@ -110,6 +113,7 @@ pub(crate) struct EditorDeps {
     hold: Rc<dyn ProcessHold>,
     close_timeout: Duration,
     snippets: Rc<SnippetLibrary>,
+    explain_variant: Option<&'static tablepro_core::plan::ExplainVariant>,
 }
 
 impl SqlEditor {
@@ -124,6 +128,7 @@ impl SqlEditor {
             hold: init.hold,
             close_timeout: init.close_timeout,
             snippets: init.snippets,
+            explain_variant: init.explain_variant,
         });
         let grammar = editor.grammar();
         let initial_text = init
@@ -284,6 +289,154 @@ impl SqlEditor {
             text: buffer.text(&start, &end, false).to_string(),
             base_char: usize::try_from(start.offset()).unwrap_or_default(),
         });
+    }
+
+    /// Explain the selected statement, or the statement at the cursor, using
+    /// the connection's non-executing plan variant.
+    pub fn explain(&self) {
+        let imp = self.imp();
+        if self.is_running() || imp.shut_down.get() || imp.confirming.get() {
+            return;
+        }
+        let Some(variant) = self.explain_variant() else {
+            return;
+        };
+        if !self.results_may_change(|editor| editor.explain()) {
+            return;
+        }
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let Some(session) = deps.session.get() else {
+            self.say(&crate::i18n::gettext("Connect to a database to explain a query."));
+            return;
+        };
+        let grammar = self.grammar();
+        let Some(statement) = query_plan::statement_for_explain(&self.buffer(), grammar) else {
+            self.say(&crate::i18n::gettext("No statement at the cursor."));
+            return;
+        };
+        let gated = tablepro_core::plan::gate_explain(&statement, Some(variant), grammar, session.safe_mode());
+        if gated.refused {
+            self.show_explain_refused(statement);
+            return;
+        }
+        if gated.confirm.is_empty() {
+            self.start_explain(session, variant, statement);
+            return;
+        }
+        let confirmation = WriteConfirmation::statements(&session.metadata().name, &gated.confirm, gated.destructive);
+        imp.confirming.set(true);
+        let weak = self.downgrade();
+        glib::spawn_future_local(async move {
+            let Some(editor) = weak.upgrade() else {
+                return;
+            };
+            let answered = write_confirmation::confirm(editor.upcast_ref(), &confirmation).await;
+            editor.imp().confirming.set(false);
+            let same_session = editor
+                .deps()
+                .and_then(|deps| deps.session.get())
+                .is_some_and(|current| Arc::ptr_eq(&current, &session));
+            if answered && same_session && !editor.is_running() && !editor.imp().shut_down.get() {
+                editor.start_explain(session, variant, statement);
+            }
+        });
+    }
+
+    pub(super) fn explain_variant(&self) -> Option<&'static tablepro_core::plan::ExplainVariant> {
+        self.deps()?.explain_variant
+    }
+
+    fn show_explain_refused(&self, statement: String) {
+        let imp = self.imp();
+        self.forget_result_edits();
+        imp.results.clear();
+        let mut log = RunLog::new(vec![UserSql::new(statement.as_str())], Vec::new());
+        log.apply(RunEvent::Batch(run_log::BatchReport {
+            batch: 0,
+            entries: vec![EntryKind::Failed {
+                message: crate::ui::error_text::driver_message(&tablepro_core::DriverError::ReadOnly(
+                    tablepro_core::ReadOnlyRefusal::ClientGuard,
+                )),
+                error_char: None,
+                file_access_off: false,
+            }],
+            verdict: run_log::Verdict::Failed,
+            transaction: None,
+            lost: false,
+            elapsed_ms: 0,
+        }));
+        log.apply(RunEvent::Finished);
+        let summary = log.summary();
+        imp.log.replace(Some(log));
+        if let Some(log) = imp.log.borrow().as_ref() {
+            imp.results.append(log.entries());
+        }
+        imp.results.set_summary(&summary);
+        imp.results.select(0);
+    }
+
+    fn start_explain(
+        &self,
+        session: Arc<tablepro_session::Session>,
+        variant: &'static tablepro_core::plan::ExplainVariant,
+        statement: String,
+    ) {
+        let imp = self.imp();
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        imp.changes_catalog.set(false);
+        self.note_run_moves_database(false);
+        let editor_timeout = session.workspace_settings().editor_timeout;
+        let statement_timeout = editor_timeout.resolve(deps.settings.query_timeout());
+        let metadata = session.metadata().clone();
+        let dialect = session.current_dialect();
+        let ran_on = session.clone();
+        let ran_in = imp.slot.database().or_else(|| session.database().map(str::to_owned));
+        let started_at = SystemTime::now();
+        let cancel = CancellationToken::new();
+        let (events, mut received) = tokio::sync::mpsc::channel(4);
+        drop(
+            deps.tasks
+                .spawn_task(query_plan::run_explain_in_tab(query_plan::ExplainRequest {
+                    session,
+                    slot: imp.slot.clone(),
+                    variant,
+                    statement: statement.clone(),
+                    statement_timeout,
+                    editor_timeout,
+                    close_timeout: deps.close_timeout,
+                    cancel: cancel.clone(),
+                    events,
+                })),
+        );
+
+        self.forget_result_edits();
+        self.starts_quiet_run();
+        imp.results.clear();
+        imp.results.set_running(true);
+        imp.results.set_summary(&crate::i18n::gettext("Explaining…"));
+        imp.run_button.set_sensitive(false);
+        imp.stop_button.set_visible(true);
+        imp.log
+            .replace(Some(RunLog::new(vec![UserSql::new(statement.as_str())], Vec::new())));
+        self.emit_by_name::<()>("run-state-changed", &[&true]);
+
+        let drain = self.spawn_log_drain(
+            received,
+            DrainContext {
+                query: statement,
+                metadata,
+                started_at,
+                dialect,
+                ran_in,
+                source: tablepro_storage::query_history::RunSource::Explain,
+            },
+            ran_on,
+        );
+        imp.running.replace(Some(RunningScript { cancel, drain }));
     }
 
     /// Reformat the buffer per statement, as one undo step, keeping the
@@ -556,9 +709,29 @@ impl SqlEditor {
         self.show_new_entries(0);
         self.emit_by_name::<()>("run-state-changed", &[&true]);
 
+        let drain = self.spawn_log_drain(
+            received,
+            DrainContext {
+                query: scoped.text,
+                metadata,
+                started_at,
+                dialect,
+                ran_in,
+                source: tablepro_storage::query_history::RunSource::Editor,
+            },
+            ran_on,
+        );
+        imp.running.replace(Some(RunningScript { cancel, drain }));
+    }
+
+    fn spawn_log_drain(
+        &self,
+        mut received: tokio::sync::mpsc::Receiver<RunEvent>,
+        context: DrainContext,
+        ran_on: Arc<tablepro_session::Session>,
+    ) -> glib::JoinHandle<()> {
         let weak = self.downgrade();
-        let query = scoped.text;
-        let drain = glib::spawn_future_local(async move {
+        glib::spawn_future_local(async move {
             while let Some(event) = received.recv().await {
                 let Some(editor) = weak.upgrade() else {
                     return;
@@ -566,8 +739,15 @@ impl SqlEditor {
                 let finished = matches!(event, RunEvent::Finished);
                 editor.apply_event(event);
                 if finished {
-                    let dialect = dialect.or_else(|| ran_on.current_dialect());
-                    editor.finish_run(query, &metadata, started_at, dialect, ran_in);
+                    let dialect = context.dialect.or_else(|| ran_on.current_dialect());
+                    editor.finish_run(
+                        context.query,
+                        &context.metadata,
+                        context.started_at,
+                        dialect,
+                        context.ran_in,
+                        context.source,
+                    );
                     return;
                 }
             }
@@ -575,11 +755,17 @@ impl SqlEditor {
             // does; the list still has to end and the tab unlock.
             if let Some(editor) = weak.upgrade() {
                 editor.apply_event(RunEvent::Finished);
-                let dialect = dialect.or_else(|| ran_on.current_dialect());
-                editor.finish_run(query, &metadata, started_at, dialect, ran_in);
+                let dialect = context.dialect.or_else(|| ran_on.current_dialect());
+                editor.finish_run(
+                    context.query,
+                    &context.metadata,
+                    context.started_at,
+                    dialect,
+                    context.ran_in,
+                    context.source,
+                );
             }
-        });
-        imp.running.replace(Some(RunningScript { cancel, drain }));
+        })
     }
 
     fn apply_event(&self, event: RunEvent) {
@@ -692,6 +878,7 @@ impl SqlEditor {
         started_at: SystemTime,
         dialect: Option<Arc<dyn SqlDialect>>,
         ran_in: Option<String>,
+        source: tablepro_storage::query_history::RunSource,
     ) {
         let imp = self.imp();
         drop(imp.running.take());
@@ -707,7 +894,7 @@ impl SqlEditor {
                 log.summary(),
                 RunTransaction::of(log),
                 log.first_to_show(),
-                run_history::history_entry(query, metadata, started_at, log, ran_in),
+                run_history::history_entry(query, metadata, started_at, log, ran_in, source),
                 log.outcome(),
             )
         };
@@ -1115,6 +1302,15 @@ fn imp_action(editor: &SqlEditor, name: &str) -> Option<gio::SimpleAction> {
         .get()?
         .lookup_action(name)
         .and_downcast::<gio::SimpleAction>()
+}
+
+struct DrainContext {
+    query: String,
+    metadata: tablepro_session::ConnectionMetadata,
+    started_at: SystemTime,
+    dialect: Option<Arc<dyn SqlDialect>>,
+    ran_in: Option<String>,
+    source: tablepro_storage::query_history::RunSource,
 }
 
 struct RunTransaction {

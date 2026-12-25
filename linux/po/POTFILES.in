@@ -405,6 +405,8 @@ crates/app/src/ui/editor/find_state.rs
 crates/app/src/ui/editor/imp.rs
 crates/app/src/ui/editor/inline_suggestion.rs
 crates/app/src/ui/editor/mod.rs
+crates/app/src/ui/editor/query_plan/mod.rs
+crates/app/src/ui/editor/query_plan/plan_view.rs
 crates/app/src/ui/editor/result_editing.rs
 crates/app/src/ui/editor/result_item.rs
 crates/app/src/ui/editor/result_widgets.rs

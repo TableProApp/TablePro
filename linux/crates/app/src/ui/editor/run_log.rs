@@ -45,6 +45,14 @@ impl TimeLimit {
 #[derive(Debug, Clone)]
 pub enum EntryKind {
     ResultSet(ResultSetView),
+    /// A query execution plan returned by EXPLAIN. `plan` is `None` when the
+    /// format has no parser or parsing failed, leaving `raw_text` to show.
+    QueryPlan {
+        plan: Option<tablepro_core::plan::QueryPlan>,
+        raw_text: String,
+        variant_label: String,
+        truncated: bool,
+    },
     /// A statement that returned no rows, with what it changed when the
     /// server reports that.
     Command {

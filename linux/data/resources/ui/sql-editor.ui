@@ -48,6 +48,12 @@
     </section>
     <section>
       <item>
+        <attribute name="label" translatable="yes">Explain _Plan</attribute>
+        <attribute name="action">editor.explain</attribute>
+        <attribute name="hidden-when">action-disabled</attribute>
+        <attribute name="tablepro-key-of">editor.explain</attribute>
+      </item>
+      <item>
         <attribute name="label" translatable="yes">Forma_t</attribute>
         <attribute name="action">editor.format</attribute>
         <attribute name="tablepro-key-of">editor.format</attribute>

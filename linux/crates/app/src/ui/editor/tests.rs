@@ -87,6 +87,7 @@ fn build_editor_on(
         hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
         close_timeout: Duration::from_secs(5),
         snippets: crate::test_support::builtin_snippets_only(),
+        explain_variant: None,
     });
     Harness {
         editor,
@@ -1115,6 +1116,7 @@ fn unconnected_editor(settings: &MemorySettings, tasks: Tasks) -> SqlEditor {
         hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
         close_timeout: Duration::from_secs(5),
         snippets: crate::test_support::builtin_snippets_only(),
+        explain_variant: None,
     })
 }
 
@@ -2806,6 +2808,7 @@ fn command_editor() -> (SqlEditor, crate::runtime::AppRuntime, MemorySettings) {
         hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
         close_timeout: Duration::from_secs(5),
         snippets: crate::test_support::builtin_snippets_only(),
+        explain_variant: None,
     });
     (editor, runtime, settings)
 }
@@ -2903,6 +2906,7 @@ fn scoped_editor_keeping(
         hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
         close_timeout: Duration::from_secs(5),
         snippets: crate::test_support::builtin_snippets_only(),
+        explain_variant: None,
     });
     Harness {
         editor,
@@ -3348,6 +3352,7 @@ mod result_edits {
             hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
             close_timeout: Duration::from_secs(5),
             snippets: crate::test_support::builtin_snippets_only(),
+            explain_variant: None,
         });
         let tracker = ChangeTrackerRegistry::default().register(uuid::Uuid::new_v4());
         editor.attach_row_tracker(tracker.clone());
@@ -3645,4 +3650,145 @@ fn share_result_shares_the_rows_and_the_statement_in_front() {
     let rows = subject.rows.as_ref().expect("the result's rows");
     assert_eq!(rows.total(), 3);
     assert_eq!(rows.columns[0].name, "n");
+}
+
+fn postgres_explain_variant() -> &'static tablepro_core::plan::ExplainVariant {
+    let mut drivers = tablepro_core::DriverRegistry::new();
+    drivers.register(Arc::new(tablepro_driver_postgres::PgDriver));
+    query_plan::postgres_explain_variant(&drivers, "postgres").expect("postgres explain variant")
+}
+
+fn explain_harness(runs: Replies<FakeRun>, text: &str, read_only: bool) -> Harness {
+    crate::register_test_resources();
+    let runtime = crate::test_support::test_runtime();
+    let settings = MemorySettings::new();
+    let fake = Arc::new(FakeEditorSession::new(runs));
+    let active = ActiveSession::new();
+    active.replace(session_on(
+        fake.clone(),
+        runtime.tasks(),
+        ConnectionScript {
+            read_only,
+            ..ConnectionScript::default()
+        },
+    ));
+    let editor = SqlEditor::new(SqlEditorInit {
+        initial_query: Some(text.to_owned()),
+        settings: settings.get().clone(),
+        history: None,
+        tasks: runtime.tasks(),
+        session: active.clone(),
+        hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
+        close_timeout: Duration::from_secs(5),
+        snippets: crate::test_support::builtin_snippets_only(),
+        explain_variant: Some(postgres_explain_variant()),
+    });
+    Harness {
+        editor,
+        fake,
+        history: None,
+        active,
+        settings,
+        runtime,
+    }
+}
+
+fn explain_json_run(payload: &str) -> Replies<FakeRun> {
+    let columns: Arc<[ResultColumn]> = vec![ResultColumn::new("QUERY PLAN", ColumnType::untyped_text("json"))].into();
+    let mut runs = Replies::default();
+    runs.always(FakeRun::completed(vec![
+        ResultEvent::ResultSetStarted { columns },
+        ResultEvent::Rows(ResultBatch::from_rows(vec![vec![Value::Text(payload.to_owned())]])),
+        ResultEvent::ResultSetFinished {
+            retained: 1,
+            total_rows: Some(1),
+            truncation: Truncation::Complete,
+        },
+    ]));
+    runs
+}
+
+#[gtk4::test]
+fn explain_action_follows_variant_availability() {
+    let without = editor_with(answering(), "SELECT 1;");
+    let with = explain_harness(answering(), "SELECT 1;", false);
+    let enabled = |editor: &SqlEditor| {
+        editor
+            .imp()
+            .actions
+            .get()
+            .and_then(|actions| actions.lookup_action("explain"))
+            .is_some_and(|action| action.is_enabled())
+    };
+
+    assert!(!enabled(&without.editor));
+    assert!(enabled(&with.editor));
+}
+
+#[gtk4::test]
+fn explain_sends_prefix_and_renders_tree_view() {
+    let json = r#"[{"Plan": {"Node Type": "Seq Scan", "Relation Name": "orders", "Startup Cost": 0.0, "Total Cost": 5.0, "Plan Rows": 10}, "Planning Time": 0.25}]"#;
+    let harness = explain_harness(
+        explain_json_run(json),
+        "SELECT 1;\nSELECT id FROM orders;\nSELECT 3;",
+        true,
+    );
+    let buffer = harness.editor.buffer();
+    buffer.place_cursor(&buffer.iter_at_offset(14));
+
+    harness.editor.explain();
+    assert!(harness.editor.is_running());
+    wait_until(WAIT, || !harness.editor.is_running()).expect("explain to finish");
+
+    assert_eq!(sent(&harness.fake), ["EXPLAIN (FORMAT JSON) SELECT id FROM orders"]);
+    let page = harness
+        .editor
+        .imp()
+        .results
+        .imp()
+        .stack
+        .visible_child()
+        .expect("plan page");
+    let stack = crate::test_support::first_descendant_of_type::<gtk4::Stack>(&page).expect("plan stack");
+    assert_eq!(stack.visible_child_name().as_deref(), Some("tree"));
+    assert!(!harness.editor.imp().results.imp().details_toggle.is_visible());
+    assert!(!harness.editor.imp().results.imp().view_button.is_visible());
+}
+
+#[gtk4::test]
+fn explain_unparsed_output_falls_back_to_raw_view() {
+    let harness = explain_harness(explain_json_run("not json"), "SELECT 1;", false);
+
+    harness.editor.explain();
+    wait_until(WAIT, || !harness.editor.is_running()).expect("explain to finish");
+
+    let page = harness
+        .editor
+        .imp()
+        .results
+        .imp()
+        .stack
+        .visible_child()
+        .expect("plan page");
+    let stack = crate::test_support::first_descendant_of_type::<gtk4::Stack>(&page).expect("plan stack");
+    assert_eq!(stack.visible_child_name().as_deref(), Some("raw"));
+}
+
+#[gtk4::test]
+fn explain_server_error_shows_failed_entry() {
+    let mut runs = Replies::default();
+    runs.always(FakeRun::failed(DriverError::server(
+        "relation \"missing\" does not exist",
+    )));
+    let harness = explain_harness(runs, "SELECT * FROM missing;", false);
+
+    harness.editor.explain();
+    wait_until(WAIT, || !harness.editor.is_running()).expect("explain to finish");
+
+    let log = harness.editor.imp().log.borrow();
+    assert!(
+        log.as_ref()
+            .and_then(RunLog::first_failure)
+            .is_some_and(|message| message.contains("missing"))
+    );
 }

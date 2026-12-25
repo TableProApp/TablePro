@@ -56,6 +56,20 @@ where
                 grid: Some(grid),
             };
         }
+        EntryKind::QueryPlan {
+            plan,
+            raw_text,
+            variant_label,
+            truncated,
+        } => {
+            return super::query_plan::build_plan_page(
+                plan.as_ref(),
+                raw_text,
+                variant_label,
+                *truncated,
+                Some(&grid_deps.settings),
+            );
+        }
         EntryKind::Command { rows_affected } => {
             let title = match rows_affected {
                 Some(rows) => crate::i18n::ngettext_f(
