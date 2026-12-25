@@ -13,7 +13,7 @@ use tablepro_session::fakes::FakeEstablish;
 use tablepro_test_support::ConnectionScript;
 
 use super::super::*;
-use super::{Script, TestWindow, WAIT, dialog_submission};
+use super::{Script, TestWindow, WAIT, dialog_submission, focus_the_row};
 use crate::test_support::{descendants, wait_until};
 
 fn wants_key(path: &Path) -> FakeEstablish {
@@ -99,6 +99,29 @@ fn a_saved_file_asks_for_its_key_again_until_it_opens() {
         Some("right")
     );
     assert!(!toasts(&test).iter().any(|toast| toast.contains("not encrypted")));
+}
+
+/// The file refuses before the page that says it connects is painted.
+#[gtk4::test]
+fn a_question_asked_from_a_focused_connection_opens_with_the_cursor_in_its_key() {
+    let test = picker("KeyFocus", vec![wants_key(Path::new("/srv/notes.db"))]);
+    focus_the_row(&test);
+
+    test.window
+        .send(SessionWindowInput::OpenSaved(Box::new(test.saved.clone())));
+    let question = question(&test, "No encryption key is saved");
+    let rows = descendants(&question.extra_child().expect("the question's rows"));
+    let entry = rows
+        .iter()
+        .find_map(|row| row.downcast_ref::<adw::PasswordEntryRow>())
+        .expect("the key's row");
+    let text = EditableExt::delegate(entry).expect("an AdwEntryRow delegates to a GtkText");
+    wait_until(WAIT, || text.is_focus()).unwrap_or_else(|_| {
+        panic!(
+            "the focus is {:?}",
+            GtkWindowExt::focus(&test.window).map(|widget| widget.type_().name())
+        )
+    });
 }
 
 #[gtk4::test]
