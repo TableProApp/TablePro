@@ -28,6 +28,25 @@ public sealed partial class SettingsView
         UsageDataLink.Visibility = Visibility.Visible;
     }
 
+    // The bar's button goes with the bar, which would leave the keyboard on the File menu.
+    internal void GoToUsageData()
+    {
+        ShowCard(SettingsPage.General, nameof(ShareUsageDataCard));
+        if (ShareUsageDataSwitch.IsLoaded)
+        {
+            ShareUsageDataSwitch.Focus(FocusState.Programmatic);
+            return;
+        }
+
+        ShareUsageDataSwitch.Loaded += OnLoaded;
+
+        void OnLoaded(object sender, RoutedEventArgs args)
+        {
+            ShareUsageDataSwitch.Loaded -= OnLoaded;
+            DispatcherQueue.TryEnqueueUi(() => ShareUsageDataSwitch.Focus(FocusState.Programmatic));
+        }
+    }
+
     private void OnUsageDataPolicyChanged(object? sender, EventArgs e) => ShowUsageData();
 
     private void OnShareUsageDataToggled(object sender, RoutedEventArgs e)
