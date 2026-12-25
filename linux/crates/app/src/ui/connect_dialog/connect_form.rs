@@ -699,7 +699,9 @@ impl ConnectForm {
     /// What saving this form over `original` does to each secret. A
     /// typed secret replaces the stored one and an empty row keeps it; a
     /// secret the edited connection no longer logs in with is removed,
-    /// as is the password when Remember is off. `original_caps` are the
+    /// as is the password when Remember is off. A server's password is no
+    /// file's key, nor the reverse, so neither stays when the engine changes
+    /// from one kind to the other. `original_caps` are the
     /// capabilities of the driver `original` was saved with.
     pub fn secret_changes(
         &self,
@@ -708,6 +710,7 @@ impl ConnectForm {
         valid: &ValidatedForm,
     ) -> SecretChanges {
         let had_password = !original_caps.is_file_based() && original.auth_mode == AuthMode::Password;
+        let changed_kind = original_caps.is_file_based() != matches!(valid.target, RequestTarget::File(_));
         let typed = |secret: &SecretString| !secret.expose_secret().is_empty();
         let database_password = match valid.target {
             RequestTarget::Network {
@@ -717,8 +720,8 @@ impl ConnectForm {
             RequestTarget::Network {
                 credentials: Credentials::Password { .. },
                 ..
-            } if self.remember_password => SecretChange::Keep,
-            _ if had_password => SecretChange::Remove,
+            } if self.remember_password && !changed_kind => SecretChange::Keep,
+            _ if had_password || changed_kind => SecretChange::Remove,
             _ => SecretChange::Keep,
         };
         let original_ssh = original.ssh.as_ref().map(|ssh| &ssh.auth);
@@ -1617,6 +1620,34 @@ mod tests {
             is_keep(&changes.database_password),
             "a file connection's edit asks the keyring"
         );
+    }
+
+    #[test]
+    fn a_password_and_a_file_s_key_do_not_follow_a_change_between_a_server_and_a_file() {
+        let server = ConnectForm {
+            password: SecretString::from(String::new()),
+            ..filled("postgres", postgres())
+        };
+        let file = ConnectForm {
+            file: Some(FileEndpoint::open_existing(PathBuf::from("/srv/app.db")).expect("absolute")),
+            ..ConnectForm::new("sqlite", sqlite())
+        };
+        for (from, from_caps, to, to_caps) in [
+            (&server, postgres(), &file, sqlite()),
+            (&file, sqlite(), &server, postgres()),
+        ] {
+            let original = saved_from(from, from_caps);
+            let valid = to.validate(to_caps).expect("valid");
+
+            let changes = to.secret_changes(&original, from_caps, &valid);
+
+            assert!(
+                is_remove(&changes.database_password),
+                "{} kept the password of {}",
+                to_caps.is_file_based(),
+                original.driver_id
+            );
+        }
     }
 
     fn tunnelled(auth: SshAuthChoice, key_path: &str, passphrase: &str) -> ConnectForm {

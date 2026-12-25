@@ -713,6 +713,141 @@ async fn a_password_the_person_types_for_the_new_destination_goes_up_sealed_for_
     );
 }
 
+fn a_file() -> Value {
+    json!({"name": "Prod", "type": "SQLite", "database": "/data/new.db"})
+}
+
+// A connection whose password never went up, as with password sync off or no keys yet.
+async fn unsynced(fields: Value) -> (Secrets, String) {
+    let secrets = synced_to_internal().await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+    let key = RecordKey::new(ScopeName::Personal, Kind::SecretEnvelope, envelope_of(&id));
+    let mut txn = secrets.state.begin().await.unwrap();
+    txn.delete(&RowKey::Base(key)).await.unwrap();
+    txn.commit().await.unwrap();
+    secrets.connections.put(&id, fields);
+    (secrets, id)
+}
+
+async fn retype(secrets: &Secrets, id: &str, fields: &Value, lands: bool) {
+    let adapter = &secrets.adapter;
+    adapter
+        .parent_retyping(ScopeName::Personal, Kind::Connection, id, fields)
+        .await
+        .unwrap();
+    assert_eq!(secrets.vault.password(secrets.record), None);
+    if lands {
+        secrets.connections.put(id, fields.clone());
+    }
+    adapter
+        .parent_landed(ScopeName::Personal, Kind::Connection, id)
+        .await
+        .unwrap();
+}
+
+// Else SQLCipher would encrypt a new file with the server's password, and a server would be sent the file's key.
+#[tokio::test]
+async fn a_password_that_never_synced_does_not_cross_between_a_server_and_a_file() {
+    for (from, to) in [
+        (pointing_at("db.internal"), a_file()),
+        (a_file(), pointing_at("db.internal")),
+    ] {
+        let (secrets, id) = unsynced(from.clone()).await;
+        land(&secrets, &id, to.clone()).await;
+        assert_eq!(secrets.vault.password(secrets.record), None, "{to}");
+
+        let (secrets, id) = unsynced(from).await;
+        retype(&secrets, &id, &to, true).await;
+        assert_eq!(secrets.vault.password(secrets.record), None, "{to}");
+    }
+}
+
+#[tokio::test]
+async fn a_password_that_never_synced_follows_its_connection_to_another_server_and_a_key_to_another_file() {
+    let mut mysql = pointing_at("db.elsewhere");
+    mysql["type"] = json!("MySQL");
+    let mut moved = a_file();
+    moved["database"] = json!("/data/moved.db");
+    for (from, to) in [(pointing_at("db.internal"), mysql), (a_file(), moved)] {
+        let (secrets, id) = unsynced(from).await;
+        let adapter = &secrets.adapter;
+        adapter
+            .parent_retyping(ScopeName::Personal, Kind::Connection, &id, &to)
+            .await
+            .unwrap();
+        land(&secrets, &id, to).await;
+        assert_eq!(secrets.vault.password(secrets.record).as_deref(), Some("hunter2"));
+    }
+}
+
+#[tokio::test]
+async fn a_change_of_type_the_records_store_refuses_gets_its_unsynced_password_back() {
+    let (secrets, id) = unsynced(pointing_at("db.internal")).await;
+    retype(&secrets, &id, &a_file(), false).await;
+    assert_eq!(secrets.vault.password(secrets.record).as_deref(), Some("hunter2"));
+}
+
+// The key the person saved for the file is another password than the one that left.
+#[tokio::test]
+async fn a_key_saved_after_the_change_of_type_stays_through_later_pulls() {
+    let (secrets, id) = unsynced(pointing_at("db.internal")).await;
+    retype(&secrets, &id, &a_file(), true).await;
+    secrets.vault.set(secrets.record, "the file's key");
+    let mut renamed = a_file();
+    renamed["name"] = json!("Notes");
+
+    land(&secrets, &id, renamed).await;
+
+    assert_eq!(
+        secrets.vault.password(secrets.record).as_deref(),
+        Some("the file's key")
+    );
+}
+
+// Its envelope is from before password sync was turned off. The missing password is no removal by the person, so the
+// other devices keep it, and it is back once the connection is the server's again.
+#[tokio::test]
+async fn a_synced_password_that_leaves_while_password_sync_is_off_keeps_its_envelope() {
+    let secrets = synced_to_internal().await;
+    let id = tablepro_records::record_id::uuid_id(secrets.record);
+
+    retype(&secrets, &id, &a_file(), true).await;
+    let listed = secrets.adapter.records(ScopeName::Personal).await.unwrap();
+    secrets.connections.put(&id, pointing_at("db.internal"));
+    secrets.adapter.records(ScopeName::Personal).await.unwrap();
+
+    assert_eq!(held_back(&listed, &envelope_of(&id)), Some(synced_copy()));
+    assert_eq!(secrets.vault.password(secrets.record).as_deref(), Some("hunter2"));
+}
+
+// Through the engine, with password sync off on the device that pulls.
+#[tokio::test]
+async fn with_password_sync_off_a_pulled_change_from_a_server_to_a_file_takes_the_password_out() {
+    let server = FakeServer::new();
+    let (mini, vault) = with_secrets(&server, "dev_mini").await;
+    let mac = Device::new(&server, "dev_mac").await;
+    let record = Uuid::from_u128(0xC8);
+    let id = tablepro_records::record_id::uuid_id(record);
+    mini.sync
+        .set_categories(SyncCategories {
+            off: Vec::new(),
+            passwords: false,
+        })
+        .await
+        .unwrap();
+    mini.connections.put(&id, pointing_at("db.internal"));
+    vault.set(record, "hunter2");
+    mini.sync().await;
+    mac.sync().await;
+
+    mac.connections.put(&id, a_file());
+    mac.sync().await;
+    mini.sync().await;
+
+    assert_eq!(mini.connections.get(&id), Some(a_file()));
+    assert_eq!(vault.password(record), None);
+}
+
 // A device whose connections' secrets sync through the engine from `vault`.
 async fn with_secrets(server: &Arc<FakeServer>, row: &str) -> (Device, Arc<Vault>) {
     let (device, vault, _) = with_counted_secrets(server, row).await;
