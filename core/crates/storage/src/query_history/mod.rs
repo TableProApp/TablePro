@@ -716,6 +716,9 @@ pub(crate) async fn connect(path: &Path) -> Result<SqlitePool, StorageError> {
         .filename(path)
         .create_if_missing(true)
         .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+        // SQLCipher keeps what a statement spills in memory, and a rebuild
+        // of a long history spills all of it.
+        .pragma("temp_store", "FILE")
         .disable_statement_logging();
     Ok(SqlitePoolOptions::new()
         .max_connections(1)
@@ -1402,7 +1405,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn trigram_index_available_on_system_sqlite() {
+    async fn the_linked_sqlite_has_the_trigram_index() {
         let root = tempfile::tempdir().expect("tempdir");
         let history = QueryHistory::open(&paths(&root)).await.expect("open");
         history

@@ -139,7 +139,8 @@ public enum SQLStateChangingFunctions {
     ]
 
     static let filesAndExtensions: Set<String> = [
-        "lo_import", "lo_export", "pg_file_write", "pg_file_rename", "pg_file_unlink", "writefile", "load_extension"
+        "lo_import", "lo_export", "pg_file_write", "pg_file_rename", "pg_file_unlink", "writefile", "load_extension",
+        "sqlcipher_export"
     ]
 
     // Writes to the catalog, or straight to a table's pages, that a read-only transaction does not stop (measured on

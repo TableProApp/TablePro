@@ -1,3 +1,5 @@
+use percent_encoding::percent_decode_str;
+
 use super::SqlGrammar;
 use super::statement_tokens::StatementToken;
 
@@ -15,7 +17,8 @@ pub struct CredentialRules {
     /// An `OR REPLACE` straight after the first word is skipped.
     pub statement_prefixes: &'static [&'static [&'static str]],
     /// A prefix that counts only when one of the words with it follows
-    /// in the same statement, such as `GRANT` with `IDENTIFIED`.
+    /// in the same statement, such as `GRANT` with `IDENTIFIED`, or names
+    /// a parameter of a SQLite `file:` URI there.
     pub conditional_prefixes: &'static [(&'static [&'static str], &'static [&'static str])],
     /// Functions, procedures and table engines whose arguments can hold
     /// a login or a connection string.
@@ -87,6 +90,7 @@ impl CredentialRules {
                         || tokens[at]
                             .name()
                             .is_some_and(|name| triggers.iter().any(|trigger| trigger.eq_ignore_ascii_case(name)))
+                        || (grammar == SqlGrammar::Sqlite && file_uri_names(&tokens[at], triggers))
                 })
             })
         })
@@ -155,6 +159,27 @@ fn after_uescape(tokens: &[StatementToken<'_>], at: usize) -> usize {
         .iter()
         .take_while(|token| matches!(token, StatementToken::StringLiteral(_) | StatementToken::DollarBody(_)));
     at + 1 + strings.count()
+}
+
+/// Whether the token is a file name SQLite reads as a URI, with one of
+/// `names` among its parameters. SQLite decodes `%6b` in a name first.
+fn file_uri_names(token: &StatementToken<'_>, names: &[&str]) -> bool {
+    let text = match token {
+        StatementToken::StringLiteral(text) => text.trim_matches('\''),
+        StatementToken::QuotedName(text) => text,
+        _ => return false,
+    };
+    let Some((_, parameters)) = text
+        .strip_prefix("file:")
+        .and_then(|uri| uri.split('#').next())
+        .and_then(|uri| uri.split_once('?'))
+    else {
+        return false;
+    };
+    parameters.split('&').any(|parameter| {
+        let name = percent_decode_str(parameter.split('=').next().unwrap_or_default()).decode_utf8_lossy();
+        names.iter().any(|known| known.eq_ignore_ascii_case(&name))
+    })
 }
 
 fn starts_statement(tokens: &[StatementToken<'_>], start: usize) -> bool {

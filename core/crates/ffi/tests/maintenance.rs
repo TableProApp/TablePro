@@ -83,6 +83,7 @@ async fn open(dir: &Path, file: &str, read_only: bool) -> (Arc<Core>, Arc<Databa
         driver_id: None,
         read_only,
         create: !read_only,
+        key: None,
     };
     let session = core.open_file(request, None).await.unwrap();
     (core, session)
@@ -226,6 +227,7 @@ async fn a_file_opened_read_only_refuses_the_run() {
         driver_id: None,
         read_only: true,
         create: false,
+        key: None,
     };
     let session = core.open_file(request, None).await.unwrap();
     let vacuum = session

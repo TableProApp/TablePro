@@ -77,6 +77,7 @@ fn file(path: &Path, read_only: bool) -> FileOpenRequest {
         driver_id: None,
         read_only,
         create: false,
+        key: None,
     }
 }
 

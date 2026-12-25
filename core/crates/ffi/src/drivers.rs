@@ -99,6 +99,8 @@ pub enum EndpointInfo {
     /// gets first.
     File {
         suffixes: Vec<String>,
+        /// Whether a connection's password is the key of an encrypted file.
+        opens_encrypted_files: bool,
     },
 }
 
@@ -136,6 +138,7 @@ impl DriverInfo {
                 },
                 EndpointKind::File(format) => EndpointInfo::File {
                     suffixes: format.suffixes.iter().map(|suffix| (*suffix).to_owned()).collect(),
+                    opens_encrypted_files: format.opens_encrypted_files,
                 },
             },
         }
@@ -233,6 +236,19 @@ mod tests {
         );
     }
 
+    // A pull reads the record's type, and a save the driver, to tell when a password would become a file's key.
+    #[test]
+    fn the_wire_and_the_drivers_agree_on_which_engines_open_a_file() {
+        for driver in registry().iter() {
+            let wire = tablepro_records::schema::wire_type(driver.id());
+            assert_eq!(
+                tablepro_records::schema::opens_a_file(wire),
+                driver.capabilities().is_file_based(),
+                "{wire}"
+            );
+        }
+    }
+
     #[test]
     fn a_new_connection_starts_on_the_mode_the_engines_own_client_starts_on() {
         let expected = [
@@ -295,6 +311,8 @@ mod tests {
         let sqlite = DriverInfo::of(&tablepro_driver_sqlite::SqliteDriver);
 
         assert_eq!(sqlite.display_name, "SQLite");
-        assert!(matches!(&sqlite.endpoint, EndpointInfo::File { suffixes } if suffixes.iter().any(|s| s == "sqlite")));
+        assert!(
+            matches!(&sqlite.endpoint, EndpointInfo::File { suffixes, .. } if suffixes.iter().any(|s| s == "sqlite"))
+        );
     }
 }

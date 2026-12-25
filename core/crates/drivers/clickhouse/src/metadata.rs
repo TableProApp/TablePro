@@ -8,7 +8,10 @@ use crate::errors::{code, server_code};
 use crate::result_reader::{CatalogRow, read_table};
 
 /// The databases the server keeps for itself.
-pub(crate) const SYSTEM_DATABASES: [&str; 3] = ["system", "INFORMATION_SCHEMA", "information_schema"];
+///
+/// A slice, since serde writes a fixed-size array as a tuple, which the
+/// server refuses for an `Array` parameter.
+pub(crate) const SYSTEM_DATABASES: &[&str] = &["system", "INFORMATION_SCHEMA", "information_schema"];
 
 /// Clusters of more than one server. A stock single server lists
 /// `default` with its one host and has no Keeper, so ON CLUSTER would

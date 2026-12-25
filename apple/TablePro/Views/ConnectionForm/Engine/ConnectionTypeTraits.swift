@@ -64,6 +64,7 @@ struct ConnectionTypeTraits: Sendable {
     var supportsCloudSQLProxy = false
     var supportsRemoteDatabaseFile = false
     var supportsRemoteDatabaseSession = false
+    var takesFileEncryptionKey = false
     var serverEndpointFields: ServerEndpointFields?
     var ssl = SSLTraits()
     var isEngineReadOnly = false
@@ -138,6 +139,7 @@ struct ConnectionTypeTraits: Sendable {
         traits.supportsCloudSQLProxy = type.supportsCloudSQLProxy
         traits.supportsRemoteDatabaseFile = pluginManager.supportsRemoteDatabaseFile(for: type)
         traits.supportsRemoteDatabaseSession = pluginManager.supportsRemoteDatabaseSession(for: type)
+        traits.takesFileEncryptionKey = pluginManager.takesFileEncryptionKey(for: type)
         traits.serverEndpointFields = snapshot?.capabilities.serverEndpointFields
         traits.ssl = sslTraits(for: type, pluginManager: pluginManager)
         traits.isEngineReadOnly = pluginManager.isEngineReadOnly(for: type)

@@ -84,8 +84,16 @@ internal static partial class Mapping
         SupportsIntegratedAuth = driver.SupportsIntegratedAuth,
         SupportsClientIdentity = driver.SupportsClientIdentity,
         OffersFileAccess = driver.OffersFileAccess,
+        OpensEncryptedFiles = driver.Endpoint is Native.EndpointInfo.File { OpensEncryptedFiles: true },
         DatabaseRequired = driver.DatabaseRequired,
     };
+
+    public static IReadOnlyList<ConnectionWarning> Warnings(Native.ConnectionWarningTag[] warnings) =>
+        [.. warnings.Select(warning => warning switch
+        {
+            Native.ConnectionWarningTag.EncryptionKeyNotUsed => ConnectionWarning.EncryptionKeyNotUsed,
+            _ => throw new ArgumentOutOfRangeException(nameof(warnings), warning, "A warning the core does not know."),
+        })];
 
     public static SchemaEntry Schema(Native.SchemaEntry schema) =>
         new(schema.Name, schema.IsDefault, schema.IsSystem);

@@ -1,6 +1,6 @@
 # SQLite
 
-Driver id `sqlite`, crate `core/crates/drivers/sqlite`. It runs on sqlx 0.9 with `sqlite-unbundled` on Linux, so it links the system's libsqlite3 rather than a second copy (the other targets build the copy sqlx ships), and calls `libsqlite3-sys` directly twice: `sqlite3_get_autocommit`, until sqlx exposes a connection's transaction state, and `sqlite3_busy_handler`, so a stop reaches a statement waiting for a lock. The library must be SQLite 3.43.0 or newer (`SQLITE_MIN_VERSION`), which the driver checks when it opens the file. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
+Driver id `sqlite`, crate `core/crates/drivers/sqlite`. It runs on sqlx 0.9 and on the SQLite the platform's build links: SQLCipher, which is SQLite that also reads encrypted files, on Linux and Windows ([0150](../decisions/0150-linux-and-windows-link-sqlcipher.md)), and the system's on macOS. It calls `libsqlite3-sys` directly for what sqlx does not wrap, such as `sqlite3_get_autocommit`, for a connection's transaction state, and `sqlite3_busy_handler`, so a stop reaches a statement waiting for a lock. The library must be SQLite 3.43.0 or newer (`SQLITE_MIN_VERSION`), which the driver checks when it opens the file. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
 
 There is no network, login or TLS: the target is a `FileEndpoint`, an absolute path with a `FileOpenMode`.
 
@@ -26,6 +26,24 @@ The connect reads `sqlite_version()` and counts `sqlite_schema` once, so a file 
 `FileOpenMode::Replace` is what the New Database flow sends for a file the save dialog asked about replacing. The driver writes an empty file next to the target with mode 0600, syncs it, renames it over the path, removes the old database's sidecars and syncs the folder. A reader sees the old file or the new one, never half of one. A file this process has open is `Busy(FileLocked)`: the rename would pull it out from under the window or the DuckDB database using it.
 
 A reconnect uses `FileEndpoint::for_reopen`, which is always `OpenExisting`, so reconnecting never empties a database the user just created.
+
+### Encrypted files
+
+Only on Linux and Windows. A file SQLCipher encrypted looks like random bytes: SQLite answers `SQLITE_NOTADB` at the first read, whether the key is missing, the key is wrong, the version is, or the file is no database at all. So the driver (`opened_file.rs`) tries, and only that answer moves it on:
+
+1. Open the file without a key. A plain file ends here, and a key the user gave for it is reported as `ConnectionWarning::EncryptionKeyNotUsed` from `Connection::warnings`.
+2. Without a key from here on, the connect fails as `FileKeyRequired`, which a damaged database of whole pages gets too. A file whose size is not a multiple of 1,024 bytes was never SQLCipher's, and stays `NotADatabase`.
+3. Set the key with the settings of SQLCipher 4, then 3, 2 and 1. If none reads the file, it is `FileKeyRefused`.
+
+A new or empty file takes the key it is given, with SQLCipher 4's settings.
+
+The key comes in the `FileEndpoint` as a `FileKey`: one the user typed, or one kept as the connection's password, read only at step 2. A passphrase can hold any character; `x'…'` around 64 or 96 hexadecimal digits is a raw key. It reaches SQLCipher through `sqlite3_key_v2`, so no SQL text, log or error holds it, and every other connection to the file (a tab, an export, the health probe) opens with the version that worked.
+
+Each connection to an encrypted file sets `cipher_store_pass = 1` before `cipher_compatibility`. Without it an `ATTACH` with no `KEY` from a version 1 to 3 file makes one its passphrase never opens. Temporary tables of an encrypted file stay in memory; those of a plain file go to a temporary file, as SQLite does by default.
+
+`ATTACH … KEY` and `VACUUM INTO` take their settings from `cipher_default_compatibility`, which SQLCipher keeps for the whole process. `CipherDefault` sets it around those statements under a process-wide lock and puts 4 back. An attached file is tried with the main file's version first, then the others. With no `KEY`, SQLCipher gives an attached file the main file's key, so a plain one needs `KEY ''`.
+
+`PRAGMA rekey` changes the key of the file. The tab that ran it goes on, and every other connection needs a reconnect with the new key.
 
 ### Where the file lives
 
@@ -60,14 +78,14 @@ The workspace statement timeout (60 s) becomes a deadline the flag enforces. The
 | 6 (`SQLITE_LOCKED`) | `Server`: without a shared cache it is a conflict inside one connection, which no other program causes |
 | 8 (`SQLITE_READONLY`) | `ReadOnly(ServerRejected)` |
 | 14 (`SQLITE_CANTOPEN`) at open | `FileNotFound`, or `FileAccessDenied` when the file is there |
-| 26 (`SQLITE_NOTADB`) at open | `NotADatabase` |
+| 26 (`SQLITE_NOTADB`) at open | `NotADatabase`, `FileKeyRequired` or `FileKeyRefused` ([Encrypted files](#encrypted-files)) |
 | The workspace connection not free within the pool wait | `Busy(NoFreeConnection)` |
 
 ## Read-only
 
 `ReadOnlyEnforcement::EngineEnforced`: the file is opened read-only, so SQLite refuses every write, whatever the SQL (`SQLITE_READONLY`, reported as `ReadOnly(ServerRejected)`). Saves on a read-only connection are refused before anything is sent. Exports always open their connection read-only.
 
-A read-only open still lets SQLite attach another file and write a copy with `VACUUM INTO`, and a pragma such as `foreign_keys` or `hard_heap_limit` changes the connection while SQLite compiles it, `EXPLAIN PRAGMA` included. The connection `stream_read` opens for user SQL (exports and MCP reads) therefore allows no attached database (`SQLITE_LIMIT_ATTACHED` 0), its authorizer denies ATTACH and every pragma but the reporting ones, and the text must prepare to one statement with nothing but comments after it, since sqlx runs every statement a text holds.
+A read-only open still lets SQLite attach another file and write a copy with `VACUUM INTO`, and a pragma such as `foreign_keys` or `hard_heap_limit` changes the connection while SQLite compiles it, `EXPLAIN PRAGMA` included. The connection `stream_read` opens for user SQL (exports and MCP reads) therefore allows no attached database (`SQLITE_LIMIT_ATTACHED` 0), its authorizer denies ATTACH, every pragma but the reporting ones and `sqlcipher_export()`, which writes from inside a SELECT, and the text must prepare to one statement with nothing but comments after it, since sqlx runs every statement a text holds.
 
 ## Writes
 

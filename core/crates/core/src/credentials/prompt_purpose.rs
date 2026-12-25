@@ -7,6 +7,12 @@ pub enum PromptPurpose {
     DatabasePassword {
         reason: PromptReason,
     },
+    /// The key of an encrypted database file, which is stored as the
+    /// connection's password.
+    FileKey {
+        path: PathBuf,
+        reason: PromptReason,
+    },
     SshPassword {
         reason: PromptReason,
     },

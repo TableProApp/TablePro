@@ -1,7 +1,8 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use secrecy::{ExposeSecret, SecretString};
+use tablepro_core::FileKey;
 use tablepro_core::credentials::{
     CredentialInteraction, CredentialPrompt, CredentialPrompter, PromptField, PromptPurpose, PromptReason, PromptReply,
     SecretError, SecretKind, SecretLookup, SecretSave, SecretVault,
@@ -111,6 +112,35 @@ impl KeyringCredentials {
         }
     }
 
+    /// The key to open the encrypted file at `path` with, once it turned
+    /// out to need one or refused `in_use`. A key is the connection's
+    /// password, asked for in words of its own.
+    pub async fn ask_for_file_key(
+        &self,
+        path: &Path,
+        in_use: Option<&FileKey>,
+        prompter: &Arc<dyn CredentialPrompter>,
+    ) -> Result<ResolvedSecret, CredentialError> {
+        let kind = SecretKind::DatabasePassword;
+        let (reason, offer_remember) = match in_use.is_some_and(|key| key.as_given().is_some()) {
+            true => (PromptReason::Rejected, true),
+            false => match self.secrets.load(self.connection_id, kind).await {
+                Ok(SecretLookup::Found(_)) => (PromptReason::Rejected, true),
+                Ok(SecretLookup::NotStored) => (PromptReason::NotStored, true),
+                Err(error) => match prompt_reason(&error) {
+                    Some(asked) => asked,
+                    None => return Err(KeyringError::Secret { kind, error }.into()),
+                },
+            },
+        };
+        let purpose = PromptPurpose::FileKey {
+            path: path.to_path_buf(),
+            reason,
+        };
+        self.prompt(prompter, kind, purpose, "Encryption key", offer_remember)
+            .await
+    }
+
     async fn ask(
         &self,
         prompter: &Arc<dyn CredentialPrompter>,
@@ -118,7 +148,6 @@ impl KeyringCredentials {
         reason: PromptReason,
         offer_remember: bool,
     ) -> Result<ResolvedSecret, CredentialError> {
-        let target = self.target(kind).to_owned();
         let (purpose, label) = match kind {
             SecretKind::DatabasePassword => (PromptPurpose::DatabasePassword { reason }, "Password"),
             SecretKind::SshPassword => (PromptPurpose::SshPassword { reason }, "Password"),
@@ -130,6 +159,18 @@ impl KeyringCredentials {
                 "Passphrase",
             ),
         };
+        self.prompt(prompter, kind, purpose, label, offer_remember).await
+    }
+
+    async fn prompt(
+        &self,
+        prompter: &Arc<dyn CredentialPrompter>,
+        kind: SecretKind,
+        purpose: PromptPurpose,
+        label: &str,
+        offer_remember: bool,
+    ) -> Result<ResolvedSecret, CredentialError> {
+        let target = self.target(kind).to_owned();
         let request = CredentialPrompt {
             purpose,
             target: target.clone(),

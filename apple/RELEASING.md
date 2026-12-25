@@ -32,11 +32,9 @@ Such a change stops the release until a fix lands on `main`.
 ## Branches
 
 - `release/X.Y` is cut from `main` at beta.1 and closes when X.(Y+1).0 ships. A later security or data-loss fix for its users ships as a critical patch on the current line.
-- Every fix lands on `main` first. A pick is one fix per PR, never a `feat` or a PluginKit bump. A patch takes only a regression from the previous stable, a crash, a plugin that fails to load, a security fix or data loss.
+- Every fix lands on `main` first. A pick is one fix per PR, never a `feat`. A patch takes only a regression from the previous stable, a crash, a plugin that fails to load, a security fix or data loss.
 - `release/0.82` predates the move into `apple/` and follows the `RELEASING.md` on that branch: paths at the root, no `ci.yml`, and a `verify` that waits up to 240 min for green macOS Tests, iOS and Package Tests and Release Build push runs covering the tag. A pick from `main` relies on rename detection.
 - A line push runs the suites whose paths changed since the line's last green CI push run; the first push of a line runs them all. A release PR's merge changes only the changelog, so it runs Lint only.
-- `version.py check` accepts a test job the tag's run left out when the job passed at an ancestor on the line and its suite has not changed since.
-- `release/0.86` and older lines run every suite on every push, so a tag had its own test runs (#3584). That re-ran 77 to 114 min of tests after each release PR, so later lines filter like `main`.
 
 ```bash
 git fetch origin && git switch -c backport/<PR>-X.Y origin/release/X.Y
@@ -54,13 +52,13 @@ gh pr merge --auto --squash
 
 ## Tagging
 
-A tag goes on a line commit once that commit's CI push run is green. Tags never move, so the tag is checked before it leaves the machine: `version.py check` runs the same gate as `verify`.
+Tags never move, so the tag is checked before it leaves the machine: `version.py check` runs the same gate as `verify`. Neither waits for CI or needs it green. Read the line's CI run first: a red job that is a real bug ships with the tag.
 
 ```bash
 apple/scripts/release/tag.sh <tag> <commit>
 ```
 
-- It waits for the line's CI push run on the commit, signs the tag, runs `version.py check`, pushes the tag and watches its Release run. A failed check deletes the local tag: fix the cause and run it again.
+- It signs the tag, runs `version.py check`, pushes the tag and watches its Release run. A failed check deletes the local tag: fix the cause and run it again.
 - Release jobs get no priority on hosted runners: they queue behind every macOS job already waiting. Run it when no other CI run is in flight (`gh run list --workflow ci.yml --status in_progress`, then `--status queued`). Merge nothing and push to no pull request until the tag's App and Plugins jobs have started.
 
 ## Cutting a beta
@@ -154,7 +152,7 @@ gh pr merge --auto --squash
 Nothing reaches users before the `github-release` job of `release.yml`.
 
 - Tags never move, with no bypass. A burned number stays burned; the fix ships as the next number.
-- `verify` names the broken rule, or the CI run that is still going, red or missing. Once that run is green: `gh run rerun <release run> --failed`.
+- `verify` names the broken rule.
 - An infrastructure failure (runner, network, notary service) is the same re-run, before or after publishing: each step skips what is done. A code failure is fixed on `main`, picked, and ships as the next number.
 - A stable that never published: the next release PR runs `git revert <its release commit>` before `assemble`, and its forward-port takes the revert to `main` and the newer line with the new section. `gh release delete vX.Y.Z --yes` removes a leftover draft.
 - A stable builds only on a GA Xcode (`setup-xcode` `require-release`). With none on the runner image, `app` and `plugins` fail, and a PR points `.github/actions/setup-xcode` at an image that has one. Betas still ship.

@@ -190,7 +190,9 @@ nonisolated final class IOSDriverFactory: DriverFactory {
             )
         case .sqlite:
             return SQLiteBackedDriver(
-                source: try sqliteSource(for: connection), busyTimeoutSeconds: connection.queryTimeoutSeconds
+                source: try sqliteSource(for: connection),
+                busyTimeoutSeconds: connection.queryTimeoutSeconds,
+                encryptionKey: password ?? ""
             )
         case .duckdb:
             // Before the file is resolved: the driver here opens any file in Local mode, whatever mode the record names.

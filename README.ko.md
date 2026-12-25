@@ -37,7 +37,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/app-dark.png">
     <source media="(prefers-color-scheme: light)" srcset=".github/assets/app-light.png">
-    <img alt="SQL 편집기와 데이터 그리드를 갖춘 TablePro 데이터베이스 클라이언트" src=".github/assets/app-light.png" width="800">
+    <img alt="Mac, Windows 노트북, Linux 노트북, iPad, iPhone에서 실행 중인 TablePro" src=".github/assets/app-light.png" width="1040">
   </picture>
 </p>
 

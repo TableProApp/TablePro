@@ -776,8 +776,10 @@ impl SessionWindow {
             if let Some(id) = connected.take() {
                 clock.disconnect(id);
             }
+            // A question asked before this paint focuses its own field, unless something in it already has the focus.
             if let Some(window) = window.upgrade()
                 && GtkWindowExt::focus(&window).is_none()
+                && window.visible_dialog().is_none()
             {
                 window.child_focus(gtk::DirectionType::TabForward);
             }
@@ -1051,6 +1053,7 @@ impl SessionWindow {
             move |outcome| refused.deliver(SessionWindowInput::SecretSave(outcome)),
         ));
         let session = Session::start(pending, state.context.session_deps(credentials));
+        let warnings = session.warnings();
         claim.attach(&session);
         self.remember_session(&key, saved.as_ref());
         if let ConnectSource::Intent(intent) = &source
@@ -1080,6 +1083,9 @@ impl SessionWindow {
         self.sync_actions();
         if let Some(outcome) = secrets {
             self.on_secret_save(outcome);
+        }
+        for warning in warnings {
+            self.show_toast(&crate::services::file_key::warning_text(warning));
         }
         if let SessionKey::Saved(id) = key {
             self.touch_last_opened(id);

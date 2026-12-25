@@ -347,7 +347,7 @@ internal sealed class ShareSheet
 
     // Read at the click: a sign-in from this sheet moves it from the pricing page to the account's checkout.
     private async void OnProTag(object sender, RoutedEventArgs e) =>
-        await Launcher.LaunchUriAsync(_workbench.Purchase(SupportReferrer.Share).Url);
+        await _workbench.OpenPurchaseAsync(SupportReferrer.Share);
 
     // A sign-in or sign-out changes what the sheet can offer; a refresh that keeps the stage changes nothing here.
     private void OnAccountChanged(object? sender, EventArgs e)

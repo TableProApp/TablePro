@@ -6,6 +6,7 @@ use tablepro_session::runtime::Tasks;
 use tablepro_storage::{ConnectionStore, SavedConnection, SecretOwner, english_secret_label};
 use uuid::Uuid;
 
+use super::form::opens_file;
 use super::{ConnectionLibrary, LibraryWrites, secret_error};
 use crate::error::CoreError;
 use crate::host::SecretDeletionTag;
@@ -22,6 +23,7 @@ pub(crate) async fn keep_proved_secrets(
     tasks: &Tasks,
     proved: &SavedConnection,
     typed: Vec<(SecretKind, SecretString)>,
+    opened_file: bool,
 ) {
     if typed.is_empty() {
         return;
@@ -44,8 +46,9 @@ pub(crate) async fn keep_proved_secrets(
         return;
     };
     for (kind, secret) in typed {
-        // The connect asked for it because none was stored, so one stored now came from a save since.
-        if !matches!(vault.load(id, kind).await, Ok(SecretLookup::NotStored)) {
+        // The connect asked for it because none was stored, so one stored now came from a save since. Only one key opens
+        // a file, so the one that did replaces the one that no longer does.
+        if !opened_file && !matches!(vault.load(id, kind).await, Ok(SecretLookup::NotStored)) {
             continue;
         }
         let target = current.secret_target(kind);
@@ -119,6 +122,55 @@ impl ConnectionLibrary {
             Ok(held)
         })
         .await
+    }
+
+    // A server's password would become the key of a new file, and a file's key would go to a server, so an engine of
+    // the other kind starts with neither. Gone before the record changes, so no moment pairs the two.
+    pub(super) async fn drop_password_of_other_kind(
+        &self,
+        id: Uuid,
+        driver_id: &str,
+    ) -> Result<Option<(SavedConnection, SecretString)>, CoreError> {
+        let stored = self
+            .blocking(move |store| {
+                let list = store.list_blocking()?;
+                Ok(list.connections.iter().find(|saved| saved.id == id).cloned())
+            })
+            .await?;
+        let Some(stored) = stored.filter(|stored| opens_file(&stored.driver_id) != opens_file(driver_id)) else {
+            return Ok(None);
+        };
+        let vault = self.secrets.clone();
+        let password = on_runtime(&self.tasks, async move {
+            // One that cannot be read must not stay either; only putting it back is lost.
+            let held = vault.load(id, SecretKind::DatabasePassword).await.ok();
+            vault
+                .delete_kind(id, SecretKind::DatabasePassword)
+                .await
+                .map_err(secret_error)?;
+            Ok(held.and_then(SecretLookup::found))
+        })
+        .await?;
+        Ok(password.map(|password| (stored, password)))
+    }
+
+    pub(super) async fn return_password(&self, entry: SavedConnection, password: SecretString) {
+        let vault = self.secrets.clone();
+        let returned = on_runtime(&self.tasks, async move {
+            let kind = SecretKind::DatabasePassword;
+            let label = english_secret_label(kind, &entry.secret_target(kind));
+            vault
+                .store(entry.id, kind, &password, &label)
+                .await
+                .map_err(secret_error)
+        })
+        .await;
+        if let Err(error) = returned {
+            tracing::warn!(
+                code = error.code(),
+                "could not put back the password of a connection whose edit was refused"
+            );
+        }
     }
 
     // Stops at the first refusal. The kinds tried end with the refused one, which a failed call may still have written.

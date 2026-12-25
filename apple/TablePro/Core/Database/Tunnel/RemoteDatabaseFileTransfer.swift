@@ -123,7 +123,8 @@ enum RemoteDatabaseFileTransfer {
             .filter { try session.exists(remotePath + $0, deadline: deadline) }
 
         guard layout.supportsRemoteSnapshot,
-              let executable = try snapshotExecutable(on: session, deadline: deadline) else {
+              let executable = try snapshotExecutable(on: session, deadline: deadline),
+              try serverReads(remotePath, with: executable, on: session, deadline: deadline) else {
             return .directCopy(sidecars: presentSidecars)
         }
         return .remoteSnapshot(executable: executable)
@@ -159,6 +160,19 @@ enum RemoteDatabaseFileTransfer {
             return nil
         }
         return "sqlite3"
+    }
+
+    // An encrypted file is not a database to the server's own sqlite3, so only its bytes can be copied. Any other
+    // failure, such as a lock, is left for the snapshot to report: copying around it could tear the file.
+    static func serverReads(
+        _ remotePath: String,
+        with executable: String,
+        on session: some RemoteSnapshotSession,
+        deadline: ConnectionDeadline
+    ) throws -> Bool {
+        let command = try "\(executable) -readonly \(quotedPathArgument(remotePath)) 'PRAGMA schema_version'"
+        let result = try session.runRemoteCommand(command, deadline: deadline)
+        return result.succeeded || !result.standardError.contains("not a database")
     }
 
     // MARK: - Fingerprint
@@ -346,8 +360,7 @@ enum RemoteDatabaseFileTransfer {
         snapshotPath: String,
         cleanupDelaySeconds: Int = snapshotCleanupDelaySeconds
     ) throws -> String {
-        // Remote sqlite3 builds differ on `--`, so a path it would read as an option gets `./` instead.
-        let quotedPath = try ShellQuoting.singleQuoted(remotePath.hasPrefix("-") ? "./" + remotePath : remotePath)
+        let quotedPath = try quotedPathArgument(remotePath)
         let quotedVacuum = try ShellQuoting.singleQuoted("VACUUM INTO \(SQLQuoting.stringLiteral(snapshotPath))")
         let vacuum = "\(executable) \(quotedPath) \(quotedVacuum)"
         let quotedSnapshot = try ShellQuoting.singleQuoted(snapshotPath)
@@ -363,6 +376,11 @@ enum RemoteDatabaseFileTransfer {
         :
         \(vacuum)
         """
+    }
+
+    // Remote sqlite3 builds differ on `--`, so a path it would read as an option gets `./` instead.
+    private static func quotedPathArgument(_ remotePath: String) throws -> String {
+        try ShellQuoting.singleQuoted(remotePath.hasPrefix("-") ? "./" + remotePath : remotePath)
     }
 
     static func fetchSidecars(

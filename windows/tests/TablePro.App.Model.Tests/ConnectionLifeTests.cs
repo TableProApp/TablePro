@@ -350,6 +350,93 @@ public sealed class ConnectionLifeTests
     }
 
     [Fact]
+    public async Task AnEncryptedFileAsksForItsKeyUntilOneOpensIt()
+    {
+        var life = New(new SessionConnection { FilePath = "/data/notes.db", Name = "notes.db" });
+        _connector.Failures.Enqueue(Errors.FileKeyRequired("/data/notes.db"));
+        _connector.Failures.Enqueue(Errors.FileKeyRefused("/data/notes.db"));
+        _connector.Failures.Enqueue(Errors.FileKeyRefused("/data/notes.db"));
+        _view.FileKeyAnswers.Enqueue(new SecretAnswer("first", Save: false));
+        _view.FileKeyAnswers.Enqueue(new SecretAnswer("second", Save: false));
+        _view.FileKeyAnswers.Enqueue(new SecretAnswer("third", Save: false));
+
+        await life.ConnectAsync();
+
+        Assert.Equal(ConnectionState.Connected, life.State);
+        Assert.Equal<string?>([null, "first", "second", "third"], _connector.FileKeys);
+        Assert.Equal(
+            [
+                "asked key of /data/notes.db, NotStored",
+                "asked key of /data/notes.db, Rejected",
+                "asked key of /data/notes.db, Rejected",
+            ],
+            _view.Shown.Where(shown => shown.StartsWith("asked", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task ClosingTheQuestionAboutAFilesKeyCancelsTheConnect()
+    {
+        var life = New(new SessionConnection { FilePath = "/data/notes.db", Name = "notes.db" });
+        var cancelled = 0;
+        life.Cancelled += (_, _) => cancelled++;
+        _connector.Failures.Enqueue(Errors.FileKeyRequired("/data/notes.db"));
+
+        await life.ConnectAsync();
+
+        Assert.Equal(ConnectionState.NotConnected, life.State);
+        Assert.Equal(1, cancelled);
+        Assert.Empty(_connector.Opened);
+    }
+
+    [Fact]
+    public async Task ASavedFilesKeyIsKeptOnlyWithTheConnectItOpens()
+    {
+        var life = New();
+        _connector.Failures.Enqueue(Errors.FileKeyRequired("/data/notes.db"));
+        _connector.Failures.Enqueue(Errors.FileKeyRefused("/data/notes.db"));
+        _view.FileKeyAnswers.Enqueue(new SecretAnswer("wrong", Save: true));
+        _view.FileKeyAnswers.Enqueue(new SecretAnswer("right", Save: true));
+
+        await life.ConnectAsync();
+
+        ConnectionSecrets[] answers =
+            [ConnectionSecrets.None, new ConnectionSecrets("wrong"), new ConnectionSecrets("right")];
+        Assert.Equal(ConnectionState.Connected, life.State);
+        Assert.Equal(answers, _connector.Attempts);
+        Assert.Equal(answers, _connector.Kept);
+    }
+
+    [Fact]
+    public async Task AKeyNotSavedAfterAWrongOneThatWasKeepsNothing()
+    {
+        var life = New();
+        _connector.Failures.Enqueue(Errors.FileKeyRefused("/data/notes.db"));
+        _connector.Failures.Enqueue(Errors.FileKeyRefused("/data/notes.db"));
+        _view.FileKeyAnswers.Enqueue(new SecretAnswer("wrong", Save: true));
+        _view.FileKeyAnswers.Enqueue(new SecretAnswer("right", Save: false));
+
+        await life.ConnectAsync();
+
+        Assert.Equal(new ConnectionSecrets("right"), _connector.Attempts[^1]);
+        Assert.Equal(ConnectionSecrets.None, _connector.Kept[^1]);
+    }
+
+    [Fact]
+    public async Task TheKeyTheFormHeldGoesWithTheNextConnectAlone()
+    {
+        var life = New();
+        life.ConnectNextWith(new ConnectionSecrets("typed"));
+
+        await life.ConnectAsync();
+        life.ConnectNextWith(new ConnectionSecrets("too late"));
+        await life.DisconnectAsync();
+        await life.ConnectAsync();
+
+        Assert.Equal<ConnectionSecrets>([new ConnectionSecrets("typed"), ConnectionSecrets.None], _connector.Attempts);
+        Assert.All(_connector.Kept, kept => Assert.Equal(ConnectionSecrets.None, kept));
+    }
+
+    [Fact]
     public async Task AFileOpensByItsPathAndMatchesItWhateverTheCase()
     {
         var life = New(new SessionConnection { FilePath = @"C:\Data\Chinook.sqlite", Name = "Chinook.sqlite" });

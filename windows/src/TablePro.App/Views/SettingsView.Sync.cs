@@ -5,7 +5,6 @@ using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Graphics;
 using TablePro.Interop;
-using Windows.System;
 
 namespace TablePro.App.Views;
 
@@ -342,7 +341,7 @@ public sealed partial class SettingsView
                 await RefreshAccountAsync().ConfigureAwait(true);
                 break;
             case LicenseAction.Purchase:
-                await Launcher.LaunchUriAsync(_workbench.Purchase(SupportReferrer.Gate(PlanFeatures.ServiceSync)).Url);
+                await _workbench.OpenPurchaseAsync(SupportReferrer.Gate(PlanFeatures.ServiceSync));
                 break;
             default:
                 ShowAccountSection();
