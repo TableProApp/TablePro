@@ -76,6 +76,14 @@ pub fn core_driver(name: &str) -> &str {
         .map_or(name, |(id, _)| id)
 }
 
+// The engines, by the wire's name, whose connection opens a file. Their password is the file's key (0150), so it is no
+// server's password and a server's is none of theirs.
+const FILE_TYPES: &[&str] = &["Beancount", "DuckDB", "SQLite"];
+
+pub fn opens_a_file(wire_type: &str) -> bool {
+    FILE_TYPES.contains(&wire_type)
+}
+
 const SSH_AUTH_METHODS: &[&str] = &["Password", "Private Key", "SSH Agent", "Keyboard Interactive", "None"];
 const JUMP_AUTH_METHODS: &[&str] = &["Private Key", "SSH Agent"];
 const TOTP_MODES: &[&str] = &["none", "auto_generate", "prompt_at_connect"];

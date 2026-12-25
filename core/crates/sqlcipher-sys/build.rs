@@ -2,7 +2,7 @@
 
 use std::env;
 
-const OPTIONS: [(&str, Option<&str>); 32] = [
+const OPTIONS: [(&str, Option<&str>); 34] = [
     ("SQLITE_HAS_CODEC", None),
     ("SQLCIPHER_CRYPTO_CUSTOM", Some("tablepro_sqlcipher_provider_setup")),
     // The default log goes to stderr, and `PRAGMA cipher_log` would write one to any path.
@@ -15,10 +15,11 @@ const OPTIONS: [(&str, Option<&str>); 32] = [
     // Temporary tables stay in memory, so what an encrypted file holds never reaches a temporary file.
     ("SQLITE_TEMP_STORE", Some("2")),
     ("SQLITE_THREADSAFE", Some("1")),
-    // What the distributions' SQLite and the copy sqlx ships were compiled with, so moving to this
-    // one takes no SQL away from anybody.
+    // The SQL the distributions' SQLite and the copy sqlx ships took, as far as an option alone
+    // gives it. What it cannot give, and what is left out on purpose, is in core ADR 0150.
     ("SQLITE_ENABLE_API_ARMOR", None),
     ("SQLITE_ENABLE_COLUMN_METADATA", None),
+    ("SQLITE_ENABLE_DBPAGE_VTAB", None),
     ("SQLITE_ENABLE_DBSTAT_VTAB", None),
     ("SQLITE_ENABLE_FTS3", None),
     ("SQLITE_ENABLE_FTS3_PARENTHESIS", None),
@@ -26,6 +27,7 @@ const OPTIONS: [(&str, Option<&str>); 32] = [
     ("SQLITE_ENABLE_FTS5", None),
     ("SQLITE_ENABLE_GEOPOLY", None),
     ("SQLITE_ENABLE_MATH_FUNCTIONS", None),
+    ("SQLITE_ENABLE_PERCENTILE", None),
     ("SQLITE_ENABLE_PREUPDATE_HOOK", None),
     ("SQLITE_ENABLE_RTREE", None),
     ("SQLITE_ENABLE_SESSION", None),
@@ -63,10 +65,7 @@ fn main() {
     for (name, value) in OPTIONS {
         build.define(name, value);
     }
-    if env::var_os("CARGO_CFG_WINDOWS").is_some() {
-        // `load_extension()` worked in SQL on Windows and never on Linux; each keeps what it had.
-        build.define("SQLITE_ENABLE_LOAD_EXTENSION", "1");
-    } else {
+    if env::var_os("CARGO_CFG_WINDOWS").is_none() {
         build.define("HAVE_LOCALTIME_R", None).define("HAVE_FDATASYNC", None);
     }
     build.compile("tablepro_sqlcipher");

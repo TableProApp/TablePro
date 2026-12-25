@@ -18,6 +18,7 @@ use tablepro_keys::envelope::{EnvelopeId, ParentKind, SecretKind as SealedKind};
 use tablepro_records::Kind;
 use tablepro_records::envelope::{SecretKind, destination};
 use tablepro_records::record_id::{parse_envelope_id, parse_uuid};
+use tablepro_records::schema::opens_a_file;
 use tablepro_storage::ConnectionStore;
 use uuid::Uuid;
 
@@ -111,13 +112,30 @@ pub struct EnvelopeAdapter {
     // Secrets a pulled destination change took out, each with where its record pointed, so a move the store refuses
     // gets back the device's own value rather than the synced one.
     taken: Mutex<HashMap<SecretRef, Vec<Taken>>>,
+    // Passwords no envelope holds that left for a move between a server and a file, until that move landed.
+    dropped: Mutex<HashMap<SecretRef, Taken>>,
     // The envelopes this run marked as landing and has not settled, with their marks.
     marking: Mutex<Marks>,
+}
+
+// A secret whose record is about to point elsewhere: where it points now, None for a new record, and where it will.
+struct Moving {
+    reference: SecretRef,
+    envelope: EnvelopeId,
+    held: Option<Value>,
+    landing: Value,
 }
 
 struct Taken {
     dest: Value,
     value: SecretString,
+}
+
+// Whether a record that turns from `from` into `to` makes a password a key or a key a password. A connection of a type
+// this build does not know counts as a server's.
+fn turns_password_to_key(from: &Value, to: &Value) -> bool {
+    let opens = |fields: &Value| fields.get("type").and_then(Value::as_str).is_some_and(opens_a_file);
+    opens(from) != opens(to)
 }
 
 // A landing, kept in the state file before any secret leaves the store: a held row beside the envelope's own id, which
@@ -288,6 +306,7 @@ impl EnvelopeAdapter {
             opened: Mutex::default(),
             sealed: Mutex::default(),
             taken: Mutex::default(),
+            dropped: Mutex::default(),
             marking: Mutex::default(),
         }
     }
@@ -305,6 +324,68 @@ impl EnvelopeAdapter {
             return None;
         }
         Some((parse_uuid(record_id)?, self.parent(kind)?))
+    }
+
+    // The secrets of a record that `fields` would point elsewhere.
+    fn moving(
+        &self,
+        (kind, parent_id, record_id): (Kind, Uuid, &str),
+        current: Option<&LocalRecord>,
+        fields: &Value,
+    ) -> Vec<Moving> {
+        let mut moving = Vec::new();
+        for secret in self.secrets.kinds(kind) {
+            let Some(envelope) = envelope_of(kind, record_id, &secret) else {
+                continue;
+            };
+            let held = current.map(|current| destination(kind, &secret, &current.fields));
+            let landing = destination(kind, &secret, fields);
+            if held.as_ref() == Some(&landing) {
+                continue;
+            }
+            let reference = SecretRef {
+                parent: kind,
+                parent_id,
+                secret,
+            };
+            moving.push(Moving {
+                reference,
+                envelope,
+                held,
+                landing,
+            });
+        }
+        moving
+    }
+
+    // Nothing marks it, so a crash before the record lands loses it, and the connection asks for it again.
+    async fn drop_unsynced(&self, reference: SecretRef, dest: Value) -> Result<(), AdapterError> {
+        let Some(value) = self.secrets.load(&reference).await? else {
+            return Ok(());
+        };
+        self.secrets.delete(&reference).await?;
+        lock(&self.dropped).insert(reference, Taken { dest, value });
+        Ok(())
+    }
+
+    // The record's store refused the move a password was dropped for, so the record still is what it belongs to.
+    async fn return_unsynced(
+        &self,
+        reference: SecretRef,
+        adapter: &Arc<dyn RecordAdapter>,
+        scope: ScopeName,
+        record_id: &str,
+    ) -> Result<(), AdapterError> {
+        let Some(dropped) = lock(&self.dropped).remove(&reference) else {
+            return Ok(());
+        };
+        let stays = stored(adapter, scope, record_id)
+            .await?
+            .is_some_and(|record| destination(reference.parent, &reference.secret, &record.fields) == dropped.dest);
+        if stays && self.secrets.load(&reference).await?.is_none() {
+            self.secrets.store(&reference, &dropped.value).await?;
+        }
+        Ok(())
     }
 
     // The envelopes whose landing is not settled.
@@ -1114,34 +1195,30 @@ impl RecordAdapter for EnvelopeAdapter {
             return Ok(());
         };
         let current = stored(adapter, scope, record_id).await?;
-        let mut moving = Vec::new();
-        for secret in self.secrets.kinds(kind) {
-            let Some(envelope) = envelope_of(kind, record_id, &secret) else {
-                continue;
-            };
-            let held = current
-                .as_ref()
-                .map(|current| destination(kind, &secret, &current.fields));
-            let landing = destination(kind, &secret, fields);
-            if held.as_ref() == Some(&landing) {
-                continue;
-            }
-            let reference = SecretRef {
-                parent: kind,
-                parent_id,
-                secret,
-            };
-            moving.push((reference, envelope, held, landing));
-        }
-        let ids: Vec<String> = moving.iter().map(|(_, envelope, _, _)| envelope.to_wire()).collect();
+        let moving = self.moving((kind, parent_id, record_id), current.as_ref(), fields);
+        let ids: Vec<String> = moving.iter().map(|moving| moving.envelope.to_wire()).collect();
         let bases = self.bases_of(&ids).await?;
+        let retyped = current
+            .as_ref()
+            .is_some_and(|current| turns_password_to_key(&current.fields, fields));
         // Marked only where something goes back: a secret the store holds now, which a refused write or a crash
         // returns, or a move back to where its envelope was sealed for. A secret never synced stays with its record,
-        // as on 0.88, and one the person removed stays removed.
+        // as on 0.88, but for a password that would become a file's key or the reverse (0150), and one the person
+        // removed stays removed.
         let mut plan = Vec::new();
-        for (reference, envelope, held, landing) in moving {
+        let mut unsynced = Vec::new();
+        for Moving {
+            reference,
+            envelope,
+            held,
+            landing,
+        } in moving
+        {
             let envelope_id = envelope.to_wire();
             let Some(base) = bases.get(&envelope_id) else {
+                if let Some(held) = held.filter(|_| retyped && reference.secret == SecretKind::Password) {
+                    unsynced.push((reference, held));
+                }
                 continue;
             };
             let value = self
@@ -1161,6 +1238,11 @@ impl RecordAdapter for EnvelopeAdapter {
             if value.is_some() || back {
                 plan.push((reference, envelope_id, held, value));
             }
+        }
+        for (reference, held) in unsynced {
+            self.drop_unsynced(reference, held)
+                .await
+                .map_err(|error| unreadable(error.code()))?;
         }
         if plan.is_empty() {
             return Ok(());
@@ -1209,12 +1291,72 @@ impl RecordAdapter for EnvelopeAdapter {
         Ok(())
     }
 
+    async fn parent_retyping(
+        &self,
+        scope: ScopeName,
+        kind: Kind,
+        record_id: &str,
+        fields: &Value,
+    ) -> Result<(), AdapterError> {
+        let Some((parent_id, adapter)) = self.landing_parent(scope, kind, record_id) else {
+            return Ok(());
+        };
+        let secret = SecretKind::Password;
+        if kind != Kind::Connection || !self.keeps(kind, &secret) {
+            return Ok(());
+        }
+        let Some(current) = stored(adapter, scope, record_id)
+            .await?
+            .filter(|current| turns_password_to_key(&current.fields, fields))
+        else {
+            return Ok(());
+        };
+        let held = destination(kind, &secret, &current.fields);
+        let reference = SecretRef {
+            parent: kind,
+            parent_id,
+            secret: secret.clone(),
+        };
+        if self
+            .secrets
+            .load(&reference)
+            .await
+            .map_err(|error| unreadable(error.code()))?
+            .is_none()
+        {
+            return Ok(());
+        }
+        // An envelope from before passwords were off is marked, so once they are on again the password that left here
+        // is no removal the person made.
+        if let Some(envelope) = envelope_of(kind, record_id, &secret) {
+            let envelope_id = envelope.to_wire();
+            let bases = self.bases_of(std::slice::from_ref(&envelope_id)).await?;
+            if let Some(base) = bases.get(&envelope_id) {
+                let mark = Mark {
+                    held: Some(held.clone()),
+                    under: Some(base.clone()),
+                    writes: None,
+                };
+                self.mark_landing(&Marks::from([(envelope_id, mark)])).await?;
+            }
+        }
+        self.drop_unsynced(reference, held)
+            .await
+            .map_err(|error| unreadable(error.code()))
+    }
+
     // After the store took a pulled copy of a record, or refused it: each secret its landing marked goes back where the
     // record points now, or stays out (`settle_landing`). An error keeps the mark, and the next pass settles it.
     async fn parent_landed(&self, scope: ScopeName, kind: Kind, record_id: &str) -> Result<(), AdapterError> {
-        let Some((parent_id, _)) = self.landing_parent(scope, kind, record_id) else {
+        let Some((parent_id, adapter)) = self.landing_parent(scope, kind, record_id) else {
             return Ok(());
         };
+        let password = SecretRef {
+            parent: kind,
+            parent_id,
+            secret: SecretKind::Password,
+        };
+        self.return_unsynced(password, adapter, scope, record_id).await?;
         // Only a landing this run marked; one a crash left is settled by `records` and `apply`.
         let marked: Marks = {
             let marking = lock(&self.marking);

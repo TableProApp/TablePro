@@ -236,6 +236,19 @@ mod tests {
         );
     }
 
+    // A pull reads the record's type, and a save the driver, to tell when a password would become a file's key.
+    #[test]
+    fn the_wire_and_the_drivers_agree_on_which_engines_open_a_file() {
+        for driver in registry().iter() {
+            let wire = tablepro_records::schema::wire_type(driver.id());
+            assert_eq!(
+                tablepro_records::schema::opens_a_file(wire),
+                driver.capabilities().is_file_based(),
+                "{wire}"
+            );
+        }
+    }
+
     #[test]
     fn a_new_connection_starts_on_the_mode_the_engines_own_client_starts_on() {
         let expected = [

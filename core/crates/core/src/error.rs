@@ -126,7 +126,7 @@ pub enum DriverError {
 
     /// The file is encrypted, or holds no database at all, which look the
     /// same without the key. The app asks for the key and connects again.
-    #[error("{} is encrypted and no key was given", .path.display())]
+    #[error("{} is encrypted or damaged, and no key was given", .path.display())]
     FileKeyRequired { path: PathBuf },
 
     /// The key does not open the file, whichever settings it was written

@@ -1337,7 +1337,7 @@
     <value>This file isn't a database TablePro can open.</value>
   </data>
   <data name="Error_driver_file_key_required" xml:space="preserve">
-    <value>This file is encrypted and opens only with its encryption key.</value>
+    <value>This file is encrypted or damaged. An encrypted file opens only with its encryption key.</value>
   </data>
   <data name="Error_driver_file_key_refused" xml:space="preserve">
     <value>The encryption key doesn't open this file.</value>

@@ -118,6 +118,58 @@ fn refusal(opened: Result<Arc<DatabaseSession>, CoreError>) -> (String, Option<S
     }
 }
 
+// Without this, SQLCipher would encrypt the new file with the PostgreSQL password.
+#[tokio::test]
+async fn a_server_s_password_is_no_key_for_the_file_its_connection_becomes() {
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = MemorySecrets::default();
+    let core = core(dir.path(), secrets.clone());
+    let library = core.library().unwrap();
+    let path = dir.path().join("new.db");
+    std::fs::write(&path, b"").unwrap();
+    let mut server = saved(&path);
+    server.driver_id = "postgres".to_owned();
+    server.host = "db.internal".to_owned();
+    server.database = "shop".to_owned();
+    let server = library
+        .save(
+            server,
+            ConnectionSecrets {
+                database_password: Some(SecretString::from("horse")),
+                ..ConnectionSecrets::default()
+            },
+        )
+        .await
+        .unwrap();
+    let mut file = saved(&path);
+    file.id.clone_from(&server.id);
+
+    library.save(file, ConnectionSecrets::default()).await.unwrap();
+    let session = core
+        .connect_saved(
+            server.id,
+            None,
+            ConnectionSecrets::default(),
+            ConnectionSecrets::default(),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    let editor = session.open_editor(None, None).await.unwrap();
+    let run = editor.run(
+        "CREATE TABLE notes (body TEXT)".to_owned(),
+        RunSettings::default(),
+        Box::new(Quiet),
+    );
+    assert!(matches!(run.outcome().await.unwrap(), RunOutcome::Completed { .. }));
+    editor.close().await.unwrap();
+    session.close().await.unwrap();
+
+    assert!(secrets.0.lock().unwrap().is_empty());
+    assert!(std::fs::read(&path).unwrap().starts_with(b"SQLite format 3\0"));
+}
+
 fn saved(path: &Path) -> ConnectionRecord {
     ConnectionRecord {
         id: String::new(),
