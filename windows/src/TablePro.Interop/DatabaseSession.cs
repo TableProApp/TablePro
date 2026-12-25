@@ -2,6 +2,13 @@ using Native = TablePro.Interop.Native;
 
 namespace TablePro.Interop;
 
+// What to tell the user about how a connection opened.
+public enum ConnectionWarning
+{
+    // A key was given for a file that isn't encrypted.
+    EncryptionKeyNotUsed,
+}
+
 // Each catalog level is read when first asked for and shared by every caller.
 public sealed partial class DatabaseSession : IAsyncDisposable
 {
@@ -42,6 +49,9 @@ public sealed partial class DatabaseSession : IAsyncDisposable
 
     // The current connection's server, which a reconnect reads again; null once the session is closed.
     public ServerIdentity? Server => _session.Server() is { } server ? Mapping.Server(server) : null;
+
+    // Of the current connection; empty once the session is closed.
+    public IReadOnlyList<ConnectionWarning> Warnings => Mapping.Warnings(_session.Warnings());
 
     internal Native.DatabaseSession Handle => _session;
 

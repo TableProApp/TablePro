@@ -671,6 +671,12 @@
   <data name="FileBox.PlaceholderText" xml:space="preserve">
     <value>The full path of the database file</value>
   </data>
+  <data name="FileKeyInput.Header" xml:space="preserve">
+    <value>Encryption key</value>
+  </data>
+  <data name="FileKeyInput.Description" xml:space="preserve">
+    <value>Only for a file encrypted with SQLCipher. A new file is encrypted with the key you type.</value>
+  </data>
   <data name="BrowseButton.Content" xml:space="preserve">
     <value>Browse...</value>
   </data>
@@ -1202,6 +1208,9 @@
   <data name="GroupNone" xml:space="preserve">
     <value>No group</value>
   </data>
+  <data name="FileKeyKeptPlaceholder" xml:space="preserve">
+    <value>Leave empty to keep a saved key</value>
+  </data>
   <data name="DatabaseOptionalPlaceholder" xml:space="preserve">
     <value>Optional</value>
   </data>
@@ -1288,6 +1297,9 @@
   </data>
   <data name="TestSucceeded" xml:space="preserve">
     <value>Connected. These settings work.</value>
+  </data>
+  <data name="TestKeyNotUsed" xml:space="preserve">
+    <value>Connected. This file isn't encrypted, so the encryption key wasn't used.</value>
   </data>
   <data name="FileCreated" xml:space="preserve">
     <value>Created {0}</value>
@@ -1596,6 +1608,15 @@
   <data name="Secret_SshPassphrase" xml:space="preserve">
     <value>Key passphrase</value>
   </data>
+  <data name="Secret_FileKey" xml:space="preserve">
+    <value>Encryption key</value>
+  </data>
+  <data name="FileKeyTitle" xml:space="preserve">
+    <value>Encryption key for “{0}”</value>
+  </data>
+  <data name="FileKeyRequiredMessage" xml:space="preserve">
+    <value>This file is encrypted, or it isn't a SQLite database. Enter its encryption key to open it.</value>
+  </data>
   <data name="SaveSecret" xml:space="preserve">
     <value>Save it in Credential Manager</value>
   </data>
@@ -1734,6 +1755,12 @@
   </data>
   <data name="ConnectCancelledKeepsTabs" xml:space="preserve">
     <value>Connecting was canceled. Choose Try again to open the tabs.</value>
+  </data>
+  <data name="KeyNotUsedBar.Title" xml:space="preserve">
+    <value>This file isn't encrypted</value>
+  </data>
+  <data name="KeyNotUsedBar.Message" xml:space="preserve">
+    <value>It opened without the encryption key.</value>
   </data>
   <data name="ChangesOnConnectTitle" xml:space="preserve">
     <value>Changes apply the next time you connect</value>

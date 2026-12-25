@@ -1505,6 +1505,13 @@ internal static class Errors
 {
     public static CoreError Of(string code, SecretKind? secret = null, HostKeyFailure? hostKey = null) =>
         new(code, [code], code, null, null, secret, hostKey);
+
+    // An encrypted file opened with no key, then with a wrong one.
+    public static CoreError FileKeyRequired(string path) => FileKey("driver.file_key_required", path);
+
+    public static CoreError FileKeyRefused(string path) => FileKey("driver.file_key_refused", path);
+
+    private static CoreError FileKey(string code, string path) => new(code, [code], code, null, path);
 }
 
 internal sealed class FakeScriptRun(IReadOnlyList<ScriptEvent> events) : ITabScriptRun
