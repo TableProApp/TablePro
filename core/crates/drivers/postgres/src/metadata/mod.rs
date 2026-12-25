@@ -2,6 +2,7 @@
 //! tab. Every statement projects built-in types only, so none of them
 //! makes tokio-postgres look a type up with a named statement.
 
+mod cockroach;
 mod database_choices;
 mod definitions;
 mod estimate;
@@ -122,6 +123,11 @@ pub(crate) async fn fetch_table_definition(
             })
         })
         .transpose()?;
+    // PostgreSQL has no statement that prints a table's own DDL.
+    let source = match release.is_cockroach() {
+        true => cockroach::table_source(client, relation).await?,
+        false => None,
+    };
     Ok(TableDefinition {
         table: table.clone(),
         columns: columns.iter().map(column_definition).collect(),
@@ -129,8 +135,7 @@ pub(crate) async fn fetch_table_definition(
         indexes,
         foreign_keys,
         inbound_foreign_keys,
-        // PostgreSQL has no statement that prints a table's own DDL.
-        source: None,
+        source,
         options: None,
     })
 }
@@ -202,6 +207,7 @@ mod tests {
             ("indexes", indexes::INDEXES_SQL),
             ("index statements", indexes::INDEX_STATEMENTS_SQL),
             ("estimate", estimate::ESTIMATE_SQL),
+            ("CockroachDB table name", cockroach::TABLE_NAME_SQL),
             ("table info", table_info::TABLE_INFO_SQL),
             ("primary key", PRIMARY_KEY_NAME_SQL),
             ("columns", COLUMNS_SQL),

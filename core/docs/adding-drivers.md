@@ -87,7 +87,7 @@ pub trait DatabaseDriver: Send + Sync {
 | `username_required` | Whether a password sign-in needs a username |
 | `tls` | The TLS modes, and whether a CA file, a client certificate and another server name work. `None` without TLS |
 | `read_only` | Who enforces a read-only connection: the engine (`EngineEnforced`), a session setting that a statement can undo (`SessionDefault`), the login's own rights (`LoginPrivileges`), or the driver by refusing commands (`ClientGuard`) |
-| `dml_writes`, `ddl_writes` | Whether row changes and structure changes run in a transaction (`Transactional`) or one by one (`StatementByStatement`) |
+| `dml_writes`, `ddl_writes` | Whether row changes and structure changes run in a transaction (`Transactional`) or one by one (`StatementByStatement`). Where a product behind the same driver differs, its dialect says so through `DdlDialect::ddl_writes` |
 | `commit_resolution` | How to find out what became of a commit that got no answer |
 | `statement_stop` | `Server` if a stop reaches the server, `Abandon` if it can't |
 | `database_required` | Whether a database name is needed to connect |

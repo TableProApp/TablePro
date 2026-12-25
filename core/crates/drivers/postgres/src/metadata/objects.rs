@@ -11,7 +11,7 @@ use crate::catalog_release::CatalogRelease;
 pub(super) const SCHEMAS_SQL: &str = "\
 SELECT n.nspname::text,
        COALESCE(n.nspname = pg_catalog.current_setting('tablepro.catalog_default_schema'), false),
-       n.nspname = 'information_schema' OR pg_catalog.left(n.nspname::text, 3) = 'pg_'
+       {n.is_system}
 FROM pg_catalog.pg_namespace n
 WHERE pg_catalog.left(n.nspname::text, 8) <> 'pg_toast'
   AND NOT pg_catalog.pg_is_other_temp_schema(n.oid)
@@ -39,13 +39,13 @@ WHERE NOT pg_catalog.pg_is_other_temp_schema(n.oid)
   AND CASE $1
         WHEN 'default' THEN n.nspname = pg_catalog.current_setting('tablepro.catalog_default_schema')
         WHEN 'schema' THEN n.nspname = $2
-        ELSE n.nspname <> 'information_schema' AND pg_catalog.left(n.nspname::text, 3) <> 'pg_'
+        ELSE NOT {n.is_system}
       END
 ORDER BY 1, 2, 3, 4";
 
-pub(crate) async fn list_schemas(client: &Client) -> Result<Vec<SchemaInfo>, DriverError> {
+pub(crate) async fn list_schemas(client: &Client, release: CatalogRelease) -> Result<Vec<SchemaInfo>, DriverError> {
     let field = decode_error("pg_namespace");
-    text_rows(client, SCHEMAS_SQL, &[])
+    text_rows(client, &release.render(SCHEMAS_SQL), &[])
         .await?
         .iter()
         .map(|row| {
@@ -60,18 +60,18 @@ pub(crate) async fn list_schemas(client: &Client) -> Result<Vec<SchemaInfo>, Dri
 
 /// The databases the login may connect to, the connection's own the
 /// default. `template0` takes no connections; `template1` and `postgres`
-/// are the server's own.
+/// are the server's own, and so is CockroachDB's `system`.
 pub(super) const DATABASES_SQL: &str = "\
 SELECT d.datname::text,
        d.datname = pg_catalog.current_database(),
-       d.datistemplate OR d.datname = 'postgres'
+       {d.is_system}
 FROM pg_catalog.pg_database d
 WHERE d.datallowconn AND pg_catalog.has_database_privilege(d.datname, 'CONNECT')
 ORDER BY d.datname";
 
-pub(crate) async fn list_databases(client: &Client) -> Result<Vec<SchemaInfo>, DriverError> {
+pub(crate) async fn list_databases(client: &Client, release: CatalogRelease) -> Result<Vec<SchemaInfo>, DriverError> {
     let field = decode_error("pg_database");
-    text_rows(client, DATABASES_SQL, &[])
+    text_rows(client, &release.render(DATABASES_SQL), &[])
         .await?
         .iter()
         .map(|row| {

@@ -9,7 +9,8 @@ use crate::catalog_release::CatalogRelease;
 
 /// One row per key column, the INCLUDE columns past `indnkeyatts` left
 /// out. Attribute number 0 marks an expression, which only
-/// `pg_get_indexdef` can print.
+/// `pg_get_indexdef` can print. A key column's first option bit is DESC,
+/// which CockroachDB has too, without `pg_index_column_has_property`.
 pub(super) const INDEXES_SQL: &str = "\
 SELECT ic.relname::text,
        i.indisunique,
@@ -17,10 +18,11 @@ SELECT ic.relname::text,
        pg_catalog.pg_get_expr(i.indpred, i.indrelid)::text,
        a.attname::text,
        pg_catalog.pg_get_indexdef(i.indexrelid, k.ord::int4, true)::text,
-       COALESCE(pg_catalog.pg_index_column_has_property(i.indexrelid, k.ord::int4, 'desc'), false)
+       (k.option & 1::int2) = 1::int2
 FROM pg_catalog.pg_index i
 JOIN pg_catalog.pg_class ic ON ic.oid = i.indexrelid
-CROSS JOIN LATERAL pg_catalog.unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+CROSS JOIN LATERAL ROWS FROM (pg_catalog.unnest(i.indkey::int2[]), pg_catalog.unnest(i.indoption::int2[]))
+     WITH ORDINALITY AS k(attnum, option, ord)
 LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum AND k.attnum > 0
 WHERE i.indrelid = $1::text::oid AND k.ord <= {i.indnkeyatts}
 ORDER BY ic.relname, k.ord";

@@ -17,11 +17,13 @@ ORDER BY pg_catalog.pg_get_function_identity_arguments(p.oid), p.oid";
 
 /// Every clause CREATE SEQUENCE takes: the settings, whether it is
 /// unlogged or temporary, the column that owns it (`a`), and whether an
-/// identity column makes it (`i`).
+/// identity column makes it (`i`). CockroachDB casts the type to text as
+/// its oid.
 pub(super) const SEQUENCE_SQL: &str = "\
 SELECT pg_catalog.quote_ident(s.schemaname) || '.' || pg_catalog.quote_ident(s.sequencename),
        pg_catalog.quote_ident(s.sequencename),
-       s.data_type::text, s.start_value, s.increment_by, s.min_value, s.max_value, s.cache_size, s.cycle,
+       pg_catalog.format_type(s.data_type::pg_catalog.oid, NULL),
+       s.start_value, s.increment_by, s.min_value, s.max_value, s.cache_size, s.cycle,
        c.relpersistence::text,
        (SELECT pg_catalog.quote_ident(tn.nspname) || '.' || pg_catalog.quote_ident(t.relname) || '.'
                || pg_catalog.quote_ident(a.attname)

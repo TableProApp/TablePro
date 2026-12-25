@@ -1,6 +1,6 @@
 # PostgreSQL
 
-Driver id `postgres`, crate `core/crates/drivers/postgres`. It runs on tokio-postgres 0.7.18 with postgres-types and postgres-protocol, deadpool-postgres 0.14.2 for the pool and tokio-postgres-rustls 0.14 for TLS, all from crates.io ([Linux ADR 0016](../../../linux/docs/decisions/0016-driver-contract-v2.md)). The integration suite runs against PostgreSQL 17, and CI runs it again on 14, 15 and 18; every catalogue read and a row save are also checked on 10 to 13, and a server before 10 is refused when it connects (`UnsupportedFeature::MinimumVersion`) ([supported servers](../../../linux/README.md#supported-servers)). A catalogue read writes a column a later release added as a placeholder that `CatalogRelease` renders for the server it runs on. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
+Driver id `postgres`, crate `core/crates/drivers/postgres`. It runs on tokio-postgres 0.7.18 with postgres-types and postgres-protocol, deadpool-postgres 0.14.2 for the pool and tokio-postgres-rustls 0.14 for TLS, all from crates.io ([Linux ADR 0016](../../../linux/docs/decisions/0016-driver-contract-v2.md)). The integration suite runs against PostgreSQL 17 and CockroachDB 26.4, and CI runs it again on PostgreSQL 14, 15 and 18 and CockroachDB 25.4; every catalogue read and a row save are also checked on 10 to 13, and a server before 10 is refused when it connects (`UnsupportedFeature::MinimumVersion`) ([supported servers](../../../linux/README.md#supported-servers)). A catalogue read writes a column a later release added as a placeholder that `CatalogRelease` renders for the server it runs on. What CockroachDB does its own way is [a section of its own](#cockroachdb); the rest of this page is PostgreSQL. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
 
 ## Connections
 
@@ -11,7 +11,7 @@ Driver id `postgres`, crate `core/crates/drivers/postgres`. It runs on tokio-pos
 | One connection per editor tab | `EditorSession` | When the tab first runs SQL |
 | One stream per stop | The cancel request | For that request |
 
-Every connection logs in with `Config::connect_raw` over a stream from the transport, so a direct route, an SSH forward and a local socket behave the same. The startup message carries the user, the database and `application_name = TablePro`, plus the `client_encoding = UTF8` that tokio-postgres always adds. The password goes in the authentication exchange, with channel binding set to prefer. The login runs under the 15 s login timeout. Startup options are never used: a transaction pooler refuses parameters it does not track.
+Every connection logs in with `Config::connect_raw` over a stream from the transport, so a direct route, an SSH forward and a local socket behave the same. The startup message carries the user, the database and `application_name = TablePro`, plus the `client_encoding = UTF8` that tokio-postgres always adds. The password goes in the authentication exchange, with channel binding set to prefer. The login runs under the 15 s login timeout. Startup options are never used on PostgreSQL: a transaction pooler refuses parameters it does not track.
 
 ## Local socket
 
@@ -157,3 +157,28 @@ The driver works behind PgBouncer in transaction pooling with `max_prepared_stat
 | `statement` | Unsupported: reads and saves run in transaction blocks, which the pooler refuses, and a save fails with the pooler's message | Unsupported: the cursor flight is a transaction block |
 
 Cancel requests go to the pooler like any other connection, and PgBouncer forwards them to the server connection the client is using.
+
+## CockroachDB
+
+CockroachDB speaks the same protocol and comes in under the PostgreSQL driver id. `server_info` reads `version()` at connect, and `ServerProduct` tells the two apart from then on. The connection carries CockroachDB's own name and version. `server_version_num` is not used for it: 25.4 says 130000 and 26.4 says 180000, while both have the catalog that `CatalogRelease::COCKROACH` names.
+
+| | PostgreSQL | CockroachDB |
+|---|---|---|
+| Row changes | One transaction with a transaction id | One transaction, with no id to ask about |
+| Schema changes | One transaction | `StatementByStatement` |
+| A lost COMMIT answer | `resolve_commit` asks | Stays `CommitOutcomeUnknown` |
+| Row estimate | `reltuples` | The newest full `SHOW STATISTICS`, which `ANALYZE` refreshes |
+| Table definition | Built from the catalog | `SHOW CREATE` |
+| Table sizes, server sessions, server status | Read | Not offered: the catalog has no such figures |
+| Maintenance | VACUUM, ANALYZE, REINDEX, CLUSTER | ANALYZE of one table |
+| SQL dump | Written and run | Run only: the dump's catalog reads need XML functions |
+
+**Schema changes.** `autocommit_before_ddl` is on by default: the server commits the open transaction before a schema change, and the change then stands whatever happens to the rest. Turning the setting off does not help. Tables are `schema_locked` by default in 26.4, and inside a transaction the server refuses most changes to one (57000). Schema changes also run after the COMMIT, which can keep one and drop another. So `DdlDialect::ddl_writes` answers `StatementByStatement`, and a plan that fails says which statements were kept. A new type and a new primary key each go in a statement of their own, since the server combines neither with another change.
+
+**A COMMIT that fails in part.** SQLSTATE 40003 (the server cannot say) and XXA00 (the rows are in, a schema change is not) are reported as `CommitOutcomeUnknown`, never as rolled back.
+
+**Read-only.** A schema change sent inside `START TRANSACTION READ ONLY` commits that transaction and runs in one of its own, which only the session's default makes read-only. So an editor session on a read-only connection, and every `stream_read`, opens with `default_transaction_read_only=on` in the startup message, where `RESET ALL` goes back to it. The editor session also turns `autocommit_before_ddl` off, so the read-only transaction is still there to refuse the change if a function call turns the default off.
+
+**Stops.** A cursor's query runs in a session of its own, and a cancel request does not reach it while the DECLARE waits for the first row. A stop therefore also runs `CANCEL QUERIES`, from a connection of its own, on the other statements of the same client address. `CockroachSession` keeps the session id that finds them.
+
+**Transaction state.** `SAVEPOINT` succeeds outside a transaction with only a warning, so the probe is `SHOW TRANSACTION STATUS`, which answers in an aborted transaction too. It also runs after any statement in the user's transaction that returns no rows and is not a row change, because a schema change ends that transaction.

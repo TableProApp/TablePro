@@ -15,7 +15,7 @@ use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
     ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LoginTimeout, LossPhase, OwnedCalls,
     QueryResult, ReadStatement, ResultSink, RowLimit, ServerInfo, StreamSummary, TimeoutPhase, WorkspaceSettings,
-    WriteAtomicity, WriteBatch, WriteKind, WriteLedger, WriteReport, bridged_sink,
+    WriteBatch, WriteLedger, WriteReport, bridged_sink,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -32,13 +32,14 @@ use crate::metadata;
 use crate::pg_call::PgCall;
 use crate::physical::PgEndpoint;
 use crate::pool::{PgObject, PgPool, probe_timeouts, workspace_timeouts};
+use crate::server_product::ServerProduct;
 use crate::standalone::Standalone;
 use crate::stream_read::stream;
 use crate::workspace_call::{
     Access, BoxFuture, CATALOG_PATH, Preamble, ReadOp, count_op, flight, query_bound_op, read_op, statement_bound,
     stream_bound_op,
 };
-use crate::write_batch::{WritePlan, perform, precheck};
+use crate::write_batch::{CommitRecord, WritePlan, atomicity, perform, precheck};
 
 /// A workspace's link to one PostgreSQL server: a pool of four
 /// connections behind the sidebar, the grid and every save.
@@ -90,6 +91,16 @@ impl PgConnection {
             });
         }
         Ok(())
+    }
+
+    /// Where a session that only reads opens. A schema change on
+    /// CockroachDB commits the read-only transaction it is sent in and runs
+    /// in one of its own, which only the session's default makes read-only.
+    fn reading(&self, endpoint: Arc<PgEndpoint>) -> Arc<PgEndpoint> {
+        match ServerProduct::of(&self.server).is_cockroach() {
+            true => Arc::new(endpoint.read_only_by_default()),
+            false => endpoint,
+        }
     }
 
     /// The table's name as `::regclass` resolves it.
@@ -259,15 +270,6 @@ fn suspects_link(error: &DriverError) -> bool {
     error.cause().suspects_link(LoginTimeout::SuspectsLink)
 }
 
-/// A database is created or dropped outside any transaction, so each
-/// statement that lands stays.
-fn atomicity(kind: WriteKind) -> WriteAtomicity {
-    match kind {
-        WriteKind::RowChanges | WriteKind::SchemaChanges => WriteAtomicity::Transactional,
-        WriteKind::DatabaseChanges => WriteAtomicity::StatementByStatement,
-    }
-}
-
 #[async_trait]
 impl Connection for PgConnection {
     fn server_info(&self) -> &ServerInfo {
@@ -325,8 +327,12 @@ impl Connection for PgConnection {
     }
 
     async fn list_databases(&self, options: CallOptions) -> Result<Vec<SchemaInfo>, DriverError> {
-        self.catalog_read(options, read_op(|client| Box::pin(metadata::list_databases(client))))
-            .await
+        let release = self.release;
+        self.catalog_read(
+            options,
+            read_op(move |client| Box::pin(metadata::list_databases(client, release))),
+        )
+        .await
     }
 
     async fn fetch_database_choices(&self, options: CallOptions) -> Result<DatabaseChoices, DriverError> {
@@ -335,8 +341,12 @@ impl Connection for PgConnection {
     }
 
     async fn list_schemas(&self, options: CallOptions) -> Result<Vec<SchemaInfo>, DriverError> {
-        self.catalog_read(options, read_op(|client| Box::pin(metadata::list_schemas(client))))
-            .await
+        let release = self.release;
+        self.catalog_read(
+            options,
+            read_op(move |client| Box::pin(metadata::list_schemas(client, release))),
+        )
+        .await
     }
 
     async fn list_objects(&self, scope: &ObjectScope, options: CallOptions) -> Result<Vec<ObjectInfo>, DriverError> {
@@ -469,9 +479,10 @@ impl Connection for PgConnection {
     }
 
     async fn table_info(&self, table: &TableRef, options: CallOptions) -> Result<TableInfo, DriverError> {
+        let release = self.release;
         let relation = self.relation(table);
         self.catalog_relation_read(options, relation, move |client, relation| {
-            Box::pin(async move { metadata::table_info(client, &relation).await })
+            Box::pin(async move { metadata::table_info(client, release, &relation).await })
         })
         .await
     }
@@ -517,7 +528,7 @@ impl Connection for PgConnection {
     ) -> Result<StreamSummary, DriverError> {
         self.ensure_open()?;
         let stop = Arc::new(PgStop::new(self.endpoint.clone()));
-        let endpoint = self.endpoint.clone();
+        let endpoint = self.reading(self.endpoint.clone());
         let tracker = self.tracker.clone();
         let read = read.clone();
         let work_stop = stop.clone();
@@ -544,16 +555,18 @@ impl Connection for PgConnection {
 
     async fn write_batch(&self, batch: &WriteBatch, options: CallOptions) -> Result<WriteReport, DriverError> {
         self.ensure_open()?;
-        precheck(batch, self.settings.read_only)?;
+        let atomicity = atomicity(batch.kind, ServerProduct::of(&self.server));
+        precheck(batch, atomicity, self.settings.read_only)?;
         let stop = Arc::new(PgStop::new(self.endpoint.clone()));
-        let ledger = Arc::new(WriteLedger::new(atomicity(batch.kind)));
+        let ledger = Arc::new(WriteLedger::new(atomicity));
         let pool = self.pool.clone();
         let timeouts = workspace_timeouts(self.liveness());
         let plan = WritePlan {
             batch: batch.clone(),
             settings: self.settings,
             ledger: ledger.clone(),
-            legacy_txid: !self.server.at_least(13, 0, 0),
+            atomicity,
+            commit_record: CommitRecord::of(&self.server),
         };
         let work_stop = stop.clone();
         let outcome = self
@@ -580,7 +593,8 @@ impl Connection for PgConnection {
     }
 
     async fn resolve_commit(&self, token: &CommitToken, options: CallOptions) -> Result<CommitResolution, DriverError> {
-        self.catalog_read(options, resolve_op(token)?).await
+        self.catalog_read(options, resolve_op(token, ServerProduct::of(&self.server))?)
+            .await
     }
 
     async fn open_editor_session(
@@ -595,7 +609,13 @@ impl Connection for PgConnection {
             Some(database) => Arc::new(self.endpoint.in_database(database)),
             None => self.endpoint.clone(),
         };
-        let session = PgEditorSession::open(endpoint, self.settings.read_only, options, cancel).await?;
+        let product = ServerProduct::of(&self.server);
+        let read_only = self.settings.read_only;
+        let endpoint = match read_only {
+            true => self.reading(endpoint),
+            false => endpoint,
+        };
+        let session = PgEditorSession::open(endpoint, product, read_only, options, cancel).await?;
         Ok(session)
     }
 
@@ -614,16 +634,6 @@ impl Connection for PgConnection {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_database_change_lands_statement_by_statement() {
-        assert_eq!(
-            atomicity(WriteKind::DatabaseChanges),
-            WriteAtomicity::StatementByStatement
-        );
-        assert_eq!(atomicity(WriteKind::SchemaChanges), WriteAtomicity::Transactional);
-        assert_eq!(atomicity(WriteKind::RowChanges), WriteAtomicity::Transactional);
-    }
 
     #[test]
     fn only_route_failures_are_suspected() {

@@ -1,19 +1,17 @@
 use std::future::Future;
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::SinkExt;
 use tablepro_core::{CopyInPiece, CopyInRows, DriverError, ResultEvent, ResultSink, RunEnd, SinkFlow};
-use tokio_postgres::CancelToken;
 
 use super::editor_dispatch::{CopyFlight, copy_plan};
 use super::run::{Run, end_after_stop};
+use super::running_statement::RunningStatement;
 use super::session_core::Lost;
 use super::stop_watch::StopWatch;
 use super::transaction_tracker::KnownState;
 use crate::errors::map_error;
-use crate::physical::PgEndpoint;
 
 /// How a copy ended.
 pub(crate) struct Copied {
@@ -90,7 +88,7 @@ impl Run<'_> {
     /// drops the sink, which tokio-postgres turns into CopyFail.
     async fn copy_rows(&mut self, statement: &str, rows: &mut CopyInRows) -> Result<Flown, Lost> {
         self.watch.settle().await;
-        let running: Running = (Arc::clone(&self.core.endpoint), self.core.cancel_token.clone());
+        let running = self.core.running();
         let client = &self.core.client;
         let prepared = match interruptible(&mut self.watch, &running, client.prepare(statement)).await? {
             Ok(prepared) => prepared,
@@ -167,14 +165,11 @@ impl Run<'_> {
     }
 }
 
-/// Where a cancel request for the running statement goes.
-type Running = (Arc<PgEndpoint>, CancelToken);
-
 /// Wait for `future`, sending the cancel request for it if the run is
 /// stopped meanwhile. Lost once the grace after the stop runs out.
 async fn interruptible<T>(
     watch: &mut StopWatch,
-    running: &Running,
+    running: &RunningStatement,
     future: impl Future<Output = T>,
 ) -> Result<T, Lost> {
     let mut future = std::pin::pin!(future);

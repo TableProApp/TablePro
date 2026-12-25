@@ -4,8 +4,8 @@ use futures_util::TryStreamExt;
 use postgres_types::{ToSql, Type};
 use tablepro_core::statement::{GuardedStatement, RowGuard, Statement};
 use tablepro_core::{
-    CommitToken, DriverError, ReadOnlyRefusal, SessionFate, StopRequest, WorkspaceSettings, WriteBatch, WriteKind,
-    WriteLedger, WriteReport,
+    CommitToken, DriverError, ReadOnlyRefusal, ServerInfo, SessionFate, StopRequest, WorkspaceSettings, WriteAtomicity,
+    WriteBatch, WriteKind, WriteLedger, WriteReport,
 };
 use tokio::time::Instant;
 use tokio_postgres::Client;
@@ -14,20 +14,34 @@ use crate::cancel::{PgStop, acknowledges_stop};
 use crate::codec::{RawCell, typed};
 use crate::errors::map_error;
 use crate::pg_call::PgCall;
+use crate::server_product::ServerProduct;
 use crate::workspace_call::{Access, Preamble};
+
+/// A database is created or dropped outside any transaction, so each
+/// statement that lands stays. So is every schema change on CockroachDB:
+/// it refuses most of them on an existing table inside a transaction, and
+/// a COMMIT can keep some of the others and drop the rest.
+pub(crate) fn atomicity(kind: WriteKind, product: ServerProduct) -> WriteAtomicity {
+    match (kind, product) {
+        (WriteKind::DatabaseChanges, _) | (WriteKind::SchemaChanges, ServerProduct::CockroachDb) => {
+            WriteAtomicity::StatementByStatement
+        }
+        (WriteKind::RowChanges | WriteKind::SchemaChanges, _) => WriteAtomicity::Transactional,
+    }
+}
 
 /// Refuse a batch before anything is sent: a read-only connection never
 /// writes, and PostgreSQL has no way to suspend foreign keys.
-pub(crate) fn precheck(batch: &WriteBatch, read_only: bool) -> Result<(), DriverError> {
+pub(crate) fn precheck(batch: &WriteBatch, atomicity: WriteAtomicity, read_only: bool) -> Result<(), DriverError> {
     if read_only {
         return Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard));
     }
-    // A database change goes out as a simple query, which carries no
-    // parameters and reports no row count a guard could check.
+    // Statement by statement goes out as simple queries, which carry no
+    // parameters and report no row count a guard could check.
     let bare = |step: &GuardedStatement| step.statement.params().is_empty() && step.guard == RowGuard::None;
-    if batch.kind == WriteKind::DatabaseChanges && !batch.steps.iter().all(bare) {
+    if atomicity == WriteAtomicity::StatementByStatement && !batch.steps.iter().all(bare) {
         return Err(DriverError::Protocol(
-            "a database change carries no parameters or row guards".to_owned(),
+            "a change made statement by statement carries no parameters or row guards".to_owned(),
         ));
     }
     batch.foreign_keys.require_enforced()
@@ -38,12 +52,33 @@ pub(crate) struct WritePlan {
     pub(crate) batch: WriteBatch,
     pub(crate) settings: WorkspaceSettings,
     pub(crate) ledger: Arc<WriteLedger>,
-    /// `txid_current` stands in for `pg_current_xact_id` before 13.
-    pub(crate) legacy_txid: bool,
+    pub(crate) atomicity: WriteAtomicity,
+    pub(crate) commit_record: CommitRecord,
 }
 
-/// Run the batch in one transaction, or a database change statement by
-/// statement, recording each step in the ledger so a lost connection
+/// What the server can say later about a transaction it was asked to
+/// commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CommitRecord {
+    TransactionId,
+    /// `txid_current` stands in for `pg_current_xact_id` before 13.
+    LegacyTransactionId,
+    /// CockroachDB has no transaction ids.
+    None,
+}
+
+impl CommitRecord {
+    pub(crate) fn of(server: &ServerInfo) -> Self {
+        match ServerProduct::of(server) {
+            ServerProduct::CockroachDb => Self::None,
+            ServerProduct::PostgreSql if server.at_least(13, 0, 0) => Self::TransactionId,
+            ServerProduct::PostgreSql => Self::LegacyTransactionId,
+        }
+    }
+}
+
+/// Run the batch in one transaction, or statement by statement where the
+/// server has none for it, recording each step in the ledger so a lost connection
 /// reports what is really in the database.
 pub(crate) async fn perform(
     call: &PgCall,
@@ -51,7 +86,7 @@ pub(crate) async fn perform(
     request: &StopRequest,
     stop: &PgStop,
 ) -> Result<WriteReport, DriverError> {
-    if plan.batch.kind == WriteKind::DatabaseChanges {
+    if plan.atomicity == WriteAtomicity::StatementByStatement {
         return statement_by_statement(call, plan, request, stop).await;
     }
     let client = call.client()?;
@@ -110,33 +145,46 @@ pub(crate) async fn perform(
         }
         report.push(Some(affected));
     }
-    let token = match transaction_id(client, plan.legacy_txid).await {
+    let token = match transaction_id(client, plan.commit_record).await {
         Ok(token) => token,
         Err(error) => {
             let index = plan.batch.steps.len();
             return Err(step_failed(call, client, plan, index, error, request, stop).await);
         }
     };
-    ledger.commit_sending(Some(token.clone()));
+    ledger.commit_sending(token.clone());
     match client.batch_execute("COMMIT").await {
         Ok(()) => Ok(WriteReport::new(report)),
-        // The server answered, so the outcome is known: a deferred
-        // constraint or a serialization failure rolled it all back.
-        Err(error) if error.as_db_error().is_some() => Err(DriverError::RolledBack {
-            statement_index: plan.batch.steps.len(),
-            source: Box::new(begin.explain(map_error(&error), started)),
-        }),
+        // The server answered with a known outcome: a deferred constraint
+        // or a serialization failure rolled it all back.
+        Err(error) if error.as_db_error().is_some() && !leaves_outcome_unknown(&error) => {
+            Err(DriverError::RolledBack {
+                statement_index: plan.batch.steps.len(),
+                source: Box::new(begin.explain(map_error(&error), started)),
+            })
+        }
         Err(error) => {
             call.taint();
             Err(DriverError::CommitOutcomeUnknown {
-                token: Some(token),
+                token,
                 source: Box::new(map_error(&error)),
             })
         }
     }
 }
 
-/// CREATE and DROP DATABASE refuse a transaction block, and statements
+/// An error that does not say whether the work was kept: 40003, the
+/// statement completion is unknown, and CockroachDB's XXA00, the
+/// transaction committed and one of its schema changes failed.
+fn leaves_outcome_unknown(error: &tokio_postgres::Error) -> bool {
+    error.code().is_some_and(|code| outcome_unknown_code(code.code()))
+}
+
+fn outcome_unknown_code(code: &str) -> bool {
+    matches!(code, "40003" | "XXA00")
+}
+
+/// For what refuses a transaction block (see `atomicity`). Statements
 /// sent together in one simple query form one, so each goes out alone
 /// and lands on its own. No bound is set: SET LOCAL needs a transaction,
 /// and a session setting would stay on a server connection a pooler
@@ -174,9 +222,9 @@ fn statement_failed(
     request: &StopRequest,
     stop: &PgStop,
 ) -> DriverError {
-    let answered = error.as_db_error().is_some();
+    let known = error.as_db_error().is_some() && !leaves_outcome_unknown(error);
     let error = map_error(error);
-    if !answered {
+    if !known {
         call.taint();
         return plan.ledger.interrupted(error, SessionFate::Discarded);
     }
@@ -247,12 +295,12 @@ async fn count(client: &Client, probe: &Statement) -> Result<u64, DriverError> {
 }
 
 /// The transaction's id, taken before COMMIT so a commit whose answer is
-/// lost can be asked about afterwards.
-async fn transaction_id(client: &Client, legacy: bool) -> Result<CommitToken, DriverError> {
-    let sql = if legacy {
-        "SELECT pg_catalog.txid_current()::pg_catalog.text"
-    } else {
-        "SELECT pg_catalog.pg_current_xact_id()::pg_catalog.text"
+/// lost can be asked about afterwards, on a server that keeps one.
+async fn transaction_id(client: &Client, record: CommitRecord) -> Result<Option<CommitToken>, DriverError> {
+    let (sql, legacy_txid) = match record {
+        CommitRecord::TransactionId => ("SELECT pg_catalog.pg_current_xact_id()::pg_catalog.text", false),
+        CommitRecord::LegacyTransactionId => ("SELECT pg_catalog.txid_current()::pg_catalog.text", true),
+        CommitRecord::None => return Ok(None),
     };
     let messages = client.simple_query(sql).await.map_err(|error| map_error(&error))?;
     let xid = messages
@@ -263,10 +311,7 @@ async fn transaction_id(client: &Client, legacy: bool) -> Result<CommitToken, Dr
         })
         .and_then(|text| text.parse::<u64>().ok())
         .ok_or_else(|| DriverError::Protocol("the server returned no transaction id".to_owned()))?;
-    Ok(CommitToken::PostgresXid {
-        xid,
-        legacy_txid: legacy,
-    })
+    Ok(Some(CommitToken::PostgresXid { xid, legacy_txid }))
 }
 
 #[cfg(test)]
@@ -276,6 +321,43 @@ mod tests {
     use tablepro_core::{ForeignKeyCheck, ForeignKeyMode, UnsupportedFeature, Value};
 
     use super::*;
+
+    fn checked(batch: &WriteBatch, read_only: bool) -> Result<(), DriverError> {
+        precheck(batch, atomicity(batch.kind, ServerProduct::PostgreSql), read_only)
+    }
+
+    #[test]
+    fn a_change_outside_a_transaction_lands_statement_by_statement() {
+        use WriteAtomicity::{StatementByStatement, Transactional};
+        use WriteKind::{DatabaseChanges, RowChanges, SchemaChanges};
+
+        for (kind, postgres, cockroach) in [
+            (RowChanges, Transactional, Transactional),
+            (SchemaChanges, Transactional, StatementByStatement),
+            (DatabaseChanges, StatementByStatement, StatementByStatement),
+        ] {
+            assert_eq!(atomicity(kind, ServerProduct::PostgreSql), postgres, "{kind:?}");
+            assert_eq!(atomicity(kind, ServerProduct::CockroachDb), cockroach, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_commit_is_asked_about_only_where_the_server_keeps_a_record() {
+        let record = |product: &str, major| CommitRecord::of(&ServerInfo::new(product, "", major, 0, 0));
+
+        assert_eq!(record("PostgreSQL", 18), CommitRecord::TransactionId);
+        assert_eq!(record("PostgreSQL", 12), CommitRecord::LegacyTransactionId);
+        assert_eq!(record("CockroachDB", 26), CommitRecord::None);
+    }
+
+    #[test]
+    fn an_answer_that_leaves_the_outcome_open_is_not_a_rollback() {
+        assert!(outcome_unknown_code("40003"));
+        assert!(outcome_unknown_code("XXA00"));
+        for known in ["40001", "23505", "57000"] {
+            assert!(!outcome_unknown_code(known), "{known}");
+        }
+    }
 
     fn batch(foreign_keys: ForeignKeyMode) -> WriteBatch {
         WriteBatch::new(
@@ -293,18 +375,18 @@ mod tests {
         };
 
         assert!(matches!(
-            precheck(&batch(suspended), false),
+            checked(&batch(suspended), false),
             Err(DriverError::Unsupported {
                 feature: UnsupportedFeature::ForeignKeySuspension
             })
         ));
-        assert!(precheck(&batch(ForeignKeyMode::Enforced), false).is_ok());
+        assert!(checked(&batch(ForeignKeyMode::Enforced), false).is_ok());
     }
 
     #[test]
     fn write_batch_client_guard() {
         assert!(matches!(
-            precheck(&batch(ForeignKeyMode::Enforced), true),
+            checked(&batch(ForeignKeyMode::Enforced), true),
             Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard))
         ));
     }
@@ -331,14 +413,14 @@ mod tests {
         bound.push_bound(BoundParam::new(Value::Text("shop".to_owned()), ParamType::Text).expect("a text parameter"));
         let plain = GuardedStatement::unguarded(sql("DROP DATABASE \"shop\""));
 
-        assert!(precheck(&database_changes(vec![plain.clone()]), false).is_ok());
+        assert!(checked(&database_changes(vec![plain.clone()]), false).is_ok());
         for refused in [
             GuardedStatement::unguarded(bound.finish()),
             GuardedStatement::affecting_exactly(sql("DROP DATABASE \"shop\""), 1),
         ] {
             assert!(
                 matches!(
-                    precheck(&database_changes(vec![plain.clone(), refused.clone()]), false),
+                    checked(&database_changes(vec![plain.clone(), refused.clone()]), false),
                     Err(DriverError::Protocol(_))
                 ),
                 "{refused:?}"
@@ -346,6 +428,6 @@ mod tests {
         }
         let mut guarded = batch(ForeignKeyMode::Enforced);
         guarded.steps = vec![GuardedStatement::affecting_exactly(sql("DELETE FROM t"), 1)];
-        assert!(precheck(&guarded, false).is_ok());
+        assert!(checked(&guarded, false).is_ok());
     }
 }

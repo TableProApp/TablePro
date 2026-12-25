@@ -12,17 +12,21 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::actor::{Command, session_actor};
+use super::cockroach_session::CockroachSession;
 use super::notice_queue::{NOTICES_PER_RUN, notice_channel};
 use super::session_core::SessionCore;
 use super::session_status::SessionStatus;
 use crate::physical::PgEndpoint;
+use crate::server_product::ServerProduct;
 
 /// One editor tab's own connection, run by an actor task that owns it.
 ///
 /// No session-level SET is ever sent: behind a transaction pooler the
 /// server connection is shared, and a session setting would follow it
 /// to other clients. Read-only is applied per transaction and deadlines
-/// are enforced with cancel requests.
+/// are enforced with cancel requests. CockroachDB's own sessions are no
+/// pooler's, and there a read-only transaction alone lets a schema change
+/// through, so `CockroachSession` and the endpoint set the session too.
 pub(crate) struct PgEditorSession {
     id: EditorSessionId,
     /// A connection stays in the database it opened in.
@@ -37,11 +41,19 @@ pub(crate) struct PgEditorSession {
 impl PgEditorSession {
     pub(crate) async fn open(
         endpoint: Arc<PgEndpoint>,
+        product: ServerProduct,
         read_only: bool,
         options: EditorSessionOptions,
         cancel: CancellationToken,
     ) -> Result<Arc<Self>, DriverError> {
-        let (client, connection) = endpoint.open(&cancel).await?;
+        let (client, mut connection) = endpoint.open(&cancel).await?;
+        let cockroach = match product {
+            ServerProduct::PostgreSql => None,
+            ServerProduct::CockroachDb => Some(tokio::select! {
+                () = cancel.cancelled() => return Err(DriverError::Cancelled),
+                session = CockroachSession::read(&client, &mut connection, read_only) => session?,
+            }),
+        };
         let database = endpoint.database().map(str::to_owned);
         let close_timeout = endpoint.liveness().close_timeout;
         let (notice_sender, notices) = notice_channel(NOTICES_PER_RUN);
@@ -51,6 +63,7 @@ impl PgEditorSession {
         let core = SessionCore::new(
             client,
             endpoint,
+            cockroach,
             read_only,
             options.statement_timeout,
             notices,

@@ -85,6 +85,10 @@ impl ServerSettingsDialect for PgDialect {
     }
 
     fn status_sql(&self) -> Option<String> {
+        // CockroachDB has both views and keeps no row in either.
+        if self.is_cockroach() {
+            return None;
+        }
         let mut sql = DATABASE_STATUS_SQL.to_owned();
         sql.push('\n');
         // PostgreSQL 17 moved the checkpoint counters to their own view.
@@ -105,6 +109,14 @@ mod tests {
     use tablepro_core::ServerInfo;
 
     use super::*;
+
+    #[test]
+    fn cockroachdb_has_settings_and_no_status() {
+        let cockroach = PgDialect::new(&ServerInfo::new("CockroachDB", "CockroachDB CCL v26.4.3", 26, 4, 3));
+
+        assert!(cockroach.variables_sql().is_some());
+        assert_eq!(cockroach.status_sql(), None);
+    }
 
     fn dialect(major: u32, minor: u32) -> PgDialect {
         PgDialect::new(&ServerInfo::new(

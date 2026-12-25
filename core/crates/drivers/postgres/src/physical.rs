@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use secrecy::ExposeSecret;
 use tablepro_core::{
-    APPLICATION_NAME, ConfigError, Credentials, DriverError, LivenessPolicy, NetworkTarget, ServerInfo, TimeoutPhase,
-    Transport, UnsupportedFeature,
+    APPLICATION_NAME, ConfigError, Credentials, DriverError, LivenessPolicy, LossPhase, NetworkTarget, ServerInfo,
+    TimeoutPhase, Transport, UnsupportedFeature,
 };
 use tokio_postgres::config::ChannelBinding;
 use tokio_postgres::{CancelToken, Client, Config, SimpleQueryMessage};
@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::errors::{map_connect_error, map_error, transport_error};
+use crate::server_product::{ServerProduct, cockroach_info};
 use crate::tls::{PgTlsSetup, PgTlsStream};
 use crate::transport_io::TransportIo;
 
@@ -63,6 +64,20 @@ impl PgEndpoint {
     pub(crate) fn in_database(&self, database: &str) -> Self {
         let mut config = self.config.clone();
         config.dbname(database);
+        self.with_config(config)
+    }
+
+    /// The same server, opening sessions whose transactions are read-only
+    /// unless they say otherwise. It goes in the startup message, so RESET
+    /// ALL goes back to it. For CockroachDB: a pooler in front of
+    /// PostgreSQL may refuse the parameter.
+    pub(crate) fn read_only_by_default(&self) -> Self {
+        let mut config = self.config.clone();
+        config.options("-c default_transaction_read_only=on");
+        self.with_config(config)
+    }
+
+    fn with_config(&self, config: Config) -> Self {
         Self {
             transport: self.transport.clone(),
             config,
@@ -148,6 +163,21 @@ impl PgEndpoint {
         }
     }
 
+    /// Run one statement on a connection of its own, which the caller
+    /// drives by polling this.
+    pub(crate) async fn run_alone(&self, sql: String) -> Result<(), DriverError> {
+        let (client, connection) = self.open(&CancellationToken::new()).await?;
+        let mut connection = std::pin::pin!(connection);
+        let mut asking = std::pin::pin!(client.simple_query(&sql));
+        tokio::select! {
+            biased;
+            answered = &mut asking => answered.map(|_| ()).map_err(|error| map_error(&error)),
+            _ = &mut connection => Err(DriverError::ConnectionLost {
+                during: LossPhase::Statement,
+            }),
+        }
+    }
+
     /// Open a connection of its own and ask it one trivial question,
     /// within `bound`. This is the probe that never waits for a pool.
     pub(crate) async fn check(&self, bound: Duration, tracker: &TaskTracker) -> Result<(), DriverError> {
@@ -175,7 +205,8 @@ impl PgEndpoint {
 pub(crate) async fn server_info(client: &Client) -> Result<ServerInfo, DriverError> {
     let messages = client
         .simple_query(
-            "SELECT pg_catalog.current_setting('server_version_num'), pg_catalog.current_setting('server_version')",
+            "SELECT pg_catalog.current_setting('server_version_num'), pg_catalog.current_setting('server_version'), \
+             pg_catalog.version()",
         )
         .await
         .map_err(|error| map_error(&error))?;
@@ -185,12 +216,16 @@ pub(crate) async fn server_info(client: &Client) -> Result<ServerInfo, DriverErr
     });
     let number = row.and_then(|row| row.get(0)).and_then(|text| text.parse::<u32>().ok());
     let version = row.and_then(|row| row.get(1)).unwrap_or_default().to_owned();
+    let report = row.and_then(|row| row.get(2)).unwrap_or_default();
     let Some(number) = number else {
         return Err(DriverError::Protocol(
             "the server did not report server_version_num".to_owned(),
         ));
     };
     check_server_version(number)?;
+    if ServerProduct::of_report(report).is_cockroach() {
+        return Ok(cockroach_info(report));
+    }
     let (major, minor) = split_version_number(number);
     let release = release_of(&version).to_owned();
     Ok(ServerInfo::new("PostgreSQL", version, major, minor, 0).with_release(release))

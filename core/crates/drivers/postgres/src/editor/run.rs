@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use futures_util::StreamExt;
@@ -10,6 +9,7 @@ use tablepro_core::{
 use tokio_postgres::{SimpleQueryMessage, SimpleQueryStream};
 use tracing::debug;
 
+use super::cockroach_session::{TRANSACTION_STATUS, known_state, may_end_transaction};
 use super::cursor_flight::{
     CLOSE, RELEASE_SAVEPOINT, ROLLBACK_TO_SAVEPOINT, SAVEPOINT, correct_position, declare, fetch,
     needs_plain_statement, rebase_position,
@@ -50,6 +50,8 @@ pub(crate) struct Run<'a> {
     notice_limit_reported: bool,
     // Set only while a cursor's FETCH is read, for its RowDescription.
     traced: Option<TracedTable>,
+    // What the driver's own last question returned.
+    answer: Option<String>,
 }
 
 /// The result set an exchange is reading.
@@ -78,6 +80,7 @@ impl<'a> Run<'a> {
             notices_sent: 0,
             notice_limit_reported: false,
             traced: None,
+            answer: None,
         }
     }
 
@@ -252,7 +255,7 @@ impl<'a> Run<'a> {
                 biased;
                 answers = &mut flight => break answers,
                 interrupt = self.watch.triggered(), if self.watch.fired().is_none() => {
-                    let running = Some((Arc::clone(&self.core.endpoint), self.core.cancel_token.clone()));
+                    let running = Some(self.core.running());
                     self.watch.fire(interrupt, running);
                 }
                 () = self.watch.gave_up(), if self.watch.fired().is_some() => return Err(Lost),
@@ -347,6 +350,9 @@ impl<'a> Run<'a> {
     }
 
     async fn track(&mut self, class: StatementClass, succeeded: bool) -> Result<(), Lost> {
+        if self.core.cockroach.is_some() && may_end_transaction(class, self.core.tracker.state()) {
+            return self.probe().await;
+        }
         match self.core.tracker.after(class, succeeded) {
             Next::Known(state) => {
                 self.core.tracker.set(state);
@@ -359,6 +365,9 @@ impl<'a> Run<'a> {
     /// Ask the server where the session stands: SAVEPOINT succeeds only
     /// inside a healthy block, and its two errors name the other states.
     pub(crate) async fn probe(&mut self) -> Result<(), Lost> {
+        if self.core.cockroach.is_some() {
+            return self.probe_cockroach().await;
+        }
         for _ in 0..2 {
             let error = self.exchange(PROBE_SAVEPOINT, Role::Control).await?;
             match probe_answer(error.as_ref().and_then(sqlstate)) {
@@ -373,6 +382,19 @@ impl<'a> Run<'a> {
                 }
                 // A cancel that landed on the probe itself; ask again.
                 None => {}
+            }
+        }
+        Err(Lost)
+    }
+
+    async fn probe_cockroach(&mut self) -> Result<(), Lost> {
+        // Twice, as above: a cancel can land on the probe itself.
+        for _ in 0..2 {
+            self.answer = None;
+            self.exchange(TRANSACTION_STATUS, Role::Control).await?;
+            if let Some(state) = self.answer.take().as_deref().and_then(known_state) {
+                self.core.tracker.set(state);
+                return Ok(());
             }
         }
         Err(Lost)
@@ -421,7 +443,7 @@ impl<'a> Run<'a> {
                 biased;
                 next = stream.next() => next,
                 interrupt = self.watch.triggered(), if !self.stopped() => {
-                    let running = Some((Arc::clone(&self.core.endpoint), self.core.cancel_token.clone()));
+                    let running = Some(self.core.running());
                     self.watch.fire(interrupt, running);
                     continue;
                 }
@@ -429,11 +451,11 @@ impl<'a> Run<'a> {
             };
             match next {
                 None => break,
-                Some(Ok(message)) => {
-                    if let Role::User { class, cursor } = role {
-                        self.deliver(message, &mut set, class, cursor).await;
-                    }
-                }
+                Some(Ok(message)) => match (role, message) {
+                    (Role::User { class, cursor }, message) => self.deliver(message, &mut set, class, cursor).await,
+                    (Role::Control, SimpleQueryMessage::Row(row)) => self.answer = row.get(0).map(str::to_owned),
+                    _ => {}
+                },
                 // Anything but a server error means the connection itself
                 // failed, and the stream will not reach its end.
                 Some(Err(error)) if error.as_db_error().is_none() => return Err(Lost),
@@ -527,7 +549,7 @@ impl<'a> Run<'a> {
         }
         if self.sink.accept(event).await == SinkFlow::ConsumerGone {
             self.sink_gone = true;
-            let running = Some((Arc::clone(&self.core.endpoint), self.core.cancel_token.clone()));
+            let running = Some(self.core.running());
             self.watch.fire(Interrupt::ConsumerGone, running);
         }
     }

@@ -1,13 +1,11 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use tablepro_core::{DriverError, deadline_elapsed};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
-use tokio_postgres::CancelToken;
 use tokio_util::sync::CancellationToken;
 
-use crate::physical::PgEndpoint;
+use super::running_statement::RunningStatement;
 
 /// Why a run stopped before its script did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,14 +88,14 @@ impl StopWatch {
 
     /// Record the stop and, where a statement is running, send the
     /// cancel request for it.
-    pub(crate) fn fire(&mut self, interrupt: Interrupt, running: Option<(Arc<PgEndpoint>, CancelToken)>) {
+    pub(crate) fn fire(&mut self, interrupt: Interrupt, running: Option<RunningStatement>) {
         if self.fired.is_some() {
             return;
         }
         self.fired = Some(interrupt);
         self.give_up = Some(Instant::now() + self.grace);
-        if let Some((endpoint, token)) = running {
-            self.request = Some(tokio::spawn(async move { endpoint.cancel_request(&token).await }));
+        if let Some(running) = running {
+            self.request = Some(tokio::spawn(running.stop()));
         }
     }
 

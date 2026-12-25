@@ -9,9 +9,11 @@ use tokio_postgres::error::DbError;
 use tokio_postgres::{AsyncMessage, CancelToken, Client};
 use tokio_util::sync::CancellationToken;
 
+use super::cockroach_session::CockroachSession;
 use super::copy_flight::NoRows;
 use super::notice_queue::{NoticeQueue, NoticeSender};
 use super::run::Run;
+use super::running_statement::RunningStatement;
 use super::stop_watch::StopWatch;
 use super::transaction_tracker::TransactionTracker;
 use crate::physical::{PgEndpoint, PgRawConnection};
@@ -23,8 +25,10 @@ pub(crate) struct Lost;
 /// What the session actor owns besides the connection's I/O half.
 pub(crate) struct SessionCore {
     pub(crate) client: Client,
-    pub(crate) endpoint: Arc<PgEndpoint>,
-    pub(crate) cancel_token: CancelToken,
+    endpoint: Arc<PgEndpoint>,
+    cancel_token: CancelToken,
+    /// Set where the server is CockroachDB.
+    pub(crate) cockroach: Option<CockroachSession>,
     pub(crate) tracker: TransactionTracker,
     pub(crate) read_only: bool,
     pub(crate) conforming: Arc<AtomicBool>,
@@ -37,6 +41,7 @@ impl SessionCore {
     pub(crate) fn new(
         client: Client,
         endpoint: Arc<PgEndpoint>,
+        cockroach: Option<CockroachSession>,
         read_only: bool,
         statement_timeout: Option<Duration>,
         notices: NoticeQueue<ServerNotice>,
@@ -48,6 +53,7 @@ impl SessionCore {
             client,
             endpoint,
             cancel_token,
+            cockroach,
             tracker: TransactionTracker::default(),
             read_only,
             conforming,
@@ -55,6 +61,14 @@ impl SessionCore {
             statement_timeout,
             grace,
         }
+    }
+
+    pub(crate) fn running(&self) -> RunningStatement {
+        RunningStatement::new(
+            Arc::clone(&self.endpoint),
+            self.cancel_token.clone(),
+            self.cockroach.clone(),
+        )
     }
 
     pub(crate) fn statement_timeout(&self) -> Option<Duration> {
