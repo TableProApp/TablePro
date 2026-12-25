@@ -317,12 +317,7 @@ impl WorkspaceModel {
             WorkspaceInput::Search(input) => self.on_search(input),
             WorkspaceInput::ImportCsvRequested { schema, table } => self.on_import_csv_requested(schema, table),
             WorkspaceInput::Transfer(input) => self.on_transfer(input),
-            WorkspaceInput::ImportCsvReady {
-                schema,
-                table,
-                columns,
-                bytes,
-            } => self.on_import_csv_ready(schema, table, columns, bytes),
+            WorkspaceInput::ImportCsvReady(file) => self.on_import_csv_ready(file),
             WorkspaceInput::ImportCsvRun(import) => self.on_import_csv_run(*import),
             WorkspaceInput::ActiveTab(command) => self.on_active_tab_command(command),
             WorkspaceInput::SaveQueryNamed { name, query } => self.on_save_query_named(name, query),

@@ -10,6 +10,7 @@ mod client_relay;
 pub mod completion;
 pub mod connect;
 pub mod diagram;
+pub mod editor_read;
 #[cfg(any(test, feature = "fakes"))]
 pub mod fakes;
 pub mod health;

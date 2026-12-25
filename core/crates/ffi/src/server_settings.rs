@@ -7,11 +7,11 @@ use std::sync::Arc;
 use tablepro_core::RunEnd;
 use tablepro_core::server_settings::{ServerSetting, SettingMeasure, SettingText, read_settings};
 use tablepro_session::Session;
+use tablepro_session::editor_read::answer;
 use tablepro_session::runtime::Tasks;
 use tokio_util::sync::CancellationToken;
 
 use crate::cancel_token::{CancelToken, token};
-use crate::editor_read::{answer, timed_out};
 use crate::error::CoreError;
 use crate::runtime::on_runtime;
 use crate::session::{DatabaseSession, editor_in};
@@ -161,7 +161,12 @@ async fn read(
             RunEnd::Completed => {}
             RunEnd::Failed(error) => return Err(error.into()),
             RunEnd::Cancelled => return Err(CoreError::Cancelled),
-            RunEnd::TimedOut { .. } => return Err(timed_out()),
+            RunEnd::TimedOut { .. } => {
+                return Err(CoreError::failed(
+                    "driver.timeout",
+                    "the statement ran past its deadline",
+                ));
+            }
         }
         let read = read_settings(&result, &names).ok_or_else(unreadable)?;
         Ok(read.into_iter().map(ServerSettingInfo::from).collect())

@@ -1,19 +1,14 @@
-//! Thin UniFFI wrapper over `tablepro_session::processes`.
+//! The server's processes through the FFI. The rules are `tablepro_session::processes` (core ADR 0137).
 
 use std::sync::Arc;
 
-#[cfg(all(test, feature = "engines"))]
-use tablepro_core::admin::ProcessList;
 use tablepro_core::admin::{ProcessAction, ProcessActivity, ProcessColumn, ServerProcess};
-#[cfg(all(test, feature = "engines"))]
-use tablepro_core::{EditorSession, QueryResult};
 use tablepro_session::processes::{
     self, ProcessActionPlan as SessionPlan, ProcessError, ProcessGate, ProcessOutcome as SessionOutcome,
 };
 use tablepro_session::runtime::Tasks;
 
 use crate::cancel_token::{CancelToken, token};
-use crate::editor_read::timed_out;
 use crate::error::{BoxedErrorInfo, CoreError};
 use crate::row_edits::SaveGate;
 use crate::runtime::on_runtime;
@@ -219,7 +214,6 @@ impl From<SessionOutcome> for ProcessOutcome {
 impl From<ProcessError> for CoreError {
     fn from(error: ProcessError) -> Self {
         match error {
-            ProcessError::TimedOut => timed_out(),
             ProcessError::Cancelled => Self::Cancelled,
             ProcessError::Operation(error) => error.into(),
             ProcessError::Driver(error) => error.into(),

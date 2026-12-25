@@ -7,19 +7,17 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use async_trait::async_trait;
 use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessList, ProcessUnsupported, ServerProcess};
 use tablepro_core::sql_syntax::StatementAccess;
 use tablepro_core::statement::StatementBuilder;
 use tablepro_core::{
-    DriverError, EditorSession, EditorSessionOptions, QueryResult, QueryResultSink, ResultEvent, ResultSink, RowLimit,
-    RunEnd, RunOptions, SafeModeLevel, SinkFlow, UserSql, WriteGate,
+    DriverError, EditorSession, EditorSessionOptions, QueryResult, RowLimit, RunEnd, SafeModeLevel, WriteGate,
 };
 use thiserror::Error;
-use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
-use crate::{DefaultDeadlines, OperationError, OperationKind, Session};
+use crate::editor_read::answer;
+use crate::{OperationError, OperationKind, Session};
 
 /// Whether an action on a server process may run right away, must ask first, or is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,14 +140,6 @@ pub struct ProcessActionPlan {
 }
 
 impl ProcessActionPlan {
-    pub fn action(&self) -> ProcessAction {
-        self.action
-    }
-
-    pub fn process(&self) -> &ServerProcess {
-        &self.process
-    }
-
     pub fn statement(&self) -> &str {
         &self.statement
     }
@@ -239,7 +229,7 @@ impl ProcessActionStep {
             Ok(RunEnd::Failed(error)) => ProcessOutcome::Failed(ProcessError::Driver(error)),
             Ok(RunEnd::Cancelled) => ProcessOutcome::Unknown(ProcessError::Cancelled),
             Ok(RunEnd::TimedOut { .. }) => ProcessOutcome::Unknown(ProcessError::TimedOut),
-            Err(error) => ProcessOutcome::Unknown(error),
+            Err(error) => ProcessOutcome::Unknown(error.into()),
         })
     }
 }
@@ -264,44 +254,8 @@ pub fn plan_process_action(
     })
 }
 
-/// Run a planned action once, verifying its gate, confirmation and target identity before sending.
-pub async fn run_process_action(
-    plan: &ProcessActionPlan,
-    confirmed: bool,
-    cancel: &CancellationToken,
-) -> Result<ProcessOutcome, ProcessError> {
-    plan.prepare(confirmed)?.run(cancel).await
-}
-
 fn listed(activity: &dyn ActivityDialect, result: &QueryResult) -> Result<ProcessList, ProcessError> {
     ProcessList::read(activity, result).ok_or(ProcessError::Unreadable)
-}
-
-async fn answer(
-    editor: &dyn EditorSession,
-    statement: String,
-    cancel: &CancellationToken,
-) -> (Result<RunEnd, ProcessError>, QueryResult) {
-    let sink = SharedSink::default();
-    let options = RunOptions::new(cancel.child_token())
-        .with_row_limit(RowLimit::LARGEST)
-        .with_deadline(Some(DefaultDeadlines::METADATA));
-    let ran = editor
-        .run(UserSql::new(statement), options, Box::new(sink.clone()))
-        .await;
-    let result = std::mem::take(&mut *sink.0.lock().await).into_result();
-    (ran.map(|summary| summary.end).map_err(ProcessError::from), result)
-}
-
-// The run owns its sink, so the rows it collected are read through a second handle.
-#[derive(Clone, Default)]
-struct SharedSink(Arc<Mutex<QueryResultSink>>);
-
-#[async_trait]
-impl ResultSink for SharedSink {
-    async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
-        self.0.lock().await.accept(event).await
-    }
 }
 
 #[cfg(test)]

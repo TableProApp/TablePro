@@ -201,6 +201,7 @@ crates/app/src/ui/a11y/icon_button.rs
 crates/app/src/ui/a11y/invalid.rs
 crates/app/src/ui/a11y/key_shortcuts.rs
 crates/app/src/ui/a11y/mod.rs
+crates/app/src/ui/a11y/offer.rs
 crates/app/src/ui/a11y/tests.rs
 crates/app/src/ui/ai_policy.rs
 crates/app/src/ui/assistant/assistant_access.rs
@@ -432,6 +433,7 @@ crates/app/src/ui/error_text/edit.rs
 crates/app/src/ui/error_text/files.rs
 crates/app/src/ui/error_text/mod.rs
 crates/app/src/ui/error_text/operation.rs
+crates/app/src/ui/error_text/process.rs
 crates/app/src/ui/error_text/reference.rs
 crates/app/src/ui/error_text/saved_connection.rs
 crates/app/src/ui/error_text/script.rs
@@ -542,7 +544,10 @@ crates/app/src/ui/preferences_dialog/imp.rs
 crates/app/src/ui/preferences_dialog/mcp_group.rs
 crates/app/src/ui/preferences_dialog/mod.rs
 crates/app/src/ui/processes_tab/mod.rs
+crates/app/src/ui/processes_tab/process_row.rs
+crates/app/src/ui/processes_tab/tests.rs
 crates/app/src/ui/processes_tab/view.rs
+crates/app/src/ui/processes_tab/wording.rs
 crates/app/src/ui/projects/manage_projects_dialog.rs
 crates/app/src/ui/projects/mod.rs
 crates/app/src/ui/projects/project_menu.rs

@@ -39,28 +39,48 @@ pub(crate) fn sync<T: IsA<glib::Object>>(store: &gio::ListStore, desired: &[T]) 
 
 // Two changes at most: GtkListView rebuilds the rows around its scroll position on each change.
 pub(crate) fn replace<T: IsA<glib::Object>>(store: &gio::ListStore, desired: &[T]) {
-    let held: Vec<glib::Object> = (0..store.n_items()).filter_map(|at| store.item(at)).collect();
-    let desired: Vec<glib::Object> = desired.iter().map(|object| object.upcast_ref().clone()).collect();
-    let same = |(held, desired): (&glib::Object, &glib::Object)| held == desired;
-    let first = held.iter().zip(&desired).take_while(|pair| same(*pair)).count();
-    let last = held[first..]
-        .iter()
-        .rev()
-        .zip(desired[first..].iter().rev())
-        .take_while(|pair| same(*pair))
-        .count();
-    let position = u32::try_from(first).unwrap_or(u32::MAX);
-    let removed = held.len() - first - last;
-    if removed > 0 {
-        store.splice(
-            position,
-            u32::try_from(removed).unwrap_or(u32::MAX),
-            &[] as &[glib::Object],
-        );
+    let change = Change::between(store, desired);
+    if change.removed > 0 {
+        store.splice(change.position, change.removed, &[] as &[glib::Object]);
     }
-    let added = &desired[first..desired.len() - last];
-    if !added.is_empty() {
-        store.splice(position, 0, added);
+    if !change.added.is_empty() {
+        store.splice(change.position, 0, &change.added);
+    }
+}
+
+// GTK looks for a row that moved only among the rows the same change adds. Found there, it keeps its widget, the focus
+// and the selection.
+pub(crate) fn reorder<T: IsA<glib::Object>>(store: &gio::ListStore, desired: &[T]) {
+    let change = Change::between(store, desired);
+    if change.removed > 0 || !change.added.is_empty() {
+        store.splice(change.position, change.removed, &change.added);
+    }
+}
+
+// The one run of rows that differs.
+struct Change {
+    position: u32,
+    removed: u32,
+    added: Vec<glib::Object>,
+}
+
+impl Change {
+    fn between<T: IsA<glib::Object>>(store: &gio::ListStore, desired: &[T]) -> Self {
+        let held: Vec<glib::Object> = (0..store.n_items()).filter_map(|at| store.item(at)).collect();
+        let desired: Vec<glib::Object> = desired.iter().map(|object| object.upcast_ref().clone()).collect();
+        let same = |(held, desired): (&glib::Object, &glib::Object)| held == desired;
+        let first = held.iter().zip(&desired).take_while(|pair| same(*pair)).count();
+        let last = held[first..]
+            .iter()
+            .rev()
+            .zip(desired[first..].iter().rev())
+            .take_while(|pair| same(*pair))
+            .count();
+        Self {
+            position: u32::try_from(first).unwrap_or(u32::MAX),
+            removed: u32::try_from(held.len() - first - last).unwrap_or(u32::MAX),
+            added: desired[first..desired.len() - last].to_vec(),
+        }
     }
 }
 
@@ -155,6 +175,26 @@ mod tests {
 
         assert_eq!(held(&store), ["0", "4", "2", "5"]);
         assert_eq!(*seen.borrow(), [(1, 3, 0), (1, 0, 3)]);
+    }
+
+    #[gtk4::test]
+    fn a_reorder_is_one_change_over_the_rows_that_moved() {
+        let all = objects(5);
+        let store = store_of(&all[..4]);
+        let seen = changes(&store);
+        let wanted = [
+            all[0].clone(),
+            all[2].clone(),
+            all[4].clone(),
+            all[1].clone(),
+            all[3].clone(),
+        ];
+
+        reorder(&store, &wanted);
+        reorder(&store, &wanted);
+
+        assert_eq!(held(&store), ["0", "2", "4", "1", "3"]);
+        assert_eq!(*seen.borrow(), [(1, 2, 3)]);
     }
 
     #[gtk4::test]

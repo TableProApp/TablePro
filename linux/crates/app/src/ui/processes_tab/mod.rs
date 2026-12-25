@@ -1,19 +1,27 @@
-//! Server Processes tab: pure-Rust state and formatting helpers plus the GTK view.
+//! The sessions the server holds, read again on a timer, with Stop Query
+//! and Terminate Session on the one picked. The rules of both are
+//! `tablepro_session::processes` (core ADR 0137).
 
+mod process_row;
+#[cfg(test)]
+mod tests;
 mod view;
+mod wording;
 
 use std::cmp::Ordering;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tablepro_core::admin::{ProcessAction, ProcessColumn, ProcessList, ServerProcess};
-use tablepro_session::processes::ProcessGate;
+use tablepro_session::processes::{ProcessError, ProcessGate};
 
-pub(crate) use self::view::{ProcessesTab, ProcessesTabInit};
+pub(crate) use self::view::{ProcessesTab, ProcessesTabEvent, ProcessesTabInit};
+use crate::ui::tab_load::{ContentLoad, LoadFailure, LoadPresentation};
 
-/// How many times the list is re-read after a Cancel or Terminate that the server accepted.
+/// A server acts a moment after it answers, so the list is read a few times until it shows that, then on the timer.
 pub(crate) const ENDING_READS: usize = 4;
 
-/// Pause between follow-up reads while waiting for the server to stop a query or end a session.
+/// The pause between those reads.
 pub(crate) const ENDING_PAUSE: Duration = Duration::from_millis(400);
 
 /// Auto-refresh intervals offered in the tab's toolbar.
@@ -95,12 +103,12 @@ pub(crate) fn duration_text(seconds: i64) -> String {
     }
 }
 
-/// Match a listed row to the same logical session across refreshes.
+/// Whether two lists name one session: a server gives a freed id to a later one.
 pub(crate) fn same_session(left: &ServerProcess, right: &ServerProcess) -> bool {
     left.id == right.id && left.session_key == right.session_key
 }
 
-/// Return a single-line snippet for table display.
+/// The statement on one line.
 pub(crate) fn query_snippet(query: &str) -> String {
     query.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -120,7 +128,7 @@ pub(crate) fn cell_text(process: &ServerProcess, column: ProcessColumn) -> Strin
 
 pub(crate) fn column_title(column: ProcessColumn) -> String {
     match column {
-        ProcessColumn::Id => crate::i18n::gettext("Id"),
+        ProcessColumn::Id => crate::i18n::gettext("ID"),
         ProcessColumn::User => crate::i18n::gettext("User"),
         ProcessColumn::Database => crate::i18n::gettext("Database"),
         ProcessColumn::Client => crate::i18n::gettext("Client"),
@@ -182,23 +190,49 @@ fn compare_column(left: &ServerProcess, right: &ServerProcess, column: ProcessCo
     }
 }
 
-/// Pure-Rust state machine backing the Server Processes tab.
+/// Who a read is for: one the person asked for says so on screen, and one
+/// on the timer shows nothing until it lands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReadKind {
+    Asked,
+    Automatic,
+}
+
+/// An action the server took, which no list has shown the end of yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Awaited {
+    pub action: ProcessAction,
+    pub process: ServerProcess,
+}
+
+/// Why an action is off for the session picked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    ReadOnly,
+    NothingSelected,
+    NoStatement,
+    /// Nothing tells the session from a later one under its id.
+    Unidentified,
+}
+
+/// What the tab shows and what it is doing, without its widgets.
 #[derive(Debug)]
 pub(crate) struct ProcessesState {
     pub columns: Vec<ProcessColumn>,
     listed: Vec<ServerProcess>,
+    /// `listed` in `order`, or as the server gave it: the longest in its state first.
     pub rows: Vec<ServerProcess>,
-    pub order: Option<ProcessOrder>,
+    order: Option<ProcessOrder>,
     pub selected: Option<ServerProcess>,
-    pub reading: bool,
+    load: ContentLoad,
+    /// Counts the reads, so one an action dropped never lands.
+    read: u64,
+    reading: Option<ReadKind>,
     pub acting: bool,
-    pub ending: Option<ServerProcess>,
-    pub cancelled: Option<ServerProcess>,
-    ending_reads_left: usize,
+    pub awaited: Option<Awaited>,
     pub tab_selected: bool,
     pub window_visible: bool,
     pub interval: RefreshInterval,
-    pub has_loaded: bool,
 }
 
 impl ProcessesState {
@@ -209,40 +243,69 @@ impl ProcessesState {
             rows: Vec::new(),
             order: None,
             selected: None,
-            reading: false,
+            load: ContentLoad::default(),
+            read: 0,
+            reading: None,
             acting: false,
-            ending: None,
-            cancelled: None,
-            ending_reads_left: 0,
+            awaited: None,
             tab_selected: false,
             window_visible: false,
             interval,
-            has_loaded: false,
         }
     }
 
-    pub(crate) fn should_auto_refresh(&self) -> bool {
-        self.interval.duration().is_some() && self.tab_selected && self.window_visible && !self.reading && !self.acting
+    pub(crate) fn is_showing(&self) -> bool {
+        self.tab_selected && self.window_visible
     }
 
-    /// Guard against overlapping reads and reads that would race an active Cancel or Terminate.
-    pub(crate) fn begin_read(&mut self) -> bool {
-        if self.reading || self.acting {
-            return false;
+    /// The pause between reads, none while nobody sees them.
+    pub(crate) fn timer(&self) -> Option<Duration> {
+        self.interval.duration().filter(|_| self.is_showing())
+    }
+
+    /// The number of the read to start. None while one is running, which
+    /// one asked for then takes over, and during an action, which reads
+    /// the list itself once it ends.
+    pub(crate) fn begin_read(&mut self, kind: ReadKind) -> Option<u64> {
+        if self.acting {
+            return None;
         }
-        self.reading = true;
-        true
+        if kind == ReadKind::Asked {
+            self.load.begin();
+        }
+        if let Some(running) = self.reading.as_mut() {
+            if kind == ReadKind::Asked {
+                *running = kind;
+            }
+            return None;
+        }
+        self.reading = Some(kind);
+        self.read += 1;
+        Some(self.read)
     }
 
-    pub(crate) fn finish_read(&mut self) {
-        self.reading = false;
+    /// What the read was for, or None for one an action dropped.
+    pub(crate) fn finish_read(&mut self, read: u64) -> Option<ReadKind> {
+        if read != self.read {
+            return None;
+        }
+        self.reading.take()
     }
 
+    pub(crate) fn is_reading_for_the_person(&self) -> bool {
+        self.reading == Some(ReadKind::Asked)
+    }
+
+    /// Start an action. A list read before it says nothing about it, so a
+    /// read still running is dropped.
     pub(crate) fn begin_action(&mut self) -> bool {
         if self.acting {
             return false;
         }
         self.acting = true;
+        self.read += 1;
+        self.reading = None;
+        self.load.abandon();
         true
     }
 
@@ -250,10 +313,10 @@ impl ProcessesState {
         self.acting = false;
     }
 
-    /// Apply a fresh list, preserving selection by `(id, session_key)`. Returns the terminated session once a
-    /// list comes back without it.
-    pub(crate) fn apply_list(&mut self, list: ProcessList) -> Option<ServerProcess> {
-        self.has_loaded = true;
+    /// Take a fresh list, finding the session picked again by its id and
+    /// key. Returns the action the list shows the end of.
+    pub(crate) fn apply_list(&mut self, list: ProcessList) -> Option<Awaited> {
+        self.load.succeed();
         self.columns = list.columns;
         self.listed = list.processes;
         self.rows = sort_processes(&self.listed, self.order);
@@ -261,17 +324,26 @@ impl ProcessesState {
             .selected
             .as_ref()
             .and_then(|previous| self.rows.iter().find(|row| same_session(row, previous)).cloned());
-        if let Some(ending) = self.ending.as_ref()
-            && !self.rows.iter().any(|row| same_session(row, ending))
-        {
-            self.ending_reads_left = 0;
-            return self.ending.take();
-        }
-        if self.cancelled.is_some() && !self.still_runs_cancelled() {
-            self.cancelled = None;
-            self.ending_reads_left = 0;
-        }
-        None
+        let listed = &self.listed;
+        self.awaited
+            .take_if(|awaited| !listed.iter().any(|row| row.is_still(&awaited.process, awaited.action)))
+    }
+
+    pub(crate) fn fail_read(&mut self, error: ProcessError) {
+        self.load.fail(LoadFailure::Processes(Arc::new(error)));
+    }
+
+    /// The last read failed, so what is on screen is old or an error.
+    pub(crate) fn read_failed(&self) -> bool {
+        matches!(self.load, ContentLoad::Stale(_) | ContentLoad::Failed(_))
+    }
+
+    pub(crate) fn has_list(&self) -> bool {
+        self.load.has_content()
+    }
+
+    pub(crate) fn presentation(&self) -> LoadPresentation {
+        self.load.presentation()
     }
 
     pub(crate) fn selected_index(&self) -> Option<usize> {
@@ -279,208 +351,33 @@ impl ProcessesState {
         self.rows.iter().position(|row| same_session(row, selected))
     }
 
-    #[cfg(test)]
-    pub(crate) fn select_row(&mut self, index: Option<usize>) {
-        self.selected = index.and_then(|at| self.rows.get(at).cloned());
-    }
-
     pub(crate) fn set_order(&mut self, order: Option<ProcessOrder>) {
         self.order = order;
         self.rows = sort_processes(&self.listed, self.order);
     }
 
-    pub(crate) fn start_ending(&mut self, process: ServerProcess) {
-        self.cancelled = None;
-        self.ending = Some(process);
-        self.ending_reads_left = ENDING_READS.saturating_sub(1);
+    /// Whether the server lists a session and keeps back who it belongs to
+    /// and what it does. A MySQL replication thread has no key either, and
+    /// says its command.
+    pub(crate) fn hides_details(&self) -> bool {
+        self.listed
+            .iter()
+            .any(|process| process.session_key.is_none() && process.state.is_none() && process.command.is_none())
     }
 
-    pub(crate) fn start_cancelling(&mut self, process: ServerProcess) {
-        self.ending = None;
-        self.cancelled = Some(process);
-        self.ending_reads_left = ENDING_READS.saturating_sub(1);
-    }
-
-    pub(crate) fn clear_follow_up(&mut self) {
-        self.ending = None;
-        self.cancelled = None;
-        self.ending_reads_left = 0;
-    }
-
-    pub(crate) fn still_runs_cancelled(&self) -> bool {
-        let Some(cancelled) = self.cancelled.as_ref() else {
-            return false;
+    pub(crate) fn refusal(&self, action: ProcessAction, gate: ProcessGate) -> Option<Refusal> {
+        if gate == ProcessGate::Refuse {
+            return Some(Refusal::ReadOnly);
+        }
+        let Some(process) = self.selected.as_ref() else {
+            return Some(Refusal::NothingSelected);
         };
-        self.listed.iter().any(|row| {
-            same_session(row, cancelled)
-                && row.statement_key == cancelled.statement_key
-                && row.takes(ProcessAction::Cancel)
+        if process.takes(action) {
+            return None;
+        }
+        Some(match process.session_key {
+            Some(_) => Refusal::NoStatement,
+            None => Refusal::Unidentified,
         })
-    }
-
-    pub(crate) fn needs_follow_up_read(&self) -> bool {
-        self.ending_reads_left > 0 && (self.ending.is_some() || self.still_runs_cancelled())
-    }
-
-    pub(crate) fn consume_follow_up_read(&mut self) {
-        self.ending_reads_left = self.ending_reads_left.saturating_sub(1);
-    }
-
-    pub(crate) fn can_act(
-        &self,
-        action: ProcessAction,
-        process: &ServerProcess,
-        offered: &[ProcessAction],
-        gate: ProcessGate,
-    ) -> bool {
-        !self.acting
-            && !self.reading
-            && gate != ProcessGate::Refuse
-            && offered.contains(&action)
-            && process.takes(action)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use tablepro_core::admin::ProcessActivity;
-
-    use super::*;
-
-    fn process(id: i64, session_key: Option<&str>, seconds: Option<i64>, query: Option<&str>) -> ServerProcess {
-        ServerProcess {
-            session_key: session_key.map(str::to_owned),
-            statement_key: session_key.map(|_| "stmt-1".to_owned()),
-            seconds,
-            query: query.map(str::to_owned),
-            activity: ProcessActivity::Running,
-            ..ServerProcess::new(id)
-        }
-    }
-
-    #[test]
-    fn default_interval_is_five_seconds_and_off_has_no_duration() {
-        assert_eq!(RefreshInterval::default(), RefreshInterval::FiveSeconds);
-        assert_eq!(RefreshInterval::Off.duration(), None);
-        assert_eq!(RefreshInterval::TwoSeconds.duration(), Some(Duration::from_secs(2)));
-        assert_eq!(RefreshInterval::FiveSeconds.duration(), Some(Duration::from_secs(5)));
-        assert_eq!(RefreshInterval::TenSeconds.duration(), Some(Duration::from_secs(10)));
-        assert_eq!(RefreshInterval::ThirtySeconds.duration(), Some(Duration::from_secs(30)));
-        for interval in RefreshInterval::ALL {
-            assert_eq!(RefreshInterval::from_index(interval.index()), interval);
-        }
-    }
-
-    #[test]
-    fn duration_formats_minutes_and_hours_and_clamps_negative_values() {
-        assert_eq!(duration_text(-5), "0:00");
-        assert_eq!(duration_text(0), "0:00");
-        assert_eq!(duration_text(9), "0:09");
-        assert_eq!(duration_text(125), "2:05");
-        assert_eq!(duration_text(3661), "1:01:01");
-    }
-
-    #[test]
-    fn selection_follows_id_and_session_key_and_drops_when_reused() {
-        let mut state = ProcessesState::new(RefreshInterval::default());
-        let first = process(7, Some("start-a"), Some(12), Some("SELECT 1"));
-        let second = process(8, Some("start-b"), Some(4), Some("SELECT 2"));
-        state.apply_list(ProcessList {
-            columns: vec![ProcessColumn::Id, ProcessColumn::Seconds, ProcessColumn::Query],
-            processes: vec![first.clone(), second.clone()],
-        });
-        state.select_row(Some(0));
-        assert_eq!(state.selected.as_ref().map(|p| p.id), Some(7));
-
-        // Same id and session key moved to row 1 keeps selection on row 1.
-        state.apply_list(ProcessList {
-            columns: vec![ProcessColumn::Id, ProcessColumn::Seconds, ProcessColumn::Query],
-            processes: vec![second.clone(), first],
-        });
-        assert_eq!(state.selected_index(), Some(1));
-
-        // Reused id with a new session key clears selection instead of targeting the new session.
-        let reused = process(7, Some("start-c"), Some(1), Some("DELETE FROM orders"));
-        state.apply_list(ProcessList {
-            columns: vec![ProcessColumn::Id, ProcessColumn::Seconds, ProcessColumn::Query],
-            processes: vec![second, reused],
-        });
-        assert_eq!(state.selected, None);
-    }
-
-    #[test]
-    fn auto_refresh_pauses_when_unselected_hidden_off_or_busy() {
-        let mut state = ProcessesState::new(RefreshInterval::FiveSeconds);
-        assert!(!state.should_auto_refresh());
-
-        state.tab_selected = true;
-        state.window_visible = true;
-        assert!(state.should_auto_refresh());
-
-        state.tab_selected = false;
-        assert!(!state.should_auto_refresh());
-
-        state.tab_selected = true;
-        state.window_visible = false;
-        assert!(!state.should_auto_refresh());
-
-        state.window_visible = true;
-        assert!(state.begin_read());
-        assert!(!state.begin_read(), "overlapping reads are blocked");
-        assert!(!state.should_auto_refresh());
-        state.finish_read();
-
-        assert!(state.begin_action());
-        assert!(!state.begin_read(), "reads do not overlap an active action");
-        assert!(!state.should_auto_refresh());
-        state.finish_action();
-
-        state.interval = RefreshInterval::Off;
-        assert!(!state.should_auto_refresh());
-    }
-
-    #[test]
-    fn terminate_follow_up_tracks_up_to_four_total_reads_and_completes_when_gone() {
-        let mut state = ProcessesState::new(RefreshInterval::FiveSeconds);
-        let target = process(42, Some("sess-42"), Some(30), Some("SELECT pg_sleep(60)"));
-        state.start_ending(target.clone());
-
-        // First read after Terminate happened already; up to 3 more follow-up reads remain (4 total).
-        assert!(state.needs_follow_up_read());
-        for expected_remaining in [true, true, false] {
-            state.consume_follow_up_read();
-            let gone = state.apply_list(ProcessList {
-                columns: vec![ProcessColumn::Id],
-                processes: vec![target.clone()],
-            });
-            assert!(gone.is_none());
-            assert_eq!(state.needs_follow_up_read(), expected_remaining);
-        }
-
-        state.start_ending(target.clone());
-        let ended = state.apply_list(ProcessList {
-            columns: vec![ProcessColumn::Id],
-            processes: Vec::new(),
-        });
-        assert_eq!(ended, Some(target));
-        assert!(!state.needs_follow_up_read());
-    }
-
-    #[test]
-    fn sorting_is_deterministic_with_id_and_session_key_tie_break() {
-        let rows = vec![
-            process(9, Some("b"), Some(5), Some("SELECT 1")),
-            process(3, Some("c"), Some(5), Some("SELECT 1")),
-            process(3, Some("a"), Some(5), Some("SELECT 1")),
-        ];
-        let sorted = sort_processes(
-            &rows,
-            Some(ProcessOrder {
-                column: ProcessColumn::Seconds,
-                ascending: true,
-            }),
-        );
-        let ids: Vec<(i64, Option<&str>)> = sorted.iter().map(|p| (p.id, p.session_key.as_deref())).collect();
-        assert_eq!(ids, [(3, Some("a")), (3, Some("c")), (9, Some("b"))]);
     }
 }

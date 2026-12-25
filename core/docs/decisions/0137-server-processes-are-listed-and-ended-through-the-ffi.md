@@ -20,7 +20,7 @@ Four facts make an action less simple than the statement it sends:
 
 Each session carries a `session_key`, which tells it from a later one under the same id: the backend's start time on PostgreSQL, the client's host and port with the server's own name, port and starting second on MySQL and MariaDB, the connection id on SQL Server. A restarted MySQL server numbers its sessions from the start again, and every client on its own socket has the host `localhost`; `UNIX_TIMESTAMP()` less `Uptime` is that second exactly, since one statement reads both from one clock. The name and port tell apart two servers started in the same second, one standing in for the other. A replication thread has no host, so no key. A `statement_key` tells its statement from the next: the query's start time on PostgreSQL, the query id on MariaDB, and on MySQL the second the statement began, the finest it says. The session also carries the actions it takes now: an idle one, or a thread that runs no statement, has nothing to cancel, and one whose keys the server hides takes none, since nothing could tell it from its successor.
 
-The FFI exports three calls on `DatabaseSession`:
+`tablepro_session::processes` reads the list, plans an action and runs it, so every app keeps the same checks. Linux calls it directly. The FFI wraps it for the other apps in three calls on `DatabaseSession`:
 
 - `server_processes` is a pooled metadata read, so a list on a timer opens no connection of its own.
 - `server_process_actions` is what the engine takes, empty where it has no list.

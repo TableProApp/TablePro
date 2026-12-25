@@ -1,6 +1,13 @@
 use super::tab_spec::TabSpec;
 use super::{WorkspaceModel, WorkspaceTab};
 
+/// Whether the session's engine has a list of its sessions the app shows.
+pub(super) fn lists_processes(session: &tablepro_session::Session) -> bool {
+    session
+        .current_dialect()
+        .is_some_and(|dialect| dialect.activity().is_some())
+}
+
 impl WorkspaceModel {
     /// Bring the session's Server Processes tab to the front, or open one if none is open yet.
     pub(super) fn on_show_processes(&mut self) {
@@ -12,20 +19,10 @@ impl WorkspaceModel {
             self.tab_view.set_selected_page(&page);
             return;
         }
-        let supported = self
-            .context
-            .active
-            .get()
-            .and_then(|session| session.current_dialect())
-            .is_some_and(|dialect| dialect.activity().is_some());
-        if !supported {
-            self.show_toast(&crate::i18n::gettext("This engine has no process list."));
-            return;
-        }
         self.open_tab(TabSpec::Processes);
     }
 
-    /// Re-evaluate action sensitivity and server info after Safe Mode or connection state changes.
+    /// Safe Mode changed, which decides what the tab's actions may do.
     pub(super) fn refresh_processes_commands(&self) {
         let tabs: Vec<_> = self
             .workspace_tabs

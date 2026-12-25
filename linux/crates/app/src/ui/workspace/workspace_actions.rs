@@ -188,11 +188,7 @@ pub(crate) fn show_transfer_actions(window: &adw::ApplicationWindow, front: Opti
     set_enabled(
         window,
         SERVER_PROCESSES,
-        front.is_some_and(|session| {
-            session
-                .current_dialect()
-                .is_some_and(|dialect| dialect.activity().is_some())
-        }),
+        front.is_some_and(super::processes::lists_processes),
     );
 }
 

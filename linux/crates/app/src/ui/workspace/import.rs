@@ -36,6 +36,16 @@ const IMPORT_LOG_SAMPLE: usize = 3;
 /// stopped answering rather than one that is merely slow.
 const IMPORT_TIME_PER_STATEMENT: Duration = Duration::from_secs(5);
 
+/// A CSV file with the columns of the table it goes into, which is all
+/// the mapping dialog needs.
+#[derive(Debug)]
+pub(crate) struct CsvToMap {
+    schema: Option<String>,
+    table: String,
+    columns: Vec<ImportColumn>,
+    bytes: Vec<u8>,
+}
+
 impl WorkspaceModel {
     /// Ask for a CSV, then read it and the table's columns together so
     /// the mapping dialog opens with both.
@@ -99,30 +109,24 @@ impl WorkspaceModel {
                         return;
                     }
                 };
-                input.deliver(WorkspaceInput::ImportCsvReady {
+                input.deliver(WorkspaceInput::ImportCsvReady(CsvToMap {
                     schema,
                     table,
                     columns,
                     bytes,
-                });
+                }));
             });
         });
     }
 
-    pub(super) fn on_import_csv_ready(
-        &mut self,
-        schema: Option<String>,
-        table: String,
-        columns: Vec<ImportColumn>,
-        bytes: Vec<u8>,
-    ) {
+    pub(super) fn on_import_csv_ready(&mut self, file: CsvToMap) {
         use crate::ui::import_dialog::{ImportCsvDialog, ImportCsvDialogInit};
 
         let dialog = ImportCsvDialog::new(ImportCsvDialogInit {
-            schema,
-            table,
-            columns,
-            bytes: Arc::from(bytes),
+            schema: file.schema,
+            table: file.table,
+            columns: file.columns,
+            bytes: Arc::from(file.bytes),
             tasks: self.context.tasks.clone(),
         });
         let input = self.input.clone();

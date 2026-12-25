@@ -100,7 +100,6 @@ Linux paths are under `linux/crates/app/src/`.
 
 ### Admin
 
-- **S-29** Process list with cancel and terminate · STD · Linux
 - **S-30** Server variables and status · STD · Linux; partly on macOS
 - **S-31** Maintenance: VACUUM, ANALYZE, REINDEX, OPTIMIZE, CHECK, REPAIR, SQLite integrity check · STD · Linux
 
@@ -133,7 +132,7 @@ Linux paths are under `linux/crates/app/src/`.
 ## Phase 4: Advanced tier
 
 - **A-01** Compare & Sync: schema diff and row diff between connections, a sync script, saved comparisons · paid (#3656)
-- **A-02** Server Dashboard: sessions, metrics, slow queries, locks and blocking chains, replication status, saved-query tiles (#3657)
+- **A-02** Server Dashboard: metrics, slow queries, locks and blocking chains, replication status, saved-query tiles (#3657)
 - **A-03** Table Health: bloat, unused and redundant indexes, missing keys, XID age, stale statistics, a fix script
 - **A-04** Query Insights: most run, slowest, got slower, failures · paid
 - **A-05** Data Rewind: restore values from before a save, kept 7 days · paid

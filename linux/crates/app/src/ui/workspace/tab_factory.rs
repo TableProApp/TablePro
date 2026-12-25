@@ -30,6 +30,7 @@ use crate::ui::browse_tab::{BrowseTab, BrowseTabInit, TableFilter};
 use crate::ui::diagram::{DiagramTab, DiagramTabInit};
 use crate::ui::editor::{SqlEditor, SqlEditorInit};
 use crate::ui::key_tab::{KeyTab, KeyTabEvent, KeyTabInit};
+use crate::ui::processes_tab::{ProcessesTab, ProcessesTabEvent, ProcessesTabInit};
 use crate::ui::structure_tab::{StructureMode, StructureTab, StructureTabInit};
 use crate::ui::tab_load::FirstLoad;
 use crate::workspace::{DraftWriter, EditorFileRecord};
@@ -398,16 +399,19 @@ impl TabFactory {
     fn processes(&self, id: Uuid) -> Option<WorkspaceTab> {
         let parts = &self.parts;
         let session = parts.context.active.get()?;
-        let tab = crate::ui::processes_tab::ProcessesTab::new(crate::ui::processes_tab::ProcessesTabInit {
+        let tab = ProcessesTab::new(ProcessesTabInit {
             session,
             connection_name: parts.label.name(),
             tasks: parts.context.tasks.clone(),
         });
         let page = self.append(tab.widget(), id, None);
         tab.set_selected(page.is_selected());
-        let selected_tab = tab.clone();
-        page.connect_selected_notify(move |page| {
-            selected_tab.set_selected(page.is_selected());
+        let shown = tab.clone();
+        page.connect_selected_notify(move |page| shown.set_selected(page.is_selected()));
+        let input = parts.input.clone();
+        tab.connect_events(move |event| match event {
+            ProcessesTabEvent::Toast(text) => input.deliver(WorkspaceInput::ShowToast(text)),
+            ProcessesTabEvent::Alert { title, body } => input.deliver(WorkspaceInput::ShowAlert { title, body }),
         });
         Some(WorkspaceTab::Processes(super::ProcessesTabSlot { page, tab }))
     }
