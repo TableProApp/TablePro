@@ -357879,6 +357879,9 @@
         }
       }
     },
+    "Restoring previous values reloads the rows." : {
+
+    },
     "Restrict" : {
       "localizations" : {
         "fr" : {
