@@ -90,8 +90,16 @@ internal final class CompareSyncSession: ObservableObject {
 
     @Published internal var activity: CompareSyncActivity = .idle
     internal let workId = UUID()
-    @Published internal var errorMessage: String?
-    @Published internal var informationalMessage: String?
+    @Published internal var errorMessage: String? {
+        didSet {
+            guard errorMessage != nil else { return }
+            failedWork = CompareFailedWork(activity)
+        }
+    }
+
+    // Read from the activity when the error is set, because the activity is idle again by the time it is shown.
+    internal private(set) var failedWork: CompareFailedWork = .comparison
+    @Published internal var notice: CompareNotice?
     @Published internal var lastAction: CompareSyncLastAction = .none
     @Published internal var progress: Progress?
     @Published internal var hasWrittenToTarget = false
@@ -152,6 +160,14 @@ internal final class CompareSyncSession: ObservableObject {
         self.connectionsProvider = connectionsProvider
     }
 
+    internal func reportScriptFailure(_ error: any Error) {
+        errorMessage = error.localizedDescription
+        switch error as? CompareSyncError {
+        case .rowsChangedSinceComparison, .objectsChangedSinceComparison: failedWork = .outdatedScript
+        default: return
+        }
+    }
+
     // MARK: - Direction
 
     internal var directionSentence: String? {
@@ -180,6 +196,12 @@ internal final class CompareSyncSession: ObservableObject {
         setupErrorMessage = nil
     }
 
+    // The side a restored setup could not resolve, source first as the toolbar lists them.
+    internal var missingEndpointSide: DatabaseEndpointSide? {
+        if source == nil { return .source }
+        return target == nil ? .target : nil
+    }
+
     internal var canCompare: Bool {
         compareDisabledReason == nil
     }
@@ -205,6 +227,14 @@ internal final class CompareSyncSession: ObservableObject {
             )
         }
         return CompareSyncEngineFamily.crossEngineDataWarning(from: source.databaseType, to: target.databaseType)
+    }
+
+    internal var engineNotice: CompareNotice? {
+        guard let detail = crossEngineNotice else { return nil }
+        let title = mode == .structure && !canGenerateStructureScript
+            ? String(localized: "No Script for This Pair")
+            : String(localized: "Review the Script Before Applying")
+        return CompareNotice(severity: .warning, title: title, detail: detail)
     }
 
     // MARK: - Banner
@@ -240,7 +270,7 @@ internal final class CompareSyncSession: ObservableObject {
                 guard differences != 1 else {
                     return String(format: String(localized: "Compared %@. 1 difference."), time)
                 }
-                return String(format: String(localized: "Compared %@. %d differences."), time, differences)
+                return String.localizedStringWithFormat(String(localized: "Compared %@. %d differences."), time, differences)
             }
             guard differences != 1 else {
                 return String(
@@ -256,8 +286,8 @@ internal final class CompareSyncSession: ObservableObject {
             guard statements != 1 else {
                 return String(format: String(localized: "Applied to %@ at %@. 1 statement."), name, time)
             }
-            return String(
-                format: String(localized: "Applied to %@ at %@. %d statements."), name, time, statements
+            return String.localizedStringWithFormat(
+                String(localized: "Applied to %@ at %@. %d statements."), name, time, statements
             )
         }
     }
@@ -378,8 +408,8 @@ internal final class CompareSyncSession: ObservableObject {
             guard unacknowledgedHazardCount != 1 else {
                 return String(localized: "1 statement would destroy data and is not allowed yet.")
             }
-            return String(
-                format: String(localized: "%d statements would destroy data and are not allowed yet."),
+            return String.localizedStringWithFormat(
+                String(localized: "%d statements would destroy data and are not allowed yet."),
                 unacknowledgedHazardCount
             )
         }
@@ -500,7 +530,7 @@ internal final class CompareSyncSession: ObservableObject {
         selectedPlanId = nil
         runResult = nil
         errorMessage = nil
-        informationalMessage = nil
+        notice = nil
         lastAction = .none
         isStaleAfterApply = false
         invalidateAnswer()
@@ -648,13 +678,14 @@ internal final class CompareSyncSession: ObservableObject {
         case .idle:
             return
         case .applying:
-            informationalMessage = String(
-                localized: "Sync stopped. Statements that already ran stay applied."
+            notice = CompareNotice(
+                title: String(localized: "Sync Stopped"),
+                detail: String(localized: "Statements that already ran stay applied.")
             )
         case .buildingScript:
-            informationalMessage = String(localized: "Script generation cancelled.")
+            notice = CompareNotice(title: String(localized: "Script Generation Cancelled"))
         case .comparing, .connecting:
-            informationalMessage = String(localized: "Comparison cancelled.")
+            notice = CompareNotice(title: String(localized: "Comparison Cancelled"))
         }
     }
 

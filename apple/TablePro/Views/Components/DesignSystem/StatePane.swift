@@ -55,6 +55,7 @@ enum PaneState {
         var primary: PaneAction?
         var secondary: [PaneAction] = []
         var footnote: String?
+        var messageIdentifier: String?
     }
 
     struct Failure {
@@ -111,6 +112,7 @@ struct StatePaneContent {
             primary = empty.primary
             secondary = empty.secondary
             footnote = empty.footnote
+            messageIdentifier = empty.messageIdentifier
         case let .filteredEmpty(subject, clear, edit):
             kind = .filteredEmpty
             systemImage = "line.3.horizontal.decrease.circle"
@@ -184,28 +186,31 @@ struct StatePane: View {
         }
     }
 
-    // Apple documents the unavailable view for a settled state, so work in flight is assembled here.
+    // Apple documents the unavailable view for a settled state, so work in flight is assembled here. The
+    // stack is there before the reveal: with nothing on screen SwiftUI cancels the `.task` a caller put on this pane.
     private var loading: some View {
-        LoadingReveal(isActive: true) {
-            VStack(spacing: 10) {
-                ProgressView()
-                    .controlSize(.regular)
-                    .accessibilityHidden(true)
-                Text(content.title)
-                    .font(.title3)
-                if let message = content.message {
-                    Text(message)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+        ZStack {
+            LoadingReveal(isActive: true) {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .accessibilityHidden(true)
+                    Text(content.title)
+                        .font(.title3)
+                    if let message = content.message {
+                        Text(message)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let cancel = content.primary {
+                        StatePaneButton(action: cancel, isPrimary: false)
+                            .padding(.top, 6)
+                    }
                 }
-                if let cancel = content.primary {
-                    StatePaneButton(action: cancel, isPrimary: false)
-                        .padding(.top, 6)
-                }
+                .multilineTextAlignment(.center)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(content.accessibilityLabel)
             }
-            .multilineTextAlignment(.center)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(content.accessibilityLabel)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -322,17 +327,26 @@ struct StatePaneLayout<Label: View, Description: View, Actions: View>: View {
     }
 }
 
-// The width cap keeps text readable; a row of buttons under it truncated its own titles.
+// The width cap keeps text readable; a row of buttons under it truncated its own titles. A pane too short for all of it
+// leaves the symbol out, which carries nothing the title doesn't say.
 struct StatePaneFallbackLayout<Label: View, Description: View, Actions: View>: View {
     let label: Label
     let description: Description
     let actions: Actions
 
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            column(showsSymbol: true)
+            column(showsSymbol: false)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func column(showsSymbol: Bool) -> some View {
         VStack(spacing: 10) {
             VStack(spacing: 10) {
                 label
-                    .labelStyle(StatePaneFallbackLabelStyle())
+                    .labelStyle(StatePaneFallbackLabelStyle(showsSymbol: showsSymbol))
 
                 description
                     .font(.callout)
@@ -347,17 +361,20 @@ struct StatePaneFallbackLayout<Label: View, Description: View, Actions: View>: V
                 .padding(.top, 6)
                 .padding(.horizontal, 32)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 private struct StatePaneFallbackLabelStyle: LabelStyle {
+    let showsSymbol: Bool
+
     func makeBody(configuration: Configuration) -> some View {
         VStack(spacing: 8) {
-            configuration.icon
-                .font(.largeTitle.weight(.light))
-                .imageScale(.large)
-                .foregroundStyle(.secondary)
+            if showsSymbol {
+                configuration.icon
+                    .font(.largeTitle.weight(.light))
+                    .imageScale(.large)
+                    .foregroundStyle(.secondary)
+            }
 
             configuration.title
                 .font(.title3.weight(.semibold))

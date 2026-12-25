@@ -94,12 +94,6 @@ public struct DamengSubpartitionRow: Sendable, Equatable {
     public let position: Int?
 }
 
-public struct DamengSourceRow: Sendable, Equatable {
-    public let name: String
-    public let type: String
-    public let text: String
-}
-
 public struct DamengSynonymRow: Sendable, Equatable {
     public let name: String
     public let schema: String?

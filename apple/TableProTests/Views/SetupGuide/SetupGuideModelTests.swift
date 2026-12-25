@@ -498,8 +498,8 @@ struct SetupGuideModelTests {
         #expect(model.ending == .handOff(.stay))
     }
 
-    @Test("A Keychain source starts with passwords off and reads at once; turning them on asks first")
-    func keychainNotice() async throws {
+    @Test("A Keychain source starts with passwords off, and with them on Continue goes straight to the read")
+    func keychainPasswords() async throws {
         let recorder = Recorder()
         let source = Self.row("alpha", connections: 2, keychain: true)
         let model = Self.model(recorder, rows: [source])
@@ -509,19 +509,16 @@ struct SetupGuideModelTests {
         model.setIncludePasswords(true, for: source)
         model.primary()
 
-        guard case .notice(let notice) = model.importPhase else {
-            Issue.record("Passwords from the Keychain need the notice first")
+        guard case .reading = model.importPhase else {
+            Issue.record("The note is on the page, so nothing stands before the read")
             return
         }
-        #expect(notice.promptCount == 2)
-        #expect(recorder.reads.isEmpty)
-
-        model.confirmKeychainNotice()
+        #expect(SetupGuideImportSheet(step: model.step, phase: model.importPhase) == nil)
         try await waitUntil { Self.isReviewing(model) }
         #expect(recorder.requests.first?.includePasswords == true)
     }
 
-    @Test("The current source follows the queue through its notice, read, review and file prompt")
+    @Test("The current source follows the queue through its read, review and file prompt")
     func currentSourceFollowsTheQueue() async throws {
         let recorder = Recorder()
         let gate = AsyncGate()
@@ -534,15 +531,8 @@ struct SetupGuideModelTests {
         model.setTicked(true, for: file)
 
         model.primary()
-        guard case .notice = model.importPhase else {
-            Issue.record("Passwords from the Keychain need the notice first")
-            return
-        }
-        #expect(model.currentSourceId == "alpha")
-
-        model.confirmKeychainNotice()
         guard case .reading = model.importPhase else {
-            Issue.record("The notice's Continue starts the read")
+            Issue.record("Continue starts the read")
             return
         }
         #expect(model.currentSourceId == "alpha")
@@ -638,7 +628,7 @@ struct SetupGuideModelTests {
 
         #expect(model.primaryTitle == (imported == 1
             ? String(localized: "Open Connection")
-            : String(localized: "Show Connections")))
+            : String(localized: "Manage Connections")))
     }
 
     private static func catalog() throws -> KeyboardPresetCatalog {

@@ -45,6 +45,7 @@ public struct OracleColumnRow: Sendable, Equatable {
     public let isVirtual: Bool
     /// The expression of a virtual column, nil for every other column. ``OracleColumnDefault`` decides it.
     public let generationExpression: String?
+    public let comment: String?
 
     public init(
         name: String,
@@ -54,7 +55,8 @@ public struct OracleColumnRow: Sendable, Equatable {
         defaultValue: String?,
         identityGeneration: OracleIdentityGeneration? = nil,
         isVirtual: Bool = false,
-        generationExpression: String? = nil
+        generationExpression: String? = nil,
+        comment: String? = nil
     ) {
         self.name = name
         self.typeSpelling = typeSpelling
@@ -64,6 +66,7 @@ public struct OracleColumnRow: Sendable, Equatable {
         self.identityGeneration = identityGeneration
         self.isVirtual = isVirtual
         self.generationExpression = generationExpression
+        self.comment = comment
     }
 
     /// Without `CHAR_LENGTH` and `CHAR_USED`, a character type is spelled from its byte length as a `BYTE` column.
@@ -315,6 +318,8 @@ public enum OracleSchemaQueries {
                     AND ac.OWNER = '\(owner)'
                     AND ac.TABLE_NAME = '\(tableName)'
             ) cc ON c.COLUMN_NAME = cc.COLUMN_NAME
+            LEFT JOIN \(OracleDictionary.allColComments) cm ON cm.OWNER = c.OWNER AND cm.TABLE_NAME = c.TABLE_NAME
+                AND cm.COLUMN_NAME = c.COLUMN_NAME
             WHERE c.OWNER = '\(owner)'
               AND c.TABLE_NAME = '\(tableName)'
               AND \(tableColumnFilter(release: release))
@@ -356,7 +361,8 @@ public enum OracleSchemaQueries {
                 c.DATA_TYPE_OWNER,
                 c.DATA_TYPE_MOD,
                 \(vectorInfo) AS VECTOR_INFO,
-                c.OWNER
+                c.OWNER,
+                cm.COMMENTS
             """
     }
 
@@ -421,6 +427,8 @@ public enum OracleSchemaQueries {
                     AND acc.OWNER = ac.OWNER
                 WHERE ac.CONSTRAINT_TYPE = 'P' AND ac.OWNER = '\(owner)'
             ) cc ON c.TABLE_NAME = cc.TABLE_NAME AND c.COLUMN_NAME = cc.COLUMN_NAME
+            LEFT JOIN \(OracleDictionary.allColComments) cm ON cm.OWNER = c.OWNER AND cm.TABLE_NAME = c.TABLE_NAME
+                AND cm.COLUMN_NAME = c.COLUMN_NAME
             WHERE c.OWNER = '\(owner)'
               AND \(tableColumnFilter(release: release))
             ORDER BY c.TABLE_NAME, c.COLUMN_ID
@@ -604,7 +612,8 @@ public enum OracleSchemaQueries {
                 ? row[safe: 12]?.stringValue.flatMap(OracleIdentityGeneration.init(rawValue:)) ?? .always
                 : nil,
             isVirtual: columnDefault.isVirtual,
-            generationExpression: columnDefault.generationExpression
+            generationExpression: columnDefault.generationExpression,
+            comment: row[safe: 19]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 

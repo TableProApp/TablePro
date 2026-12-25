@@ -24,6 +24,7 @@ struct ConnectionFormViewModelDuckDBTests {
         #expect(vm.database == LocalDatabaseLocation.inMemoryPath)
         #expect(vm.canSave)
         #expect(vm.selectedFileURL == nil)
+        #expect(vm.buildConnection().name == String(localized: "In-Memory Database"))
     }
 
     @Test("disabling in-memory clears the sentinel path")

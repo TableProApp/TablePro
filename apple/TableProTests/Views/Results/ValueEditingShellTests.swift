@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import Combine
 @testable import TablePro
 import TableProPluginKit
 import TableProTestSupport
@@ -80,6 +81,91 @@ struct ValueEditingShellTests {
         }
         #expect(CellImageQuickLook.fileName("a/b:c", format: .svg) == "a-b-c.svg")
         #expect(CellImageQuickLook.fileName("", format: .raster("public.png")) == "Image.png")
+    }
+
+    @Test("The binary value window's switcher is in its toolbar, dimmed until the value decodes")
+    func binaryWindowToolbar() async throws {
+        // MessagePack for {"a": 1}.
+        let decodable = BinaryValueViewerWindowController.open(
+            data: Data([0x81, 0xA1, 0x61, 0x01]), format: .messagePack, columnName: "payload", subtitle: "orders, row 3"
+        )
+        defer { decodable.close() }
+        let group = try #require(decodable.toolbar?.items.compactMap { $0 as? NSToolbarItemGroup }.first)
+        #expect(group.subitems.map(\.label) == BinaryValueViewerView.modeTitles)
+        group.validate()
+        #expect(group.subitems.allSatisfy { !$0.isEnabled })
+        try await waitUntil { group.subitems.allSatisfy { $0.isEnabled } }
+    }
+
+    @Test("A secondary window's toolbar follows the condition its commands wait for")
+    func toolbarFollowsItsCondition() {
+        let isReady = CurrentValueSubject<Bool, Never>(false)
+        let toolbar = SecondaryWindowToolbar(identifier: "test.toolbar", items: [])
+        toolbar.enableCommands(while: isReady)
+        let item = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("test.mode"))
+
+        #expect(!toolbar.validateToolbarItem(item))
+        isReady.send(true)
+        #expect(toolbar.validateToolbarItem(item))
+    }
+
+    // MARK: - Set values
+
+    @Test("Several picks give one value, in the declared order")
+    func setPicksKeepTheDeclaredOrder() {
+        var selection = SetValueSelection(declaredValues: ["a", "b", "c"], text: "c")
+        selection.set("b", isSelected: true)
+        selection.set("a", isSelected: true)
+        #expect(selection.isEdited)
+        #expect(selection.text == "a,b,c")
+    }
+
+    @Test("A value outside the declared set stays listed, last, and can be picked again")
+    func undeclaredSetValueStays() {
+        var selection = SetValueSelection(declaredValues: ["a", "b"], text: "a, zz")
+        #expect(selection.undeclaredValues == ["zz"])
+        #expect(selection.contains("zz"))
+        selection.set("b", isSelected: true)
+        #expect(selection.text == "a,b,zz")
+        selection.set("zz", isSelected: false)
+        #expect(selection.undeclaredValues == ["zz"])
+        #expect(selection.text == "a,b")
+    }
+
+    @Test("A set nobody changed keeps its stored text, and clearing every value gives the empty set")
+    func untouchedAndEmptiedSets() {
+        var selection = SetValueSelection(declaredValues: ["a", "b"], text: "b,a")
+        selection.set("a", isSelected: false)
+        selection.set("a", isSelected: true)
+        #expect(!selection.isEdited)
+        #expect(selection.text == "b,a")
+
+        selection.set("a", isSelected: false)
+        selection.set("b", isSelected: false)
+        #expect(selection.isEdited)
+        #expect(selection.text == "")
+        #expect(!SetValueSelection(declaredValues: ["a"], text: nil).isEdited)
+    }
+
+    // MARK: - Foreign key failures
+
+    @Test("A foreign key popover names the table and gives the server's first line")
+    func foreignKeyFailureKeepsTheServersWords() {
+        let failure = ForeignKeyReadFailure(
+            table: "customers",
+            error: DatabaseError.queryFailed("permission denied for table customers\nLINE 1: SELECT")
+        )
+        #expect(failure.title == String(format: String(localized: "Couldn't Read “%@”"), "customers"))
+        #expect(failure.message == "permission denied for table customers")
+        #expect(failure.canRetry)
+    }
+
+    @Test("A key nobody can read offers no retry, since the answer would be the same")
+    func unreadableKeyHasNoRetry() {
+        let failure = ForeignKeyReadFailure(table: "customers", error: ForeignKeyRowFetcher.FetchFailure.unreadableKey)
+        #expect(failure.message == ForeignKeyRowFetcher.FetchFailure.unreadableKeyMessage)
+        #expect(!failure.canRetry)
+        #expect(ForeignKeyReadFailure(table: "customers", error: ForeignKeyRowFetcher.FetchFailure.noConnection).canRetry)
     }
 
     // MARK: - Invalid JSON

@@ -74,7 +74,15 @@ enum ViewMenuBuilder {
                 String(localized: "Include Owner and Privileges"),
                 action: #selector(MainSplitViewController.toggleTableDDLAccess(_:))
             ),
-            changesLayoutSubmenu()
+            changesLayoutSubmenu(),
+            MenuItemFactory.item(
+                String(localized: "Expand All"),
+                action: #selector(OutlineExpansionCommandResponding.expandAllRows(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Collapse All"),
+                action: #selector(OutlineExpansionCommandResponding.collapseAllRows(_:))
+            )
         ]
         return MenuItemFactory.menu(title, items: panes + content + sidebarItems() + windowItems())
     }

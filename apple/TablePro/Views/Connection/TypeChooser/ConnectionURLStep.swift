@@ -38,8 +38,10 @@ struct ConnectionURLStep: View {
                     .onSubmit(submit)
                     .accessibilityIdentifier("connection-url-field")
                 } footer: {
-                    if let parseError {
-                        NoticeLabel(parseError, severity: .error)
+                    FormFooter {
+                        if let parseError {
+                            NoticeLabel(parseError, severity: .error)
+                        }
                     }
                 }
                 if let parsed = parsedURL {

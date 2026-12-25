@@ -32,12 +32,34 @@ internal final class RoutineDebugStartModel: ObservableObject {
     @Published private(set) var arguments: [Argument] = []
     @Published private(set) var optionValues: [String: String] = [:]
 
-    init(plan: PluginDebugPlan, rememberedOption: (String) -> String?) {
+    // `previous` is the choice a run being debugged again was started with.
+    init(plan: PluginDebugPlan, previous: RoutineDebugStartChoice? = nil, rememberedOption: (String) -> String?) {
         self.plan = plan
         for field in plan.options {
-            optionValues[field.id] = field.isSecure ? field.defaultValue ?? "" : rememberedOption(field.id) ?? field.defaultValue ?? ""
+            let saved = previous?.optionValues[field.id] ?? (field.isSecure ? nil : rememberedOption(field.id))
+            optionValues[field.id] = saved ?? field.defaultValue ?? ""
         }
         arguments = Self.arguments(for: plan.entryPoints.first)
+        if let previous {
+            restore(previous)
+        }
+    }
+
+    // Only into the same entry point: a routine changed since then may take other parameters.
+    private func restore(_ previous: RoutineDebugStartChoice) {
+        guard let index = plan.entryPoints.firstIndex(of: previous.entryPoint) else { return }
+        entryPointIndex = index
+        var values = previous.arguments.makeIterator()
+        arguments = Self.arguments(for: plan.entryPoints[index]).map { input in
+            guard input.takesValue, let value = values.next()?.value else { return input }
+            var restored = input
+            restored.usesDefault = value == .defaultValue
+            restored.isNull = value == .null
+            if case .text(let text) = value {
+                restored.text = text
+            }
+            return restored
+        }
     }
 
     var entryPoint: PluginDebugEntryPoint? {
@@ -116,11 +138,12 @@ internal struct RoutineDebugStartSheet: View {
 
     static func present(
         plan: PluginDebugPlan,
+        previous: RoutineDebugStartChoice? = nil,
         rememberedOption: (String) -> String?,
         on coordinator: MainContentCoordinator,
         setup: RoutineDebugSetup
     ) async -> RoutineDebugStartChoice? {
-        let model = RoutineDebugStartModel(plan: plan, rememberedOption: rememberedOption)
+        let model = RoutineDebugStartModel(plan: plan, previous: previous, rememberedOption: rememberedOption)
         return await RoutineDebugSheet.present(on: coordinator, setup: setup) { finish in
             RoutineDebugStartSheet(model: model, onFinish: finish)
         }
@@ -231,6 +254,7 @@ internal struct RoutineDebugStartSheet: View {
             }
             .width(56)
         }
+        .accessibilityLabel(String(localized: "Parameters"))
         .frame(height: min(CGFloat(model.arguments.count) * 28 + 32, 220))
     }
 

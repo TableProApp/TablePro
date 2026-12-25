@@ -101,6 +101,7 @@ struct RewindReviewSheet: View {
                 }
             }
         }
+        .accessibilityLabel(String(localized: "Rows"))
         .frame(minHeight: 160, maxHeight: .infinity)
     }
 
@@ -112,7 +113,7 @@ struct RewindReviewSheet: View {
 
     private var countSummary: String {
         if plan.skippedCount == 0 {
-            return String(format: String(localized: "%d rows will be restored"), plan.restorableCount)
+            return ItemCountPhrase.rowsToRestore(plan.restorableCount)
         }
         return String(
             format: String(localized: "%1$d will be restored, %2$d left alone"),
@@ -141,7 +142,7 @@ struct RewindReviewSheet: View {
         case .alreadyRestored:
             return .secondary
         case .changedSinceSave, .rowAlreadyPresent:
-            return .orange
+            return NoticeSeverity.warning.tint
         case .rowMissing, .notReversible:
             return .secondary
         }

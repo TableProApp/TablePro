@@ -5,8 +5,8 @@
 
 import AppKit
 
-// The sheet's content: the engine step or the form, one at a time, each filling the sheet, so the sheet keeps its size
-// from one step to the next. Its title is the shown step's, which the sheet's title follows.
+// The sheet's content: the engine, a URL, the form or a profile, one at a time, each filling the sheet, so the sheet
+// keeps its size from one step to the next. Its title is the shown step's, which the sheet's title follows.
 @MainActor
 final class ConnectionEditorSheetContainer: NSViewController {
     private(set) var shown: NSViewController?

@@ -25,8 +25,16 @@ struct MacRouteSection: View {
         } header: {
             Text("Route from Mac")
         } footer: {
-            Text("Your Mac reaches the SSH server through these hosts from its ~/.ssh/config, and this device dials the same route with its own keys. Changing the SSH server or jump hosts above replaces it.")
+            FormSectionFooter(
+                failure: unreadableKeysMessage,
+                note: Text("Your Mac reaches the SSH server through these hosts from its ~/.ssh/config, and this device dials the same route with its own keys. Changing the SSH server or jump hosts above replaces it.")
+            )
         }
+    }
+
+    private var unreadableKeysMessage: String? {
+        guard viewModel.jumpHostCredentialsUnreadable, viewModel.jumpHosts.isEmpty else { return nil }
+        return ConnectionFormViewModel.jumpHostKeysUnreadableMessage
     }
 
     private func hopRow(_ hop: PublishedSSHRoute.Hop) -> some View {

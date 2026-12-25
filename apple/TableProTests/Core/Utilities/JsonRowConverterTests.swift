@@ -321,16 +321,16 @@ struct JsonRowConverterTests {
         #expect(result.contains("\"col\\\"umn\""))
     }
 
-    // MARK: - Row cap
+    // MARK: - Row count
 
-    @Test("Output is capped at 50,000 rows")
-    func rowCap() {
+    @Test("Every row is written, however many there are")
+    func everyRow() {
         let converter = makeConverter(columns: ["id"], columnTypes: [.text(rawType: nil)])
         let marker = "MARKER_VAL"
         let rows = Array(repeating: [PluginCellValue.text(marker)], count: 50_001)
         let result = converter.generateJson(rows: rows)
         let count = result.components(separatedBy: marker).count - 1
-        #expect(count == 50_000)
+        #expect(count == 50_001)
     }
 
     // MARK: - Multiple rows

@@ -290,6 +290,14 @@ final class DataGridTableView: NSTableView {
         return super.accessibilityChildren()
     }
 
+    // Read as the list takes focus, so the reason a drag is withheld needs no pointer over the row numbers.
+    override func accessibilityHelp() -> String? {
+        let help = super.accessibilityHelp()
+        guard paneKind == .main, let reason = controller?.model.configuration.rowReorder.unavailableReason,
+              reason != help else { return help }
+        return [help, reason].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
     override func accessibilityCell(forColumn column: Int, row: Int) -> Any? {
         guard paneKind == .main else { return nil }
         noteAccessibilityRead()

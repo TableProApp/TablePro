@@ -639,7 +639,7 @@ public sealed class TableTabEditingTests
     {
         await _tab.RunAsync();
         _tab.CommitEdit(0, 1, "changed");
-        _view.DiscardsForReload = false;
+        _view.ReloadAnswer = SaveBeforeClose.Cancel;
 
         await _tab.RefreshAsync();
         await _tab.SortAsync(new GridSort(1, SortDirection.Ascending));
@@ -653,12 +653,160 @@ public sealed class TableTabEditingTests
         Assert.True(_tab.HasUnsavedChanges);
         Assert.False(await _tab.MayReloadAsync(ReloadReason.Refresh));
 
-        _view.DiscardsForReload = true;
+        _view.ReloadAnswer = SaveBeforeClose.DontSave;
         await _tab.RefreshAsync();
 
         Assert.Equal(2, _session.Queries.Count);
         Assert.False(_tab.HasUnsavedChanges);
         Assert.NotNull(_tab.Edits);
+    }
+
+    [Fact]
+    public async Task SaveBeforeAReloadWritesEveryChangeThenGoesOn()
+    {
+        await _tab.RunAsync();
+        _tab.CommitEdit(0, 1, "changed");
+        _view.ReloadAnswer = SaveBeforeClose.Save;
+        var saving = new Gate();
+        Editor.Saving = saving;
+
+        var sorting = _tab.SortAsync(new GridSort(1, SortDirection.Descending));
+        await saving.Reached;
+
+        // Nothing is read while the save still runs.
+        Assert.Single(_session.Queries);
+        saving.Open();
+        await sorting.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Single(Editor.Saves);
+        Assert.Equal<ReloadReason>([ReloadReason.Sort], _view.ReloadsAsked);
+        Assert.Equal<bool>([true], _view.ReloadsOfferSave);
+        Assert.Equal(new ColumnSort(1, false), _session.Queries[^1].Sort);
+        Assert.False(_tab.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public async Task ASaveBeforeAReloadThatDoesNotLandHoldsTheReloadBackAndKeepsTheChanges()
+    {
+        await _tab.RunAsync();
+        _tab.DeleteRows([1]);
+        _view.ReloadAnswer = SaveBeforeClose.Save;
+        Editor.Verdict = SaveGate.Confirm;
+
+        // Cancel at the delete question, then at Safe Mode's, then a save the server rolled back.
+        _view.ConfirmsDelete = false;
+        await _tab.RefreshAsync();
+        _view.ConfirmsDelete = true;
+        _view.ConfirmsSave = false;
+        await _tab.SortAsync(new GridSort(1, SortDirection.Ascending));
+        Assert.Empty(Editor.Saves);
+        _view.ConfirmsSave = true;
+        Editor.Outcome = () => new RowSaveOutcome.RolledBack(Errors.Of("driver.row_guard_failed"), 1);
+        await _tab.ResizeAsync(500);
+        await _tab.ApplyFilterAsync(new TableFilter(
+            FilterCombinator.And, [new FilterRule("Name", FilterOperator.Contains, new FilterValue.One("AC"))], null));
+
+        Assert.Equal(2, Editor.Saves.Count);
+        Assert.Equal(4, _view.ReloadsAsked.Count);
+        Assert.Single(_session.Queries);
+        Assert.Equal(GridSort.None, _results.Sort);
+        Assert.Equal(1_000, _tab.Page.Size);
+        Assert.Null(_tab.Filter);
+        Assert.True(_tab.IsDeleted(1));
+    }
+
+    [Fact]
+    public async Task ASaveThatMayHaveLandedHoldsTheReloadBackAndIsNotOfferedAgain()
+    {
+        await _tab.RunAsync();
+        _tab.CommitEdit(0, 1, "changed");
+        _view.ReloadAnswer = SaveBeforeClose.Save;
+        Editor.Outcome = () => new RowSaveOutcome.Unknown(Errors.Of("driver.commit_outcome_unknown"), 0);
+
+        await _tab.RefreshAsync();
+        _view.ReloadAnswer = SaveBeforeClose.Cancel;
+        await _tab.RefreshAsync();
+
+        Assert.Equal<bool>([true, false], _view.ReloadsOfferSave);
+        Assert.Single(Editor.Saves);
+        Assert.Single(_session.Queries);
+        Assert.True(_tab.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public async Task AMoveWorkedOutFromTheTotalCountsTheRowsTheSaveLeft()
+    {
+        _session.TableRows = 5;
+        await _tab.RunAsync();
+        await _tab.ResizeAsync(2);
+        // An estimate this large holds the count after the save back, so only the move itself can ask for it.
+        _session.Estimate = new RowEstimate(2_000_000, IsExact: false);
+        _view.ReloadAnswer = SaveBeforeClose.Save;
+        var left = 7;
+        Editor.Outcome = () =>
+        {
+            _session.TableRows = left;
+            return new RowSaveOutcome.Saved(1);
+        };
+
+        _tab.CommitEdit(0, 1, "changed");
+        await _tab.LastPageAsync();
+        Assert.Equal(6, _tab.Page.Offset);
+
+        await _tab.FirstPageAsync();
+        left = 3;
+        _tab.CommitEdit(0, 1, "again");
+        await _tab.GoToPageAsync(4);
+        Assert.Equal(2, _tab.Page.Offset);
+
+        await _tab.FirstPageAsync();
+        left = 9;
+        _tab.CommitEdit(0, 1, "once more");
+        await _tab.ShowAllRowsAsync();
+        Assert.Equal(9, _tab.Page.Size);
+        Assert.Equal(9, _tab.Page.Rows);
+        Assert.Equal(3, Editor.Saves.Count);
+    }
+
+    [Fact]
+    public async Task NextPageStaysWhereTheSaveLeftNoPageAfterThisOne()
+    {
+        _session.TableRows = 3;
+        await _tab.RunAsync();
+        await _tab.ResizeAsync(2);
+        Assert.True(_tab.Page.HasNext);
+        _view.ReloadAnswer = SaveBeforeClose.Save;
+        Editor.Outcome = () =>
+        {
+            _session.TableRows = 1;
+            return new RowSaveOutcome.Saved(2);
+        };
+
+        _tab.DeleteRows([0, 1]);
+        await _tab.NextPageAsync();
+
+        Assert.Single(Editor.Saves);
+        Assert.Equal(0, _tab.Page.Offset);
+        Assert.Equal(1, _tab.Page.Rows);
+    }
+
+    [Fact]
+    public async Task ANewPageSizeAfterASaveDropsTheTotalFromBeforeIt()
+    {
+        _session.TableRows = 5;
+        await _tab.RunAsync();
+        _tab.CommitEdit(0, 1, "changed");
+        _view.ReloadAnswer = SaveBeforeClose.Save;
+        Editor.Outcome = () =>
+        {
+            _session.TableRows = 7;
+            return new RowSaveOutcome.Saved(1);
+        };
+
+        await _tab.ResizeAsync(2);
+
+        Assert.Equal(2, _tab.Page.Size);
+        Assert.Equal(7, _tab.Page.Total);
     }
 
     [Fact]

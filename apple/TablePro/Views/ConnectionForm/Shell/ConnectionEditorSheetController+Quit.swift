@@ -39,8 +39,9 @@ extension ConnectionEditorSheetController {
                 continue
             }
             guard publishes.unsettledCount == unsettledBefore else { return false }
-            // A sheet already up is a question the person is answering; the quit never asks over it.
-            if let busy = open.first(where: { $0.window?.attachedSheet != nil }) {
+            // A sheet already up is a question the person is answering; the quit never asks over it. A changed profile
+            // is work the editor's own question doesn't cover, so it is saved or dropped first.
+            if let busy = open.first(where: { $0.window?.attachedSheet != nil || $0.hasProfileChanges }) {
                 busy.bringForward()
                 NSSound.beep()
                 return false
@@ -107,7 +108,9 @@ extension ConnectionEditorSheetController {
     }
 
     func requestClose() {
-        if let form {
+        if step == .profile {
+            goBackFromProfile()
+        } else if let form {
             form.requestClose()
         } else {
             end()

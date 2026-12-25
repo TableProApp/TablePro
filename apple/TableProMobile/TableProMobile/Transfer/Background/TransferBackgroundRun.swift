@@ -132,20 +132,14 @@ final class TransferBackgroundRun {
         switch progress.unit {
         case .rows:
             guard let total = progress.totalUnits else {
-                return String(format: String(localized: "%@ rows"), progress.completedUnits.formatted())
+                return CountText.rows(progress.completedUnits)
             }
-            return String(
-                format: String(localized: "%1$@ of %2$@ rows"), progress.completedUnits.formatted(), total.formatted()
-            )
+            return CountText.rows(progress.completedUnits, of: total)
         case .statements:
             guard let total = progress.totalUnits else {
-                return String(format: String(localized: "%@ statements"), progress.completedUnits.formatted())
+                return CountText.statements(progress.completedUnits)
             }
-            return String(
-                format: String(localized: "%1$@ of %2$@ statements"),
-                progress.completedUnits.formatted(),
-                total.formatted()
-            )
+            return CountText.statements(progress.completedUnits, of: total)
         }
     }
 

@@ -62,7 +62,7 @@ final class DataTabGridAdapter: DataGridDataSource, DataGridActions {
     // A cut value holds only its first characters, so a find over it covers part of the page, as over a page of more.
     var gridHasUnloadedRows: Bool {
         guard let tab else { return false }
-        return tab.pagination.hasUnloadedRows(loadedRowCount: gridRows.rows.count) || gridRows.hasUnloadedValues
+        return tab.pagination.hasUnloadedRows(loadedRowCount: gridRows.fetchedRowCount) || gridRows.hasUnloadedValues
     }
 
     var gridHighlightRules: [HighlightRule] {
@@ -244,12 +244,16 @@ final class DataTabGridAdapter: DataGridDataSource, DataGridActions {
 
     func gridColumnMenuItems(for column: DataGridColumn) -> [NSMenuItem] {
         guard gridRows.masks.isMasked(column.dataIndex) else { return [] }
-        let tabId = tabId
-        return [ClosureMenuTarget.item(title: String(localized: "Reveal Masked Values…")) { [weak coordinator] in
-            Task { @MainActor [weak coordinator] in
-                await coordinator?.revealMaskedValues(tabId: tabId)
-            }
+        return [ClosureMenuTarget.item(title: String(localized: "Reveal Masked Values…")) { [weak self] in
+            self?.gridRevealMaskedValues()
         }]
+    }
+
+    func gridRevealMaskedValues() {
+        let tabId = tabId
+        Task { @MainActor [weak coordinator] in
+            await coordinator?.revealMaskedValues(tabId: tabId)
+        }
     }
 
     func gridRowMenuItems(for rowIDs: [RowID], clickedRow: RowID) -> [NSMenuItem] {

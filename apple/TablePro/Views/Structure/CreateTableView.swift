@@ -13,8 +13,6 @@ struct CreateTableView: View {
     @ObservedObject var draft: CreateTableDraft
     let coordinator: MainContentCoordinator?
 
-    @AppStorage(CodeTextSize.key, store: AppStorageEnvironment.shared.defaults) private var ddlFontSize = CodeTextSize.defaultSize
-
     private static let compositionPause: Duration = .milliseconds(150)
 
     var body: some View {
@@ -129,10 +127,17 @@ struct CreateTableView: View {
             if composed.statements.isEmpty {
                 CreateTableSQLPreviewStandIn(content: .message(composed.issues.first?.qualifiedMessage))
             } else {
-                DDLTextView(ddl: composed.preview, fontSize: $ddlFontSize, databaseType: draft.connection.type)
+                CodeViewer(
+                    composed.preview,
+                    databaseType: draft.connection.type,
+                    layout: .source,
+                    accessibilityIdentifier: "create-table-sql"
+                )
             }
         } else if let failure = draft.compositionFailure {
-            CreateTableSQLPreviewStandIn(content: .message(failure))
+            CreateTableSQLPreviewStandIn(content: .failed(failure)) {
+                Task { await draft.recompose() }
+            }
         } else {
             let plan = draft.plan()
             CreateTableSQLPreviewStandIn(
@@ -260,37 +265,40 @@ struct CreateTableIssueList: View {
     }
 }
 
+// Where the statement would be: what the draft still needs, the statement on its way, or why there is none.
 internal struct CreateTableSQLPreviewStandIn: View {
     internal enum Content: Equatable {
         case message(String?)
         case composing
+        case failed(String)
     }
 
     internal let content: Content
+    internal var onRetry: (@MainActor () -> Void)?
 
     internal var body: some View {
-        stateView
+        StatePane(state)
             .valueStandInBackground()
     }
 
-    @ViewBuilder
-    private var stateView: some View {
+    internal var state: PaneState {
         switch content {
         case .message(let message):
-            VStack(spacing: 8) {
-                Image(systemName: "doc.plaintext")
-                    .font(.largeTitle)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Text(message ?? String(localized: "Add columns to see the CREATE TABLE statement"))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .empty(PaneState.Empty(
+                title: String(localized: "No SQL Yet"),
+                message: message ?? String(localized: "Add columns to see the CREATE TABLE statement"),
+                systemImage: "doc.plaintext"
+            ))
         case .composing:
-            ProgressView()
-                .controlSize(.small)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .loading(PaneState.Loading(title: String(localized: "Preparing the SQL…")))
+        case .failed(let message):
+            .failed(PaneState.Failure(
+                title: String(localized: "Couldn't Preview the SQL"),
+                message: message,
+                primary: onRetry.map {
+                    PaneAction(String(localized: "Try Again"), identifier: "create-table-sql-retry", perform: $0)
+                }
+            ))
         }
     }
 }

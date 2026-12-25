@@ -1,11 +1,14 @@
 public enum KafkaRecordOrdering {
     // Each partition keeps its offset order, so producer-set times out of order cannot move a record onto another page.
+    // A page read back from the end shows its oldest record first, or with `inReadOrder` its newest, so a page cut at a
+    // byte limit keeps the records nearest the end it reads from.
     public static func page(
         _ records: [KafkaRecord],
         skip: Int,
         limit: Int,
         readsBackward: Bool,
-        isIncomplete: Bool = false
+        isIncomplete: Bool = false,
+        inReadOrder: Bool = false
     ) -> [KafkaRecord] {
         // A full page offers the next one, which would pass over what this one is missing.
         let room = isIncomplete ? limit - 1 : limit
@@ -14,7 +17,7 @@ public enum KafkaRecordOrdering {
         let (wanted, overflows) = dropped.addingReportingOverflow(room)
         let merged = merge(records, taking: overflows ? .max : wanted, fromNewest: readsBackward)
         let page = merged.dropFirst(dropped)
-        return readsBackward ? page.reversed() : Array(page)
+        return readsBackward && !inReadOrder ? page.reversed() : Array(page)
     }
 
     // The first `count` records of the merge, newest first when reading back.

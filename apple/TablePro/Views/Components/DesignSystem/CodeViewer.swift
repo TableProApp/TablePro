@@ -1,9 +1,9 @@
 import SwiftUI
 
-// Read-only code in the editor's grammar and theme (editor.md, A static code view highlights like the editor).
+// Read-only code in the editor's grammar and theme (theme.md, The editor).
 // The text view's own selection serves Edit > Copy and Select All, and AppKit's find bar serves Edit > Find,
 // so the viewer carries no buttons of its own (CC-8). A pane that shows an object's source registers it as
-// `ShownCode`, which File > Save As and File > Open in New Query Tab read.
+// `ShownCode`, which File > Save As and File > Open in New Tab read.
 struct CodeViewer: View {
     enum Layout: Equatable {
         // A statement under a form: wraps, grows with its text up to the line count, then scrolls.

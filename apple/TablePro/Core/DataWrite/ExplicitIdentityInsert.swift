@@ -124,11 +124,19 @@ enum ExplicitIdentityInsert: Equatable {
         return parts
     }
 
-    // For a table the app is about to create. The other drivers write an auto-increment column that takes a value.
+    // For a table the app is about to create. PostgreSQL writes an ALWAYS identity as read and a serial otherwise, and
+    // a serial before PostgreSQL 10, which refuses OVERRIDING; the other drivers write an auto-increment column that
+    // takes a value. `serverVersion` is the driver's, "9.6.24" or "18.7".
     static func alwaysGenerated(
         creating columns: [EditableColumnDefinition],
-        on databaseType: DatabaseType
+        on databaseType: DatabaseType,
+        serverVersion: String? = nil
     ) -> Set<String> {
+        if style(for: databaseType) == .overridingSystemValue {
+            let major = serverVersion.flatMap { Int($0.prefix { $0.isNumber }) }
+            if let major, major < 10 { return [] }
+            return Set(columns.filter { $0.identity?.kind == .always }.map(\.name))
+        }
         guard [.mssql, .dameng, .teradata].contains(databaseType) else { return [] }
         return Set(columns.filter(\.autoIncrement).map(\.name))
     }

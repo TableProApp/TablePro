@@ -203,16 +203,31 @@ final class Neo4jPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     ) async throws -> PluginQueryResult {
         let started = Date()
         let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
-        let result = try await requireConnection().run(
-            request(Self.trimmed(query), parameters: Self.boltParameters(parameters), readOnly: Self.readsOnly(query, context)),
-            pull: cap.map { Int64($0) + 1 } ?? -1,
-            interruptible: true
+        let statement = request(
+            Self.trimmed(query), parameters: Self.boltParameters(parameters), readOnly: Self.readsOnly(query, context)
         )
-        var records = result.records
-        var isTruncated = result.hasMore
-        if let cap, records.count > cap {
-            records.removeLast(records.count - cap)
-            isTruncated = true
+        let result: BoltResult
+        var records: [[PackStreamValue]]
+        var isTruncated: Bool
+        if let byteLimit = context.resultByteLimit {
+            let window = Neo4jRecordWindow(
+                rowCap: cap,
+                pageCeiling: Int(Self.streamBatchSize),
+                browseKind: Neo4jCypher.browseKind(of: query),
+                budget: PluginReadBudget(byteLimit: byteLimit)
+            )
+            let read = try await requireConnection().run(statement, into: window, interruptible: true)
+            result = read.result
+            records = read.window.records
+            isTruncated = read.window.isFull
+        } else {
+            result = try await requireConnection().run(statement, pull: cap.map { Int64($0) + 1 } ?? -1, interruptible: true)
+            records = result.records
+            isTruncated = result.hasMore
+            if let cap, records.count > cap {
+                records.removeLast(records.count - cap)
+                isTruncated = true
+            }
         }
         let table = resultTable(query: query, keys: result.keys, records: records)
         let counts = Neo4jUpdateCounts(summary: result.summary)
@@ -348,3 +363,5 @@ final class Neo4jPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         lock.withLock { propertyCache[Self.cacheKey(kind, name)] = keys }
     }
 }
+
+extension PluginReadBudget: @retroactive Neo4jReadBudget {}

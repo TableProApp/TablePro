@@ -75,6 +75,12 @@ nonisolated extension OraclePluginDriver: PluginPrincipalManagement {
         try await names(OraclePrincipalQueries.currentUser).first.map { PluginPrincipalRef(name: $0) }
     }
 
+    func principalDatabase() async throws -> String? {
+        let release = try serverRelease()
+        guard let query = OraclePrincipalQueries.containerName(release: release) else { return nil }
+        return try await names(query).first
+    }
+
     // MARK: - Statements
 
     func generateCreatePrincipalSQL(definition: PluginPrincipalDefinition) -> [String]? {

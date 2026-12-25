@@ -39,7 +39,7 @@ The crates.io `libghostty-vt-sys` clones a pre-1.0 commit in its build script. L
   - Unix: pty-process 0.5.4, from `command`. The child starts with an empty signal mask and the job signals at their defaults. On Linux, inherited descriptors are marked close-on-exec.
   - Windows: a ConPTY spawn of our own, since std cannot give a child the pseudo console attribute. `CreateProcessW` is called only in `pty/windows.rs`, and the child runs in a kill-on-close job. `conpty.dll` loads by absolute path, and only when `OpenConsole.exe` sits beside it; otherwise kernel32's functions run. The flags are 0.
   - Close sends SIGHUP and SIGCONT to the group, waits 2 s, then sends SIGKILL. The leader is reaped under a lock, so no signal reaches a reused pid. Windows closes the pseudo console on a worker thread, then ends the job.
-  - Clippy bans `pty_process`'s `Command::new`. `check-rust-process-launches.py` allows `CreateProcess*` only in that file and skips a crate's `build.rs`, which runs in Cargo's environment.
+  - Clippy bans `pty_process`'s `Command::new`.
 
 ## Rationale
 

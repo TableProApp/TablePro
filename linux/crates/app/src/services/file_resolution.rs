@@ -39,7 +39,7 @@ pub enum FileTarget {
 /// A file the user opened and what it resolved to.
 #[derive(Debug)]
 pub struct ResolvedFile {
-    /// The URI it arrived as, for a Retry to resolve again.
+    /// The URI it arrived as, for a Try Again to resolve again.
     pub uri: String,
     pub target: Result<FileTarget, FileResolveError>,
 }

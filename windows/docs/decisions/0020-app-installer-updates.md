@@ -1,6 +1,6 @@
 # 0020: Updates through App Installer files, a beta channel, and the app's own check
 
-- **Status**: Accepted; amends 0005
+- **Status**: Accepted; amends 0005; Store installs amended by [0061](0061-the-store-updates-a-store-install.md)
 - **Date**: 2026-11-20
 
 ## Context

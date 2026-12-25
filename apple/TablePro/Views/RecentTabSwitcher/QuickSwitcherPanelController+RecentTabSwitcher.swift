@@ -20,6 +20,7 @@ extension QuickSwitcherPanelController: RecentTabSwitcherPresenting {
         present(
             RecentTabSwitcherView(model: model),
             over: window,
+            title: String(localized: "Recent Tabs"),
             identity: Self.recentTabSwitcherIdentity,
             focus: .passive,
             accessibilityIdentifier: Self.recentTabSwitcherAccessibilityIdentifier,

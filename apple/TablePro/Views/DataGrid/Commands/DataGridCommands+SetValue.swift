@@ -140,8 +140,8 @@ extension DataGridCommands {
 
     static func setCellsToValueImpact(cells: Int, targets: Int) -> String {
         if cells < targets {
-            return String(
-                format: String(localized: "This sets %1$lld of %2$lld cells. The others cannot be edited."),
+            return String.localizedStringWithFormat(
+                String(localized: "This sets %1$lld of %2$lld cells. The others cannot be edited."),
                 Int64(cells),
                 Int64(targets)
             )
@@ -149,7 +149,7 @@ extension DataGridCommands {
         if cells == 1 {
             return String(localized: "This sets 1 cell.")
         }
-        return String(format: String(localized: "This sets %lld cells."), Int64(cells))
+        return String.localizedStringWithFormat(String(localized: "This sets %lld cells."), Int64(cells))
     }
 
     // MARK: - Remove Field

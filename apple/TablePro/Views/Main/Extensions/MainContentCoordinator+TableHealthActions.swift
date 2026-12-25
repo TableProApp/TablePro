@@ -18,13 +18,6 @@ extension MainContentCoordinator {
         return model
     }
 
-    // Every place a Table Health tab goes away comes here, so no report keeps the bulk metadata lane after its tab.
-    func discardTableHealthModels(_ tabIds: [UUID]) {
-        for tabId in tabIds {
-            tableHealthModels.removeValue(forKey: tabId)?.cancel()
-        }
-    }
-
     // A table or schema rename or drop moves or removes history keys while the report on screen still names the
     // old objects: an ignored finding would show again and Ignore would write an id no run reports.
     func refreshTableHealth(inDatabase database: String) {

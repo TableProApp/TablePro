@@ -49,6 +49,7 @@ public sealed class WorkspaceTabs<TItem>
 {
     private readonly IWorkspaceTabsView<TItem> _view;
     private readonly ClosedTabs _closed = new();
+    private bool _closingEach;
     private readonly HashSet<TItem> _closing = [];
 
     public WorkspaceTabs(IWorkspaceTabsView<TItem> view)
@@ -60,7 +61,13 @@ public sealed class WorkspaceTabs<TItem>
     // The user closed the last tab; a window a tab was moved into closes with it.
     public event EventHandler? Emptied;
 
+    // Raised as a close or discard starts and once it ended, a closed tab already out of the strip.
+    public event EventHandler? ClosingChanged;
+
     public int ClosedCount => _closed.Count;
+
+    // A tab leaving the window meanwhile could leave it empty with no replacement, or take content the close disposes.
+    public bool IsClosing => _closing.Count > 0;
 
     // A second request while the first is closing the tab, or asking about its transaction, does nothing.
     public async Task CloseAsync(TItem item)
@@ -71,24 +78,27 @@ public sealed class WorkspaceTabs<TItem>
             return;
         }
 
+        var removed = false;
         try
         {
+            ClosingChanged?.Invoke(this, EventArgs.Empty);
             if (_view.ContentOf(item) is { } content)
             {
+                // The question names the tab, so it shows first; a connection not in front has no window to ask in.
+                if (WorkspaceNotices.Holds(content.Transaction) || content.HasUnsavedChanges)
+                {
+                    _view.SelectTab(item);
+                }
+
                 if (WorkspaceNotices.Holds(content.Transaction)
                     && !await _view.ConfirmCloseHeldAsync(content).ConfigureAwait(true))
                 {
                     return;
                 }
 
-                // The question names the tab, so it shows first.
-                if (content.HasUnsavedChanges)
+                if (content.HasUnsavedChanges && !await content.ConfirmCloseAsync(offerSave: true).ConfigureAwait(true))
                 {
-                    _view.SelectTab(item);
-                    if (!await content.ConfirmCloseAsync(offerSave: true).ConfigureAwait(true))
-                    {
-                        return;
-                    }
+                    return;
                 }
 
                 // A terminal's program ended with it, so there is nothing to reopen.
@@ -99,18 +109,24 @@ public sealed class WorkspaceTabs<TItem>
 
                 await content.CloseAsync().ConfigureAwait(true);
             }
+
+            _view.Remove(item);
+            removed = true;
         }
         finally
         {
             _closing.Remove(item);
-        }
-
-        _view.Remove(item);
-        if (_view.Items.Count == 0)
-        {
-            Emptied?.Invoke(this, EventArgs.Empty);
+            EndClosing(removed);
         }
     }
+
+    public bool HasOthers(TItem item) => OthersOf(item).Count > 0;
+
+    public bool HasToTheRight(TItem item) => ToTheRightOf(item).Count > 0;
+
+    public Task CloseOthersAsync(TItem item) => CloseEachAsync(OthersOf(item), item);
+
+    public Task CloseToTheRightAsync(TItem item) => CloseEachAsync(ToTheRightOf(item), item);
 
     // The table the tab shows was dropped: nothing is asked, since its changes have nowhere to go, and the tab is not
     // kept to reopen.
@@ -122,22 +138,22 @@ public sealed class WorkspaceTabs<TItem>
             return;
         }
 
+        var removed = false;
         try
         {
+            ClosingChanged?.Invoke(this, EventArgs.Empty);
             if (_view.ContentOf(item) is { } content)
             {
                 await content.CloseAsync().ConfigureAwait(true);
             }
+
+            _view.Remove(item);
+            removed = true;
         }
         finally
         {
             _closing.Remove(item);
-        }
-
-        _view.Remove(item);
-        if (_view.Items.Count == 0)
-        {
-            Emptied?.Invoke(this, EventArgs.Empty);
+            EndClosing(removed);
         }
     }
 
@@ -223,6 +239,72 @@ public sealed class WorkspaceTabs<TItem>
         foreach (var tab in _view.Items.Select(_view.ContentOf).OfType<IWorkspaceTab>().ToList())
         {
             await tab.CloseAsync().ConfigureAwait(true);
+        }
+    }
+
+    // One at a time, since each may ask; a tab that stays ends the rest. One already closing, or gone meanwhile, is passed.
+    private async Task CloseEachAsync(List<TItem> items, TItem kept)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        _closingEach = true;
+        _closed.KeepRoomFor(items.Count);
+        try
+        {
+            foreach (var item in items)
+            {
+                // The tab this command keeps was closed meanwhile, so the rest stay.
+                if (!Stays(kept))
+                {
+                    return;
+                }
+
+                if (_closing.Contains(item) || IndexOf(item) < 0)
+                {
+                    continue;
+                }
+
+                await CloseAsync(item).ConfigureAwait(true);
+                if (IndexOf(item) >= 0)
+                {
+                    return;
+                }
+            }
+        }
+        finally
+        {
+            _closed.KeepUsualRoom();
+            _closingEach = false;
+            ClosingChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    // None while another such command runs, whose tabs these are too, nor once the tab they are counted from is closing,
+    // or the close would leave no tab at all.
+    private List<TItem> OthersOf(TItem item) =>
+        !_closingEach && Stays(item) ? [.. _view.Items.Where(other => !ReferenceEquals(other, item))] : [];
+
+    private bool Stays(TItem item) => !_closing.Contains(item) && IndexOf(item) >= 0;
+
+    private List<TItem> ToTheRightOf(TItem item) =>
+        !_closingEach && Stays(item) && IndexOf(item) is var at ? [.. _view.Items.Skip(at + 1)] : [];
+
+    // A window a tab was moved into still closes with its last tab when a listener to the end throws.
+    private void EndClosing(bool removed)
+    {
+        try
+        {
+            ClosingChanged?.Invoke(this, EventArgs.Empty);
+        }
+        finally
+        {
+            if (removed && _view.Items.Count == 0)
+            {
+                Emptied?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 

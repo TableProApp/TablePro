@@ -19,9 +19,8 @@ struct AccountDevicesPage: View {
             switch devices {
             case .loading:
                 ProgressView()
-            case .failed(let message):
-                Text(message)
-                    .foregroundStyle(.secondary)
+            case .failed:
+                EmptyView()
             case .loaded(let devices):
                 Section {
                     ForEach(devices) { device in
@@ -32,6 +31,21 @@ struct AccountDevicesPage: View {
                         Text(failure)
                             .foregroundStyle(.red)
                     }
+                }
+            }
+        }
+        .overlay {
+            if case .failed(let message) = devices {
+                ContentUnavailableView {
+                    Label("Devices Unavailable", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(message)
+                } actions: {
+                    Button("Try Again") {
+                        devices = .loading
+                        Task { await load() }
+                    }
+                    .mainActionButton()
                 }
             }
         }
@@ -60,27 +74,43 @@ struct AccountDevicesPage: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+        .accessibilityElement(children: .combine)
         .swipeActions {
             if !device.isThisDevice {
-                Button(String(localized: "Remove"), role: .destructive) {
-                    pendingRemoval = device
-                }
+                removeButton(device)
             }
+        }
+        .contextMenu {
+            if !device.isThisDevice {
+                removeButton(device, title: String(localized: "Remove…"))
+            }
+        }
+        .accessibilityActions {
+            if !device.isThisDevice {
+                removeButton(device)
+            }
+        }
+    }
+
+    private func removeButton(_ device: AccountDevice, title: String = String(localized: "Remove")) -> some View {
+        Button(title, role: .destructive) {
+            pendingRemoval = device
         }
     }
 
     private func detail(_ device: AccountDevice) -> String {
         let system = AccountCodes.systemName(platform: device.platform, osVersion: device.osVersion)
         guard !device.isThisDevice else {
-            return String(format: String(localized: "%@ · %@"), String(localized: "This Device"), system)
+            return String(format: String(localized: "%1$@, %2$@"), String(localized: "This Device"), system)
         }
         let lastSeen = device.lastSeenAt.formatted(.relative(presentation: .named))
-        return String(format: String(localized: "%@ · Last seen %@"), system, lastSeen)
+        return String(format: String(localized: "%1$@, last seen %2$@"), system, lastSeen)
     }
 
     private func load() async {
         do throws(AccountError) {
             devices = .loaded(try await account.devices())
+            failure = nil
         } catch {
             // A refresh keeps the list it has.
             guard case .loaded = devices else {

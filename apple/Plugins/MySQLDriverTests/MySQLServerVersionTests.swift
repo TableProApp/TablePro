@@ -70,6 +70,21 @@ struct MySQLServerVersionTests {
         #expect(!MySQLServerVersion.hasReadOnlyTransactions(banner: "8.0.33", flavor: .starrocks))
     }
 
+    @Test("Roles start at MySQL 8.0.0 and MariaDB 10.0.5; no other flavor's role tables are read")
+    func roleFloor() {
+        #expect(!MySQLServerVersion.hasRoles(banner: "5.7.44", flavor: .mysql))
+        #expect(MySQLServerVersion.hasRoles(banner: "8.0.0", flavor: .mysql))
+        #expect(MySQLServerVersion.hasRoles(banner: "8.4.11", flavor: .mysql))
+        #expect(!MySQLServerVersion.hasRoles(banner: "10.0.4-MariaDB", flavor: .mariadb))
+        #expect(MySQLServerVersion.hasRoles(banner: "10.0.5-MariaDB", flavor: .mariadb))
+        #expect(MySQLServerVersion.hasRoles(banner: "11.4.13-MariaDB", flavor: .mariadb))
+        #expect(!MySQLServerVersion.hasRoles(banner: nil, flavor: .mysql))
+        #expect(!MySQLServerVersion.hasRoles(banner: "8.0.11-TiDB-v8.5.1", flavor: .tidb(version: nil)))
+        #expect(!MySQLServerVersion.hasRoles(banner: "5.7.25", flavor: .oceanbase(version: nil)))
+        #expect(!MySQLServerVersion.hasRoles(banner: "8.0.0", flavor: .databend))
+        #expect(!MySQLServerVersion.hasRoles(banner: "8.0.33", flavor: .starrocks))
+    }
+
     /// The other direction: a gate that picks legacy syntax has to hear a version before it does,
     /// because the legacy statements are a 1064 on MySQL 8.
     @Test("isKnownBelow answers false for a banner it cannot read")

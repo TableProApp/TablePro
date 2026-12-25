@@ -32,6 +32,10 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
 
     var id: String { rawValue }
 
+    static func choices(offeringRegex: Bool) -> [FilterOperator] {
+        allCases.filter { $0 != .regex || offeringRegex }
+    }
+
     /// Whether this operator requires a value input
     var requiresValue: Bool {
         switch self {
@@ -68,27 +72,29 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    // Words lead, so a reader who knows no SQL can pick one; menus show `symbol` under it.
-    var displayName: String {
+    // The iPhone app shows the same words. Menus show `symbol` under them.
+    var displayName: String { title.text }
+
+    var title: FilterOperatorTitle {
         switch self {
-        case .equal: return String(localized: "equals")
-        case .notEqual: return String(localized: "does not equal")
-        case .contains: return String(localized: "contains")
-        case .notContains: return String(localized: "does not contain")
-        case .startsWith: return String(localized: "starts with")
-        case .endsWith: return String(localized: "ends with")
-        case .greaterThan: return String(localized: "greater than")
-        case .greaterOrEqual: return String(localized: "greater or equal")
-        case .lessThan: return String(localized: "less than")
-        case .lessOrEqual: return String(localized: "less or equal")
-        case .isNull: return String(localized: "has no value (NULL)")
-        case .isNotNull: return String(localized: "has a value")
-        case .isEmpty: return String(localized: "is empty")
-        case .isNotEmpty: return String(localized: "is not empty")
-        case .inList: return String(localized: "in list")
-        case .notInList: return String(localized: "not in list")
-        case .between: return String(localized: "between")
-        case .regex: return String(localized: "matches pattern (regex)")
+        case .equal: .equal
+        case .notEqual: .notEqual
+        case .contains: .contains
+        case .notContains: .notContains
+        case .startsWith: .startsWith
+        case .endsWith: .endsWith
+        case .greaterThan: .greaterThan
+        case .greaterOrEqual: .greaterOrEqual
+        case .lessThan: .lessThan
+        case .lessOrEqual: .lessOrEqual
+        case .isNull: .isNull
+        case .isNotNull: .isNotNull
+        case .isEmpty: .isEmpty
+        case .isNotEmpty: .isNotEmpty
+        case .inList: .inList
+        case .notInList: .notInList
+        case .between: .between
+        case .regex: .regex
         }
     }
 

@@ -28,34 +28,86 @@ impl ConnectionSearch {
     }
 
     /// Whether every word is in the connection's name, where it
-    /// connects, its driver, its group's label or one of its tags' names,
-    /// in any case. `tags` is the list's, to read the names of `saved`'s
-    /// from.
-    pub(crate) fn matches(&self, saved: &SavedConnection, group: Option<&str>, tags: &[ConnectionTag]) -> bool {
-        if self.terms.is_empty() {
-            return true;
-        }
-        let mut fields: Vec<String> = [
-            Some(saved.name.as_str()),
-            Some(saved.host.as_str()),
-            Some(saved.database.as_str()),
-            Some(saved.username.as_str()),
-            Some(saved.driver_id.as_str()),
-            group,
-        ]
-        .into_iter()
-        .flatten()
-        .map(str::to_lowercase)
-        .collect();
-        fields.extend(
-            tags.iter()
-                .filter(|tag| saved.tags.contains(&tag.id))
-                .map(|tag| tag.name.as_str().to_lowercase()),
-        );
-        self.terms
-            .iter()
-            .all(|term| fields.iter().any(|field| field.contains(term.as_str())))
+    /// connects, its driver or that `engine`'s name, its group's label or
+    /// one of its tags' names, in any case. `tags` is the list's, to read
+    /// the names of `saved`'s from.
+    pub(crate) fn matches(
+        &self,
+        saved: &SavedConnection,
+        engine: &str,
+        group: Option<&str>,
+        tags: &[ConnectionTag],
+    ) -> bool {
+        let fields = fields(saved, engine, group, tags);
+        self.terms.iter().all(|term| contained(term, &fields))
     }
+
+    /// `matches`, with a word also found where it abbreviates the name, the
+    /// `engine`'s name or a tag, as "pdb" does "Production DB". A host or a
+    /// path is not read this way: a few letters in order turn up there by
+    /// accident.
+    pub(crate) fn matches_abbreviated(
+        &self,
+        saved: &SavedConnection,
+        engine: &str,
+        group: Option<&str>,
+        tags: &[ConnectionTag],
+    ) -> bool {
+        let fields = fields(saved, engine, group, tags);
+        self.terms.iter().all(|term| {
+            contained(term, &fields)
+                || abbreviates(term, &saved.name)
+                || abbreviates(term, engine)
+                || tags_of(saved, tags).any(|tag| abbreviates(term, tag))
+        })
+    }
+}
+
+fn tags_of<'a>(saved: &'a SavedConnection, tags: &'a [ConnectionTag]) -> impl Iterator<Item = &'a str> {
+    tags.iter()
+        .filter(|tag| saved.tags.contains(&tag.id))
+        .map(|tag| tag.name.as_str())
+}
+
+fn fields(saved: &SavedConnection, engine: &str, group: Option<&str>, tags: &[ConnectionTag]) -> Vec<String> {
+    [
+        Some(saved.name.as_str()),
+        Some(saved.host.as_str()),
+        Some(saved.database.as_str()),
+        Some(saved.username.as_str()),
+        Some(saved.driver_id.as_str()),
+        Some(engine),
+        group,
+    ]
+    .into_iter()
+    .flatten()
+    .chain(tags_of(saved, tags))
+    .map(str::to_lowercase)
+    .collect()
+}
+
+fn contained(term: &str, fields: &[String]) -> bool {
+    fields.iter().any(|field| field.contains(term))
+}
+
+/// Whether `term`, in lower case, starts at the start of a word of `name`
+/// and its other letters follow in order, anywhere after.
+fn abbreviates(term: &str, name: &str) -> bool {
+    let mut wanted = term.chars().peekable();
+    let mut started = false;
+    let mut previous: Option<char> = None;
+    for letter in name.chars() {
+        let starts_word = letter.is_alphanumeric()
+            && previous.is_none_or(|previous| {
+                !previous.is_alphanumeric() || (previous.is_lowercase() && letter.is_uppercase())
+            });
+        previous = Some(letter);
+        if (started || starts_word) && wanted.peek().is_some_and(|next| letter.to_lowercase().eq([*next])) {
+            started = true;
+            wanted.next();
+        }
+    }
+    started && wanted.peek().is_none()
 }
 
 #[cfg(test)]
@@ -72,9 +124,9 @@ mod tests {
         let acme = saved("acme-prod", &[]);
         let path = Some("Clients / Acme");
 
-        assert!(ConnectionSearch::new("acme clients").matches(&acme, path, &[]));
-        assert!(ConnectionSearch::new("clients").matches(&acme, path, &[]));
-        assert!(!ConnectionSearch::new("clients").matches(&acme, None, &[]));
+        assert!(ConnectionSearch::new("acme clients").matches(&acme, "PostgreSQL", path, &[]));
+        assert!(ConnectionSearch::new("clients").matches(&acme, "PostgreSQL", path, &[]));
+        assert!(!ConnectionSearch::new("clients").matches(&acme, "PostgreSQL", None, &[]));
     }
 
     fn tag(name: &str) -> ConnectionTag {
@@ -121,9 +173,9 @@ mod tests {
 
         let search = ConnectionSearch::new("Production");
 
-        assert!(search.matches(&acme, CLIENTS, &tags));
-        assert!(search.matches(&globex, CLIENTS, &tags));
-        assert!(!search.matches(&dev, CLIENTS, &tags));
+        assert!(search.matches(&acme, "PostgreSQL", CLIENTS, &tags));
+        assert!(search.matches(&globex, "PostgreSQL", CLIENTS, &tags));
+        assert!(!search.matches(&dev, "PostgreSQL", CLIENTS, &tags));
     }
 
     #[test]
@@ -131,7 +183,7 @@ mod tests {
         let production = tag("production");
         let untagged = saved("acme", &[]);
 
-        assert!(!ConnectionSearch::new("production").matches(&untagged, CLIENTS, &[production]));
+        assert!(!ConnectionSearch::new("production").matches(&untagged, "PostgreSQL", CLIENTS, &[production]));
     }
 
     #[test]
@@ -144,13 +196,14 @@ mod tests {
             ("acme production", true),
             ("ORDERS deploy", true),
             ("clients postgres", true),
+            ("PostgreSQL", true),
             ("db.acme", true),
             ("acme staging", false),
             ("", true),
             ("   ", true),
         ] {
             assert_eq!(
-                ConnectionSearch::new(text).matches(&acme, CLIENTS, &tags),
+                ConnectionSearch::new(text).matches(&acme, "PostgreSQL", CLIENTS, &tags),
                 shown,
                 "{text:?}"
             );
@@ -159,5 +212,43 @@ mod tests {
         assert!(ConnectionSearch::new("SALES db").matches_name("sales.db"));
         assert!(!ConnectionSearch::new("sales crm").matches_name("sales.db"));
         assert_eq!(ConnectionSearch::new("a  B"), ConnectionSearch::new("A b"));
+    }
+
+    #[test]
+    fn a_word_abbreviates_a_name_an_engine_or_a_tag() {
+        let production = tag("production");
+        let tags = [production.clone()];
+        let database = saved("Orders DB", &[&production]);
+        let path = Some("Clients / Acme");
+
+        for (text, shown) in [
+            ("odb", true),
+            ("pg", true),
+            ("psql", true),
+            ("prdn", true),
+            ("clients odb", true),
+            ("orders", true),
+            ("rdb", false),
+            ("bdo", false),
+            ("clt", false),
+            ("dae", false),
+            ("dpy", false),
+            ("odb staging", false),
+        ] {
+            assert_eq!(
+                ConnectionSearch::new(text).matches_abbreviated(&database, "PostgreSQL", path, &tags),
+                shown,
+                "{text:?}"
+            );
+        }
+        assert!(!ConnectionSearch::new("odb").matches(&database, "PostgreSQL", path, &tags));
+        assert!(!ConnectionSearch::new("odb").matches_name("Orders DB"));
+    }
+
+    #[test]
+    fn a_capital_after_a_small_letter_starts_a_word() {
+        assert!(abbreviates("hs", "ClickHouse"));
+        assert!(!abbreviates("hs", "clickhouse"));
+        assert!(!abbreviates("", "ClickHouse"));
     }
 }

@@ -18,3 +18,7 @@ public struct PluginServerOutput: Sendable, Equatable {
         lines.isEmpty && !isTruncated
     }
 }
+
+public extension PluginDatabaseDriver {
+    func fetchServerOutput() async throws -> PluginServerOutput { .none }
+}

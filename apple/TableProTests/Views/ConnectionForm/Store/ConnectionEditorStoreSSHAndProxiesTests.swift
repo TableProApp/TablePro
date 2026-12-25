@@ -108,4 +108,35 @@ struct ConnectionEditorStoreSSHAndProxiesTests {
             #expect(flagged == (store.missingJumpHostField(hop.id) != nil), "\(hop.host)")
         }
     }
+
+    @Test("Focusing a hop selects it, so its fields are there for the keyboard and the pane's scroll")
+    func focusSelectsTheHop() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let store = fixture.makeStore(.new(type: .postgresql, parsedURL: nil))
+        store.selectTransport(.ssh)
+        let first = store.addJumpHost()
+        let second = store.addJumpHost()
+
+        store.focus(facet: .sshAndProxies, row: .builtIn(.jumpHost(second)))
+        #expect(store.selectedJumpHosts == [second])
+
+        store.focus(facet: .sshAndProxies, row: .builtIn(.sshHost))
+        #expect(store.selectedJumpHosts == [second])
+        store.focus(facet: .sshAndProxies, row: .builtIn(.jumpHost(first)))
+        #expect(store.selectedJumpHosts == [first])
+    }
+
+    @Test("The hops move and go as the list reports them")
+    func hopsMoveAndGo() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let store = fixture.makeStore(.new(type: .postgresql, parsedURL: nil))
+        store.selectTransport(.ssh)
+        let ids = (0..<3).map { _ in store.addJumpHost() }
+
+        store.moveJumpHosts(fromOffsets: IndexSet(integer: 2), toOffset: 0)
+        #expect(store.draft.ssh.jumpHosts.map(\.id) == [ids[2], ids[0], ids[1]])
+
+        store.removeJumpHosts([ids[2], ids[1]])
+        #expect(store.draft.ssh.jumpHosts.map(\.id) == [ids[0]])
+    }
 }

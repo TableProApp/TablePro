@@ -8,10 +8,10 @@ import Testing
 /// retarget clears the tab's last run.
 @MainActor
 struct TableLoadConfirmationTests {
-    /// A retarget raises the loading flag before the load asks. Cancel used to leave it up, so the
+    /// A retarget raises the loading flag before the load asks. A refusal used to leave it up, so the
     /// status bar read Loading over the error with its pagination disabled.
-    @Test("Cancelling the confirmation lowers the loading flag and shows why")
-    func cancelLowersTheLoadingFlag() async {
+    @Test("A refused load lowers the loading flag and shows why")
+    func refusalLowersTheLoadingFlag() async {
         let harness = Harness(gate: HeldGate(firstAnswer: .denied(reason: "Cancelled")))
         defer { harness.tearDown() }
         let tabId = harness.addTableTab("users")
@@ -22,8 +22,31 @@ struct TableLoadConfirmationTests {
 
         let tab = harness.coordinator.tabManager.tabs.first { $0.id == tabId }
         #expect(tab?.execution.errorMessage == "Cancelled")
+        #expect(tab?.execution.errorOrigin == .tableLoad)
+        #expect(tab?.execution.isLoadDeclined == false)
         #expect(tab?.pagination.isLoading == false)
         #expect(harness.driver.sentStatements.isEmpty)
+    }
+
+    @Test("The user's own Cancel is no failure, and the tab waits for Load Table instead of asking again")
+    func userCancelDeclinesTheLoad() async {
+        let harness = Harness(gate: HeldGate(firstAnswer: .denied(reason: "Cancelled", cause: .cancelledByUser)))
+        defer { harness.tearDown() }
+        let tabId = harness.addTableTab("users")
+
+        let confirmation = harness.coordinator.executeTableTabQueryDirectly(onTab: tabId, viewport: .firstRow)
+        await harness.gate.release()
+        await confirmation?.value
+
+        let tab = harness.coordinator.tabManager.tabs.first { $0.id == tabId }
+        #expect(tab?.execution.errorMessage == nil)
+        #expect(tab?.execution.isLoadDeclined == true)
+        #expect(tab?.pagination.isLoading == false)
+        #expect(harness.driver.sentStatements.isEmpty)
+        #expect(tab.map(harness.coordinator.canAutoLoadTableTab) == false)
+
+        harness.coordinator.loadDeclinedTable(tabId: tabId)
+        #expect(harness.coordinator.tableLoadTasks[tabId] != nil)
     }
 
     /// The sheet holds the window, but a link or an agent can select another table under it. The

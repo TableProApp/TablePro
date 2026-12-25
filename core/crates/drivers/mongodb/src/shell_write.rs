@@ -101,6 +101,10 @@ fn update_call(args: &Args<'_>, name: String) -> Result<(Document, Reply), Drive
     check_update(args.method, &update, multi)?;
     let mut statement = doc! { "q": args.document(0)?, "u": update, "multi": multi };
     copy_options(&options, &mut statement);
+    // The server refuses a sort beside `multi`, where the order changes nothing.
+    if let Some(sort) = options.get("sort").filter(|_| !multi) {
+        statement.insert("sort", sort.clone());
+    }
     let mut command = doc! { "update": name, "updates": [statement] };
     copy_command_options(&options, &mut command);
     Ok((command, Reply::Write(WriteKind::Update)))
@@ -172,7 +176,11 @@ fn index_call(args: &Args<'_>, name: String) -> Result<(Document, Reply), Driver
             None => return Err(shape(method, 0, "the index's name or key")),
         },
         "dropIndexes" => {
-            let index = args.arg(0)?.unwrap_or_else(|| Bson::String("*".to_owned()));
+            let index = match (method.arg(0), args.arg(0)?) {
+                (None, _) => Bson::String("*".to_owned()),
+                (Some(_), Some(index)) => index,
+                (Some(_), None) => return Err(shape(method, 0, "the names or keys of the indexes")),
+            };
             doc! { "dropIndexes": name, "index": index }
         }
         _ => {
@@ -376,6 +384,8 @@ mod tests {
         assert!(refused("db.users.replaceOne({_id: 1}, {$set: {a: 1}})"));
         assert!(refused("db.users.update({}, {name: 'Ann'}, {multi: true})"));
         assert!(refused("db.users.dropIndex()"));
+        assert!(refused("db.users.dropIndexes(null)"));
+        assert!(!refused("db.users.dropIndexes()"));
         assert!(refused("db.users.findOneAndUpdate({_id: 1}, {name: 'Ann'})"));
         assert!(refused("db.users.findOneAndReplace({_id: 1}, {$set: {a: 1}})"));
         assert!(!refused("db.users.findOneAndUpdate({_id: 1}, {$inc: {n: 1}})"));
@@ -386,6 +396,27 @@ mod tests {
         assert!(!refused("db.users.replaceOne({_id: 1}, {})"));
         assert!(refused("db.users.updateOne({_id: 1}, {})"));
         assert!(!refused("db.users.update({_id: 1}, {name: 'Ann'})"));
+    }
+
+    #[test]
+    fn a_sort_picks_the_document_a_single_update_writes() {
+        let statement = |text: &str| {
+            let Plan::Command { command, .. } = planned(text) else {
+                panic!("{text} is not a command");
+            };
+            let updates = command.get_array("updates").expect("updates");
+            updates[0].as_document().expect("a document").clone()
+        };
+
+        let sort = doc! { "priority": -1_i32, "createdAt": 1_i32 };
+        for text in [
+            "db.jobs.updateOne({}, {$set: {a: 1}}, {sort: {priority: -1, createdAt: 1}})",
+            "db.jobs.replaceOne({}, {a: 1}, {sort: {priority: -1, createdAt: 1}})",
+        ] {
+            assert_eq!(statement(text).get_document("sort").ok(), Some(&sort), "{text}");
+        }
+        let many = statement("db.jobs.updateMany({}, {$set: {a: 1}}, {sort: {priority: -1}})");
+        assert!(!many.contains_key("sort"));
     }
 
     #[test]

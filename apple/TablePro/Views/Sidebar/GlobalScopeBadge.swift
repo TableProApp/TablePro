@@ -13,7 +13,7 @@ internal struct GlobalScopeBadge: View {
     internal var body: some View {
         Image(systemName: "globe")
             .font(.caption2)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
             .accessibilityHidden(true)
     }
 }

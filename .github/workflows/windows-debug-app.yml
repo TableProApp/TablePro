@@ -1,7 +1,7 @@
 name: Windows Debug app
 
-# Dispatch only: the app in Debug, to copy to a Windows machine and run against a development server (windows/AGENTS.md,
-# Commands). It trusts development servers and keys, so it is never published.
+# Dispatch only: the app in Debug, to copy to a Windows machine and run against a development server (windows/CONTRIBUTING.md,
+# Without a build machine). It trusts development servers and keys, so it is never published.
 on:
   workflow_dispatch:
     inputs:

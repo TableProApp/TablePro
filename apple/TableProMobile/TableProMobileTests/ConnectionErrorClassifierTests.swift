@@ -1,4 +1,5 @@
 import Foundation
+import TableProCoreTypes
 import TableProDatabase
 @testable import TableProMobile
 import TableProPluginKit
@@ -16,7 +17,50 @@ struct ConnectionErrorClassifierTests {
         #expect(error.category == .system)
         #expect(error.title == String(localized: "Still Closing"))
         #expect(error.message == String(localized: "The previous session has not finished closing."))
-        #expect(error.recovery == String(localized: "Tap Retry in a moment."))
+        #expect(error.recovery == String(localized: "Try again in a moment."))
+    }
+
+    @Test(
+        "An error no rule names says what was being done",
+        arguments: [
+            ("testConnection", String(localized: "Couldn't Connect")),
+            ("insertRow", String(localized: "Couldn't Add the Row")),
+            ("saveChanges", String(localized: "Couldn't Save the Row")),
+            ("deleteRow", String(localized: "Couldn't Delete the Row")),
+            ("somethingNew", String(localized: "Couldn't Complete the Action"))
+        ]
+    )
+    func unnamedErrorSaysWhatFailed(operation: String, title: String) {
+        let error = ErrorClassifier.classify(UnnamedFailure(), context: ErrorContext(operation: operation))
+
+        #expect(error.category == .system)
+        #expect(error.title == title)
+        #expect(error.message == "Out of memory")
+    }
+
+    @Test("A database the server doesn't have is a failed connection, not a missing table", arguments: [
+        "connect", "reconnect", "testConnection"
+    ])
+    func missingDatabaseIsAFailedConnection(operation: String) {
+        let refusal = PostgreSQLError.connectionFailed("FATAL:  database \"shop\" does not exist\n")
+        let refused = ErrorClassifier.classify(refusal, context: ErrorContext(operation: operation, databaseType: .postgresql))
+        let queried = ErrorClassifier.classify(refusal, context: ErrorContext(operation: "executeQuery"))
+
+        #expect(refused.title == String(localized: "Couldn't Connect"))
+        #expect(refused.recovery == nil)
+        #expect(refused.message == "PostgreSQL connection failed: FATAL:  database \"shop\" does not exist")
+        #expect(queried.category == .query)
+    }
+
+    @Test("A server's message shows without the line breaks and tabs a terminal needs")
+    func serverMessageIsLaidOutForTheScreen() {
+        let refusal = PostgreSQLError.connectionFailed("Connection refused\n\tIs the server running on that host?\n")
+
+        #expect(refusal.localizedDescription == "PostgreSQL connection failed: Connection refused\nIs the server running on that host?")
+    }
+
+    private struct UnnamedFailure: LocalizedError {
+        var errorDescription: String? { "Out of memory" }
     }
 
     @Test("SSH being unavailable is a configuration problem, not a tunnel that failed")
@@ -84,7 +128,7 @@ struct ConnectionErrorClassifierTests {
     }
 
     @Test(
-        "A refusal from the device offers no Retry",
+        "A refusal from the device offers no Try Again",
         arguments: [ConnectionError.driverNotFound("MongoDB"), .localSocketNotSupported, .connectionTypeNotSupported("MotherDuck")]
     )
     func refusalCannotRetry(_ refusal: ConnectionError) {
@@ -94,6 +138,49 @@ struct ConnectionErrorClassifierTests {
     @Test("A session that is gone can be retried")
     func notConnectedCanRetry() {
         #expect(ErrorClassifier.connectionFailure(.notConnected).canRetry)
+    }
+
+    // Edit Connection is always there where the caller gives it, since a wrong password fails the same way again.
+    @Test("A failed connect offers Try Again and Edit Connection, and nothing the caller cannot do")
+    func failedConnectOffersEdit() {
+        let refused = ErrorClassifier.classify(
+            RefusedSignIn(), context: ErrorContext(operation: "connect", databaseType: .mysql, host: "db.example.com")
+        )
+
+        #expect(refused.category == .auth)
+        #expect(ErrorRecoveryAction.actions(for: refused, canRetry: true, canEdit: true) == [.retry, .editConnection])
+        #expect(ErrorRecoveryAction.actions(for: refused, canRetry: true, canEdit: false) == [.retry])
+        #expect(ErrorRecoveryAction.actions(for: refused, canRetry: false, canEdit: true) == [.editConnection])
+    }
+
+    @Test("An error the form fixes leads with Edit Connection")
+    func editorErrorLeadsWithEdit() {
+        let error = ErrorClassifier.connectionFailure(.sslModeNotSupported(mode: "Verify CA", typeName: "Redis"))
+
+        #expect(ErrorRecoveryAction.actions(for: error, canRetry: false, canEdit: true) == [.editConnection])
+        let untrusted = ErrorClassifier.tlsFailure(.untrustedCertificate(serverMessage: "self-signed"))
+        #expect(ErrorRecoveryAction.actions(for: untrusted, canRetry: true, canEdit: true) == [.editConnection, .retry])
+    }
+
+    @Test("A dial the Local Network switch refused leads with Open Settings")
+    func blockedLocalNetworkLeadsWithSettings() {
+        let error = ErrorClassifier.classify(
+            LocalNetworkPermissionError.unavailable, context: ErrorContext(operation: "connect", host: "192.168.1.20")
+        )
+
+        #expect(error.localNetwork == .blocked)
+        #expect(ErrorRecoveryAction.actions(for: error, canRetry: true, canEdit: true) == [.openSettings, .editConnection, .retry])
+    }
+
+    @Test("A timeout on a local host may be the Local Network switch, so Open Settings comes last; one elsewhere has none")
+    func localTimeoutOffersSettingsLast() {
+        let local = ErrorClassifier.classify(TimedOut(), context: ErrorContext(operation: "connect", host: "192.168.1.20"))
+        let remote = ErrorClassifier.classify(TimedOut(), context: ErrorContext(operation: "connect", host: "db.example.com"))
+
+        #expect(local.localNetwork == .suspected)
+        #expect(ErrorRecoveryAction.actions(for: local, canRetry: true, canEdit: true) == [.retry, .editConnection, .openSettings])
+        #expect(remote.localNetwork == nil)
+        #expect(ErrorRecoveryAction.actions(for: remote, canRetry: true, canEdit: true) == [.retry, .editConnection])
     }
 
     @Test("A session that is gone is reported with a way back")
@@ -171,4 +258,12 @@ struct ConnectionErrorClassifierTests {
         #expect(classified.opensEditor)
         #expect(classified.message.contains(error.serverMessage))
     }
+}
+
+nonisolated private struct RefusedSignIn: LocalizedError {
+    var errorDescription: String? { "Access denied for user 'app'@'%' (using password: YES)" }
+}
+
+nonisolated private struct TimedOut: LocalizedError {
+    var errorDescription: String? { "Connection timed out" }
 }

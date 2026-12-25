@@ -31,6 +31,12 @@ private struct Editor {
     func close() { controller.close() }
 }
 
+// A recorder the question's own task can write to.
+@MainActor
+private final class DiscardQuestion {
+    var wasAsked = false
+}
+
 @MainActor
 struct ConnectionEditorSheetTests {
     private func postgres(name: String = "Orders") -> DatabaseConnection {
@@ -470,6 +476,92 @@ struct ConnectionEditorSheetTests {
         #expect(!controller.hasEnded)
         #expect(editor.store.draft.type == .postgresql)
         #expect(controller.window?.title == "Orders")
+    }
+
+    // A saved connection with an edited host, on an SSH profile.
+    private func editorOnBastion(_ fixture: ConnectionEditorStoreFixture) throws -> Editor {
+        let bastion = SSHProfile(name: "Bastion", host: "bastion.example.com", username: "ops")
+        #expect(fixture.sshProfiles.addProfile(bastion))
+        let connection = postgres()
+        fixture.seed([connection])
+        let editor = try makeController(fixture, .edit(connectionId: connection.id))
+        editor.store.selectTransport(.ssh)
+        editor.store.selectSSHProfile(bastion.id)
+        editor.store.update { $0.host = "replica.example.com" }
+        return editor
+    }
+
+    @Test("A profile is a page of the sheet, and Back returns to the form with the draft as it was")
+    func profileIsAPage() async throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let editor = try editorOnBastion(fixture)
+        defer { editor.close() }
+        let controller = editor.controller
+        let draft = editor.store.draft
+
+        editor.store.presentSSHProfileEditing()
+
+        try await waitUntil { controller.step == .profile }
+        #expect(controller.container.shown !== editor.content)
+        #expect(controller.window?.attachedSheet == nil)
+        #expect(controller.window?.title == String(localized: "Edit SSH Profile"))
+
+        controller.goBackFromProfile()
+
+        #expect(controller.step == .form)
+        #expect(controller.container.shown === editor.content)
+        #expect(controller.window?.title == "Orders")
+        #expect(editor.store.profilePage == nil)
+        #expect(editor.store.draft == draft)
+        #expect(!controller.hasEnded)
+    }
+
+    @Test("Saving a profile returns to the form")
+    func savedProfileReturnsToTheForm() async throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let editor = try editorOnBastion(fixture)
+        defer { editor.close() }
+        editor.store.presentCredentialProfileCreation()
+        try await waitUntil { editor.controller.step == .profile }
+        let profile = CredentialProfile(name: "Reader", username: "reader", passwordMode: .prompt)
+        #expect(fixture.credentialProfiles.addProfile(profile))
+
+        editor.store.didSaveCredentialProfile(profile)
+
+        try await waitUntil { editor.controller.step == .form }
+        #expect(editor.controller.container.shown === editor.content)
+        #expect(editor.store.draft.credentials.mode == .profile(id: profile.id))
+        #expect(editor.store.draft.host == "replica.example.com")
+    }
+
+    @Test("Cmd+W on a changed profile asks before it drops the changes, and never ends the editor")
+    func changedProfileAsksBeforeBack() async throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let editor = try editorOnBastion(fixture)
+        defer { editor.close() }
+        let controller = editor.controller
+        editor.store.presentSSHProfileCreation()
+        try await waitUntil { controller.step == .profile }
+        controller.updateProfileChanges(true)
+        let question = DiscardQuestion()
+
+        controller.goBackFromProfile { _ in
+            question.wasAsked = true
+            return false
+        }
+        try await waitUntil { question.wasAsked }
+        #expect(controller.step == .profile)
+        #expect(controller.hasProfileChanges)
+
+        controller.goBackFromProfile { _ in true }
+        try await waitUntil { controller.step == .form }
+        #expect(!controller.hasProfileChanges)
+
+        editor.store.presentSSHProfileCreation()
+        try await waitUntil { controller.step == .profile }
+        controller.requestClose()
+        #expect(controller.step == .form)
+        #expect(!controller.hasEnded)
     }
 
     @Test("Duplicate ends this editor first, so the copy's editor can take the sheet")

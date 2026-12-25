@@ -16,7 +16,7 @@ private final class MountedStructureList {
     let controller: DataGridViewController
     let list: StructureListGridModel<String>
 
-    init(columns: [String], rows: [StructureListRow<String>]) {
+    init(columns: [String], rows: [StructureListRow<String>], checkboxColumns: Set<Int> = []) {
         list = StructureListGridModel<String>()
         list.load(
             columns: columns,
@@ -24,7 +24,8 @@ private final class MountedStructureList {
             defaultWidths: Array(repeating: 100, count: columns.count),
             minimumWidths: [],
             databaseType: .mysql,
-            sortState: nil
+            sortState: nil,
+            checkboxColumns: checkboxColumns
         )
         controller = DataGridViewController(model: list.model)
         window = NSWindow(
@@ -105,7 +106,7 @@ struct StructureListGridAccessibilityTests {
         #expect(try grid.spoken(row: 0, dataColumn: TriggerListColumns.nameColumn) == "trg_on")
     }
 
-    @Test("The Active column draws YES and NO and reads Active and Inactive")
+    @Test("The Active column is a checkbox that reads Active and Inactive")
     func partActiveIsSpoken() throws {
         DataGridAccessibility.isActive = true
         defer { DataGridAccessibility.isActive = false }
@@ -116,13 +117,22 @@ struct StructureListGridAccessibilityTests {
             )
         }
         let rows = parts.map(StoragePartsView.gridRow(for:))
-        let grid = MountedStructureList(columns: StoragePartsView.columnTitles, rows: rows)
-        defer { grid.tearDown() }
         let active = StoragePartsView.activeColumn
+        let grid = MountedStructureList(
+            columns: StoragePartsView.columnTitles, rows: rows, checkboxColumns: [active]
+        )
+        defer { grid.tearDown() }
 
-        #expect(grid.drawn(row: 0, dataColumn: active) == "YES")
-        #expect(try grid.spoken(row: 0, dataColumn: active) == String(localized: "Active"))
-        #expect(try grid.spoken(row: 1, dataColumn: active) == String(localized: "Inactive"))
+        #expect(grid.drawn(row: 0, dataColumn: active)?.isEmpty == true)
+        for (row, isActive) in [true, false].enumerated() {
+            let cell = try grid.cell(row: row, dataColumn: active)
+            #expect(cell.accessibilityRole() == .checkBox)
+            #expect(cell.accessibilityValue() as? NSNumber == NSNumber(value: isActive))
+            #expect(cell.accessibilityLabel() == String(
+                format: String(localized: "Row %d, column %d: %@"),
+                row + 1, active + 1, isActive ? String(localized: "Active") : String(localized: "Inactive")
+            ))
+        }
         #expect(try grid.spoken(row: 0, dataColumn: 0) == "202601")
     }
 

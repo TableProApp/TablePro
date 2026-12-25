@@ -36,11 +36,13 @@ struct TabRun {
             tab.execution.errorMessage = nil
             tab.execution.readOnlyRefusal = nil
             tab.execution.settingOffer = nil
+            tab.execution.isLoadDeclined = false
         }
         guard let scope = coordinator.scope(for: tab) else {
             guard coordinator.tabExecution.settle(claim) else { return nil }
             coordinator.tabManager.mutate(tabId: tabId) { tab in
                 tab.execution.errorMessage = String(localized: "Not connected to database")
+                tab.execution.errorOrigin = tab.tabType == .table ? .tableLoad : .statement(nil)
                 tab.pagination.isLoading = false
             }
             return nil

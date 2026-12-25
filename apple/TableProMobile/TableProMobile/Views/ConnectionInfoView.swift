@@ -18,9 +18,6 @@ struct ConnectionInfoView: View {
                 } label: {
                     HStack(spacing: 8) {
                         DatabaseIconView(type: connection.type, iconName: connection.iconName, size: 18)
-                            .frame(width: 28, height: 28)
-                            .background(DatabaseIconView.color(for: connection.type).opacity(0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
                             .accessibilityHidden(true)
                         Text("Name")
                     }
@@ -85,8 +82,8 @@ struct ConnectionInfoView: View {
             if !activeDatabaseLabel.isEmpty {
                 LabeledContent(
                     coordinator.activeDatabase.isEmpty
-                        ? String(localized: "Default DB")
-                        : String(localized: "Active DB"),
+                        ? String(localized: "Default Database")
+                        : String(localized: "Active Database"),
                     value: activeDatabaseLabel
                 )
             }
@@ -129,7 +126,7 @@ struct ConnectionInfoView: View {
                     .textSelection(.enabled)
             }
             LabeledContent("SSH Username", value: ssh.username)
-            LabeledContent("Auth", value: authLabel(ssh.authMethod.onDevice))
+            LabeledContent("Authentication", value: authLabel(ssh.authMethod.onDevice))
         }
     }
 
@@ -167,12 +164,12 @@ struct ConnectionInfoView: View {
     @ViewBuilder
     private var statsSection: some View {
         Section("Stats") {
-            LabeledContent("Tables", value: "\(coordinator.tables.count)")
+            LabeledContent(coordinator.objectNoun.plural, value: coordinator.tables.count.formatted())
             if coordinator.supportsDatabaseSwitching, !coordinator.databases.isEmpty {
-                LabeledContent("Databases", value: "\(coordinator.databases.count)")
+                LabeledContent("Databases", value: coordinator.databases.count.formatted())
             }
             if coordinator.supportsSchemas, !coordinator.schemas.isEmpty {
-                LabeledContent("Schemas", value: "\(coordinator.schemas.count)")
+                LabeledContent("Schemas", value: coordinator.schemas.count.formatted())
             }
             statusRow
         }

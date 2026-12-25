@@ -1,8 +1,52 @@
+import AppKit
 import SwiftUI
 
 // Fixed, not grown from content: the picker, a headline and the menu differ in height, and the header jumped with the surface.
 internal enum TrailingPaneHeaderMetrics {
-    internal static let height: CGFloat = 30
+    // The split item's accessory adds 10 pt beside this and 9 above and below, which lands on `InspectorMetrics.horizontalInset`.
+    internal static let rowHeight: CGFloat = 24
+    internal static let stackedPadding = EdgeInsets(
+        top: 3,
+        leading: InspectorMetrics.horizontalInset,
+        bottom: 3,
+        trailing: InspectorMetrics.horizontalInset
+    )
+    private static let lineHeight: CGFloat = 1
+
+    internal static func height(isStacked: Bool = SplitItemTopBar.stacksBar) -> CGFloat {
+        isStacked ? stackedPadding.top + rowHeight + stackedPadding.bottom + lineHeight : rowHeight
+    }
+}
+
+// The trailing pane's top bar: one per window, showing the header of the surface the pane shows.
+@MainActor
+internal final class TrailingPaneBarController: NSViewController {
+    private let paneHost = WorkspacePaneHost()
+
+    override internal func loadView() {
+        let bar = NSView()
+        view = bar
+        addChild(paneHost)
+        let hosted = paneHost.view
+        hosted.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(hosted)
+        NSLayoutConstraint.activate([
+            bar.heightAnchor.constraint(equalToConstant: TrailingPaneHeaderMetrics.height()),
+            hosted.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            hosted.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            hosted.topAnchor.constraint(equalTo: bar.topAnchor),
+            hosted.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+        ])
+    }
+
+    internal var shown: NSViewController? {
+        paneHost.shown
+    }
+
+    internal func show(_ header: NSViewController?) {
+        _ = view
+        paneHost.show(header)
+    }
 }
 
 // `TrailingPaneHeaderModel` decides the picker, title and menu, so the two surfaces cannot draw it two ways.
@@ -10,7 +54,9 @@ internal struct TrailingPaneHeaderView<MenuSectionContent: View>: View {
     private let surface: TrailingPaneSurface
     private let paneState: TrailingPaneState?
     private let inspectorRendering: InspectorViewMode?
+    private let showsQueryPlan: Bool
     private let hasContent: Bool
+    private let isStacked: Bool
     private let menuSection: (TrailingPaneMenuSection) -> MenuSectionContent
 
     // Live: turning the assistant off changes nothing the pane's render key holds.
@@ -21,13 +67,17 @@ internal struct TrailingPaneHeaderView<MenuSectionContent: View>: View {
         surface: TrailingPaneSurface,
         paneState: TrailingPaneState?,
         inspectorRendering: InspectorViewMode? = nil,
+        showsQueryPlan: Bool = false,
         hasContent: Bool = true,
+        isStacked: Bool = SplitItemTopBar.stacksBar,
         @ViewBuilder menuSection: @escaping (TrailingPaneMenuSection) -> MenuSectionContent
     ) {
         self.surface = surface
         self.paneState = paneState
         self.inspectorRendering = inspectorRendering
+        self.showsQueryPlan = showsQueryPlan
         self.hasContent = hasContent
+        self.isStacked = isStacked
         self.menuSection = menuSection
     }
 
@@ -36,6 +86,7 @@ internal struct TrailingPaneHeaderView<MenuSectionContent: View>: View {
             surface: surface,
             isAIEnabled: aiSettings.value.enabled,
             inspectorRendering: inspectorRendering,
+            showsQueryPlan: showsQueryPlan,
             hasContent: hasContent
         )
     }
@@ -50,10 +101,13 @@ internal struct TrailingPaneHeaderView<MenuSectionContent: View>: View {
                     menu(model)
                 }
             }
-            .padding(.horizontal, InspectorMetrics.horizontalInset)
-            .frame(height: TrailingPaneHeaderMetrics.height)
-            Divider()
+            .frame(height: TrailingPaneHeaderMetrics.rowHeight)
+            .padding(isStacked ? TrailingPaneHeaderMetrics.stackedPadding : EdgeInsets())
+            if isStacked {
+                Divider()
+            }
         }
+        .frame(height: TrailingPaneHeaderMetrics.height(isStacked: isStacked))
     }
 
     @ViewBuilder

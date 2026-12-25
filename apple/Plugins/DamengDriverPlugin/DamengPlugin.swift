@@ -3,6 +3,7 @@ import Foundation
 import os
 import TableProDamengCore
 import TableProPluginKit
+import TableProSQLGrammar
 import TableProSQLQuoting
 
 final class DamengPlugin: NSObject, TableProPlugin, DriverPlugin {
@@ -137,6 +138,8 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         // GTT rows, session settings and package state live only in the session, so once anything but a read ran, a
         // read replayed on a rebuilt session could answer differently.
         var ranBeyondReads = false
+        // A statement may have written rows of a temporary table whose rows last for the session.
+        var holdsSessionRows = false
         var banner: String?
         var serverVersionText: String?
         var serverOutput: [String] = []
@@ -153,6 +156,13 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     let sessionLock = NSLock()
     var sessionState = SessionState()
+    let codeCatalog = SQLSessionCodeCatalogCache()
+    static let codeCatalogQuery = SQLSessionCodeCatalog.query(
+        forDatabaseTypeId: "Dameng", systemSchemas: DamengSystemSchemas.listed
+    )
+    static let codeCatalogMarkerQuery = SQLSessionCodeCatalog.markerQuery(
+        forDatabaseTypeId: "Dameng", systemSchemas: DamengSystemSchemas.listed
+    )
 
     // Concurrent callers await one rebuild: each starting its own would retire the connection the previous one adopted.
     var reconnectInFlight: Task<Void, any Error>?
@@ -184,18 +194,35 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         sessionLock.withLock { sessionState.transactionSession = nil }
     }
 
-    func noteStatementRan(replay: DamengReplayPolicy) {
-        guard replay == .reportFailure else { return }
-        sessionLock.withLock { sessionState.ranBeyondReads = true }
+    func noteStatementRan(replay: DamengReplayPolicy, reach: SQLCodeReach = .none) {
+        guard replay == .reportFailure || reach.writesSessionRows else { return }
+        sessionLock.withLock {
+            if replay == .reportFailure { sessionState.ranBeyondReads = true }
+            if reach.writesSessionRows { sessionState.holdsSessionRows = true }
+        }
+    }
+
+    // The rows are gone with the session, so a host that replaces this driver has to say so.
+    var sessionHeldState: PluginSessionHeldState {
+        sessionLock.withLock { sessionState.holdsSessionRows ? .temporaryTableRows : [] }
+    }
+
+    // `ranBeyondReads` stays: the driver's own rebuild runs no startup command.
+    func startupCommandsFinished() {
+        sessionLock.withLock { sessionState.holdsSessionRows = false }
+    }
+
+    // A session rebuilt under the user without a word must not have held anything the new one lacks.
+    var mayRebuildUnnoticed: Bool {
+        hasConnectedBefore && transactionHold != .open
+            && sessionLock.withLock { !sessionState.ranBeyondReads && !sessionState.holdsSessionRows }
     }
 
     func mayReplay(_ error: DamengError, policy: DamengReplayPolicy) -> Bool {
         policy == .replayable
             && error.closedConnection
             && !error.isTimeout
-            && hasConnectedBefore
-            && transactionHold != .open
-            && !sessionLock.withLock { sessionState.ranBeyondReads }
+            && mayRebuildUnnoticed
     }
 
     var capabilities: PluginCapabilities {
@@ -275,7 +302,11 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func prepareSession() async {
-        sessionLock.withLock { sessionState.ranBeyondReads = false }
+        sessionLock.withLock {
+            sessionState.ranBeyondReads = false
+            sessionState.holdsSessionRows = false
+        }
+        codeCatalog.forgetAll()
         textEscaping = await detectTextEscaping()
         // DBMS_OUTPUT.PUT_LINE sends nothing until the session enables it. A server without the package still sends
         // PRINT output, so a failure here is not the connection's.
@@ -375,7 +406,7 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     func execute(query: String) async throws -> PluginQueryResult {
         try await executeWithReconnect(
-            query: query, parameters: [], rowCap: nil, replay: replayPolicy(for: query)
+            query: query, parameters: [], rowCap: nil, replay: replayPolicy(for: query), followsCode: true
         )
     }
 
@@ -388,22 +419,25 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             query: query,
             parameters: parameters ?? [],
             rowCap: rowCap,
-            replay: replayPolicy(for: query)
+            replay: replayPolicy(for: query),
+            followsCode: true
         )
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
         try await executeWithReconnect(
-            query: query, parameters: parameters, rowCap: nil, replay: replayPolicy(for: query)
+            query: query, parameters: parameters, rowCap: nil, replay: replayPolicy(for: query), followsCode: true
         )
     }
 
+    // Host cleanup takes no action of its own, so a Stop that lands late never holds it back.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
         try await executeWithReconnect(
             query: query,
             parameters: [],
             rowCap: nil,
             replay: replayPolicy(for: query),
+            followsCode: !context.isHostCleanup,
             hostSplit: context.hostSplit,
             byteLimit: context.resultByteLimit
         )
@@ -420,6 +454,7 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             parameters: parameters ?? [],
             rowCap: rowCap,
             replay: replayPolicy(for: query),
+            followsCode: true,
             hostSplit: context.hostSplit,
             byteLimit: context.resultByteLimit
         )
@@ -435,6 +470,7 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             parameters: parameters,
             rowCap: nil,
             replay: replayPolicy(for: query),
+            followsCode: true,
             hostSplit: context.hostSplit,
             byteLimit: context.resultByteLimit
         )
@@ -549,7 +585,7 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             try await applySchema(normalized)
         } catch let error as DamengError where error.closedConnection && held == .open {
             throw transactionLost()
-        } catch let error as DamengError where error.closedConnection && hasConnectedBefore {
+        } catch let error as DamengError where error.closedConnection && mayRebuildUnnoticed {
             try await reconnect(restoringSchema: normalized)
         }
     }

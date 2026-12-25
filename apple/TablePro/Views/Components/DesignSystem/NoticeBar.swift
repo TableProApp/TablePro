@@ -6,23 +6,32 @@
 import SwiftUI
 
 struct NoticeBarContent {
-    static let maximumActions = 2
+    static let maximumActions = 3
 
     let severity: NoticeSeverity
     let message: String
     let detail: String?
+    // A second fact, on its own line so a long detail never cuts it off.
+    let note: String?
     let actions: [PaneAction]
 
-    init(severity: NoticeSeverity, message: String, detail: String? = nil, actions: [PaneAction] = []) {
+    init(
+        severity: NoticeSeverity,
+        message: String,
+        detail: String? = nil,
+        note: String? = nil,
+        actions: [PaneAction] = []
+    ) {
         self.severity = severity
         self.message = message
         self.detail = detail.flatMap { $0.isEmpty ? nil : $0 }
+        self.note = note
         self.actions = Array(actions.prefix(Self.maximumActions))
     }
 
     // The hue sits on the symbol alone, so the severity is said in words for VoiceOver.
     var accessibilityLabel: String {
-        let parts = [Self.severityName(severity), message, detail].compactMap { $0 }
+        let parts = [Self.severityName(severity), message, detail, note].compactMap { $0 }
         return parts.joined(separator: ", ")
     }
 
@@ -37,7 +46,7 @@ struct NoticeBarContent {
 }
 
 // The one notice over content: a symbol by severity (or progress while work runs), a title over a secondary line, up to
-// two text actions at the content's own control size, and a close button only where dismissing loses nothing. It sits on
+// three text actions at the content's own control size, and a close button only where dismissing loses nothing. It sits on
 // the content's own background, never a bar material or glass, and draws no divider.
 struct NoticeBar: View {
     private let content: NoticeBarContent
@@ -51,6 +60,7 @@ struct NoticeBar: View {
         severity: NoticeSeverity,
         message: String,
         detail: String? = nil,
+        note: String? = nil,
         actions: [PaneAction] = [],
         showsProgress: Bool = false,
         systemImage: String? = nil,
@@ -58,7 +68,7 @@ struct NoticeBar: View {
         detailIdentifier: String? = nil,
         onDismiss: (() -> Void)? = nil
     ) {
-        content = NoticeBarContent(severity: severity, message: message, detail: detail, actions: actions)
+        content = NoticeBarContent(severity: severity, message: message, detail: detail, note: note, actions: actions)
         self.showsProgress = showsProgress
         self.systemImage = systemImage
         self.detailLineLimit = detailLineLimit
@@ -66,31 +76,74 @@ struct NoticeBar: View {
         self.onDismiss = onDismiss
     }
 
+    // Two buttons fit beside the text in the narrowest pane. A third one would squeeze it to a few letters a line there,
+    // so the buttons go under it.
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                symbol
-                text
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            ForEach(content.actions) { action in
-                Button(role: action.role == .destructive ? .destructive : nil) {
-                    action.perform()
-                } label: {
-                    Text(action.title)
+        Group {
+            if content.actions.count > 2 {
+                ViewThatFits(in: .horizontal) {
+                    row(textMinimumWidth: Self.textMinimumWidth)
+                    stacked
                 }
-                .identified(by: action.identifier)
-            }
-            if let onDismiss {
-                Button(String(localized: "Dismiss"), systemImage: "xmark", action: onDismiss)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help(String(localized: "Dismiss"))
+            } else {
+                row(textMinimumWidth: nil)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .accessibilityElement(children: .contain)
+    }
+
+    private static let textMinimumWidth: CGFloat = 200
+
+    private func row(textMinimumWidth: CGFloat?) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            lead
+                .frame(minWidth: textMinimumWidth, idealWidth: textMinimumWidth, maxWidth: .infinity, alignment: .leading)
+            buttons
+            dismissButton
+        }
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
+                lead
+                dismissButton
+            }
+            HStack(spacing: 10) {
+                buttons
+            }
+        }
+    }
+
+    private var lead: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            symbol
+            text
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var buttons: some View {
+        ForEach(content.actions) { action in
+            Button(role: action.role == .destructive ? .destructive : nil) {
+                action.perform()
+            } label: {
+                Text(action.title)
+            }
+            .identified(by: action.identifier)
+        }
+    }
+
+    @ViewBuilder
+    private var dismissButton: some View {
+        if let onDismiss {
+            Button(String(localized: "Dismiss"), systemImage: "xmark", action: onDismiss)
+                .labelStyle(.iconControl)
+                .buttonStyle(.borderless)
+                .help(String(localized: "Dismiss"))
+        }
     }
 
     @ViewBuilder
@@ -122,6 +175,11 @@ struct NoticeBar: View {
                     .textSelection(.enabled)
                     .help(detail)
                     .identified(by: detailIdentifier)
+            }
+            if let note = content.note {
+                Text(note)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: detailIdentifier == nil ? .ignore : .contain)

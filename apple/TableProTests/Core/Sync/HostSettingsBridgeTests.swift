@@ -5,7 +5,7 @@ import Testing
 
 @MainActor
 private final class RecordingStores: HostSettingsStores {
-    var held: [String: Data] = ["tabs": Data(#"{"enablePreviewTabs":false}"#.utf8)]
+    var held: [String: Data] = ["tabs": Data(#"{"tableClickAction":"selectOnly"}"#.utf8)]
     var unreadable: Set<String> = []
     var failure: HostSettingsStoreError?
     private(set) var writesOnMainThread: [Bool] = []
@@ -53,7 +53,7 @@ struct HostSettingsBridgeTests {
         let categories = try await Task.detached { try await bridge.categories() }.value
         try await Task.detached { try await bridge.apply(category: "editor", document: #"{"tabWidth":2}"#) }.value
 
-        #expect(categories == [SettingsCategoryArg(category: "tabs", document: #"{"enablePreviewTabs":false}"#)])
+        #expect(categories == [SettingsCategoryArg(category: "tabs", document: #"{"tableClickAction":"selectOnly"}"#)])
         #expect(stores.writesOnMainThread == [true])
         #expect(stores.held["editor"] == Data(#"{"tabWidth":2}"#.utf8))
     }
@@ -95,7 +95,7 @@ struct HostSettingsBridgeTests {
 
         #expect(categories == [
             SettingsCategoryArg(category: "general", document: nil),
-            SettingsCategoryArg(category: "tabs", document: #"{"enablePreviewTabs":false}"#),
+            SettingsCategoryArg(category: "tabs", document: #"{"tableClickAction":"selectOnly"}"#),
         ])
     }
 }

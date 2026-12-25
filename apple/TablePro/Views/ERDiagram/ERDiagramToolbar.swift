@@ -1,7 +1,7 @@
 import SwiftUI
 
-// The diagram's floating group: zoom, Reset Layout, Export, and the display options and the rarer commands in one
-// menu. Refresh is also the toolbar's and the canvas menu's; Discard is the pending changes bar's.
+// The diagram's floating group: zoom, Reset Layout, Export, and one menu with the selection's commands, the display
+// options and the rarer commands. Refresh is also the toolbar's and the canvas menu's; Discard is the pending changes bar's.
 struct ERDiagramToolbar: View {
     @ObservedObject var viewModel: ERDiagramViewModel
     @ObservedObject var viewport: DiagramViewportController
@@ -17,7 +17,7 @@ struct ERDiagramToolbar: View {
                 viewModel.resetLayout()
             } label: {
                 Label(String(localized: "Reset Layout"), systemImage: "arrow.counterclockwise")
-                    .labelStyle(.iconOnly)
+                    .labelStyle(.iconControl)
             }
             .help(String(localized: "Reset Layout"))
             .accessibilityIdentifier("er-diagram-reset-layout")
@@ -52,8 +52,18 @@ struct ERDiagramToolbar: View {
         .accessibilityIdentifier("er-diagram-export")
     }
 
+    private var selectionItems: some View {
+        ForEach(Array(viewModel.selectionMenuSections.filter { !$0.isEmpty }.enumerated()), id: \.offset) { _, section in
+            ForEach(section, id: \.title) { entry in
+                Button(entry.title) { viewModel.perform(entry.command) }
+            }
+            Divider()
+        }
+    }
+
     private var optionsMenu: some View {
         Menu {
+            selectionItems
             Toggle(String(localized: "Compact Mode"), isOn: $viewModel.isCompactMode)
             Toggle(String(localized: "Connect to Columns"), isOn: $viewModel.connectsColumns)
                 .accessibilityIdentifier("er-diagram-connect-columns")

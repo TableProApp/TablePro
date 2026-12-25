@@ -7,7 +7,7 @@ using TablePro.Interop;
 namespace TablePro.App.Views;
 
 // Truncate and Drop wait in the window until Save, marked on their rows and listed in a bar, then run as one change
-// the core orders and Safe Mode asks about with every statement, as the Mac holds them (docs/decisions/0040).
+// the core orders and Safe Mode asks about with every statement, as the Mac holds them (docs/decisions/0040, 0059).
 public sealed partial class WorkspaceView
 {
     private readonly PendingCatalogChanges _pending = new();
@@ -19,80 +19,17 @@ public sealed partial class WorkspaceView
 
     public bool CanChangePending => !_pending.IsEmpty && !_savingPending;
 
-    private void OnPendingChanged(object? sender, EventArgs e)
-    {
-        ShowPending();
-        MarkPending(Objects);
-        if (ObjectList.ItemsSource is IEnumerable<ObjectNode> listed)
-        {
-            foreach (var node in listed)
-            {
-                MarkPending(node);
-
-                // The list names a row's container once, when it is made (OnObjectContainerChanging).
-                if (ObjectList.ContainerFromItem(node) is DependencyObject container)
-                {
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(container, node.AccessibleName);
-                }
-            }
-        }
-
-        CommandsChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void MarkPending(IEnumerable<ObjectNode> nodes)
-    {
-        foreach (var node in nodes)
-        {
-            MarkPending(node);
-            if (node.Kind is ObjectNodeKind.Schema or ObjectNodeKind.Folder)
-            {
-                MarkPending(node.Children);
-            }
-        }
-    }
-
-    private ObjectNode MarkPending(ObjectNode node)
-    {
-        node.Pending = node is { Kind: ObjectNodeKind.Item, Entry: { } entry }
-            ? _pending.StateOf(PendingObject.Of(entry))
-            : PendingObjectChange.None;
-        return node;
-    }
+    private void OnPendingChanged(object? sender, EventArgs e) => ShowPending();
 
     private void ShowPending()
     {
-        if (_pending.IsEmpty)
-        {
-            PendingBar.IsOpen = false;
-            PendingBar.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        var truncated = _pending.Truncated.Select(target => target.Name).ToList();
-        var dropped = _pending.Dropped.Select(target => target.Name).ToList();
-        PendingBar.Title = Strings.Plural("PendingBarTitle", _pending.Count, _pending.Count);
-        PendingBar.Message = Strings.Sentences(
-            truncated.Count > 0 ? Strings.Format("PendingTruncateList", Strings.List(truncated)) : null,
-            dropped.Count > 0 ? Strings.Format("PendingDropList", Strings.List(dropped)) : null);
-        UpdatePendingButtons();
-        PendingBar.Visibility = Visibility.Visible;
-        // Narrator reads an InfoBar when it opens, not when its text changes, so it opens again.
-        PendingBar.IsOpen = false;
-        PendingBar.IsOpen = true;
+        PendingChanges.Show(_pending, _session?.CatalogAbilities.Keyspaces == true);
+        ShowPendingAnswers();
+        Sidebar.ShowPendingMarks();
+        CommandsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void UpdatePendingButtons()
-    {
-        PendingSaveButton.IsEnabled = !_savingPending && !EditingHeld;
-        PendingDiscardButton.IsEnabled = !_savingPending && !EditingHeld;
-    }
-
-    private async void OnSavePending(object sender, RoutedEventArgs e) => await SavePendingAsync().ConfigureAwait(true);
-
-    private async void OnPreviewPending(object sender, RoutedEventArgs e) => await PreviewPendingAsync().ConfigureAwait(true);
-
-    private async void OnDiscardPending(object sender, RoutedEventArgs e) => await DiscardPendingAsync().ConfigureAwait(true);
+    private void ShowPendingAnswers() => PendingChanges.AllowAnswers(!_savingPending && !EditingHeld);
 
     // Every statement in the order it runs, as Save plans it now; a plan the engine refuses says why instead.
     public async Task PreviewPendingAsync()
@@ -142,13 +79,13 @@ public sealed partial class WorkspaceView
             return true;
         }
 
-        if (_session is not { } session || _exporting is not null || _savingPending)
+        if (_session is not { } session || _activity.IsBusy || _savingPending)
         {
             return false;
         }
 
         _savingPending = true;
-        OnPendingChanged(this, EventArgs.Empty);
+        ShowPending();
         try
         {
             return await SavePendingAsync(session).ConfigureAwait(true);
@@ -156,7 +93,7 @@ public sealed partial class WorkspaceView
         finally
         {
             _savingPending = false;
-            OnPendingChanged(this, EventArgs.Empty);
+            ShowPending();
         }
     }
 
@@ -233,9 +170,16 @@ public sealed partial class WorkspaceView
     {
         var truncated = landed.Where(each => each.Change == PendingObjectChange.Truncate).Select(each => each.Target).ToList();
         var dropped = landed.Where(each => each.Change == PendingObjectChange.Drop).Select(each => each.Target).ToList();
-        foreach (var target in dropped)
+        var objects = dropped.Where(target => target.Container is null).ToList();
+        var databases = dropped.Where(target => target.Container == PendingContainer.Database).ToList();
+        // Where databases are schemas, one is a schema of this connection's catalog.
+        var schemas = dropped.Where(target => target.Container == PendingContainer.Schema)
+            .Concat(session.Layout == DatabaseLayout.AsSchemas ? databases : [])
+            .Select(target => target.Name)
+            .ToList();
+        foreach (var target in objects)
         {
-            if (ObjectFolders.HasRows(target.Kind))
+            if (target.Kind is { } kind && ObjectFolders.HasRows(kind))
             {
                 await DiscardTabsAsync(view => view.Shows(target.Schema, target.Name)).ConfigureAwait(true);
                 _workbench.TableFilters.ForgetTable(FilterConnection, session.Database, target.Table);
@@ -250,21 +194,51 @@ public sealed partial class WorkspaceView
             }
         }
 
-        if (dropped.Count > 0)
+        foreach (var schema in schemas)
         {
-            // Cascade takes the views on a dropped table with it, and a partitioned table its partitions.
-            foreach (var schema in dropped.Select(target => target.Schema).Distinct())
+            await DiscardObjectTabsAsync(shown => string.Equals(shown.Schema, schema, StringComparison.Ordinal))
+                .ConfigureAwait(true);
+            _workbench.TableFilters.ForgetSchema(FilterConnection, session.Database, schema);
+            _workbench.ColumnLayouts.ForgetSchema(FilterConnection, session.Database, schema);
+            _workbench.HighlightRules.ForgetSchema(FilterConnection, session.Database, schema);
+            if (session.Layout == DatabaseLayout.AsSchemas && _database.Dropped(schema))
+            {
+                SessionChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        // Elsewhere a dropped database is another catalog than this window's, which keeps its tabs and its tree.
+        foreach (var database in session.Layout == DatabaseLayout.AsSchemas ? [] : databases)
+        {
+            _workbench.TableFilters.ForgetDatabase(FilterConnection, database.Name);
+            _workbench.ColumnLayouts.ForgetDatabase(FilterConnection, database.Name);
+            _workbench.HighlightRules.ForgetDatabase(FilterConnection, database.Name);
+        }
+
+        var kept = objects.Select(target => target.Schema)
+            .Where(schema => schema is null || !schemas.Contains(schema))
+            .Distinct()
+            .ToList();
+        if (objects.Count > 0 || schemas.Count > 0)
+        {
+            // Cascade takes the views on a dropped table with it, a partitioned table its partitions, and a schema the
+            // views in other schemas that read its tables.
+            foreach (var schema in kept.Count > 0 ? kept : [null])
             {
                 await DiscardGoneTabsAsync(session, schema).ConfigureAwait(true);
             }
 
             await RefreshAsync().ConfigureAwait(true);
+            if (databases.Count > 0)
+            {
+                Sidebar.ShowDatabase();
+            }
         }
 
         if (truncated.Count > 0)
         {
             // A cascade empties the tables pointing at an emptied one, so every table tab reads again; one holding
-            // edits comes forward first, since the question names no table.
+            // edits comes forward first, so its question is asked over its own rows.
             foreach (var item in _tabManager.TabItems.Where(item => _tabManager.ContentOf(item) is TableTabView).ToList())
             {
                 if (_tabManager.ContentOf(item) is TableTabView view && _tabManager.IndexOf(item) >= 0)
@@ -279,16 +253,16 @@ public sealed partial class WorkspaceView
             }
         }
 
-        if (dropped.Select(target => target.Schema).Distinct().ToList() is [{ } only] && !_singleSchema)
+        if (kept is [{ } only] && !Sidebar.SingleSchema)
         {
-            RevealSchema(only);
+            Sidebar.RevealSchema(only);
         }
     }
 
     // A save that may have run in part keeps waiting only what the catalog still lists.
     private async Task ForgetGoneDropsAsync(DatabaseSession session, IReadOnlyList<PendingObject> dropped)
     {
-        foreach (var schema in dropped.Select(target => target.Schema).Distinct())
+        foreach (var schema in dropped.Where(target => target.Container is null).Select(target => target.Schema).Distinct())
         {
             IReadOnlyList<ObjectEntry> objects;
             try
@@ -307,8 +281,33 @@ public sealed partial class WorkspaceView
             }
 
             // Gone, so it ran: its tabs, filter and layout go as a landed drop's do.
-            var gone = _pending.ForgetDropped(target => target.Schema == schema
+            var gone = _pending.ForgetDropped(target => target.Container is null
+                && target.Schema == schema
                 && !objects.Any(entry => entry.Name == target.Name && entry.Kind == target.Kind));
+            await FollowSavedAsync(session, gone).ConfigureAwait(true);
+        }
+
+        foreach (var container in dropped.Select(target => target.Container).OfType<PendingContainer>().Distinct())
+        {
+            IReadOnlyList<SchemaEntry> listed;
+            try
+            {
+                listed = container == PendingContainer.Schema
+                    ? await session.RefreshSchemasAsync().ConfigureAwait(true)
+                    : await session.GetDatabasesAsync().ConfigureAwait(true);
+            }
+            catch (Exception exception) when (exception is TableProException or ObjectDisposedException)
+            {
+                continue;
+            }
+
+            if (!Holds(session))
+            {
+                return;
+            }
+
+            var gone = _pending.ForgetDropped(target => target.Container == container
+                && !listed.Any(entry => entry.Name == target.Name));
             await FollowSavedAsync(session, gone).ConfigureAwait(true);
         }
     }

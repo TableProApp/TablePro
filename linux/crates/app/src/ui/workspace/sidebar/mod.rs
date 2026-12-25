@@ -36,7 +36,7 @@ use tablepro_session::{ObjectListSnapshot, Session};
 
 pub(super) use catalog_watch::{catalog_watch, reconnect_watch, spawn_local};
 pub(crate) use connection_tree::{ClientName, ConnectionTree, SessionRowState};
-pub(crate) use favorites_pane::{FavoriteAction, FavoritesPane};
+pub(crate) use favorites_pane::{FavoriteAction, FavoritesPane, folder_destinations};
 pub(crate) use key_listing::{KeySidebar, KeysListed};
 pub(super) use sidebar_affordances::SidebarAffordances;
 use sidebar_index::SidebarIndex;
@@ -97,6 +97,9 @@ fn workspace_input(event: SidebarEvent) -> WorkspaceInput {
             schema: table.schema,
             table: table.name,
         },
+        SidebarEvent::CancelCatalogChange(table) => {
+            WorkspaceInput::Catalog(super::catalog_ops::CatalogInput::CancelPending(table))
+        }
         SidebarEvent::NewTable(schema) => WorkspaceInput::NewTableTab { schema },
         SidebarEvent::NewSchema => WorkspaceInput::NewSchemaPrompt,
         SidebarEvent::DropSchema(schema) => WorkspaceInput::DropSchemaPrompt(schema),

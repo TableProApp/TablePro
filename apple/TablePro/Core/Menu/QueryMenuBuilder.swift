@@ -35,14 +35,10 @@ enum QueryMenuBuilder {
                 keyboard: keyboard
             ),
             MenuItemFactory.separator,
-            // Two commands for two effects, both unbound: destructive and infrequent.
+            // Unbound: destructive and infrequent.
             MenuItemFactory.item(
                 String(localized: "Clear Query"),
                 action: #selector(MainSplitViewController.clearQuery(_:))
-            ),
-            MenuItemFactory.item(
-                String(localized: "Clear Results"),
-                action: #selector(MainSplitViewController.clearResults(_:))
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(.explainQuery, action: #selector(MainSplitViewController.explainQuery(_:)), keyboard: keyboard),
@@ -53,7 +49,6 @@ enum QueryMenuBuilder {
                 action: #selector(MainSplitViewController.removeInvisibleCharacters(_:)),
                 keyboard: keyboard
             ),
-            MenuItemFactory.item(.previewSQL, action: #selector(MainSplitViewController.previewSQL(_:)), keyboard: keyboard),
             MenuItemFactory.separator,
             MenuItemFactory.item(
                 .previousStatement,
@@ -71,19 +66,11 @@ enum QueryMenuBuilder {
                 keyboard: keyboard
             ),
             MenuItemFactory.separator,
-            MenuItemFactory.item(.toggleFold, action: #selector(MainSplitViewController.toggleFold(_:)), keyboard: keyboard),
-            MenuItemFactory.item(.foldAll, action: #selector(MainSplitViewController.foldAll(_:)), keyboard: keyboard),
-            MenuItemFactory.item(.unfoldAll, action: #selector(MainSplitViewController.unfoldAll(_:)), keyboard: keyboard),
+            codeFoldingSubmenu(keyboard: keyboard),
             MenuItemFactory.separator,
             MenuItemFactory.item(
                 .saveAsFavorite,
                 action: #selector(MainSplitViewController.saveAsFavorite(_:)),
-                keyboard: keyboard
-            ),
-            // Stays until Navigate has Go to Referenced Row.
-            MenuItemFactory.item(
-                .previewFKReference,
-                action: #selector(MainSplitViewController.previewFKReference(_:)),
                 keyboard: keyboard
             ),
             MenuItemFactory.separator,
@@ -118,7 +105,15 @@ enum QueryMenuBuilder {
         }
     }
 
-    // Shown only for an engine with several plans; Explain Query runs the first.
+    private static func codeFoldingSubmenu(keyboard: KeyboardSettings) -> NSMenuItem {
+        MenuItemFactory.submenu(String(localized: "Code Folding"), items: [
+            MenuItemFactory.item(.toggleFold, action: #selector(MainSplitViewController.toggleFold(_:)), keyboard: keyboard),
+            MenuItemFactory.item(.foldAll, action: #selector(MainSplitViewController.foldAll(_:)), keyboard: keyboard),
+            MenuItemFactory.item(.unfoldAll, action: #selector(MainSplitViewController.unfoldAll(_:)), keyboard: keyboard)
+        ])
+    }
+
+    // Always listed: the menu bar dims what it cannot run and hides nothing. Explain Query runs the first plan.
     private static func explainVariantsSubmenu() -> NSMenuItem {
         let container = MenuItemFactory.submenu(String(localized: "Explain With"), items: [])
         container.identifier = explainVariantsIdentifier
@@ -147,6 +142,11 @@ enum QueryMenuBuilder {
                 .closeResultTab,
                 action: #selector(MainSplitViewController.closeResultTab(_:)),
                 keyboard: keyboard
+            ),
+            // Unbound: destructive and infrequent.
+            MenuItemFactory.item(
+                String(localized: "Close All Results"),
+                action: #selector(MainSplitViewController.clearResults(_:))
             )
         ])
     }

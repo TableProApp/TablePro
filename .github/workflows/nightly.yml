@@ -39,6 +39,7 @@ jobs:
     uses: ./.github/workflows/macos-tests.yml
     with:
       plugins: true
+      ui: true
 
   ios:
     uses: ./.github/workflows/ios-tests.yml
@@ -82,17 +83,28 @@ jobs:
     if: ${{ !cancelled() && github.event.schedule == '17 19 * * 0' }}
     uses: ./.github/workflows/linux-zig-packages.yml
 
-  # After macOS Tests, so it never takes a fifth macOS runner beside the four the suites start with.
+  # One leg per product, as release.yml splits them: all three in one job outgrew its 240 minutes. After macOS Tests and
+  # two at a time, so the nightly leaves a macOS runner to the pull requests.
   release-build:
-    name: Release Build
+    name: Release Build (${{ matrix.name }})
     needs: macos
     if: ${{ !cancelled() }}
     runs-on: xcode-27
     timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { name: arm64, kind: app, arch: arm64, core-arch: arm64 }
+          - { name: x86_64, kind: app, arch: x86_64, core-arch: x86_64 }
+          - { name: plugins, kind: plugins, arch: "", core-arch: arm64 }
     # The tag's version settings run here first; 9999999 is the largest build at MAJOR 0 (apple/RELEASING.md, Versions).
     env:
       VERSION: 0.0.0-dev
       BUILD: "9999999"
+      KIND: ${{ matrix.kind }}
+      ARCH: ${{ matrix.arch }}
     defaults:
       run:
         working-directory: apple
@@ -103,12 +115,12 @@ jobs:
 
       - uses: ./.github/actions/setup-xcode
 
-      # Both arches: scripts/release/build.sh with no arch builds the app for each.
       - uses: ./.github/actions/prepare-build
         with:
-          core-arch: both
+          core-arch: ${{ matrix.core-arch }}
 
       - name: Set up Go for the SAP HANA helper
+        if: ${{ matrix.kind == 'plugins' }}
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: apple/Native/HanaBridge/go.mod
@@ -116,27 +128,16 @@ jobs:
 
       # The Dameng and HANA targets copy these artifacts in and never build them.
       - name: Build the native bridges
+        if: ${{ matrix.kind == 'plugins' }}
         run: |
           scripts/build-dameng.sh both
           scripts/build-hana.sh both
 
-      - name: Build the app
-        id: app
-        run: scripts/release/build.sh app --unsigned
+      - name: Build
+        run: scripts/release/build.sh "$KIND" ${ARCH:+"$ARCH"} --unsigned
 
-      # Runs after an app failure too, so one run reports both.
-      - name: Build the registry plugins
-        id: plugins
-        if: ${{ !cancelled() }}
-        run: scripts/release/build.sh plugins --unsigned
-
-      - name: Package the app
-        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
-        run: scripts/release/package.sh app --unsigned
-
-      - name: Package the plugins
-        if: ${{ !cancelled() && steps.plugins.outcome == 'success' }}
-        run: scripts/release/package.sh plugins --unsigned
+      - name: Package
+        run: scripts/release/package.sh "$KIND" ${ARCH:+"$ARCH"} --unsigned
 
       - name: Upload the build logs
         # A timeout cancels the job; the log shows where xcodebuild was when it stopped.
@@ -144,7 +145,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-build-logs-${{ github.run_attempt }}
+          name: release-build-logs-${{ matrix.name }}-${{ github.run_attempt }}
           path: apple/build/release/logs
           if-no-files-found: ignore
           retention-days: 7

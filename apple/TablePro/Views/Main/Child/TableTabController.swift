@@ -40,8 +40,8 @@ final class TableTabController: NSViewController {
     private let stack = NSStackView()
     private let featureTipHost = TableTabController.makeBarHost()
     private let resultSetBarHost = TableTabController.makeBarHost()
-    private let errorBannerHost = TableTabController.makeBarHost()
-    private let outdatedNoticeHost = TableTabController.makeBarHost()
+    private let errorBannerHost = TableTabController.makeBarHost(NoticeHostingView(rootView: AnyView(EmptyView())))
+    private let outdatedNoticeHost = TableTabController.makeBarHost(NoticeHostingView(rootView: AnyView(EmptyView())))
     private let filterChromeHost = TableTabController.makeBarHost()
     private let contentHost = NSHostingView(rootView: AnyView(Color.clear))
     private let pendingChangesHost = TableTabController.makeBarHost()
@@ -60,7 +60,7 @@ final class TableTabController: NSViewController {
 
     init(input: TableTabInput) {
         super.init(nibName: nil, bundle: nil)
-        // The grid fills what it is offered; measuring it would pin the window's dividers (split-views.md).
+        // The grid fills what it is offered; measuring it would pin the window's dividers (design.md).
         contentHost.sizingOptions = []
         contentHost.setContentHuggingPriority(.defaultLow, for: .vertical)
         contentHost.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
@@ -72,8 +72,9 @@ final class TableTabController: NSViewController {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private static func makeBarHost() -> NSHostingView<AnyView> {
-        let host = NSHostingView(rootView: AnyView(EmptyView()))
+    private static func makeBarHost(
+        _ host: NSHostingView<AnyView> = NSHostingView(rootView: AnyView(EmptyView()))
+    ) -> NSHostingView<AnyView> {
         host.sizingOptions = [.intrinsicContentSize]
         host.setContentHuggingPriority(.required, for: .vertical)
         host.setContentCompressionResistancePriority(.required, for: .vertical)
@@ -118,17 +119,51 @@ final class TableTabController: NSViewController {
 
     func teardown() {
         for host in orderedHosts.compactMap({ $0 as? NSHostingView<AnyView> }) {
-            host.rootView = AnyView(EmptyView())
+            setContent(of: host, to: AnyView(EmptyView()))
         }
     }
 
     private func setLeaf(_ host: NSHostingView<AnyView>, _ view: AnyView?) {
         if let view {
-            host.rootView = view
+            setContent(of: host, to: view)
             host.isHidden = false
         } else {
             host.isHidden = true
-            host.rootView = AnyView(EmptyView())
+            setContent(of: host, to: AnyView(EmptyView()))
         }
+    }
+
+    private func setContent(of host: NSHostingView<AnyView>, to view: AnyView) {
+        if let notice = host as? NoticeHostingView {
+            notice.content = view
+        } else {
+            host.rootView = view
+        }
+    }
+}
+
+// A hosting view's intrinsic height is its content's at its ideal width, where no line wraps. A notice's text does wrap,
+// so it was given one line's height and lost its title. The content is held to the real width instead.
+private final class NoticeHostingView: NSHostingView<AnyView> {
+    var content = AnyView(EmptyView()) {
+        didSet { showContent() }
+    }
+
+    private var contentWidth: CGFloat = 0
+
+    // The pane decides the width; reporting the current one would keep the pane from getting narrower.
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: super.intrinsicContentSize.height)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        guard newSize.width > 0, newSize.width != contentWidth else { return }
+        contentWidth = newSize.width
+        showContent()
+    }
+
+    private func showContent() {
+        rootView = AnyView(content.frame(width: contentWidth > 0 ? contentWidth : nil))
     }
 }

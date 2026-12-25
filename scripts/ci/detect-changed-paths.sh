@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Prints "true" when a suite has to run for the changes from <base> to <head>, "false" when it can skip.
 # Usage: detect-changed-paths.sh [--base <sha>] [--head <rev>] <suite>
-# Suites: macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages,
-# zig-packages, core, windows.
+# Suites: macos, macos-ui, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps,
+# packages, zig-packages, core, windows.
 # No suite reads apple/CHANGELOG.md or apple/changelog.d/, so a release PR runs Lint only and its tag takes
 # the tests of an earlier commit on the line (apple/scripts/release/version.py, untested_errors).
 
@@ -30,7 +30,7 @@ CORE_TEST_ONLY='core/crates/sync/testing/|core/crates/keys/(vectors|fuzz|scripts
 # The keys' cargo-fuzz project is its own workspace, which no distribution build reads.
 FUZZ='core/crates/keys/fuzz/'
 case "$SUITE" in
-    macos)
+    macos|macos-ui)
         PATTERNS=('apple/TablePro/' 'apple/TableProTests/' 'apple/TableProUITests/' 'apple/TestPlans/'
             'apple/Plugins/' 'apple/Packages/' 'apple/Native/' 'apple/Configs/' 'apple/Libs/' 'apple/project\.yml$'
             'apple/TablePro\.xcodeproj/project\.xcworkspace/xcshareddata/swiftpm/Package\.resolved$'
@@ -46,7 +46,13 @@ case "$SUITE" in
         # No driver, test or doc of the core is in the app's library. The app's tests run the script corpus, the
         # model merge cases and the source list cases the core's tests run.
         SKIP="core/crates/drivers/|core/crates/[^/]+/tests/|core/.*\\.md\$|$CORE_TEST_ONLY"
-        KEEP='core/crates/core/tests/fixtures/sql_script_corpus\.json$|core/crates/ai/tests/model-merge-cases\.json$|core/crates/foreign-import/tests/fixtures/source_list\.json$' ;;
+        KEEP='core/crates/core/tests/fixtures/sql_script_corpus\.json$|core/crates/ai/tests/model-merge-cases\.json$|core/crates/foreign-import/tests/fixtures/source_list\.json$'
+        # A pull request that changes the core alone still builds the app and runs its Unit plan. The UI plan waits for
+        # the push to main.
+        if [ "$SUITE" = macos-ui ]; then
+            SKIP='core/|Cargo\.(toml|lock)$|rust-toolchain\.toml$'
+            KEEP=''
+        fi ;;
     plugins)
         # Registry plugins link the TableProCore and TableProOracle products.
         PATTERNS=('apple/Plugins/' 'apple/Packages/TableProCore/' 'apple/Packages/TableProOracle/' 'apple/Native/'
@@ -180,7 +186,7 @@ case "$SUITE" in
             '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch\.(sh|ps1)|build-prefix\.sh)$')
         SKIP='(windows|core)/.*\.md$' ;;
     *)
-        echo "detect-changed-paths.sh: expected macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, zig-packages, core or windows, got '$SUITE'" >&2
+        echo "detect-changed-paths.sh: expected macos, macos-ui, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, zig-packages, core or windows, got '$SUITE'" >&2
         exit 2 ;;
 esac
 

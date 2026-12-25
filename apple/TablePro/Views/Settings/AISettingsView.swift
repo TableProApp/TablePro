@@ -82,25 +82,16 @@ extension View {
         pending: Binding<AIProviderConfig?>,
         onConfirm: @escaping (AIProviderConfig) -> Void
     ) -> some View {
-        alert(
-            pending.wrappedValue.map { String(format: String(localized: "Remove “%@”?"), $0.displayName) } ?? "",
-            isPresented: Binding(
-                get: { pending.wrappedValue != nil },
-                set: { if !$0 { pending.wrappedValue = nil } }
-            ),
-            presenting: pending.wrappedValue
-        ) { provider in
-            Button(String(localized: "Remove"), role: .destructive) {
-                pending.wrappedValue = nil
+        messageAlert(pending) { provider in
+            .command(
+                String(format: String(localized: "Remove “%@”?"), provider.displayName),
+                message: provider.authStyle.usesAPIKey
+                    ? String(localized: "Its settings are removed from every Mac that syncs settings, and its API key is deleted from the Keychain.")
+                    : String(localized: "Its settings are removed from every Mac that syncs settings."),
+                verb: String(localized: "Remove")
+            ) {
                 onConfirm(provider)
             }
-            Button(String(localized: "Cancel"), role: .cancel) {
-                pending.wrappedValue = nil
-            }
-        } message: { provider in
-            Text(verbatim: provider.authStyle.usesAPIKey
-                ? String(localized: "Its settings are removed from every Mac that syncs settings, and its API key is deleted from the Keychain.")
-                : String(localized: "Its settings are removed from every Mac that syncs settings."))
         }
     }
 }
@@ -244,11 +235,12 @@ struct AISettingsView: View {
             AIProviderRow(provider: provider, isActive: isActive, hasKey: paneModel.hasKey(provider.id))
         }
         .contextMenu {
-            Button(String(localized: "Set as Active")) {
-                settings.activeProviderID = provider.id
+            if !isActive {
+                Button(String(localized: "Set as Active")) {
+                    settings.activeProviderID = provider.id
+                }
+                Divider()
             }
-            .disabled(isActive)
-            Divider()
             Button(String(localized: "Remove…"), role: .destructive) {
                 paneModel.pendingRemoval = provider
             }

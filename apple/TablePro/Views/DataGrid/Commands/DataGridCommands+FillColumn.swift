@@ -96,8 +96,8 @@ extension DataGridCommands {
         if rowCount == 1 {
             return String(localized: "This sets 1 loaded row. Review and Save to apply.")
         }
-        return String(
-            format: String(localized: "This sets %lld loaded rows. Review and Save to apply."),
+        return String.localizedStringWithFormat(
+            String(localized: "This sets %lld loaded rows. Review and Save to apply."),
             Int64(rowCount)
         )
     }

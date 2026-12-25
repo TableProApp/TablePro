@@ -33,15 +33,15 @@ impl CellLock {
     pub fn explanation(self, parse_message: impl Fn(&EditParseError) -> String) -> String {
         match self {
             Self::Value(reason) => parse_message(&EditParseError::NotEditable(reason)),
-            Self::KeyColumn => gettext("A saved row's key can't be changed here"),
-            Self::Generated => gettext("The database computes this column's values"),
-            Self::AutoIncrement => gettext("The database numbers this column's values"),
-            Self::UnkeyedRow => gettext("Rows of a table without a primary key can't be edited"),
-            Self::ResultRow => gettext("Query results can't be edited here"),
+            Self::KeyColumn => gettext("A saved row’s key can’t be changed here"),
+            Self::Generated => gettext("The database computes this column’s values"),
+            Self::AutoIncrement => gettext("The database numbers this column’s values"),
+            Self::UnkeyedRow => gettext("Rows of a table without a primary key can’t be edited"),
+            Self::ResultRow => gettext("Query results can’t be edited here"),
             Self::Result(refusal) => refusal.explanation(),
-            Self::NotTableColumn => gettext("This column can't be written back to the table"),
+            Self::NotTableColumn => gettext("This column can’t be written back to the table"),
             Self::ReadOnlySession => gettext("This connection is read-only."),
-            Self::PendingDelete => gettext("Rows marked for deletion can't be edited"),
+            Self::PendingDelete => gettext("Rows marked for deletion can’t be edited"),
             Self::Unaddressable => {
                 gettext("A field whose name has a dot or starts with $ can only be changed in the editor")
             }

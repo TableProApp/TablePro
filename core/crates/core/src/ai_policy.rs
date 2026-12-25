@@ -14,7 +14,8 @@ pub enum AiPolicy {
     Ask,
     Allow,
     /// Nothing from the connection goes into a prompt: not its schema,
-    /// its rows, its editor text or a question asked beside it.
+    /// its rows, its editor text or a question asked beside it. No tool
+    /// of the MCP server or the agent lists it or finds it by id.
     Never,
     // As a Mac connection that never picked one follows the AI settings; an app with no default asks.
     AppDefault,

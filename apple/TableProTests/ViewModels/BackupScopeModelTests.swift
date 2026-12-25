@@ -10,7 +10,6 @@ import Testing
 
 @MainActor
 struct BackupScopeModelTests {
-
     private func row(
         _ name: String,
         selected: Bool,
@@ -176,5 +175,63 @@ struct BackupScopeModelTests {
             BackupScopeModel.summary(for: narrowed, objectScope: .collections)
                 == "Writes 1 file with 2 of 3 collections."
         )
+    }
+
+    // MARK: - Reading the database list
+
+    private struct Unreadable: LocalizedError {
+        var errorDescription: String? { "Permission denied." }
+    }
+
+    private final class Server {
+        var refuses = true
+    }
+
+    @Test("A list that cannot be read is a failure, not one database, and Try Again reads it")
+    func unreadableListIsAFailure() async {
+        let server = Server()
+        let model = BackupScopeModel(
+            connection: DatabaseConnection(name: "Prod", database: "shop", type: .mysql),
+            objectScope: .unsupported(reason: "")
+        ) { _ in
+            if server.refuses { throw Unreadable() }
+            return ["billing", "shop"].map { BackupScopeLoader.Container(name: $0, displayName: $0) }
+        }
+
+        await model.loadDatabases(preselecting: [], activeDatabase: "shop")
+        #expect(model.loadFailure == "Permission denied.")
+        #expect(model.rows.isEmpty)
+        #expect(!model.canRun)
+        #expect(!model.isLoadingDatabases)
+
+        server.refuses = false
+        await model.loadDatabases(preselecting: [], activeDatabase: "shop")
+        #expect(model.loadFailure == nil)
+        #expect(model.rows.map(\.name) == ["billing", "shop"])
+        #expect(model.selectedDatabases.map(\.name) == ["shop"])
+    }
+
+    @Test("A user who cannot list the server's databases can still back up the one they are on, by choosing it")
+    func oneDatabaseByChoice() async {
+        let model = BackupScopeModel(
+            connection: DatabaseConnection(name: "Prod", database: "shop", type: .mysql),
+            objectScope: .unsupported(reason: "")
+        ) { _ in throw Unreadable() }
+        await model.loadDatabases(preselecting: [], activeDatabase: "shop")
+
+        model.useOnly(database: "shop")
+
+        #expect(model.loadFailure == nil)
+        #expect(model.scopes().map(\.database) == ["shop"])
+        #expect(model.canRun)
+    }
+
+    @Test("An engine that opens one file lists that file without asking the server")
+    func singleDatabaseEngineListsItsFile() async throws {
+        let connection = DatabaseConnection(name: "Notes", database: "/tmp/notes.sqlite", type: .sqlite)
+
+        let databases = try await BackupScopeLoader.databases(for: connection)
+
+        #expect(databases == [BackupScopeLoader.singleContainer(for: connection)])
     }
 }

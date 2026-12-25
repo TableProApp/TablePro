@@ -453,6 +453,48 @@ struct ExportTreeBuilderTests {
         #expect(reporting.objects.first { $0.name == "orders" }?.isSelected == true)
     }
 
+    @Test("Same-named tables picked in two schemas are ticked there, and nowhere else")
+    func sameNamedTablesOfTwoSchemas() async throws {
+        let orders = [Self.makeTable("orders")]
+        let builder = Self.builder(
+            typeId: Self.schemaTypeId,
+            preselection: .tables(PreselectedTables(Set(["sales", "audit"].map {
+                PreselectedTable(name: "orders", scope: .schema(database: "app", schema: $0))
+            }))),
+            reader: FakeReader(
+                schemas: ["public", "sales", "audit", "archive"],
+                tablesBySchema: ["public": orders, "sales": orders, "audit": orders, "archive": orders]
+            )
+        )
+
+        let items = try await builder.build(priorRows: [:])
+        let ticked = items.filter { $0.objects.contains(where: \.isSelected) }
+
+        #expect(ticked.map(\.name) == ["audit", "sales"])
+        #expect(ticked.allSatisfy { $0.isExpanded })
+    }
+
+    @Test("Same-named tables picked in two databases are ticked there, and nowhere else")
+    func sameNamedTablesOfTwoDatabases() async throws {
+        let orders = [Self.makeTable("orders")]
+        let builder = Self.builder(
+            typeId: Self.databaseTypeId,
+            preselection: .tables(PreselectedTables(Set(["staging", "archive"].map {
+                PreselectedTable(name: "orders", scope: .database($0))
+            }))),
+            reader: FakeReader(
+                databases: ["app", "staging", "archive"],
+                tablesBySchema: ["app": orders, "staging": orders, "archive": orders]
+            )
+        )
+
+        let items = try await builder.build(priorRows: [:])
+        let ticked = items.filter { $0.objects.contains(where: \.isSelected) }
+
+        #expect(ticked.map(\.name) == ["archive", "staging"])
+        #expect(ticked.allSatisfy { $0.isExpanded })
+    }
+
     @Test("The default schema sorts first whatever the server returned")
     func defaultSchemaSortsFirst() async throws {
         let reader = FakeReader(

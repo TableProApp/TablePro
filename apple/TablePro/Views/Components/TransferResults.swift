@@ -42,6 +42,16 @@ internal enum TransferResults {
         )
     }
 
+    // A table that failed after others were copied, or a Stop between tables: the copied tables keep their rows, so
+    // the warnings about those rows are shown with the error.
+    internal static func transferEnded(error: String?, warnings: [String]) -> TransferResult {
+        TransferResult(
+            outcome: error == nil ? .stopped : .failed,
+            title: error == nil ? String(localized: "Transfer stopped") : String(localized: "Transfer failed"),
+            message: ([error].compactMap { $0 } + warnings).joined(separator: "\n\n")
+        )
+    }
+
     private static func transferSummary(
         tableCount: Int,
         rowCount: Int,
@@ -202,8 +212,8 @@ internal enum TransferResults {
         let seconds = String(format: "%.2f", report.executionTime)
         switch report.ending {
         case .completed:
-            return String(
-                format: String(localized: "%1$lld rows from %2$lld files in %3$@ seconds."),
+            return String.localizedStringWithFormat(
+                String(localized: "%1$lld rows from %2$lld files in %3$@ seconds."),
                 Int64(report.importedRowCount),
                 Int64(report.files.count),
                 seconds
@@ -278,7 +288,7 @@ internal enum TransferResults {
         let rows = result.executedStatements
         var text = rows == 1
             ? String(localized: "1 row")
-            : String(format: String(localized: "%lld rows"), Int64(rows))
+            : String.localizedStringWithFormat(String(localized: "%lld rows"), Int64(rows))
         if result.skippedStatements > 0 {
             text += ", " + String(format: String(localized: "%lld failed"), Int64(result.skippedStatements))
         }
@@ -396,13 +406,13 @@ internal enum TransferResults {
             return (rowTally.summaryLines(failed: result.skippedStatements) + [seconds]).joined(separator: "\n")
         }
         let counts = result.skippedStatements > 0
-            ? String(
-                format: String(localized: "%1$lld statements executed, %2$lld failed"),
+            ? String.localizedStringWithFormat(
+                String(localized: "%1$lld statements executed, %2$lld failed"),
                 Int64(result.executedStatements),
                 Int64(result.skippedStatements)
             )
-            : String(
-                format: String(localized: "%lld statements executed"),
+            : String.localizedStringWithFormat(
+                String(localized: "%lld statements executed"),
                 Int64(result.executedStatements)
             )
         return "\(counts)\n\(seconds)"

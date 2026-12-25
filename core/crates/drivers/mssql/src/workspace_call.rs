@@ -3,6 +3,7 @@ use std::pin::Pin;
 
 use tablepro_core::column::ResultColumn;
 use tablepro_core::statement::Statement;
+use tablepro_core::value::UndecodableReason;
 use tablepro_core::{DriverError, ReadEmitter, ResultSink, RowLimit, Value};
 use tiberius::{ColumnData, QueryItem};
 
@@ -206,12 +207,39 @@ pub(crate) async fn catalogue_rows(
     let refs = as_sql(params);
     let mut stream = watch.start(client.query(sql, &refs)).await?;
     let mut rows = Vec::new();
+    let mut rejected = None;
+    // Read to the end after a rejected row, so the pooled connection holds no half-read response.
     while let Some(item) = watch.next(&mut stream).await? {
         if let QueryItem::Row(row) = item {
-            rows.push(decode_row(&row));
+            match catalogue_values(decode_row(&row)) {
+                Ok(values) if rejected.is_none() => rows.push(values),
+                Ok(_) => {}
+                Err(error) => {
+                    rejected.get_or_insert(error);
+                }
+            }
         }
     }
-    Ok(rows)
+    match rejected {
+        Some(error) => Err(Interrupt::Failed(error)),
+        None => Ok(rows),
+    }
+}
+
+// The catalogue readers take an undecodable cell for an absent one, so a
+// default whose text its encoding rejects would read as no default and a
+// type change would drop it.
+fn catalogue_values(values: Vec<Value>) -> Result<Vec<Value>, DriverError> {
+    let rejected = values.iter().position(|value| {
+        matches!(value, Value::Undecodable(undecoded) if undecoded.reason == UndecodableReason::InvalidEncoding)
+    });
+    match rejected {
+        Some(index) => Err(DriverError::Decode {
+            column: format!("catalogue column {index}"),
+            detail: "text its encoding rejects".to_owned(),
+        }),
+        None => Ok(values),
+    }
 }
 
 /// A text parameter for a catalogue query.
@@ -222,6 +250,24 @@ pub(crate) fn text_param(text: &str) -> ColumnData<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tablepro_core::value::UndecodedValue;
+
+    #[test]
+    fn a_catalogue_text_its_encoding_rejects_fails_the_read() {
+        let undecodable = Value::Undecodable(Box::new(UndecodedValue {
+            type_name: "nvarchar".to_owned(),
+            reason: UndecodableReason::InvalidEncoding,
+        }));
+
+        assert!(matches!(
+            catalogue_values(vec![Value::Text("df".to_owned()), undecodable]),
+            Err(DriverError::Decode { column, .. }) if column == "catalogue column 1"
+        ));
+        assert_eq!(
+            catalogue_values(vec![Value::Text("\u{FFFD}".to_owned()), Value::Null]),
+            Ok(vec![Value::Text("\u{FFFD}".to_owned()), Value::Null])
+        );
+    }
 
     #[test]
     fn a_count_must_be_one_exact_number() {

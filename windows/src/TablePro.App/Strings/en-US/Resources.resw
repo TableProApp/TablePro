@@ -172,7 +172,7 @@
     <value>C</value>
   </data>
   <data name="MenuShowObjects.Text" xml:space="preserve">
-    <value>Object tree</value>
+    <value>Objects</value>
   </data>
   <data name="MenuShowObjects.AccessKey" xml:space="preserve">
     <value>O</value>
@@ -280,7 +280,7 @@
     <value>Cancel</value>
   </data>
   <data name="RetryButton.Content" xml:space="preserve">
-    <value>Retry</value>
+    <value>Try again</value>
   </data>
   <data name="EditConnectionButton.Content" xml:space="preserve">
     <value>Edit connection</value>
@@ -295,10 +295,10 @@
     <value>Filter objects</value>
   </data>
   <data name="BackToTreeButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Back to the object tree</value>
+    <value>Back to all objects</value>
   </data>
   <data name="BackToTreeButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Back to the object tree</value>
+    <value>Back to all objects</value>
   </data>
   <data name="ObjectTree.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Objects</value>
@@ -324,8 +324,8 @@
   <data name="RefreshTableButton.Label" xml:space="preserve">
     <value>Refresh</value>
   </data>
-  <data name="ResultsShimmer.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Loading</value>
+  <data name="ResultsProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Waiting for the first results</value>
   </data>
   <data name="ResultsGrid.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Results</value>
@@ -384,11 +384,41 @@
   <data name="NoResultsText.Text" xml:space="preserve">
     <value>No connection matches the search</value>
   </data>
-  <data name="SettingsTitle.Text" xml:space="preserve">
+  <data name="SettingsPageList.PaneTitle" xml:space="preserve">
     <value>Settings</value>
   </data>
-  <data name="AppearanceHeader.Text" xml:space="preserve">
+  <data name="SettingsPageList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="GeneralPage.Content" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="AppearancePage.Content" xml:space="preserve">
     <value>Appearance</value>
+  </data>
+  <data name="NotificationsPage.Content" xml:space="preserve">
+    <value>Notifications</value>
+  </data>
+  <data name="EditorPage.Content" xml:space="preserve">
+    <value>Editor</value>
+  </data>
+  <data name="DataPage.Content" xml:space="preserve">
+    <value>Data</value>
+  </data>
+  <data name="AssistantPage.Content" xml:space="preserve">
+    <value>Assistant</value>
+  </data>
+  <data name="McpPage.Content" xml:space="preserve">
+    <value>MCP server</value>
+  </data>
+  <data name="SyncPage.Content" xml:space="preserve">
+    <value>Sync</value>
+  </data>
+  <data name="AccountPage.Content" xml:space="preserve">
+    <value>Account</value>
+  </data>
+  <data name="UpdatesPage.Content" xml:space="preserve">
+    <value>Updates and about</value>
   </data>
   <data name="ThemeCard.Header" xml:space="preserve">
     <value>App theme</value>
@@ -422,9 +452,6 @@
   </data>
   <data name="ReopenSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Reopen the previous session</value>
-  </data>
-  <data name="EditorHeader.Text" xml:space="preserve">
-    <value>Editor</value>
   </data>
   <data name="FontSizeCard.Header" xml:space="preserve">
     <value>Font size</value>
@@ -638,9 +665,6 @@
   <data name="DatabaseBox.Header" xml:space="preserve">
     <value>Database</value>
   </data>
-  <data name="DatabaseBox.PlaceholderText" xml:space="preserve">
-    <value>Optional</value>
-  </data>
   <data name="FileBox.Header" xml:space="preserve">
     <value>File</value>
   </data>
@@ -839,9 +863,6 @@
   <data name="GroupBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Group</value>
   </data>
-  <data name="TestButton.Content" xml:space="preserve">
-    <value>Test</value>
-  </data>
   <data name="ConnectButton.Content" xml:space="preserve">
     <value>Connect</value>
   </data>
@@ -917,6 +938,27 @@
   <data name="NoMatches" xml:space="preserve">
     <value>No object matches</value>
   </data>
+  <data name="ObjectsReadProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Reading the objects</value>
+  </data>
+  <data name="ObjectsReadFailed" xml:space="preserve">
+    <value>Couldn't read the objects</value>
+  </data>
+  <data name="SchemaReadFailed" xml:space="preserve">
+    <value>Couldn't read {0}</value>
+  </data>
+  <data name="DatabasesReadFailed" xml:space="preserve">
+    <value>Couldn't read the databases</value>
+  </data>
+  <data name="ObjectsTryAgainButton.Content" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="ObjectsEmptyText.Text" xml:space="preserve">
+    <value>This database is empty</value>
+  </data>
+  <data name="ObjectsNewTableButton.Content" xml:space="preserve">
+    <value>New table</value>
+  </data>
   <data name="VimModeName" xml:space="preserve">
     <value>Vim mode: {0}</value>
   </data>
@@ -977,7 +1019,7 @@
     <value>The statement ran past its timeout.</value>
   </data>
   <data name="StatusCancelled" xml:space="preserve">
-    <value>Cancelled</value>
+    <value>Canceled</value>
   </data>
   <data name="StatusRunFailed" xml:space="preserve">
     <value>Failed</value>
@@ -1066,11 +1108,11 @@
     <value>Delete {0}?</value>
   </data>
   <data name="DeleteConnectionsMessage_one" xml:space="preserve">
-    <value>The connection, its saved passwords and its saved queries leave this PC. This can't be undone.</value>
+    <value>The connection, its saved passwords and its saved queries leave this computer. This can't be undone.</value>
     <comment>{0} is the number of connections.</comment>
   </data>
   <data name="DeleteConnectionsMessage_other" xml:space="preserve">
-    <value>The connections, their saved passwords and their saved queries leave this PC. This can't be undone.</value>
+    <value>The connections, their saved passwords and their saved queries leave this computer. This can't be undone.</value>
     <comment>{0} is the number of connections.</comment>
   </data>
   <data name="DeleteGroupTitle" xml:space="preserve">
@@ -1160,6 +1202,9 @@
   <data name="GroupNone" xml:space="preserve">
     <value>No group</value>
   </data>
+  <data name="DatabaseOptionalPlaceholder" xml:space="preserve">
+    <value>Optional</value>
+  </data>
   <data name="PasswordKeptPlaceholder" xml:space="preserve">
     <value>Saved. Type to replace it.</value>
   </data>
@@ -1176,18 +1221,18 @@
     <value>Enter the full path, starting with a drive letter</value>
   </data>
   <data name="Error_file_not_text" xml:space="preserve">
-    <value>The file's path is not valid UTF-8, so it cannot be opened or written here. Rename the file or its folder, then choose it again.</value>
+    <value>The file's path isn't valid UTF-8, so it can't be opened or written here. Rename the file or its folder, then choose it again.</value>
   </data>
   <data name="Error_file_not_text_path" xml:space="preserve">
-    <value>{0} is not valid UTF-8, so it cannot be opened or written here. Rename the file or its folder, then choose it again.</value>
+    <value>{0} isn't valid UTF-8, so it can't be opened or written here. Rename the file or its folder, then choose it again.</value>
     <comment>{0} is a file's path.</comment>
   </data>
   <data name="UrlNotText" xml:space="preserve">
-    <value>This connection URL holds text that is not valid UTF-8, so a file it names cannot be read. Fix the URL, then paste it again.</value>
+    <value>This connection URL holds text that isn't valid UTF-8, so a file it names can't be read. Fix the URL, then paste it again.</value>
     <comment>Shown in place of the URL, which can hold a password.</comment>
   </data>
   <data name="PathNotText" xml:space="preserve">
-    <value>{0} is not valid UTF-8, so a connection cannot name it. Rename the file or its folder, then choose it again.</value>
+    <value>{0} isn't valid UTF-8, so a connection can't name it. Rename the file or its folder, then choose it again.</value>
     <comment>{0} is a file's path.</comment>
   </data>
   <data name="FieldTimeoutRange" xml:space="preserve">
@@ -1231,6 +1276,12 @@
   </data>
   <data name="NewFileExists" xml:space="preserve">
     <value>This file exists, so it opens as it is</value>
+  </data>
+  <data name="TestStart" xml:space="preserve">
+    <value>Test</value>
+  </data>
+  <data name="TestCancel" xml:space="preserve">
+    <value>Cancel test</value>
   </data>
   <data name="Testing" xml:space="preserve">
     <value>Testing...</value>
@@ -1310,7 +1361,7 @@
     <value>The server didn't answer in time.</value>
   </data>
   <data name="Error_transport_unreachable" xml:space="preserve">
-    <value>The server can't be reached from this PC.</value>
+    <value>The server can't be reached from this computer.</value>
   </data>
   <data name="Error_transport_ssh" xml:space="preserve">
     <value>The SSH tunnel couldn't be opened.</value>
@@ -1640,13 +1691,13 @@
     <value>Close and roll back</value>
   </data>
   <data name="ShutdownBlockedUnsaved" xml:space="preserve">
-    <value>Changes are not saved.</value>
+    <value>Changes aren't saved.</value>
   </data>
   <data name="ShutdownBlockedTransaction" xml:space="preserve">
     <value>A transaction is open.</value>
   </data>
   <data name="ShutdownBlockedBoth" xml:space="preserve">
-    <value>Changes are not saved, and a transaction is open.</value>
+    <value>Changes aren't saved, and a transaction is open.</value>
   </data>
   <data name="ConfirmRunTitle_one" xml:space="preserve">
     <value>Run this statement?</value>
@@ -1676,7 +1727,7 @@
     <value>Run</value>
   </data>
   <data name="ConnectCancelledKeepsTabs" xml:space="preserve">
-    <value>Connecting was cancelled. Retry opens the tabs again.</value>
+    <value>Connecting was canceled. Choose Try again to open the tabs.</value>
   </data>
   <data name="ChangesOnConnectTitle" xml:space="preserve">
     <value>Changes apply the next time you connect</value>
@@ -1694,10 +1745,16 @@
     <value>The connection was lost and needs you to reconnect.</value>
   </data>
   <data name="ObjectsSplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Object pane width</value>
+    <value>Objects width</value>
+  </data>
+  <data name="ObjectsSplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.LocalizedControlType" xml:space="preserve">
+    <value>splitter</value>
   </data>
   <data name="QuerySplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Editor and results split</value>
+  </data>
+  <data name="QuerySplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.LocalizedControlType" xml:space="preserve">
+    <value>splitter</value>
   </data>
   <data name="FirstPageButton.Label" xml:space="preserve">
     <value>First page</value>
@@ -1741,6 +1798,21 @@
   </data>
   <data name="MenuCloseThisTab" xml:space="preserve">
     <value>Close tab</value>
+  </data>
+  <data name="MenuCloseOtherTabs" xml:space="preserve">
+    <value>Close other tabs</value>
+  </data>
+  <data name="MenuCloseTabsToTheRight" xml:space="preserve">
+    <value>Close tabs to the right</value>
+  </data>
+  <data name="MenuCloseOtherTabsIn" xml:space="preserve">
+    <value>Close other tabs in {0}</value>
+  </data>
+  <data name="MenuCloseTabsToTheRightIn" xml:space="preserve">
+    <value>Close tabs to the right in {0}</value>
+  </data>
+  <data name="MenuDuplicateTab" xml:space="preserve">
+    <value>Duplicate tab</value>
   </data>
   <data name="MenuRenameTab" xml:space="preserve">
     <value>Rename tab</value>
@@ -1860,7 +1932,7 @@
     <value>Trust and connect</value>
   </data>
   <data name="SshTrustMessage" xml:space="preserve">
-    <value>The identity of {0} is not known. Verify this fingerprint with your administrator before trusting it.
+    <value>The identity of {0} isn't known. Verify this fingerprint with your administrator before trusting it.
 
 Algorithm: {1}
 Fingerprint: {2}</value>
@@ -1869,7 +1941,7 @@ Fingerprint: {2}</value>
     <value>Enter the passphrase for {0} to connect to {1}.</value>
   </data>
   <data name="Error_ssh_host_key_unknown" xml:space="preserve">
-    <value>The SSH server is not trusted. Connect again and verify its fingerprint before trusting it.</value>
+    <value>The SSH server isn't trusted. Connect again and verify its fingerprint before trusting it.</value>
   </data>
   <data name="Error_ssh_host_key_changed" xml:space="preserve">
     <value>The SSH server identity has changed. Verify the new fingerprint with your administrator before replacing the saved key.</value>
@@ -1878,34 +1950,34 @@ Fingerprint: {2}</value>
     <value>The SSH server key has been revoked. Contact your administrator.</value>
   </data>
   <data name="Error_ssh_no_common_algorithm" xml:space="preserve">
-    <value>The SSH server and TablePro do not support a common secure algorithm. Update the server configuration.</value>
+    <value>The SSH server and TablePro don't support a common secure algorithm. Update the server configuration.</value>
   </data>
   <data name="Error_ssh_channel_open_failed" xml:space="preserve">
-    <value>The SSH server could not reach the database. Check the database host and port and the server’s forwarding permissions.</value>
+    <value>The SSH server couldn't reach the database. Check the database host and port and the server’s forwarding permissions.</value>
   </data>
   <data name="Error_ssh_protocol" xml:space="preserve">
     <value>The SSH connection failed. Check the server and try again.</value>
   </data>
   <data name="Error_ssh_config_rejected" xml:space="preserve">
-    <value>This SSH configuration is not supported. Check the SSH settings.</value>
+    <value>This SSH configuration isn't supported. Check the SSH settings.</value>
   </data>
   <data name="Error_ssh_authentication_rejected" xml:space="preserve">
     <value>The SSH server rejected the login. Check the SSH user and authentication settings.</value>
   </data>
   <data name="Error_ssh_agent_unavailable" xml:space="preserve">
-    <value>The SSH agent is not available. Start the OpenSSH Authentication Agent service or choose a private key.</value>
+    <value>The SSH agent isn't available. Start the OpenSSH Authentication Agent service or choose a private key.</value>
   </data>
   <data name="Error_ssh_identity_file_unreadable" xml:space="preserve">
-    <value>The SSH private key could not be read. Check the file and its permissions.</value>
+    <value>The SSH private key couldn't be read. Check the file and its permissions.</value>
   </data>
   <data name="Error_ssh_identity_file_invalid" xml:space="preserve">
     <value>The SSH private key is invalid or uses an unsupported format.</value>
   </data>
   <data name="Error_ssh_interaction_cancelled" xml:space="preserve">
-    <value>The SSH login was cancelled.</value>
+    <value>The SSH login was canceled.</value>
   </data>
   <data name="Error_ssh_known_hosts_unwritable" xml:space="preserve">
-    <value>The trusted SSH server key could not be saved. Check permissions on your SSH known_hosts file.</value>
+    <value>The trusted SSH server key couldn't be saved. Check permissions on your SSH known_hosts file.</value>
   </data>
   <data name="Error_ssh_too_many_authentication_failures" xml:space="preserve">
     <value>The SSH server refused further login attempts. Choose the specific private key for this server and try again.</value>
@@ -1926,10 +1998,10 @@ Algorithm: {1}
 New fingerprint: {2}</value>
   </data>
   <data name="Error_ssh_host_key_not_this_connection" xml:space="preserve">
-    <value>This SSH key does not belong to the connection. Check the SSH settings and try again.</value>
+    <value>This SSH key doesn't belong to the connection. Check the SSH settings and try again.</value>
   </data>
   <data name="Error_ssh_config_unreadable" xml:space="preserve">
-    <value>The SSH configuration file could not be read. Check its permissions.</value>
+    <value>The SSH configuration file couldn't be read. Check its permissions.</value>
   </data>
   <data name="Error_ssh_invalid_destination" xml:space="preserve">
     <value>The SSH host or user is invalid. Check the SSH settings.</value>
@@ -1938,10 +2010,10 @@ New fingerprint: {2}</value>
     <value>The SSH server refused forwarding to the database. Check the server’s forwarding permissions.</value>
   </data>
   <data name="Error_ssh_internal" xml:space="preserve">
-    <value>The SSH connection could not be completed. Try connecting again.</value>
+    <value>The SSH connection couldn't be completed. Try connecting again.</value>
   </data>
   <data name="Error_config_server_name_override_unsupported" xml:space="preserve">
-    <value>This driver cannot verify the database server name through this connection route. Use a direct connection for full TLS verification.</value>
+    <value>This driver can't verify the database server name through this connection route. Use a direct connection for full TLS verification.</value>
   </data>
   <data name="AuthBox.Header" xml:space="preserve">
     <value>Authentication</value>
@@ -1983,31 +2055,31 @@ New fingerprint: {2}</value>
     <value>This server requires encryption. Choose an encryption mode to connect.</value>
   </data>
   <data name="TlsFailure_UnknownIssuer" xml:space="preserve">
-    <value>The server certificate is not trusted. Choose its CA certificate.</value>
+    <value>The server certificate isn't trusted. Choose its CA certificate.</value>
   </data>
   <data name="TlsFailure_NameMismatch" xml:space="preserve">
-    <value>The server certificate does not match the host name. Check the host and certificate host name.</value>
+    <value>The server certificate doesn't match the host name. Check the host and certificate host name.</value>
   </data>
   <data name="TlsFailure_Expired" xml:space="preserve">
     <value>The server certificate has expired. Ask the server administrator to renew it.</value>
   </data>
   <data name="TlsFailure_NotYetValid" xml:space="preserve">
-    <value>The server certificate is not valid yet. Check the system clock.</value>
+    <value>The server certificate isn't valid yet. Check the system clock.</value>
   </data>
   <data name="TlsFailure_Revoked" xml:space="preserve">
     <value>The server certificate has been revoked. Ask the server administrator to replace it.</value>
   </data>
   <data name="TlsFailure_ServerRefusedTls" xml:space="preserve">
-    <value>This server does not accept encryption on this port. Choose another encryption mode, or its TLS port.</value>
+    <value>This server doesn't accept encryption on this port. Choose another encryption mode, or its TLS port.</value>
   </data>
   <data name="TlsFailure_HandshakeRejected" xml:space="preserve">
     <value>The server rejected the TLS handshake. Check its TLS configuration and client certificate.</value>
   </data>
   <data name="TlsFailure_CaFileInvalid" xml:space="preserve">
-    <value>The CA certificate file could not be read. Choose a valid certificate file.</value>
+    <value>The CA certificate file couldn't be read. Choose a valid certificate file.</value>
   </data>
   <data name="TlsFailure_ClientIdentityInvalid" xml:space="preserve">
-    <value>The client certificate or key could not be read. Check both files.</value>
+    <value>The client certificate or key couldn't be read. Check both files.</value>
   </data>
   <data name="ResultSetItem" xml:space="preserve">
     <value>Result {0:N0} ({1:N0})</value>
@@ -2197,7 +2269,7 @@ New fingerprint: {2}</value>
     <comment>{0} is the number of rows on the clipboard.</comment>
   </data>
   <data name="PasteRowsMessage" xml:space="preserve">
-    <value>Each one is added as a new row that waits until you save. Import CSV, on the table's menu in the object tree, writes large amounts of data straight to the table.</value>
+    <value>Each one is added as a new row that waits until you save. Import CSV, on the table's menu in Objects, writes large amounts of data straight to the table.</value>
   </data>
   <data name="PasteRowsAction" xml:space="preserve">
     <value>Paste</value>
@@ -2258,7 +2330,7 @@ New fingerprint: {2}</value>
     <value>Only the start of this value shows here, and Copy takes that part.</value>
   </data>
   <data name="ValueViewerCopyFailed" xml:space="preserve">
-    <value>The value could not be put on the clipboard.</value>
+    <value>The value couldn't be put on the clipboard.</value>
   </data>
   <data name="GridDefaultText" xml:space="preserve">
     <value>DEFAULT</value>
@@ -2276,25 +2348,22 @@ New fingerprint: {2}</value>
     <value>Discard changes?</value>
   </data>
   <data name="DiscardChangesMessage" xml:space="preserve">
-    <value>The changes you have not saved will be lost.</value>
+    <value>The changes you haven't saved will be lost.</value>
   </data>
   <data name="DiscardChangesAction" xml:space="preserve">
     <value>Discard changes</value>
   </data>
-  <data name="ReloadDiscardTitle" xml:space="preserve">
-    <value>Discard unsaved changes?</value>
+  <data name="SaveBeforeRefresh" xml:space="preserve">
+    <value>Refreshing reads the rows again.</value>
   </data>
-  <data name="ReloadDiscardRefresh" xml:space="preserve">
-    <value>Refreshing will discard all unsaved changes.</value>
+  <data name="SaveBeforeSort" xml:space="preserve">
+    <value>Sorting reads the rows again.</value>
   </data>
-  <data name="ReloadDiscardSort" xml:space="preserve">
-    <value>Sorting will reload data and discard all unsaved changes.</value>
+  <data name="SaveBeforePage" xml:space="preserve">
+    <value>Changing the page reads the rows again.</value>
   </data>
-  <data name="ReloadDiscardPage" xml:space="preserve">
-    <value>Navigating to another page will discard all unsaved changes.</value>
-  </data>
-  <data name="ReloadDiscardAction" xml:space="preserve">
-    <value>Discard</value>
+  <data name="SaveBeforeFilter" xml:space="preserve">
+    <value>Filtering reads the rows again.</value>
   </data>
   <data name="SaveBeforeCloseTitle" xml:space="preserve">
     <value>Do you want to save changes?</value>
@@ -2332,7 +2401,10 @@ New fingerprint: {2}</value>
     <value>Runs on {0}, which asks before every change to the database.</value>
   </data>
   <data name="SaveReviewAction" xml:space="preserve">
-    <value>Execute</value>
+    <value>Save</value>
+  </data>
+  <data name="RunReviewAction" xml:space="preserve">
+    <value>Run</value>
   </data>
   <data name="StatementCount_one" xml:space="preserve">
     <value>{0:N0} statement</value>
@@ -2371,16 +2443,16 @@ New fingerprint: {2}</value>
     <value>The last save may have been written. Refresh the table before you save again.</value>
   </data>
   <data name="SaveCancelled" xml:space="preserve">
-    <value>Operation cancelled by user</value>
+    <value>Operation canceled by user</value>
   </data>
   <data name="StatusSaving" xml:space="preserve">
     <value>Saving changes...</value>
   </data>
   <data name="EditLockNoPrimaryKey" xml:space="preserve">
-    <value>{0} has no primary key, so its rows cannot be told apart. Edit the rows with a query.</value>
+    <value>{0} has no primary key, so its rows can't be told apart. Edit the rows with a query.</value>
   </data>
   <data name="EditLockKeyUnreadable" xml:space="preserve">
-    <value>Rows of {0} cannot be edited here, because their key cannot be read back exactly. Edit them with a query.</value>
+    <value>Rows of {0} can't be edited here, because their key can't be read back exactly. Edit them with a query.</value>
   </data>
   <data name="EditLockColumnsChanged" xml:space="preserve">
     <value>The table's columns changed. Refresh the table to edit it.</value>
@@ -2389,10 +2461,10 @@ New fingerprint: {2}</value>
     <value>This connection is read only.</value>
   </data>
   <data name="EditCellReadOnly" xml:space="preserve">
-    <value>This value cannot be edited here.</value>
+    <value>This value can't be edited here.</value>
   </data>
   <data name="EditRowsNotCopyable" xml:space="preserve">
-    <value>These rows cannot be duplicated, because a value they hold cannot be read back exactly.</value>
+    <value>These rows can't be duplicated, because a value they hold can't be read back exactly.</value>
   </data>
   <data name="Error_edit_required" xml:space="preserve">
     <value>This column needs a value.</value>
@@ -2452,19 +2524,19 @@ New fingerprint: {2}</value>
     <value>This column holds a different number of bits.</value>
   </data>
   <data name="Error_edit_unknown_enum_label" xml:space="preserve">
-    <value>This is not one of the values this column allows.</value>
+    <value>This isn't one of the values this column allows.</value>
   </data>
   <data name="Error_edit_not_editable" xml:space="preserve">
-    <value>This value cannot be edited here.</value>
+    <value>This value can't be edited here.</value>
   </data>
   <data name="Error_edit_read_only_connection" xml:space="preserve">
     <value>This connection is read only.</value>
   </data>
   <data name="Error_edit_no_primary_key" xml:space="preserve">
-    <value>This table has no primary key, so its rows cannot be told apart.</value>
+    <value>This table has no primary key, so its rows can't be told apart.</value>
   </data>
   <data name="Error_edit_key_unreadable" xml:space="preserve">
-    <value>A row's key cannot be read back exactly, so the row cannot be changed here.</value>
+    <value>A row's key can't be read back exactly, so the row can't be changed here.</value>
   </data>
   <data name="Error_edit_columns_changed" xml:space="preserve">
     <value>The table's columns changed since the rows were read. Refresh the table and edit again.</value>
@@ -2515,7 +2587,7 @@ New fingerprint: {2}</value>
     <value>This table has no way to name a single row.</value>
   </data>
   <data name="Error_build_read_only_rows" xml:space="preserve">
-    <value>Rows of this table cannot be edited, because nothing identifies one.</value>
+    <value>Rows of this table can't be edited, because nothing identifies one.</value>
   </data>
   <data name="Error_build_nothing_to_update" xml:space="preserve">
     <value>There is nothing to save.</value>
@@ -2524,22 +2596,22 @@ New fingerprint: {2}</value>
     <value>This database has no statement for a new row that sets no column. Enter a value in at least one column, or insert the row with a query.</value>
   </data>
   <data name="Error_build_undecodable_key" xml:space="preserve">
-    <value>Part of this row's key could not be read from the server, so the row cannot be changed.</value>
+    <value>Part of this row's key couldn't be read from the server, so the row can't be changed.</value>
   </data>
   <data name="Error_build_server_computed_value" xml:space="preserve">
-    <value>A column here cannot be set to a value the server computes.</value>
+    <value>A column here can't be set to a value the server computes.</value>
   </data>
   <data name="Error_build_bind" xml:space="preserve">
-    <value>A value here cannot be sent to this database.</value>
+    <value>A value here can't be sent to this database.</value>
   </data>
   <data name="Error_build_unknown_key_column" xml:space="preserve">
     <value>The row key names a column this table no longer has.</value>
   </data>
   <data name="Error_build_length_mismatch" xml:space="preserve">
-    <value>The row key does not fit the table's key.</value>
+    <value>The row key doesn't fit the table's key.</value>
   </data>
   <data name="Error_build_unaddressable_field" xml:space="preserve">
-    <value>A field here has a name an update cannot write.</value>
+    <value>A field here has a name an update can't write.</value>
   </data>
   <data name="Error_driver_rolled_back" xml:space="preserve">
     <value>Nothing was saved.</value>
@@ -2548,7 +2620,7 @@ New fingerprint: {2}</value>
     <value>A row changed or went away since it was read, so nothing was saved.</value>
   </data>
   <data name="Error_driver_guard_unsupported" xml:space="preserve">
-    <value>This database cannot report how many rows a change touched, so nothing was saved.</value>
+    <value>This database can't report how many rows a change touched, so nothing was saved.</value>
   </data>
   <data name="Error_driver_partially_applied" xml:space="preserve">
     <value>Part of the save was written before it stopped.</value>
@@ -2563,7 +2635,7 @@ New fingerprint: {2}</value>
     <value>E</value>
   </data>
   <data name="MenuShowHistory.Text" xml:space="preserve">
-    <value>Show query history</value>
+    <value>Query history</value>
   </data>
   <data name="MenuShowHistory.AccessKey" xml:space="preserve">
     <value>H</value>
@@ -2623,7 +2695,7 @@ New fingerprint: {2}</value>
     <value>Reload from the database</value>
   </data>
   <data name="EditorRefusalBar.Message" xml:space="preserve">
-    <value>Run in an editor, this text would not make the object as it is, so it does not open in one.</value>
+    <value>Run in an editor, this text wouldn't make the object as it is, so it doesn't open in one.</value>
   </data>
   <data name="DefinitionText.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Definition</value>
@@ -2635,7 +2707,7 @@ New fingerprint: {2}</value>
     <value>Source unavailable</value>
   </data>
   <data name="SourceUnavailableGone" xml:space="preserve">
-    <value>The object is gone, or this login cannot read its definition.</value>
+    <value>The object is gone, or this login can't read its definition.</value>
   </data>
   <data name="TryAgainButton.Content" xml:space="preserve">
     <value>Try again</value>
@@ -2713,7 +2785,7 @@ New fingerprint: {2}</value>
     <value>Failed: {0}</value>
   </data>
   <data name="HistoryCancelled" xml:space="preserve">
-    <value>Cancelled</value>
+    <value>Canceled</value>
   </data>
   <data name="ExportTitle" xml:space="preserve">
     <value>Export results</value>
@@ -2761,22 +2833,22 @@ New fingerprint: {2}</value>
     <value>Entire table</value>
   </data>
   <data name="ExportCsvHeader" xml:space="preserve">
-    <value>CSV Options</value>
+    <value>CSV options</value>
   </data>
   <data name="ExportCsvNullToEmpty" xml:space="preserve">
-    <value>Convert NULL to Empty</value>
+    <value>Convert NULL to empty</value>
   </data>
   <data name="ExportCsvLineBreakToSpace" xml:space="preserve">
-    <value>Convert Line Breaks to Spaces</value>
+    <value>Convert line breaks to spaces</value>
   </data>
   <data name="ExportCsvHeaderRow" xml:space="preserve">
-    <value>Put Field Names in the First Row</value>
+    <value>Put field names in the first row</value>
   </data>
   <data name="ExportCsvSanitizeFormulas" xml:space="preserve">
-    <value>Sanitize Formula-Like Values</value>
+    <value>Sanitize formula-like values</value>
   </data>
   <data name="ExportCsvSanitizeFormulasDescription" xml:space="preserve">
-    <value>Prefix values starting with =, +, - or @ so spreadsheets do not run them</value>
+    <value>Prefix values starting with =, +, - or @ so spreadsheets don't run them</value>
   </data>
   <data name="ExportCsvDelimiter" xml:space="preserve">
     <value>Delimiter</value>
@@ -2827,7 +2899,7 @@ New fingerprint: {2}</value>
     <value>Comma (,)</value>
   </data>
   <data name="ExportCsvReset" xml:space="preserve">
-    <value>Reset to Defaults</value>
+    <value>Reset to defaults</value>
   </data>
   <data name="ExportResultsName" xml:space="preserve">
     <value>Results</value>
@@ -2844,7 +2916,7 @@ New fingerprint: {2}</value>
     <comment>{0} is the number of rows, {1} the file.</comment>
   </data>
   <data name="ExportCancelled" xml:space="preserve">
-    <value>The export was cancelled. No file was written.</value>
+    <value>The export was canceled. No file was written.</value>
   </data>
   <data name="ExportRowsGone" xml:space="preserve">
     <value>The rows changed before they were exported. Export them again.</value>
@@ -2917,9 +2989,6 @@ New fingerprint: {2}</value>
   </data>
   <data name="FilterButton.Label" xml:space="preserve">
     <value>Filter</value>
-  </data>
-  <data name="ReloadDiscardFilter" xml:space="preserve">
-    <value>Applying or clearing filters will reload data and discard all unsaved changes.</value>
   </data>
   <data name="FilterPanel.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Filter rows</value>
@@ -3207,10 +3276,7 @@ New fingerprint: {2}</value>
     <value>You can close this tab and go back to TablePro.</value>
   </data>
   <data name="AccountCallbackUnknown" xml:space="preserve">
-    <value>TablePro is not waiting for this sign-in. Start it again from TablePro.</value>
-  </data>
-  <data name="AccountHeader.Text" xml:space="preserve">
-    <value>Account</value>
+    <value>TablePro isn't waiting for this sign-in. Start it again from TablePro.</value>
   </data>
   <data name="AccountTitle" xml:space="preserve">
     <value>TablePro account</value>
@@ -3264,7 +3330,7 @@ New fingerprint: {2}</value>
     <value>The last verification of your plan ran out. Connect to the internet and refresh.</value>
   </data>
   <data name="AccountRefreshFailedTitle" xml:space="preserve">
-    <value>Could not verify your plan</value>
+    <value>Couldn't verify your plan</value>
   </data>
   <data name="AccountDeviceLimitMessage" xml:space="preserve">
     <value>Your license is in use on as many devices as it allows. Remove one to use it on this computer.</value>
@@ -3273,7 +3339,7 @@ New fingerprint: {2}</value>
     <value>Sign-in not saved</value>
   </data>
   <data name="AccountNotRememberedMessage" xml:space="preserve">
-    <value>Credential Manager did not take the sign-in, so TablePro asks for it again the next time it starts.</value>
+    <value>Credential Manager didn't take the sign-in, so TablePro asks for it again the next time it starts.</value>
   </data>
   <data name="AccountRemovedTitle" xml:space="preserve">
     <value>Removed from your account</value>
@@ -3788,10 +3854,13 @@ New fingerprint: {2}</value>
     <value>Open account</value>
   </data>
   <data name="ShareRetry" xml:space="preserve">
-    <value>Retry</value>
+    <value>Try again</value>
   </data>
   <data name="ShareLinkCopied" xml:space="preserve">
     <value>Link copied</value>
+  </data>
+  <data name="ShareLinkNotCopied" xml:space="preserve">
+    <value>Link not copied: another app is holding the clipboard</value>
   </data>
   <data name="ShareCopy" xml:space="preserve">
     <value>Copy</value>
@@ -3866,7 +3935,7 @@ New fingerprint: {2}</value>
     <value>Reading the rows...</value>
   </data>
   <data name="ShareTableNoSql" xml:space="preserve">
-    <value>TablePro cannot write this table's query for its database, so the link shares the rows without SQL and opens nothing in TablePro.</value>
+    <value>TablePro can't write this table's query for its database, so the link shares the rows without SQL and opens nothing in TablePro.</value>
   </data>
   <data name="ShareAsField" xml:space="preserve">
     <value>Share as</value>
@@ -3916,7 +3985,7 @@ New fingerprint: {2}</value>
     <value>This link is password protected.</value>
   </data>
   <data name="SharedLinkPasswordWrong" xml:space="preserve">
-    <value>That password is not correct.</value>
+    <value>That password isn't correct.</value>
   </data>
   <data name="SharedLinkOpenButton" xml:space="preserve">
     <value>Open</value>
@@ -3931,13 +4000,13 @@ New fingerprint: {2}</value>
     <value>Close</value>
   </data>
   <data name="Error_account_unreachable" xml:space="preserve">
-    <value>TablePro's account service could not be reached. Check the internet connection and try again.</value>
+    <value>TablePro's account service couldn't be reached. Check the internet connection and try again.</value>
   </data>
   <data name="Error_account_browser" xml:space="preserve">
-    <value>The web browser did not open the sign-in page.</value>
+    <value>The web browser didn't open the sign-in page.</value>
   </data>
   <data name="Error_account_sign_in_timed_out" xml:space="preserve">
-    <value>The sign-in was not finished in the web browser in time. Try again.</value>
+    <value>The sign-in wasn't finished in the web browser in time. Try again.</value>
   </data>
   <data name="Error_account_sign_in_canceled" xml:space="preserve">
     <value>The sign-in was canceled.</value>
@@ -3946,7 +4015,7 @@ New fingerprint: {2}</value>
     <value>The account service refused the sign-in.</value>
   </data>
   <data name="Error_account_sign_in_issuer_mismatch" xml:space="preserve">
-    <value>TablePro could not confirm that the sign-in came from its account service. Sign in again.</value>
+    <value>TablePro couldn't confirm that the sign-in came from its account service. Sign in again.</value>
   </data>
   <data name="Error_account_signed_out" xml:space="preserve">
     <value>Sign in to your TablePro account first.</value>
@@ -3967,19 +4036,19 @@ New fingerprint: {2}</value>
     <value>The account service asked for fewer requests. Try again in a moment.</value>
   </data>
   <data name="Error_account_entitlement" xml:space="preserve">
-    <value>TablePro could not verify the plan the account service sent.</value>
+    <value>TablePro couldn't verify the plan the account service sent.</value>
   </data>
   <data name="Error_account_storage" xml:space="preserve">
-    <value>TablePro could not keep the account's state in its data folder.</value>
+    <value>TablePro couldn't keep the account's state in its data folder.</value>
   </data>
   <data name="Error_account_protocol" xml:space="preserve">
-    <value>The account service sent an answer TablePro does not understand.</value>
+    <value>The account service sent an answer TablePro doesn't understand.</value>
   </data>
   <data name="Error_account_no_machine_id" xml:space="preserve">
     <value>This computer has no machine ID, which the TablePro account needs.</value>
   </data>
   <data name="Error_account_no_install_id" xml:space="preserve">
-    <value>TablePro could not tell which Windows user is signed in, which the TablePro account needs.</value>
+    <value>TablePro couldn't tell which Windows user is signed in, which the TablePro account needs.</value>
   </data>
   <data name="Error_account_email_unverified" xml:space="preserve">
     <value>Verify your email address to share links.</value>
@@ -3997,7 +4066,7 @@ New fingerprint: {2}</value>
     <value>A team link needs a seat in the team.</value>
   </data>
   <data name="Error_account_not_found" xml:space="preserve">
-    <value>That link or team was not found.</value>
+    <value>That link or team wasn't found.</value>
   </data>
   <data name="Error_account_share_limit_reached" xml:space="preserve">
     <value>Every live link is taken. Revoke one to share another.</value>
@@ -4018,13 +4087,13 @@ New fingerprint: {2}</value>
     <value>This link is password protected.</value>
   </data>
   <data name="Error_account_share_password_wrong" xml:space="preserve">
-    <value>That password is not correct.</value>
+    <value>That password isn't correct.</value>
   </data>
   <data name="Error_account_device_not_approved" xml:space="preserve">
     <value>Only a device that has your end-to-end keys can remove another. Approve this computer under End-to-end encryption in Settings, or remove it from one of your other devices.</value>
   </data>
   <data name="Error_ffi_account_config" xml:space="preserve">
-    <value>The account settings of this build are not valid.</value>
+    <value>The account settings of this build aren't valid.</value>
   </data>
   <data name="Error_ffi_share_needs_result" xml:space="preserve">
     <value>A result share needs its rows.</value>
@@ -4060,11 +4129,11 @@ New fingerprint: {2}</value>
     <value>TablePro connections</value>
   </data>
   <data name="ExportConnectionsDone_one" xml:space="preserve">
-    <value>Exported {0:N0} connection. Its password is not in the file.</value>
+    <value>Exported {0:N0} connection. Its password isn't in the file.</value>
     <comment>{0} is the number of connections.</comment>
   </data>
   <data name="ExportConnectionsDone_other" xml:space="preserve">
-    <value>Exported {0:N0} connections. Passwords are not in the file.</value>
+    <value>Exported {0:N0} connections. Passwords aren't in the file.</value>
     <comment>{0} is the number of connections.</comment>
   </data>
   <data name="ExportConnectionsFailed" xml:space="preserve">
@@ -4104,7 +4173,7 @@ New fingerprint: {2}</value>
     <value>Q</value>
   </data>
   <data name="MenuShowSavedQueries.Text" xml:space="preserve">
-    <value>Show saved queries</value>
+    <value>Saved queries</value>
   </data>
   <data name="MenuShowSavedQueries.AccessKey" xml:space="preserve">
     <value>S</value>
@@ -4240,8 +4309,11 @@ New fingerprint: {2}</value>
   <data name="SavedQueryUntitled" xml:space="preserve">
     <value>Untitled</value>
   </data>
+  <data name="ReplaceSavedQueryTitle" xml:space="preserve">
+    <value>Replace “{0}”?</value>
+  </data>
   <data name="ReplaceSavedQueryMessage" xml:space="preserve">
-    <value>A saved query named {0} already exists. Replace it?</value>
+    <value>A saved query with this name already exists. Replacing it overwrites its SQL.</value>
   </data>
   <data name="ReplaceButton" xml:space="preserve">
     <value>Replace</value>
@@ -4386,19 +4458,19 @@ New fingerprint: {2}</value>
     <value>Some lines</value>
   </data>
   <data name="ImportCsvRolledBack" xml:space="preserve">
-    <value>{0} could not be written, so the import was rolled back and no rows were added.</value>
+    <value>{0} couldn't be written, so the import was rolled back and no rows were added.</value>
   </data>
   <data name="ImportCsvNotWritten" xml:space="preserve">
     <value>No rows were imported.</value>
   </data>
   <data name="ImportCsvUnknown" xml:space="preserve">
-    <value>The import did not finish, so the table may hold some of the rows. Refresh it to see what is there.</value>
+    <value>The import didn't finish, so the table may hold some of the rows. Refresh it to see what is there.</value>
   </data>
   <data name="ImportCsvStopped" xml:space="preserve">
     <value>Import stopped. The table may hold some of the rows.</value>
   </data>
   <data name="Error_import_unreadable" xml:space="preserve">
-    <value>That file could not be read.</value>
+    <value>That file couldn't be read.</value>
   </data>
   <data name="Error_import_too_large" xml:space="preserve">
     <value>That file is too large to import in one go. An import reads up to 64 MB.</value>
@@ -4443,7 +4515,7 @@ New fingerprint: {2}</value>
     <value>Save query...</value>
   </data>
   <data name="ImportCsvUnknownLines" xml:space="preserve">
-    <value>{0} could not be written, and the table has no transaction to undo the import, so it may hold some of the rows. Refresh it to see what is there.</value>
+    <value>{0} couldn't be written, and the table has no transaction to undo the import, so it may hold some of the rows. Refresh it to see what is there.</value>
   </data>
   <data name="KeyTabCommands.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Key commands</value>
@@ -4461,7 +4533,7 @@ New fingerprint: {2}</value>
     <value>Read the key again from the start</value>
   </data>
   <data name="KeyErrorBar.Title" xml:space="preserve">
-    <value>Could not read the key</value>
+    <value>Couldn't read the key</value>
   </data>
   <data name="KeyGrid.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Value</value>
@@ -4470,7 +4542,7 @@ New fingerprint: {2}</value>
     <value>Reading the key</value>
   </data>
   <data name="KeyMissingTitle.Text" xml:space="preserve">
-    <value>This key does not exist</value>
+    <value>This key doesn't exist</value>
   </data>
   <data name="KeyMissingText.Text" xml:space="preserve">
     <value>It may have expired or been deleted. Refresh reads it again.</value>
@@ -4479,7 +4551,7 @@ New fingerprint: {2}</value>
     <value>No viewer for this type</value>
   </data>
   <data name="KeyOtherMessage" xml:space="preserve">
-    <value>TablePro cannot show a value of type {0} here. Read it with the module's own commands in a query tab.</value>
+    <value>TablePro can't show a value of type {0} here. Read it with the module's own commands in a query tab.</value>
   </data>
   <data name="KeyStatusReading" xml:space="preserve">
     <value>Reading...</value>
@@ -4758,7 +4830,10 @@ New fingerprint: {2}</value>
     <value>File access wasn't saved</value>
   </data>
   <data name="GoToError" xml:space="preserve">
-    <value>Go to Error</value>
+    <value>Go to error</value>
+  </data>
+  <data name="ResultsTryAgain" xml:space="preserve">
+    <value>Try again</value>
   </data>
   <data name="GridHeader.Text" xml:space="preserve">
     <value>Data grid</value>
@@ -4908,7 +4983,7 @@ New fingerprint: {2}</value>
     <value>Clear history</value>
   </data>
   <data name="ClearHistoryUnavailable" xml:space="preserve">
-    <value>The history could not be opened, so nothing was cleared.</value>
+    <value>The history couldn't be opened, so nothing was cleared.</value>
   </data>
   <data name="ClearHistoryDone" xml:space="preserve">
     <value>The history is empty.</value>
@@ -4988,6 +5063,9 @@ New fingerprint: {2}</value>
   <data name="ObjectMenuCancelDrop" xml:space="preserve">
     <value>Cancel drop</value>
   </data>
+  <data name="ObjectMenuCancelDropNamed" xml:space="preserve">
+    <value>Cancel drop of “{0}”</value>
+  </data>
   <data name="ObjectMenuMaintenance" xml:space="preserve">
     <value>Maintenance</value>
   </data>
@@ -5016,28 +5094,28 @@ New fingerprint: {2}</value>
     <value>Integrity check...</value>
   </data>
   <data name="MaintenanceVacuumTitle" xml:space="preserve">
-    <value>Vacuum '{0}'</value>
+    <value>Vacuum “{0}”?</value>
   </data>
   <data name="MaintenanceAnalyzeTitle" xml:space="preserve">
-    <value>Analyze '{0}'</value>
+    <value>Analyze “{0}”?</value>
   </data>
   <data name="MaintenanceReindexTitle" xml:space="preserve">
-    <value>Rebuild indexes on '{0}'</value>
+    <value>Rebuild indexes on “{0}”?</value>
   </data>
   <data name="MaintenanceClusterTitle" xml:space="preserve">
-    <value>Cluster '{0}'</value>
+    <value>Cluster “{0}”?</value>
   </data>
   <data name="MaintenanceOptimizeTitle" xml:space="preserve">
-    <value>Optimize '{0}'</value>
+    <value>Optimize “{0}”?</value>
   </data>
   <data name="MaintenanceCheckTitle" xml:space="preserve">
-    <value>Check '{0}'</value>
+    <value>Check “{0}”?</value>
   </data>
   <data name="MaintenanceRepairTitle" xml:space="preserve">
-    <value>Repair '{0}'</value>
+    <value>Repair “{0}”?</value>
   </data>
   <data name="MaintenanceIntegrityCheckTitle" xml:space="preserve">
-    <value>Integrity check on '{0}'</value>
+    <value>Run an integrity check on “{0}”?</value>
   </data>
   <data name="MaintenanceAction" xml:space="preserve">
     <value>Run</value>
@@ -5161,13 +5239,13 @@ New fingerprint: {2}</value>
     <comment>Follows the number of sessions listed.</comment>
   </data>
   <data name="ProcessesStatusFailed" xml:space="preserve">
-    <value>Could not read the sessions</value>
+    <value>Couldn't read the sessions</value>
   </data>
   <data name="ProcessesStatusStopped" xml:space="preserve">
     <value>Stopped</value>
   </data>
   <data name="ProcessesReadFailed" xml:space="preserve">
-    <value>Could not read the sessions</value>
+    <value>Couldn't read the sessions</value>
   </data>
   <data name="ProcessesColumnId" xml:space="preserve">
     <value>ID</value>
@@ -5222,7 +5300,7 @@ New fingerprint: {2}</value>
     <value>Its connection closes and the server rolls back its open transaction.</value>
   </data>
   <data name="ProcessesCancelDone" xml:space="preserve">
-    <value>Cancelled the query of session {0}</value>
+    <value>Canceled the query of session {0}</value>
     <comment>{0} is the session's ID.</comment>
   </data>
   <data name="ProcessesTerminateDone" xml:space="preserve">
@@ -5237,11 +5315,11 @@ New fingerprint: {2}</value>
     <value>It leaves the list once its open transaction is rolled back.</value>
   </data>
   <data name="ProcessesCancelFailed" xml:space="preserve">
-    <value>Could not cancel the query of session {0}</value>
+    <value>Couldn't cancel the query of session {0}</value>
     <comment>{0} is the session's ID.</comment>
   </data>
   <data name="ProcessesTerminateFailed" xml:space="preserve">
-    <value>Could not terminate session {0}</value>
+    <value>Couldn't terminate session {0}</value>
     <comment>{0} is the session's ID.</comment>
   </data>
   <data name="ProcessesCancelChanged" xml:space="preserve">
@@ -5251,23 +5329,23 @@ New fingerprint: {2}</value>
     <value>It ended after it was listed.</value>
   </data>
   <data name="ProcessesUnknown" xml:space="preserve">
-    <value>The server did not answer about session {0}</value>
+    <value>The server didn't answer about session {0}</value>
     <comment>{0} is the session's ID.</comment>
   </data>
   <data name="ProcessesUnknownMessage" xml:space="preserve">
     <value>Refresh the list to see whether it ran.</value>
   </data>
   <data name="DropViewTitle" xml:space="preserve">
-    <value>Drop view '{0}'</value>
+    <value>Drop view “{0}”?</value>
   </data>
   <data name="DropMaterializedViewTitle" xml:space="preserve">
-    <value>Drop materialized view '{0}'</value>
+    <value>Drop materialized view “{0}”?</value>
   </data>
   <data name="DropForeignTableTitle" xml:space="preserve">
-    <value>Drop foreign table '{0}'</value>
+    <value>Drop foreign table “{0}”?</value>
   </data>
   <data name="DropSequenceTitle" xml:space="preserve">
-    <value>Drop sequence '{0}'</value>
+    <value>Drop sequence “{0}”?</value>
   </data>
   <data name="DropObjectMessage" xml:space="preserve">
     <value>It is removed when you save. This can't be undone.</value>
@@ -5287,6 +5365,15 @@ New fingerprint: {2}</value>
   <data name="PendingDropList" xml:space="preserve">
     <value>Drop {0}.</value>
   </data>
+  <data name="PendingSchemaName" xml:space="preserve">
+    <value>schema “{0}”</value>
+  </data>
+  <data name="PendingDatabaseName" xml:space="preserve">
+    <value>database “{0}”</value>
+  </data>
+  <data name="PendingKeyspaceName" xml:space="preserve">
+    <value>keyspace “{0}”</value>
+  </data>
   <data name="PendingSaveButton.Content" xml:space="preserve">
     <value>Save</value>
   </data>
@@ -5297,7 +5384,7 @@ New fingerprint: {2}</value>
     <value>Discard</value>
   </data>
   <data name="PendingSaveFailed" xml:space="preserve">
-    <value>Could not save the changes</value>
+    <value>Couldn't save the changes</value>
   </data>
   <data name="PendingTruncateName" xml:space="preserve">
     <value>truncated on save</value>
@@ -5363,7 +5450,7 @@ New fingerprint: {2}</value>
     <value>Drop keyspace</value>
   </data>
   <data name="TruncateTitle" xml:space="preserve">
-    <value>Truncate table '{0}'</value>
+    <value>Truncate table “{0}”?</value>
   </data>
   <data name="TruncateMessage" xml:space="preserve">
     <value>Every row of the table is deleted when you save. This can't be undone.</value>
@@ -5384,7 +5471,7 @@ New fingerprint: {2}</value>
     <value>Start the table's numbering again</value>
   </data>
   <data name="TruncateRefusedTitle" xml:space="preserve">
-    <value>Cannot truncate table</value>
+    <value>Can't truncate table</value>
   </data>
   <data name="TruncateRefusedMessage" xml:space="preserve">
     <value>Foreign keys on other tables point at {0}: {1}. Drop those foreign keys first, or delete the rows in a query.</value>
@@ -5393,7 +5480,7 @@ New fingerprint: {2}</value>
     <value>Truncate failed</value>
   </data>
   <data name="DropTableTitle" xml:space="preserve">
-    <value>Drop table '{0}'</value>
+    <value>Drop table “{0}”?</value>
   </data>
   <data name="DropTableMessage" xml:space="preserve">
     <value>All rows and the table definition are removed when you save. This can't be undone.</value>
@@ -5411,7 +5498,7 @@ New fingerprint: {2}</value>
     <value>Also drop the views that depend on this table, and the foreign keys of {0} that point at it. Those tables and their rows stay.</value>
   </data>
   <data name="DropTableRefusedTitle" xml:space="preserve">
-    <value>Cannot drop table</value>
+    <value>Can't drop table</value>
   </data>
   <data name="DropTableRefusedMessage" xml:space="preserve">
     <value>Foreign keys on other tables point at {0}: {1}. Drop those foreign keys first.</value>
@@ -5425,9 +5512,6 @@ New fingerprint: {2}</value>
   <data name="DropSchemaCascadeDetail" xml:space="preserve">
     <value>Drop everything the schema holds with it</value>
   </data>
-  <data name="DropSchemaFailed" xml:space="preserve">
-    <value>Drop failed</value>
-  </data>
   <data name="DropDatabaseTitle" xml:space="preserve">
     <value>Drop database “{0}”?</value>
   </data>
@@ -5435,19 +5519,13 @@ New fingerprint: {2}</value>
     <value>Drop keyspace “{0}”?</value>
   </data>
   <data name="DropContainerMessage" xml:space="preserve">
-    <value>All tables and data will be permanently deleted.</value>
+    <value>All its tables and data are removed when you save. This can't be undone.</value>
   </data>
   <data name="DropDatabaseForce" xml:space="preserve">
     <value>Close other connections first</value>
   </data>
   <data name="DropDatabaseForceDetail" xml:space="preserve">
     <value>End every other session on the database before it is dropped</value>
-  </data>
-  <data name="DropDatabaseFailed" xml:space="preserve">
-    <value>Drop failed</value>
-  </data>
-  <data name="DropKeyspaceFailed" xml:space="preserve">
-    <value>Drop failed</value>
   </data>
   <data name="NewSchemaTitle" xml:space="preserve">
     <value>New schema</value>
@@ -5461,14 +5539,23 @@ New fingerprint: {2}</value>
   <data name="CreateAction" xml:space="preserve">
     <value>Create</value>
   </data>
+  <data name="CreateSchemaReviewTitle" xml:space="preserve">
+    <value>Create schema “{0}”?</value>
+  </data>
+  <data name="CreateDatabaseReviewTitle" xml:space="preserve">
+    <value>Create database “{0}”?</value>
+  </data>
+  <data name="CreateKeyspaceReviewTitle" xml:space="preserve">
+    <value>Create keyspace “{0}”?</value>
+  </data>
   <data name="CreateSchemaFailed" xml:space="preserve">
-    <value>Could not create schema</value>
+    <value>Couldn't create schema</value>
   </data>
   <data name="CreateDatabaseFailed" xml:space="preserve">
-    <value>Could not create database</value>
+    <value>Couldn't create database</value>
   </data>
   <data name="CreateKeyspaceFailed" xml:space="preserve">
-    <value>Could not create keyspace</value>
+    <value>Couldn't create keyspace</value>
   </data>
   <data name="CatalogName" xml:space="preserve">
     <value>Name</value>
@@ -5646,16 +5733,16 @@ New fingerprint: {2}</value>
     <value>Choose the app to import from</value>
   </data>
   <data name="ImportAppLooking" xml:space="preserve">
-    <value>Looking for apps on this PC...</value>
+    <value>Looking for apps on this computer...</value>
   </data>
   <data name="ImportAppSourcesFailed" xml:space="preserve">
-    <value>TablePro couldn't look for other apps on this PC.</value>
+    <value>TablePro couldn't look for other apps on this computer.</value>
   </data>
   <data name="ImportAppSourceFile" xml:space="preserve">
     <value>Choose an export file to import</value>
   </data>
   <data name="ImportAppSourceNotFound" xml:space="preserve">
-    <value>Not found on this PC</value>
+    <value>Not found on this computer</value>
   </data>
   <data name="ImportAppSourceConnections_one" xml:space="preserve">
     <value>{0:N0} connection found</value>
@@ -5790,7 +5877,7 @@ New fingerprint: {2}</value>
     <value>The client certificate isn't kept: {0}</value>
   </data>
   <data name="ImportAppNote_SshNotKept" xml:space="preserve">
-    <value>The SSH tunnel isn't kept: a database file opens on this PC</value>
+    <value>The SSH tunnel isn't kept: a database file opens on this computer</value>
   </data>
   <data name="ImportAppNote_SshKeyNotKept" xml:space="preserve">
     <value>SSH key {0} isn't kept</value>
@@ -5915,11 +6002,11 @@ New fingerprint: {2}</value>
   <data name="ResultEditPreviewButton.Label" xml:space="preserve">
     <value>Preview SQL</value>
   </data>
-  <data name="ResultEditDiscardRun" xml:space="preserve">
-    <value>Running the query will discard all unsaved changes.</value>
+  <data name="SaveBeforeRun" xml:space="preserve">
+    <value>Running the query replaces these rows.</value>
   </data>
-  <data name="ResultEditDiscardDatabase" xml:space="preserve">
-    <value>Switching the database will discard all unsaved changes.</value>
+  <data name="SaveBeforeDatabase" xml:space="preserve">
+    <value>These rows can't be edited after you switch the database.</value>
   </data>
   <data name="ResultEditNotCopyable" xml:space="preserve">
     <value>Rows of this result can't be duplicated, since some values can't be read back exactly.</value>
@@ -6081,7 +6168,7 @@ New fingerprint: {2}</value>
     <value>Reading the table's details...</value>
   </data>
   <data name="DetailsTableUnavailable" xml:space="preserve">
-    <value>The table's details could not be read.</value>
+    <value>The table's details couldn't be read.</value>
   </data>
   <data name="DetailsNotKept" xml:space="preserve">
     <value>Not reported</value>
@@ -6167,14 +6254,11 @@ New fingerprint: {2}</value>
   <data name="LinkNoConnection" xml:space="preserve">
     <value>No saved connection with ID "{0}".</value>
   </data>
-  <data name="NotificationsHeader.Text" xml:space="preserve">
-    <value>Notifications</value>
-  </data>
   <data name="NotifyCard.Header" xml:space="preserve">
     <value>Show notifications</value>
   </data>
   <data name="NotifyCard.Description" xml:space="preserve">
-    <value>When long-running work finishes somewhere you are not, or another device asks for your account's keys while TablePro is in the background</value>
+    <value>When long-running work finishes somewhere you aren't, or another device asks for your account's keys while TablePro is in the background</value>
   </data>
   <data name="NotifySwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Show notifications</value>
@@ -6249,6 +6333,9 @@ New fingerprint: {2}</value>
   <data name="CellSetValue" xml:space="preserve">
     <value>Set</value>
   </data>
+  <data name="CellChoicesDone" xml:space="preserve">
+    <value>Done</value>
+  </data>
   <data name="CellDateName" xml:space="preserve">
     <value>Date for {0}</value>
   </data>
@@ -6303,7 +6390,7 @@ New fingerprint: {2}</value>
     <value>{0} · The text shows its start; Copy JSON copies all of it</value>
   </data>
   <data name="JsonCopyFailed" xml:space="preserve">
-    <value>The JSON could not be put on the clipboard.</value>
+    <value>The JSON couldn't be put on the clipboard.</value>
   </data>
   <data name="ExplainPlanCommand" xml:space="preserve">
     <value>Explain plan</value>
@@ -6317,7 +6404,7 @@ New fingerprint: {2}</value>
     <comment>SQL Server's plan made by running the statement.</comment>
   </data>
   <data name="StatusExplaining" xml:space="preserve">
-    <value>Reading the query plan…</value>
+    <value>Reading the query plan...</value>
   </data>
   <data name="PlanReady" xml:space="preserve">
     <value>Query plan</value>
@@ -6361,9 +6448,6 @@ New fingerprint: {2}</value>
     <value>Schema: {0}</value>
     <comment>{0} is the node's schema name.</comment>
   </data>
-  <data name="AiHeader.Text" xml:space="preserve">
-    <value>AI assistant</value>
-  </data>
   <data name="AiProviderCard.Header" xml:space="preserve">
     <value>Provider</value>
   </data>
@@ -6386,7 +6470,7 @@ New fingerprint: {2}</value>
     <value>Nothing is sent anywhere until you choose a provider.</value>
   </data>
   <data name="AiProviderOnDescription" xml:space="preserve">
-    <value>Your questions, your SQL and the structure of the tables involved go to this provider. Rows never do. Each connection's AI policy decides whether anything is sent from it.</value>
+    <value>Your questions, your SQL and the structure of the tables involved go to this provider. With Full access, the rows it reads go there too. Each connection's Assistant choice decides whether anything is sent from it.</value>
   </data>
   <data name="AiAddressCard.Header" xml:space="preserve">
     <value>Server address</value>
@@ -6455,13 +6539,13 @@ New fingerprint: {2}</value>
     <value>Reading the provider's models...</value>
   </data>
   <data name="AiModelsFailed" xml:space="preserve">
-    <value>The models could not be read. {0}</value>
+    <value>The models couldn't be read. {0}</value>
   </data>
   <data name="AiModelsNone" xml:space="preserve">
     <value>The provider lists no models.</value>
   </data>
   <data name="AiModelsOffline" xml:space="preserve">
-    <value>The provider's models could not be read, so TablePro's own list is shown. {0}</value>
+    <value>The provider's models couldn't be read, so TablePro's own list is shown. {0}</value>
     <comment>{0} is why the provider's list was not read.</comment>
   </data>
   <data name="AiModelDeprecated" xml:space="preserve">
@@ -6472,13 +6556,13 @@ New fingerprint: {2}</value>
     <value>{0} ({1})</value>
   </data>
   <data name="AiPolicyCard.Header" xml:space="preserve">
-    <value>AI assistant</value>
+    <value>Assistant</value>
   </data>
   <data name="AiPolicyCard.Description" xml:space="preserve">
-    <value>The assistant asks before it first sends this connection's table structure, and your answer lasts until it disconnects.</value>
+    <value>The assistant asks before it first sends this connection's table structure or rows, and your answer lasts until you disconnect. With Full access, the assistant can see its name and address before that. MCP clients aren't asked about: External clients decides for them.</value>
   </data>
   <data name="AiPolicyBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>AI assistant policy</value>
+    <value>Assistant</value>
   </data>
   <data name="AiPolicyAsk.Content" xml:space="preserve">
     <value>Ask each time</value>
@@ -6490,19 +6574,19 @@ New fingerprint: {2}</value>
     <value>Never</value>
   </data>
   <data name="AiPolicyAskDescription" xml:space="preserve">
-    <value>The assistant asks before it first sends this connection's table structure, and your answer lasts until it disconnects.</value>
+    <value>The assistant asks before it first sends this connection's table structure or rows, and your answer lasts until you disconnect. With Full access, the assistant can see its name and address before that. MCP clients aren't asked about: External clients decides for them.</value>
   </data>
   <data name="AiPolicyAllowDescription" xml:space="preserve">
-    <value>The assistant sends this connection's table structure and your SQL to the provider without asking. It reads no rows.</value>
+    <value>The assistant sends this connection's table structure and your SQL to the provider without asking, and with Full access the rows it reads.</value>
   </data>
   <data name="AiPolicyNeverDescription" xml:space="preserve">
-    <value>Nothing from this connection is sent to the AI provider, and the assistant is off here.</value>
+    <value>The assistant is off here and sends nothing from this connection. MCP clients and the tablepro command don't see it either.</value>
   </data>
   <data name="AssistantCommands.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>AI assistant</value>
+    <value>Assistant</value>
   </data>
   <data name="AssistantHeader.Text" xml:space="preserve">
-    <value>AI assistant</value>
+    <value>Assistant</value>
   </data>
   <data name="AssistantNewButton.Label" xml:space="preserve">
     <value>New conversation</value>
@@ -6511,10 +6595,10 @@ New fingerprint: {2}</value>
     <value>New conversation</value>
   </data>
   <data name="AssistantCloseButton.Label" xml:space="preserve">
-    <value>Close AI assistant</value>
+    <value>Close Assistant</value>
   </data>
   <data name="AssistantCloseButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Close AI assistant</value>
+    <value>Close Assistant</value>
   </data>
   <data name="AssistantOffText.Text" xml:space="preserve">
     <value>Choose a provider in Settings to use the assistant.</value>
@@ -6523,7 +6607,7 @@ New fingerprint: {2}</value>
     <value>Open Settings</value>
   </data>
   <data name="AssistantBlockedText.Text" xml:space="preserve">
-    <value>This connection's AI policy is Never, so the assistant sends nothing from it. Edit the connection to change it.</value>
+    <value>This connection's Assistant choice is Never, so the assistant sends nothing from it. Edit the connection to change it.</value>
   </data>
   <data name="AssistantComposer.PlaceholderText" xml:space="preserve">
     <value>Ask about this connection</value>
@@ -6544,7 +6628,7 @@ New fingerprint: {2}</value>
     <value>Stop the reply</value>
   </data>
   <data name="AssistantEmpty" xml:space="preserve">
-    <value>Questions go to {0} with this connection's table structure and the SQL in the editor. It reads no rows.</value>
+    <value>Questions go to {0} with this connection's table structure and the SQL in the editor. With Full access it also sends the rows it reads.</value>
   </data>
   <data name="AssistantSentStructure" xml:space="preserve">
     <value>Sent with the structure of {0}</value>
@@ -6552,8 +6636,11 @@ New fingerprint: {2}</value>
   <data name="AssistantWaiting" xml:space="preserve">
     <value>Waiting for the reply</value>
   </data>
-  <data name="AssistantRetry" xml:space="preserve">
-    <value>Retry</value>
+  <data name="AssistantFailedTitle" xml:space="preserve">
+    <value>Couldn't get an answer</value>
+  </data>
+  <data name="AssistantTryAgain" xml:space="preserve">
+    <value>Try again</value>
   </data>
   <data name="AssistantCopyCode" xml:space="preserve">
     <value>Copy</value>
@@ -6585,22 +6672,41 @@ New fingerprint: {2}</value>
     <value>The assistant may not send from this connection now.</value>
   </data>
   <data name="AssistantConsentTitle" xml:space="preserve">
-    <value>Use the AI assistant here?</value>
+    <value>Use the assistant here?</value>
   </data>
   <data name="AssistantConsentMessage" xml:space="preserve">
-    <value>The assistant sends your questions, your SQL and the structure of the tables involved from “{0}” to {1}. It reads no rows. Your answer lasts until this connection disconnects.</value>
+    <value>The assistant sends your questions, your SQL and the structure of the tables involved from “{0}” to {1}. With Full access, it also sends the rows it reads and the names and addresses of your other connections. Your answer lasts until this connection disconnects.</value>
   </data>
   <data name="AssistantConsentAllow" xml:space="preserve">
     <value>Allow</value>
   </data>
-  <data name="AssistantAgentToggle.Label" xml:space="preserve">
-    <value>Agent mode</value>
+  <data name="AssistantOtherConsentTitle" xml:space="preserve">
+    <value>Let the assistant use “{0}”?</value>
   </data>
-  <data name="AssistantAgentToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Let the assistant run tools, with your approval for writes</value>
+  <data name="AssistantOtherConsentMessage" xml:space="preserve">
+    <value>The assistant wants to use another of your connections, “{0}” ({1}). It can read every database you have open there, and what it reads goes to {2}, rows included. Your answer lasts until “{3}” disconnects.</value>
   </data>
-  <data name="AssistantAgentUnavailable" xml:space="preserve">
-    <value>Agent mode is not ready yet. Try again in a moment.</value>
+  <data name="AssistantAddressThroughSsh" xml:space="preserve">
+    <value>{0} through {1}</value>
+  </data>
+  <data name="AssistantPermissionName" xml:space="preserve">
+    <value>Permission: {0}</value>
+    <comment>{0} is the level chosen, such as Schema only.</comment>
+  </data>
+  <data name="AssistantPermission_SchemaOnly" xml:space="preserve">
+    <value>Schema only</value>
+  </data>
+  <data name="AssistantPermission_FullAccess" xml:space="preserve">
+    <value>Full access</value>
+  </data>
+  <data name="AssistantPermissionDescription_SchemaOnly" xml:space="preserve">
+    <value>Gets the structure of your tables. Runs no queries.</value>
+  </data>
+  <data name="AssistantPermissionDescription_FullAccess" xml:space="preserve">
+    <value>Also reads rows and runs queries, here and on your other connections. Every change waits for your approval.</value>
+  </data>
+  <data name="AssistantToolsUnavailable" xml:space="preserve">
+    <value>The assistant can't run tools yet. Try again in a moment.</value>
   </data>
   <data name="AssistantToolRunning" xml:space="preserve">
     <value>Running the tool</value>
@@ -6609,10 +6715,10 @@ New fingerprint: {2}</value>
     <value>Run this statement?</value>
   </data>
   <data name="AssistantWriteMessage" xml:space="preserve">
-    <value>The assistant wants to run this statement on “{0}”.</value>
+    <value>The assistant wants to run this statement on “{0}” ({1}).</value>
   </data>
   <data name="AssistantWriteDestructive" xml:space="preserve">
-    <value>The assistant wants to run this statement on “{0}”. It drops, empties or rewrites a whole table.</value>
+    <value>The assistant wants to run this statement on “{0}” ({1}). It drops, empties or rewrites a whole table.</value>
   </data>
   <data name="AssistantWriteAllow" xml:space="preserve">
     <value>Run</value>
@@ -6645,22 +6751,22 @@ New fingerprint: {2}</value>
     <value>Choose a model in Settings.</value>
   </data>
   <data name="AiError_invalid_address" xml:space="preserve">
-    <value>The server address in Settings is not an http or https address.</value>
+    <value>The server address in Settings isn't an http or https address.</value>
   </data>
   <data name="AiError_key_over_plain_http" xml:space="preserve">
     <value>An API key goes to another computer over https only. Use an https address, or remove the key.</value>
   </data>
   <data name="AiError_invalid_key" xml:space="preserve">
-    <value>The API key holds characters a key cannot have. Enter it again in Settings.</value>
+    <value>The API key holds characters a key can't have. Enter it again in Settings.</value>
   </data>
   <data name="AiError_tls" xml:space="preserve">
-    <value>A secure connection could not be set up: {0}</value>
+    <value>A secure connection couldn't be set up: {0}</value>
   </data>
   <data name="AiError_unreachable" xml:space="preserve">
-    <value>TablePro could not reach {0}: {1}</value>
+    <value>TablePro couldn't reach {0}: {1}</value>
   </data>
   <data name="AiError_timed_out" xml:space="preserve">
-    <value>{0} did not answer in time.</value>
+    <value>{0} didn't answer in time.</value>
   </data>
   <data name="AiError_unauthorized" xml:space="preserve">
     <value>{0} refused the API key. Check it in Settings.</value>
@@ -6675,19 +6781,19 @@ New fingerprint: {2}</value>
     <value>The provider stopped the reply: {0}</value>
   </data>
   <data name="AiError_protocol" xml:space="preserve">
-    <value>The reply could not be read: {0}</value>
+    <value>The reply couldn't be read: {0}</value>
   </data>
   <data name="AiError_too_long" xml:space="preserve">
     <value>The reply grew longer than TablePro keeps, so it stopped.</value>
   </data>
   <data name="AiError_blocked" xml:space="preserve">
-    <value>This connection's AI policy is Never, so nothing is sent from it.</value>
+    <value>This connection's Assistant choice is Never, so nothing is sent from it.</value>
   </data>
   <data name="AiErrorServerSaid" xml:space="preserve">
     <value>{0} The server said: {1}</value>
   </data>
   <data name="MenuShowAssistant.Text" xml:space="preserve">
-    <value>Show AI assistant</value>
+    <value>Assistant</value>
   </data>
   <data name="MenuShowAssistant.AccessKey" xml:space="preserve">
     <value>A</value>
@@ -6717,19 +6823,16 @@ New fingerprint: {2}</value>
     <value>O</value>
   </data>
   <data name="MenuExplainPlan.Text" xml:space="preserve">
-    <value>Explain Plan</value>
+    <value>Explain plan</value>
   </data>
   <data name="MenuExplainPlan.AccessKey" xml:space="preserve">
     <value>P</value>
-  </data>
-  <data name="McpHeader.Text" xml:space="preserve">
-    <value>MCP server</value>
   </data>
   <data name="McpServerCard.Header" xml:space="preserve">
     <value>Enable MCP server</value>
   </data>
   <data name="McpServerCard.Description" xml:space="preserve">
-    <value>AI clients and the tablepro command on this computer can use your saved connections while TablePro is open. Each connection's External clients level decides what they may do.</value>
+    <value>AI clients and the tablepro command on this computer can use your saved connections while TablePro is open. Each connection's External clients level decides what they may do, and one whose Assistant choice is Never is hidden from them.</value>
   </data>
   <data name="McpServerSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>MCP server</value>
@@ -6792,7 +6895,7 @@ New fingerprint: {2}</value>
     <value>Port {0} is in use by another program. Choose another port.</value>
   </data>
   <data name="McpFailureListen" xml:space="preserve">
-    <value>TablePro could not listen on port {0}.</value>
+    <value>TablePro couldn't listen on port {0}.</value>
   </data>
   <data name="McpFailureNoRandomness" xml:space="preserve">
     <value>The system's random number source failed, so no access token could be made.</value>
@@ -6801,7 +6904,7 @@ New fingerprint: {2}</value>
     <value>The server stopped unexpectedly.</value>
   </data>
   <data name="McpFailureToken" xml:space="preserve">
-    <value>The access token could not be read or kept. {0}</value>
+    <value>The access token couldn't be read or kept. {0}</value>
   </data>
   <data name="McpRegenerateTitle" xml:space="preserve">
     <value>Regenerate the access token?</value>
@@ -6822,7 +6925,7 @@ New fingerprint: {2}</value>
     <value>The header is copied, with the access token in it.</value>
   </data>
   <data name="McpCopyFailed" xml:space="preserve">
-    <value>The clipboard could not be written. Try again.</value>
+    <value>The clipboard couldn't be written. Try again.</value>
   </data>
   <data name="ExternalAccessCard.Header" xml:space="preserve">
     <value>External clients</value>
@@ -6843,7 +6946,7 @@ New fingerprint: {2}</value>
     <value>Read and write</value>
   </data>
   <data name="ExternalAccessBlockedDescription" xml:space="preserve">
-    <value>MCP clients and the tablepro command do not see this connection.</value>
+    <value>MCP clients and the tablepro command don't see this connection.</value>
   </data>
   <data name="ExternalAccessReadOnlyDescription" xml:space="preserve">
     <value>MCP clients and the tablepro command can read the schema and the data. Every write is refused.</value>
@@ -6880,13 +6983,13 @@ New fingerprint: {2}</value>
     <value>Paste</value>
   </data>
   <data name="EditorMenuSelectAll" xml:space="preserve">
-    <value>Select All</value>
+    <value>Select all</value>
   </data>
   <data name="EditorMenuToggleComment" xml:space="preserve">
-    <value>Toggle Line Comment</value>
+    <value>Toggle line comment</value>
   </data>
   <data name="EditorMenuFormat" xml:space="preserve">
-    <value>Format Query</value>
+    <value>Format query</value>
   </data>
   <data name="MenuFormatQuery.Text" xml:space="preserve">
     <value>Format query</value>
@@ -6937,10 +7040,10 @@ New fingerprint: {2}</value>
     <value>Unfold</value>
   </data>
   <data name="EditorMenuFoldAll" xml:space="preserve">
-    <value>Fold All</value>
+    <value>Fold all</value>
   </data>
   <data name="EditorMenuUnfoldAll" xml:space="preserve">
-    <value>Unfold All</value>
+    <value>Unfold all</value>
   </data>
   <data name="FindBarFind" xml:space="preserve">
     <value>Find</value>
@@ -6968,7 +7071,7 @@ New fingerprint: {2}</value>
     <value>Use regular expression</value>
   </data>
   <data name="FindBarToggleReplace" xml:space="preserve">
-    <value>Toggle Replace</value>
+    <value>Toggle replace</value>
   </data>
   <data name="FindBarPrevious" xml:space="preserve">
     <value>Previous match (Shift+F3)</value>
@@ -7048,7 +7151,7 @@ New fingerprint: {2}</value>
   </data>
   <data name="ListAndTwo" xml:space="preserve">
     <value>{0} and {1}</value>
-    <comment>Two names, such as the apps found on this PC.</comment>
+    <comment>Two names, such as the apps found on this computer.</comment>
   </data>
   <data name="ListAndLast" xml:space="preserve">
     <value>{0}, and {1}</value>
@@ -7120,10 +7223,10 @@ New fingerprint: {2}</value>
     <value>TablePro quit unexpectedly last time</value>
   </data>
   <data name="CrashBar.Message" xml:space="preserve">
-    <value>A report of the crash is saved on this PC.</value>
+    <value>A report of the crash is saved on this computer.</value>
   </data>
   <data name="CrashBarShowReport.Content" xml:space="preserve">
-    <value>Show Report</value>
+    <value>Show report</value>
   </data>
   <data name="UpdatedMessage" xml:space="preserve">
     <value>TablePro was updated to {0}</value>
@@ -7148,6 +7251,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="UpdateUnsupported" xml:space="preserve">
     <value>Only TablePro installed from its package checks for updates.</value>
+  </data>
+  <data name="UpdateFromStore" xml:space="preserve">
+    <value>The Microsoft Store updates this app.</value>
+  </data>
+  <data name="UpdateOpenStoreButton" xml:space="preserve">
+    <value>Open Microsoft Store</value>
   </data>
   <data name="UpdateChecking" xml:space="preserve">
     <value>Checking for updates...</value>
@@ -7184,7 +7293,7 @@ New fingerprint: {2}</value>
     <value>Couldn't check for updates: {0}</value>
   </data>
   <data name="UpdateFileUnreadable" xml:space="preserve">
-    <value>Couldn't check for updates: the update file is not an App Installer file.</value>
+    <value>Couldn't check for updates: the update file isn't an App Installer file.</value>
   </data>
   <data name="UpdateFileOtherPackage" xml:space="preserve">
     <value>Couldn't check for updates: the update file installs another app.</value>
@@ -7313,10 +7422,10 @@ New fingerprint: {2}</value>
     <value>Changes apply now. You can change them later in Settings.</value>
   </data>
   <data name="SetupLooking.Text" xml:space="preserve">
-    <value>Looking for apps on this PC...</value>
+    <value>Looking for apps on this computer...</value>
   </data>
   <data name="SetupNoSources.Text" xml:space="preserve">
-    <value>No other database apps found on this PC.</value>
+    <value>No other database apps found on this computer.</value>
   </data>
   <data name="SetupPasswords.Content" xml:space="preserve">
     <value>Import passwords</value>
@@ -7515,13 +7624,16 @@ New fingerprint: {2}</value>
     <value>Connections</value>
   </data>
   <data name="ShortcutName_toggleTableBrowser" xml:space="preserve">
-    <value>Object tree</value>
+    <value>Objects</value>
   </data>
   <data name="ShortcutName_focusSidebarSearch" xml:space="preserve">
     <value>Filter objects</value>
   </data>
+  <data name="ShortcutName_quickSwitcher" xml:space="preserve">
+    <value>Command palette</value>
+  </data>
   <data name="ShortcutName_toggleHistory" xml:space="preserve">
-    <value>Show query history</value>
+    <value>Query history</value>
   </data>
   <data name="ShortcutName_refresh" xml:space="preserve">
     <value>Refresh</value>
@@ -7550,6 +7662,12 @@ New fingerprint: {2}</value>
   <data name="ShortcutName_formatQuery" xml:space="preserve">
     <value>Format query</value>
   </data>
+  <data name="ShortcutName_focusNextPane" xml:space="preserve">
+    <value>Next pane</value>
+  </data>
+  <data name="ShortcutName_focusPreviousPane" xml:space="preserve">
+    <value>Previous pane</value>
+  </data>
   <data name="ShortcutName_copyWithHeaders" xml:space="preserve">
     <value>Copy with headers</value>
   </data>
@@ -7574,10 +7692,10 @@ New fingerprint: {2}</value>
     <value>Import from another app</value>
   </data>
   <data name="SetupOtherAppDetail.Text" xml:space="preserve">
-    <value>Connections and saved queries from apps on this PC</value>
+    <value>Connections and saved queries from apps on this computer</value>
   </data>
   <data name="SetupFoundApps" xml:space="preserve">
-    <value>Found on this PC: {0}</value>
+    <value>Found on this computer: {0}</value>
     <comment>The Import from another app card's detail once the guide finds apps with data: their names, {0}, joined with ListAndTwo or ListAndLast.</comment>
   </data>
   <data name="SetupFileTitle.Text" xml:space="preserve">
@@ -7611,8 +7729,8 @@ New fingerprint: {2}</value>
     <value>Continue to add a connection or open the sample database.</value>
   </data>
   <data name="SetupNotFound" xml:space="preserve">
-    <value>Not found on this PC: {0}</value>
-    <comment>Under the apps found: the apps TablePro imports from that are not on this PC, {0}, joined with ListSeparator.</comment>
+    <value>Not found on this computer: {0}</value>
+    <comment>Under the apps found: the apps TablePro imports from that are not on this computer, {0}, joined with ListSeparator.</comment>
   </data>
   <data name="SetupImportConnections_one" xml:space="preserve">
     <value>Import {0:N0} connection</value>
@@ -7715,27 +7833,27 @@ New fingerprint: {2}</value>
     <comment>{0} is the number of connections.</comment>
   </data>
   <data name="DeleteKeptSavedQueries_one" xml:space="preserve">
-    <value>The connection was deleted, but its saved queries couldn't be removed from this PC.</value>
+    <value>The connection was deleted, but its saved queries couldn't be removed from this computer.</value>
     <comment>{0} is the number of connections whose saved queries stayed.</comment>
   </data>
   <data name="DeleteKeptSavedQueries_other" xml:space="preserve">
-    <value>The connections were deleted, but the saved queries of {0:N0} of them couldn't be removed from this PC.</value>
+    <value>The connections were deleted, but the saved queries of {0:N0} of them couldn't be removed from this computer.</value>
     <comment>{0} is the number of connections whose saved queries stayed.</comment>
   </data>
   <data name="DeleteKeptHistory_one" xml:space="preserve">
-    <value>The connection was deleted, but its query history couldn't be removed from this PC.</value>
+    <value>The connection was deleted, but its query history couldn't be removed from this computer.</value>
     <comment>{0} is the number of connections whose history stayed.</comment>
   </data>
   <data name="DeleteKeptHistory_other" xml:space="preserve">
-    <value>The connections were deleted, but the query history of {0:N0} of them couldn't be removed from this PC.</value>
+    <value>The connections were deleted, but the query history of {0:N0} of them couldn't be removed from this computer.</value>
     <comment>{0} is the number of connections whose history stayed.</comment>
   </data>
   <data name="DeleteKeptBoth_one" xml:space="preserve">
-    <value>The connection was deleted, but its saved queries and query history couldn't be removed from this PC.</value>
+    <value>The connection was deleted, but its saved queries and query history couldn't be removed from this computer.</value>
     <comment>{0} is the number of connections whose saved queries or history stayed.</comment>
   </data>
   <data name="DeleteKeptBoth_other" xml:space="preserve">
-    <value>The connections were deleted, but the saved queries and query history of {0:N0} of them couldn't be removed from this PC.</value>
+    <value>The connections were deleted, but the saved queries and query history of {0:N0} of them couldn't be removed from this computer.</value>
     <comment>{0} is the number of connections whose saved queries or history stayed.</comment>
   </data>
   <data name="Error_storage_project_not_found" xml:space="preserve">
@@ -7767,6 +7885,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="PaletteResultsName" xml:space="preserve">
     <value>Results</value>
+  </data>
+  <data name="PaletteScopes.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>What to search</value>
   </data>
   <data name="PaletteScopeAll.Text" xml:space="preserve">
     <value>All</value>
@@ -7800,6 +7921,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="PaletteHintClose.Text" xml:space="preserve">
     <value>Esc Close</value>
+  </data>
+  <data name="PaletteResultsHeader" xml:space="preserve">
+    <value>Results</value>
   </data>
   <data name="PaletteRecent" xml:space="preserve">
     <value>Recent</value>
@@ -7859,9 +7983,6 @@ New fingerprint: {2}</value>
   <data name="PaletteSection_Setting" xml:space="preserve">
     <value>Settings</value>
   </data>
-  <data name="SyncHeader.Text" xml:space="preserve">
-    <value>Sync</value>
-  </data>
   <data name="SyncProviderCard.Header" xml:space="preserve">
     <value>Sync this computer with</value>
   </data>
@@ -7913,11 +8034,17 @@ New fingerprint: {2}</value>
   <data name="SyncTableFavoritesCard.Header" xml:space="preserve">
     <value>Table favorites</value>
   </data>
+  <data name="SyncTableFavoritesCard.Description" xml:space="preserve">
+    <value>Carries the favorites you made in the Mac app. This app doesn't show them yet.</value>
+  </data>
   <data name="SyncTableFavoritesSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Sync table favorites</value>
   </data>
   <data name="SyncDatabaseFavoritesCard.Header" xml:space="preserve">
     <value>Database favorites</value>
+  </data>
+  <data name="SyncDatabaseFavoritesCard.Description" xml:space="preserve">
+    <value>Carries the favorites you made in the Mac app. This app doesn't show them yet.</value>
   </data>
   <data name="SyncDatabaseFavoritesSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Sync database favorites</value>
@@ -7941,7 +8068,7 @@ New fingerprint: {2}</value>
     <value>End-to-end encrypted with your account's keys. This computer also keeps its own copy of each password.</value>
   </data>
   <data name="SyncPasswordsOffOnServer" xml:space="preserve">
-    <value>Your server does not sync passwords. Each one stays on this computer.</value>
+    <value>Your server doesn't sync passwords. Each one stays on this computer.</value>
   </data>
   <data name="SyncStatusStarting" xml:space="preserve">
     <value>Starting...</value>
@@ -7953,7 +8080,7 @@ New fingerprint: {2}</value>
     <value>Syncing...</value>
   </data>
   <data name="SyncStatusWaiting" xml:space="preserve">
-    <value>Waiting to retry</value>
+    <value>Waiting to try again</value>
   </data>
   <data name="SyncStatusDownloadingOnly" xml:space="preserve">
     <value>Downloading only</value>
@@ -7986,11 +8113,11 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncConflictsWaiting_one" xml:space="preserve">
     <value>{0:N0} Team Library conflict</value>
-    <comment>{0} is the number of Team Library items this PC and a teammate both changed.</comment>
+    <comment>{0} is the number of Team Library items this computer and a teammate both changed.</comment>
   </data>
   <data name="SyncConflictsWaiting_other" xml:space="preserve">
     <value>{0:N0} Team Library conflicts</value>
-    <comment>{0} is the number of Team Library items this PC and a teammate both changed.</comment>
+    <comment>{0} is the number of Team Library items this computer and a teammate both changed.</comment>
   </data>
   <data name="SyncApprovalsTitle.Text" xml:space="preserve">
     <value>Changes waiting for your approval</value>
@@ -8024,7 +8151,7 @@ New fingerprint: {2}</value>
     <comment>{0} is the number of records being approved.</comment>
   </data>
   <data name="SyncApprovalsReadFailed" xml:space="preserve">
-    <value>The changes could not be read.</value>
+    <value>The changes couldn't be read.</value>
   </data>
   <data name="SyncApprovalsLoading" xml:space="preserve">
     <value>Loading...</value>
@@ -8259,7 +8386,7 @@ New fingerprint: {2}</value>
     <value>External clients</value>
   </data>
   <data name="SyncApprovalLabel_AiAssistant" xml:space="preserve">
-    <value>AI assistant</value>
+    <value>Assistant</value>
   </data>
   <data name="SyncApprovalLabel_AiRules" xml:space="preserve">
     <value>AI rules</value>
@@ -8493,7 +8620,7 @@ New fingerprint: {2}</value>
     <value>Nothing personal syncs here until the device that reset your account approves this computer.</value>
   </data>
   <data name="SyncLockTitle_AccountEnded" xml:space="preserve">
-    <value>Your keys could not be restored</value>
+    <value>Your keys couldn't be restored</value>
   </data>
   <data name="SyncLockMessage_AccountEnded" xml:space="preserve">
     <value>The server lost your keys after a restore. Sign out, then use your recovery key or reset your account.</value>
@@ -8511,13 +8638,13 @@ New fingerprint: {2}</value>
     <value>The server showed keys this computer couldn't verify, so nothing personal syncs here. Approve it again or use your recovery key.</value>
   </data>
   <data name="SyncPolicy_PersonalSyncOff" xml:space="preserve">
-    <value>Your server does not keep personal data, so this computer keeps its own. Your account's keys go on syncing.</value>
+    <value>Your server doesn't keep personal data, so this computer keeps its own. Your account's keys go on syncing.</value>
   </data>
   <data name="SyncPolicy_PasswordsOff" xml:space="preserve">
-    <value>Your server does not sync passwords. Each one stays on this computer.</value>
+    <value>Your server doesn't sync passwords. Each one stays on this computer.</value>
   </data>
   <data name="SyncPolicy_HistoryOff" xml:space="preserve">
-    <value>Your server does not sync query history. It stays on this computer.</value>
+    <value>Your server doesn't sync query history. It stays on this computer.</value>
   </data>
   <data name="SyncRefusal_Busy" xml:space="preserve">
     <value>Another change to how this computer syncs is still running.</value>
@@ -8526,7 +8653,7 @@ New fingerprint: {2}</value>
     <value>Your TablePro account changed, so nothing was uploaded. Start again to see what this account gets.</value>
   </data>
   <data name="SyncRefusal_ServerRefusesPersonalSync" xml:space="preserve">
-    <value>Your server does not keep personal data, so this computer cannot sync it there.</value>
+    <value>Your server doesn't keep personal data, so this computer can't sync it there.</value>
   </data>
   <data name="SyncUploadKeys_SetUpRecoveryKey" xml:space="preserve">
     <value>Set up a recovery key for your account before this computer uploads, then check again.</value>
@@ -8538,7 +8665,7 @@ New fingerprint: {2}</value>
     <value>This computer can no longer read your account's keys. Approve it again from another device, then check again.</value>
   </data>
   <data name="SyncUploadKeys_NoDeviceStore" xml:space="preserve">
-    <value>This computer has no place to keep its device keys, so it cannot use TablePro Sync.</value>
+    <value>This computer has no place to keep its device keys, so it can't use TablePro Sync.</value>
   </data>
   <data name="SyncRefusal_ManagedPolicy" xml:space="preserve">
     <value>Your organization doesn't allow TablePro Sync on this computer.</value>
@@ -8547,7 +8674,7 @@ New fingerprint: {2}</value>
     <value>Managed by your organization</value>
   </data>
   <data name="SyncPolicyUnreadable" xml:space="preserve">
-    <value>Your organization's policy could not be read, so sync stays off. Ask your administrator to check it.</value>
+    <value>Your organization's policy couldn't be read, so sync stays off. Ask your administrator to check it.</value>
   </data>
   <data name="SyncOrganizationUsesTitle" xml:space="preserve">
     <value>Your organization uses TablePro Sync</value>
@@ -8650,7 +8777,7 @@ New fingerprint: {2}</value>
     <value>This version of TablePro can't do this yet.</value>
   </data>
   <data name="Error_sync_malformed" xml:space="preserve">
-    <value>TablePro Sync could not read what it was given. Update TablePro, then try again.</value>
+    <value>TablePro Sync couldn't read what it was given. Update TablePro, then try again.</value>
   </data>
   <data name="Error_sync_rejected" xml:space="preserve">
     <value>The server refused the change. Try again in a moment.</value>
@@ -8683,7 +8810,7 @@ New fingerprint: {2}</value>
     <value>This changed while you were deciding. Look again, then choose.</value>
   </data>
   <data name="Error_sync_cancelled" xml:space="preserve">
-    <value>Cancelled.</value>
+    <value>Canceled.</value>
   </data>
   <data name="Error_sync_move_incomplete" xml:space="preserve">
     <value>The upload stopped before everything went up. Try again to finish it.</value>
@@ -8713,7 +8840,7 @@ New fingerprint: {2}</value>
     <value>Sign in to TablePro again, then try again.</value>
   </data>
   <data name="Error_sync_not_found" xml:space="preserve">
-    <value>TablePro Sync could not find this. Another device may have removed it.</value>
+    <value>TablePro Sync couldn't find this. Another device may have removed it.</value>
   </data>
   <data name="Error_sync_idempotency_in_progress" xml:space="preserve">
     <value>The same change is still being sent. Try again in a moment.</value>
@@ -8749,43 +8876,43 @@ New fingerprint: {2}</value>
     <value>TablePro Sync can't be reached. Your data stays on this computer, and it tries again once you're online.</value>
   </data>
   <data name="Error_sync_server" xml:space="preserve">
-    <value>The server could not finish. Try again later.</value>
+    <value>The server couldn't finish. Try again later.</value>
   </data>
   <data name="Error_sync_device_store_unavailable" xml:space="preserve">
-    <value>Credential Manager could not be reached, so this computer can't keep its device keys.</value>
+    <value>Credential Manager couldn't be reached, so this computer can't keep its device keys.</value>
   </data>
   <data name="Error_sync_device_store_locked" xml:space="preserve">
     <value>Credential Manager is locked. TablePro Sync tries again once it opens.</value>
   </data>
   <data name="Error_sync_device_store_failed" xml:space="preserve">
-    <value>Credential Manager could not keep this computer's keys. Try again.</value>
+    <value>Credential Manager couldn't keep this computer's keys. Try again.</value>
   </data>
   <data name="Error_sync_state_wrong_identity" xml:space="preserve">
     <value>This computer's sync file belongs to another account, so TablePro Sync starts a new one.</value>
   </data>
   <data name="Error_sync_state_integrity" xml:space="preserve">
-    <value>This computer's sync file did not pass its check, so TablePro Sync reads everything again.</value>
+    <value>This computer's sync file didn't pass its check, so TablePro Sync reads everything again.</value>
   </data>
   <data name="Error_sync_state_newer_format" xml:space="preserve">
     <value>A newer version of TablePro last used this computer's sync file. Update TablePro to sync again.</value>
   </data>
   <data name="Error_sync_state_anchor_unsettled" xml:space="preserve">
-    <value>TablePro Sync could not settle this computer's keys. Try again.</value>
+    <value>TablePro Sync couldn't settle this computer's keys. Try again.</value>
   </data>
   <data name="Error_sync_state_busy" xml:space="preserve">
     <value>Another TablePro window is syncing with this data folder. This one waits for it.</value>
   </data>
   <data name="Error_sync_state_io" xml:space="preserve">
-    <value>TablePro Sync could not write its file on this computer. Check that the disk has room, then try again.</value>
+    <value>TablePro Sync couldn't write its file on this computer. Check that the disk has room, then try again.</value>
   </data>
   <data name="Error_sync_adapter_store" xml:space="preserve">
-    <value>TablePro Sync could not read or write this computer's data. Try again.</value>
+    <value>TablePro Sync couldn't read or write this computer's data. Try again.</value>
   </data>
   <data name="Error_sync_adapter_unreadable" xml:space="preserve">
     <value>This version can't read an item another device synced. It stays as it is until you update TablePro.</value>
   </data>
   <data name="Error_sync_adapter_host" xml:space="preserve">
-    <value>TablePro Sync could not apply a setting. Try again.</value>
+    <value>TablePro Sync couldn't apply a setting. Try again.</value>
   </data>
   <data name="Error_sync_team_library_other_owner" xml:space="preserve">
     <value>This was meant for another TablePro account's Team Library, so nothing changed. Open Team Library again.</value>
@@ -8809,13 +8936,13 @@ New fingerprint: {2}</value>
     <value>The connections went to the team without their passwords, because this computer signed in with a license key. Sign in to your TablePro account, then publish again.</value>
   </data>
   <data name="Error_sync_team_library_unknown_team" xml:space="preserve">
-    <value>This team is not on your account.</value>
+    <value>This team isn't on your account.</value>
   </data>
   <data name="Error_sync_team_library_not_writable" xml:space="preserve">
     <value>You can't change this team's library.</value>
   </data>
   <data name="Error_sync_team_library_not_pulled" xml:space="preserve">
-    <value>Team Library has not loaded yet. Try again in a moment.</value>
+    <value>Team Library hasn't loaded yet. Try again in a moment.</value>
   </data>
   <data name="Error_sync_team_library_pull_only" xml:space="preserve">
     <value>Your team's plan no longer allows changes. Team Library still downloads.</value>
@@ -8827,7 +8954,7 @@ New fingerprint: {2}</value>
     <value>Team Library is still removing its data. Try again in a moment.</value>
   </data>
   <data name="Error_sync_team_library_delete_failed" xml:space="preserve">
-    <value>Team Library's data could not be removed. Try again.</value>
+    <value>Team Library's data couldn't be removed. Try again.</value>
   </data>
   <data name="Error_sync_team_library_id_case_collision" xml:space="preserve">
     <value>Two Team Library items have names that differ only in case. Rename one on another device.</value>
@@ -8836,19 +8963,19 @@ New fingerprint: {2}</value>
     <value>Your keys use a format this version can't read. Update TablePro.</value>
   </data>
   <data name="Error_keys_encoding" xml:space="preserve">
-    <value>Your keys could not be read. Try again.</value>
+    <value>Your keys couldn't be read. Try again.</value>
   </data>
   <data name="Error_keys_recovery_key" xml:space="preserve">
     <value>That isn't your recovery key. Check each group and try again.</value>
   </data>
   <data name="Error_keys_signature" xml:space="preserve">
-    <value>A key did not verify, so it was refused.</value>
+    <value>A key didn't verify, so it was refused.</value>
   </data>
   <data name="Error_keys_public_key" xml:space="preserve">
     <value>A key was refused because it isn't valid.</value>
   </data>
   <data name="Error_keys_open" xml:space="preserve">
-    <value>Your keys could not be opened here. Approve this computer again, or use your recovery key.</value>
+    <value>Your keys couldn't be opened here. Approve this computer again, or use your recovery key.</value>
   </data>
   <data name="Error_keys_mismatch" xml:space="preserve">
     <value>Your keys don't match what the server holds. Try again.</value>
@@ -8869,16 +8996,16 @@ New fingerprint: {2}</value>
     <value>A device offered keys that were replaced, so they were refused.</value>
   </data>
   <data name="Error_keys_unendorsed" xml:space="preserve">
-    <value>Your account did not confirm a change to a device's keys, so it was refused.</value>
+    <value>Your account didn't confirm a change to a device's keys, so it was refused.</value>
   </data>
   <data name="Error_keys_not_holder" xml:space="preserve">
     <value>A device that doesn't hold your keys signed this, so it was refused.</value>
   </data>
   <data name="Error_keys_not_compared" xml:space="preserve">
-    <value>These keys were signed by a device you did not compare words with.</value>
+    <value>These keys were signed by a device you didn't compare words with.</value>
   </data>
   <data name="Error_keys_commitment" xml:space="preserve">
-    <value>The approval did not match what the other device sent. Start again.</value>
+    <value>The approval didn't match what the other device sent. Start again.</value>
   </data>
   <data name="Error_keys_sas_mismatch" xml:space="preserve">
     <value>The words differ, so the approval stopped. Start again.</value>
@@ -8893,7 +9020,7 @@ New fingerprint: {2}</value>
     <value>These keys were sealed for somewhere else, so they were refused.</value>
   </data>
   <data name="Error_keys_random" xml:space="preserve">
-    <value>Windows could not give a secure random number. Try again.</value>
+    <value>Windows couldn't give a secure random number. Try again.</value>
   </data>
   <data name="Error_keys_restart_held" xml:space="preserve">
     <value>A team's keys restarted. Compare the owner's words before it goes on.</value>
@@ -8914,10 +9041,10 @@ New fingerprint: {2}</value>
     <value>Enter the server's https address, such as https://tablepro.example.com.</value>
   </data>
   <data name="Error_account_server_not_tablepro" xml:space="preserve">
-    <value>This address does not answer as a TablePro server. Check it with your administrator.</value>
+    <value>This address doesn't answer as a TablePro server. Check it with your administrator.</value>
   </data>
   <data name="Error_account_server_mismatch" xml:space="preserve">
-    <value>This address does not answer as a TablePro server. Check it with your administrator.</value>
+    <value>This address doesn't answer as a TablePro server. Check it with your administrator.</value>
   </data>
   <data name="Error_account_server_managed" xml:space="preserve">
     <value>Your organization manages which server TablePro signs in to.</value>
@@ -8938,10 +9065,10 @@ New fingerprint: {2}</value>
     <value>This server's TablePro license wasn't issued by TablePro. Ask your administrator.</value>
   </data>
   <data name="Error_account_license_invalid" xml:space="preserve">
-    <value>This server's TablePro license could not be read. Ask your administrator.</value>
+    <value>This server's TablePro license couldn't be read. Ask your administrator.</value>
   </data>
   <data name="Error_account_offline_file_unreadable" xml:space="preserve">
-    <value>The offline license file could not be read.</value>
+    <value>The offline license file couldn't be read.</value>
   </data>
   <data name="Error_account_offline_file_too_large" xml:space="preserve">
     <value>The offline license file is too large.</value>
@@ -8986,7 +9113,7 @@ New fingerprint: {2}</value>
     <value>Upload</value>
   </data>
   <data name="KeysReadFailedTitle" xml:space="preserve">
-    <value>Your keys could not be read</value>
+    <value>Your keys couldn't be read</value>
   </data>
   <data name="KeysChecking" xml:space="preserve">
     <value>Checking your keys...</value>
@@ -9064,7 +9191,7 @@ New fingerprint: {2}</value>
     <value>TablePro on that device signs out the next time it checks your account. It holds none of your end-to-end keys, so only confirm it's you in your browser.</value>
   </data>
   <data name="KeysRemoveFailedTitle" xml:space="preserve">
-    <value>Could not remove “{0}”</value>
+    <value>Couldn't remove “{0}”</value>
   </data>
   <data name="KeysConfirmationTimedOutMessage" xml:space="preserve">
     <value>The confirmation in the web browser timed out before it was finished.</value>
@@ -9145,7 +9272,7 @@ New fingerprint: {2}</value>
     <value>A key reset is waiting.</value>
   </data>
   <data name="KeysResetEnded_Cancelled" xml:space="preserve">
-    <value>The key reset was cancelled.</value>
+    <value>The key reset was canceled.</value>
   </data>
   <data name="KeysResetEnded_Superseded" xml:space="preserve">
     <value>The key reset ended without changing your keys.</value>
@@ -9229,7 +9356,7 @@ New fingerprint: {2}</value>
     <value>The request couldn't be checked</value>
   </data>
   <data name="KeysCancelledTitle" xml:space="preserve">
-    <value>Request cancelled</value>
+    <value>Request canceled</value>
   </data>
   <data name="KeysExpiredTitle" xml:space="preserve">
     <value>Request expired</value>
@@ -9292,10 +9419,10 @@ New fingerprint: {2}</value>
     <value>Approval taken back</value>
   </data>
   <data name="KeysTakenBackMessage" xml:space="preserve">
-    <value>The other device approved this computer before you cancelled, so TablePro took the approval back.</value>
+    <value>The other device approved this computer before you canceled, so TablePro took the approval back.</value>
   </data>
   <data name="KeysTakenBackPageMessage" xml:space="preserve">
-    <value>The other device approved this computer before you cancelled, so TablePro took the approval back. Ask again when you're ready.</value>
+    <value>The other device approved this computer before you canceled, so TablePro took the approval back. Ask again when you're ready.</value>
   </data>
   <data name="KeysQueuedTitle" xml:space="preserve">
     <value>Waiting to reach the server</value>
@@ -9445,7 +9572,7 @@ New fingerprint: {2}</value>
     <value>Print recovery key</value>
   </data>
   <data name="KeysPrintTitle" xml:space="preserve">
-    <value>TablePro Recovery Key</value>
+    <value>TablePro recovery key</value>
   </data>
   <data name="KeysPrintNote" xml:space="preserve">
     <value>Keep this page somewhere safe. With it, someone signed in to your TablePro account can read what TablePro Sync keeps for you.</value>
@@ -9661,7 +9788,7 @@ New fingerprint: {2}</value>
   </data>
   <data name="PersonalConflictTitle_ChangedAfterYouDeleted" xml:space="preserve">
     <value>“{0}” changed after you deleted it</value>
-    <comment>{0} is the item's name. A personal item this PC and the person's other devices both changed while this PC's sync was off.</comment>
+    <comment>{0} is the item's name. A personal item this computer and the person's other devices both changed while this computer's sync was off.</comment>
   </data>
   <data name="PersonalConflictTitle_DeletedFromTeam" xml:space="preserve">
     <value>“{0}” was deleted on your other devices</value>
@@ -9672,17 +9799,17 @@ New fingerprint: {2}</value>
     <comment>{0} is the item's name.</comment>
   </data>
   <data name="PersonalConflictMessage_ChangedAfterYouDeleted" xml:space="preserve">
-    <value>You deleted this item on this PC while sync was off, and it changed on your other devices. Keep mine deletes it, and Keep theirs keeps their version.</value>
+    <value>You deleted this item on this computer while sync was off, and it changed on your other devices. Keep mine deletes it, and Keep theirs keeps their version.</value>
   </data>
   <data name="PersonalConflictMessage_DeletedFromTeam" xml:space="preserve">
-    <value>Your other devices deleted this item while this PC's sync was off, and you changed it here. Keep mine puts it back with your changes, and Keep theirs leaves it deleted.</value>
+    <value>Your other devices deleted this item while this computer's sync was off, and you changed it here. Keep mine puts it back with your changes, and Keep theirs leaves it deleted.</value>
   </data>
   <data name="PersonalConflictMessage_BothChanged" xml:space="preserve">
-    <value>You changed the same fields of this item on this PC while sync was off and on your other devices. Choose the version to keep.</value>
+    <value>You changed the same fields of this item on this computer while sync was off and on your other devices. Choose the version to keep.</value>
   </data>
   <data name="PersonalConflictTheirs" xml:space="preserve">
     <value>Your other devices'</value>
-    <comment>Column header beside "Yours" in a conflict between this PC and the person's other devices.</comment>
+    <comment>Column header beside "Yours" in a conflict between this computer and the person's other devices.</comment>
   </data>
   <data name="TeamField_name" xml:space="preserve">
     <value>Name</value>
@@ -9805,11 +9932,11 @@ New fingerprint: {2}</value>
     <value>Sign out of TablePro on this computer?</value>
   </data>
   <data name="TeamSignOutUploadFailed" xml:space="preserve">
-    <value>The upload did not finish. {0}</value>
+    <value>The upload didn't finish. {0}</value>
     <comment>{0} is why.</comment>
   </data>
   <data name="TeamSignOutUnsent" xml:space="preserve">
-    <value>These Team Library changes are not uploaded yet and are lost if you discard them: {0}.</value>
+    <value>These Team Library changes aren't uploaded yet and are lost if you discard them: {0}.</value>
     <comment>{0} is the list of changes.</comment>
   </data>
   <data name="TeamSignOutUnlisted" xml:space="preserve">
@@ -10082,7 +10209,7 @@ New fingerprint: {2}</value>
     <comment>{0} is the member's name.</comment>
   </data>
   <data name="TeamNotice_RestartHeldStranger" xml:space="preserve">
-    <value>Someone who is not on this team started the team key over. Don't accept it unless an owner tells you why.</value>
+    <value>Someone who isn't on this team started the team key over. Don't accept it unless an owner tells you why.</value>
   </data>
   <data name="TeamNotice_SupersededWrap" xml:space="preserve">
     <value>A teammate's device sent the team key to your old keys, so TablePro shared your current keys with the team again. The server may have kept your key change from that teammate.</value>
@@ -10091,13 +10218,13 @@ New fingerprint: {2}</value>
     <value>The server offered a team key that differs from one this computer already checked. This computer stopped using this team's keys.</value>
   </data>
   <data name="MenuNewTable.Text" xml:space="preserve">
-    <value>New Table...</value>
+    <value>New table...</value>
   </data>
   <data name="ObjectMenuNewTable" xml:space="preserve">
-    <value>New Table...</value>
+    <value>New table...</value>
   </data>
   <data name="NewTableTabTitle" xml:space="preserve">
-    <value>New Table</value>
+    <value>New table</value>
   </data>
   <data name="NewTableSections.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Table sections</value>
@@ -10121,19 +10248,19 @@ New fingerprint: {2}</value>
     <value>Columns</value>
   </data>
   <data name="DesignAddColumnText.Text" xml:space="preserve">
-    <value>Add Column</value>
+    <value>Add column</value>
   </data>
   <data name="DesignIndexes.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Indexes</value>
   </data>
   <data name="DesignAddIndexText.Text" xml:space="preserve">
-    <value>Add Index</value>
+    <value>Add index</value>
   </data>
   <data name="DesignForeignKeys.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Foreign keys</value>
   </data>
   <data name="DesignAddForeignKeyText.Text" xml:space="preserve">
-    <value>Add Foreign Key</value>
+    <value>Add foreign key</value>
   </data>
   <data name="DesignTableCharacterSet.Header" xml:space="preserve">
     <value>Character set</value>
@@ -10235,10 +10362,10 @@ New fingerprint: {2}</value>
     <value>The table changed after it was read, so nothing was saved. Discard the draft to read the table again, then make the changes again.</value>
   </data>
   <data name="DesignCannotSaveTitle" xml:space="preserve">
-    <value>Cannot save</value>
+    <value>Can't save</value>
   </data>
-  <data name="DesignRefreshDiscards" xml:space="preserve">
-    <value>Refreshing reads the table structure again and discards its unsaved changes.</value>
+  <data name="SaveBeforeStructureRefresh" xml:space="preserve">
+    <value>Refreshing reads the table structure again.</value>
   </data>
   <data name="DesignMarkAdded" xml:space="preserve">
     <value>Added</value>
@@ -10847,7 +10974,7 @@ New fingerprint: {2}</value>
     <value>Everyone on your team will see the host, port, user, database and SSH settings, and can use the passwords, which are encrypted so only the team's members can read them. Publishing again updates the team's copy.</value>
   </data>
   <data name="TeamPublishConnectionsExplainNoPasswords" xml:space="preserve">
-    <value>Everyone on your team will see the host, port, user, database and SSH settings. Publishing again updates the team's copy. Your team doesn't sync passwords, so they are not included.</value>
+    <value>Everyone on your team will see the host, port, user, database and SSH settings. Publishing again updates the team's copy. Your team doesn't sync passwords, so they aren't included.</value>
   </data>
   <data name="LocalUseTitle" xml:space="preserve">
     <value>Sign in with credentials from this computer?</value>
@@ -10909,7 +11036,7 @@ New fingerprint: {2}</value>
     <value>TablePro doesn't sign in to a new server with credentials from this computer on its own. Connect again to review the sign-in.</value>
   </data>
   <data name="Error_app_local_use_declined" xml:space="preserve">
-    <value>Signing in with credentials from this computer was not approved.</value>
+    <value>Signing in with credentials from this computer wasn't approved.</value>
   </data>
   <data name="Error_app_team_row_gone" xml:space="preserve">
     <value>Your team no longer has this connection, or Team Library isn't available. Open it again from Team Library.</value>
@@ -10969,10 +11096,10 @@ New fingerprint: {2}</value>
     <value>SSL/TLS</value>
   </data>
   <data name="TeamField_safeModeLevel" xml:space="preserve">
-    <value>Safe mode</value>
+    <value>Safe Mode</value>
   </data>
   <data name="TeamField_aiPolicy" xml:space="preserve">
-    <value>AI policy</value>
+    <value>Assistant</value>
   </data>
   <data name="TeamField_connectTimeoutSeconds" xml:space="preserve">
     <value>Connect timeout</value>
@@ -11143,7 +11270,7 @@ New fingerprint: {2}</value>
     <comment>{0} is the table.</comment>
   </data>
   <data name="DumpSkipSequencePosition" xml:space="preserve">
-    <value>The position of sequence {0} could not be read, so it starts over when the file loads.</value>
+    <value>The position of sequence {0} couldn't be read, so it starts over when the file loads.</value>
     <comment>{0} is the sequence.</comment>
   </data>
   <data name="DumpLeftOut" xml:space="preserve">
@@ -11280,7 +11407,7 @@ New fingerprint: {2}</value>
     <value>The file left a transaction open, and it was rolled back.</value>
   </data>
   <data name="SqlImportKeptUnknown" xml:space="preserve">
-    <value>Whether the transaction was kept is not known: {0}</value>
+    <value>Whether the transaction was kept isn't known: {0}</value>
     <comment>{0} is why the commit or rollback failed.</comment>
   </data>
   <data name="SqlImportRanBefore" xml:space="preserve">
@@ -11313,7 +11440,7 @@ New fingerprint: {2}</value>
     <value>The file ends its own transaction, which would end the one the import runs it in. Clear Run as one transaction to run it as written.</value>
   </data>
   <data name="SqlFileNotUtf8" xml:space="preserve">
-    <value>Line {0} is not UTF-8 text. A dump with binary values has to write them as hex, as mysqldump does with --hex-blob.</value>
+    <value>Line {0} isn't UTF-8 text. A dump with binary values has to write them as hex, as mysqldump does with --hex-blob.</value>
     <comment>{0} is the line of the file.</comment>
   </data>
   <data name="SqlFileTooLong" xml:space="preserve">
@@ -11339,7 +11466,7 @@ New fingerprint: {2}</value>
     <value>The file can't be read.</value>
   </data>
   <data name="Error_sql_file_not_utf8" xml:space="preserve">
-    <value>A line of the file is not UTF-8 text.</value>
+    <value>A line of the file isn't UTF-8 text.</value>
   </data>
   <data name="Error_sql_file_statement_too_long" xml:space="preserve">
     <value>A statement in the file is longer than 128 MB.</value>
@@ -11363,7 +11490,100 @@ New fingerprint: {2}</value>
     <value>TablePro stopped on an internal error.</value>
   </data>
   <data name="MenuHighlightRules.Text" xml:space="preserve">
-    <value>Highlight rules…</value>
+    <value>Highlight rules...</value>
+  </data>
+  <data name="ImportAppMenu.AccessKey" xml:space="preserve">
+    <value>H</value>
+  </data>
+  <data name="MenuExportConnections.AccessKey" xml:space="preserve">
+    <value>K</value>
+  </data>
+  <data name="MenuCommandPalette.AccessKey" xml:space="preserve">
+    <value>L</value>
+  </data>
+  <data name="MenuNewTerminalTab.AccessKey" xml:space="preserve">
+    <value>W</value>
+  </data>
+  <data name="MenuSaveChanges.AccessKey" xml:space="preserve">
+    <value>V</value>
+  </data>
+  <data name="MenuDiscardChanges.AccessKey" xml:space="preserve">
+    <value>D</value>
+  </data>
+  <data name="MenuShareResult.AccessKey" xml:space="preserve">
+    <value>U</value>
+  </data>
+  <data name="MenuShareQuery.AccessKey" xml:space="preserve">
+    <value>Q</value>
+  </data>
+  <data name="MenuManageSharedLinks.AccessKey" xml:space="preserve">
+    <value>G</value>
+  </data>
+  <data name="MenuCopyAsCsv.AccessKey" xml:space="preserve">
+    <value>V</value>
+  </data>
+  <data name="MenuCopyAsCsvWithHeaders.AccessKey" xml:space="preserve">
+    <value>W</value>
+  </data>
+  <data name="MenuCopyAsJson.AccessKey" xml:space="preserve">
+    <value>J</value>
+  </data>
+  <data name="MenuCopyAsMarkdown.AccessKey" xml:space="preserve">
+    <value>M</value>
+  </data>
+  <data name="MenuCopyAsInsert.AccessKey" xml:space="preserve">
+    <value>I</value>
+  </data>
+  <data name="MenuCopyAsInClause.AccessKey" xml:space="preserve">
+    <value>N</value>
+  </data>
+  <data name="MenuAddRow.AccessKey" xml:space="preserve">
+    <value>O</value>
+  </data>
+  <data name="MenuDuplicateRow.AccessKey" xml:space="preserve">
+    <value>D</value>
+  </data>
+  <data name="MenuDeleteRows.AccessKey" xml:space="preserve">
+    <value>L</value>
+  </data>
+  <data name="MenuNewDatabase.AccessKey" xml:space="preserve">
+    <value>N</value>
+  </data>
+  <data name="MenuNewSchema.AccessKey" xml:space="preserve">
+    <value>M</value>
+  </data>
+  <data name="MenuNewTable.AccessKey" xml:space="preserve">
+    <value>T</value>
+  </data>
+  <data name="MenuExportDatabase.AccessKey" xml:space="preserve">
+    <value>X</value>
+  </data>
+  <data name="MenuImportSqlFile.AccessKey" xml:space="preserve">
+    <value>I</value>
+  </data>
+  <data name="MenuProcesses.AccessKey" xml:space="preserve">
+    <value>P</value>
+  </data>
+  <data name="MenuERDiagram.AccessKey" xml:space="preserve">
+    <value>G</value>
+  </data>
+  <data name="MenuServerSettings.AccessKey" xml:space="preserve">
+    <value>V</value>
+  </data>
+  <data name="MenuOpenClientItem.AccessKey" xml:space="preserve">
+    <value>O</value>
+  </data>
+  <data name="MenuOpenSshShellItem.AccessKey" xml:space="preserve">
+    <value>H</value>
+  </data>
+  <data name="MenuRunFileItem.AccessKey" xml:space="preserve">
+    <value>L</value>
+  </data>
+  <data name="MenuPreviewSql.AccessKey" xml:space="preserve">
+    <value>W</value>
+  </data>
+  <data name="MenuCheckForUpdatesItem.AccessKey" xml:space="preserve">
+    <value>U</value>
   </data>
   <data name="MenuHighlightRules.AccessKey" xml:space="preserve">
     <value>H</value>
@@ -11537,7 +11757,7 @@ New fingerprint: {2}</value>
     <value>Remove highlight</value>
   </data>
   <data name="GridMenuHighlightRules" xml:space="preserve">
-    <value>Highlight rules…</value>
+    <value>Highlight rules...</value>
   </data>
   <data name="MenuNewTerminalTab.Text" xml:space="preserve">
     <value>New terminal tab</value>
@@ -11552,7 +11772,7 @@ New fingerprint: {2}</value>
     <value>Terminal tabs</value>
   </data>
   <data name="TerminalCard.Description" xml:space="preserve">
-    <value>Open your shell, or a connection's own client such as psql, in a tab. Kept on this PC.</value>
+    <value>Open your shell, or a connection's own client such as psql, in a tab. Kept on this computer.</value>
   </data>
   <data name="TerminalSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Terminal tabs</value>
@@ -11579,16 +11799,16 @@ New fingerprint: {2}</value>
     <value>Reopen is available once the connection is back.</value>
   </data>
   <data name="TerminalCannotOpen" xml:space="preserve">
-    <value>Cannot open {0}</value>
+    <value>Can't open {0}</value>
   </data>
   <data name="TerminalCannotOpenAny" xml:space="preserve">
-    <value>Cannot open a client</value>
+    <value>Can't open a client</value>
   </data>
   <data name="TerminalNoClient" xml:space="preserve">
     <value>This connection has no command-line client the terminal opens.</value>
   </data>
   <data name="TerminalClientNotFound" xml:space="preserve">
-    <value>{0} was not found. Install it, or add the folder it is in to PATH.</value>
+    <value>{0} wasn't found. Install it, or add the folder it is in to PATH.</value>
   </data>
   <data name="TerminalClientSearched" xml:space="preserve">
     <value>Searched: {0}.</value>
@@ -11597,13 +11817,13 @@ New fingerprint: {2}</value>
     <value>The connection's TLS mode is {0}.</value>
   </data>
   <data name="TerminalRouteRelay" xml:space="preserve">
-    <value>The connection goes through a relay, which the client cannot reach the server through.</value>
+    <value>The connection goes through a relay, which the client can't reach the server through.</value>
   </data>
   <data name="TerminalConfirmTitle" xml:space="preserve">
     <value>Open {0}?</value>
   </data>
   <data name="TerminalConfirmMessage" xml:space="preserve">
-    <value>Safe Mode asks before this connection writes. {0} can change any data, and Safe Mode does not see what it runs.</value>
+    <value>Safe Mode asks before this connection writes. {0} can change any data, and Safe Mode doesn't see what it runs.</value>
   </data>
   <data name="TerminalConfirmButton" xml:space="preserve">
     <value>Open {0}</value>
@@ -11684,28 +11904,28 @@ New fingerprint: {2}</value>
     <value>This connection has no command-line client the terminal opens.</value>
   </data>
   <data name="Error_terminal_spawn_failed" xml:space="preserve">
-    <value>The program could not be started.</value>
+    <value>The program couldn't be started.</value>
   </data>
   <data name="Error_terminal_create_failed" xml:space="preserve">
-    <value>The terminal could not be made.</value>
+    <value>The terminal couldn't be made.</value>
   </data>
   <data name="Error_terminal_thread_failed" xml:space="preserve">
-    <value>The terminal could not start.</value>
+    <value>The terminal couldn't start.</value>
   </data>
   <data name="Error_terminal_call_failed" xml:space="preserve">
-    <value>The terminal could not do that.</value>
+    <value>The terminal couldn't do that.</value>
   </data>
   <data name="Error_terminal_resize_failed" xml:space="preserve">
-    <value>The terminal could not be resized.</value>
+    <value>The terminal couldn't be resized.</value>
   </data>
   <data name="Error_terminal_invalid_size" xml:space="preserve">
-    <value>The terminal's size is not one it can take.</value>
+    <value>The terminal's size isn't one it can take.</value>
   </data>
   <data name="Error_terminal_invalid_theme" xml:space="preserve">
-    <value>The terminal's colors are not ones it can take.</value>
+    <value>The terminal's colors aren't ones it can take.</value>
   </data>
   <data name="Error_terminal_invalid_point" xml:space="preserve">
-    <value>That place is not on the terminal's screen.</value>
+    <value>That place isn't on the terminal's screen.</value>
   </data>
   <data name="Error_terminal_view_in_use" xml:space="preserve">
     <value>The terminal is already shown.</value>
@@ -11714,7 +11934,7 @@ New fingerprint: {2}</value>
     <value>That belongs to another terminal.</value>
   </data>
   <data name="Error_terminal_input_full" xml:space="preserve">
-    <value>The program is not reading its input, so nothing more can be sent.</value>
+    <value>The program isn't reading its input, so nothing more can be sent.</value>
   </data>
   <data name="Error_terminal_paste_too_large" xml:space="preserve">
     <value>The text is too long to paste into the terminal.</value>
@@ -11726,34 +11946,34 @@ New fingerprint: {2}</value>
     <value>The connection is read-only, and a command-line client can change data. Change its Safe Mode level to open one.</value>
   </data>
   <data name="Error_terminal_not_confirmed" xml:space="preserve">
-    <value>Safe Mode asks before the client opens, and it was not answered.</value>
+    <value>Safe Mode asks before the client opens, and it wasn't answered.</value>
   </data>
   <data name="Error_terminal_launch_refused" xml:space="preserve">
     <value>The client was stopped before it started.</value>
   </data>
   <data name="Error_terminal_credentials_failed" xml:space="preserve">
-    <value>The client's login files could not be written.</value>
+    <value>The client's login files couldn't be written.</value>
   </data>
   <data name="Error_terminal_trust_store_overridden" xml:space="preserve">
-    <value>SSL_CERT_FILE or SSL_CERT_DIR is set, so the client would not check the server against the certificates Windows trusts.</value>
+    <value>SSL_CERT_FILE or SSL_CERT_DIR is set, so the client wouldn't check the server against the certificates Windows trusts.</value>
   </data>
   <data name="Error_relay_bind_failed" xml:space="preserve">
-    <value>The client's way through the SSH tunnel could not be opened.</value>
+    <value>The client's way through the SSH tunnel couldn't be opened.</value>
   </data>
   <data name="Error_ffi_session_closed" xml:space="preserve">
     <value>The connection was closed.</value>
   </data>
   <data name="Error_cli_route_unsupported" xml:space="preserve">
-    <value>The client cannot reach the server the way this connection does.</value>
+    <value>The client can't reach the server the way this connection does.</value>
   </data>
   <data name="Error_cli_tls_mode_unsupported" xml:space="preserve">
-    <value>The client cannot keep the connection's TLS mode.</value>
+    <value>The client can't keep the connection's TLS mode.</value>
   </data>
   <data name="Error_cli_trust_roots_missing" xml:space="preserve">
     <value>The connection checks the server's certificate, and no trusted certificates were found to check it with.</value>
   </data>
   <data name="Error_cli_server_name_unsupported" xml:space="preserve">
-    <value>The client cannot check the server name this connection's TLS settings ask for.</value>
+    <value>The client can't check the server name this connection's TLS settings ask for.</value>
   </data>
   <data name="Error_cli_host_list_unsupported" xml:space="preserve">
     <value>The client would read the comma in the host as a list of hosts.</value>
@@ -11762,52 +11982,52 @@ New fingerprint: {2}</value>
     <value>The client uses ClickHouse's native protocol, whose port TablePro knows only for a direct connection on HTTP port 8123, 8443 or 443.</value>
   </data>
   <data name="Error_cli_client_identity_unsupported" xml:space="preserve">
-    <value>The client cannot send the connection's client certificate.</value>
+    <value>The client can't send the connection's client certificate.</value>
   </data>
   <data name="Error_cli_ca_file_unsupported" xml:space="preserve">
-    <value>The client checks certificates against the system's trusted roots and cannot use the connection's CA file.</value>
+    <value>The client checks certificates against the system's trusted roots and can't use the connection's CA file.</value>
   </data>
   <data name="Error_cli_hosts_not_relayed" xml:space="preserve">
     <value>The client reaches one server through the tunnel, and the connection names several hosts or a DNS seed list.</value>
   </data>
   <data name="Error_cli_host_unsupported" xml:space="preserve">
-    <value>The client cannot take the connection's host as it is written.</value>
+    <value>The client can't take the connection's host as it is written.</value>
   </data>
   <data name="Error_cli_missing_file" xml:space="preserve">
     <value>A file the connection uses is missing.</value>
   </data>
   <data name="Error_cli_missing_field" xml:space="preserve">
-    <value>The client cannot take the connection's settings as they are.</value>
+    <value>The client can't take the connection's settings as they are.</value>
   </data>
   <data name="Error_cli_control_character" xml:space="preserve">
-    <value>The client cannot take the connection's settings as they are.</value>
+    <value>The client can't take the connection's settings as they are.</value>
   </data>
   <data name="Error_cli_not_absolute" xml:space="preserve">
-    <value>The client cannot take the connection's settings as they are.</value>
+    <value>The client can't take the connection's settings as they are.</value>
   </data>
   <data name="Error_pty_open_failed" xml:space="preserve">
     <value>No pseudo console could be opened.</value>
   </data>
   <data name="Error_pty_spawn_failed" xml:space="preserve">
-    <value>The program could not be started.</value>
+    <value>The program couldn't be started.</value>
   </data>
   <data name="Error_pty_resize_failed" xml:space="preserve">
-    <value>The terminal could not be resized.</value>
+    <value>The terminal couldn't be resized.</value>
   </data>
   <data name="Error_pty_io_failed" xml:space="preserve">
-    <value>The terminal's pipes could not be made.</value>
+    <value>The terminal's pipes couldn't be made.</value>
   </data>
   <data name="Error_pty_host_unavailable" xml:space="preserve">
-    <value>Programs outside the sandbox cannot be started.</value>
+    <value>Programs outside the sandbox can't be started.</value>
   </data>
   <data name="Error_tool_not_found" xml:space="preserve">
-    <value>The client was not found.</value>
+    <value>The client wasn't found.</value>
   </data>
   <data name="Error_tool_override_not_executable" xml:space="preserve">
-    <value>The client's path is not a program that can run.</value>
+    <value>The client's path isn't a program that can run.</value>
   </data>
   <data name="TerminalPasteRefusedTitle" xml:space="preserve">
-    <value>Cannot paste</value>
+    <value>Can't paste</value>
   </data>
   <data name="TerminalKeyNew" xml:space="preserve">
     <value>Ctrl+`</value>
@@ -11828,7 +12048,7 @@ New fingerprint: {2}</value>
     <value>Run file</value>
   </data>
   <data name="Error_cli_file_mode_unsupported" xml:space="preserve">
-    <value>The client cannot run a file.</value>
+    <value>The client can't run a file.</value>
   </data>
   <data name="MenuOpenClientIn" xml:space="preserve">
     <value>Open {1} in {0}</value>
@@ -11840,10 +12060,10 @@ New fingerprint: {2}</value>
     <value>Open shell on {0}</value>
   </data>
   <data name="TerminalSshShellCannotOpen" xml:space="preserve">
-    <value>Cannot open a shell on {0}</value>
+    <value>Can't open a shell on {0}</value>
   </data>
   <data name="TerminalSshShellCannotOpenAny" xml:space="preserve">
-    <value>Cannot open an SSH shell</value>
+    <value>Can't open an SSH shell</value>
   </data>
   <data name="TerminalSshShellReadOnly" xml:space="preserve">
     <value>The connection is read-only, and a shell on its SSH server can change data.</value>
@@ -11856,25 +12076,25 @@ New fingerprint: {2}</value>
     <value>Open a shell on {0}?</value>
   </data>
   <data name="TerminalSshShellConfirmMessage" xml:space="preserve">
-    <value>Safe Mode asks before this connection writes. A shell on its SSH server can change any data there, and Safe Mode does not see what it runs.</value>
+    <value>Safe Mode asks before this connection writes. A shell on its SSH server can change any data there, and Safe Mode doesn't see what it runs.</value>
   </data>
   <data name="TerminalSshShellConfirmButton" xml:space="preserve">
     <value>Open shell</value>
   </data>
   <data name="Error_ssh_shell_no_tunnel" xml:space="preserve">
-    <value>This connection does not go through an SSH tunnel.</value>
+    <value>This connection doesn't go through an SSH tunnel.</value>
   </data>
   <data name="Error_ssh_shell_terminal_refused" xml:space="preserve">
-    <value>The SSH server does not give this account a terminal.</value>
+    <value>The SSH server doesn't give this account a terminal.</value>
   </data>
   <data name="Error_ssh_shell_refused" xml:space="preserve">
-    <value>The SSH server does not let this account open a shell.</value>
+    <value>The SSH server doesn't let this account open a shell.</value>
   </data>
   <data name="Error_ssh_shell_not_permitted" xml:space="preserve">
     <value>The connection closed, or its Safe Mode level changed, before the shell opened.</value>
   </data>
   <data name="Error_ssh_shell_unsupported" xml:space="preserve">
-    <value>This connection cannot open a shell on its SSH server.</value>
+    <value>This connection can't open a shell on its SSH server.</value>
   </data>
   <data name="MenuServerSettings.Text" xml:space="preserve">
     <value>Server variables and status...</value>
@@ -11908,6 +12128,15 @@ New fingerprint: {2}</value>
   </data>
   <data name="ServerSettingsColumnDescription" xml:space="preserve">
     <value>Description</value>
+  </data>
+  <data name="ServerSettingsValueHint" xml:space="preserve">
+    <value>Select a setting to see its full value.</value>
+  </data>
+  <data name="ServerSettingsCopyValue" xml:space="preserve">
+    <value>Copy value</value>
+  </data>
+  <data name="ServerSettingsCopyValueKeys" xml:space="preserve">
+    <value>Ctrl+C</value>
   </data>
   <data name="ServerSettingsValueWithUnit" xml:space="preserve">
     <value>{0} {1}</value>
@@ -12078,10 +12307,10 @@ New fingerprint: {2}</value>
     <value>Time since the SQL Server instance started.</value>
   </data>
   <data name="DiagramTitle" xml:space="preserve">
-    <value>ER Diagram</value>
+    <value>ER diagram</value>
   </data>
   <data name="DiagramTitleSchema" xml:space="preserve">
-    <value>ER Diagram — {0}</value>
+    <value>ER diagram — {0}</value>
   </data>
   <data name="DiagramSurfaceName" xml:space="preserve">
     <value>ER diagram</value>
@@ -12138,13 +12367,13 @@ New fingerprint: {2}</value>
     <value>Try again</value>
   </data>
   <data name="DiagramReadingList" xml:space="preserve">
-    <value>Reading tables…</value>
+    <value>Reading tables...</value>
   </data>
   <data name="DiagramReadingTables_one" xml:space="preserve">
-    <value>Reading {0:N0} of {1:N0} table…</value>
+    <value>Reading {0:N0} of {1:N0} table...</value>
   </data>
   <data name="DiagramReadingTables_other" xml:space="preserve">
-    <value>Reading {0:N0} of {1:N0} tables…</value>
+    <value>Reading {0:N0} of {1:N0} tables...</value>
   </data>
   <data name="DiagramDrew_one" xml:space="preserve">
     <value>Drew {0:N0} table.</value>
@@ -12165,7 +12394,7 @@ New fingerprint: {2}</value>
     <value>The read was stopped before the diagram was ready.</value>
   </data>
   <data name="DiagramFailedTitle" xml:space="preserve">
-    <value>Could not read the diagram</value>
+    <value>Couldn't read the diagram</value>
   </data>
   <data name="DiagramZoomPercent" xml:space="preserve">
     <value>{0}%</value>
@@ -12209,11 +12438,11 @@ New fingerprint: {2}</value>
   <data name="DiagramBadgePrimaryForeign" xml:space="preserve">
     <value>PK FK</value>
   </data>
-  <data name="SidebarToggleButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Toggle sidebar</value>
+  <data name="ObjectPaneTip" xml:space="preserve">
+    <value>Show or hide Objects</value>
   </data>
   <data name="SidebarToggleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Toggle sidebar</value>
+    <value>Objects</value>
   </data>
   <data name="TitleBarTabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Tabs</value>

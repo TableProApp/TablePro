@@ -70,7 +70,7 @@ plugin_folder() {
 
 # Read from the Swift source, so the probe checks the list the app ships.
 allowed_plugins() {
-    sed -n '/static let allowedPlugins/,/\]/p' "$ROOT/TablePro/Core/Database/MariaDBClientPluginFolder.swift" \
+    sed -n '/static let allowedPlugins/,/\]/p' "$ROOT/TablePro/Core/Database/NativeDump/MariaDBClientPluginFolder.swift" \
         | grep -o '"[a-z0-9_]*"' | tr -d '"'
 }
 [ -n "$(allowed_plugins)" ] || {

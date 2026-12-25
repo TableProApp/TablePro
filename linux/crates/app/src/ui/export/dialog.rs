@@ -18,6 +18,7 @@ use super::{
     InsertTarget, RowFormat, ScopeChoice, ScopeSource, scope_choices,
 };
 use crate::i18n::gettext_f;
+use crate::ui::form_dialog::ActionHeader;
 use crate::ui::format::format_thousands;
 
 /// The table a result can be written back to as `INSERT` statements.
@@ -372,20 +373,17 @@ pub(crate) fn present(init: ExportDialogInit<'_>) {
     let rows = Rc::new(CsvRows::new());
     rows.show(&settings.csv_options());
     let csv_group = rows.group();
+    csv_group.set_header_suffix(Some(&reset_button(&rows, settings)));
     page.add(&csv_group);
     rows.save_changes_to(settings);
     format_row.connect_selected_notify(move |row| {
         csv_group.set_visible(pick(formats, row.selected()) == Format::Csv);
     });
 
-    let export_button = gtk::Button::builder().label(crate::i18n::gettext("Export…")).build();
-    export_button.add_css_class("suggested-action");
-    let footer = footer(&reset_button(&rows, settings), &export_button);
-
+    let (dialog, export_button) = dialog(&page);
     let expected = scope.choices.iter().map(|choice| choice.expected).collect();
     refuse_what_cannot_fit(&format_row, formats, &scope.row, expected, &export_button);
 
-    let dialog = dialog(&page, &footer, &export_button);
     let form = ExportForm {
         formats,
         format_row,
@@ -398,12 +396,14 @@ pub(crate) fn present(init: ExportDialogInit<'_>) {
     };
     let window = parent.clone();
     let exports = exports.clone();
-    let dialog_for_export = dialog.clone();
+    let closing = dialog.downgrade();
     export_button.connect_clicked(move |_| {
         let Some(chosen) = form.take_chosen() else {
             return;
         };
-        dialog_for_export.close();
+        if let Some(dialog) = closing.upgrade() {
+            dialog.close();
+        }
         glib::spawn_future_local(save_with_file_dialog(window.clone(), exports.clone(), chosen));
     });
 
@@ -412,7 +412,9 @@ pub(crate) fn present(init: ExportDialogInit<'_>) {
 
 fn reset_button(rows: &Rc<CsvRows>, settings: &Rc<tablepro_linux_platform::AppSettings>) -> gtk::Button {
     let button = gtk::Button::builder()
-        .label(crate::i18n::gettext("Reset to Defaults"))
+        .label(crate::i18n::gettext("_Reset to Defaults"))
+        .use_underline(true)
+        .valign(gtk::Align::Center)
         .build();
     button.add_css_class("flat");
     let rows = rows.clone();
@@ -424,33 +426,17 @@ fn reset_button(rows: &Rc<CsvRows>, settings: &Rc<tablepro_linux_platform::AppSe
     button
 }
 
-fn footer(reset_button: &gtk::Button, export_button: &gtk::Button) -> gtk::Box {
-    let footer = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .margin_top(6)
-        .margin_bottom(12)
-        .margin_start(12)
-        .margin_end(12)
-        .build();
-    footer.append(reset_button);
-    footer.append(&gtk::Box::builder().hexpand(true).build());
-    footer.append(export_button);
-    footer
-}
-
-fn dialog(page: &adw::PreferencesPage, footer: &gtk::Box, export_button: &gtk::Button) -> adw::Dialog {
+fn dialog(page: &adw::PreferencesPage) -> (adw::Dialog, gtk::Button) {
     let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&adw::HeaderBar::new());
     toolbar.set_content(Some(page));
-    toolbar.add_bottom_bar(footer);
-
     let dialog = adw::Dialog::builder()
         .title(crate::i18n::gettext("Export Rows"))
         .content_width(480)
         .child(&toolbar)
         .build();
-    dialog.set_default_widget(Some(export_button));
-    dialog
+    let ActionHeader { bar, action, .. } = ActionHeader::new(&dialog, &crate::i18n::gettext("_Export…"));
+    toolbar.add_top_bar(&bar);
+    (dialog, action)
 }
 
 /// What Export reads from the dialog when it is clicked.
@@ -609,10 +595,10 @@ mod tests {
         runs
     }
 
-    #[gtk4::test]
-    fn export_all_opens_dialog_with_all_rows_scope_selected() {
+    /// The dialog Export All opens on a result the row limit cut short.
+    fn export_all(app: &str) -> (TestWindow, adw::Dialog) {
         let fake = Arc::new(FakeEditorSession::new(capped_run()));
-        let test = TestWindow::connected_with("ExportAll", |script| {
+        let test = TestWindow::connected_with(app, |script| {
             let editor: Arc<dyn EditorSession> = fake.clone();
             script.open_editor_session.always(FakeReply::ok(editor));
         });
@@ -625,6 +611,12 @@ mod tests {
 
         wait_until(WAIT, || test.window.visible_dialog().is_some()).expect("the export dialog");
         let dialog = test.window.visible_dialog().expect("the export dialog");
+        (test, dialog)
+    }
+
+    #[gtk4::test]
+    fn export_all_opens_dialog_with_all_rows_scope_selected() {
+        let (_test, dialog) = export_all("ExportAll");
         assert_eq!(dialog.title(), "Export Rows");
         let rows = descendants(&dialog)
             .into_iter()
@@ -639,9 +631,42 @@ mod tests {
         assert_eq!(
             rows.subtitle().as_deref(),
             Some(
-                "Runs the statement again on a separate read-only connection, without this editor's USE or SET changes"
+                "Runs the statement again on a separate read-only connection, without this editor’s USE or SET changes"
             )
         );
+    }
+
+    /// The buttons with `label` that `dialog` shows.
+    fn shown_buttons(dialog: &adw::Dialog, label: &str) -> usize {
+        descendants(dialog)
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
+            .filter(|button| button.label().as_deref() == Some(label) && button.is_mapped())
+            .count()
+    }
+
+    #[gtk4::test]
+    fn reset_goes_with_the_csv_rows_and_cancel_closes_the_dialog() {
+        let (test, dialog) = export_all("ExportFrame");
+        wait_until(WAIT, || shown_buttons(&dialog, "_Export…") == 1).expect("one Export button");
+        assert_eq!(shown_buttons(&dialog, "_Reset to Defaults"), 1);
+        assert_eq!(shown_buttons(&dialog, "_Cancel"), 1);
+
+        let format = descendants(&dialog)
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<adw::ComboRow>().ok())
+            .find(|row| row.title() == "Format")
+            .expect("the Format list");
+        format.set_selected(1);
+        wait_until(WAIT, || shown_buttons(&dialog, "_Reset to Defaults") == 0).expect("Reset to go with the CSV rows");
+
+        descendants(&dialog)
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
+            .find(|button| button.label().as_deref() == Some("_Cancel"))
+            .expect("Cancel")
+            .emit_clicked();
+        wait_until(WAIT, || test.window.visible_dialog().is_none()).expect("the dialog to close");
     }
 
     #[test]

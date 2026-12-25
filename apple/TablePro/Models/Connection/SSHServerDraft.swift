@@ -3,15 +3,41 @@ import TableProSSHConfig
 import TableProSSHTransport
 
 extension SSHProfile {
-    // user@host, plus :port when it is not the default; host alone when there is no user.
     var address: String {
-        let trimmedHost = host.trimmingCharacters(in: .whitespaces)
-        let trimmedUser = username.trimmingCharacters(in: .whitespaces)
-        var address = trimmedUser.isEmpty ? trimmedHost : "\(trimmedUser)@\(trimmedHost)"
-        if let port, port != 22 {
-            address += ":\(String(port))"
+        sshAddress(host: host, port: port, username: username)
+    }
+}
+
+extension SSHJumpHost {
+    // Empty until the hop has a host, whatever its other fields hold.
+    var address: String {
+        guard !host.trimmingCharacters(in: .whitespaces).isEmpty else { return "" }
+        return sshAddress(host: host, port: port, username: username)
+    }
+}
+
+// user@host, plus :port when it is not the default; host alone when there is no user.
+private func sshAddress(host: String, port: Int?, username: String) -> String {
+    let trimmedHost = host.trimmingCharacters(in: .whitespaces)
+    let trimmedUser = username.trimmingCharacters(in: .whitespaces)
+    var address = trimmedUser.isEmpty ? trimmedHost : "\(trimmedUser)@\(trimmedHost)"
+    if let port, port != 22 {
+        address += ":\(String(port))"
+    }
+    return address
+}
+
+extension [SSHJumpHost] {
+    // The offsets a List's onMove reports; SwiftUI's own move is out of reach of the models.
+    mutating func moveHops(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let moving = source.sorted()
+        guard !moving.isEmpty, moving.allSatisfy({ indices.contains($0) }) else { return }
+        let moved = moving.map { self[$0] }
+        let shift = moving.filter { $0 < destination }.count
+        for index in moving.reversed() {
+            remove(at: index)
         }
-        return address
+        insert(contentsOf: moved, at: Swift.min(Swift.max(destination - shift, 0), count))
     }
 }
 
@@ -85,8 +111,12 @@ struct SSHServerDraft: Equatable, Sendable {
         if !portIsValid {
             issues.append(String(localized: "SSH port must be between 1 and 65535"))
         }
-        if !jumpHosts.allSatisfy(\.isValid) {
-            issues.append(String(localized: "Jump host configuration is invalid"))
+        // The number is the hop's in the list, where only the selected one shows its fields.
+        for (index, jumpHost) in jumpHosts.enumerated() where !jumpHost.isValid {
+            let format = jumpHost.host.isEmpty
+                ? String(localized: "Enter the address of jump host %lld.")
+                : String(localized: "Choose a key file for jump host %lld.")
+            issues.append(String(format: format, Int64(index + 1)))
         }
         return issues
     }
@@ -173,18 +203,17 @@ struct SSHServerDraft: Equatable, Sendable {
         }
     }
 
-    mutating func addJumpHost() {
-        jumpHosts.append(SSHJumpHost())
+    mutating func addJumpHost() -> UUID {
+        let jumpHost = SSHJumpHost()
+        jumpHosts.append(jumpHost)
+        return jumpHost.id
     }
 
-    mutating func removeJumpHost(id: UUID) {
-        jumpHosts.removeAll { $0.id == id }
+    mutating func removeJumpHosts(_ ids: Set<UUID>) {
+        jumpHosts.removeAll { ids.contains($0.id) }
     }
 
-    mutating func moveJumpHost(id: UUID, by offset: Int) {
-        guard let index = jumpHosts.firstIndex(where: { $0.id == id }) else { return }
-        let destination = index + offset
-        guard jumpHosts.indices.contains(destination) else { return }
-        jumpHosts.swapAt(index, destination)
+    mutating func moveJumpHosts(fromOffsets source: IndexSet, toOffset destination: Int) {
+        jumpHosts.moveHops(fromOffsets: source, toOffset: destination)
     }
 }

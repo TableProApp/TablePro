@@ -96,6 +96,7 @@ struct DataGridTypedPopoverCloseTests {
 
         #expect(grid.owner.commits.isEmpty)
         #expect(grid.controller.editingState.poppedOutSession?.draft == #"{"a":"#)
+        #expect(grid.model.holdsUnstagedDraft)
     }
 
     @Test("A reload that puts another record under the cell stages nothing there; JSON moves to the value window")
@@ -138,10 +139,21 @@ struct DataGridTypedPopoverCloseTests {
 
         session.draft = "zz"
         #expect(!clickOutside(popover, in: grid))
+        #expect(grid.model.holdsRefusedDraft)
         session.draft = "41 42 43"
         #expect(clickOutside(popover, in: grid))
 
         #expect(grid.owner.committedValues == [.bytes(Data("ABC".utf8))])
+    }
+
+    @Test("An open array or vector editor holds a draft only once its value changed")
+    func ownDraftFollowsTheEdit() {
+        let grid = EditingGrid(rows: Self.values)
+        defer { grid.tearDown() }
+        #expect(!grid.model.holdsRefusedDraft)
+        grid.controller.editingState.typedPopoverHoldsOwnDraft = true
+        #expect(grid.model.holdsRefusedDraft)
+        #expect(grid.model.holdsUnstagedDraft)
     }
 
     @Test("Escape and Command-Period are Cancel; a click or another key is not")
@@ -178,6 +190,42 @@ struct DataGridTypedPopoverCloseTests {
         #expect(!DataGridViewController.isCancelEvent(key(".")))
         #expect(!DataGridViewController.isCancelEvent(click))
         #expect(!DataGridViewController.isCancelEvent(nil))
+    }
+
+    // MARK: - Set
+
+    private func setGrid(_ value: PluginCellValue) -> EditingGrid {
+        EditingGrid(rows: TableRows.from(
+            queryRows: [[.text("1"), value]],
+            columns: ["id", "flags"],
+            columnTypes: [.integer(rawType: "INT"), .set(rawType: "SET('a','b','c')", values: ["a", "b", "c"])],
+            columnEnumValues: ["flags": ["a", "b", "c"]]
+        ))
+    }
+
+    @Test("A set opens one popover that takes several picks and stages them as one edit")
+    func setTakesSeveralPicksInOneOpening() throws {
+        let grid = setGrid(.text("a"))
+        defer { grid.tearDown() }
+        let (popover, session) = try open(GridCoord(row: 0, displayColumn: 1), in: grid)
+
+        session.draft = "a,b"
+        session.draft = "a,b,c"
+        #expect(grid.owner.commits.isEmpty)
+        #expect(clickOutside(popover, in: grid))
+
+        #expect(committedText(grid) == ["a,b,c"])
+    }
+
+    @Test("Closing the set popover over a NULL nobody touched keeps it NULL")
+    func untouchedNullSetStaysNull() throws {
+        let grid = setGrid(.null)
+        defer { grid.tearDown() }
+        let (popover, _) = try open(GridCoord(row: 0, displayColumn: 1), in: grid)
+
+        #expect(clickOutside(popover, in: grid))
+
+        #expect(grid.owner.commits.isEmpty)
     }
 
     // MARK: - Detach

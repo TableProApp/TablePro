@@ -6,6 +6,7 @@
 import SwiftUI
 import TableProConnectionLibrary
 import TableProImport
+import TableProSSHConfig
 
 struct DeeplinkImportSheet: View {
     let bundle: ConnectionBundle
@@ -158,25 +159,24 @@ struct DeeplinkImportSheet: View {
             .joined(separator: ", ")
     }
 
+    // In the connection editor's words, and with the method the import would save.
+    static func sshRows(_ ssh: ExportableSSHConfig) -> [(label: String, value: String)] {
+        var rows = [(label: String(localized: "Host"), value: formatSSHHost(ssh))]
+        if !ssh.username.isEmpty {
+            rows.append((String(localized: "Username"), ssh.username))
+        }
+        rows.append((String(localized: "Authentication"), SSHAuthMethod(carrying: ssh.authMethod).displayName))
+        if let jumpHosts = formatJumpHosts(ssh) {
+            rows.append((String(localized: "Jump Hosts"), jumpHosts))
+        }
+        return rows
+    }
+
     private func sshSection(_ ssh: ExportableSSHConfig) -> some View {
         Section("SSH") {
-            LabeledContent(String(localized: "Host")) {
-                Text(Self.formatSSHHost(ssh))
-                    .foregroundStyle(.secondary)
-            }
-            if !ssh.username.isEmpty {
-                LabeledContent(String(localized: "User")) {
-                    Text(ssh.username)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            LabeledContent(String(localized: "Auth")) {
-                Text(ssh.authMethod)
-                    .foregroundStyle(.secondary)
-            }
-            if let jumpHosts = Self.formatJumpHosts(ssh) {
-                LabeledContent(String(localized: "Jump Hosts")) {
-                    Text(jumpHosts)
+            ForEach(Self.sshRows(ssh), id: \.label) { row in
+                LabeledContent(row.label) {
+                    Text(row.value)
                         .foregroundStyle(.secondary)
                 }
             }

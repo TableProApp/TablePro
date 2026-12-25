@@ -66,5 +66,5 @@ linux/build-aux/debian/copyright linguist-generated
 # byte for byte, so a Windows checkout does not turn their line endings into CRLF.
 core/crates/foreign-import/tests/fixtures/** -text
 
-# The Windows interop bindings, written by uniffi-bindgen-cs and csbindgen (windows/AGENTS.md, Bindings)
+# The Windows interop bindings, written by uniffi-bindgen-cs and csbindgen (windows/CONTRIBUTING.md, Change the core's API)
 windows/src/TablePro.Interop/Generated/** linguist-generated eol=lf

@@ -89,12 +89,13 @@ extension RedisPluginDriver {
         within bounds: RedisReadBounds,
         connection conn: any RedisCommandChannel
     ) async throws -> [PluginRow] {
-        let wanted = bounds.rowCap.map { Array(keys.prefix($0)) } ?? keys
+        var rest = bounds.rowCap.map { keys.prefix($0) } ?? keys[...]
         var rows: [PluginRow] = []
         var budget = PluginReadBudget(byteLimit: bounds.byteLimit)
-        for start in stride(from: 0, to: wanted.count, by: Self.keySummaryBatchSize) {
+        while !rest.isEmpty {
             try Task.checkCancellation()
-            let batch = Array(wanted[start ..< min(start + Self.keySummaryBatchSize, wanted.count)])
+            let batch = Array(rest.prefix(budget.nextPageSize(maximum: Self.keySummaryBatchSize)))
+            rest = rest.dropFirst(batch.count)
             let summaries = try await summarizeKeys(
                 batch, connection: conn, stringByteLimit: RedisStringPreview.byteLimit
             )

@@ -83,7 +83,7 @@ internal enum LicensePresentation {
 
     // Every surface a license key's sign-in stops says why in the same words (core ADR 0112).
     static var licenseKeySignInTitle: String {
-        String(localized: "This Mac signed in with a license key")
+        String(localized: "This Mac Signed In with a License Key")
     }
 
     static func notIncluded(_ feature: ProFeature, state: AccountState) -> LicenseNotice {

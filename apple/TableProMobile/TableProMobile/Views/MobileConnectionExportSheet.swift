@@ -22,7 +22,6 @@ struct MobileConnectionExportSheet: View {
     @State private var passphrase = ""
     @State private var confirmPassphrase = ""
     @State private var error: String?
-    @State private var shareItem: IdentifiableURL?
     @State private var exportedURL: URL?
     @State private var isExporting = false
 
@@ -37,69 +36,109 @@ struct MobileConnectionExportSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Text(connectionCountLabel)
-                        .foregroundStyle(.secondary)
-                }
-
-                savedQueriesSection(savedQueryCounts)
-
-                Section {
-                    Toggle(String(localized: "Include passwords"), isOn: $includePasswords)
-                } footer: {
-                    Text("Passwords are excluded by default. To include them, set a passphrase. The file is encrypted with it.")
-                }
-
-                if includePasswords {
-                    Section {
-                        SecureField(String(localized: "Passphrase"), text: $passphrase)
-                            .textContentType(.newPassword)
-                        SecureField(String(localized: "Confirm passphrase"), text: $confirmPassphrase)
-                            .textContentType(.newPassword)
-                    } footer: {
-                        if !confirmPassphrase.isEmpty, passphrase != confirmPassphrase {
-                            Text("Passphrases don't match.").foregroundStyle(.red)
-                        }
-                    }
-                }
-
-                if let error {
-                    Section {
-                        Text(error).foregroundStyle(.red)
-                    }
+            Group {
+                if let exportedURL {
+                    exportedView(exportedURL)
+                } else {
+                    options
                 }
             }
-            .disabled(isExporting)
             .navigationTitle(Text("Export Connections"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel")) { dismiss() }
+            .toolbar { toolbar }
+        }
+        .task(id: isExporting) {
+            guard isExporting else { return }
+            await export()
+            isExporting = false
+        }
+        .onDisappear(perform: removeExportedFile)
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        if exportedURL == nil {
+            ToolbarItem(placement: .cancellationAction) {
+                CancelButton { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                if isExporting {
+                    ProgressView()
+                } else {
+                    Button(String(localized: "Export")) { isExporting = true }
+                        .disabled(!canExport || connections.isEmpty)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    if isExporting {
-                        ProgressView()
-                    } else {
-                        Button(String(localized: "Export")) { isExporting = true }
-                            .disabled(!canExport || connections.isEmpty)
+            }
+        } else {
+            ToolbarItem(placement: .topBarTrailing) {
+                CloseButton { dismiss() }
+            }
+        }
+    }
+
+    private func exportedView(_ url: URL) -> some View {
+        Form {
+            Section {
+                Label {
+                    Text("Ready to Share")
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                }
+                Text(verbatim: url.lastPathComponent)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                ShareLink(item: url) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            } footer: {
+                Text("The file is deleted when you close this.")
+            }
+        }
+    }
+
+    private func removeExportedFile() {
+        guard let exportedURL else { return }
+        try? FileManager.default.removeItem(at: exportedURL)
+    }
+
+    private var options: some View {
+        Form {
+            Section {
+                Text(connectionCountLabel)
+                    .foregroundStyle(.secondary)
+            }
+
+            savedQueriesSection(savedQueryCounts)
+
+            Section {
+                Toggle(String(localized: "Include Passwords"), isOn: $includePasswords)
+            } footer: {
+                Text("Passwords are excluded by default. To include them, set a passphrase. The file is encrypted with it.")
+            }
+
+            if includePasswords {
+                Section {
+                    SecureField(String(localized: "Passphrase"), text: $passphrase)
+                        .textContentType(.newPassword)
+                    SecureField(String(localized: "Confirm passphrase"), text: $confirmPassphrase)
+                        .textContentType(.newPassword)
+                } footer: {
+                    if !confirmPassphrase.isEmpty, passphrase != confirmPassphrase {
+                        Text("Passphrases don't match.").foregroundStyle(.red)
                     }
                 }
             }
-            .task(id: isExporting) {
-                guard isExporting else { return }
-                await export()
-                isExporting = false
-            }
-            .sheet(item: $shareItem, onDismiss: {
-                if let exportedURL {
-                    try? FileManager.default.removeItem(at: exportedURL)
+
+            if let error {
+                Section {
+                    Text(error).foregroundStyle(.red)
                 }
-                dismiss()
-            }) { item in
-                ActivityViewController(items: [item.url])
             }
         }
+        .disabled(isExporting)
     }
 
     // Unreadable counts keep the toggle, so the export fails with a reason instead of dropping the queries.
@@ -113,7 +152,7 @@ struct MobileConnectionExportSheet: View {
             Section {
                 Toggle(String(localized: "Include Saved Queries"), isOn: $includeSavedQueries)
                 if let counts, counts.global > 0 {
-                    Toggle(String(localized: "Also include global saved queries"), isOn: $includeGlobalSavedQueries)
+                    Toggle(String(localized: "Also Include Global Saved Queries"), isOn: $includeGlobalSavedQueries)
                         .disabled(!includeSavedQueries)
                 }
             } footer: {
@@ -166,7 +205,6 @@ struct MobileConnectionExportSheet: View {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
             try data.write(to: url, options: .atomic)
             exportedURL = url
-            shareItem = IdentifiableURL(url: url)
         } catch is CancellationError {
             return
         } catch {

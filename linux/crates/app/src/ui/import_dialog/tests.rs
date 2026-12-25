@@ -157,11 +157,11 @@ fn a_table_in_a_schema_is_named_with_it() {
 fn a_file_the_csv_reader_refused_says_where_in_the_apps_words() {
     assert_eq!(
         import_error_text(&ImportError::Malformed { line: Some(12) }),
-        "The file couldn't be read as CSV at line 12."
+        "The file couldn’t be read as CSV at line 12."
     );
     assert_eq!(
         import_error_text(&ImportError::Malformed { line: None }),
-        "The file couldn't be read as CSV."
+        "The file couldn’t be read as CSV."
     );
 }
 
@@ -263,6 +263,25 @@ fn a_dialog_closed_during_its_read_is_freed_and_fills_nothing() {
 }
 
 #[gtk4::test]
+fn cancel_closes_the_dialog_and_imports_nothing() {
+    let harness = Harness::new();
+    let window = OwnedWindow::presented(adw::Window::new());
+    let dialog = harness.loaded(people(), PEOPLE);
+    dialog.present(Some(&*window));
+    let imported = Rc::new(Cell::new(false));
+    let flag = imported.clone();
+    dialog.connect_import(move |_, _| flag.set(true));
+    let closed = Rc::new(Cell::new(false));
+    let flag = closed.clone();
+    dialog.connect_closed(move |_| flag.set(true));
+
+    dialog.imp().cancel_button.emit_clicked();
+
+    wait_until(WAIT, || closed.get()).expect("the dialog to close");
+    assert!(!imported.get());
+}
+
+#[gtk4::test]
 fn import_hands_over_the_mapping_and_options_and_closes() {
     let harness = Harness::new();
     let window = OwnedWindow::presented(adw::Window::new());
@@ -342,7 +361,7 @@ fn an_unmapped_column_says_it_keeps_its_default() {
 
     assert_eq!(subtitles[0], "1");
     assert_eq!(subtitles[1], "ada");
-    assert_eq!(subtitles[2], "Uses the column's own default");
+    assert_eq!(subtitles[2], "Uses the column’s own default");
 }
 
 #[gtk4::test]
@@ -387,7 +406,7 @@ fn a_file_that_is_not_csv_leaves_the_import_button_off_and_says_why_in_the_dialo
     assert!(!dialog.imp().import_button.is_sensitive());
     assert_eq!(
         summary(&dialog),
-        "The file isn't UTF-8 text from byte 3 on. Save it as UTF-8 and import it again."
+        "The file isn’t UTF-8 text from byte 3 on. Save it as UTF-8 and import it again."
     );
     assert!(dialog.imp().summary.has_css_class("error"));
 }

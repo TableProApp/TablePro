@@ -40,11 +40,12 @@ struct TableHealthPreviewPane: View {
                 Spacer(minLength: 8)
                 Button(String(localized: "Open Table")) { actions.openTable(finding) }
                     .disabled(finding.table == nil)
-                Button(String(localized: "Copy")) {
+                ignoreButton
+                Button(String(localized: "Copy Fix SQL")) {
                     if let fix { ClipboardService.shared.writeText(fix) }
                 }
                 .disabled(fix == nil)
-                Button(String(localized: "Open in Editor")) {
+                Button(String(localized: "Open in New Tab")) {
                     if let fix { actions.openInEditor(fix) }
                 }
                 .disabled(fix == nil)
@@ -164,11 +165,12 @@ struct TableHealthPreviewPane: View {
                 Text("^[\(fixCount) fix](inflect: true)")
                     .font(.headline)
                 Spacer(minLength: 8)
-                Button(String(localized: "Copy")) {
+                ignoreButton
+                Button(String(localized: "Copy Fix SQL")) {
                     if let script { ClipboardService.shared.writeText(script) }
                 }
                 .disabled(script == nil)
-                Button(String(localized: "Open in Editor")) {
+                Button(String(localized: "Open in New Tab")) {
                     if let script { actions.openInEditor(script) }
                 }
                 .disabled(script == nil)
@@ -188,6 +190,15 @@ struct TableHealthPreviewPane: View {
             }
         }
         .padding(12)
+    }
+
+    // The row menu's own pair, for the findings the table has selected.
+    private var ignoreButton: some View {
+        let isIgnored = viewModel.isSelectionIgnored
+        return Button(isIgnored ? String(localized: "Stop Ignoring") : String(localized: "Ignore")) {
+            viewModel.setSelectionIgnored(!isIgnored)
+        }
+        .accessibilityIdentifier("table-health-ignore")
     }
 
     private var previewNote: some View {

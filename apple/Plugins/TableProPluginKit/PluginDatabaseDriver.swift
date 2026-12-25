@@ -320,6 +320,13 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     /// over one the user already has open. A driver that cannot ask keeps the `.unknown` default.
     func sessionTransactionState() async -> PluginSessionTransactionState
 
+    /// What the session holds beyond what the host reads from the statements it sent. Empty by default.
+    var sessionHeldState: PluginSessionHeldState { get }
+
+    /// The host ran the connection's startup commands, which it runs again on every session that replaces this one, so
+    /// what they left is no loss. Does nothing by default.
+    func startupCommandsFinished()
+
     /// Reads and consumes what the session printed since the last read, which the app asks for after each statement
     /// the editor runs, on the same session. A driver whose engine prints nothing keeps the empty default.
     func fetchServerOutput() async throws -> PluginServerOutput
@@ -481,6 +488,9 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     func buildBrowseQuery(table: String, sortColumns: [(columnIndex: Int, ascending: Bool)], columns: [String], limit: Int, offset: Int) -> String?
     func buildFilteredQuery(table: String, filters: [(column: String, op: String, value: String)], logicMode: String, sortColumns: [(columnIndex: Int, ascending: Bool)], columns: [String], limit: Int, offset: Int) -> String?
     func buildBrowseQuery(table: String, schema: String?, sortColumns: [(columnIndex: Int, ascending: Bool)], columns: [String], limit: Int, offset: Int) -> String?
+    // The same page for one tab of the grid: `browse` is that tab's, the same for each page it reads and another for every
+    // other tab, so a driver that keeps a window across pages keeps one per tab. The default asks the requirement above.
+    func buildBrowseQuery(table: String, schema: String?, sortColumns: [(columnIndex: Int, ascending: Bool)], columns: [String], limit: Int, offset: Int, browse: UUID) -> String?
     func buildFilteredQuery(table: String, schema: String?, filters: [(column: String, op: String, value: String)], logicMode: String, sortColumns: [(columnIndex: Int, ascending: Bool)], columns: [String], limit: Int, offset: Int) -> String?
     func buildFilteredQuery(table: String, schema: String?, filters: [(column: String, op: String, value: String)], logicMode: String, sortColumns: [(columnIndex: Int, ascending: Bool)], columns: [String], limit: Int, offset: Int, columnKinds: [String: PluginColumnKind]) -> String?
     func buildFilteredQuery(table: String, schema: String?, queryFilters: [PluginQueryFilter], logicMode: String, sortColumns: [(columnIndex: Int, ascending: Bool)], columns: [String], limit: Int, offset: Int, columnKinds: [String: PluginColumnKind]) -> String?
@@ -570,6 +580,11 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     func generateDropCheckConstraintSQL(table: String, schema: String?, constraintName: String) -> String?
     func generateRenameCheckConstraintSQL(table: String, schema: String?, from oldName: String, to newName: String) -> String?
     func generateModifyPrimaryKeySQL(table: String, schema: String?, oldColumns: [String], newColumns: [String], constraintName: String?) -> [String]?
+
+    // What the host calls. One entry per request, for a server that refuses a second statement in the same one. The
+    // defaults send the single text of the requirements above as one entry.
+    func generateAddColumnStatements(table: String, schema: String?, column: PluginColumnDefinition) -> [String]?
+    func generateModifyColumnStatements(table: String, schema: String?, oldColumn: PluginColumnDefinition, newColumn: PluginColumnDefinition) -> [String]?
 
     /// The statements that put `table`'s columns into `desiredOrder`, or nil where the engine
     /// cannot reorder them.
@@ -863,6 +878,11 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     /// return type changed, which a `DROP` first allows. Defaults to false, which keeps the `DROP`.
     var replacesDefinitionsInPlace: Bool { get }
 
+    /// Whether a function and a procedure of one name are one object to this engine. PostgreSQL, SQL Server and
+    /// Oracle keep one namespace for both; MySQL keeps two, so function `calc` and procedure `calc` stand side by
+    /// side. Defaults to true.
+    var routinesShareOneNamespace: Bool { get }
+
     var supportsTransactionalDDL: Bool { get }
 
     // User-defined type editing (optional: return nil when unsupported)
@@ -1089,6 +1109,7 @@ public extension PluginDatabaseDriver {
     func generateDropRelationSQL(name: String, kind: PluginExportObjectKind, schema: String?) -> String? { nil }
     var triggerEditUsesReplace: Bool { false }
     var replacesDefinitionsInPlace: Bool { false }
+    var routinesShareOneNamespace: Bool { true }
     var supportsTransactionalDDL: Bool { false }
 
     var supportsSchemas: Bool { false }
@@ -1127,10 +1148,6 @@ public extension PluginDatabaseDriver {
     func rollbackTransaction() async throws {
         _ = try await execute(query: "ROLLBACK")
     }
-
-    func sessionTransactionState() async -> PluginSessionTransactionState { .unknown }
-
-    func fetchServerOutput() async throws -> PluginServerOutput { .none }
 
     func cancelQuery() throws {}
 
@@ -1381,9 +1398,6 @@ public extension PluginDatabaseDriver {
 
     func buildBrowseQuery(table: String, sortColumns: [(columnIndex: Int, ascending: Bool)], columns: [String], limit: Int, offset: Int) -> String? { nil }
     func buildFilteredQuery(table: String, filters: [(column: String, op: String, value: String)], logicMode: String, sortColumns: [(columnIndex: Int, ascending: Bool)], columns: [String], limit: Int, offset: Int) -> String? { nil }
-    func buildBrowseQuery(table: String, schema: String?, sortColumns: [(columnIndex: Int, ascending: Bool)], columns: [String], limit: Int, offset: Int) -> String? {
-        buildBrowseQuery(table: table, sortColumns: sortColumns, columns: columns, limit: limit, offset: offset)
-    }
     func buildFilteredQuery(table: String, schema: String?, filters: [(column: String, op: String, value: String)], logicMode: String, sortColumns: [(columnIndex: Int, ascending: Bool)], columns: [String], limit: Int, offset: Int) -> String? {
         buildFilteredQuery(table: table, filters: filters, logicMode: logicMode, sortColumns: sortColumns, columns: columns, limit: limit, offset: offset)
     }
@@ -1486,19 +1500,6 @@ public extension PluginDatabaseDriver {
     func generateRenameCheckConstraintSQL(table: String, from oldName: String, to newName: String) -> String? { nil }
     func generateModifyPrimaryKeySQL(table: String, oldColumns: [String], newColumns: [String], constraintName: String?) -> [String]? { nil }
     func generateMoveColumnSQL(table: String, column: PluginColumnDefinition, afterColumn: String?) -> String? { nil }
-
-    func generateAddColumnSQL(table: String, schema: String?, column: PluginColumnDefinition) -> String? {
-        generateAddColumnSQL(table: table, column: column)
-    }
-
-    func generateModifyColumnSQL(
-        table: String,
-        schema: String?,
-        oldColumn: PluginColumnDefinition,
-        newColumn: PluginColumnDefinition
-    ) -> String? {
-        generateModifyColumnSQL(table: table, oldColumn: oldColumn, newColumn: newColumn)
-    }
 
     func generateDropColumnSQL(table: String, schema: String?, columnName: String) -> String? {
         generateDropColumnSQL(table: table, columnName: columnName)

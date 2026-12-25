@@ -10,7 +10,7 @@ import TableProPluginKit
 
 @MainActor
 final class DataTabSQLExporter: DataGridSQLExporting {
-    private static let logger = Logger(subsystem: "com.TablePro", category: "DataTabSQLExporter")
+    nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "DataTabSQLExporter")
 
     private let tabId: UUID
     private weak var coordinator: MainContentCoordinator?
@@ -54,91 +54,145 @@ final class DataTabSQLExporter: DataGridSQLExporting {
         return rows.hasAuthoritativeSchema
     }
 
-    // A row is found by its key, or by every column without one, so a column no match can compare among them leaves
-    // nothing to find the row by.
-    func canCopyAsUpdate(_ rows: TableRows) -> Bool {
+    // A row is found by its key, or by every column without one that names a single row, so a column no match can
+    // name among them leaves nothing to find the row by.
+    func canCopyAsUpdate(_ rows: TableRows, columns: [DataGridColumn]) -> Bool {
         guard canCopyAsInsert(rows), let target else { return false }
-        let excluded = rows.rowMatchPolicy.excludedColumns
-        return target.primaryKeyColumns.isEmpty ? excluded.isEmpty : !target.primaryKeyColumns.contains(where: excluded.contains)
+        let unassignable = unassignableColumns(in: rows, target: target)
+        let edited = target.changeManager.modifiedCells.values.reduce(into: Set<Int>()) { $0.formUnion($1) }
+        guard columns.contains(where: { column in
+            // A key is assigned only where an edit changed it.
+            !unassignable.contains(column.name)
+                && (!target.primaryKeyColumns.contains(column.name) || edited.contains(column.dataIndex))
+        }) else { return false }
+        let excluded = rowMatchPolicy(for: rows).excludedColumns
+        guard target.primaryKeyColumns.isEmpty || target.driver?.primaryKeyNamesOneRow == false else {
+            return !target.primaryKeyColumns.contains(where: excluded.contains)
+        }
+        return excluded.isEmpty && readsEveryStoredColumn(rows)
     }
 
-    func insertStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> String? {
+    // A page leaves a hidden column unread and a query can select only some, yet rows can differ in just those. A
+    // computed column follows from the others, and ClickHouse leaves one out of `SELECT *`.
+    private func readsEveryStoredColumn(_ rows: TableRows) -> Bool {
+        let read = Set(rows.columns)
+        return rows.columnDeclaredTypes.keys.allSatisfy { name in
+            read.contains(name) || (rows.generatedColumns.contains(name) && rows.columnIdentity[name] != .always)
+        }
+    }
+
+    // The rows hold a mask in place of a masked value, which finds no row, and an unsaved edit still holds the value
+    // itself, which must not leave the app.
+    private func rowMatchPolicy(for rows: TableRows) -> RowMatchPolicy {
+        RowMatchPolicy(
+            excludedColumns: rows.rowMatchPolicy.excludedColumns.union(rows.maskedColumnNames),
+            textColumns: rows.rowMatchPolicy.textColumns
+        )
+    }
+
+    func insertStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> DataGridStatementBuilder? {
         guard let target else { return nil }
         let projection = VisibleColumnProjection(indices: columns.map(\.dataIndex))
-        do {
-            let converter = try SQLRowToStatementConverter(
-                tableName: target.tableName,
-                schemaName: target.schemaName,
-                columns: projection.columns(rows.columns),
-                primaryKeyColumns: target.primaryKeyColumns,
-                databaseType: target.databaseType,
-                unwritableColumns: unwritableColumns(in: rows, target: target),
-                identityColumns: Set(rows.columnIdentity.keys),
-                quoteIdentifier: target.driver?.quoteIdentifier,
-                escapeStringLiteral: target.driver?.escapeStringLiteral,
-                identifierSpelling: identifierSpelling(for: target)
-            )
-            let sources = rowIDs.compactMap { rows.row(withID: $0) }.map { row in
-                SQLRowToStatementConverter.SourceRow(
-                    values: projection.values(Array(row.values)),
-                    defaultedColumns: projection.positions(of: stagedDefaults(of: row, target: target)),
-                    expressionColumns: projection.positions(of: target.changeManager.expressionColumns(forRow: row.id))
+        let unwritable = unwritableColumns(in: rows, target: target)
+        let spelling = identifierSpelling(for: target)
+        let edits = StagedEdits(target.changeManager)
+        let (tableName, schemaName, keys) = (target.tableName, target.schemaName, target.primaryKeyColumns)
+        let (databaseType, driver) = (target.databaseType, target.driver)
+        return {
+            Self.statements(logging: "Copy as INSERT") {
+                let converter = try SQLRowToStatementConverter(
+                    tableName: tableName,
+                    schemaName: schemaName,
+                    columns: projection.columns(rows.columns),
+                    primaryKeyColumns: keys,
+                    databaseType: databaseType,
+                    unwritableColumns: unwritable,
+                    identityColumns: Set(rows.columnIdentity.keys),
+                    quoteIdentifier: driver?.quoteIdentifier,
+                    escapeStringLiteral: driver?.escapeStringLiteral,
+                    identifierSpelling: spelling
                 )
+                return converter.generateInserts(rows: rowIDs.lazy.compactMap { rows.row(withID: $0) }.map { row in
+                    SQLRowToStatementConverter.SourceRow(
+                        values: projection.values(Array(row.values)),
+                        defaultedColumns: projection.positions(of: edits.defaults(of: row)),
+                        expressionColumns: projection.positions(of: edits.expressionColumns[row.id] ?? [])
+                    )
+                })
             }
-            return nonEmpty(converter.generateInserts(rows: sources))
-        } catch {
-            Self.logger.error("Copy as INSERT failed: \(error.publicLogShape, privacy: .public)")
-            return nil
         }
     }
 
     // SET covers the columns asked for; the row is found by all of its key, or every stored column, hidden ones included.
-    func updateStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> String? {
+    func updateStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> DataGridStatementBuilder? {
         guard let target else { return nil }
+        let unassignable = unassignableColumns(in: rows, target: target)
+        let matchPolicy = rowMatchPolicy(for: rows)
+        let spelling = identifierSpelling(for: target)
+        let edits = StagedEdits(target.changeManager)
+        let (tableName, schemaName, keys) = (target.tableName, target.schemaName, target.primaryKeyColumns)
+        let (databaseType, driver) = (target.databaseType, target.driver)
+        return {
+            Self.statements(logging: "Copy as UPDATE") {
+                let converter = try SQLRowToStatementConverter(
+                    tableName: tableName,
+                    schemaName: schemaName,
+                    columns: rows.columns,
+                    primaryKeyColumns: keys,
+                    databaseType: databaseType,
+                    unwritableColumns: unassignable,
+                    rowMatchPolicy: matchPolicy,
+                    settableColumns: columns.map(\.name),
+                    quoteIdentifier: driver?.quoteIdentifier,
+                    escapeStringLiteral: driver?.escapeStringLiteral,
+                    identifierSpelling: spelling,
+                    rowUpdateStatement: driver?.rowUpdateStatement,
+                    matchesEveryColumn: driver?.primaryKeyNamesOneRow == false
+                )
+                return converter.generateUpdates(rows: rowIDs.lazy.compactMap { rows.row(withID: $0) }.map(edits.sourceRow))
+            }
+        }
+    }
+
+    nonisolated private static func statements(logging command: String, _ write: () throws -> String) -> String? {
         do {
-            let converter = try SQLRowToStatementConverter(
-                tableName: target.tableName,
-                schemaName: target.schemaName,
-                columns: rows.columns,
-                primaryKeyColumns: target.primaryKeyColumns,
-                databaseType: target.databaseType,
-                unwritableColumns: unwritableColumns(in: rows, target: target),
-                rowMatchPolicy: rows.rowMatchPolicy,
-                settableColumns: columns.map(\.name),
-                quoteIdentifier: target.driver?.quoteIdentifier,
-                escapeStringLiteral: target.driver?.escapeStringLiteral,
-                identifierSpelling: identifierSpelling(for: target),
-                rowUpdateStatement: target.driver?.rowUpdateStatement,
-                matchesEveryColumn: target.driver?.primaryKeyNamesOneRow == false
-            )
-            let sources = rowIDs.compactMap { rows.row(withID: $0) }.map { sourceRow($0, target: target) }
-            return nonEmpty(converter.generateUpdates(rows: sources))
+            let statements = try write()
+            return statements.isEmpty ? nil : statements
         } catch {
-            Self.logger.error("Copy as UPDATE failed: \(error.publicLogShape, privacy: .public)")
+            logger.error("\(command, privacy: .public) failed: \(error.publicLogShape, privacy: .public)")
             return nil
         }
     }
 
     // Any result, a join included, needs its engine's escaping: MySQL reads a backslash as one.
-    func inClause(values: [PluginCellValue], column: DataGridColumn) -> String? {
+    func inClause(values: [PluginCellValue], column: DataGridColumn) -> DataGridStatementBuilder? {
         guard !values.isEmpty, let coordinator else { return nil }
         let databaseType = coordinator.connection.type
         let driver = coordinator.services.databaseManager.driver(for: coordinator.connectionId)
-        let converter = InClauseConverter(
-            columnIndex: 0,
-            columnTypes: [column.type ?? .text(rawType: nil)],
-            escapeStringLiteral: driver?.escapeStringLiteral,
-            stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
-            stringEscapes: SQLLexicalResolver.stringEscapes(for: databaseType, session: driver?.sessionLexicalState),
-            booleanLiteralStyle: (try? resolveSQLDialect(for: databaseType))?.booleanLiteralStyle ?? .truefalse,
-            databaseType: databaseType
-        )
-        return converter.generateInClause(rows: values.map { [$0] })
+        let columnType = column.type ?? .text(rawType: nil)
+        let escapes = SQLLexicalResolver.stringEscapes(for: databaseType, session: driver?.sessionLexicalState)
+        let booleans = (try? resolveSQLDialect(for: databaseType))?.booleanLiteralStyle ?? .truefalse
+        return {
+            InClauseConverter(
+                columnIndex: 0,
+                columnTypes: [columnType],
+                escapeStringLiteral: driver?.escapeStringLiteral,
+                stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
+                stringEscapes: escapes,
+                booleanLiteralStyle: booleans,
+                databaseType: databaseType
+            ).generateInClause(rows: values.map { [$0] })
+        }
     }
 
     private func identifierSpelling(for target: Target) -> SQLIdentifierSpelling? {
         guard let rules = target.databaseType.identifierRules else { return nil }
         return SQLIdentifierSpelling(rules: rules, policy: SQLIdentifierCase.stored(for: target.connectionId))
+    }
+
+    // A mask written back would replace the stored value.
+    private func unassignableColumns(in rows: TableRows, target: Target) -> Set<String> {
+        unwritableColumns(in: rows, target: target).union(rows.maskedColumnNames)
     }
 
     private func unwritableColumns(in rows: TableRows, target: Target) -> Set<String> {
@@ -147,29 +201,42 @@ final class DataTabSQLExporter: DataGridSQLExporting {
             rows.generatedColumns.contains(name) || immutable.contains(name) || !target.changeManager.isColumnWritable(name)
         })
     }
+}
 
-    private func sourceRow(_ row: Row, target: Target) -> SQLRowToStatementConverter.SourceRow {
+// What the grid holds unsaved, taken on the main actor so the statements can be written off it. Bounded by the edited rows.
+private struct StagedEdits: Sendable {
+    private(set) var expressionColumns: [RowID: Set<Int>] = [:]
+    private var storedValues: [RowID: [Int: PluginCellValue]] = [:]
+    private let insertedRowIDs: Set<RowID>
+
+    @MainActor
+    init(_ changeManager: DataChangeManager) {
+        insertedRowIDs = changeManager.insertedRowIDs
+        for id in changeManager.insertedRowIDs.union(changeManager.modifiedCells.keys) {
+            let columns = changeManager.expressionColumns(forRow: id)
+            if !columns.isEmpty { expressionColumns[id] = columns }
+            for change in changeManager.pendingUpdate(forRow: id)?.cellChanges ?? [] {
+                storedValues[id, default: [:]][change.columnIndex] = change.oldValue
+            }
+        }
+    }
+
+    // The cells a pending insert or edit marked as the default.
+    func defaults(of row: Row) -> Set<Int> {
+        (expressionColumns[row.id] ?? []).filter { row.values.indices.contains($0) && row.values[$0] == .columnDefault }
+    }
+
+    func sourceRow(_ row: Row) -> SQLRowToStatementConverter.SourceRow {
         var stored = Array(row.values)
-        let pendingUpdate = target.changeManager.pendingUpdate(forRow: row.id)
-        for cellChange in pendingUpdate?.cellChanges ?? [] where stored.indices.contains(cellChange.columnIndex) {
-            stored[cellChange.columnIndex] = cellChange.oldValue
+        for (index, value) in storedValues[row.id] ?? [:] where stored.indices.contains(index) {
+            stored[index] = value
         }
         return SQLRowToStatementConverter.SourceRow(
             values: Array(row.values),
             storedValues: stored,
-            isPendingInsert: target.changeManager.insertedRowIDs.contains(row.id),
-            defaultedColumns: stagedDefaults(of: row, target: target),
-            expressionColumns: target.changeManager.expressionColumns(forRow: row.id)
+            isPendingInsert: insertedRowIDs.contains(row.id),
+            defaultedColumns: defaults(of: row),
+            expressionColumns: expressionColumns[row.id] ?? []
         )
-    }
-
-    // The cells a pending insert or edit marked as the default.
-    private func stagedDefaults(of row: Row, target: Target) -> Set<Int> {
-        let marked = target.changeManager.expressionColumns(forRow: row.id)
-        return Set(marked.filter { row.values.indices.contains($0) && row.values[$0] == .columnDefault })
-    }
-
-    private func nonEmpty(_ statements: String) -> String? {
-        statements.isEmpty ? nil : statements
     }
 }

@@ -122,6 +122,13 @@ struct TransferProgressTests {
         #expect(stop.stoppingTitle == "Stopping…")
     }
 
+    @Test("Cancel leaves the question alone, except where the question is about cancelling")
+    func dismissButtons() {
+        #expect(TransferJob.export.stopPolicy.dismissButton == "Cancel")
+        #expect(TransferJob.restore.stopPolicy.dismissButton == "Cancel")
+        #expect(TransferJob.backup(databaseCount: 1).stopPolicy.dismissButton == "Continue")
+    }
+
     @Test("Each confirmation says what the job really leaves")
     func consequences() {
         #expect(TransferJob.export.stopPolicy.consequence == "Partial files may remain on disk.")

@@ -28,6 +28,16 @@ final class TerminalTabUITests: UITestCase {
         XCTAssertTrue(waitForText("track", in: terminal), "sqlite3 must list every fixture table")
 
         launch.app.typeShortcut(.closeTab)
+        // The PATH picks the sqlite3. One with no line editor, such as the Android SDK's on the CI runner, looks the same
+        // at its prompt as at work, so the app asks first. TerminalProgramActivityTests holds macOS's own to no question.
+        let closeAnyway = launch.window.sheets.buttons["Close Anyway"]
+        XCTAssertTrue(
+            UITestPoll.until(timeout: 15) { !terminal.exists || closeAnyway.exists },
+            "Close Tab must close the terminal tab or ask first"
+        )
+        if closeAnyway.exists {
+            closeAnyway.click()
+        }
         XCTAssertTrue(
             UITestPoll.until(timeout: 15) { !terminal.exists },
             "Close Tab must take the terminal tab with it"

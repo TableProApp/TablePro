@@ -20,7 +20,7 @@ use tablepro_core::sql_syntax::mongo::access_of;
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LossPhase, OwnedCalls, ReadOnlyRefusal, ReadStatement,
+    ForeignKeyInfo, LinkState, LinkWatch, LoginTimeout, LossPhase, OwnedCalls, ReadOnlyRefusal, ReadStatement,
     ResultSink, RowLimit, ServerInfo, StopRequest, StreamSummary, TimeoutPhase, WorkspaceSettings, WriteAtomicity,
     WriteBatch, WriteLedger, WriteReport,
 };
@@ -161,7 +161,7 @@ impl MongoConnection {
             KillState::NotSent => self
                 .check(self.endpoint.cancel_grace())
                 .await
-                .is_err_and(|failure| means_link_lost(&failure)),
+                .is_err_and(|failure| failure.means_link_lost()),
         };
         if !lost {
             return Err(error);
@@ -201,23 +201,10 @@ impl MongoConnection {
     }
 }
 
-/// A failure that may mean the route is gone rather than one call.
+/// A save's outcome is taken as it is, not for what stopped it, so a
+/// save the link cut short is left to the next call or probe.
 fn suspects_link(error: &DriverError) -> bool {
-    match error {
-        DriverError::ConnectionLost { .. } | DriverError::Transport(_) => true,
-        DriverError::Timeout {
-            server_cancelled: false,
-            phase,
-        } => matches!(phase, TimeoutPhase::Statement | TimeoutPhase::Probe),
-        _ => false,
-    }
-}
-
-fn means_link_lost(error: &DriverError) -> bool {
-    matches!(
-        error.category(),
-        ErrorCategory::Network | ErrorCategory::ConnectionLost | ErrorCategory::Timeout
-    )
+    error.suspects_link(LoginTimeout::SaysNothing)
 }
 
 #[async_trait]
@@ -257,7 +244,7 @@ impl Connection for MongoConnection {
             outcome = self.check(bound) => outcome,
         };
         if let Err(error) = &outcome
-            && means_link_lost(error)
+            && error.means_link_lost()
         {
             self.link.mark_lost();
         }
@@ -616,5 +603,45 @@ fn reader<'a>(context: &'a CallContext, session: &'a mut ClientSession) -> Reade
         session,
         max_time: context.max_time,
         stop: &context.stop,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_route_failures_are_suspected() {
+        assert!(suspects_link(&DriverError::ConnectionLost {
+            during: LossPhase::Statement
+        }));
+        assert!(suspects_link(&DriverError::Timeout {
+            phase: TimeoutPhase::Statement,
+            server_cancelled: false
+        }));
+        assert!(!suspects_link(&DriverError::Timeout {
+            phase: TimeoutPhase::Statement,
+            server_cancelled: true
+        }));
+        assert!(!suspects_link(&DriverError::Cancelled));
+        assert!(!suspects_link(&DriverError::server("refused")));
+    }
+
+    #[test]
+    fn a_login_timeout_does_not_suspect_the_link() {
+        assert!(!suspects_link(&DriverError::Timeout {
+            phase: TimeoutPhase::Login,
+            server_cancelled: false
+        }));
+    }
+
+    #[test]
+    fn a_save_the_link_cut_short_does_not_suspect_it() {
+        assert!(!suspects_link(&DriverError::RolledBack {
+            statement_index: 0,
+            source: Box::new(DriverError::ConnectionLost {
+                during: LossPhase::Statement
+            }),
+        }));
     }
 }

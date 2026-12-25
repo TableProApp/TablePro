@@ -95,6 +95,16 @@ struct WelcomeMenuSpecTests {
         #expect(titles(sections) == [["New Connection…", "New Group…"], ["Import"]])
     }
 
+    @Test("The toolbar's Actions menu adds Clear Recent, which only the Recent header offers, while Recent is listed")
+    func actionsAddClearRecent() {
+        let connection = DatabaseConnection(name: "Prod", type: .mysql)
+        let selected = context(rows: [.connection(connection.id, section: .connections)], connections: [connection])
+        let row = WelcomeMenuSpec.sections(for: selected)
+
+        #expect(titles(WelcomeMenuSpec.actionSections(for: selected, showsRecent: false)) == titles(row))
+        #expect(titles(WelcomeMenuSpec.actionSections(for: selected, showsRecent: true)) == titles(row) + [["Clear Recent"]])
+    }
+
     @Test("The Import submenu lists the shared import commands, grouped as the File menu groups them")
     func importSubmenuFollowsTheSharedList() throws {
         let sections = WelcomeMenuSpec.sections(for: context(rows: []))
@@ -123,6 +133,25 @@ struct WelcomeMenuSpecTests {
         #expect(!all.flatMap { $0 }.contains("Remove from Group"))
         #expect(!all.flatMap { $0 }.contains("Disconnect"))
         #expect(!all.flatMap { $0 }.contains("Exclude from iCloud Sync"))
+    }
+
+    @Test("Share offers Copy Connection String only for a database with a URL TablePro can import")
+    func copyConnectionStringNeedsAURLScheme() throws {
+        func shareTitles(_ type: DatabaseType) throws -> [String] {
+            let connection = DatabaseConnection(name: "Prod", type: type)
+            let sections = WelcomeMenuSpec.sections(for: context(
+                rows: [.connection(connection.id, section: .connections)],
+                connections: [connection]
+            ))
+            return titles(try #require(submenu("Share", in: sections))).flatMap { $0 }
+        }
+
+        #expect(try shareTitles(.mysql).prefix(2) == ["Copy Connection String", "Copy TablePro Link"])
+        for type in [DatabaseType.dynamodb, .databend] {
+            let titles = try shareTitles(type)
+            #expect(!titles.contains("Copy Connection String"), "\(type.rawValue)")
+            #expect(titles.first == "Copy TablePro Link", "\(type.rawValue)")
+        }
     }
 
     @Test("Only the sample connection offers Reset Sample Database, with the commands that manage it")

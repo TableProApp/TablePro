@@ -41,12 +41,20 @@ private final class Harness {
     let clock = ManualClock()
     private(set) var controller: LiveMessageController!
 
-    init(capacity: Int = LiveMessageBuffer.defaultCapacity) {
+    init(
+        capacity: Int = LiveMessageBuffer.defaultCapacity,
+        kind: PluginLiveMessageKind = .notifications,
+        connectionId: UUID = UUID(),
+        gate: any ExecutionGate = AlwaysAllowGate()
+    ) {
         controller = LiveMessageController(
-            kind: .notifications,
+            kind: kind,
             request: PluginLiveSubscriptionRequest(channels: ["orders"]),
+            connectionId: connectionId,
+            databaseType: .postgresql,
             capacity: capacity,
             clock: clock,
+            gate: gate,
             makeSource: { LiveMessageSessionSource { throw LiveMessageError.unsupported } },
             subscribe: { [weak self] _ in try await self!.next() }
         )
@@ -133,6 +141,58 @@ struct LiveMessageControllerTests {
         await #expect(throws: LiveMessageError.ended) {
             try await controller.publish("late", to: "orders")
         }
+    }
+
+    @Test("At Read-Only Send is unavailable and a publish is refused, while messages keep arriving")
+    func readOnlyRefusesAPublish() async throws {
+        let connection = TestFixtures.makeConnection(database: "shop", type: .postgresql)
+        var session = ConnectionSession(connection: connection, driver: MockDatabaseDriver(connection: connection))
+        session.status = .connected
+        let manager = DatabaseManager.shared
+        manager.injectSession(session, for: connection.id)
+        defer { manager.removeSession(for: connection.id) }
+        let harness = Harness(connectionId: connection.id, gate: ExecutionGateProvider.shared)
+        let controller = harness.controller!
+        controller.start()
+        try await waitUntil { controller.phase == .live }
+        #expect(controller.canPublish)
+
+        session.connection.preferredSafeModeLevel = .readOnly
+        manager.setSession(session, for: connection.id)
+
+        #expect(controller.isReadOnly)
+        #expect(!controller.canPublish)
+        await #expect(throws: ExecutionGateError.self) {
+            try await controller.publish("hi", to: "orders")
+        }
+        #expect(harness.subscriptions[0].published.isEmpty)
+        #expect(controller.phase == .live)
+        controller.stop()
+    }
+
+    @Test("The gate is asked about a write, with the message and where it goes", arguments: [
+        (PluginLiveMessageKind.notifications, "Channel: orders"),
+        (.pubSub, "Channel: orders"),
+        (.topics, "Topic: orders")
+    ])
+    func publishAsksTheGate(kind: PluginLiveMessageKind, destination: String) async throws {
+        let gate = RequestRecordingGate(allows: true)
+        let harness = Harness(kind: kind, gate: gate)
+        let controller = harness.controller!
+        controller.scope = DatabaseScope(connectionId: controller.connectionId, database: "shop", schema: nil)
+        controller.start()
+        try await waitUntil { controller.phase == .live }
+
+        try await controller.publish("hi", to: "orders")
+
+        let request = try #require(await gate.requests.first)
+        #expect(request.kind.declaresWrite)
+        #expect(request.statements == ["hi"])
+        #expect(request.note == destination)
+        #expect(request.scope == controller.scope)
+        #expect(request.connectionId == controller.connectionId)
+        #expect(harness.subscriptions[0].published == ["orders:hi"])
+        controller.stop()
     }
 
     @Test("Closing a live tab's tab id stops its controller")

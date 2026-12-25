@@ -56,6 +56,28 @@ struct StructureCollationSpellingTests {
         }
     }
 
+    @Test("A comment the comparison ignores stays the target's when another part of the column changes")
+    func ignoredCommentIsNotSynced() throws {
+        var source = column("note", dataType: "bigint", collation: nil, ddlCollation: nil)
+        source.comment = "source"
+        var target = column("note", dataType: "integer", collation: nil, ddlCollation: nil)
+        target.comment = "target"
+
+        var options = StructureCompareOptions()
+        options.ignoreCommentsAndOwners = true
+        let ignoring = StructureDiffEngine(options: options).compareTable(source: table([source]), target: table([target]))
+        #expect(try #require(modifiedColumns(ignoring).first).new.comment == "target")
+
+        options.ignoreCommentsAndOwners = false
+        let comparing = StructureDiffEngine(options: options).compareTable(source: table([source]), target: table([target]))
+        #expect(try #require(modifiedColumns(comparing).first).new.comment == "source")
+
+        options.ignoreWhitespaceInText = true
+        source.comment = "target  "
+        let spacing = StructureDiffEngine(options: options).compareTable(source: table([source]), target: table([target]))
+        #expect(try #require(modifiedColumns(spacing).first).new.comment == "target")
+    }
+
     @Test("A column read carries its collation spelling all the way to the CREATE TABLE definition")
     func snapshotCarriesCollationSpelling() {
         let code = PluginColumnInfo(

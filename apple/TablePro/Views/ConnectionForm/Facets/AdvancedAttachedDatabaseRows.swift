@@ -20,6 +20,7 @@ struct AdvancedAttachedDatabaseRows: View {
                 entries: model.rows,
                 selection: $selection,
                 identifier: "connection-attached-databases",
+                accessibilityLabel: String(localized: "Attached Databases"),
                 addHelp: String(localized: "Attach Database…"),
                 removeHelp: String(localized: "Remove the selected databases"),
                 onAdd: { Task { await attach() } },

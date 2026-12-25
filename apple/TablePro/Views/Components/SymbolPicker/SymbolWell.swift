@@ -42,11 +42,11 @@ internal struct SymbolWell: View {
             LibraryGlyph.connectionImage(type: type, iconName: iconName)
                 .renderingMode(.template)
                 .scaledToFit()
-                .font(.system(size: 14))
+                .font(.title3)
                 .foregroundStyle(color.isDefault ? type.themeColor : color.color)
         case .group:
             Image(systemName: LibraryGlyph.groupSymbol(iconName))
-                .font(.system(size: 14))
+                .font(.title3)
                 .foregroundStyle(color.isDefault ? Color.secondary : color.color)
         }
     }

@@ -1,25 +1,26 @@
 ---
 paths:
-  - "apple/TablePro/Core/Services/Infrastructure/**/*"
+  - "apple/TablePro/Core/Windows/**/*"
+  - "apple/TablePro/Core/App/**/*"
+  - "apple/TablePro/Core/Prompts/**/*"
+  - "apple/TablePro/Core/Links/**/*"
   - "apple/TablePro/Models/Connection/**/*"
-  - "apple/TablePro/Core/Database/DatabaseManager*.swift"
+  - "apple/TablePro/Core/Database/Session/DatabaseManager*.swift"
   - "apple/Packages/TableProCore/Sources/TableProDatabase/**/*"
   - "apple/TablePro/Views/Main/**/*"
 ---
 
-# Connection windows and sessions
+# Connection windows
 
-- **A workspace's content comes from its own `ConnectionWindowPhase`**, never from `activeSessions` membership, which cannot tell connecting from failed from canceled. `ConnectionWindowPhaseMachine` owns the transitions (every phase has an exit), `ConnectionWindowPaneResolver` picks the pane, and a connect failure shows inline in `ConnectionUnavailableView`, never as an alert.
-- **A cancel updates the UI at once and is fenced by the workspace's `attemptToken`**, because the driver may finish late. Closing a window cancels the attempt of every workspace it hosts.
-- **`transition(to:for:)` is the only phase writer and ends in `syncPanes(of:)`** for the workspace it names, selected or not, so a background connection repaints. Panes rebuild only when their `WorkspacePaneRenderKey` changes, so a repaint request is cheap.
-- **An installed driver is a handle, not a live connection.** Health comes from `ConnectionSession.liveness`, set only through `markSessionUnreachable(_:startedWith:info:)` and `markSessionLive`, and every UI reads `reportedStatus`, never `status` or `hasDriver`. Never nil the driver to signal an outage: metadata reads, queries and the reconnect still go through it.
-- **"Reopen Last Session" brings back every connection on the strip, and only a connected or failed one dials again** (`retainsRestoreIntent`). A canceled or disconnected one comes back Not Connected.
-- **Window titles go through `WindowTitleResolver`** and editor tab labels through `EditorTabLabelResolver`. Never write `window.title`; change `tab.title` and call `QueryTabManager.markTabRenamed(_:)`. A title must be right and non-blank from creation, because AppKit draws background tabs that never activate.
-- **Only the user emptying a connection may clear its saved tabs**: `closeTabsByUser`, or `takeTabForMove` taking its last tab. A lost session empties the tab manager without the user closing anything, so teardown saves (`saveAggregatedSync`) skip an empty list, and a clear before the connection's saved tabs were read (`hasObservedTabs`) is refused.
-- **A restore merges, never replaces.** A tab can reach a coordinator before its `.task` restore (a reopened or linked tab), so `RestoredTabMerge` keeps it.
-- **A tab moves between connections only through `WindowManager.moveQueryTab`.** It stays in its source until the target workspace is `.connected` and its coordinator has settled its restore and can save (`hasObservedTabs`), so the target writes it at once; a queued move is dropped when the target turns `.unavailable`.
-- **`openTableTab` never replaces a tab with unsaved edits, filters or sorting**; it opens a new editor tab instead.
-- **A connection window never tabs.** `TabWindowController.makeEditorWindow` sets `tabbingMode = .disallowed` before the window first shows and nothing flips it: the rail switches connections and the editor strip switches tabs. Data file windows keep their own `tabbingIdentifier`, so `allowsAutomaticWindowTabbing` and the Window menu's window-tab items stay for them.
-- **The rail shows from a second entry while the Show Connections setting is on**, never with one and never in a closing window (`ConnectionWindowPaneResolver.showsWorkspaceRail`). A connection going down does not bring a hidden rail back.
-- **The rail's order is grouped by connection in `WorkspaceRailStore.resolveEntries`**, so its rows, the previous and next commands and a reorder walk one order. `WorkspaceRailGrouping` turns it into rows: a connection row with entry rows only from a second entry when the rail is wide, one tile per entry when it is narrower than `WorkspaceRailMetrics.Layout.listWidth`.
-- **Cmd+W** reaches `EditorWindow.performClose(_:)`, which closes the frontmost editor tab before the window.
+- **What a window shows comes from its own `ConnectionWindowPhase`**, not from whether a session exists. `transition(to:for:)` is the only thing that changes it. A failed connect shows in the window, not in an alert.
+- **Cancel updates the window at once.** The driver can still finish later, so check the workspace's `attemptToken` before you use the result.
+- **A driver that's there isn't a live connection.** Read `reportedStatus`, not `status` or `hasDriver`, and change it only through `markSessionUnreachable` and `markSessionLive`. Don't set the driver to nil after an outage: the reconnect uses it.
+- **Only the person closing tabs clears a connection's saved tabs.** A lost session also empties the tab list, so a save on teardown skips an empty one, and nothing clears the tabs before they've been restored (`hasObservedTabs`).
+- **A restore merges into the tabs already there** (`RestoredTabMerge`). A link can open one first.
+- **Opening a table never replaces a tab with unsaved edits, filters or sorting.** It opens a new tab.
+- **Move a tab between connections only through `WindowManager.moveQueryTab`.** The tab stays where it is until the other connection can save it.
+- **Reopen Last Session brings back every connection**, but only connected and failed ones connect again.
+- **Titles come from `WindowTitleResolver` and `EditorTabLabelResolver`.** Don't set `window.title`. A title has to be right from the start, because AppKit draws background tabs that never become active.
+- **A connection window never uses native tabs.** Set `tabbingMode = .disallowed` before it first shows. Data file windows do use them.
+- **The connection rail shows from the second entry on**, and only while Show Connections is on. `WorkspaceRailStore.resolveEntries` sets the order for the rail and for the next and previous commands.
+- **Command-W closes the front editor tab first**, through `EditorWindow.performClose(_:)`.

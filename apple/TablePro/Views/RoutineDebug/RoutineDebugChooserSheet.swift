@@ -103,6 +103,7 @@ internal struct RoutineDebugChooserSheet: View {
                     }
                     .width(min: 80, ideal: 120, max: 200)
                 }
+                .accessibilityLabel(String(localized: "Routines"))
                 .contextMenu(forSelectionType: Row.ID.self) { _ in
                     EmptyView()
                 } primaryAction: { identities in

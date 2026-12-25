@@ -34,6 +34,7 @@ use crate::storage::AppStorage;
 use crate::test_support::{
     MemorySettings, assert_labelled, descendants, drain_main_context, licensed_sign_in, wait_until,
 };
+use crate::ui::connect_dialog::ConnectSubmission;
 
 pub(crate) const WAIT: Duration = Duration::from_secs(10);
 
@@ -523,7 +524,7 @@ fn the_picker_asks_for_support_once_the_account_has_restored_and_until_the_perso
     wait_until(WAIT, || link.is_visible()).expect("the link back after a sign-out");
 
     assert!(!before_restore, "the link showed before the account restored");
-    assert_eq!(link.label().as_deref(), Some("Support TablePro"));
+    assert_eq!(link.label().as_deref(), Some("_Support TablePro"));
     assert_eq!(link.action_name().as_deref(), Some("app.support"));
     assert_eq!(
         link.action_target_value().and_then(|target| target.get::<String>()),
@@ -666,7 +667,7 @@ fn the_header_lock_follows_the_front_connections_level() {
 
     pick_level(&test, "confirm-writes");
     wait_until(WAIT, || {
-        button.tooltip_text().as_deref() == Some("Safe Mode: Confirm Writes")
+        button.tooltip_text().as_deref() == Some("Safe Mode: Ask First")
     })
     .expect("the lock to name the new level");
     assert_eq!(button.icon_name().as_deref(), Some("changes-prevent-symbolic"));
@@ -795,7 +796,7 @@ fn passwords_the_keyring_refused_from_the_dialog_are_said_once_until_a_save_work
         .collect();
     assert_eq!(said.len(), 1, "one save is one report");
     assert_eq!(said[0].timeout(), 0, "the report leaves on its own");
-    assert_eq!(said[0].button_label().as_deref(), Some("Details"));
+    assert_eq!(said[0].button_label().as_deref(), Some("_Details"));
     assert!(shows_text(
         &test.window.shell().expect("the shell").toast_overlay(),
         title

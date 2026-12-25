@@ -287,7 +287,8 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         async let identityRows = capabilities.hasIdentityColumns
             ? rowsByRelation(PostgreSQLTableDDL.identityQuery(schema: resolvedSchema, table: nil))
             : [:]
-        let (columns, constraints, identity) = try await (columnRows, constraintRows, identityRows)
+        let (columns, constraints, identityAnswer) = try await (columnRows, constraintRows, identityRows)
+        let identity = await identitySequences(identityAnswer)
         var scripts: [String: String] = [:]
         for (table, rows) in columns {
             let definitions = rows.compactMap { $0.first?.asText }
@@ -307,12 +308,34 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
                 definitions: definitions + (constraints[table] ?? []).compactMap { $0.first?.asText },
                 shape: shape,
                 partitions: [],
-                afterCreate: PostgreSQLTableDDL.identityStatements(
-                    (identity[table] ?? []).map { $0.map(\.asText) }, table: name, capabilities: capabilities
-                ) + PostgreSQLTableDDL.identityDefaults(deferred, table: name)
+                afterCreate: PostgreSQLTableDDL.identityStatements(identity[table] ?? [], table: name)
+                    + PostgreSQLTableDDL.identityDefaults(deferred, table: name)
             )
         }
         return scripts
+    }
+
+    // Each identity of each table, with the positions `pg_sequence_last_value` left NULL read in one statement.
+    private func identitySequences(
+        _ rows: [String: [[PluginCellValue]]]
+    ) async -> [String: [PostgreSQLTableDDL.IdentitySequence]] {
+        var sequences = rows.mapValues { tableRows in
+            tableRows.compactMap { PostgreSQLTableDDL.IdentitySequence(row: $0.map(\.asText), capabilities: capabilities) }
+        }
+        let unread = sequences.values.joined().filter(\.needsPositionRead).compactMap { sequence in
+            sequence.sequenceSchema.flatMap { schema in sequence.sequenceName.map { (schema: schema, name: $0) } }
+        }
+        guard !unread.isEmpty else { return sequences }
+        let positions = await positions(of: unread)
+        for (table, tableSequences) in sequences {
+            sequences[table] = tableSequences.map { sequence in
+                guard sequence.needsPositionRead, let name = sequence.sequenceName else { return sequence }
+                var read = sequence
+                read.position = positions[Array(name.utf8)]
+                return read
+            }
+        }
+        return sequences
     }
 
     // Each parent with its schema in INHERITS order, and every table below, keyed by the table's name.
@@ -398,20 +421,57 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         guard includesSequencesCatalog else {
             throw PostgreSQLCatalogReadError(message: "This server has no pg_sequences to read every table's sequences from")
         }
-        let schemaName = schema ?? currentSchema
-        let grouped = try await rowsByRelation(PostgreSQLSequenceQueries.schemaDependentSequenceList(schema: schemaName))
+        return try await exportSequences(schema: schema ?? currentSchema, table: nil)
+    }
+
+    // A default may read a sequence of another schema, so each is read, keyed and qualified by its own schema.
+    private func exportSequences(schema: String, table: String?) async throws -> [String: [PluginSequenceInfo]] {
+        let readers = try await rowsByRelation(PostgreSQLSequenceQueries.exportReaders(schema: schema, table: table))
+        var named: [[UInt8]: (schema: String, names: [String])] = [:]
+        for row in readers.values.joined() {
+            guard let sequenceSchema = row[safe: 0]?.asText, let name = row[safe: 1]?.asText else { continue }
+            named[Array(sequenceSchema.utf8), default: (sequenceSchema, [])].names.append(name)
+        }
+        var definitions: [[UInt8]: [[UInt8]: PostgreSQLSequenceDefinition]] = [:]
+        for (key, entry) in named {
+            // Swift's String equates names the server keeps apart, so they are told apart by their bytes.
+            let names = Dictionary(entry.names.map { (Array($0.utf8), $0) }, uniquingKeysWith: { first, _ in first })
+                .sorted { $0.key.lexicographicallyPrecedes($1.key) }
+                .map(\.value)
+            let read = try await sequenceDefinitions(schema: entry.schema, dependentOnTable: nil, namedAnyOf: names)
+            definitions[key] = Dictionary(read.map { (Array($0.name.utf8), $0) }, uniquingKeysWith: { first, _ in first })
+        }
         var sequences: [String: [PluginSequenceInfo]] = [:]
-        for (relation, rows) in grouped {
-            sequences[relation] = PostgreSQLSequenceQueries.definitions(from: rows)
-                .filter { !$0.isIdentitySequence(of: relation) }
-                .map { Self.exportedSequence($0, schema: schemaName) }
+        for (relation, rows) in readers {
+            sequences[relation] = rows.compactMap { row in
+                guard let sequenceSchema = row[safe: 0]?.asText, let name = row[safe: 1]?.asText,
+                      let definition = definitions[Array(sequenceSchema.utf8)]?[Array(name.utf8)] else { return nil }
+                return Self.exportedSequence(
+                    definition,
+                    schema: sequenceSchema,
+                    readingColumns: PostgreSQLTextArray.values(row[safe: 2]?.asText)
+                )
+            }
         }
         return sequences
     }
 
-    // Qualified, since a dump of two schemas holds a sequence of one name in each.
-    private static func exportedSequence(_ definition: PostgreSQLSequenceDefinition, schema: String) -> PluginSequenceInfo {
-        PluginSequenceInfo(name: definition.name, ddl: definition.standaloneDDL(schema: schema), schema: schema)
+    private static func exportedSequence(
+        _ definition: PostgreSQLSequenceDefinition,
+        schema: String,
+        readingColumns: [String],
+        ddl: String? = nil
+    ) -> PluginSequenceInfo {
+        PluginSequenceInfo(
+            name: definition.name,
+            ddl: ddl ?? definition.exportDDL(schema: schema),
+            ownedByTable: definition.ownedByTable,
+            ownedByColumn: definition.ownedByColumn,
+            schema: schema,
+            isIdentity: definition.isIdentitySequence,
+            readingColumns: readingColumns,
+            position: definition.position.map { PluginSequencePosition(lastValue: $0.lastValue, isCalled: $0.isCalled) }
+        )
     }
 
     // MARK: - Sequences
@@ -422,10 +482,8 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
     }
 
     func fetchDependentSequencesForExport(table: String, schema: String?) async throws -> [PluginSequenceInfo] {
-        let schemaName = schema ?? currentSchema
-        return try await sequenceDefinitions(schema: schemaName, dependentOnTable: table)
-            .filter { !$0.isIdentitySequence(of: table) }
-            .map { Self.exportedSequence($0, schema: schemaName) }
+        // The read names the table by its exact bytes, so every row it returns is that table's.
+        try await exportSequences(schema: schema ?? currentSchema, table: table).values.flatMap { $0 }
     }
 
     // The sequences an export lists as objects of their own. An identity column's sequence is its table's, as pg_dump
@@ -435,10 +493,8 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         let schemaName = schema ?? currentSchema
         let definitions = try await sequenceDefinitions(schema: schemaName, dependentOnTable: nil)
         return definitions.map { definition in
-            PluginSequenceInfo(
-                name: definition.name,
-                ddl: definition.identityNote(schema: schemaName) ?? definition.standaloneDDL(schema: schemaName),
-                schema: schemaName
+            Self.exportedSequence(
+                definition, schema: schemaName, readingColumns: [], ddl: definition.identityNote(schema: schemaName)
             )
         }
     }
@@ -471,33 +527,38 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
     private func sequenceDefinitions(
         schema: String,
         dependentOnTable table: String?,
-        named sequence: String? = nil
+        named sequence: String? = nil,
+        namedAnyOf names: [String]? = nil
     ) async throws -> [PostgreSQLSequenceDefinition] {
         let source = PostgreSQLSequenceQueries.source(hasSequencesCatalog: includesSequencesCatalog)
-        let listing = try await rows(
-            PostgreSQLSequenceQueries.sequenceList(schema: schema, dependentOnTable: table, source: source, named: sequence)
-        )
-        var definitions: [PostgreSQLSequenceDefinition] = []
-        for definition in PostgreSQLSequenceQueries.definitions(from: listing) {
-            guard definition.needsLastValueRead else {
-                definitions.append(definition)
-                continue
-            }
-            definitions.append(definition.withLastValue(await lastValue(schema: schema, sequence: definition.name)))
+        let listing = try await rows(PostgreSQLSequenceQueries.sequenceList(
+            schema: schema, dependentOnTable: table, source: source, named: sequence, namedAnyOf: names
+        ))
+        let definitions = PostgreSQLSequenceQueries.definitions(from: listing)
+        let unread = definitions.filter(\.needsLastValueRead).map { (schema: schema, name: $0.name) }
+        let positions = await positions(of: unread)
+        return definitions.map { definition in
+            guard definition.needsLastValueRead else { return definition }
+            return definition.withPosition(positions[Array(definition.name.utf8)])
         }
-        return definitions
     }
 
-    private func lastValue(schema: String, sequence: String) async -> String? {
-        do {
-            let query = PostgreSQLSequenceQueries.lastValue(schema: schema, sequence: sequence)
-            return try await rows(query).first?[safe: 0]?.asText
-        } catch {
-            Self.sequenceLogger.debug(
-                "Sequence last value unavailable for \(sequence, privacy: .private(mask: .hash)): \(error.localizedDescription)"
-            )
-            return nil
+    // One read for them all; a sequence dropped or revoked since the listing then costs only its own position.
+    private func positions(of sequences: [(schema: String, name: String)]) async -> [[UInt8]: PostgreSQLSequencePosition] {
+        guard !sequences.isEmpty else { return [:] }
+        var positions: [[UInt8]: PostgreSQLSequencePosition] = [:]
+        if sequences.count > 1, let answer = try? await rows(PostgreSQLSequencePosition.query(sequences)) {
+            for row in answer {
+                guard let index = row[safe: 0]?.asText.flatMap({ Int($0) }), sequences.indices.contains(index),
+                      let position = PostgreSQLSequencePosition(row: Array(row.dropFirst())) else { continue }
+                positions[Array(sequences[index].name.utf8)] = position
+            }
+            return positions
         }
+        for sequence in sequences {
+            positions[Array(sequence.name.utf8)] = await position(schema: sequence.schema, sequence: sequence.name)
+        }
+        return positions
     }
 
     // MARK: - Columns
@@ -640,6 +701,8 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         let generatedIdx = tableNameOffset + 9
         let udtSchemaIdx = tableNameOffset + 10
         let domainNameIdx = tableNameOffset + 13
+        let identityStartIdx = tableNameOffset + 14
+        let identityIncrementIdx = tableNameOffset + 15
 
         guard row.count > typeIdx,
               let name = row[nameIdx].asText,
@@ -694,7 +757,15 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
             ddlDefault: columnDDL[name]?.defaultExpression,
             ddlGenerationExpression: columnDDL[name]?.generationExpression,
             ddlCollation: columnDDL[name]?.collation,
-            classificationTypeName: typeSpelling.classificationTypeName
+            classificationTypeName: typeSpelling.classificationTypeName,
+            columnCheck: nil,
+            identity: identityKind(attidentity).map { kind in
+                PluginIdentityOptions(
+                    seed: row.count > identityStartIdx ? row[identityStartIdx].asText ?? "" : "",
+                    increment: row.count > identityIncrementIdx ? row[identityIncrementIdx].asText ?? "" : "",
+                    kind: kind
+                )
+            }
         )
     }
 
@@ -775,7 +846,8 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
             ? rows(PostgreSQLTableDDL.identityQuery(schema: resolvedSchema, table: table))
             : []
 
-        let (cols, cons, identity) = try await (columnsResult, constraintsResult, identityResult)
+        let (cols, cons, identityAnswer) = try await (columnsResult, constraintsResult, identityResult)
+        let identity = await identitySequences([table: identityAnswer])[table] ?? []
         let shapeRows = await shapeResult
 
         // pg_attribute covers views too, which would otherwise come back as a `CREATE TABLE` of their columns.
@@ -799,7 +871,7 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         let written = PostgreSQLTableDDL.columnDefinitions(columns, table: name, shape: shape, capabilities: capabilities)
         let parts = written.definitions + cons.compactMap { $0[0].asText }
         let afterCreate = written.afterCreate
-            + PostgreSQLTableDDL.identityStatements(identity.map { $0.map(\.asText) }, table: name, capabilities: capabilities)
+            + PostgreSQLTableDDL.identityStatements(identity, table: name)
             + PostgreSQLTableDDL.identityDefaults(columns, table: name)
         var partitions: [PostgreSQLTableDDL.Partition] = []
         var partitionIndexes: [String] = []
@@ -933,13 +1005,27 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
     }
 
     func fetchGrants(for principal: PluginPrincipalRef) async throws -> [PluginGrantInfo] {
+        try await fetchGrantsAndRevokeBasis(for: principal).grants
+    }
+
+    // `basis`: what a REVOKE from this session would do to each grant read.
+    func fetchGrantsAndRevokeBasis(
+        for principal: PluginPrincipalRef
+    ) async throws -> (grants: [PluginGrantInfo], basis: PostgreSQLRevokeBasis) {
         let role = principal.name
         let database = try await currentDatabaseName()
-        let databaseGrants = try await fetchDatabaseGrants(role: role)
-        let schemaGrants = try await fetchSchemaGrants(role: role, database: database)
-        let tableGrants = try await fetchTableGrants(role: role, database: database)
-        let columnGrants = try await fetchColumnGrants(role: role, database: database)
-        return databaseGrants + schemaGrants + tableGrants + columnGrants
+        let read = try await fetchDatabaseGrants(role: role)
+            + fetchSchemaGrants(role: role, database: database)
+            + fetchTableGrants(role: role, database: database)
+            + fetchColumnGrants(role: role, database: database)
+        return (
+            read.map(\.grant),
+            PostgreSQLRevokeBasis(
+                taken: read.filter { $0.byRevoke == .taken }.map(\.held),
+                kept: read.filter { $0.byRevoke == .kept }.map(\.held),
+                undecided: read.filter { $0.byRevoke == .undecided }.map(\.held)
+            )
+        )
     }
 
     func currentDatabaseName() async throws -> String {
@@ -950,8 +1036,193 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         grantBuilder(for: changeSet.principal).grantStatements(changeSet.grantsToAdd)
     }
 
-    static func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]? {
-        grantBuilder(for: changeSet.principal).revokeStatements(changeSet.grantsToRemove)
+    static func generateRevokeSQL(changeSet: PluginPrincipalChangeSet, held: PostgreSQLRevokeBasis?) -> [String]? {
+        revokePlan(changeSet: changeSet, held: held).statements
+    }
+
+    // PostgreSQL revokes only the grants made by the role it runs the statement as, and says nothing about the rest, so
+    // a revoke `held` reads as keeping its grant, or as one of several roles' to make, is refused. A table REVOKE also
+    // takes that privilege off each of the grantee's columns, those its role made, so each one `held` reads as taken is
+    // granted back, less those this change revokes; one it cannot name refuses the revoke. Each statement names one
+    // privilege: PostgreSQL picks the role for every privilege a statement names together, and `held` was read for
+    // one. Without `held` a table revoke is refused, since what it would take along is unknown.
+    static func revokePlan(changeSet: PluginPrincipalChangeSet, held: PostgreSQLRevokeBasis?) -> PostgreSQLRevokePlan {
+        let revoked = changeSet.grantsToRemove
+        let tableRevokes = revoked.filter { $0.scope.tableName != nil && $0.scope.columnName == nil }
+        if !tableRevokes.isEmpty {
+            // An unqualified table is whichever the search path finds, so no held column grant can be matched to it.
+            if tableRevokes.contains(where: { $0.scope.schemaName == nil }) {
+                return .refused(String(
+                    localized: "A table privilege can be revoked only on a table named with its schema."
+                ))
+            }
+            guard held != nil else {
+                return .refused(String(
+                    localized: "Read this role's grants again before revoking a table privilege, so its column grants are kept."
+                ))
+            }
+        }
+        let basis = held ?? PostgreSQLRevokeBasis()
+        // Looked up by key: a revoke across a few thousand tables compared every held grant with every removal, on the
+        // main actor, each time the review was built.
+        let revokedTargets = Set(revoked.compactMap { PrivilegeTarget($0) })
+        let revokedTables = Set(tableRevokes.compactMap { PrivilegeTarget($0, wholeTable: true) })
+        func revokes(_ held: PostgreSQLRevokeBasis.Held) -> Bool {
+            PrivilegeTarget(held.grant).map(revokedTargets.contains) ?? false
+        }
+        func goesWithTableRevoke(_ held: PostgreSQLRevokeBasis.Held) -> Bool {
+            held.grant.scope.columnName != nil
+                && (PrivilegeTarget(held.grant, wholeTable: true).map(revokedTables.contains) ?? false)
+                && !revokes(held)
+        }
+        // Who to connect as: the role that made the grant runs a revoke as itself, the owner never as another role.
+        let undecided = basis.undecided.filter(revokes)
+        if !undecided.isEmpty {
+            return .refused(String(
+                format: String(
+                    localized: """
+                        You belong to more than one role that can revoke this privilege, and PostgreSQL could run the \
+                        revoke as one that did not grant it, which keeps it. Connect as %@, which granted it, then revoke it.
+                        """
+                ),
+                grantorNames(undecided)
+            ))
+        }
+        let kept = basis.kept.filter(revokes)
+        let keptTargets = Set(kept.compactMap { PrivilegeTarget($0.grant) })
+        let alsoTaken = basis.taken.filter { held in
+            revokes(held) && (PrivilegeTarget(held.grant).map(keptTargets.contains) ?? false)
+        }
+        if !alsoTaken.isEmpty {
+            // No one role's revoke takes them all, so naming one role would only send the person round to the next.
+            return .refused(String(
+                format: String(
+                    localized: """
+                        Several roles granted this privilege, %@, and a revoke removes only the grant of the role it runs \
+                        as, so it cannot be revoked here. In a query tab, run the REVOKE as each of them.
+                        """
+                ),
+                grantorNames(alsoTaken + kept)
+            ))
+        }
+        if !kept.isEmpty {
+            return .refused(String(
+                format: String(
+                    localized: """
+                        PostgreSQL would keep this privilege: %@ granted it, and a revoke removes only the grants of the \
+                        role it runs as. Connect as that role, then revoke it.
+                        """
+                ),
+                grantorNames(kept)
+            ))
+        }
+        let undecidedColumns = basis.undecided.filter(goesWithTableRevoke)
+        if !undecidedColumns.isEmpty {
+            return .refused(String(
+                format: String(
+                    localized: """
+                        You belong to more than one role that can revoke this table privilege, and PostgreSQL could run \
+                        the revoke as one that made a column grant of it. Connect as the table's owner, or as %@, which \
+                        made the column grant, then revoke it.
+                        """
+                ),
+                grantorNames(undecidedColumns)
+            ))
+        }
+        let builder = grantBuilder(for: changeSet.principal)
+        return .statements(
+            onePrivilegeGroups(revoked, apartByOption: false).flatMap { builder.revokeStatements($0) }
+                + onePrivilegeGroups(basis.taken.filter(goesWithTableRevoke).map(\.grant), apartByOption: true)
+                    .flatMap { builder.grantStatements($0) }
+        )
+    }
+
+    // Each name once, quoted as an identifier so a name with a comma reads as one.
+    private static func grantorNames(_ held: [PostgreSQLRevokeBasis.Held]) -> String {
+        var names: [String] = []
+        for grantor in held.map(\.grantor) where !names.contains(where: { sameName($0, grantor) }) {
+            names.append(grantor)
+        }
+        return names.map { PostgreSQLObjectQueries.quoteIdentifier($0) }.joined(separator: ", ")
+    }
+
+    // The grants one statement can name: one privilege on one object at one level, columns of one table together, and
+    // for a GRANT one grant option. A grant named twice goes once. Groups keep the order their first grant came in.
+    private static func onePrivilegeGroups(_ grants: [PluginGrantInfo], apartByOption: Bool) -> [[PluginGrantInfo]] {
+        struct Key: Hashable {
+            let isGrantable: Bool?
+            let privilege: String?
+            let level: Int
+            // By bytes: PostgreSQL keeps NFC and NFD spellings apart.
+            let object: [[UInt8]?]
+        }
+        var groups: [[PluginGrantInfo]] = []
+        var groupsByKey: [Key: [Int]] = [:]
+        for grant in grants {
+            let scope = grant.scope
+            let key = Key(
+                isGrantable: apartByOption ? grant.isGrantable : nil,
+                privilege: PluginPrivilegeName.sanitized(grant.privilege),
+                level: level(of: scope),
+                object: [scope.databaseName, scope.schemaName, scope.tableName].map { $0.map { Array($0.utf8) } }
+            )
+            // The builder merges columns `String` equates, so a column spelled the other way opens a group of its own.
+            let open = groupsByKey[key, default: []].first { index in
+                !groups[index].contains {
+                    $0.scope.columnName == scope.columnName && !sameName($0.scope.columnName, scope.columnName)
+                }
+            }
+            if let open {
+                if !groups[open].contains(where: { sameName($0.scope.columnName, scope.columnName) }) {
+                    groups[open].append(grant)
+                }
+            } else {
+                groupsByKey[key, default: []].append(groups.count)
+                groups.append([grant])
+            }
+        }
+        return groups
+    }
+
+    private static func level(of scope: PluginPrivilegeScope) -> Int {
+        switch scope {
+        case .server: 0
+        case .database: 1
+        case .schema: 2
+        case .table: 3
+        case .column: 4
+        @unknown default: -1
+        }
+    }
+
+    // One privilege on one object, or with `wholeTable` on any level of one table. A privilege name that does not
+    // sanitize has no key, so it matches nothing.
+    private struct PrivilegeTarget: Hashable {
+        let privilege: String
+        let level: Int?
+        // By bytes: PostgreSQL keeps NFC and NFD spellings apart.
+        let names: [[UInt8]?]
+
+        init?(_ grant: PluginGrantInfo, wholeTable: Bool = false) {
+            guard let privilege = PluginPrivilegeName.sanitized(grant.privilege) else { return nil }
+            let scope = grant.scope
+            self.privilege = privilege
+            level = wholeTable ? nil : PostgreSQLCatalogExport.level(of: scope)
+            let table = [scope.databaseName, scope.schemaName, scope.tableName]
+            names = (wholeTable ? table : table + [scope.columnName]).map { $0.map { Array($0.utf8) } }
+        }
+    }
+
+    // Byte for byte: PostgreSQL keeps NFC and NFD spellings of a name apart, and Swift's == equates them.
+    private static func sameName(_ lhs: String?, _ rhs: String?) -> Bool {
+        switch (lhs, rhs) {
+        case (nil, nil):
+            true
+        case let (lhs?, rhs?):
+            lhs.utf8.elementsEqual(rhs.utf8)
+        default:
+            false
+        }
     }
 
     private static func grantBuilder(for principal: PluginPrincipalRef) -> PluginGrantSQLBuilder {
@@ -991,53 +1262,96 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         return memberships
     }
 
-    private func fetchDatabaseGrants(role: String) async throws -> [PluginGrantInfo] {
-        try await rows(PostgreSQLPrincipalQueries.databaseGrants(role: role)).compactMap { row -> PluginGrantInfo? in
+    private func fetchDatabaseGrants(role: String) async throws -> [ReadGrant] {
+        try await rows(PostgreSQLPrincipalQueries.databaseGrants(role: role)).compactMap { row in
             guard let database = row[safe: 0]?.asText,
                   let privilege = row[safe: 1]?.asText else { return nil }
-            return PluginGrantInfo(
+            let grant = PluginGrantInfo(
                 privilege: privilege,
                 scope: .database(database),
                 isGrantable: PostgreSQLCatalogBoolean.isTrue(row[safe: 2]?.asText)
             )
+            return ReadGrant(
+                grant: grant, byRevoke: Self.revokeFate(row[safe: 3]), grantor: row[safe: 4]?.asText ?? ""
+            )
         }
     }
 
-    private func fetchSchemaGrants(role: String, database: String) async throws -> [PluginGrantInfo] {
-        try await rows(PostgreSQLPrincipalQueries.schemaGrants(role: role)).compactMap { row -> PluginGrantInfo? in
+    private func fetchSchemaGrants(
+        role: String,
+        database: String
+    ) async throws -> [ReadGrant] {
+        try await rows(PostgreSQLPrincipalQueries.schemaGrants(role: role)).compactMap { row in
             guard let schema = row[safe: 0]?.asText,
                   let privilege = row[safe: 1]?.asText else { return nil }
-            return PluginGrantInfo(
+            let grant = PluginGrantInfo(
                 privilege: privilege,
                 scope: .schema(database: database, schema: schema),
                 isGrantable: PostgreSQLCatalogBoolean.isTrue(row[safe: 2]?.asText)
             )
-        }
-    }
-
-    private func fetchTableGrants(role: String, database: String) async throws -> [PluginGrantInfo] {
-        try await rows(PostgreSQLPrincipalQueries.tableGrants(role: role)).compactMap { row -> PluginGrantInfo? in
-            guard let schema = row[safe: 0]?.asText,
-                  let table = row[safe: 1]?.asText,
-                  let privilege = row[safe: 2]?.asText else { return nil }
-            return PluginGrantInfo(
-                privilege: privilege,
-                scope: .table(database: database, schema: schema, table: table),
-                isGrantable: PostgreSQLCatalogBoolean.isTrue(row[safe: 3]?.asText)
+            return ReadGrant(
+                grant: grant, byRevoke: Self.revokeFate(row[safe: 3]), grantor: row[safe: 4]?.asText ?? ""
             )
         }
     }
 
-    private func fetchColumnGrants(role: String, database: String) async throws -> [PluginGrantInfo] {
-        try await rows(PostgreSQLPrincipalQueries.columnGrants(role: role)).compactMap { row -> PluginGrantInfo? in
+    private func fetchTableGrants(
+        role: String,
+        database: String
+    ) async throws -> [ReadGrant] {
+        try await rows(PostgreSQLPrincipalQueries.tableGrants(role: role)).compactMap { row in
+            guard let schema = row[safe: 0]?.asText,
+                  let table = row[safe: 1]?.asText,
+                  let privilege = row[safe: 2]?.asText else { return nil }
+            let grant = PluginGrantInfo(
+                privilege: privilege,
+                scope: .table(database: database, schema: schema, table: table),
+                isGrantable: PostgreSQLCatalogBoolean.isTrue(row[safe: 3]?.asText)
+            )
+            return ReadGrant(
+                grant: grant, byRevoke: Self.revokeFate(row[safe: 4]), grantor: row[safe: 5]?.asText ?? ""
+            )
+        }
+    }
+
+    struct ReadGrant {
+        let grant: PluginGrantInfo
+        let byRevoke: RevokeFate
+        let grantor: String
+
+        var held: PostgreSQLRevokeBasis.Held {
+            PostgreSQLRevokeBasis.Held(grant: grant, grantor: grantor)
+        }
+    }
+
+    // A verdict the read could not give counts as undecided, which refuses the revoke rather than guess.
+    private static func revokeFate(_ cell: PluginCellValue?) -> RevokeFate {
+        RevokeFate(rawValue: cell?.asText ?? "") ?? .undecided
+    }
+
+    // What a grant read says a one-privilege revoke from this session does to that grant.
+    enum RevokeFate: String {
+        case taken
+        case kept
+        case undecided
+    }
+
+    private func fetchColumnGrants(
+        role: String,
+        database: String
+    ) async throws -> [ReadGrant] {
+        try await rows(PostgreSQLPrincipalQueries.columnGrants(role: role)).compactMap { row in
             guard let schema = row[safe: 0]?.asText,
                   let table = row[safe: 1]?.asText,
                   let column = row[safe: 2]?.asText,
                   let privilege = row[safe: 3]?.asText else { return nil }
-            return PluginGrantInfo(
+            let grant = PluginGrantInfo(
                 privilege: privilege,
                 scope: .column(database: database, schema: schema, table: table, column: column),
                 isGrantable: PostgreSQLCatalogBoolean.isTrue(row[safe: 4]?.asText)
+            )
+            return ReadGrant(
+                grant: grant, byRevoke: Self.revokeFate(row[safe: 5]), grantor: row[safe: 6]?.asText ?? ""
             )
         }
     }

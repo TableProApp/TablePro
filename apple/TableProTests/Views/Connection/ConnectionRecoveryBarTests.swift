@@ -7,6 +7,7 @@ import AppKit
 import Foundation
 @testable import TablePro
 import TableProConnectionLibrary
+import TableProTestSupport
 import Testing
 
 @MainActor
@@ -60,6 +61,33 @@ struct ConnectionRecoveryBarTests {
         controller.refreshVisibility()
         #expect(controller.target.recovery == nil)
         #expect(shown.last == false)
+    }
+
+    @Test("Maintenance in the background keeps the connection's notices up")
+    func noticesShowBackgroundMaintenance() async {
+        let connection = TestFixtures.makeConnection(name: "Production")
+        let manager = DatabaseManager()
+        manager.setSession(
+            ConnectionSession(connection: connection, driver: MockDatabaseDriver(connection: connection)),
+            for: connection.id
+        )
+        let runs = MaintenanceRuns { _ in }
+        #expect(!ConnectionNoticesController.hasNotices(for: connection.id, in: manager, maintenanceRuns: runs))
+
+        let gate = AsyncGate()
+        let run = MaintenanceRun { _ in
+            await gate.wait()
+            return .succeeded(note: nil, duration: .zero)
+        }
+        let task = Task { await run.run(options: [:]) }
+        await gate.arrived(1)
+        runs.continueInBackground(run, connectionId: connection.id, connectionName: connection.name, databaseName: nil)
+
+        #expect(ConnectionNoticesController.hasNotices(for: connection.id, in: manager, maintenanceRuns: runs))
+        await gate.open()
+        await task.value
+        runs.dismiss(run)
+        #expect(!ConnectionNoticesController.hasNotices(for: connection.id, in: manager, maintenanceRuns: runs))
     }
 
     /// The pane drew a plug for a lost session while the rail drew the failed-connect triangle in

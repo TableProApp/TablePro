@@ -220,6 +220,25 @@ impl SavedConnectionList {
         self.outline.borrow().clone()
     }
 
+    /// The groups a connection can be filed in, each with its path: the
+    /// active project's, and `held` when it is another project's.
+    pub(crate) fn groups_offered(&self, held: Option<Uuid>) -> Vec<(Uuid, String)> {
+        let mut groups: Vec<(Uuid, String)> = self
+            .outline
+            .borrow()
+            .groups()
+            .into_iter()
+            .map(|(id, path, _)| (id, path))
+            .collect();
+        if let Some(held) = held
+            && !groups.iter().any(|(id, _)| *id == held)
+            && let Some(path) = self.whole.borrow().label(held)
+        {
+            groups.push((held, path));
+        }
+        groups
+    }
+
     #[cfg(test)]
     pub(crate) fn whole(&self) -> Rc<LibraryOutline> {
         self.whole.borrow().clone()
@@ -338,6 +357,13 @@ impl SavedConnectionList {
         for observer in observers {
             observer();
         }
+    }
+
+    /// The engine's own name, or the driver's id where no driver has it.
+    pub(crate) fn engine_name(&self, driver_id: &str) -> String {
+        self.drivers
+            .get(driver_id)
+            .map_or_else(|| driver_id.to_owned(), |driver| driver.display_name().to_owned())
     }
 
     fn object(&self, saved: &SavedConnection) -> SavedConnectionObject {
@@ -879,6 +905,28 @@ mod tests {
         list.set_active_project(None);
         assert_eq!(listed(&list), ["W1", "A1", "S1", "N1"]);
         assert_eq!(group_labels(&list), ["Work"]);
+    }
+
+    #[gtk4::test]
+    fn a_connection_is_offered_its_own_group_from_another_project() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let list = crate::test_support::detached_list(dir.path());
+        let (library, _, side, [w1, ..]) = projects();
+        let work = w1.group_id.expect("W1 is in Work");
+        list.apply(ConnectionListState::Ready(library));
+        let offered = [(work, "Work".to_owned())];
+
+        assert_eq!(list.groups_offered(None), offered);
+        assert_eq!(list.groups_offered(Some(work)), offered, "the group is listed twice");
+
+        list.set_active_project(Some(side.id));
+
+        assert!(
+            list.groups_offered(None).is_empty(),
+            "another project's group is offered"
+        );
+        assert_eq!(list.groups_offered(Some(work)), offered);
+        assert!(list.groups_offered(Some(Uuid::new_v4())).is_empty());
     }
 
     #[gtk4::test]

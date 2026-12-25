@@ -71,6 +71,17 @@ struct ConnectionDraftURLImportTests {
         #expect(draft.host == "db2.example.com")
     }
 
+    @Test("Pasting a libSQL address into a Local File connection switches it to the server the address names")
+    func libSQLPasteLeavesLocalFile() throws {
+        let libSQL = traits(.libsql)
+        var draft = ConnectionDraft.new(type: .libsql, traits: libSQL)
+        draft.fieldValues["libsqlMode"] = "local"
+        draft.fieldValues["libsqlFilePath"] = "/tmp/shop.db"
+        draft.apply(try parse("libsql://:tok@shop.example.com"), traits: libSQL, policy: .existingConnection)
+        #expect(draft.fieldValues["libsqlMode"] == "remote")
+        #expect(draft.fieldValues["databaseUrl"] == "https://shop.example.com")
+    }
+
     @Test("A paste into a saved etcd connection keeps its TLS verification, and a stricter URL still raises it")
     func existingEtcdKeepsTLSVerification() throws {
         let etcd = traits(.etcd)

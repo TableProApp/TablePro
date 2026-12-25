@@ -17,14 +17,6 @@ internal enum SidebarRowForeground {
         if isSystem { return .system }
         return .normal
     }
-
-    static func fallbackStyle(for role: Role) -> AnyShapeStyle {
-        switch role {
-        case .active: AnyShapeStyle(Color.accentColor)
-        case .system: AnyShapeStyle(.secondary)
-        case .normal: AnyShapeStyle(.primary)
-        }
-    }
 }
 
 /// Emphasis is not a role. AppKit publishes the row's background prominence into the hosted view,
@@ -55,15 +47,17 @@ private struct SidebarRowForegroundModifier: ViewModifier {
 }
 
 internal extension View {
-    /// `backgroundProminence` is macOS 14; before it the row cannot tell it sits on a
-    /// prominent selection, so the active tint stays at the accent colour.
     @ViewBuilder
     func sidebarRowForeground(isActive: Bool, isSystem: Bool) -> some View {
         let role = SidebarRowForeground.role(isActive: isActive, isSystem: isSystem)
         if #available(macOS 14.0, *) {
             modifier(SidebarRowForegroundModifier(role: role))
         } else {
-            foregroundStyle(SidebarRowForeground.fallbackStyle(for: role))
+            switch role {
+            case .active: selectionAwareTint(Color.accentColor)
+            case .system: foregroundStyle(.secondary)
+            case .normal: foregroundStyle(.primary)
+            }
         }
     }
 }

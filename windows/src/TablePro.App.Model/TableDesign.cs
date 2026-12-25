@@ -40,6 +40,9 @@ public interface ITableDesignView
     Task ShowSaveFailedAsync(CoreError failure, bool incomplete);
 
     Task<bool> ConfirmDiscardAsync();
+
+    // A Refresh would drop the draft. Without Save when offerSave is off, as after a save whose outcome is unknown.
+    Task<SaveBeforeClose> AskSaveBeforeRefreshAsync(bool offerSave);
 }
 
 public enum DesignMark
@@ -719,6 +722,32 @@ public sealed class TableDesign : IDisposable
         Reset();
         CharacterSets = sets;
         _view.ShowDesign();
+    }
+
+    // A Refresh the user asked for: Save goes on only once the draft landed, Don't save drops it, and Cancel or a save
+    // that failed keeps it. False when the draft stays.
+    public async Task<bool> RefreshAsync()
+    {
+        if (HasChanges)
+        {
+            switch (await _view.AskSaveBeforeRefreshAsync(CanSave).ConfigureAwait(true))
+            {
+                case SaveBeforeClose.Save:
+                    if (!await SaveAsync().ConfigureAwait(true))
+                    {
+                        return false;
+                    }
+
+                    break;
+                case SaveBeforeClose.DontSave:
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        await ReloadAsync().ConfigureAwait(true);
+        return true;
     }
 
     // Reads the table as the server defines it now, dropping the draft. False when it could not be read.

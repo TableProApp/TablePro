@@ -26,6 +26,15 @@ public struct PluginExportTable: Sendable {
     /// Which rows and columns of this object to write. Unrestricted unless the user narrowed it.
     public let rowScope: PluginExportRowScope
 
+    /// Columns a format reads with the rows and leaves out of its file, such as SQL's generated columns. Set by the
+    /// format on the copy it streams, so the host counts none of their values in the file's warnings.
+    public var unwrittenColumns: [String] = []
+
+    /// Select-list items a format reads after the object's own columns, each with an alias, for what a value alone does
+    /// not say, such as the type a `sql_variant` holds. Set by the format on the copy it streams. The rows end with them
+    /// only when the stream's header does: a source that reads no SQL, or the driver's own export query, leaves them out.
+    public var addedSelectItems: [String] = []
+
     public init(
         name: String,
         databaseName: String,
@@ -135,13 +144,31 @@ public struct PluginExportCancellationError: Error, LocalizedError {
     public var errorDescription: String? { "Export cancelled" }
 }
 
+// `pg_sequences` reports NULL both before the first nextval and after setval(..., false), so the pair is read whole.
+public struct PluginSequencePosition: Hashable, Sendable {
+    public let lastValue: Int64
+    public let isCalled: Bool
+
+    public init(lastValue: Int64, isCalled: Bool) {
+        self.lastValue = lastValue
+        self.isCalled = isCalled
+    }
+}
+
 public struct PluginSequenceInfo: Sendable {
     public let name: String
     public let ddl: String
     public let ownedByTable: String?
     public let ownedByColumn: String?
     public let schema: String?
+    // An identity column's own sequence, which its table's DDL creates. PostgreSQL keeps a sequence in its owner's schema.
+    public let isIdentity: Bool
+    // The listed table's columns that take their value from it, through a default or as its identity.
+    public let readingColumns: [String]
+    // Nil where the account cannot read it. Set, `ddl` creates the sequence alone and the format sets the position.
+    public let position: PluginSequencePosition?
 
+    @_disfavoredOverload
     public init(
         name: String,
         ddl: String,
@@ -149,11 +176,36 @@ public struct PluginSequenceInfo: Sendable {
         ownedByColumn: String? = nil,
         schema: String? = nil
     ) {
+        self.init(
+            name: name,
+            ddl: ddl,
+            ownedByTable: ownedByTable,
+            ownedByColumn: ownedByColumn,
+            schema: schema,
+            isIdentity: false,
+            readingColumns: [],
+            position: nil
+        )
+    }
+
+    public init(
+        name: String,
+        ddl: String,
+        ownedByTable: String? = nil,
+        ownedByColumn: String? = nil,
+        schema: String? = nil,
+        isIdentity: Bool = false,
+        readingColumns: [String] = [],
+        position: PluginSequencePosition? = nil
+    ) {
         self.name = name
         self.ddl = ddl
         self.ownedByTable = ownedByTable
         self.ownedByColumn = ownedByColumn
         self.schema = schema
+        self.isIdentity = isIdentity
+        self.readingColumns = readingColumns
+        self.position = position
     }
 }
 

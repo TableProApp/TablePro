@@ -15,6 +15,7 @@ struct FirstRunSheet: View {
             page(pages.first ?? .usageData)
                 .navigationDestination(for: FirstRunPage.self) { page($0) }
         }
+        .presentationSizing(.page)
     }
 
     @ViewBuilder
@@ -27,7 +28,7 @@ struct FirstRunSheet: View {
                 onChoose: choose,
                 onSkip: { advance(from: .origin) }
             )
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
         case .iCloud:
             ICloudPage(
                 onUse: {
@@ -128,10 +129,14 @@ private struct OriginPage: View {
             }
             .disabled(isAdvancing)
         } actions: {
-            Button("Skip", action: onSkip)
-                .buttonStyle(.borderless)
-                .disabled(isAdvancing)
-                .accessibilityIdentifier("first-run-origin-skip")
+            EmptyView()
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Skip", action: onSkip)
+                    .disabled(isAdvancing)
+                    .accessibilityIdentifier("first-run-origin-skip")
+            }
         }
     }
 
@@ -186,7 +191,7 @@ private struct ICloudPage: View {
                 .multilineTextAlignment(.center)
         } actions: {
             Button("Use iCloud", action: onUse)
-                .onboardingProminentButton()
+                .mainActionButton(fillsWidth: true)
                 .accessibilityIdentifier("first-run-use-icloud")
             Button("Not Now", action: onNotNow)
                 .buttonStyle(.borderless)
@@ -210,7 +215,7 @@ private struct UsageDataPage: View {
             UsageDataDisclosure()
         } actions: {
             Button("Share Usage Data", action: onShare)
-                .onboardingProminentButton()
+                .mainActionButton(fillsWidth: true)
                 .accessibilityIdentifier("first-run-share-usage")
             Button("Don't Share", action: onDontShare)
                 .buttonStyle(.borderless)

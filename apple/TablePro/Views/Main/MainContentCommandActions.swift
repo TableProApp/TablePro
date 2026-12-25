@@ -568,7 +568,7 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.tabManager.selectedTab?.hasQueryText ?? false
     }
 
-    // Mirrors the toolbar Preview SQL button so Cmd+Shift+P never opens an empty preview popover.
+    // What Review Changes can show, so Cmd+Shift+P never opens an empty review.
     var hasDataPendingChanges: Bool {
         coordinator?.toolbarState.hasDataPendingChanges ?? false
     }
@@ -658,8 +658,8 @@ final class MainContentCommandActions: ObservableObject {
     @discardableResult
     func closeWindowAwaiting(asBatchSurvivor: Bool? = nil) async -> WindowCloseOutcome {
         let seq = MainContentCoordinator.nextSwitchSeq()
-        coordinator?.commitActiveGridEdit()
-        Self.logger.info("[close] closeWindowAwaiting seq=\(seq) hasUnsavedWork=\(self.hasUnsavedWorkInWindow)")
+        let hasUnsavedWork = commitsEditsThenHasUnsavedWorkInWindow()
+        Self.logger.info("[close] closeWindowAwaiting seq=\(seq) hasUnsavedWork=\(hasUnsavedWork)")
 
         let work = workInWindow
         guard !work.isEmpty || hasUnsavedWorkInWindow else {
@@ -1006,7 +1006,7 @@ final class MainContentCommandActions: ObservableObject {
 
     func exportTables() {
         guard coordinator?.admitsSheetCommand() == true else { return }
-        coordinator?.openExportDialog()
+        coordinator?.openExportDialogForSelection()
     }
 
     func exportQueryResults() {
@@ -1261,6 +1261,23 @@ final class MainContentCommandActions: ObservableObject {
         )
     }
 
+    func retryTableLoad() {
+        guard let coordinator, !coordinator.reselectRefusedRedisDatabase() else { return }
+        coordinator.reloadActiveTableData(
+            hasPendingTableOps: hasPendingTableOps,
+            onDiscard: { [weak self] in self?.clearPendingTableOps() }
+        )
+    }
+
+    // The bar shows only over Data and JSON.
+    func editTableFilter() {
+        guard let coordinator, let tab = coordinator.tabManager.selectedTab else { return }
+        if !tab.display.resultsViewMode.showsRowFilters {
+            setResultsViewMode(.data)
+        }
+        coordinator.showFilterPanel()
+    }
+
     // Nil off a table tab, which the Database menu's Auto Refresh items dim for.
     var tableAutoRefreshInterval: TableAutoRefreshInterval? {
         guard let tab = coordinator?.tabManager.selectedTab,
@@ -1405,7 +1422,7 @@ final class MainContentCommandActions: ObservableObject {
 
 extension MainContentCommandActions {
     // This connection's first.
-    private var coordinatorsInWindow: [MainContentCoordinator] {
+    var coordinatorsInWindow: [MainContentCoordinator] {
         guard let host = window?.contentViewController as? MainSplitViewController else {
             return [coordinator].compactMap { $0 }
         }

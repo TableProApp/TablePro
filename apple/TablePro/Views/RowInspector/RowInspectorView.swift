@@ -31,13 +31,6 @@ internal struct RowInspectorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TrailingPaneHeaderView(
-                surface: .inspector,
-                paneState: paneState,
-                inspectorRendering: offeredRendering
-            ) { section in
-                menuSection(section)
-            }
             if let history = state.historyInspection {
                 HistoryInspectorView(inspection: history)
             } else if let structure = context.structure {
@@ -52,7 +45,7 @@ internal struct RowInspectorView: View {
                 LiveMessageTabInspector(tabId: liveMessage.tabId)
             } else {
                 InspectorSubjectView(subject: context.subject)
-                if offeredRendering != nil {
+                if state.offeredRendering != nil {
                     renderingSwitcher
                 }
                 if let failure = state.valueReadFailure, let presentation = state.shownValueReadFailure {
@@ -66,17 +59,7 @@ internal struct RowInspectorView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    @ViewBuilder
-    private func menuSection(_ section: TrailingPaneMenuSection) -> some View {
-        switch section {
-        case .jsonReading:
-            JSONReadingCommands(viewModel: state.jsonViewModel)
-        case .conversations, .clearRecents:
-            EmptyView()
-        }
-    }
-
-    // Shown only while `offeredRendering` has a value, so the selected segment is the rendering on screen.
+    // Shown only while `RowInspectorState.offeredRendering` has a value, so the selected segment is the rendering on screen.
     private var renderingSwitcher: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
@@ -97,14 +80,6 @@ internal struct RowInspectorView: View {
 
     private func perform(_ action: RecoveryAction, retry: @escaping @MainActor () -> Void) {
         RecoveryActionPerformer.perform(action, connection: connection, retry: retry)
-    }
-
-    // Only a data row can be drawn both ways; a structure definition or a pane with no row offers no choice.
-    private var offeredRendering: InspectorViewMode? {
-        guard state.historyInspection == nil, context.structure == nil, context.queryPlan == nil, context.object == nil,
-              context.chart == nil, context.liveMessage == nil,
-              context.hasRow, context.jsonRow != nil else { return nil }
-        return showsFields ? .fields : .json
     }
 
     // The field list stays mounted and hidden: its search, expansion, focus and scroll position would not survive
@@ -145,7 +120,7 @@ internal struct RowInspectorView: View {
     }
 
     private var showsFields: Bool {
-        state.viewMode == .fields || context.jsonRow == nil
+        state.showsFields
     }
 
     private var fieldsMode: some View {
@@ -252,6 +227,42 @@ internal struct RowInspectorView: View {
     }
 }
 
+// The inspector's header, in the pane's top bar over the row.
+internal struct InspectorPaneHeader: View {
+    @ObservedObject private var state: RowInspectorState
+    private let paneState: TrailingPaneState
+
+    internal init(paneState: TrailingPaneState) {
+        _state = ObservedObject(wrappedValue: paneState.inspector)
+        self.paneState = paneState
+    }
+
+    var body: some View {
+        TrailingPaneHeaderView(
+            surface: .inspector,
+            paneState: paneState,
+            inspectorRendering: state.offeredRendering,
+            showsQueryPlan: state.shownQueryPlan != nil
+        ) { section in
+            menuSection(section)
+        }
+    }
+
+    @ViewBuilder
+    private func menuSection(_ section: TrailingPaneMenuSection) -> some View {
+        switch section {
+        case .jsonReading:
+            JSONReadingCommands(viewModel: state.jsonViewModel)
+        case .queryPlanStep:
+            if let source = state.shownQueryPlan {
+                QueryPlanStepCommands(source: source)
+            }
+        case .conversations, .clearRecents:
+            EmptyView()
+        }
+    }
+}
+
 // A geometry field opens the window of the segment it shows: the map, or its Text editor's window.
 internal enum InspectorPopOutWindow: Equatable {
     case map(GeometryFieldSource)
@@ -290,6 +301,9 @@ private struct JSONReadingCommands: View {
 
     var body: some View {
         Button(String(localized: "Copy Visible")) { viewModel.copyVisible() }
+        // The lines take no selection, so the menu names the one to copy from.
+        copyMenu(String(localized: "Copy Key"), texts: viewModel.visibleKeys)
+        copyMenu(String(localized: "Copy Link"), texts: viewModel.visibleLinks)
         Divider()
         Button(String(localized: "Collapse All")) { viewModel.collapseAll() }
         Button(String(localized: "Expand All")) { viewModel.expandAll() }
@@ -302,4 +316,20 @@ private struct JSONReadingCommands: View {
             )
         )
     }
+
+    private func copyMenu(_ title: String, texts: [String]) -> some View {
+        Menu(title) {
+            ForEach(texts, id: \.self) { text in
+                Button(Self.itemTitle(text)) { ClipboardService.shared.writeText(text) }
+            }
+        }
+        .disabled(texts.isEmpty)
+    }
+
+    private static func itemTitle(_ text: String) -> String {
+        guard text.count > itemTitleLimit else { return text }
+        return String(text.prefix(itemTitleLimit)) + "…"
+    }
+
+    private static let itemTitleLimit = 60
 }

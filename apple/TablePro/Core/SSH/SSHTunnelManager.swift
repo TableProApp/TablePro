@@ -224,6 +224,24 @@ actor SSHTunnelManager: TunnelForwardOpening {
         return shell
     }
 
+    // For a connection whose database is down: signs in as its tunnel would, or takes the session it still has.
+    func openShell(
+        connectionId: UUID,
+        chain: ResolvedSSHChain,
+        credentials: SSHTunnelCredentials,
+        destination: SSHForwardDestination,
+        deadline: ConnectionDeadline
+    ) async throws -> LibSSH2Shell {
+        try await SSHTunnelOpener.openShell(
+            connectionId: connectionId,
+            chain: chain,
+            credentials: credentials,
+            destination: destination,
+            sessions: sessions,
+            deadline: deadline
+        )
+    }
+
     func getLocalPort(connectionId: UUID) -> Int? {
         guard let tunnel = tunnels[connectionId], tunnel.isRunning else {
             return nil

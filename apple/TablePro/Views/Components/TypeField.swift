@@ -56,8 +56,8 @@ struct TypeSuggestions: Equatable {
     }
 }
 
-// One type field for the column inspector and the ER inspector (SC-15): free text, with the types offered as the
-// system's suggestions while typing. Before macOS 15 the same list is a pull-down beside the field.
+// One type field for the inspectors and the type sheets (SC-15): free text, with the types offered as the system's
+// suggestions while typing. Before macOS 15 the same list is a pull-down beside the field.
 struct TypeField: View {
     let label: String
     let value: String
@@ -65,6 +65,7 @@ struct TypeField: View {
     let identifier: String
     let databaseType: DatabaseType
     let scope: DatabaseScope?
+    var prompt = ""
     let onType: (String) -> Void
     let onPick: (String) -> Void
     let onEnd: () -> Void
@@ -80,6 +81,7 @@ struct TypeField: View {
                     label: label,
                     value: value,
                     revision: revision,
+                    prompt: prompt,
                     suggestions: suggestions,
                     onType: onType,
                     onEnd: onEnd
@@ -93,6 +95,7 @@ struct TypeField: View {
                     revision: revision,
                     identifier: identifier,
                     groups: Self.menuGroups(suggestions),
+                    prompt: prompt,
                     onType: onType,
                     onPick: onPick,
                     onEnd: onEnd
@@ -110,6 +113,31 @@ struct TypeField: View {
             }
             return StructureInspectorChoices.ItemGroup(id: offset, header: group.name, items: items)
         }
+    }
+}
+
+extension TypeField {
+    // A sheet's draft takes the text as it is typed; an inspector folds the typing into one undo step instead.
+    init(
+        label: String,
+        text: Binding<String>,
+        identifier: String,
+        databaseType: DatabaseType,
+        scope: DatabaseScope?,
+        prompt: String
+    ) {
+        self.init(
+            label: label,
+            value: text.wrappedValue,
+            revision: 0,
+            identifier: identifier,
+            databaseType: databaseType,
+            scope: scope,
+            prompt: prompt,
+            onType: { text.wrappedValue = $0 },
+            onPick: { text.wrappedValue = $0 },
+            onEnd: {}
+        )
     }
 }
 

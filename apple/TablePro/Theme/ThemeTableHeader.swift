@@ -59,8 +59,13 @@ final class ThemeTableHeaderCell: NSTableHeaderCell {
             return
         }
         let styled = NSMutableAttributedString(attributedString: title)
+        // The bold font's line is shorter, and AppKit would draw a title a point higher once its column is sorted.
+        let existing = title.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.setParagraphStyle(existing ?? .default)
+        paragraph.minimumLineHeight = NSAttributedString(string: "H", attributes: [.font: base]).size().height
         styled.addAttributes(
-            [.foregroundColor: color, .font: titleFont],
+            [.foregroundColor: color, .font: titleFont, .paragraphStyle: paragraph],
             range: NSRange(location: 0, length: styled.length)
         )
         attributedStringValue = styled

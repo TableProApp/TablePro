@@ -177,6 +177,10 @@ final class MaskingExportDataSource: PluginExportDataSource, @unchecked Sendable
         try await base.fetchObjectDDL(object)
     }
 
+    func fetchSequence(_ object: PluginExportTable) async throws -> PluginSequenceInfo? {
+        try await base.fetchSequence(object)
+    }
+
     func scriptText(for ddl: String) -> String {
         base.scriptText(for: ddl)
     }

@@ -5,6 +5,7 @@ import SwiftUI
 struct CheckableObjectList<Item: Identifiable, Label: View, Accessory: View>: View {
     @Binding var searchText: String
     let searchPrompt: String
+    let listLabel: String
     // The items the search leaves, in order.
     let items: [Item]
     let isChecked: (Item) -> Bool
@@ -85,6 +86,7 @@ struct CheckableObjectList<Item: Identifiable, Label: View, Accessory: View>: Vi
                 }
             }
             .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .accessibilityLabel(listLabel)
             .frame(height: ChooserMetrics.height(rows: max(items.count, 3), headers: 0, visibleRows: visibleRows))
         }
     }
@@ -94,6 +96,7 @@ extension CheckableObjectList where Accessory == EmptyView {
     init(
         searchText: Binding<String>,
         searchPrompt: String,
+        listLabel: String,
         items: [Item],
         isChecked: @escaping (Item) -> Bool,
         setChecked: @escaping (Item, Bool) -> Void,
@@ -110,6 +113,7 @@ extension CheckableObjectList where Accessory == EmptyView {
         self.init(
             searchText: searchText,
             searchPrompt: searchPrompt,
+            listLabel: listLabel,
             items: items,
             isChecked: isChecked,
             setChecked: setChecked,

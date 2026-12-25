@@ -4,11 +4,8 @@
 //
 
 import AppKit
-import os
 import TableProPluginKit
 import TableProSQLQuoting
-
-private let copyLogger = Logger(subsystem: "com.TablePro", category: "DataGridCopy")
 
 extension DataGridCommands {
     var rowCopyFormat: RowCopyFormat {
@@ -40,15 +37,21 @@ extension DataGridCommands {
         copyRange(selection)
     }
 
-    // MARK: - Rows
-
-    // The ceiling each format's converter already puts on its text, taken first so the paste payload holds the same rows.
-    private func capped(_ rowIDs: [RowID]) -> [RowID] {
-        let limit = RowOperationsManager.maxClipboardRows
-        guard rowIDs.count > limit else { return rowIDs }
-        copyLogger.warning("Clipboard copy truncated: \(rowIDs.count) rows selected, capping at \(limit)")
-        return Array(rowIDs.prefix(limit))
+    private func ensureLoadedForCopy(_ ids: [RowID], columns: IndexSet?, retry: @escaping @MainActor () -> Void) -> Bool {
+        // The scope names columns by position too, so the copy runs again only while the grid shows the same ones.
+        let shownColumns = model.columns.columns.map(\.id)
+        return loader.ensureLoaded(ids, columns: columns, in: model, whenLoading: {
+            GridRowsCopy.whenLoaded {
+                guard model.columns.columns.map(\.id) == shownColumns else {
+                    NSSound.beep()
+                    return
+                }
+                retry()
+            }
+        })
     }
+
+    // MARK: - Rows
 
     var visibleProjection: VisibleColumnProjection {
         VisibleColumnProjection(indices: model.columns.columns.map(\.dataIndex))
@@ -61,7 +64,7 @@ extension DataGridCommands {
     func copyRows(_ scope: DataGridCommandScope, as format: RowCopyFormat) {
         let ids = rowIDs(scope)
         guard !ids.isEmpty else { return }
-        guard loader.ensureLoaded(ids, columns: nil, in: model, retry: {
+        guard ensureLoadedForCopy(ids, columns: nil, retry: {
             // The scope names display positions, so it runs again only while they show the same records.
             guard rowIDs(scope) == ids else {
                 NSSound.beep()
@@ -87,34 +90,25 @@ extension DataGridCommands {
         }
     }
 
-    private func copiedRows(_ ids: [RowID]) -> [Row] {
-        let rows = model.rows
-        return capped(ids).compactMap { rows.row(withID: $0) }
-    }
-
-    // Carried by every row copy, so a paste into a grid takes the rows rather than parsing the text.
-    private func rowsPayload(_ rows: [Row], projection: VisibleColumnProjection) -> GridRowsClipboardPayload {
-        let changeState = model.changeState
-        return GridRowsClipboardPayload(
-            columns: projection.columns(model.rows.columns),
-            copying: rows,
-            absentColumns: rows.map { model.rows.absentColumns(of: $0.id) },
-            expressionColumns: rows.map { changeState?.expressionColumns(forRow: $0.id) ?? [] },
-            projection: projection
+    private func snapshot(
+        _ ids: [RowID],
+        projection: VisibleColumnProjection,
+        includeHeaders: Bool = false
+    ) -> GridCopySnapshot {
+        GridCopySnapshot(
+            tableRows: model.rows,
+            rowIDs: ids,
+            projection: projection,
+            includeHeaders: includeHeaders,
+            expressionColumns: expressionColumnsSnapshot(),
+            defaultedCells: model.changeState?.defaultedCells(in: model.rows) ?? [:]
         )
     }
 
-    // Builds the text off the main actor and drops the row cap: the whole selection is copied, and the window
-    // does not block while a large one formats. The HTML and the private payload build only when a paste asks.
+    // Every format takes the whole selection. The rows ride along as the private payload, so a paste into a grid takes
+    // the rows rather than parsing the text.
     private func writeTSV(_ ids: [RowID], includeHeaders: Bool) {
-        guard !ids.isEmpty else { return }
-        GridRowsCopy.write(GridCopySnapshot(
-            tableRows: model.rows,
-            rowIDs: ids,
-            projection: visibleProjection,
-            includeHeaders: includeHeaders,
-            expressionColumns: expressionColumnsSnapshot()
-        ))
+        GridRowsCopy.write(snapshot(ids, projection: visibleProjection, includeHeaders: includeHeaders))
     }
 
     // The staged-SQL columns per edited row, taken on the main actor so the off-main build never reads the change manager.
@@ -129,46 +123,24 @@ extension DataGridCommands {
     }
 
     private func writeJSON(_ ids: [RowID], projection: VisibleColumnProjection) {
-        let copied = copiedRows(ids)
-        let displayIndices = Set(copied.compactMap { model.displayIndex(of: $0.id) })
-        guard !displayIndices.isEmpty else { return }
-        let output = ResultJsonSerializer.serialize(
-            tableRows: model.rows,
-            displayIDs: model.order.filteredIDs,
-            selectedDisplayIndices: displayIndices,
-            defaultedCells: model.changeState?.defaultedCells(in: model.rows) ?? [:],
-            columns: projection
-        )
-        guard output.rowCount > 0 else { return }
-        ClipboardService.shared.writeText(output.json, gridRows: rowsPayload(copied, projection: projection))
+        let copied = snapshot(ids, projection: projection)
+        GridRowsCopy.write(rowCount: ids.count, building: { copied.json() }, commit: { json in
+            ClipboardService.shared.writeText(json, lazyGridRows: { copied.payload() })
+        })
     }
 
     private func writeCSV(_ ids: [RowID], projection: VisibleColumnProjection, includeHeaders: Bool) {
-        let copied = copiedRows(ids)
-        guard !copied.isEmpty else { return }
-        let tableRows = model.rows
-        let converter = CsvRowConverter(
-            columns: projection.columns(tableRows.columns),
-            columnTypes: projection.columnTypes(tableRows.columnTypes)
-        )
-        ClipboardService.shared.writeCsv(
-            converter.generateCsv(rows: copied.map { projection.values(Array($0.values)) }, includeHeaders: includeHeaders),
-            gridRows: rowsPayload(copied, projection: projection)
-        )
+        let copied = snapshot(ids, projection: projection, includeHeaders: includeHeaders)
+        GridRowsCopy.write(rowCount: ids.count, building: { copied.csv() }, commit: { csv in
+            ClipboardService.shared.writeCsv(csv, lazyGridRows: { copied.payload() })
+        })
     }
 
     private func writeMarkdown(_ ids: [RowID], projection: VisibleColumnProjection) {
-        let copied = copiedRows(ids)
-        guard !copied.isEmpty else { return }
-        let tableRows = model.rows
-        let converter = MarkdownTableConverter(
-            columns: projection.columns(tableRows.columns),
-            columnTypes: projection.columnTypes(tableRows.columnTypes)
-        )
-        ClipboardService.shared.writeText(
-            converter.generateMarkdown(rows: copied.map { projection.values(Array($0.values)) }),
-            gridRows: rowsPayload(copied, projection: projection)
-        )
+        let copied = snapshot(ids, projection: projection)
+        GridRowsCopy.write(rowCount: ids.count, building: { copied.markdown() }, commit: { markdown in
+            ClipboardService.shared.writeText(markdown, lazyGridRows: { copied.payload() })
+        })
     }
 
     // MARK: - Statements
@@ -189,7 +161,7 @@ extension DataGridCommands {
         guard let column = inClauseColumn(scope) else { return }
         let ids = rowIDs(scope)
         guard !ids.isEmpty else { return }
-        guard loader.ensureLoaded(ids, columns: IndexSet(integer: column.dataIndex), in: model, retry: {
+        guard ensureLoadedForCopy(ids, columns: IndexSet(integer: column.dataIndex), retry: {
             guard rowIDs(scope) == ids else {
                 NSSound.beep()
                 return
@@ -199,21 +171,30 @@ extension DataGridCommands {
         let tableRows = model.rows
         let values = ids.compactMap { tableRows.row(withID: $0)?[column.dataIndex] }
         guard !values.isEmpty else { return }
-        // Without an owner's driver the engine's grammar escapes: MySQL and ClickHouse read a backslash as one.
+        let builder = model.actions?.gridSQLExporter?.inClause(values: values, column: column)
+            ?? inClause(values: values, column: column)
+        GridRowsCopy.write(rowCount: values.count, building: builder, commit: { ClipboardService.shared.writeText($0) })
+    }
+
+    // Without an owner's driver the engine's grammar escapes: MySQL and ClickHouse read a backslash as one.
+    private func inClause(values: [PluginCellValue], column: DataGridColumn) -> DataGridStatementBuilder {
         let traits = configuration.traits
         let session = traits.connectionScope.flatMap { DatabaseManager.shared.sessionDriver(holding: $0) }?.sessionLexicalState
-        let text = model.actions?.gridSQLExporter?.inClause(values: values, column: column)
-            ?? InClauseConverter(
+        let columnType = column.type ?? .text(rawType: nil)
+        let (prefix, databaseType) = (traits.stringLiteralPrefix, traits.databaseType)
+        let escapes = databaseType.map { SQLLexicalResolver.keptTextStringEscapes(for: $0, session: session) } ?? .standard
+        let booleans = databaseType.flatMap { try? resolveSQLDialect(for: $0) }?.booleanLiteralStyle ?? .truefalse
+        return {
+            InClauseConverter(
                 columnIndex: 0,
-                columnTypes: [column.type ?? .text(rawType: nil)],
+                columnTypes: [columnType],
                 escapeStringLiteral: nil,
-                stringLiteralPrefix: traits.stringLiteralPrefix,
-                stringEscapes: traits.databaseType.map { SQLLexicalResolver.keptTextStringEscapes(for: $0, session: session) } ?? .standard,
-                booleanLiteralStyle: traits.databaseType.flatMap { try? resolveSQLDialect(for: $0) }?.booleanLiteralStyle ?? .truefalse,
-                databaseType: traits.databaseType
+                stringLiteralPrefix: prefix,
+                stringEscapes: escapes,
+                booleanLiteralStyle: booleans,
+                databaseType: databaseType
             ).generateInClause(rows: values.map { [$0] })
-        guard !text.isEmpty else { return }
-        ClipboardService.shared.writeText(text)
+        }
     }
 
     // The statements leave out the columns the server owns, which only the schema names.
@@ -224,15 +205,14 @@ extension DataGridCommands {
 
     func canCopyAsUpdate(_ scope: DataGridCommandScope) -> Bool {
         guard canCopyAsInsert(scope), let exporter = model.actions?.gridSQLExporter else { return false }
-        return exporter.canCopyAsUpdate(model.rows)
+        return exporter.canCopyAsUpdate(model.rows, columns: selectedColumns(scope))
     }
 
-    // A copy that produced no statement leaves the clipboard as it was.
     func copyRowsAsStatements(_ scope: DataGridCommandScope, update: Bool) {
         guard update ? canCopyAsUpdate(scope) : canCopyAsInsert(scope),
               let exporter = model.actions?.gridSQLExporter else { return }
         let ids = rowIDs(scope)
-        guard loader.ensureLoaded(ids, columns: nil, in: model, retry: {
+        guard ensureLoadedForCopy(ids, columns: nil, retry: {
             guard rowIDs(scope) == ids else {
                 NSSound.beep()
                 return
@@ -240,18 +220,18 @@ extension DataGridCommands {
             copyRowsAsStatements(scope, update: update)
         }) else { return }
         let columns = selectedColumns(scope)
-        let statements = update
+        let builder = update
             ? exporter.updateStatements(for: ids, columns: columns, in: model.rows)
             : exporter.insertStatements(for: ids, columns: columns, in: model.rows)
-        guard let statements, !statements.isEmpty else { return }
-        ClipboardService.shared.writeText(statements)
+        guard let builder else { return }
+        GridRowsCopy.write(rowCount: ids.count, building: builder, commit: { ClipboardService.shared.writeText($0) })
     }
 
     // MARK: - Cells
 
     func copyCellValue(_ cell: DataGridCommandCell) {
         let dataIndex = cell.column.dataIndex
-        guard loader.ensureLoaded([cell.rowID], columns: IndexSet(integer: dataIndex), in: model, retry: {
+        guard ensureLoadedForCopy([cell.rowID], columns: IndexSet(integer: dataIndex), retry: {
             copyCellValue(cell)
         }) else { return }
         guard let row = storedRow(cell.rowID), dataIndex < row.values.count else { return }
@@ -289,15 +269,13 @@ extension DataGridCommands {
     func copyRange(_ selection: GridSelection) {
         guard let rect = selection.boundingRectangle else { return }
         let rowCount = model.rowCount
-        let maxRows = RowOperationsManager.maxClipboardRows
-        let lastRow = min(rect.rows.upperBound, max(0, rowCount - 1), rect.rows.lowerBound + maxRows - 1)
+        let lastRow = min(rect.rows.upperBound, rowCount - 1)
         let positions = Array(rect.columns).filter { $0 >= 0 && $0 < model.columns.count }
         guard rect.rows.lowerBound <= lastRow, !positions.isEmpty else { return }
         let rowRange = rect.rows.lowerBound...lastRow
-        let selectedRowCount = min(rect.rows.upperBound, rowCount - 1) - rect.rows.lowerBound + 1
         let ids = rowRange.map { model.rowID(at: $0) }
         let copiedColumns = IndexSet(positions.compactMap { model.columns.dataIndex(atDisplayPosition: $0) })
-        guard loader.ensureLoaded(ids.compactMap { $0 }, columns: copiedColumns, in: model, retry: {
+        guard ensureLoadedForCopy(ids.compactMap { $0 }, columns: copiedColumns, retry: {
             // The block names display positions, so it runs again only while they show the same records.
             guard rowRange.map({ model.rowID(at: $0) }) == ids else {
                 NSSound.beep()
@@ -306,50 +284,15 @@ extension DataGridCommands {
             copyRange(selection)
         }) else { return }
 
-        let tableRows = model.rows
-        let changeState = model.changeState
-        let isTruncated = selectedRowCount > maxRows
-        if isTruncated {
-            copyLogger.warning("Clipboard copy truncated: \(selectedRowCount) rows selected, capping at \(maxRows)")
-        }
-        var lines: [[String?]] = []
-        lines.reserveCapacity(rowRange.count)
-        var expressionFields: [Int: Set<Int>] = [:]
-        for displayRow in rowRange {
-            guard let row = model.order.row(at: displayRow, in: tableRows) else {
-                lines.append(Array(repeating: "", count: positions.count))
-                continue
-            }
-            let expressions = changeState?.expressionColumns(forRow: row.id) ?? []
-            var fields: [String?] = []
-            fields.reserveCapacity(positions.count)
-            for position in positions {
-                guard selection.contains(row: displayRow, displayColumn: position),
-                      let column = model.columns.column(at: position),
-                      column.dataIndex < row.values.count else {
-                    fields.append("")
-                    continue
-                }
-                let cell = row.values[column.dataIndex]
-                if expressions.contains(column.dataIndex), let sql = cell.asText {
-                    expressionFields[lines.count, default: []].insert(fields.count)
-                    fields.append(sql)
-                    continue
-                }
-                fields.append(RowValueCopyFormatter.copyText(cell: cell, columnType: column.type))
-            }
-            lines.append(fields)
-        }
-
-        var text = lines.map { $0.map { $0 ?? "NULL" }.joined(separator: "\t") }.joined(separator: "\n")
-        if isTruncated {
-            text.append("\n(truncated, showing first \(maxRows) of \(selectedRowCount) rows)")
-        }
-        ClipboardService.shared.writeCells(GridCellsClipboardPayload(
-            text: text,
-            fields: lines,
-            expressionFields: expressionFields.isEmpty ? nil : expressionFields
-        ))
+        let block = GridRangeCopySnapshot(
+            tableRows: model.rows,
+            order: model.order,
+            selection: selection,
+            rows: rowRange,
+            columns: positions.compactMap { position in model.columns.column(at: position).map { (position, $0) } },
+            expressionColumns: expressionColumnsSnapshot()
+        )
+        GridRowsCopy.write(rowCount: rowRange.count, building: { block.payload() }, commit: { ClipboardService.shared.writeCells($0) })
     }
 
     // MARK: - Columns
@@ -359,19 +302,26 @@ extension DataGridCommands {
         guard rowCount > 0 else { return }
         let tableRows = model.rows
         let ids = (0..<rowCount).compactMap { model.order.rowID(at: $0, in: tableRows) }
-        guard loader.ensureLoaded(ids, columns: IndexSet(integer: column.dataIndex), in: model, retry: {
+        guard ensureLoadedForCopy(ids, columns: IndexSet(integer: column.dataIndex), retry: {
+            // A filter changed meanwhile would copy rows the reader was not looking at.
+            let shown = model.rows
+            guard (0..<model.rowCount).compactMap({ model.order.rowID(at: $0, in: shown) }) == ids else {
+                NSSound.beep()
+                return
+            }
             copyColumnValues(column)
         }) else { return }
         let current = model.rows
-        var lines: [String] = []
-        lines.reserveCapacity(ids.count)
-        // Read the one column per row, not the whole row: a column copy of a large result would materialize every cell.
-        for rowID in ids {
-            guard let storageIndex = current.index(of: rowID) else { continue }
-            let cell = current.value(at: storageIndex, column: column.dataIndex)
-            lines.append(RowValueCopyFormatter.copyText(cell: cell, columnType: column.type) ?? "NULL")
-        }
-        guard !lines.isEmpty else { return }
-        ClipboardService.shared.writeText(lines.joined(separator: "\n"))
+        GridRowsCopy.write(rowCount: ids.count, building: {
+            var lines: [String] = []
+            lines.reserveCapacity(ids.count)
+            // Read the one column per row, not the whole row: a column copy of a large result would materialize every cell.
+            for rowID in ids {
+                guard let storageIndex = current.index(of: rowID) else { continue }
+                let cell = current.value(at: storageIndex, column: column.dataIndex)
+                lines.append(RowValueCopyFormatter.copyText(cell: cell, columnType: column.type) ?? "NULL")
+            }
+            return lines.isEmpty ? nil : lines.joined(separator: "\n")
+        }, commit: { ClipboardService.shared.writeText($0) })
     }
 }

@@ -173,7 +173,7 @@ fn a_project_narrows_favourites_recent_the_tree_and_the_search_in_every_picker()
     let projects = two_projects();
     pickers.show(projects.library.clone());
     let all = [
-        section("Favourites", &["a1", "s1"]),
+        section("Favorites", &["a1", "s1"]),
         section("Recent", &["w1"]),
         section("Connections", &["Work", "  w1", "a1", "s1", "n1"]),
     ];
@@ -182,7 +182,7 @@ fn a_project_narrows_favourites_recent_the_tree_and_the_search_in_every_picker()
     pickers.list.set_active_project(Some(projects.acme.id));
 
     let acme = [
-        section("Favourites", &["a1"]),
+        section("Favorites", &["a1"]),
         section("Recent", &["w1"]),
         section("Connections", &["Work", "  w1", "a1"]),
     ];
@@ -204,7 +204,7 @@ fn a_project_narrows_favourites_recent_the_tree_and_the_search_in_every_picker()
     let (title, button) = view.status().expect("the status page");
     assert_eq!(title, "No Results in Acme");
     let button = button.expect("Search All Connections");
-    assert_eq!(button.label().as_deref(), Some("Search All Connections"));
+    assert_eq!(button.label().as_deref(), Some("Search _All Connections"));
     assert_eq!(button.action_name().as_deref(), Some("win.project"));
     assert_eq!(
         button.action_target_value().and_then(|target| target.get::<String>()),
@@ -242,7 +242,7 @@ fn an_empty_project_says_so_and_is_not_the_first_run_page() {
     let (title, button) = view.status().expect("the status page");
     assert_eq!(title, "No Connections in Empty");
     let button = button.expect("New Connection");
-    assert_eq!(button.label().as_deref(), Some("New Connection"));
+    assert_eq!(button.label().as_deref(), Some("_New Connection"));
     assert_eq!(button.action_name().as_deref(), Some("win.new-connection"));
 
     pickers.list.set_active_project(Some(projects.side.id));
@@ -494,7 +494,7 @@ fn move_to_project_is_offered_to_an_ungrouped_connection_and_a_top_level_group_o
             .collect()
     };
     let choices = vec![
-        ("_No Project".to_owned(), Some(String::new())),
+        ("No Proje_ct".to_owned(), Some(String::new())),
         ("Acme".to_owned(), Some(acme.id.to_string())),
     ];
 
@@ -639,7 +639,7 @@ fn favourites_follow_the_librarys_order_and_recent_leaves_them_out() {
     assert_eq!(
         pickers.views[0].sections(),
         [
-            section("Favourites", &["c", "d", "a"]),
+            section("Favorites", &["c", "d", "a"]),
             section("Recent", &["b"]),
             section("Connections", &["Work", "  d", "a", "b", "c"]),
         ]
@@ -663,13 +663,13 @@ fn a_connection_outside_the_tree_names_its_groups_path() {
     assert_eq!(
         view.sections(),
         [
-            section("Favourites", &["nested"]),
+            section("Favorites", &["nested"]),
             section("Connections", &["Work", "  Staging", "    nested", "  filed", "loose"]),
         ]
     );
     let favourite = view
         .node(LibrarySection::Favourites, "nested")
-        .expect("the Favourites row");
+        .expect("the Favorites row");
     let filed = view.node(LibrarySection::Tree, "nested").expect("the tree's row");
     assert!(
         favourite.subtitle().ends_with(" · Work / Staging"),
@@ -1207,6 +1207,41 @@ fn a_search_for_a_tag_lists_every_connection_that_has_it() {
     );
     view.set_search("");
     assert_eq!(view.sections(), [everything]);
+}
+
+#[gtk4::test]
+fn an_abbreviation_finds_a_connection_only_when_none_contains_the_text() {
+    let pickers = Pickers::new();
+    let view = &pickers.views[0];
+    let mut library = NestedLibrary::default();
+    library.connection("Prod Analytics", None);
+    pickers.show(library.list());
+
+    view.set_search("pay");
+    assert_eq!(view.sections(), [section("", &["Prod Analytics"])]);
+
+    library.connection("payments-dev", None);
+    pickers.show(library.list());
+    assert_eq!(view.sections(), [section("", &["payments-dev"])]);
+
+    view.set_search("panl");
+    assert_eq!(view.sections(), [section("", &["Prod Analytics"])]);
+    view.set_search("psql");
+    assert_eq!(view.sections(), [section("", &["Prod Analytics", "payments-dev"])]);
+
+    let mut library = NestedLibrary::default();
+    library.connection("Service Registry", None);
+    library.add(SavedConnection {
+        driver_id: "mssql".to_owned(),
+        ..saved_connection("orders")
+    });
+    pickers.show(library.list());
+    view.set_search("server");
+    assert_eq!(
+        view.sections(),
+        [section("", &["orders"])],
+        "SQL Server contains the word, so nothing is read as an abbreviation"
+    );
 }
 
 #[gtk4::test]

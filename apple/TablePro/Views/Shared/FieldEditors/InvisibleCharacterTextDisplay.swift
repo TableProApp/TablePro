@@ -56,7 +56,7 @@ internal final class InvisibleCharacterTextDisplay: NSObject, NSTextContentStora
             let local = NSRange(location: classified.range.location - range.location, length: classified.range.length)
             var attributes = paragraph.attributes(at: local.location, effectiveRange: nil)
             let font = attributes[.font] as? NSFont ?? .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-            let mark = SpecialCharacterMarkImage(classified, in: text, font: font, color: .systemOrange)
+            let mark = SpecialCharacterMarkImage(classified, in: text, font: font, color: SpecialCharacterStyle.markColor)
             let attachment = NSTextAttachment()
             attachment.image = mark.image
             attachment.bounds = mark.bounds

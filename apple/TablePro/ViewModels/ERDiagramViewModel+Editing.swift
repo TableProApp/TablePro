@@ -350,6 +350,16 @@ extension ERDiagramViewModel {
         }
     }
 
+    // For the diagram's options menu, so the selected table or key needs no right-click.
+    var selectionMenuSections: [[ERDiagramMenuEntry]] {
+        if let edgeId = selectedEdgeId {
+            return menuSections(for: .edge(edgeId))
+        }
+        let tables = selectedTableNames
+        guard tables.count == 1, let table = tables.first else { return [] }
+        return menuSections(for: .table(table))
+    }
+
     private func tableSections(_ table: String) -> [[ERDiagramMenuEntry]] {
         [
             openItems(table),
@@ -572,10 +582,9 @@ extension ERDiagramViewModel {
     func previewStagedEdits(coordinator: MainContentCoordinator) async {
         await awaitPendingStaging()
         guard let edits = editsIfCreated, edits.hasChanges else { return }
-        let statements = await edits.previewStatements()
+        let review = await edits.reviewStatements()
         guard coordinator.activeSheet == nil else { return }
-        coordinator.toolbarState.previewStatements = statements
-        coordinator.activeSheet = .sqlPreview
+        coordinator.presentChangeReview(review.statements, failure: review.failure)
     }
 
     func discardStagedEdits() {

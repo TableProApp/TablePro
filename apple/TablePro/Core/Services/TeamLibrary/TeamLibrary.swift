@@ -344,6 +344,28 @@ internal final class TeamLibrary: ObservableObject {
         }
     }
 
+    // Try Again in the notice: a pass now, since the engine's own next one may be minutes away.
+    func sync() async {
+        guard let session = shownSession, case .failed = status else { return }
+        publishing += 1
+        status = .syncing
+        var failure: TeamLibraryFailure?
+        do {
+            try await source.engine().syncNow(why: .person)
+        } catch {
+            Self.logger.error("Syncing the team library failed: \(error.publicLogShape, privacy: .public)")
+            failure = TeamLibraryFailure(error)
+        }
+        await refresh()
+        publishing -= 1
+        guard publishing == 0 else { return }
+        if session == shownSession, let failure {
+            status = .failed(failure)
+        } else {
+            status = Self.status(of: lastStatuses)
+        }
+    }
+
     // MARK: - Sign Out
 
     // The edits Sign Out lists, read from the engine whatever shows, since a lost team_library hides the library but

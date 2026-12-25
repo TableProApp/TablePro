@@ -41,7 +41,7 @@ pub async fn export_data(
     args: ExportArgs,
     cancel: CancellationToken,
 ) -> Result<String, ToolError> {
-    let connection = context.connection(&args.connection_id)?;
+    let connection = context.connection(&args.connection_id, &cancel).await?;
     let limit = row_limit(args.max_rows, "max_rows")?;
     match args.tables.len() {
         0 => return Err(ToolError::InvalidArgument("tables names no table".to_owned())),

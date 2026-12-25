@@ -7,8 +7,9 @@
 
 import Foundation
 import os
-import Security
+import TableProHTTP
 import TableProPluginKit
+import TableProWireIO
 
 internal enum TypesenseError: Error, LocalizedError {
     case notConnected
@@ -43,25 +44,25 @@ internal struct TypesenseResponse {
     let statusCode: Int
     let json: Any?
     let rawText: String
+    // Set for a read under a limit, whose reply ends after the last hit kept when it was cut.
+    var limited: LimitedJSONReply?
 
     var isSuccess: Bool { (200 ..< 300).contains(statusCode) }
 }
 
-internal final class TypesenseConnection: NSObject, @unchecked Sendable {
+internal final class TypesenseConnection: @unchecked Sendable {
     private let lock = NSLock()
     private var _session: URLSession?
     // An export holds one response for as long as its consumer takes, and a paused read still counts toward the
     // resource limit, so it runs on a session that keeps the system default.
     private var _streamSession: URLSession?
-    private var _currentTask: URLSessionDataTask?
+    private let inFlight = PluginURLSessionTaskRegistry()
     private var _serverVersion: String?
     private let queryTimeout = HttpQueryTimeoutBox()
 
     private let baseURL: URL
     private let apiKey: String
-    private let skipTLSVerify: Bool
-    private let serverTrust: PluginServerTrust?
-    private var _trustRefusal: SSLHandshakeError?
+    private let tlsDelegate: PluginServerTrustDelegate
     private let connectTimeoutMilliseconds: Int
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "TypesenseConnection")
@@ -78,9 +79,11 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
         }
         self.baseURL = url
         self.apiKey = config.additionalFields[TypesensePlugin.apiKeyFieldId] ?? config.password
-        self.skipTLSVerify = (config.additionalFields[TypesensePlugin.skipTLSVerifyFieldId] == "true")
-            || (config.ssl.isEnabled && !config.ssl.verifiesCertificate)
-        self.serverTrust = try skipTLSVerify ? nil : PluginServerTrust.make(for: config.ssl, serverName: config.tunneledServerName)
+        self.tlsDelegate = try PluginServerTrustDelegate(
+            ssl: config.ssl,
+            skipsVerification: config.additionalFields[TypesensePlugin.skipTLSVerifyFieldId] == "true",
+            serverName: config.tunneledServerName
+        )
         self.connectTimeoutMilliseconds = PluginConnectTimeout.milliseconds(
             in: config.additionalFields,
             default: Int(HttpQueryTimeout.sessionBootstrapRequestTimeout * 1_000)
@@ -99,10 +102,10 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
         let sessionConfig = URLSessionConfiguration.default
         sessionConfig.timeoutIntervalForRequest = connectTimeout
         sessionConfig.timeoutIntervalForResource = HttpQueryTimeout.sessionResourceTimeout
-        let session = URLSession(configuration: sessionConfig, delegate: self, delegateQueue: nil)
+        let session = URLSession(configuration: sessionConfig, delegate: tlsDelegate, delegateQueue: nil)
         // The session made its own copy of the configuration above.
         sessionConfig.timeoutIntervalForResource = URLSessionConfiguration.default.timeoutIntervalForResource
-        let streamSession = URLSession(configuration: sessionConfig, delegate: self, delegateQueue: nil)
+        let streamSession = URLSession(configuration: sessionConfig, delegate: tlsDelegate, delegateQueue: nil)
         lock.withLock {
             _session = session
             _streamSession = streamSession
@@ -121,9 +124,8 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
     }
 
     func disconnect() {
+        inFlight.cancelAll()
         lock.withLock {
-            _currentTask?.cancel()
-            _currentTask = nil
             _session?.finishTasksAndInvalidate()
             _session = nil
             _streamSession?.finishTasksAndInvalidate()
@@ -139,10 +141,7 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
     }
 
     func cancelCurrentRequest() {
-        lock.withLock {
-            _currentTask?.cancel()
-            _currentTask = nil
-        }
+        inFlight.cancelAll()
     }
 
     // MARK: - API Operations
@@ -169,10 +168,18 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
 
     /// Every search goes through `multi_search`, which takes its searches in a body and so has no
     /// URL length ceiling. Results come back in request order, one per search.
-    func multiSearch(_ searches: [[String: Any]]) async throws -> [[String: Any]] {
-        guard !searches.isEmpty else { return [] }
+    // Under a limit, `limited` says how much of the reply was read.
+    func multiSearch(
+        _ searches: [[String: Any]],
+        limit: JSONReplyLimit? = nil
+    ) async throws -> (results: [[String: Any]], limited: LimitedJSONReply?) {
+        guard !searches.isEmpty else { return ([], nil) }
         let body = try serialize(TypesenseQueryBuilder.multiSearchBody(searches))
-        let response = try await request(method: "POST", path: "/multi_search", body: body)
+        // A search that fails says so in its own result, so with several the reply is read to the last one.
+        let response = try await request(
+            method: "POST", path: "/multi_search", body: body,
+            limit: searches.count > 1 ? limit?.readingToTheEnd() : limit
+        )
         guard response.isSuccess, let json = response.json as? [String: Any],
               let results = json["results"] as? [[String: Any]]
         else { throw mapError(response, fallback: "Search failed") }
@@ -180,23 +187,31 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
         if let failure = results.first(where: { $0["error"] is String }) {
             throw searchError(failure)
         }
-        return results
+        return (results, response.limited)
     }
 
-    /// Streams a collection through `GET /collections/:c/documents/export`, which answers JSONL:
-    /// one document per line, for the whole collection, without the 250-hit search ceiling.
-    ///
-    /// The lines arrive as they are read rather than after the whole body, so exporting a large
-    /// collection never holds it in memory.
+    // The export answers JSONL for the whole collection, past the 250-hit search ceiling, and each line is handed over
+    // as it arrives, so a large collection is never held in memory.
     func streamExport(
         collection: String,
         onDocument: ([String: Any]) async -> Bool
+    ) async throws {
+        try await streamLines(path: TypesenseOperations.exportPath(collection: collection)) { document in
+            guard let document else { return true }
+            return await onDocument(document)
+        }
+    }
+
+    // Any JSONL endpoint, such as an export a console request filters with its own parameters. `onDocument` gets nil
+    // for a line that is not a JSON object.
+    func streamLines(
+        path: String,
+        onDocument: ([String: Any]?) async -> Bool
     ) async throws {
         let session: URLSession = try lock.withLock {
             guard let session = _streamSession else { throw TypesenseError.notConnected }
             return session
         }
-        let path = TypesenseOperations.exportPath(collection: collection)
         guard let url = TypesensePathEncoding.resolve(path, against: baseURL) else {
             throw TypesenseError.invalidResponse(
                 String(format: String(localized: "Not a path on this server: %@"), path)
@@ -230,10 +245,8 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
 
         for try await line in bytes.lines {
             try Task.checkCancellation()
-            guard !line.isEmpty,
-                  let data = line.data(using: .utf8),
-                  let document = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            else { continue }
+            guard !line.isEmpty else { continue }
+            let document = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
             if await !onDocument(document) { return }
         }
     }
@@ -246,7 +259,8 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
         path: String,
         body: String? = nil,
         timeoutInterval: TimeInterval? = nil,
-        cancelsWithTask: Bool = false
+        cancelsWithTask: Bool = false,
+        limit: JSONReplyLimit? = nil
     ) async throws -> TypesenseResponse {
         let session: URLSession = try lock.withLock {
             guard let session = _session else { throw TypesenseError.notConnected }
@@ -271,7 +285,12 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
 
         let taskBox = cancelsWithTask ? PluginURLSessionTaskBox() : nil
         let dataAndResponse: (Data, URLResponse)
-        if let taskBox {
+        var limited: LimitedJSONReply?
+        if let limit {
+            let (reply, response) = try await sendLimited(urlRequest, through: session, limit: limit)
+            dataAndResponse = (reply.body, response)
+            limited = reply
+        } else if let taskBox {
             dataAndResponse = try await withTaskCancellationHandler {
                 try await send(urlRequest, through: session, taskBox: taskBox)
             } onCancel: {
@@ -289,8 +308,30 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
         return TypesenseResponse(
             statusCode: httpResponse.statusCode,
             json: try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
-            rawText: String(data: data, encoding: .utf8) ?? ""
+            rawText: String(data: data, encoding: .utf8) ?? "",
+            limited: limited
         )
+    }
+
+    // The task delegate leaves the certificate to the session's own, as a task without one does.
+    private func sendLimited(
+        _ request: URLRequest,
+        through session: URLSession,
+        limit: JSONReplyLimit
+    ) async throws -> (LimitedJSONReply, URLResponse) {
+        let delegate = PluginTrackedTaskDelegate(registry: inFlight)
+        defer { delegate.finish() }
+        do {
+            return try await session.limitedJSONReply(
+                for: request, delegate: delegate, startGate: delegate.startGate, limit: limit
+            )
+        } catch let error as URLError {
+            guard error.code == .cancelled else {
+                throw TypesenseError.connectionFailed(error.localizedDescription)
+            }
+            let refusal: Error? = tlsDelegate.takeRefusal()
+            throw refusal ?? TypesenseError.requestCancelled
+        }
     }
 
     private func send(
@@ -298,13 +339,15 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
         through session: URLSession,
         taskBox: PluginURLSessionTaskBox?
     ) async throws -> (Data, URLResponse) {
-        try await withCheckedThrowingContinuation { continuation in
-            let task = session.dataTask(with: request) { [weak self] data, response, error in
-                taskBox?.finish()
-                self?.lock.withLock { self?._currentTask = nil }
+        let taskBox = taskBox ?? PluginURLSessionTaskBox()
+        inFlight.add(taskBox)
+        defer { inFlight.remove(taskBox) }
+        return try await withCheckedThrowingContinuation { continuation in
+            let task = session.dataTask(with: request) { [tlsDelegate] data, response, error in
+                taskBox.finish()
                 if let error {
                     if (error as? URLError)?.code == .cancelled {
-                        let refusal: Error? = self?.takeTrustRefusal()
+                        let refusal: Error? = tlsDelegate.takeRefusal()
                         continuation.resume(throwing: refusal ?? TypesenseError.requestCancelled)
                     } else {
                         continuation.resume(throwing: TypesenseError.connectionFailed(error.localizedDescription))
@@ -317,8 +360,7 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
                 }
                 continuation.resume(returning: (data, response))
             }
-            self.lock.withLock { self._currentTask = task }
-            taskBox?.set(task)
+            taskBox.set(task)
             task.resume()
         }
     }
@@ -355,52 +397,5 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
             return response.rawText.isEmpty ? nil : response.rawText
         }
         return json["message"] as? String
-    }
-}
-
-extension TypesenseConnection: URLSessionTaskDelegate {
-    func urlSession(
-        _ session: URLSession,
-        didReceive challenge: URLAuthenticationChallenge,
-        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-    ) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust
-        else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        if skipTLSVerify {
-            completionHandler(.useCredential, URLCredential(trust: trust))
-            return
-        }
-        guard let serverTrust else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        if let refusal = serverTrust.refusal(of: trust, host: challenge.protectionSpace.host) {
-            lock.withLock { _trustRefusal = refusal }
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
-        }
-        completionHandler(.useCredential, URLCredential(trust: trust))
-    }
-
-    private func takeTrustRefusal() -> SSLHandshakeError? {
-        lock.withLock {
-            defer { _trustRefusal = nil }
-            return _trustRefusal
-        }
-    }
-
-    // A redirect would carry the API key to wherever it points.
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
     }
 }

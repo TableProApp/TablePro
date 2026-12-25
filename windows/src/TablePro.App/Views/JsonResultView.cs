@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -6,7 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
-using Windows.ApplicationModel.DataTransfer;
+using TablePro.Graphics;
 
 namespace TablePro.App.Views;
 
@@ -218,14 +217,7 @@ internal sealed partial class JsonResultView : UserControl
             return;
         }
 
-        var package = new DataPackage();
-        package.SetText(json.Text);
-        try
-        {
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
-        }
-        catch (COMException)
+        if (!ClipboardText.TrySet(json.Text))
         {
             _line.Text = Strings.Get("JsonCopyFailed");
         }

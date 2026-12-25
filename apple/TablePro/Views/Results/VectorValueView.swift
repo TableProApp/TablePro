@@ -9,6 +9,7 @@ internal struct VectorValueView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
     let expectedDimensions: Int?
     let isEditable: Bool
+    let onEditedChange: (Bool) -> Void
     let onCommit: (String) -> Void
     let onDismiss: () -> Void
 
@@ -23,11 +24,13 @@ internal struct VectorValueView: View {
         literal: String,
         expectedDimensions: Int?,
         isEditable: Bool,
+        onEditedChange: @escaping (Bool) -> Void = { _ in },
         onCommit: @escaping (String) -> Void,
         onDismiss: @escaping () -> Void
     ) {
         self.expectedDimensions = expectedDimensions
         self.isEditable = isEditable
+        self.onEditedChange = onEditedChange
         self.onCommit = onCommit
         self.onDismiss = onDismiss
         self.original = literal
@@ -51,6 +54,7 @@ internal struct VectorValueView: View {
         }
         .frame(width: 360, height: Self.height(for: shown?.elements.count ?? 0))
         .onExitCommand(perform: onDismiss)
+        .onChange(of: text != original, perform: onEditedChange)
     }
 
     private static func height(for rowCount: Int) -> CGFloat {
@@ -103,6 +107,7 @@ internal struct VectorValueView: View {
                     .font(themeEngine.valueFontSwiftUI)
             }
         }
+        .accessibilityLabel(String(localized: "Values"))
         .onCopyCommand {
             let values = (shown?.elements ?? []).filter { selection.contains($0.id) }.map(\.text)
             guard !values.isEmpty else { return [] }

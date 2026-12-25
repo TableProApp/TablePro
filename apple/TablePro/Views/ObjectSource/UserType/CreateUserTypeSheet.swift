@@ -144,11 +144,13 @@ struct CreateUserTypeSheet: View {
                     rowWithRemove(remove: { draft.fields.removeAll { $0.id == field.id } }) {
                         TextField(String(localized: "Name"), text: binding(\.fields, field.id, \.name), prompt: Text("Name"))
                             .labelsHidden()
-                        SuggestionComboBox(
-                            suggestions: { typeSuggestions },
-                            placeholder: String(localized: "Type"),
-                            accessibilityLabel: String(localized: "Type"),
-                            value: binding(\.fields, field.id, \.type)
+                        TypeField(
+                            label: String(localized: "Type"),
+                            text: binding(\.fields, field.id, \.type),
+                            identifier: "new-type-field-type",
+                            databaseType: connection.type,
+                            scope: scope,
+                            prompt: String(localized: "Type")
                         )
                     }
                 }
@@ -157,13 +159,15 @@ struct CreateUserTypeSheet: View {
         case .domain:
             Section(String(localized: "Domain")) {
                 LabeledContent(String(localized: "Base Type")) {
-                    SuggestionComboBox(
-                        suggestions: { typeSuggestions },
-                        placeholder: "integer",
-                        accessibilityLabel: String(localized: "Base Type"),
-                        accessibilityIdentifier: "new-type-base-type",
-                        value: $draft.baseType
+                    TypeField(
+                        label: String(localized: "Base Type"),
+                        text: $draft.baseType,
+                        identifier: "new-type-base-type",
+                        databaseType: connection.type,
+                        scope: scope,
+                        prompt: "integer"
                     )
+                    .multilineTextAlignment(.trailing)
                 }
                 TextField(String(localized: "Default"), text: $draft.defaultValue, prompt: Text(String(localized: "Optional")))
                 Toggle(String(localized: "Not Null"), isOn: $draft.isNotNull)
@@ -214,6 +218,7 @@ struct CreateUserTypeSheet: View {
             Button(action: remove) {
                 Image(systemName: "minus.circle.fill")
                     .foregroundStyle(.secondary)
+                    .iconControlArea()
             }
             .buttonStyle(.borderless)
             .help(String(localized: "Remove"))
@@ -228,8 +233,8 @@ struct CreateUserTypeSheet: View {
         .buttonStyle(.borderless)
     }
 
-    private var typeSuggestions: [String] {
-        PluginManager.shared.columnTypesByCategory(for: connection.type).values.flatMap { $0 }.sorted()
+    private var scope: DatabaseScope {
+        DatabaseScope(connectionId: connection.id, database: database, schema: schema)
     }
 
     private func create() async {
@@ -237,7 +242,6 @@ struct CreateUserTypeSheet: View {
         isCreating = true
         failure = nil
         defer { isCreating = false }
-        let scope = DatabaseScope(connectionId: connection.id, database: database, schema: schema)
         do {
             try await UserTypeCreation.create(definition, in: scope, connection: connection)
             dismiss()

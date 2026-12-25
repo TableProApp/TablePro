@@ -60,6 +60,24 @@ struct TreeSitterPipelineTests {
         return units
     }
 
+    // MARK: - Highlights
+
+    @Test("A number is one highlight, the number's, in the editor and in a view that only shows code")
+    func numberIsNotAlsoAString() async throws {
+        let text = "SELECT 'a', 0.99 FROM users WHERE id = 42;"
+        let client = try await readyClient(for: makeTextView(text))
+        let whole = NSRange(location: 0, length: (text as NSString).length)
+        let shown = try #require(TreeSitterClient.highlightRanges(in: text, language: .sql))
+        for highlights in [client.queryHighlightsForRange(range: whole), shown] {
+            func captures(of token: String) -> [CaptureName?] {
+                highlights.filter { $0.range == (text as NSString).range(of: token) }.map(\.capture)
+            }
+            #expect(captures(of: "42") == [.number])
+            #expect(captures(of: "0.99") == [.float])
+            #expect(captures(of: "'a'") == [.string])
+        }
+    }
+
     // MARK: - Snapshot
 
     @Test("Edits keep the snapshot equal to the text, and an earlier copy keeps its own")

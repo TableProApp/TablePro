@@ -87,6 +87,13 @@ internal enum LiveMessageKindText {
         kind == .topics ? String(localized: "Topics") : String(localized: "Channels")
     }
 
+    static func destination(_ channel: String, kind: PluginLiveMessageKind) -> String {
+        String(
+            format: kind == .topics ? String(localized: "Topic: %@") : String(localized: "Channel: %@"),
+            channel
+        )
+    }
+
     // As Console names its own: Start Listening for the command that begins the stream.
     static func startTitle(_ kind: PluginLiveMessageKind) -> String {
         switch kind {

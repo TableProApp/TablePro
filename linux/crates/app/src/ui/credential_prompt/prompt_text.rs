@@ -21,7 +21,7 @@ impl PromptText {
                     reason,
                     Asked::Password,
                 ),
-                crate::i18n::gettext("Connect"),
+                crate::i18n::gettext("C_onnect"),
             ),
             PromptPurpose::SshPassword { reason } => (
                 crate::i18n::gettext("Password Required"),
@@ -30,7 +30,7 @@ impl PromptText {
                     reason,
                     Asked::Password,
                 ),
-                crate::i18n::gettext("Connect"),
+                crate::i18n::gettext("C_onnect"),
             ),
             PromptPurpose::SshPassphrase { path, reason } => (
                 crate::i18n::gettext("Passphrase Required"),
@@ -42,7 +42,7 @@ impl PromptText {
                     reason,
                     Asked::Passphrase,
                 ),
-                crate::i18n::gettext("Connect"),
+                crate::i18n::gettext("C_onnect"),
             ),
             PromptPurpose::SshKeyboardInteractive { name, instructions } => {
                 let heading = match name.trim() {
@@ -53,7 +53,7 @@ impl PromptText {
                     "" => crate::i18n::gettext_f("The SSH server {target} asks for more.", &[("target", target)]),
                     instructions => instructions.to_owned(),
                 };
-                (heading, body, crate::i18n::gettext("Continue"))
+                (heading, body, crate::i18n::gettext("C_ontinue"))
             }
             PromptPurpose::SshHostKeyConfirmation {
                 host,
@@ -62,15 +62,15 @@ impl PromptText {
             } => (
                 crate::i18n::gettext_f("Trust {host}?", &[("host", host)]),
                 crate::i18n::gettext_f(
-                    "This is the first connection to {host}. Its {algorithm} key fingerprint is {fingerprint}. Connect only if it matches the fingerprint the server's administrator gave you.",
+                    "This is the first connection to {host}. Its {algorithm} key fingerprint is {fingerprint}. Connect only if it matches the fingerprint the server’s administrator gave you.",
                     &[("host", host), ("algorithm", algorithm), ("fingerprint", fingerprint)],
                 ),
-                crate::i18n::gettext("Trust and Connect"),
+                crate::i18n::gettext("_Trust and Connect"),
             ),
             PromptPurpose::SshConfirmation { text } => (
                 crate::i18n::gettext("Authentication Required"),
                 text.clone(),
-                crate::i18n::gettext("Continue"),
+                crate::i18n::gettext("C_ontinue"),
             ),
         };
         let remember = match prompt.purpose {

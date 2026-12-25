@@ -73,9 +73,9 @@ internal enum ProFeature: String, CaseIterable {
         case .queryInsights:
             return String(localized: "See which queries you run most, which run slowest, and which got slower.")
         case .resultCharts:
-            return String(localized: "Turn loaded query results into native bar, line, area, and scatter charts.")
+            return String(localized: "Turn loaded rows into native bar, line, area, and scatter charts.")
         case .iCloudSync:
-            return String(localized: "Sync connections, settings, and favorites across your Macs.")
+            return String(localized: "Sync connections, settings, and saved queries across your Macs.")
         case .serviceSync:
             return String(localized: "Sync your connections, settings, and query history through your TablePro account, end-to-end encrypted.")
         case .encryptedExport:

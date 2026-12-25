@@ -107,7 +107,7 @@ struct FavoritesRenameCellTests {
     @Test("The row's label is hidden while the field is up, and comes back after")
     func labelYieldsToTheEditor() throws {
         let cell = makeCell()
-        let hosting = try #require(cell.subviews.first { $0 is NSHostingView<Text> })
+        let hosting = try #require(cell.hostedView)
 
         cell.beginRename(text: "Reports", delegate: Delegate())
         #expect(hosting.isHidden)
@@ -122,7 +122,7 @@ struct FavoritesRenameCellTests {
     @Test("A reload during an edit leaves the field on screen")
     func reloadDoesNotInterruptTheEditor() throws {
         let cell = makeCell()
-        let hosting = try #require(cell.subviews.first { $0 is NSHostingView<Text> })
+        let hosting = try #require(cell.hostedView)
         cell.beginRename(text: "Reports", delegate: Delegate())
 
         cell.update(rootView: Text("Reports"))
@@ -146,7 +146,7 @@ struct FavoritesRenameCellTests {
     @Test("A cell taken out of rename mode gives its row back")
     func endingRenameRestoresTheRow() throws {
         let cell = makeCell()
-        let hosting = try #require(cell.subviews.first { $0 is NSHostingView<Text> })
+        let hosting = try #require(cell.hostedView)
         cell.beginRename(text: "Reports", delegate: Delegate())
 
         cell.endRename()

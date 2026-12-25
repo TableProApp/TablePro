@@ -26,32 +26,18 @@ internal struct CopyObjectsListView: View {
     @ViewBuilder
     private var list: some View {
         if session.isLoadingObjects {
-            centred {
-                ProgressView().controlSize(.small)
-                Text("Reading the source…")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
+            CopySourceStates.loading
         } else if let message = session.catalogError {
-            UnavailableStateView {
-                Label("Cannot Read the Source", systemImage: "exclamationmark.triangle")
-            } description: {
-                RevealedTextView(message)
-            } actions: {
-                Button("Try Again") { Task { await session.loadObjects() } }
-            }
+            CopySourceStates.failed(message) { Task { await session.loadObjects() } }
         } else if session.availableObjects.isEmpty {
-            UnavailableStateView {
-                Label("Nothing to Copy", systemImage: "tray")
-            } description: {
-                Text("This database reports no objects.")
-            }
+            CopySourceStates.empty(String(localized: "This database reports no objects."))
         } else {
             // The shared checklist: a check always means the object takes part, and the count covers the whole
             // selection, so a search never hides how much is ticked outside it.
             CheckableObjectList(
                 searchText: $session.searchText,
                 searchPrompt: String(localized: "Search"),
+                listLabel: String(localized: "Objects"),
                 items: session.filteredObjects,
                 isChecked: { session.selectedObjectIds.contains($0.id) },
                 setChecked: { session.setSelected($0, $1) },
@@ -117,6 +103,7 @@ internal struct CopyObjectsListView: View {
             Image(systemName: isFiltered
                 ? "line.3.horizontal.decrease.circle.fill"
                 : "line.3.horizontal.decrease.circle")
+                .iconControlArea()
         }
         .buttonStyle(.borderless)
         .foregroundStyle(isFiltered ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
@@ -141,10 +128,27 @@ internal struct CopyObjectsListView: View {
             )
         }
     }
+}
 
-    private func centred(@ViewBuilder content: () -> some View) -> some View {
-        VStack(spacing: 8) { content() }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+// What the source list shows before there is a list, the same for objects and for rows only.
+@MainActor
+internal enum CopySourceStates {
+    static var loading: some View {
+        StatePane(.loading(.init(title: String(localized: "Reading the source…"))))
+    }
+
+    // A server's message can hold characters that do not show, so they are named.
+    static func failed(_ message: String, retry: @escaping @MainActor () -> Void) -> some View {
+        StatePane(.failed(.init(
+            title: String(localized: "Couldn't Read the Source"),
+            message: RevealedText(message).plainText,
+            primary: PaneAction(String(localized: "Try Again"), identifier: "copy-source-retry", perform: retry),
+            messageIdentifier: "copy-source-error"
+        )))
+    }
+
+    static func empty(_ message: String) -> some View {
+        StatePane(.empty(.init(title: String(localized: "Nothing to Copy"), message: message, systemImage: "tray")))
     }
 }
 

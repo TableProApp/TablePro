@@ -21,7 +21,7 @@ struct SQLEditorInput {
     // Called once the editor latched a focus claim, so the owner clears its one-shot intent.
     var onFocusClaimed: (() -> Void)?
     var restoredCursorRange: NSRange?
-    var pendingStatementJump: StatementAnchor?
+    var pendingStatementJump: StatementJump?
     var onStatementJumpHandled: (() -> Void)?
     var restoredFoldRanges: [Range<Int>]?
     var onFoldRangesChanged: (([Range<Int>]) -> Void)?
@@ -117,7 +117,11 @@ final class SQLEditorController {
         }
 
         if newInput.pendingStatementJump != old.pendingStatementJump, let jump = newInput.pendingStatementJump {
-            coordinator.jumpToStatement(jump)
+            if jump.selectsStatement {
+                coordinator.selectStatement(jump.anchor)
+            } else {
+                coordinator.jumpToStatement(jump.anchor)
+            }
             newInput.onStatementJumpHandled?()
         }
         if newInput.tabID != old.tabID {

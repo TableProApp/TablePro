@@ -107,7 +107,7 @@ private struct SettingsRowAnchor: ViewModifier {
             .background {
                 if revealed == row {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color(nsColor: .findHighlightColor).opacity(0.35))
+                        .fill(Color(nsColor: .findHighlightColor).opacity(0.3))
                         .padding(-6)
                         .accessibilityHidden(true)
                 }

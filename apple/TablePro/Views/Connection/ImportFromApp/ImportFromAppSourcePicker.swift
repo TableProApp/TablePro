@@ -86,7 +86,7 @@ struct ImportFromAppSourcePicker: View {
     // Apps on this Mac first; the ones not installed fold into one line under the list instead of dimmed rows.
     var body: some View {
         DialogScaffold(
-            String(localized: "Import from Other App"),
+            String(localized: "Import from Another App"),
             lead: String(localized: "Choose the app to read connections from.")
         ) {
             VStack(alignment: .leading, spacing: 10) {
@@ -139,6 +139,7 @@ struct ImportFromAppSourcePicker: View {
                     }
                 }
                 .listStyle(.bordered(alternatesRowBackgrounds: false))
+                .accessibilityLabel(String(localized: "App"))
             }
         }
         .frame(minHeight: 160, idealHeight: 220)
@@ -231,7 +232,8 @@ struct ImportFromAppSourcePicker: View {
                 .disabled(!offersSavedQueries)
                 if let caption = savedQueriesCaption(for: selected) {
                     Text(caption)
-                        .font(.caption)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -271,14 +273,14 @@ struct ImportFromAppSourcePicker: View {
     static func connectionsFound(_ count: Int) -> String {
         count == 1
             ? String(localized: "1 connection found")
-            : String(format: String(localized: "%d connections found"), count)
+            : String.localizedStringWithFormat(String(localized: "%d connections found"), count)
     }
 
     static func savedQueriesFound(_ count: Int) -> String? {
         guard count > 0 else { return nil }
         return count == 1
             ? String(localized: "1 saved query found")
-            : String(format: String(localized: "%d saved queries found"), count)
+            : String.localizedStringWithFormat(String(localized: "%d saved queries found"), count)
     }
 
     private func continueAction() {

@@ -52,7 +52,12 @@ final class SQLLineFoldProvider: LineFoldProvider {
     func foldPlaceholderLabel(for summary: FoldPlaceholderSummary) -> String {
         guard summary.hiddenLineCount > 0 else { return summary.previewText }
         guard !summary.previewText.isEmpty else {
-            return String(format: String(localized: "%d lines"), summary.hiddenLineCount)
+            return summary.hiddenLineCount == 1
+                ? String(localized: "1 line")
+                : String(format: String(localized: "%d lines"), summary.hiddenLineCount)
+        }
+        guard summary.hiddenLineCount > 1 else {
+            return String(format: String(localized: "%@ … 1 line"), summary.previewText)
         }
         return String(
             format: String(localized: "%1$@ … %2$d lines"),

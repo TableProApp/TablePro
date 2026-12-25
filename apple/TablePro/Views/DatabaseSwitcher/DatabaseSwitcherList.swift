@@ -48,6 +48,9 @@ struct DatabaseSwitcherList: View {
         case .schema: return SchemaEditEligibility.canCreate(context: commands.schemaEditEligibility)
         }
     }
+    private var showsActions: Bool {
+        commands != nil && !viewModel.filteredDatabases.isEmpty
+    }
     private var containerName: String {
         switch switchTarget {
         case .database: PluginManager.shared.containerEntityName(for: databaseType)
@@ -69,9 +72,9 @@ struct DatabaseSwitcherList: View {
 
             content
 
-            if showsCreateRow {
+            if showsCreateRow || showsActions {
                 Divider()
-                createButton
+                footer
             }
         }
         .background(refreshShortcut)
@@ -107,7 +110,9 @@ struct DatabaseSwitcherList: View {
     @ViewBuilder
     private var content: some View {
         if viewModel.isLoading {
-            StatePane(.loading(PaneState.Loading(title: String(localized: "Loading…"))))
+            StatePane(.loading(PaneState.Loading(
+                title: String(format: String(localized: "Loading %@…"), containerNamePlural.lowercased())
+            )))
                 .frame(height: DatabaseSwitcherSizing.stateHeight)
         } else if let error = viewModel.errorMessage {
             StatePane(.failed(PaneState.Failure(
@@ -124,7 +129,7 @@ struct DatabaseSwitcherList: View {
                 title: String(localized: "One Database per File"),
                 message: String(localized: "To open another file, use the Welcome window."),
                 systemImage: "doc",
-                action: PaneAction(String(localized: "Show Welcome Window"), identifier: "database-switcher-welcome") {
+                action: PaneAction(String(localized: "Manage Connections"), identifier: "database-switcher-welcome") {
                     dismiss()
                     WindowOpener.shared.openWelcome()
                 }
@@ -135,10 +140,7 @@ struct DatabaseSwitcherList: View {
                 .frame(height: DatabaseSwitcherSizing.stateHeight)
         } else {
             list
-                .frame(height: DatabaseSwitcherSizing.listHeight(
-                    rows: listSections.reduce(0) { $0 + $1.items.count },
-                    titledSections: listSections.filter { $0.title != nil && !$0.items.isEmpty }.count
-                ))
+                .frame(height: DatabaseSwitcherSizing.listHeight(for: listSections))
         }
     }
 
@@ -160,6 +162,7 @@ struct DatabaseSwitcherList: View {
         FieldDrivenList(
             sections: listSections,
             selection: $viewModel.selectedDatabases,
+            accessibilityLabel: containerNamePlural,
             allowsMultipleSelection: commands != nil,
             onPrimaryAction: { name in
                 viewModel.selectedDatabase = name
@@ -367,22 +370,36 @@ struct DatabaseSwitcherList: View {
         )
     }
 
-    private var createButton: some View {
+    private var footer: some View {
         HStack {
-            Button {
-                dismiss()
-                commands?.onRequestCreate()
-            } label: {
-                Label(String(format: String(localized: "New %@…"), containerName), systemImage: "plus")
+            if showsCreateRow {
+                createButton
             }
-            .buttonStyle(.borderless)
-            .help(String(format: String(localized: "New %@ (⌘N)"), containerName))
-            .keyboardShortcut("n", modifiers: .command)
-
             Spacer()
+            if showsActions {
+                ListBarMenu(
+                    label: String(localized: "Actions"),
+                    systemImage: "ellipsis.circle",
+                    identifier: "database-switcher-actions"
+                ) {
+                    FieldDrivenMenuItems(items: contextMenuItems(for: viewModel.selectedDatabases))
+                }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+
+    private var createButton: some View {
+        Button {
+            dismiss()
+            commands?.onRequestCreate()
+        } label: {
+            Label(String(format: String(localized: "New %@…"), containerName), systemImage: "plus")
+        }
+        .buttonStyle(.borderless)
+        .help(String(format: String(localized: "New %@ (⌘N)"), containerName))
+        .keyboardShortcut("n", modifiers: .command)
     }
 
     private func commitSelection() {
@@ -408,9 +425,8 @@ enum DatabaseSwitcherSizing {
     static let stateHeight: CGFloat = 220
     static let maximumListHeight: CGFloat = 300
 
-    static func listHeight(rows: Int, titledSections: Int) -> CGFloat {
-        // The inset table pads its rows top and bottom.
-        let content = CGFloat(rows + titledSections + 1) * rowHeight
+    static func listHeight<Item: Identifiable>(for sections: [FieldDrivenListSection<Item>]) -> CGFloat {
+        let content = FieldDrivenListSizing.contentHeight(of: sections, rowHeight: rowHeight)
         return min(max(content, rowHeight * 2), maximumListHeight)
     }
 }

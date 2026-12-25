@@ -161,6 +161,23 @@ struct MCPRemoteToolScopeTests {
         #expect(!registry.isRemoteTool(named: "nothing"))
     }
 
+    @Test("Always Allow is on a built-in write's card, never on an outside or a destructive tool's, which ask every time")
+    func onlyBuiltInWritesOfferAlwaysAllow() {
+        let store = makeStore()
+        let server = MCPServerConfiguration(name: "Runbooks", endpoint: endpoint())
+        _ = store.upsert(server, token: "secret")
+
+        let registry = ChatToolRegistry(serverStore: store)
+        registry.registerBuiltIn(StubChatTool(name: "execute_query", mode: .readOnly))
+        registry.registerBuiltIn(StubChatTool(name: "confirm_destructive_operation", mode: .agentOnly))
+        let remote = adapter(for: server)
+        _ = registry.register(remote)
+
+        #expect(AIChatToolUseBlockView.allowsStandingGrant(toolNamed: "execute_query", in: registry))
+        #expect(!AIChatToolUseBlockView.allowsStandingGrant(toolNamed: remote.name, in: registry))
+        #expect(!AIChatToolUseBlockView.allowsStandingGrant(toolNamed: "confirm_destructive_operation", in: registry))
+    }
+
     /// The server is named in the description so the model, and the approval card that shows it,
     /// both say where the call is going.
     @Test("A remote tool's description names its server")

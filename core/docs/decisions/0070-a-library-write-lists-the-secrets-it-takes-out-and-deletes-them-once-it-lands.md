@@ -19,7 +19,7 @@ The write records what it owes in the file it writes, and pays it after it lands
 - **A rebuild drops the list.** `rebuild_library` replaces a file its host cannot vouch for, so no secret goes by that file's ids.
 - **An older build** that does not know the list leaves it out of its next write.
 
-`linux/docs/storage.md`, Connection metadata, holds the store's side.
+`core/docs/storage.md`, Connection metadata, holds the store's side.
 
 ## Consequences
 

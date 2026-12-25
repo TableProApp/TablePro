@@ -35,4 +35,12 @@ extension PluginDriverAdapter {
     func sessionTransactionState() async -> PluginSessionTransactionState {
         await pluginDriver.sessionTransactionState()
     }
+
+    var sessionHeldState: PluginSessionHeldState {
+        pluginDriver.sessionHeldState
+    }
+
+    func startupCommandsFinished() {
+        pluginDriver.startupCommandsFinished()
+    }
 }

@@ -34,7 +34,7 @@ enum ScannedConnectionRanking {
         return [
             parsed.type.rawValue,
             parsed.host.lowercased(),
-            String(parsed.port ?? parsed.type.defaultPort),
+            String(parsed.resolvedPort),
             parsed.database.lowercased(),
             parsed.username.lowercased(),
         ].joined(separator: "\u{1F}")

@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.22"/>
+  <requires lib="libadwaita" version="1.9"/>
+  <template class="TableProPendingCatalogBar" parent="AdwBin">
+    <property name="child">
+      <!-- Slides in only while a drop or a truncate waits. -->
+      <object class="GtkRevealer" id="revealer">
+        <property name="transition-type">slide-down</property>
+        <property name="transition-duration">150</property>
+        <property name="child">
+          <object class="GtkActionBar">
+            <child type="start">
+              <object class="GtkBox">
+                <property name="orientation">vertical</property>
+                <property name="valign">center</property>
+                <child>
+                  <object class="GtkLabel" id="count_label">
+                    <property name="xalign">0</property>
+                    <property name="wrap">true</property>
+                    <property name="wrap-mode">word-char</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="changes_label">
+                    <property name="xalign">0</property>
+                    <property name="ellipsize">end</property>
+                    <style>
+                      <class name="dimmed"/>
+                      <class name="caption"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child type="end">
+              <object class="GtkButton" id="save_button">
+                <property name="label" translatable="yes">Sa_ve</property>
+                <property name="use-underline">true</property>
+                <style>
+                  <class name="destructive-action"/>
+                </style>
+              </object>
+            </child>
+            <child type="end">
+              <!-- The tab's own bar has _Discard and _Save. -->
+              <object class="GtkButton" id="discard_button">
+                <property name="label" translatable="yes">Disca_rd</property>
+                <property name="use-underline">true</property>
+              </object>
+            </child>
+            <child type="end">
+              <object class="GtkButton" id="preview_button">
+                <property name="label" translatable="yes">Previe_w SQL…</property>
+                <property name="use-underline">true</property>
+              </object>
+            </child>
+            <child type="end">
+              <object class="GtkButton" id="stop_button">
+                <property name="label" translatable="yes">S_top Saving</property>
+                <property name="use-underline">true</property>
+                <property name="visible">false</property>
+                <style>
+                  <class name="destructive-action"/>
+                </style>
+              </object>
+            </child>
+            <child type="end">
+              <object class="AdwSpinner" id="saving_spinner">
+                <property name="visible">false</property>
+                <property name="tooltip-text" translatable="yes">Saving…</property>
+              </object>
+            </child>
+          </object>
+        </property>
+      </object>
+    </property>
+  </template>
+</interface>

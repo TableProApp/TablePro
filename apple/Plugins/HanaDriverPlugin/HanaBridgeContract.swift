@@ -123,6 +123,7 @@ struct HanaExplainRequest: Encodable, Sendable {
 
 struct HanaCursorRequest: Encodable, Sendable {
     let sql: String
+    let parameters: [HanaBridgeCell]?
     let timeoutSeconds: Int
     let batchRows: Int
 }

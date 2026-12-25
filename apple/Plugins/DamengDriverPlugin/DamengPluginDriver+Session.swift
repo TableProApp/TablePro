@@ -1,6 +1,7 @@
 import Foundation
 import TableProDamengCore
 import TableProPluginKit
+import TableProSQLGrammar
 
 // Whether a statement may run again on a rebuilt connection: only when running it twice equals running it once, since
 // the server may have applied the first attempt before the connection died.
@@ -19,22 +20,39 @@ enum DamengTransactionHold {
 
 extension DamengPluginDriver {
     // Rebuilds a connection that died under a statement and runs it once more, as MySQL does. A Stop is never retried.
+    // `followsCode` asks the schema's catalog what the statement may run beyond its text; the driver's own catalog
+    // reads pass false.
     func executeWithReconnect(
         query: String,
         parameters: [PluginCellValue],
         rowCap: Int?,
         replay: DamengReplayPolicy,
+        followsCode: Bool = false,
         hostSplit: Bool = false,
         byteLimit: Int? = nil,
         action: UInt64? = nil,
-        isRetry: Bool = false
+        retrying lostAttempt: DamengError? = nil
     ) async throws -> PluginQueryResult {
+        let owned = action == nil && followsCode
+        // One action for the catalog read and the statement, so a Stop during the read refuses the statement too.
+        let action = owned ? connection.beginAction() : action
+        defer { if owned, let action { connection.endAction(action) } }
         try refuseWriteOutsideLostTransaction(replay)
         let held = transactionHold
-        let started = connection.statementsStarted
-        defer { if connection.statementsStarted != started { noteStatementRan(replay: replay) } }
+        var policy = replay
+        var reach = SQLCodeReach.none
+        defer { forgetCatalogIfChanged(by: query) }
         do {
-            return try await followingSession(query, replay: replay, action: action) {
+            if followsCode, let action {
+                reach = try await codeReach(of: query, action: action)
+                if reach.runsCode { policy = .reportFailure }
+            }
+            // The first attempt may have run code a catalog cached before it was created did not show.
+            if let lostAttempt, policy != .replayable { throw lostAttempt }
+            try refuseWriteOutsideLostTransaction(policy)
+            let started = connection.statementsStarted
+            defer { if connection.statementsStarted != started { noteStatementRan(replay: policy, reach: reach) } }
+            return try await followingSession(query, replay: policy, reach: reach, action: action) {
                 try await executeOnce(
                     query: query,
                     parameters: parameters,
@@ -46,19 +64,57 @@ extension DamengPluginDriver {
             }
         } catch let error as DamengError where error.closedConnection && held == .open {
             throw transactionLost()
-        } catch let error as DamengError where !isRetry && mayReplay(error, policy: replay) {
+        } catch let error as DamengError where lostAttempt == nil && mayReplay(error, policy: policy) {
             try await reconnect()
             return try await executeWithReconnect(
                 query: query,
                 parameters: parameters,
                 rowCap: rowCap,
                 replay: replay,
+                followsCode: followsCode,
                 hostSplit: hostSplit,
                 byteLimit: byteLimit,
                 action: action,
-                isRetry: true
+                retrying: error
             )
         }
+    }
+
+    // What the catalog says the statement may run or keep, read again whenever the schema's change marker moves. A read
+    // the connection did not survive, a timeout and a Stop throw, so the statement's own reconnect or refusal follows;
+    // a read the server refused, or one the row limit cut, counts the statement as running code.
+    func codeReach(of query: String, action: UInt64) async throws -> SQLCodeReach {
+        let escapes = backslashEscapes
+        guard DamengSessionChange.needsCatalog(for: query, backslashEscapes: escapes) else { return .none }
+        let catalog: SQLSessionCodeCatalog?
+        do {
+            catalog = try await codeCatalog.catalog(forSchema: activeSchema) {
+                try await executeOnce(
+                    query: Self.codeCatalogMarkerQuery, parameters: [], rowCap: nil, action: action
+                ).rows.map { row in row.map(\.asText) }
+            } read: {
+                let result = try await executeOnce(
+                    query: Self.codeCatalogQuery, parameters: [], rowCap: nil, action: action
+                )
+                guard !result.isTruncated else { return .truncated }
+                return .rows(result.rows.map { row in row.map(\.asText) })
+            }
+        } catch let error as DamengError where error.closedConnection || error.isTimeout {
+            throw error
+        } catch let error as DamengStatementCancelled {
+            throw error
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            catalog = nil
+        }
+        return DamengSessionChange.reach(of: query, in: catalog, backslashEscapes: escapes)
+    }
+
+    // A failed statement may have run its DDL before the error.
+    func forgetCatalogIfChanged(by query: String) {
+        guard DamengSessionChange.mayChangeCatalog(after: query, backslashEscapes: backslashEscapes) else { return }
+        codeCatalog.forgetAll()
     }
 
     // Reads back what the statement may have changed in its session. A failure reads it back too: a block that fails
@@ -66,12 +122,15 @@ extension DamengPluginDriver {
     func followingSession<T>(
         _ query: String,
         replay: DamengReplayPolicy,
+        reach: SQLCodeReach = .none,
         action: UInt64?,
         _ run: () async throws -> T
     ) async throws -> T {
-        let change = replay == .replayable ? [] : DamengSessionChange.possible(
+        var change = replay == .replayable ? [] : DamengSessionChange.possible(
             after: query, backslashEscapes: backslashEscapes, typeNames: DamengPlugin.sqlDialect?.dataTypes ?? []
         )
+        // Code can set BACKSLASH_ESCAPE as well as the schema.
+        if reach.runsCode { change.formUnion([.schema, .textEscaping]) }
         do {
             let value = try await run()
             await readSession(change, action: action)

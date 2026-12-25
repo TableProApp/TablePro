@@ -12,7 +12,34 @@ nonisolated enum FeatureHighlights {
         releases[version]
     }
 
-    private static let releases: [String: [FeatureHighlight]] = [
+    // Keyed by the exact version that ships them (RELEASING.md, iOS). A version without an entry shows no What's New.
+    static let releases: [String: [FeatureHighlight]] = [
+        "1.4.0": [
+            FeatureHighlight(
+                id: "sort-filter",
+                systemImage: "arrow.up.arrow.down",
+                title: "Sort and Filter Tables",
+                message: "Tap a column header in the grid to sort. A filter can match all of its conditions or any of them."
+            ),
+            FeatureHighlight(
+                id: "results",
+                systemImage: "rectangle.bottomhalf.inset.filled",
+                title: "Results Under Your Query",
+                message: "On iPhone, results open in a sheet below the editor, so you can read both."
+            ),
+            FeatureHighlight(
+                id: "menu-bar",
+                systemImage: "keyboard",
+                title: "Menu Bar and Shortcuts on iPad",
+                message: "Run queries, add rows, and change pages from the menu bar or a keyboard."
+            ),
+            FeatureHighlight(
+                id: "location",
+                systemImage: "cylinder.split.1x2",
+                title: "Database and Schema in View",
+                message: "The database and schema show under the title of every table and query."
+            )
+        ],
         "1.0": [
             FeatureHighlight(
                 id: "sample",

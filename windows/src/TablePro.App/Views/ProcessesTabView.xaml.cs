@@ -51,15 +51,10 @@ public sealed partial class ProcessesTabView : UserControl, IPaneContent, IProce
             : Visibility.Collapsed;
         ProcessesGrid.SizeColumnsToContent = true;
         ProcessesGrid.SortRequested += (_, sort) => SortBy(sort);
+        // A press or a key on a cell raises this even where the selection already is. The focus alone picks no session: a
+        // menu that closes hands it to the grid too, and Terminate would be ready before anyone chose one.
         ProcessesGrid.SelectedCellsChanged += (_, _) => PickRow();
-        ProcessesGrid.GotFocus += (_, _) =>
-        {
-            _target = TargetPart.Grid;
-            if (!_picked)
-            {
-                PickRow();
-            }
-        };
+        ProcessesGrid.GotFocus += (_, _) => _target = TargetPart.Grid;
         QueryText.GotFocus += (_, _) => _target = TargetPart.Query;
         NoticeBar.Closed += OnBarClosed;
         FailureBar.Closed += OnBarClosed;
@@ -75,9 +70,6 @@ public sealed partial class ProcessesTabView : UserControl, IPaneContent, IProce
             }
         };
     }
-
-    // A session that ended takes the pick with it, and the focus coming back picks no other in its place.
-    private bool _picked;
 
     private enum TargetPart
     {
@@ -332,7 +324,6 @@ public sealed partial class ProcessesTabView : UserControl, IPaneContent, IProce
     {
         if (!_showing)
         {
-            _picked = true;
             var range = ProcessesGrid.SelectionRange;
             _model.Select(range.RowCount == 1 ? range.FirstRow : -1);
         }

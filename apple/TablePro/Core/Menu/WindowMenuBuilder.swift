@@ -6,6 +6,7 @@
 import AppKit
 
 // Data file windows still tab natively, so the window-tabbing commands stay; `NSWindow` validates them, so they dim outside a tab group.
+// A connection window answers Move Tab to New Window itself, ahead of its `NSWindow`, and moves the selected editor tab.
 // Owning `selectPreviousTab:` and `selectNextTab:` stops AppKit inserting its own pair, which took Control-Tab from Switch to Recent Tab.
 @MainActor
 enum WindowMenuBuilder {

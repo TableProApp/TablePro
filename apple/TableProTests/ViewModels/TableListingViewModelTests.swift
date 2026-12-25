@@ -271,6 +271,7 @@ struct TableListingViewModelTests {
         #expect(viewModel.state.value?.isIncomplete == true)
         #expect(viewModel.state.value?.rows.rows.isEmpty == true)
         #expect(viewModel.state.value?.notice == String(localized: "The driver returned part of the listing."))
+        #expect(viewModel.state.value.map { TableListingTabView.noticeTitle(for: $0) } == String(localized: "Some Tables Aren't Listed"))
     }
 
     @Test("A complete listing carries the driver's notice without calling itself partial")
@@ -278,6 +279,7 @@ struct TableListingViewModelTests {
         let listing = TableListing(rows: TableRows(), isIncomplete: false, statusMessage: "NOTICE: stats are stale")
         #expect(!listing.isIncomplete)
         #expect(listing.notice == "NOTICE: stats are stale")
+        #expect(TableListingTabView.noticeTitle(for: listing) == String(localized: "Message from the Server"))
         #expect(TableListing(rows: TableRows(), isIncomplete: false, statusMessage: "").notice == nil)
     }
 

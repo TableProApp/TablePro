@@ -42,18 +42,32 @@ internal struct ObjectCopyCatalog {
         connection: DatabaseConnection,
         complete: Bool = false
     ) async throws -> [ObjectCopySelection] {
+        try await listing(in: endpoint, connection: connection, complete: complete).objects
+    }
+
+    /// `objects`, plus the kinds whose listing failed and so read as empty: a target that lists no routine because
+    /// it could not list them holds no fewer than before.
+    internal func listing(
+        in endpoint: DatabaseEndpoint,
+        connection: DatabaseConnection,
+        complete: Bool = false
+    ) async throws -> ObjectCopyCatalogListing {
         try await manager.ensureConnected(connection)
         let scopes = try await namespaces(of: endpoint, connection: connection)
-        var found: [ObjectCopySelection] = []
+        var listing = ObjectCopyCatalogListing()
         for scope in scopes {
-            found += try await manager.withMetadataDriver(
+            let found = try await manager.withMetadataDriver(
                 scope: endpoint.withSchema(scope).scope, workload: .bulk
             ) { driver in
-                guard let plugin = CompareMetadataService.pluginDriver(from: driver) else { return [] }
+                guard let plugin = CompareMetadataService.pluginDriver(from: driver) else {
+                    return ObjectCopyCatalogListing()
+                }
                 return try await Self.read(from: plugin, schema: scope, complete: complete)
             }
+            listing.objects += found.objects
+            listing.unlisted.formUnion(found.unlisted)
         }
-        return found
+        return listing
     }
 
     /// The schemas one read has to cover. A single nil is "whatever the connection is on", which is
@@ -69,16 +83,16 @@ internal struct ObjectCopyCatalog {
         return found.isEmpty ? [nil] : found.map { $0 }
     }
 
-    nonisolated private static func read(
+    nonisolated internal static func read(
         from plugin: any PluginDatabaseDriver,
         schema: String?,
         complete: Bool = false
-    ) async throws -> [ObjectCopySelection] {
-        var found: [ObjectCopySelection] = []
+    ) async throws -> ObjectCopyCatalogListing {
+        var listing = ObjectCopyCatalogListing()
 
         let tables = try await plugin.fetchTables(schema: schema)
         for table in tables where !CompareTableKindClassifier.isForeign(table) && !CompareTableKindClassifier.isSequence(table) {
-            found.append(ObjectCopySelection(
+            listing.objects.append(ObjectCopySelection(
                 kind: CompareTableKindClassifier.kind(of: table),
                 name: table.name,
                 schema: table.schema ?? schema
@@ -87,30 +101,47 @@ internal struct ObjectCopyCatalog {
 
         /// A driver that does not report routines or triggers answers with an empty list rather
         /// than an error, and one that fails is not a reason to offer no tables either.
-        let routines = complete
-            ? try await plugin.fetchRoutines(schema: schema)
-            : (try? await plugin.fetchRoutines(schema: schema)) ?? []
-        for routine in routines {
-            found.append(ObjectCopySelection(
-                kind: routine.kind == .procedure ? .procedure : .function,
-                name: routine.name,
-                schema: routine.schema ?? schema,
-                signature: routine.argumentSignature
-            ))
+        if let routines = try await listed(complete: complete, { try await plugin.fetchRoutines(schema: schema) }) {
+            for routine in routines {
+                listing.objects.append(ObjectCopySelection(
+                    kind: routine.kind == .procedure ? .procedure : .function,
+                    name: routine.name,
+                    schema: routine.schema ?? schema,
+                    signature: routine.argumentSignature
+                ))
+            }
+        } else {
+            listing.unlisted.formUnion([.function, .procedure])
         }
 
-        let triggers = complete
-            ? try await plugin.fetchAllTriggers(schema: schema)
-            : (try? await plugin.fetchAllTriggers(schema: schema)) ?? []
-        for trigger in triggers {
-            found.append(ObjectCopySelection(
-                kind: .trigger,
-                name: trigger.name,
-                schema: trigger.schema ?? schema,
-                owner: trigger.table
-            ))
+        if let triggers = try await listed(complete: complete, { try await plugin.fetchAllTriggers(schema: schema) }) {
+            for trigger in triggers {
+                listing.objects.append(ObjectCopySelection(
+                    kind: .trigger,
+                    name: trigger.name,
+                    schema: trigger.schema ?? schema,
+                    owner: trigger.table
+                ))
+            }
+        } else {
+            listing.unlisted.insert(.trigger)
         }
-        return found
+        return listing
+    }
+
+    // Nil when the listing failed and `complete` lets it; a cancellation still ends the read.
+    nonisolated private static func listed<T>(
+        complete: Bool,
+        _ fetch: () async throws -> [T]
+    ) async throws -> [T]? {
+        guard !complete else { return try await fetch() }
+        do {
+            return try await fetch()
+        } catch {
+            guard !(error is CancellationError), !Task.isCancelled else { throw CancellationError() }
+            logger.warning("Catalog listing unreadable: \(error.publicLogShape, privacy: .public)")
+            return nil
+        }
     }
 
     /// The index names the endpoint's schema holds, keyed by the table each belongs to.
@@ -185,4 +216,10 @@ internal struct ObjectCopyCatalog {
             try await driver.createDatabaseFormSpec()
         }
     }
+}
+
+// What one catalog read found, and the kinds it could not list.
+internal struct ObjectCopyCatalogListing: Sendable {
+    internal var objects: [ObjectCopySelection] = []
+    internal var unlisted: Set<CompareObjectKind> = []
 }

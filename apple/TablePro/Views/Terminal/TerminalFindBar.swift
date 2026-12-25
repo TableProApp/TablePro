@@ -64,7 +64,20 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
     }
 
     func controlTextDidChange(_ notification: Notification) {
-        let needle = field.stringValue
+        startSearch(for: field.stringValue)
+    }
+
+    var isEmpty: Bool {
+        field.stringValue.isEmpty
+    }
+
+    func find(_ term: String) {
+        field.stringValue = term
+        startSearch(for: term)
+    }
+
+    private func startSearch(for needle: String) {
+        session.findTerm = needle
         // The core's search runs to its end once started, so each one waits for the last; a cancel only drops its
         // answer, and the newest search, or the clear, is applied last.
         let previous = search
@@ -124,8 +137,25 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
         step(older: sender.selectedSegment == 0)
     }
 
-    private func step(older: Bool) {
+    // A search holds the terminal until it ends, so a step asked meanwhile waits for it off this thread.
+    func step(older: Bool) {
         guard !field.stringValue.isEmpty else { return }
+        guard searchesRunning > 0 else {
+            stepNow(older: older)
+            return
+        }
+        let previous = search
+        searchesRunning += 1
+        search = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            defer { self.searchesRunning -= 1 }
+            guard !Task.isCancelled else { return }
+            self.stepNow(older: older)
+        }
+    }
+
+    private func stepNow(older: Bool) {
         if let match = try? session.core.searchStep(older: older) {
             show(match)
         }
@@ -165,7 +195,9 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
     nonisolated static func countText(_ state: TerminalSearchState) -> String {
         guard state.total > 0 else { return state.pending ? "" : String(localized: "Not found") }
         guard let selected = state.selected, selected < state.total else {
-            return String(format: String(localized: "%lld matches"), Int64(clamping: state.total))
+            return state.total == 1
+                ? String(localized: "1 match")
+                : String.localizedStringWithFormat(String(localized: "%lld matches"), Int64(clamping: state.total))
         }
         return String(format: String(localized: "%1$lld of %2$lld"), Int64(clamping: state.total - selected), Int64(clamping: state.total))
     }

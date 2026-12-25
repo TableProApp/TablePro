@@ -37,6 +37,7 @@ nonisolated enum DuckDBReleaseOutcome: Equatable {
     case holdsSessionObjects
     case holdsAttachedCatalogs
     case holdsChangedSettings
+    case holdsUnreplayableSearchPath
     case holdsOpenTransaction
     case stateUnreadable
 }
@@ -154,6 +155,8 @@ actor DuckDBConnectionActor {
     /// driver's own setup goes in here: what the user did to the session is deliberately not
     /// replayed, it is what stops a release happening at all.
     private var sessionSetup: [String] = []
+    // A path of several entries, set back after `sessionSetup`, whose `USE` restores only the first.
+    private var releasedSearchPath: String?
 
     /// The databases the connection attaches itself, which a reopen attaches again, so holding them
     /// is no reason to keep the file.
@@ -198,6 +201,7 @@ actor DuckDBConnectionActor {
         openSpec = spec
         isReleased = false
         sessionSetup = []
+        releasedSearchPath = nil
         hasOpenTransaction = false
         lastActivity = ContinuousClock.now
     }
@@ -249,6 +253,7 @@ actor DuckDBConnectionActor {
         closeHandle()
         openSpec = nil
         sessionSetup = []
+        releasedSearchPath = nil
         configuredAttachments = []
         attachmentsReadOnly = false
         baselineSettings = [:]
@@ -273,8 +278,14 @@ actor DuckDBConnectionActor {
         guard openDatabase.transferConnections.isEmpty else { return .notIdleYet }
 
         if let blocked = heldSessionState() { return blocked }
+        let searchPath: String?
+        switch searchPathReplay() {
+        case .replays(let statement): searchPath = statement
+        case .keepsFile(let blocked): return blocked
+        }
 
         closeHandle()
+        releasedSearchPath = searchPath
         isReleased = true
         Self.logger.info("Released the DuckDB file lock on \(spec.path, privacy: .private)")
         return .released
@@ -304,6 +315,9 @@ actor DuckDBConnectionActor {
         do {
             for statement in sessionSetup {
                 _ = try runSetup(statement)
+            }
+            if let releasedSearchPath {
+                _ = try runSetup(releasedSearchPath)
             }
             // The replay attaches the configured databases again, which may have changed while the file was released.
             if spec.guardsStoredSQL, let conn = connection {
@@ -416,10 +430,12 @@ actor DuckDBConnectionActor {
         return result
     }
 
+    // Returns whether the consumer stopped the read. The caller ends the stream, after any work the rows' consumer
+    // must not overtake.
     func streamQuery(
         _ query: String,
         continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation
-    ) throws {
+    ) throws -> Bool {
         try ensureOpen()
         guard let conn = connection else {
             throw DuckDBPluginError.notConnected
@@ -431,7 +447,7 @@ actor DuckDBConnectionActor {
         defer { close(&opened, on: conn) }
         let cancelled = try streamResultRows(opened, continuation: continuation)
         try finish(&opened, on: conn)
-        Self.end(continuation, cancelled: cancelled)
+        return cancelled
     }
 
     // The state check, the BEGIN, the statement and the ROLLBACK share one actor turn, so nothing lands in between.
@@ -490,20 +506,21 @@ actor DuckDBConnectionActor {
         }
     }
 
+    // Returns whether the consumer stopped the read; the caller ends the stream, as `streamQuery`'s does.
     func streamReadOnly(
         _ query: String,
         reason: DuckDBReadOnlyStatement.Reason,
         continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation
-    ) throws {
+    ) throws -> Bool {
         let conn = try readOnlyConnection()
-        try DuckDBReadOnlyStatement.run(on: conn, session: sessionTransactionState(), reason: reason) {
+        return try DuckDBReadOnlyStatement.run(on: conn, session: sessionTransactionState(), reason: reason) {
             var opened = try openResult(
                 query: query, parameters: [], connection: conn, unread: .abandon, session: .inTransaction
             )
             defer { close(&opened, on: conn) }
             let cancelled = try streamResultRows(opened, continuation: continuation)
             try finish(&opened, on: conn)
-            Self.end(continuation, cancelled: cancelled)
+            return cancelled
         }
     }
 
@@ -930,6 +947,25 @@ actor DuckDBConnectionActor {
         if counts.catalogs > 1 { return .holdsAttachedCatalogs }
         guard let settings = try? readSettings() else { return .stateUnreadable }
         return settings == baselineSettings ? nil : .holdsChangedSettings
+    }
+
+    private enum SearchPathReplay {
+        case replays(String?)
+        case keepsFile(DuckDBReleaseOutcome)
+    }
+
+    /// The statement that sets the session's `search_path` back after a reopen, read now rather than from what the
+    /// driver followed: a path set any way at all is lost with the handle. It runs once here, on the file as it is, so
+    /// a path holding an entry dropped since keeps the file instead of failing every reopen. Setting the value DuckDB
+    /// reports changes nothing when it succeeds.
+    private func searchPathReplay() -> SearchPathReplay {
+        guard let result = try? runInternalQuery(DuckDBSchemaQueries.currentPosition) else {
+            return .keepsFile(.stateUnreadable)
+        }
+        let path = result.rows.first { $0[safe: 0]?.asText == "search_path" }?[safe: 1]?.asText
+        guard let statement = DuckDBSearchPath.restoreStatement(path) else { return .replays(nil) }
+        guard (try? runSetup(statement)) != nil else { return .keepsFile(.holdsUnreplayableSearchPath) }
+        return .replays(statement)
     }
 
     private func readHeldStateCounts() throws -> (catalogs: Int, sessionObjects: Int) {
@@ -1418,16 +1454,6 @@ actor DuckDBConnectionActor {
             try finishUnreadRows(of: opened)
         }
         return cancelled
-    }
-
-    private static func end(
-        _ continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation, cancelled: Bool
-    ) {
-        if cancelled {
-            continuation.finish(throwing: CancellationError())
-        } else {
-            continuation.finish()
-        }
     }
 
     // Returns false when `body` stopped the read before the result ended.

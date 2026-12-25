@@ -14,8 +14,7 @@ import AppKit
 /// ``SourceEditor/init(_:language:configuration:state:highlightProviders:undoManager:coordinators:)`` initializer.
 ///
 /// They're very useful for updating UI that is directly related to the state of the editor, such as the current
-/// cursor position. For an example, see the ``CombineCoordinator`` class, which implements combine publishers for the
-/// messages this protocol provides.
+/// cursor position.
 ///
 /// Conforming objects can also be used to get more detailed text editing notifications by conforming to the
 /// `TextViewDelegate` (from TableProTextEngine) protocol. In that case they'll receive most text change notifications.

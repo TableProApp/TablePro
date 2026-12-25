@@ -12,6 +12,8 @@ pub(crate) enum SidebarEvent {
     /// Empty the table, or a document engine's collection, and keep it.
     TruncateTable(TableRef),
     DropTable(TableRef),
+    /// Take back the truncate or the drop of the table that waits for Save.
+    CancelCatalogChange(TableRef),
     /// A new table in this schema, or the default one.
     NewTable(Option<String>),
     NewSchema,

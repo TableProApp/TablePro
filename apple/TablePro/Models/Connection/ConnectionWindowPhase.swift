@@ -84,6 +84,8 @@ internal enum ConnectConsentKind: Equatable, Sendable {
     case envVarReferences
     case preConnectScript
     case extensions
+    // The sheet that lists several of them takes one answer for all.
+    case several
 }
 
 internal enum ConnectionUnavailableReason: Equatable, Sendable {

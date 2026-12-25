@@ -55,7 +55,7 @@ internal extension SidebarNavigator {
     var helpTag: String {
         switch self {
         case .objects: String(localized: "Show tables and views")
-        case .queries: String(localized: "Show saved queries and favorites")
+        case .queries: String(localized: "Show saved queries")
         case .history: String(localized: "Show query history")
         case .search: String(localized: "Find a value in every table")
         }

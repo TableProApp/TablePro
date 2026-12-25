@@ -16,8 +16,10 @@ internal struct AccountFeaturesPage: View {
                     AccountFeatureRow(feature: feature, gate: LicensePresentation.gate(for: feature, state: access.state))
                 }
             } footer: {
-                if let footnote = LicensePresentation.featuresFootnote(state: access.state) {
-                    Text(footnote)
+                FormFooter {
+                    if let footnote = LicensePresentation.featuresFootnote(state: access.state) {
+                        Text(footnote)
+                    }
                 }
             }
 
@@ -89,8 +91,8 @@ private struct AccountFeatureRow: View {
                     Text("Included")
                         .foregroundStyle(.secondary)
                 } icon: {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                    Image(systemName: NoticeSeverity.success.symbolName)
+                        .foregroundStyle(NoticeSeverity.success.tint)
                 }
                 .fixedSize()
             }

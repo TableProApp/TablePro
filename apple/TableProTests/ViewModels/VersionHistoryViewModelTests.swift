@@ -45,6 +45,10 @@ private actor FakeVersionHistoryProvider: VersionHistoryProvider {
         loadError = error
     }
 
+    func setContent(_ text: String?, for reference: VersionHistoryReference) {
+        contents[reference] = text
+    }
+
     func setCurrent(_ text: String) {
         contents[.current] = text
     }
@@ -235,6 +239,22 @@ struct VersionHistoryViewModelTests {
         await viewModel.loadList()
         #expect(viewModel.page.entries.isEmpty)
         #expect(viewModel.listState == .failed(VersionHistoryError.subjectNotFound.localizedDescription))
+    }
+
+    @Test("A version that could not be read is read again")
+    func failedVersionIsReadAgain() async throws {
+        let provider = makeProvider()
+        await provider.setContent(nil, for: Self.past)
+        let viewModel = makeViewModel(provider)
+        await viewModel.loadList()
+        viewModel.selection = Self.past
+        await viewModel.detailTask?.value
+        #expect(viewModel.detailState == .failed(VersionHistoryError.versionNotFound.localizedDescription))
+
+        await provider.setContent("SELECT 2\n", for: Self.past)
+        viewModel.retryDetail()
+
+        #expect(try await loadedDetail(viewModel).content == "SELECT 2\n")
     }
 
     @Test("A query tab that closed clears the list and says how to get it back")

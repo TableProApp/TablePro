@@ -195,6 +195,32 @@ struct DataGridEditingTests {
         #expect(grid.mountedEditCell(in: grid.controller.main, row: 1, displayColumn: 1) == nil)
     }
 
+    // A close reads the grid for unsaved work after it commits the open editor, which used to drop such text with a beep.
+    @Test("Text the column takes no value from is a draft a commit would lose, so it counts as unsaved work")
+    func refusedTextIsUnsavedWork() {
+        let rows = TableRows.from(
+            queryRows: [[.text("1"), .text("2023-12-01 09:00:00")]],
+            columns: ["id", "created_at"],
+            columnTypes: [.integer(rawType: "INT"), .timestamp(rawType: "TIMESTAMP")],
+            columnNullable: ["created_at": false]
+        )
+        var configuration = EditingGrid.editable
+        configuration.traits = DataGridEngineTraits(databaseType: .mysql, cellWriterSupport: .host)
+        let grid = EditingGrid(rows: rows, configuration: configuration)
+        defer { grid.tearDown() }
+        grid.controller.beginEditingCell(row: 0, displayColumn: 1)
+        #expect(!grid.model.holdsRefusedDraft)
+
+        grid.type("")
+        #expect(grid.model.holdsRefusedDraft)
+        #expect(grid.model.holdsUnstagedDraft)
+        #expect(grid.model.isEditing)
+
+        grid.type("2024-01-01 10:00:00")
+        #expect(!grid.model.holdsRefusedDraft)
+        #expect(!grid.model.holdsUnstagedDraft)
+    }
+
     @Test("Return on text the editor opened with commits nothing, even over a NULL that reads as empty")
     func unchangedTextCommitsNothing() {
         let rows = TableRows.from(
@@ -876,29 +902,6 @@ struct DataGridEditingTests {
         #expect(state.poppedOutEditor == nil)
         #expect(grid.owner.tableRows.row(withID: .existing(1))?[1] == .text("bob"))
         withExtendedLifetime(window) {}
-    }
-
-    // MARK: - SET picker (interaction 1)
-
-    @Test("Picking a SET value commits from the item itself, keeping the declared order")
-    func setPickCommitsFromTheItem() throws {
-        var committed: [String] = []
-        let menu = EnumMenuPicker.makeSetMenu(allowedValues: ["a", "b", "c"], currentCsv: "c") { committed.append($0) }
-
-        menu.performActionForItem(at: 0)
-
-        #expect(committed == ["a,c"])
-    }
-
-    @Test("Unticking the only SET value commits the empty set, and a value outside the declaration stays last")
-    func setUntickAndDrift() {
-        var committed: [String] = []
-        let menu = EnumMenuPicker.makeSetMenu(allowedValues: ["a", "b"], currentCsv: "a, zz") { committed.append($0) }
-
-        menu.performActionForItem(at: 1)
-        menu.performActionForItem(at: 0)
-
-        #expect(committed == ["a,b,zz", "zz"])
     }
 
     // MARK: - Accessibility

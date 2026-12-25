@@ -6,7 +6,7 @@
 import SwiftUI
 import TableProFFI
 
-// The reset rows of the account's keys page: a pending reset with its wait and its Cancel or Finish, the resets that
+// The reset rows of the account's keys page: a pending reset with its wait and its Stop or Finish, the resets that
 // ended, and the way to start one. Every device shows a pending reset (core ADR 0056, Reset, Proposal).
 internal struct ResetKeysSection: View {
     let model: ResetKeysModel
@@ -38,7 +38,7 @@ private struct ResetKeysRows: View {
                     ProgressView()
                         .controlSize(.small)
                         .accessibilityHidden(true)
-                    Text("Loading")
+                    Text("Loading the reset status…")
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
@@ -78,55 +78,26 @@ private struct ResetKeysRows: View {
         .sheet(item: $model.cancelsWithRecoveryKey) { request in
             ResetCancelSheet(model: model, reset: request.reset)
         }
-        .confirmationDialog(
-            activationTitle,
-            isPresented: Binding(
-                get: { model.pendingActivation != nil },
-                set: { if !$0 { model.pendingActivation = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: model.pendingActivation
-        ) { reset in
-            Button(String(localized: "Finish Reset"), role: reset.kind == .startEmpty ? .destructive : nil) {
+        .messageAlert($model.pendingActivation) { [model] reset in
+            .command(activationTitle(reset), message: activationMessage(reset), verb: String(localized: "Finish Reset")) {
                 Task { await model.activate(reset) }
             }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { reset in
-            Text(activationMessage(reset))
         }
-        .confirmationDialog(
-            String(localized: "Stop the Reset?"),
-            isPresented: Binding(
-                get: { model.pendingCancel != nil },
-                set: { if !$0 { model.pendingCancel = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: model.pendingCancel
-        ) { reset in
-            Button(String(localized: "Stop Reset"), role: .destructive) { Task { await model.cancel(reset) } }
-            Button(String(localized: "Keep Waiting"), role: .cancel) {}
-        } message: { reset in
-            Text(reset.mine
-                ? String(localized: "Your keys stay as they are, and the new recovery key you saved for this reset won't work.")
-                : String(localized: "Your keys stay as they are. The device that asked for the reset can ask again."))
+        .messageAlert($model.pendingCancel) { [model] reset in
+            .command(
+                String(localized: "Stop the Reset?"),
+                message: reset.mine
+                    ? String(localized: "Your keys stay as they are, and the new recovery key you saved for this reset won't work.")
+                    : String(localized: "Your keys stay as they are. The device that asked for the reset can ask again."),
+                verb: String(localized: "Stop Reset"),
+                cancel: String(localized: "Keep Waiting")
+            ) {
+                Task { await model.cancel(reset) }
+            }
         }
-        .alert(
-            model.failure?.title ?? "",
-            isPresented: Binding(get: { model.failure != nil }, set: { if !$0 { model.failure = nil } }),
-            presenting: model.failure
-        ) { _ in
-            Button(String(localized: "OK")) {}
-        } message: { failure in
-            Text(failure.message)
-        }
-        .alert(
-            model.teamsWaiting?.title ?? "",
-            isPresented: Binding(get: { model.teamsWaiting != nil }, set: { if !$0 { model.teamsWaiting = nil } }),
-            presenting: model.teamsWaiting
-        ) { _ in
-            Button(String(localized: "OK")) {}
-        } message: { note in
-            Text(note.message)
+        .errorAlert($model.failure) { $0.presentation }
+        .messageAlert($model.teamsWaiting) { note in
+            .acknowledgement(note.title, message: note.message)
         }
     }
 
@@ -189,23 +160,23 @@ private struct ResetKeysRows: View {
         let asked = ResetKeysModel.date(reset.takenAtUs).formatted(date: .long, time: .shortened)
         if let device = reset.proposedBy {
             return String(
-                format: String(localized: "%1$@ asked to reset your keys on %2$@. It finishes on %3$@ unless you cancel it. If you didn't ask for this, cancel it now."),
+                format: String(localized: "%1$@ asked to reset your keys on %2$@. It finishes on %3$@ unless you stop it. If you didn't ask for this, stop it now."),
                 device,
                 asked,
                 finishes
             )
         }
         return String(
-            format: String(localized: "A device asked to reset your keys on %1$@. It finishes on %2$@ unless you cancel it. If you didn't ask for this, cancel it now."),
+            format: String(localized: "A device asked to reset your keys on %1$@. It finishes on %2$@ unless you stop it. If you didn't ask for this, stop it now."),
             asked,
             finishes
         )
     }
 
-    private var activationTitle: String {
-        model.pendingActivation?.kind == .startEmpty
-            ? String(localized: "Finish the reset and start empty?")
-            : String(localized: "Finish the reset?")
+    private func activationTitle(_ reset: PendingResetInfo) -> String {
+        reset.kind == .startEmpty
+            ? String(localized: "Finish the Reset and Start Empty?")
+            : String(localized: "Finish the Reset?")
     }
 
     private func activationMessage(_ reset: PendingResetInfo) -> String {

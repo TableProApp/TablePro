@@ -303,6 +303,16 @@ internal final class LibSSH2SharedSession: SSHSharedTransport, @unchecked Sendab
         performTeardown(notifying: false)
     }
 
+    // The server the session ends at, the last hop of a jump chain, as the user names it.
+    var shellDestination: String {
+        let target = dialedRoute.target
+        return "\(target.username)@\(target.alias.isEmpty ? target.host : target.alias)"
+    }
+
+    func makeShell() -> LibSSH2Shell? {
+        LibSSH2Shell(session: self, destination: shellDestination)
+    }
+
     func admitShell() -> Bool {
         state.withLock { state -> Bool in
             guard state.admitting, !state.closesAfterShells else { return false }

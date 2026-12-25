@@ -85,18 +85,27 @@ struct TableQueryBuilder {
         unloadedValues: UnloadedValuePlan? = nil,
         limit: Int = 200,
         offset: Int = 0,
-        window: Bool = true
+        window: Bool = true,
+        browse: UUID? = nil
     ) -> String {
         if window, let pluginDriver {
             let targetColumns = selectColumns ?? columns
             let sortCols = SortColumnResolver.resolvedIndices(
                 for: sortState, displayColumns: columns, targetColumns: targetColumns
             )
-            if let result = pluginDriver.buildBrowseQuery(
-                table: tableName, schema: schemaName, sortColumns: sortCols,
-                columns: targetColumns, limit: limit, offset: offset
-            ) {
-                return result
+            let built = if let browse {
+                pluginDriver.buildBrowseQuery(
+                    table: tableName, schema: schemaName, sortColumns: sortCols,
+                    columns: targetColumns, limit: limit, offset: offset, browse: browse
+                )
+            } else {
+                pluginDriver.buildBrowseQuery(
+                    table: tableName, schema: schemaName, sortColumns: sortCols,
+                    columns: targetColumns, limit: limit, offset: offset
+                )
+            }
+            if let built {
+                return built
             }
         }
 
@@ -297,10 +306,10 @@ struct TableQueryBuilder {
         offset: Int = 0,
         window: Bool = true
     ) -> String? {
-        // A driver that writes its own SQL takes a raw condition as given, so the boundary check the
-        // host's generator applies has to run before the driver is asked.
+        // A driver that writes its own SQL takes a raw condition as given and may write a regex as something else, so
+        // what the host's generator refuses is refused before the driver is asked.
         if dialect != nil, filters.contains(where: {
-            $0.isEnabled && FilterSQLGenerator.refusesRawCondition($0, databaseType: databaseType)
+            $0.isEnabled && FilterSQLGenerator.refuses($0, databaseType: databaseType)
         }) {
             return nil
         }

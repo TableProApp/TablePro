@@ -30,6 +30,7 @@ internal final class ResultComparisonGridModel: ObservableObject {
 
     private static var configuration: DataGridConfiguration {
         var configuration = DataGridConfiguration()
+        configuration.accessibilityLabel = String(localized: "Compare Results")
         configuration.showRowNumbers = false
         configuration.supportsValueFilter = false
         configuration.supportsColumnSort = false

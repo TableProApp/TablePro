@@ -94,6 +94,12 @@ final class RedisPluginConnection: RedisCommandChannel, @unchecked Sendable {
         return _isConnected
     }
 
+    var holdsOpenBlock: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return _footprint.hasOpenBlock
+    }
+
     private var isShuttingDown: Bool {
         get {
             stateLock.lock()

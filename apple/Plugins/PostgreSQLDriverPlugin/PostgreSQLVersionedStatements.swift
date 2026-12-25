@@ -6,6 +6,7 @@
 import Foundation
 import TableProPluginKit
 import TableProPostgreSQLCore
+import TableProSQLGrammar
 
 nonisolated internal struct PostgreSQLSessionFacts: Sendable, Equatable {
     static let probeQuery = "SELECT pg_catalog.current_database(), pg_catalog.current_setting('server_version_num')"
@@ -140,6 +141,11 @@ nonisolated internal enum PostgreSQLVersionedStatements {
         case .renameCheckConstraint:
             guard !capabilities.hasRenameConstraint else { return nil }
             return String(localized: "Renaming a check constraint needs PostgreSQL 9.2 or later.")
+        case .modifyColumn(let old, let new):
+            return identityRemovalRefusal(old: old, new: new)
+                ?? identityAdditionRefusal(old: old, new: new, capabilities: capabilities)
+                ?? autoIncrementRefusal(old: old, new: new, capabilities: capabilities)
+                ?? generationChangeRefusal(old: old, new: new, capabilities: capabilities)
         @unknown default:
             return nil
         }
@@ -149,6 +155,103 @@ nonisolated internal enum PostgreSQLVersionedStatements {
         let operations = definition.columns.map(PluginSchemaOperation.addColumn)
             + definition.indexes.map(PluginSchemaOperation.addIndex)
         return operations.lazy.compactMap { refusal(for: $0, capabilities: capabilities) }.first
+    }
+
+    // DROP IDENTITY drops the identity's sequence, which a default written as the serial it was reads by name.
+    static func identityRemovalRefusal(old: PluginColumnDefinition, new: PluginColumnDefinition) -> String? {
+        guard PostgreSQLColumnClauses.identityRemoval(old: old, new: new) != nil,
+              let newDefault = PostgreSQLColumnClauses.defaultExpression(for: new),
+              callsNextval(newDefault)
+        else { return nil }
+        return String(
+            format: String(localized: """
+                Column %@ would lose its identity, which drops the identity's sequence, while its new default reads a \
+                sequence. Change it in SQL instead.
+                """),
+            new.name
+        )
+    }
+
+    // A call is the name `nextval`, bare, quoted or schema-qualified, followed by `(` past any comment. The word in a
+    // literal, or inside a longer name, reads no sequence. A quoted name is case-sensitive, so only `"nextval"` counts.
+    // Every reading of the backslash setting is tried, since the refusal is the safe answer when one finds a call.
+    static func callsNextval(_ expression: String) -> Bool {
+        SQLLexicalReadings.resolve(databaseTypeId: "PostgreSQL", declared: nil, session: nil).all.contains { grammar in
+            callsNextval(expression as NSString, grammar: grammar)
+        }
+    }
+
+    private static func callsNextval(_ expression: NSString, grammar: SQLLexicalGrammar) -> Bool {
+        var remaining = expression
+        while remaining.length > 0 {
+            var cursor = SQLTokenCursor(remaining, grammar: grammar)
+            while let token = cursor.next() {
+                guard token == .quotedIdentifier("nextval") || namesNextval(token) else { continue }
+                if cursor.peek()?.isSymbol(SQLTokenCursor.openParen) == true { return true }
+            }
+            // The cursor stops at a top-level `;`, which ends no default, so the text past it is read on its own.
+            guard cursor.location < remaining.length else { return false }
+            remaining = remaining.substring(from: cursor.location + 1) as NSString
+        }
+        return false
+    }
+
+    // The cursor keeps a prefix operator such as `@` on the word after it, which PostgreSQL reads as a call still.
+    private static func namesNextval(_ token: SQLTokenCursor.Token) -> Bool {
+        guard case .word(let word) = token, word.hasSuffix("NEXTVAL") else { return false }
+        return word.utf16.dropLast(7).allSatisfy { !SqlDollarQuote.isIdentifierContinuation($0) }
+    }
+
+    // A server before 10, or one whose version was not read, holds no identity column, and the modify would still
+    // drop the serial's default.
+    static func identityAdditionRefusal(
+        old: PluginColumnDefinition,
+        new: PluginColumnDefinition,
+        capabilities: PostgreSQLCapabilities
+    ) -> String? {
+        guard !capabilities.hasIdentityColumns,
+              PostgreSQLColumnClauses.identityKind(of: old) == nil,
+              PostgreSQLColumnClauses.identityChange(old: old, new: new) != nil
+        else { return nil }
+        return String(
+            format: String(localized: "Column %@ would become an identity column, which needs PostgreSQL 10 or later."),
+            new.name
+        )
+    }
+
+    // A column counts by itself as an identity, or through a default that reads a sequence. With neither, no statement
+    // carries the change, and the ones for the rest of the edit would drop a serial's default.
+    static func autoIncrementRefusal(
+        old: PluginColumnDefinition,
+        new: PluginColumnDefinition,
+        capabilities: PostgreSQLCapabilities
+    ) -> String? {
+        guard new.autoIncrement, !old.autoIncrement,
+              PostgreSQLColumnClauses.identityKind(of: new, hasIdentityColumns: capabilities.hasIdentityColumns) == nil,
+              PostgreSQLColumnClauses.defaultExpression(for: new).map(callsNextval) != true
+        else { return nil }
+        return String(
+            format: String(localized: "Auto Increment on %@ cannot be changed, because the column already exists."),
+            old.name
+        )
+    }
+
+    static func generationChangeRefusal(
+        old: PluginColumnDefinition,
+        new: PluginColumnDefinition,
+        capabilities: PostgreSQLCapabilities
+    ) -> String? {
+        let oldExpression = old.generationExpression?.nilIfEmpty
+        let newExpression = new.generationExpression?.nilIfEmpty
+        guard oldExpression != newExpression || old.generationKind != new.generationKind else { return nil }
+        guard oldExpression != nil, newExpression != nil, old.generationKind == new.generationKind else {
+            return String(
+                format: String(localized: "How %@ is calculated cannot be changed, because the column already exists."),
+                old.name
+            )
+        }
+        guard !capabilities.hasSetGeneratedExpression else { return nil }
+        return String(localized: "Changing the expression of a generated column needs PostgreSQL 17 or later.")
     }
 
     static func columnRefusal(_ column: PluginColumnDefinition, capabilities: PostgreSQLCapabilities) -> String? {

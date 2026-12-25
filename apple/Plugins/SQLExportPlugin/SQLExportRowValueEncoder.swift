@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProMSSQLCore
 import TableProPluginKit
 
 /// Renders one row of a result as the `(v1, v2, v3)` tuple an `INSERT` carries.
@@ -48,6 +49,11 @@ nonisolated internal struct SQLExportRowValueEncoder {
     }
 
     private let bareText: [BareText]
+    // SQL Server gives one VALUES list one type, so 0x00FF beside N'a' in a sql_variant column restores as nvarchar. A
+    // literal cast to sql_variant keeps its own base type, and sql_variant outranks every type it holds.
+    private let castsToVariant: [Bool]
+    // Where each sql_variant value's base type is in the row, by the value's own position. Empty on every other engine.
+    private let variantTypePositions: [Int: Int]
     private let databaseTypeId: String
     private let stringLiteralPrefix: String
     private let escapeStringLiteral: (String) -> String
@@ -57,10 +63,14 @@ nonisolated internal struct SQLExportRowValueEncoder {
         columnTypeNames: [String],
         excludedColumnNames: Set<[UInt8]>,
         databaseTypeId: String,
+        variantTypes: SQLExportVariantTypes = .none,
         escapeStringLiteral: @escaping (String) -> String
     ) {
+        let typePositions = variantTypes.positions(in: columns)
+        variantTypePositions = typePositions
+        let added = Set(typePositions.values)
         includedColumnIndices = columns.enumerated().compactMap { index, name in
-            excludedColumnNames.contains(PluginExportSpelling.key(name)) ? nil : index
+            added.contains(index) || excludedColumnNames.contains(PluginExportSpelling.key(name)) ? nil : index
         }
         let readsBitAsNumber = SqlDialect.from(databaseTypeId: databaseTypeId) == .mysql
         bareText = includedColumnIndices.map { index in
@@ -68,6 +78,10 @@ nonisolated internal struct SQLExportRowValueEncoder {
             if PluginExportUtilities.isNumericColumnType(columnTypeNames[index]) { return .number }
             if readsBitAsNumber, Self.isBitType(columnTypeNames[index]) { return .unsignedInteger }
             return .never
+        }
+        let isSQLServer = databaseTypeId == "SQL Server"
+        castsToVariant = includedColumnIndices.map { index in
+            isSQLServer && index < columnTypeNames.count && MSSQLVariantValue.isVariant(typeName: columnTypeNames[index])
         }
         self.databaseTypeId = databaseTypeId
         // SQL Server reads '...' in the database's code page, so 日本 in an nvarchar restored as ??, and db-lib
@@ -105,6 +119,13 @@ nonisolated internal struct SQLExportRowValueEncoder {
                 line += "NULL"
                 continue
             }
+            let castsToVariant = castsToVariant[position] && !row[columnIndex].isNull
+            if castsToVariant { line += "CAST(" }
+            if castsToVariant, let literal = baseTypeLiteral(at: columnIndex, of: row) {
+                line += literal
+                line += " AS SQL_VARIANT)"
+                continue
+            }
             switch row[columnIndex] {
             case .null:
                 line += "NULL"
@@ -124,9 +145,26 @@ nonisolated internal struct SQLExportRowValueEncoder {
                     line += "'"
                 }
             }
+            if castsToVariant { line += " AS SQL_VARIANT)" }
         }
         line += ")"
         return line
+    }
+
+    // Nil when the type did not arrive, or does not hold the value whole.
+    private func baseTypeLiteral(at columnIndex: Int, of row: [PluginCellValue]) -> String? {
+        guard let typeIndex = variantTypePositions[columnIndex], typeIndex < row.count,
+              let properties = row[typeIndex].asText, let type = MSSQLVariantType(properties: properties) else { return nil }
+        switch row[columnIndex] {
+        case .null:
+            return nil
+        case .text(let text):
+            return type.literal(for: text)
+        case .bytes(let data):
+            return type.literal(
+                forBytes: SQLExportBinaryLiteral.render(data, databaseTypeId: databaseTypeId), count: data.count
+            )
+        }
     }
 
     private static func estimatedLength(of row: [PluginCellValue], columns: [Int]) -> Int {

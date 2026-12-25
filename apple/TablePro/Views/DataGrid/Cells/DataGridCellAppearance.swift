@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import TableProTextEngine
 
 // Every decision about one cell's look, kept apart from drawing so it is testable without a view.
 @MainActor
@@ -41,7 +42,7 @@ struct DataGridCellAppearance: Equatable {
         // A pending SQL expression is a value the server fills in on save, as a pending DEFAULT is, and shows its SQL.
         case .none where state.visualState.isExpression(columnIndex: state.columnIndex), .defaultMarker:
             font = palette.mediumFont
-            baseColor = deletedTextColor ?? .systemBlue
+            baseColor = deletedTextColor ?? NativeThemeColors.blueText
         case .none:
             font = palette.regularFont
             baseColor = deletedTextColor ?? textTone ?? valueTextColor(
@@ -81,9 +82,9 @@ struct DataGridCellAppearance: Equatable {
         }
 
         let accessory = DataGridCellAccessory.visible(for: kind, isEditable: state.isEditable, rawValue: content.rawValue)
-        // The editor's orange, except over a fill of the cell's own, where it takes the text's color.
+        // The editor's mark color, except over a fill of the cell's own, where it takes the text's color.
         let specialCharacterColor: NSColor? = revealsInvisibleCharacters && content.placeholder == nil && kind != .checkbox
-            ? (findTint != nil || onEmphasizedSelection ? textColor : .systemOrange)
+            ? (findTint != nil || onEmphasizedSelection ? textColor : SpecialCharacterStyle.markColor)
             : nil
         let accessoryRole = DataGridCellAccessoryGlyph.Role(
             accessory: accessory,

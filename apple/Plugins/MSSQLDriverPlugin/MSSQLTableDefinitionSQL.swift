@@ -77,8 +77,23 @@ nonisolated enum MSSQLTableDefinitionSQL {
         case "VIEW": kind = "VIEW"
         default: return nil
         }
-        let target = descriptionTarget(schema: schema, kind: kind, object: object, column: nil)
-        let exists = "IF EXISTS (SELECT 1 FROM \(descriptionSource(schema: schema, kind: kind, object: object)))"
+        return commentStatement(schema: schema, kind: kind, object: object, column: nil, comment: comment)
+    }
+
+    static func columnCommentStatement(schema: String, table: String, column: String, comment: String?) -> String {
+        commentStatement(schema: schema, kind: "TABLE", object: table, column: column, comment: comment)
+    }
+
+    private static func commentStatement(
+        schema: String,
+        kind: String,
+        object: String,
+        column: String?,
+        comment: String?
+    ) -> String {
+        let target = descriptionTarget(schema: schema, kind: kind, object: object, column: column)
+        let source = descriptionSource(schema: schema, kind: kind, object: object, column: column)
+        let exists = "IF EXISTS (SELECT 1 FROM \(source))"
         guard let comment, !comment.isEmpty else {
             return "\(exists)\n    EXEC sys.sp_dropextendedproperty @name = N'MS_Description', \(target)"
         }
@@ -99,13 +114,14 @@ nonisolated enum MSSQLTableDefinitionSQL {
     }
 
     static func descriptionQuery(schema: String, objectKind: String, object: String) -> String {
-        let source = descriptionSource(schema: schema, kind: objectKind, object: object)
+        let source = descriptionSource(schema: schema, kind: objectKind, object: object, column: nil)
         return "SELECT CAST(value AS NVARCHAR(MAX)) FROM \(source)"
     }
 
-    private static func descriptionSource(schema: String, kind: String, object: String) -> String {
-        "sys.fn_listextendedproperty(N'MS_Description', N'SCHEMA', \(MSSQLStringLiteral.quoted(schema)), "
-            + "N'\(kind)', \(MSSQLStringLiteral.quoted(object)), NULL, NULL)"
+    private static func descriptionSource(schema: String, kind: String, object: String, column: String?) -> String {
+        let level2 = column.map { "N'COLUMN', \(MSSQLStringLiteral.quoted($0))" } ?? "NULL, NULL"
+        return "sys.fn_listextendedproperty(N'MS_Description', N'SCHEMA', \(MSSQLStringLiteral.quoted(schema)), "
+            + "N'\(kind)', \(MSSQLStringLiteral.quoted(object)), \(level2))"
     }
 
     private static func descriptionTarget(schema: String, kind: String, object: String, column: String?) -> String {
@@ -128,6 +144,11 @@ nonisolated enum MSSQLTableDefinitionSQL {
 
     // Nil when `refusal(for:)` names a reason. `inlinePrimaryKey` is written after the table's only key column.
     static func columnDefinition(_ column: PluginColumnDefinition, inlinePrimaryKey: String?) -> String? {
+        let key = column.isPrimaryKey ? inlinePrimaryKey.map { " \($0)" } ?? "" : ""
+        if let computed = computed(column) {
+            guard let clause = try? computed.clause(column: column.name, isNullable: column.isNullable) else { return nil }
+            return "\(quoteIdentifier(column.name)) \(clause)\(key)"
+        }
         guard MSSQLDefinitionText.isColumnType(column.dataType) else { return nil }
         var definition = "\(quoteIdentifier(column.name)) \(column.dataType)"
         if let identity = identity(of: column) {
@@ -139,10 +160,75 @@ nonisolated enum MSSQLTableDefinitionSQL {
             guard let expression = MSSQLDefinitionText.expression(defaultValue) else { return nil }
             definition += " DEFAULT \(expression)"
         }
-        if let inlinePrimaryKey, column.isPrimaryKey {
-            definition += " \(inlinePrimaryKey)"
+        return definition + key
+    }
+
+    // MARK: - Computed columns
+
+    static func computed(_ column: PluginColumnDefinition) -> MSSQLComputedColumn? {
+        guard column.generationKind != nil || column.generationExpression != nil else { return nil }
+        return MSSQLComputedColumn(
+            expression: column.generationExpression, isPersisted: column.generationKind == .stored
+        )
+    }
+
+    static func computedChangeRefusal(
+        from old: PluginColumnDefinition,
+        to new: PluginColumnDefinition
+    ) -> MSSQLDefinitionRefusal? {
+        let oldComputed = computed(old)
+        let newComputed = computed(new)
+        // NOT NULL goes with PERSISTED, so dropping one drops the other and the formula decides again.
+        let dropsPersisted = oldComputed?.isPersisted == true && newComputed?.isPersisted == false
+        return MSSQLComputedColumn.changeRefusal(
+            column: old.name,
+            from: oldComputed,
+            to: newComputed,
+            changesName: old.name != new.name,
+            changesDefinition: old.dataType != new.dataType
+                || old.defaultValue != new.defaultValue
+                || (old.isNullable != new.isNullable && !dropsPersisted)
+                || columnAlteration(from: old, to: new).changesCollation
+        )
+    }
+
+    // Nil when `computedChangeRefusal(from:to:)` names a reason, or there is nothing to write.
+    static func modifyComputedColumn(
+        from old: PluginColumnDefinition,
+        to new: PluginColumnDefinition,
+        table: String,
+        schema: String
+    ) -> String? {
+        guard computedChangeRefusal(from: old, to: new) == nil,
+              let oldComputed = computed(old), let newComputed = computed(new)
+        else { return nil }
+        var statements: [String] = []
+        if oldComputed.isPersisted != newComputed.isPersisted {
+            statements.append(MSSQLComputedColumn.persistedStatement(
+                qualifiedTable: qualifiedTable(table, schema: schema),
+                column: new.name,
+                isPersisted: newComputed.isPersisted
+            ))
         }
-        return definition
+        if (old.comment ?? "") != (new.comment ?? "") {
+            statements.append(columnCommentStatement(
+                schema: schema, table: table, column: new.name, comment: new.comment
+            ))
+        }
+        return statements.isEmpty ? nil : statements.joined(separator: ";\n")
+    }
+
+    // ALTER COLUMN also runs when only the collation changes, since it is the one statement that sets it.
+    static func columnAlteration(
+        from old: PluginColumnDefinition,
+        to new: PluginColumnDefinition
+    ) -> (writesType: Bool, changesCollation: Bool, collation: String?) {
+        let collation = MSSQLSchemaQueries.alterColumnCollation(
+            type: new.dataType, collation: new.collation, previous: old.collation
+        )
+        let changesCollation = collation.map { $0 != old.collation } ?? false
+        let writesType = old.dataType != new.dataType || old.isNullable != new.isNullable || changesCollation
+        return (writesType, changesCollation, collation)
     }
 
     // A column the user just added states no seed or increment.
@@ -158,6 +244,14 @@ nonisolated enum MSSQLTableDefinitionSQL {
         writesIdentity: Bool = true,
         collation: String? = nil
     ) -> String? {
+        if let computed = computed(column) {
+            do {
+                _ = try computed.clause(column: column.name, isNullable: column.isNullable)
+                return nil
+            } catch {
+                return error.localizedDescription
+            }
+        }
         if writesType, !MSSQLDefinitionText.isColumnType(column.dataType) {
             return MSSQLDefinitionRefusal.columnType(column.name, column.dataType).reason
         }

@@ -288,6 +288,59 @@ struct LibraryOutlineBuilderTests {
         #expect(!matches("prod acme.io x"))
     }
 
+    @Test("Words nothing contains are read as abbreviations of names, engines and tags", arguments: [
+        ("fw", ["firewall"]),
+        ("pdb", ["Production DB"]),
+        ("prdn", ["Production DB"]),
+        ("pg", ["Production DB"]),
+        ("ch", ["analytics"]),
+        ("clients pdb", ["Production DB"]),
+        ("rw", []),
+        ("bdp", []),
+        ("cts", []),
+        ("dbx", []),
+        ("rpt", [])
+    ])
+    func abbreviations(text: String, expected: [String]) {
+        let clients = FixtureGroup(name: "Clients")
+        let connections = [
+            FixtureConnection(name: "firewall", libraryTypeName: "SQLite"),
+            FixtureConnection(
+                name: "Production DB", host: "db.example.com", username: "reporting", libraryTypeName: "PostgreSQL",
+                groupId: clients.id
+            ),
+            FixtureConnection(name: "analytics", libraryTypeName: "ClickHouse")
+        ]
+        let names = Dictionary(uniqueKeysWithValues: connections.map { ($0.id, $0.name) })
+
+        let outline = LibraryOutlineBuilder.build(request(
+            connections: connections, groups: [clients], query: LibraryQuery(text: text)
+        ))
+
+        #expect(outline.connectionIdsInDisplayOrder.compactMap { names[$0] } == expected)
+    }
+
+    @Test("An abbreviation gives way to a row that contains the text, whichever section holds it")
+    func containedTextWins() {
+        let analytics = FixtureConnection(name: "Prod Analytics")
+        let payments = FixtureConnection(name: "payments-dev")
+        let shared = LibraryExternalEntry(
+            id: UUID(), name: "Shared payroll", host: "", database: "", username: "", typeName: "MySQL"
+        )
+        func ids(_ connections: [FixtureConnection], external: [LibraryExternalEntry] = []) -> [UUID] {
+            let outline = LibraryOutlineBuilder.build(request(
+                connections: connections,
+                query: LibraryQuery(text: "pay"),
+                externalSections: [LibraryExternalSection(kind: .teamLibrary, entries: external)]
+            ))
+            return outline.sections.flatMap { outline.connectionIds(in: $0.kind) }
+        }
+
+        #expect(ids([analytics, payments]) == [payments.id])
+        #expect(ids([analytics], external: [shared]) == [shared.id])
+        #expect(ids([analytics]) == [analytics.id])
+    }
+
     @Test("Tag tokens match any or all and combine with text")
     func tagTokens() {
         let prod = FixtureTag(name: "prod")

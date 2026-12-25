@@ -20,6 +20,7 @@ struct AdvancedExtensionRows: View {
                 entries: model.rows,
                 selection: $selection,
                 identifier: "connection-extensions",
+                accessibilityLabel: String(localized: "Extensions"),
                 addHelp: String(localized: "Add Extension…"),
                 removeHelp: String(localized: "Remove the selected extensions"),
                 onAdd: { Task { await add() } },

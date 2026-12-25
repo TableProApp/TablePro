@@ -7,7 +7,7 @@ import TableProPluginKit
 internal enum ResultJsonSerializer {
     internal struct Output {
         let json: String
-        // Rows in the document, which stops at `JsonRowConverter.maxRows`.
+        // Rows in the document, which stops at the caller's `maxRows`.
         let rowCount: Int
         // Counted here, so the disclosure never names a row that was not in the document to begin with.
         let skippedDeletedCount: Int
@@ -24,6 +24,7 @@ internal enum ResultJsonSerializer {
         deletedRowIDs: Set<RowID> = [],
         defaultedCells: [RowID: Set<Int>] = [:],
         columns projection: VisibleColumnProjection,
+        maxRows: Int = .max,
         isCancelled: () -> Bool = { false }
     ) -> Output {
         let read = DisplayedResultReader.read(
@@ -35,10 +36,11 @@ internal enum ResultJsonSerializer {
             columns: projection
         )
 
+        let rows = read.rows.count > maxRows ? Array(read.rows.prefix(maxRows)) : read.rows
         let converter = JsonRowConverter(columns: read.columns, columnTypes: read.columnTypes)
         return Output(
-            json: converter.generateJson(rows: read.rows, isCancelled: isCancelled),
-            rowCount: min(read.rows.count, JsonRowConverter.maxRows),
+            json: converter.generateJson(rows: rows, isCancelled: isCancelled),
+            rowCount: rows.count,
             skippedDeletedCount: read.skippedDeletedCount,
             isIndented: !read.columns.isEmpty && !read.columnTypes.contains { $0.isJsonType }
         )

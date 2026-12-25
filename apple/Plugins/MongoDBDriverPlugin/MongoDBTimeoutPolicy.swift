@@ -7,16 +7,15 @@ import Foundation
 
 nonisolated struct MongoDBConnectTimeout: Equatable, Sendable {
     static let defaultMilliseconds = 10_000
-    static let maximumMilliseconds = 3_600_000
 
     let milliseconds: Int32
 
     init(additionalFields: [String: String]) {
-        milliseconds = Int32(Self.resolve(additionalFields: additionalFields))
+        milliseconds = Int32(PluginConnectTimeout.milliseconds(in: additionalFields, default: Self.defaultMilliseconds))
     }
 
     init(milliseconds: Int) {
-        self.milliseconds = Int32(min(max(milliseconds, 1), Self.maximumMilliseconds))
+        self.milliseconds = Int32(PluginConnectTimeout.clamped(milliseconds))
     }
 
     var uriOptions: [MongoDBURIOption] {
@@ -24,23 +23,6 @@ nonisolated struct MongoDBConnectTimeout: Equatable, Sendable {
             MongoDBURIOption(key: "connectTimeoutMS", value: String(milliseconds)),
             MongoDBURIOption(key: "serverSelectionTimeoutMS", value: String(milliseconds))
         ]
-    }
-
-    private static func resolve(additionalFields: [String: String]) -> Int {
-        if let rawMilliseconds = additionalFields["connectTimeoutMilliseconds"],
-           let parsedMilliseconds = Int64(rawMilliseconds.trimmingCharacters(in: .whitespaces)) {
-            return clamp(parsedMilliseconds)
-        }
-        if let rawSeconds = additionalFields["connectTimeoutSeconds"],
-           let parsedSeconds = Int64(rawSeconds.trimmingCharacters(in: .whitespaces)) {
-            let multiplied = parsedSeconds.multipliedReportingOverflow(by: 1_000)
-            return clamp(multiplied.overflow ? Int64.max : multiplied.partialValue)
-        }
-        return defaultMilliseconds
-    }
-
-    private static func clamp(_ milliseconds: Int64) -> Int {
-        Int(min(max(milliseconds, 1), Int64(maximumMilliseconds)))
     }
 }
 

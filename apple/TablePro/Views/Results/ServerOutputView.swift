@@ -25,7 +25,7 @@ struct ServerOutputView: View {
                     .monospacedDigit()
                 Spacer()
                 Button(String(localized: "Copy Output"), systemImage: "doc.on.doc", action: copyOutput)
-                    .labelStyle(.iconOnly)
+                    .labelStyle(.iconControl)
                     .buttonStyle(.borderless)
                     .help(String(localized: "Copy Output"))
             }

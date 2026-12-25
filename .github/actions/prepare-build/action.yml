@@ -1,5 +1,5 @@
 name: Prepare build
-description: Installs XcodeGen, downloads the static libraries, builds the shared core, generates apple/TablePro.xcodeproj and restores the Swift package checkouts.
+description: Installs XcodeGen, downloads the static libraries, builds the shared core, and generates apple/TablePro.xcodeproj.
 
 inputs:
   core-arch:
@@ -10,14 +10,6 @@ inputs:
     description: false builds the core without the shipped fat LTO (build-core.sh --no-lto), for a job that only tests the build.
     required: false
     default: "true"
-
-outputs:
-  cache-hit:
-    description: The restore step's cache-hit output.
-    value: ${{ steps.spm.outputs.cache-hit }}
-  cache-primary-key:
-    description: The restore step's cache-primary-key output.
-    value: ${{ steps.spm.outputs.cache-primary-key }}
 
 runs:
   using: composite
@@ -69,12 +61,3 @@ runs:
     - name: Generate the Xcode project
       shell: bash
       run: apple/scripts/generate-project.sh macos
-
-    # macos-tests.yml saves this cache.
-    - name: Restore Swift package checkouts
-      id: spm
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.spm-cache
-        key: spm-${{ runner.os }}-${{ hashFiles('apple/TablePro.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-        restore-keys: spm-${{ runner.os }}-

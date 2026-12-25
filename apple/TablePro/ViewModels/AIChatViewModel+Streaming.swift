@@ -108,12 +108,29 @@ extension AIChatViewModel {
             errorFix = .openSettings
             return
         }
+        guard !questionNeedsAnotherModel(before: messages.endIndex) else {
+            errorMessage = Self.imagesNotReadable
+            errorFix = nil
+            return
+        }
 
+        clearError()
         beginStreamingTurn(
             resolved: resolved,
             settings: settings,
             includeWalkthroughDirective: pendingWalkthroughBeforeSQL != nil
         )
+    }
+
+    // The question being answered keeps its picture: a provider that refuses it says so, while a missing one goes
+    // unnoticed.
+    nonisolated static func withholdingEarlierImages(_ turns: [ChatTurnWire]) -> [ChatTurnWire] {
+        let question = turns.lastIndex { turn in
+            turn.role == .user && !turn.blocks.contains { if case .toolResult = $0.kind { true } else { false } }
+        }
+        return turns.enumerated().map { index, turn in
+            index == question ? turn : turn.withoutImages
+        }
     }
 
     private func beginStreamingTurn(
@@ -133,6 +150,7 @@ extension AIChatViewModel {
         streamingState = .streaming(assistantID: assistantID)
 
         let question = Self.schemaQuestion(in: messages, override: schemaQuestionOverride)
+        let takesImages = Self.acceptsImages(config: resolved.config, model: resolved.model, catalog: .shared)
         prepTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             if settings.includeSchema {
@@ -146,6 +164,9 @@ extension AIChatViewModel {
             for turn in priorTurns {
                 if Task.isCancelled { return }
                 chatMessages.append(await self.resolveTurnForWire(turn))
+            }
+            if !takesImages {
+                chatMessages = Self.withholdingEarlierImages(chatMessages)
             }
             if Task.isCancelled { return }
             let promptContext: PromptContext? = await MainActor.run {

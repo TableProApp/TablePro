@@ -1,65 +1,60 @@
-use std::collections::HashMap;
-use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
-use secrecy::{ExposeSecret as _, SecretString};
-use tablepro_cloud_api::{Bearer, StepUpChallenge, answer_error, http_client, v2};
+use chrono::{TimeDelta, Utc};
+use secrecy::SecretString;
+use tablepro_cloud_api::{Bearer, http_client, v2};
 use tokio::sync::{Mutex, broadcast, watch};
 use tokio::time::Instant;
 
 use crate::account_error::AccountError;
 use crate::account_file::{self, AccountFile};
-use crate::account_settings::{AccountSettings, Redirect};
+use crate::account_settings::AccountSettings;
 use crate::account_status::{AccountStatus, EntitlementProblem, SignedIn};
-use crate::browser::{BrowserLauncher, WebAuthenticationError, WebAuthenticator};
-use crate::entitlement::{Entitlement, EntitlementError};
-use crate::license::{License, LicenseError};
-use crate::loopback::{ExpectedIssuer, Loopback, callback};
+use crate::browser::{BrowserLauncher, WebAuthenticator};
+use crate::entitlement::Entitlement;
+use crate::license::License;
 use crate::machine_id::MachineId;
-use crate::oauth::{OAuth, Tokens};
+use crate::oauth::Tokens;
 use crate::policy::ManagedPolicy;
-use crate::profile::{Device, Profile};
 use crate::server::{ServerError, ServerInfo, ServerSettings};
 use crate::sign_in_method::SignInMethod;
 use crate::token_vault::{RefreshTokenVault, RefreshTokenVaults, SingleVault};
 
 #[cfg(test)]
 mod company_tests;
+mod device_calls;
+mod entitlement_calls;
 #[cfg(test)]
 mod install_tests;
 #[cfg(test)]
 mod mac_tests;
 mod plan_calls;
+mod refresh;
+mod restore;
 mod server_calls;
 mod server_state;
+mod session;
 mod share_calls;
+mod sign_in;
 mod step_up;
 #[cfg(test)]
 mod step_up_tests;
 mod team_calls;
 
 pub(crate) use server_state::{Licensed, Server, Trust};
+use session::{Call, Session};
+use sign_in::{SIGN_OUT_BACKLOG, new_session_id};
 
-// The server forgets an unanswered sign-in after 10 minutes.
-const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const ACCESS_TOKEN_MARGIN: TimeDelta = TimeDelta::seconds(60);
-// `POST /v2/devices`' refusal of a sign-in bound to another row than the one it would register (core ADR 0097).
-const SIGN_IN_ELSEWHERE: &str = "sign_in_elsewhere";
+
 // An `expires_in` past this is read as this: the wall clock cannot hold some values a server can send.
 const ACCESS_TOKEN_CAP: Duration = Duration::from_secs(24 * 60 * 60);
+
 pub const REFRESH_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+
 pub const RETRY_INTERVAL: Duration = Duration::from_secs(60 * 60);
-// How soon after a wake a refresh that came due during the sleep runs.
-const WALL_CLOCK_CHECK: Duration = Duration::from_secs(5 * 60);
-const FIELD_CHARACTERS: usize = 100;
-const DEVICE_PAGE: NonZeroU64 = NonZeroU64::MIN.saturating_add(199);
-// A server that keeps answering with a cursor cannot hold the session forever.
-const DEVICE_PAGES: usize = 10;
-// Only a sign-out that comes while one is read is held for the reader.
-const SIGN_OUT_BACKLOG: usize = 16;
 
 // Every operation holds the session, so a token refresh is single-flight.
 #[derive(Clone)]
@@ -144,103 +139,6 @@ struct Inner {
     // The sign-in as the last published status had it, read without the session's lock, which a call to an
     // unreachable server can hold for as long as it waits.
     signed_in_as: std::sync::Mutex<Option<SignedInAs>>,
-}
-
-#[derive(Default)]
-struct Session {
-    refresh: Option<SecretString>,
-    // On the wall clock: Instant stops while the machine sleeps, so a token would outlive its expiry.
-    access: Option<(SecretString, DateTime<Utc>)>,
-    device_id: Option<String>,
-    // The account the sign-in is of: its last entitlement's, or what /v2/me answered.
-    account_id: Option<String>,
-    remembered: bool,
-    // Until when each call a 429 answered waits, by its Retry-After, on the wall clock as the access token's expiry is.
-    held: HashMap<Call, DateTime<Utc>>,
-    // A company server's license and keys, once verified.
-    licensed: Option<Licensed>,
-    // The OAuth issuer a company server's sign-in came from.
-    issuer: Option<String>,
-    // Set by each sign-in and each restore, in this process only: a bearer says which one it is of.
-    id: Option<String>,
-    // When a call a bearer needs found the server out of reach, and why, until such a call gets an answer.
-    unanswered: Option<(Instant, String)>,
-    // The install ID the device row was registered with; None for a row registered without one.
-    registered_install: Option<String>,
-    // The last access token's `auth_method`; None until this run has one.
-    method: Option<SignInMethod>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Call {
-    Token,
-    Register,
-    Entitlement,
-    License,
-    Keys,
-    Discovery,
-    LicenseKey,
-    Profile,
-    Devices,
-    RemoveDevice,
-    Share,
-    // Rate limited apart from the other share calls on the server, so its 429 holds only further creates.
-    ShareCreate,
-    TeamMembers,
-}
-
-impl Session {
-    // Until a 429's Retry-After passes, the call answers the 429 again without a request.
-    fn waited(&self, call: Call) -> Result<(), AccountError> {
-        let now = Utc::now();
-        match self.held.get(&call) {
-            Some(until) if *until > now => Err(AccountError::RateLimited {
-                retry_after: Some((*until - now).to_std().unwrap_or_default()),
-            }),
-            _ => Ok(()),
-        }
-    }
-
-    fn answered<T>(&mut self, call: Call, answer: Result<T, AccountError>) -> Result<T, AccountError> {
-        match &answer {
-            Err(AccountError::RateLimited {
-                retry_after: Some(retry_after),
-            }) => {
-                let until = TimeDelta::from_std(*retry_after)
-                    .ok()
-                    .and_then(|wait| Utc::now().checked_add_signed(wait))
-                    .unwrap_or(DateTime::<Utc>::MAX_UTC);
-                self.held.insert(call, until);
-            }
-            // The API no longer takes the access token, whatever its expiry says, so the next call refreshes it.
-            Err(AccountError::Refused { status: 401, .. }) => self.access = None,
-            _ => {}
-        }
-        // A bearer's calls reach the token endpoint and, for a company server, its discovery, license and keys, which
-        // can be another host than the API.
-        if matches!(call, Call::Token | Call::Discovery | Call::License | Call::Keys) {
-            self.unanswered = match &answer {
-                Err(AccountError::Unreachable(detail)) => Some((Instant::now(), detail.clone())),
-                _ => None,
-            };
-        }
-        answer
-    }
-
-    // A call a bearer needs that found the server out of reach after `asked`, while the caller waited for the session.
-    fn unanswered_since(&self, asked: Instant) -> Option<AccountError> {
-        self.unanswered
-            .as_ref()
-            .filter(|(at, _)| *at >= asked)
-            .map(|(_, detail)| AccountError::Unreachable(detail.clone()))
-    }
-
-    fn fresh_access(&self) -> Option<&SecretString> {
-        self.access
-            .as_ref()
-            .filter(|(_, until)| *until > Utc::now() + ACCESS_TOKEN_MARGIN)
-            .map(|(access, _)| access)
-    }
 }
 
 impl Account {
@@ -414,438 +312,6 @@ impl Account {
         tokio::join!(self.keep_refreshing(), self.read_plans_once_signed_in());
     }
 
-    async fn keep_refreshing(&self) {
-        let mut due = self.inner.due.subscribe();
-        loop {
-            let refreshed = self.refresh_entitlement().await;
-            if let Err(error) = &refreshed
-                && next_refresh(&refreshed) == RETRY_INTERVAL
-            {
-                tracing::warn!(code = error.code(), %error, "the entitlement refresh failed");
-            }
-            wait_until_due(&mut due, Utc::now).await;
-        }
-    }
-
-    // A sign-in with a current entitlement reads the catalog, so a gate can name the plan. Signed out, the app makes no
-    // call. A read that failed is tried again at the status's next change.
-    async fn read_plans_once_signed_in(&self) {
-        let mut status = self.status();
-        loop {
-            let current = matches!(
-                &*status.borrow_and_update(),
-                AccountStatus::SignedIn(held) if held.problem.is_none() && held.entitlement.is_some()
-            );
-            if current {
-                match self.read_plans().await {
-                    Ok(()) if self.inner.plans.borrow().is_some() => return,
-                    Ok(()) => {}
-                    Err(error) => tracing::debug!(code = error.code(), %error, "the plan catalog was not read"),
-                }
-            }
-            if status.changed().await.is_err() {
-                return;
-            }
-        }
-    }
-
-    // Without account.json no one is signed in, so the keyring stays shut: opening it can prompt. The Mac's entitlement
-    // from before the core is the one exception.
-    // A company server is discovered when a refresh first needs it, so an unreachable one never holds back what the
-    // account file verifies.
-    pub async fn restore(&self) {
-        let mut session = self.inner.session.lock().await;
-        let path = &self.inner.settings.account_file;
-        let file = match account_file::read(path).await {
-            Ok(Some(file)) => file,
-            Ok(None) => {
-                if !self.adopt_legacy(&mut session).await {
-                    self.signed_out(&mut session);
-                }
-                return;
-            }
-            Err(error) => {
-                tracing::warn!(code = error.code(), %error, "the account file was not read");
-                AccountFile::default()
-            }
-        };
-        if let Some(other) = file.server.as_deref().filter(|api| *api != self.current().api) {
-            self.leave_other_server(&mut session, other).await;
-            return;
-        }
-        if file.offline_only {
-            self.restore_offline(&mut session, file).await;
-            return;
-        }
-        let refresh = match self.current().vault.load_refresh_token().await {
-            Ok(Some(refresh)) => refresh,
-            Ok(None) => {
-                if let Err(error) = account_file::remove(path).await {
-                    tracing::warn!(code = error.code(), %error, "the account file was not removed");
-                }
-                self.signed_out(&mut session);
-                return;
-            }
-            Err(error) => {
-                tracing::warn!(
-                    code = error.code(),
-                    %error,
-                    "the keyring gave no account sign-in, so this run starts signed out"
-                );
-                self.signed_out(&mut session);
-                return;
-            }
-        };
-        self.restore_signed_in(&mut session, file, refresh);
-    }
-
-    fn restore_signed_in(&self, session: &mut Session, file: AccountFile, refresh: SecretString) {
-        let tagged = self.current().is_company() && server_calls::tag_matches(&file, &refresh, &self.current().api);
-        let licensed = match tagged {
-            true => self.licensed_from(&file),
-            false => Ok(None),
-        };
-        *session = Session {
-            refresh: Some(refresh),
-            device_id: file.device_id,
-            registered_install: file.install_id,
-            account_id: file.account_id,
-            remembered: true,
-            licensed: licensed.as_ref().ok().cloned().flatten(),
-            // Kept untagged: a tag left stale by a failed write must not strand the sign-in, and the issuer only
-            // narrows where the refresh token may go.
-            issuer: file.issuer,
-            id: Some(new_session_id()),
-            ..Session::default()
-        };
-        let (entitlement, problem) = match (&licensed, file.entitlement.as_deref()) {
-            (Err(error), _) => (None, Some(EntitlementProblem::RefreshFailed(error.clone()))),
-            (Ok(_), None) => (None, None),
-            (Ok(_), Some(token)) => self.kept(session, token),
-        };
-        if let Some(entitlement) = &entitlement {
-            session.account_id = Some(entitlement.claims().sub.clone());
-        }
-        self.publish(session, entitlement, problem);
-    }
-
-    // A kept entitlement that expired still says who has paid, as it was before it expired.
-    fn kept(&self, session: &Session, token: &str) -> (Option<Entitlement>, Option<EntitlementProblem>) {
-        match self.verify(session, token, Utc::now()) {
-            Ok(entitlement) => (Some(entitlement), None),
-            Err(AccountError::Entitlement(EntitlementError::Expired(at))) => {
-                (self.lapsed(session, token, at), Some(EntitlementProblem::Expired))
-            }
-            Err(error) => {
-                tracing::warn!(code = error.code(), %error, "the kept entitlement does not verify");
-                (None, None)
-            }
-        }
-    }
-
-    // No sign-in goes with it, so the keyring stays shut.
-    async fn restore_offline(&self, session: &mut Session, file: AccountFile) {
-        match file
-            .entitlement
-            .as_deref()
-            .map(|token| self.verify(session, token, Utc::now()))
-        {
-            Some(Ok(entitlement)) => {
-                *session = Session::default();
-                self.inner
-                    .status
-                    .send_replace(AccountStatus::Offline(Box::new(entitlement)));
-            }
-            kept => {
-                if let Some(Err(error)) = kept {
-                    tracing::warn!(code = error.code(), %error, "the imported offline file no longer verifies");
-                }
-                if let Err(error) = account_file::remove(&self.inner.settings.account_file).await {
-                    tracing::warn!(code = error.code(), %error, "the account file was not removed");
-                }
-                self.signed_out(session);
-            }
-        }
-    }
-
-    // An error after the code exchange leaves the account signed in, with the problem in its status. `cancelled`
-    // ends only the wait for the browser: once the code is back, the tokens it brings are stored whatever happens.
-    pub async fn sign_in(&self, cancelled: impl Future<Output = ()> + Send) -> Result<(), AccountError> {
-        let attempt = self.inner.attempts.fetch_add(1, Ordering::SeqCst) + 1;
-        let mut cancelled = std::pin::pin!(cancelled);
-        // A slow company server's discovery holds the session, so a cancel ends it too, and no page opens.
-        let discovering = async {
-            let mut session = self.inner.session.lock().await;
-            self.connection(&mut session, true).await
-        };
-        let server = tokio::select! {
-            connected = discovering => connected?,
-            () = &mut cancelled => return Err(AccountError::SignInCanceled),
-        };
-        let oauth = &server.connection()?.oauth;
-        let issuer = server.expected_issuer()?;
-        let tokens = match self.inner.settings.client.redirect {
-            Redirect::Loopback => self.browser_sign_in(oauth, &issuer, None, &mut cancelled).await?,
-            Redirect::Scheme(scheme) => self.web_sign_in(oauth, &issuer, scheme, None, &mut cancelled).await?,
-        };
-        self.commit_sign_in(attempt, &server, tokens).await
-    }
-
-    async fn browser_sign_in(
-        &self,
-        oauth: &OAuth,
-        issuer: &ExpectedIssuer,
-        step_up: Option<&StepUpChallenge>,
-        cancelled: impl Future<Output = ()> + Send,
-    ) -> Result<Tokens, AccountError> {
-        let loopback = Loopback::bind()
-            .await
-            .map_err(|error| AccountError::Protocol(format!("no loopback port: {error}")))?;
-        let authorization = oauth.authorization(loopback.redirect_uri(), &self.inner.settings.device, step_up)?;
-        self.inner
-            .browser
-            .open(&authorization.url)
-            .await
-            .map_err(AccountError::Browser)?;
-        let waiting = loopback.wait(authorization.state.secret(), &self.inner.settings.callback_page);
-        let callback = tokio::select! {
-            waited = tokio::time::timeout(SIGN_IN_TIMEOUT, waiting) => waited,
-            () = cancelled => return Err(AccountError::SignInCanceled),
-        };
-        let code = callback.map_err(|_| AccountError::SignInTimedOut)?.code_for(issuer)?;
-        // The browser can come back after the organization's values stopped the account.
-        self.reachable()?;
-        oauth.exchange_code(code, authorization).await
-    }
-
-    // RFC 8252 section 7.1: the platform's session comes back with the URL the server redirected to.
-    async fn web_sign_in(
-        &self,
-        oauth: &OAuth,
-        issuer: &ExpectedIssuer,
-        scheme: &str,
-        step_up: Option<&StepUpChallenge>,
-        cancelled: impl Future<Output = ()> + Send,
-    ) -> Result<Tokens, AccountError> {
-        let authenticator = self
-            .inner
-            .web_authenticator
-            .clone()
-            .ok_or_else(|| AccountError::Browser("the app gave no web authenticator".to_owned()))?;
-        let redirect_uri = format!("{scheme}:{}", Redirect::CALLBACK_PATH);
-        let authorization = oauth.authorization(redirect_uri, &self.inner.settings.device, step_up)?;
-        let waiting = authenticator.authenticate(&authorization.url, scheme);
-        let answered = tokio::select! {
-            waited = tokio::time::timeout(SIGN_IN_TIMEOUT, waiting) => waited,
-            () = cancelled => return Err(AccountError::SignInCanceled),
-        };
-        let url = answered
-            .map_err(|_| AccountError::SignInTimedOut)?
-            .map_err(|error| match error {
-                WebAuthenticationError::Canceled => AccountError::SignInCanceled,
-                WebAuthenticationError::Failed(detail) => AccountError::Browser(detail),
-            })?;
-        if url.scheme() != scheme || url.path() != Redirect::CALLBACK_PATH {
-            return Err(AccountError::Protocol(
-                "the sign-in came back to another address".to_owned(),
-            ));
-        }
-        let answered = callback(url.query().unwrap_or_default(), authorization.state.secret())
-            .ok_or_else(|| AccountError::Protocol("the sign-in came back for another request".to_owned()))?;
-        let code = answered.code_for(issuer)?;
-        // The browser can come back after the organization's values stopped the account.
-        self.reachable()?;
-        oauth.exchange_code(code, authorization).await
-    }
-
-    // Only the latest sign-in, sign-out or server change counts: tokens that come back for an attempt a later one
-    // superseded are revoked, never adopted. Nothing replaces a working sign-in until the new one has a refresh token.
-    async fn commit_sign_in(&self, attempt: u64, server: &Server, tokens: Tokens) -> Result<(), AccountError> {
-        self.reachable()?;
-        let Some(refresh) = tokens.refresh.clone().filter(|token| !token.expose_secret().is_empty()) else {
-            return Err(AccountError::Protocol("the sign-in gave no refresh token".to_owned()));
-        };
-        let connection = server.connection()?;
-        let oauth = &connection.oauth;
-        if let Err(error) = server_calls::audience_check(server, &tokens.access) {
-            if let Err(revoked) = oauth.revoke(&refresh).await {
-                tracing::warn!(code = revoked.code(), error = %revoked, "a sign-in for another API was not revoked");
-            }
-            return Err(error);
-        }
-        let mut session = self.inner.session.lock().await;
-        // The values may have stopped the server while another call held the session.
-        self.reachable()?;
-        if self.inner.attempts.load(Ordering::SeqCst) != attempt {
-            if let Err(error) = oauth.revoke(&refresh).await {
-                tracing::warn!(code = error.code(), %error, "a superseded sign-in was not revoked");
-            }
-            return Err(AccountError::SignInCanceled);
-        }
-        // A sign-in over another, such as to switch accounts, ends the first one's token family, at the issuer that
-        // gave it.
-        if let Some(previous) = session.refresh.take()
-            && server_calls::same_issuer(&session, server).is_ok()
-            && let Err(error) = oauth.revoke(&previous).await
-        {
-            tracing::warn!(code = error.code(), %error, "the previous sign-in was not revoked");
-        }
-        *session = Session {
-            issuer: connection
-                .discovered
-                .as_ref()
-                .map(|discovered| discovered.issuer.clone()),
-            id: Some(new_session_id()),
-            ..Session::default()
-        };
-        self.adopt(&mut session, tokens).await;
-        self.write_file(&session, None).await;
-        self.publish(&session, None, None);
-        tracing::info!(remembered = session.remembered, "signed in to the TablePro account");
-        let fetched = self.fetch_entitlement(&mut session).await;
-        self.settle(&mut session, fetched).await
-    }
-
-    // Signs out locally even when the revocation fails, which the error then says.
-    pub async fn sign_out(&self) -> Result<(), AccountError> {
-        let mut session = self.inner.session.lock().await;
-        self.inner.attempts.fetch_add(1, Ordering::SeqCst);
-        let revoked = self.revoke(&mut session).await;
-        self.forget(&mut session, SignOutCause::Requested).await;
-        tracing::info!("signed out of the TablePro account");
-        revoked
-    }
-
-    // At the issuer that gave the sign-in.
-    async fn revoke(&self, session: &mut Session) -> Result<(), AccountError> {
-        let Some(refresh) = session.refresh.clone() else {
-            return Ok(());
-        };
-        let server = self.connection(session, false).await?;
-        server_calls::same_issuer(session, &server)?;
-        server.connection()?.oauth.revoke(&refresh).await
-    }
-
-    pub async fn profile(&self) -> Result<Profile, AccountError> {
-        let mut session = self.inner.session.lock().await;
-        let fetched = self.fetch_profile(&mut session).await;
-        self.ended_by(&mut session, fetched).await
-    }
-
-    pub async fn devices(&self) -> Result<Vec<Device>, AccountError> {
-        let mut session = self.inner.session.lock().await;
-        let fetched = self.fetch_devices(&mut session).await;
-        self.ended_by(&mut session, fetched).await
-    }
-
-    // Over the device limit, the refresh gives the freed slot to this device, and its error is the caller's.
-    pub async fn remove_device(&self, device_id: &str) -> Result<(), AccountError> {
-        {
-            let mut session = self.inner.session.lock().await;
-            let removed = self.delete_device(&mut session, device_id).await;
-            self.ended_by(&mut session, removed).await?;
-        }
-        tracing::info!("removed a device from the account");
-        let past_limit = self.inner.status.borrow().past_device_limit();
-        let refreshed = self.refresh_entitlement().await;
-        match (past_limit, refreshed) {
-            (true, refreshed) => refreshed,
-            (false, Err(error)) => {
-                tracing::warn!(code = error.code(), %error, "the entitlement refresh after a device removal failed");
-                Ok(())
-            }
-            (false, Ok(())) => Ok(()),
-        }
-    }
-
-    // The file holds the token itself and passes the checks an online one does. tablepro.app's portal makes them, so
-    // a company server takes none.
-    pub async fn import_offline_file(&self, token: &str) -> Result<(), AccountError> {
-        let token = token.trim();
-        let mut session = self.inner.session.lock().await;
-        if self.current().is_company() {
-            return Err(ServerError::Unsupported("an offline file").into());
-        }
-        let entitlement = self.verify(&session, token, Utc::now())?;
-        let signed_in = session.refresh.is_some();
-        // Another account's file would show its plan, and identify its user, under this sign-in.
-        if signed_in && self.account_id(&mut session).await? != entitlement.claims().sub {
-            return Err(AccountError::OtherAccount);
-        }
-        let file = AccountFile {
-            device_id: session.device_id.clone(),
-            install_id: session.registered_install.clone(),
-            account_id: Some(entitlement.claims().sub.clone()),
-            entitlement: Some(token.to_owned()),
-            offline_only: !signed_in,
-            server: Some(self.current().api.clone()),
-            ..AccountFile::default()
-        };
-        account_file::write(&self.inner.settings.account_file, &file).await?;
-        tracing::info!(expires_at = %entitlement.expires_at(), signed_in, "imported an offline file");
-        match signed_in {
-            true => self.publish(&session, Some(entitlement), None),
-            false => {
-                self.inner
-                    .status
-                    .send_replace(AccountStatus::Offline(Box::new(entitlement)));
-            }
-        }
-        Ok(())
-    }
-
-    // Call it after any change to the account too.
-    pub async fn refresh_entitlement(&self) -> Result<(), AccountError> {
-        let mut session = self.inner.session.lock().await;
-        if session.refresh.is_none() {
-            let signed_out = Err(AccountError::SignedOut);
-            self.reschedule(&signed_out);
-            return signed_out;
-        }
-        let fetched = self.fetch_entitlement(&mut session).await;
-        self.settle(&mut session, fetched).await
-    }
-
-    // Back from the portal or another device, where a slot may have been freed.
-    pub async fn refresh_past_device_limit(&self) -> Option<Result<(), AccountError>> {
-        let past_limit = self.inner.status.borrow().past_device_limit();
-        match past_limit {
-            true => Some(self.refresh_entitlement().await),
-            false => None,
-        }
-    }
-
-    // A company server's license comes first: without it, nothing says which keys sign its entitlements.
-    async fn fetch_entitlement(&self, session: &mut Session) -> Result<(), AccountError> {
-        session.waited(Call::Entitlement)?;
-        if let Trust::Licensed(keys) = &self.current().trust {
-            self.fetch_license(session, keys).await?;
-            self.relicense(session).await;
-        }
-        let device_id = match session.device_id.clone() {
-            Some(device_id) if !self.registers_again(session).await? => device_id,
-            _ => self.register(session).await?,
-        };
-        let bearer = self.bearer(session, false).await?;
-        let device = &self.inner.settings.device;
-        let request = v2::types::EntitlementRequest {
-            app_version: field(&device.app_version)?,
-            os_version: field(&device.os_version)?,
-        };
-        let answer = match self.api(bearer).issue_entitlement(&device_id, &request).await {
-            Ok(answer) => Ok(answer.into_inner()),
-            Err(error) => Err(answer_error(error).await.into()),
-        };
-        let answer = session.answered(Call::Entitlement, answer)?;
-        self.reachable()?;
-        let entitlement = self.verify(session, &answer.token, Utc::now())?;
-        session.account_id = Some(entitlement.claims().sub.clone());
-        self.write_file(session, Some(entitlement.token().to_owned())).await;
-        tracing::info!(features = entitlement.claims().features.len(), expires_at = %entitlement.expires_at(), "entitlement refreshed");
-        self.publish(session, Some(entitlement), None);
-        Ok(())
-    }
-
     // With no entitlement since the sign-in, such as over the device limit, /v2/me says which.
     async fn account_id(&self, session: &mut Session) -> Result<String, AccountError> {
         if let Some(account_id) = &session.account_id {
@@ -857,48 +323,6 @@ impl Account {
         Ok(account_id)
     }
 
-    async fn fetch_profile(&self, session: &mut Session) -> Result<Profile, AccountError> {
-        session.waited(Call::Profile)?;
-        let bearer = self.bearer(session, false).await?;
-        let answer = match self.api(bearer).get_me().await {
-            Ok(answer) => Ok(answer.into_inner().into()),
-            Err(error) => Err(answer_error(error).await.into()),
-        };
-        session.answered(Call::Profile, answer)
-    }
-
-    async fn fetch_devices(&self, session: &mut Session) -> Result<Vec<Device>, AccountError> {
-        session.waited(Call::Devices)?;
-        let api = self.api(self.bearer(session, false).await?);
-        let mut devices = Vec::new();
-        let mut cursor = None;
-        for _ in 0..DEVICE_PAGES {
-            self.reachable()?;
-            let page = match api.list_devices(cursor.as_deref(), Some(DEVICE_PAGE)).await {
-                Ok(answer) => answer.into_inner(),
-                Err(error) => return session.answered(Call::Devices, Err(answer_error(error).await.into())),
-            };
-            devices.extend(page.data.into_iter().map(Device::from));
-            cursor = page.next_cursor;
-            if cursor.is_none() {
-                break;
-            }
-        }
-        Ok(devices)
-    }
-
-    async fn delete_device(&self, session: &mut Session, device_id: &str) -> Result<(), AccountError> {
-        session.waited(Call::RemoveDevice)?;
-        let bearer = self.bearer(session, false).await?;
-        // No DPoP proof and no `If-Key-Device`: an account with no keys has no key device to name. An account with
-        // end-to-end keys removes a row through the sync key flows, which sign one (core ADR 0051, Lifecycle and audit).
-        let answer = match self.api(bearer).delete_device(device_id, None, None).await {
-            Ok(_) => Ok(()),
-            Err(error) => Err(answer_error(error).await.into()),
-        };
-        session.answered(Call::RemoveDevice, answer)
-    }
-
     // A refused sign-in or a removed device ends the session, whichever call learns it.
     async fn ended_by<T>(&self, session: &mut Session, result: Result<T, AccountError>) -> Result<T, AccountError> {
         if let Err(error @ (AccountError::SignedOut | AccountError::DeviceRevoked)) = &result
@@ -907,88 +331,6 @@ impl Account {
             self.forget(session, cause_of(error)).await;
         }
         result
-    }
-
-    async fn register(&self, session: &mut Session) -> Result<String, AccountError> {
-        session.waited(Call::Register)?;
-        let bearer = self.bearer(session, false).await?;
-        let settings = &self.inner.settings;
-        // An older server refuses a member it does not name, so only one that says it takes the install ID gets it.
-        let install = self
-            .takes_install_ids(session)
-            .await?
-            .then(|| settings.install_id.as_str().to_owned());
-        let registration = v2::types::DeviceRegistration {
-            app_version: field(&settings.device.app_version)?,
-            install_id: install.as_deref().map(field).transpose()?,
-            machine_id: field(settings.machine_id.as_str())?,
-            name: field(&settings.device.name)?,
-            os_version: field(&settings.device.os_version)?,
-            platform: settings.client.platform,
-        };
-        let device = match self.api(bearer).register_device(&registration).await {
-            Ok(answer) => Ok(answer.into_inner()),
-            Err(error) => Err(answer_error(error).await.into()),
-        };
-        let device = match session.answered(Call::Register, device) {
-            Err(AccountError::Refused { code, .. }) if code == SIGN_IN_ELSEWHERE => {
-                return Err(self.sign_in_elsewhere(session).await);
-            }
-            answered => answered?,
-        };
-        session.device_id = Some(device.id.clone());
-        session.registered_install = install;
-        let held = self.held_entitlement();
-        self.write_file(session, held).await;
-        // Only a token refreshed after the registration names the device; a retry must not reuse the one before.
-        session.access = None;
-        self.bearer(session, true).await?;
-        Ok(device.id)
-    }
-
-    // A row registered with no install ID, or another, registers again once the server takes one: it becomes this OS
-    // user's, or the server refuses a sign-in it cannot move (core ADR 0097). A server out of reach leaves it for the
-    // next refresh, and this one stops there: its token and API calls would wait out another answer window (0086).
-    async fn registers_again(&self, session: &mut Session) -> Result<bool, AccountError> {
-        if session.registered_install.as_deref() == Some(self.inner.settings.install_id.as_str()) {
-            return Ok(false);
-        }
-        match self.takes_install_ids(session).await {
-            Ok(takes) => Ok(takes),
-            Err(error @ AccountError::Unreachable(_)) => Err(error),
-            Err(error) => {
-                tracing::warn!(code = error.code(), %error, "whether the server takes an install ID is not known yet");
-                Ok(false)
-            }
-        }
-    }
-
-    // From a company server's latest discovery, or the metadata of a server whose endpoints are compiled in, read once
-    // a run.
-    async fn takes_install_ids(&self, session: &mut Session) -> Result<bool, AccountError> {
-        let server = self.connection(session, false).await?;
-        if let Some(discovered) = server.connection()?.discovered.as_ref() {
-            return Ok(discovered.install_ids);
-        }
-        if let Some(known) = server.install_ids.get() {
-            return Ok(*known);
-        }
-        session.waited(Call::Discovery)?;
-        let read = crate::server::takes_install_ids(&self.inner.http, &server.target.origin).await;
-        let takes = session.answered(Call::Discovery, read)?;
-        self.reachable()?;
-        Ok(*server.install_ids.get_or_init(|| takes))
-    }
-
-    // The sign-in is bound to another row than this install's, as when two OS users of this machine shared one and the
-    // other took it, and a sign-in never moves between rows. It ends, keeping the data, and the next sign-in gets a row
-    // of its own (core ADR 0097).
-    async fn sign_in_elsewhere(&self, session: &mut Session) -> AccountError {
-        tracing::info!("the sign-in is bound to another device row than this install's, so it ends");
-        if let Err(error) = self.revoke(session).await {
-            tracing::warn!(code = error.code(), %error, "the sign-in bound to another row was not revoked");
-        }
-        AccountError::SignedOut
     }
 
     // Every call of the generated client takes its bearer here, so none reaches a company server unlicensed.
@@ -1060,11 +402,6 @@ impl Account {
         });
     }
 
-    // The entitlement the status shows, which a write of the account file keeps.
-    fn held_entitlement(&self) -> Option<String> {
-        self.inner.status.borrow().entitlement().map(|it| it.token().to_owned())
-    }
-
     async fn settle(&self, session: &mut Session, result: Result<(), AccountError>) -> Result<(), AccountError> {
         self.reschedule(&result);
         let Err(error) = result else {
@@ -1103,14 +440,6 @@ impl Account {
         if signed_in {
             let _ = self.inner.sign_outs.send(cause);
         }
-    }
-
-    fn reschedule(&self, refreshed: &Result<(), AccountError>) {
-        let now = Instant::now();
-        let due = now
-            .checked_add(next_refresh(refreshed))
-            .unwrap_or(now + REFRESH_INTERVAL);
-        self.inner.due.send_replace(due);
     }
 
     fn signed_out(&self, session: &mut Session) {
@@ -1176,26 +505,6 @@ impl Account {
         file
     }
 
-    // Still checked, at the moment before it expired: what it names says who has paid, as a lapse while the app
-    // runs keeps it too. Only its features stop.
-    fn lapsed(&self, session: &Session, token: &str, expired_at: DateTime<Utc>) -> Option<Entitlement> {
-        self.verify(session, token, expired_at - TimeDelta::seconds(1)).ok()
-    }
-
-    // Against the server's keys: tablepro.app's or a stack's, or those a company server's license admitted.
-    fn verify(&self, session: &Session, token: &str, now: DateTime<Utc>) -> Result<Entitlement, AccountError> {
-        let server = self.current();
-        let machine = self.inner.settings.machine_id.as_str();
-        match &server.trust {
-            Trust::Fixed(keys) => Ok(Entitlement::verify(token, keys, &server.issuer, machine, now)?),
-            Trust::Licensed(_) => {
-                let licensed = session.licensed.as_ref().ok_or(LicenseError::NotInstalled)?;
-                let entitlement = Entitlement::verify(token, &licensed.keys, &server.issuer, machine, now)?;
-                Ok(entitlement.within(licensed.license.clone()))
-            }
-        }
-    }
-
     // Every answer the account reads through the generated client is small: one that has not come within
     // `ANSWER_TIMEOUT` is from a server out of reach. Shares upload and read with their own client and timeout.
     fn api(&self, bearer: Bearer) -> v2::Client {
@@ -1207,18 +516,6 @@ impl Account {
     }
 }
 
-// 128 random bits as hex.
-fn new_session_id() -> String {
-    use aws_lc_rs::rand::SecureRandom as _;
-    let mut bytes = [0u8; 16];
-    if aws_lc_rs::rand::SystemRandom::new().fill(&mut bytes).is_err() {
-        // The time and process still tell this sign-in from the last one.
-        let nanos = Utc::now().timestamp_nanos_opt().unwrap_or_default();
-        bytes = ((i128::from(nanos) << 32) | i128::from(std::process::id())).to_be_bytes();
-    }
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 fn cause_of(error: &AccountError) -> SignOutCause {
     match error {
         AccountError::DeviceRevoked => SignOutCause::DeviceRevoked,
@@ -1226,70 +523,32 @@ fn cause_of(error: &AccountError) -> SignOutCause {
     }
 }
 
-// clients.md, Shared rules: a day after a refresh that worked, an hour after one that failed or hit the device limit,
-// and never before a 429's Retry-After.
-fn next_refresh(refreshed: &Result<(), AccountError>) -> Duration {
-    match refreshed {
-        Ok(()) | Err(AccountError::SignedOut | AccountError::DeviceRevoked) => REFRESH_INTERVAL,
-        Err(AccountError::RateLimited {
-            retry_after: Some(retry_after),
-        }) => RETRY_INTERVAL.max(*retry_after),
-        Err(_) => RETRY_INTERVAL,
-    }
-}
-
-// The time can move while it waits, earlier or later. Instant stops while the machine sleeps and the wall clock does
-// not, so the wait also looks at the wall clock now and then.
-async fn wait_until_due(due: &mut watch::Receiver<Instant>, wall_clock: impl Fn() -> DateTime<Utc>) {
-    let deadline = |at: Instant| {
-        TimeDelta::from_std(at.saturating_duration_since(Instant::now()))
-            .ok()
-            .and_then(|left| wall_clock().checked_add_signed(left))
-            .unwrap_or(DateTime::<Utc>::MAX_UTC)
-    };
-    let mut at = *due.borrow_and_update();
-    let mut wall = deadline(at);
-    loop {
-        if wall_clock() >= wall {
-            return;
-        }
-        tokio::select! {
-            () = tokio::time::sleep_until(at) => return,
-            () = tokio::time::sleep(WALL_CLOCK_CHECK) => {}
-            Ok(()) = due.changed() => {
-                at = *due.borrow_and_update();
-                wall = deadline(at);
-            }
-        }
-    }
-}
-
-fn field<T: TryFrom<String>>(text: &str) -> Result<T, AccountError> {
-    let cleaned: String = text.chars().filter(|character| !character.is_control()).collect();
-    let cleaned: String = cleaned.trim().chars().take(FIELD_CHARACTERS).collect();
-    T::try_from(cleaned).map_err(|_| AccountError::Protocol(format!("{text:?} is not a device field the server takes")))
-}
-
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use async_trait::async_trait;
     use chrono::TimeDelta;
+    use secrecy::ExposeSecret as _;
     use tablepro_cloud_api::{CONNECT_TIMEOUT, REQUEST_TIMEOUT};
     use tablepro_core::credentials::SecretError;
     use url::Url;
 
+    use super::refresh::{WALL_CLOCK_CHECK, wait_until_due};
     use super::*;
     use crate::account_settings::{AppClient, CallbackPage, DeviceDescription, Endpoints};
     use crate::account_status::FeatureAccess;
+    use crate::entitlement::EntitlementError;
     use crate::entitlement::test_tokens::{claims, keys, sign};
     use crate::install_id::InstallId;
     use crate::server::{FixedServer, ServerSettings};
 
     pub(super) const FEATURE: &str = "env_var_references";
+
     pub(super) const ACCOUNT: &str = "acct_01k8d6wk00f8xsr79e7x052rkk";
+
     pub(super) const OTHER_ACCOUNT: &str = "acct_01k8d6x3q0f8xsr79e7x052zzz";
 
     // Counts every time the account opens it.
@@ -2126,28 +1385,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_day_follows_a_refresh_that_worked_or_signed_out_and_an_hour_any_other() {
-        let daily = [Ok(()), Err(AccountError::SignedOut), Err(AccountError::DeviceRevoked)];
-        let hourly = [
-            AccountError::Unreachable("connection refused".to_owned()),
-            AccountError::Refused {
-                status: 503,
-                code: "unavailable".to_owned(),
-                detail: String::new(),
-            },
-            AccountError::DeviceLimitReached { devices: Vec::new() },
-            AccountError::Entitlement(EntitlementError::Signature),
-        ];
-
-        for refreshed in &daily {
-            assert_eq!(next_refresh(refreshed), REFRESH_INTERVAL, "{refreshed:?}");
-        }
-        for error in hourly {
-            assert_eq!(next_refresh(&Err(error)), RETRY_INTERVAL);
-        }
-    }
-
     pub(super) type Asked = Arc<std::sync::Mutex<Vec<String>>>;
 
     // Answers the entitlement with the device limit until `freed`, and keeps what it was asked.
@@ -2259,19 +1496,6 @@ mod tests {
             .filter(|request| request.ends_with("/entitlement"))
             .count();
         assert_eq!(refreshes, 2);
-    }
-
-    #[test]
-    fn a_retry_after_longer_than_the_hour_moves_the_next_refresh_past_it() {
-        let limited = |seconds: Option<u64>| {
-            next_refresh(&Err(AccountError::RateLimited {
-                retry_after: seconds.map(Duration::from_secs),
-            }))
-        };
-
-        assert_eq!(limited(Some(2 * 60 * 60)), Duration::from_secs(2 * 60 * 60));
-        assert_eq!(limited(Some(30)), RETRY_INTERVAL);
-        assert_eq!(limited(None), RETRY_INTERVAL);
     }
 
     const LIMITED: &str = r#"{"type":"about:blank","title":"Too many requests","status":429,"code":"rate_limited"}"#;
@@ -2461,17 +1685,6 @@ mod tests {
             (woke - started).as_secs(),
             (RETRY_INTERVAL / 2 + RETRY_INTERVAL * 2).as_secs()
         );
-    }
-
-    #[test]
-    fn a_device_field_is_cleaned_and_cut_to_100_characters() {
-        let long: v2::types::DeviceRegistrationName =
-            field(&format!(" Ada's\u{7}laptop {}", "é".repeat(200))).expect("a name");
-        let empty = field::<v2::types::DeviceRegistrationName>(" \n\t");
-
-        assert!(long.starts_with("Ada'slaptop "));
-        assert_eq!(long.chars().count(), 100);
-        assert!(empty.is_err());
     }
 
     pub(super) fn device_answer() -> String {

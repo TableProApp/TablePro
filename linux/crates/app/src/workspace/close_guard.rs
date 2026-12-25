@@ -122,6 +122,7 @@ async fn settle_step(
             if !confirm_open_transactions(parent, &tabs).await {
                 return false;
             }
+            handle.agree_to_lose(&ids(&tabs));
             acknowledged.extend(ids(&tabs));
             true
         }
@@ -140,7 +141,8 @@ fn of_tabs(chosen: &[Uuid], theirs: &[DirtyTab]) -> Vec<Uuid> {
 /// Start each save in turn, and give back the ones refused and whether
 /// the user declined a review. A declined review is the user keeping the
 /// window open, not a save that failed, so the saves after it are not
-/// started and their reviews never shown.
+/// started and their reviews never shown. The drops and truncates that
+/// wait come last, and run only once every save before them landed.
 async fn start_saves(
     parent: &gtk::Widget,
     handle: &WorkspaceHandle,
@@ -148,9 +150,15 @@ async fn start_saves(
 ) -> (Vec<(Uuid, SaveRejection)>, bool) {
     let mut refused = Vec::new();
     let mut started = HashSet::new();
+    let failed_before = handle.failed_saves();
     // A query tab is listed once for its rows and once for its file, and one save takes both.
     for tab in tabs.iter().filter(|tab| started.insert(**tab)) {
-        for start in handle.save(parent, &[*tab]).await {
+        let starts = match *tab == handle.catalog_tab() {
+            true if !refused.is_empty() => break,
+            true => vec![handle.save_catalog_after(parent, failed_before).await],
+            false => handle.save(parent, &[*tab]).await,
+        };
+        for start in starts {
             match start {
                 SaveStart::Rejected(SaveRejection::ReviewDeclined) => return (refused, true),
                 SaveStart::Rejected(rejection) => refused.push((*tab, rejection)),
@@ -478,7 +486,7 @@ mod tests {
 
         let decision = guard(&window, &workspace.handle, CloseScope::Window);
         let asked = answer_next(&window, "Save Changes?", "save", None);
-        answer_next(&window, "Apply 1 Change to “t”?", "apply", Some(&asked));
+        answer_next(&window, "Save 1 Change to “t”?", "apply", Some(&asked));
 
         assert_eq!(decided(&decision), CloseDecision::Approved);
         assert_eq!(CallCounters::get(&workspace.counters().write_batch), 1);
@@ -492,7 +500,7 @@ mod tests {
 
         let decision = guard(&window, &workspace.handle, CloseScope::Window);
         let asked = answer_next(&window, "Save Changes?", "save", None);
-        answer_next(&window, "Apply 1 Change to “t”?", "cancel", Some(&asked));
+        answer_next(&window, "Save 1 Change to “t”?", "cancel", Some(&asked));
 
         assert_eq!(decided(&decision), CloseDecision::Cancelled);
         crate::test_support::drain_main_context();
@@ -512,12 +520,175 @@ mod tests {
 
         let decision = guard(&window, &workspace.handle, CloseScope::Window);
         let asked = answer_next(&window, "Save Changes?", "save", None);
-        answer_next(&window, "Apply 1 Change to “t”?", "cancel", Some(&asked));
+        answer_next(&window, "Save 1 Change to “t”?", "cancel", Some(&asked));
 
         assert_eq!(decided(&decision), CloseDecision::Cancelled);
         crate::test_support::drain_main_context();
         assert!(visible_alert(&window).is_none(), "the next tab's review opened");
         assert_eq!(CallCounters::get(&workspace.counters().write_batch), 0);
         assert_eq!(second.pending_state(), PendingState::Unsaved);
+    }
+
+    fn wait_to_drop(workspace: &Workspace, table: &str) {
+        workspace
+            .handle
+            .catalog()
+            .stage_drop(tablepro_core::meta::TableRef::unqualified(table));
+    }
+
+    #[gtk4::test]
+    fn waiting_drops_are_asked_about_with_the_tabs_and_discard_forgets_them() {
+        let workspace = Workspace::open(ConnectionScript::default());
+        wait_to_drop(&workspace, "users");
+        let window = window();
+        let asked: Vec<String> = workspace.handle.dirty_tabs().into_iter().map(|tab| tab.title).collect();
+        assert_eq!(asked, ["t", "Drop users"]);
+
+        let kept = guard(&window, &workspace.handle, CloseScope::Window);
+        let first = answer_next(&window, "Save Changes?", "cancel", None);
+        assert_eq!(decided(&kept), CloseDecision::Cancelled);
+        assert_eq!(workspace.handle.catalog().len(), 1);
+
+        let discarded = guard(&window, &workspace.handle, CloseScope::Window);
+        answer_next(&window, "Save Changes?", "discard", Some(&first));
+        assert_eq!(
+            decided(&discarded),
+            CloseDecision::Approved,
+            "a second question was asked"
+        );
+        assert!(workspace.handle.catalog().is_empty());
+        assert_eq!(CallCounters::get(&workspace.counters().write_batch), 0);
+    }
+
+    #[gtk4::test]
+    fn closing_one_tab_does_not_ask_about_a_waiting_drop() {
+        let workspace = Workspace::open(ConnectionScript::default());
+        workspace.handle.discard(&[workspace.tab], false);
+        wait_to_drop(&workspace, "users");
+        let window = window();
+
+        let decision = guard(&window, &workspace.handle, CloseScope::Tab(workspace.tab));
+
+        assert_eq!(decided(&decision), CloseDecision::Approved);
+        assert_eq!(workspace.handle.catalog().len(), 1);
+    }
+
+    #[gtk4::test]
+    fn save_runs_the_drops_after_the_rows_and_closes_once_both_landed() {
+        let mut script = ConnectionScript::default();
+        script
+            .write_batch
+            .always(FakeReply::ok(WriteReport::new(vec![Some(1)])));
+        let workspace = Workspace::open(script);
+        wait_to_drop(&workspace, "a");
+        wait_to_drop(&workspace, "b");
+        let window = window();
+
+        let decision = guard(&window, &workspace.handle, CloseScope::Window);
+        answer_next(&window, "Save Changes?", "save", None);
+
+        assert_eq!(decided(&decision), CloseDecision::Approved);
+        assert_eq!(workspace.tracker.pending_state(), PendingState::Clean);
+        assert!(workspace.handle.catalog().is_empty());
+        assert_eq!(
+            CallCounters::get(&workspace.counters().write_batch),
+            2,
+            "one write for the rows, and one for both drops"
+        );
+        let settled: Vec<&str> = workspace
+            .events
+            .borrow()
+            .iter()
+            .filter_map(|event| match event {
+                WorkspaceEvent::SaveSettled { .. } => Some("rows"),
+                WorkspaceEvent::CatalogSaveSettled { in_prompt: true, .. } => Some("drops"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(settled, ["rows", "drops"]);
+    }
+
+    #[gtk4::test]
+    fn a_failed_row_save_leaves_the_drops_waiting() {
+        let mut script = ConnectionScript::default();
+        script.write_batch.always(FakeReply::err(rolled_back()));
+        let workspace = Workspace::open(script);
+        wait_to_drop(&workspace, "users");
+        let window = window();
+
+        let decision = guard(&window, &workspace.handle, CloseScope::Window);
+        let first = answer_next(&window, "Save Changes?", "save", None);
+        answer_next(&window, "Save Changes?", "cancel", Some(&first));
+
+        assert_eq!(decided(&decision), CloseDecision::Cancelled);
+        assert_eq!(
+            CallCounters::get(&workspace.counters().write_batch),
+            1,
+            "a drop ran after a save that did not land"
+        );
+        assert_eq!(workspace.handle.catalog().len(), 1);
+    }
+
+    #[gtk4::test]
+    fn stop_saving_rolls_the_drops_back_and_keeps_them_waiting() {
+        let mut script = ConnectionScript::default();
+        script
+            .write_batch
+            .always(FakeReply::StoppedWith(Err(DriverError::RolledBack {
+                statement_index: 0,
+                source: Box::new(DriverError::Cancelled),
+            })));
+        let workspace = Workspace::open(script);
+        workspace.handle.discard(&[workspace.tab], false);
+        wait_to_drop(&workspace, "users");
+        let (handle, window) = (workspace.handle.clone(), window());
+        let parent = window.clone().upcast::<gtk::Widget>();
+        gtk::glib::spawn_future_local(async move { handle.save_catalog(&parent).await });
+        wait_until(WAIT, || CallCounters::get(&workspace.counters().write_batch) == 1).expect("the drop to be sent");
+        assert!(workspace.handle.catalog().is_saving());
+
+        workspace
+            .handle
+            .stop_saves(CloseScope::Tab(workspace.handle.catalog_tab()));
+
+        wait_until(WAIT, || workspace.handle.ledger().in_flight() == 0).expect("the save to settle");
+        assert!(!workspace.handle.catalog().is_saving());
+        assert_eq!(workspace.handle.catalog_locked(), None);
+        assert_eq!(workspace.handle.catalog_titles(), ["Drop users"]);
+    }
+
+    #[gtk4::test]
+    fn an_unknown_outcome_of_the_drops_locks_save_until_they_are_discarded() {
+        let mut script = ConnectionScript::default();
+        script
+            .write_batch
+            .always(FakeReply::err(DriverError::CommitOutcomeUnknown {
+                token: None,
+                source: Box::new(DriverError::ConnectionLost {
+                    during: LossPhase::Commit,
+                }),
+            }));
+        let workspace = Workspace::open(script);
+        workspace.handle.discard(&[workspace.tab], false);
+        wait_to_drop(&workspace, "users");
+        let window = window();
+
+        let kept = guard(&window, &workspace.handle, CloseScope::Window);
+        answer_next(&window, "Save Changes?", "save", None);
+        let first = answer_next(&window, "Save Result Unknown", "cancel", None);
+        assert_eq!(decided(&kept), CloseDecision::Cancelled);
+        assert_eq!(workspace.handle.catalog_locked(), Some(SaveRejection::OutcomeUnknown));
+        let parent = window.clone().upcast::<gtk::Widget>();
+        let handle = workspace.handle.clone();
+        let again = crate::test_support::finish_on_main(WAIT, async move { handle.save_catalog(&parent).await })
+            .expect("the save to be refused");
+        assert_eq!(again, SaveStart::Rejected(SaveRejection::OutcomeUnknown));
+
+        let discarded = guard(&window, &workspace.handle, CloseScope::Window);
+        answer_next(&window, "Save Result Unknown", "discard", Some(&first));
+        assert_eq!(decided(&discarded), CloseDecision::Approved);
+        assert!(workspace.handle.catalog().is_empty());
+        assert_eq!(workspace.handle.catalog_locked(), None);
+        assert_eq!(CallCounters::get(&workspace.counters().write_batch), 1);
     }
 }

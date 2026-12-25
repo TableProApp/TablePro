@@ -93,7 +93,7 @@ final class ConnectionEditorPaneTabBar: NSObject {
     static func issueMark(selected: Bool) -> NSImage? {
         let base = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
         guard !selected else { return base }
-        let image = base?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.systemRed]))
+        let image = base?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [NoticeSeverity.error.nsTint]))
         image?.isTemplate = false
         return image
     }

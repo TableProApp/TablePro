@@ -153,7 +153,7 @@ internal struct LiveMessageTabView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            Text(String(format: String(localized: "%d messages"), controller.shown.count))
+            Text(ItemCountPhrase.messages(controller.shown.count))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -221,6 +221,7 @@ internal struct LiveMessageTabView: View {
                 textColumn(.pattern)
                 textColumn(.payload)
             }
+            .accessibilityLabel(String(localized: "Live Messages"))
             .onCopyCommand { copyProviders() }
         case .topics:
             Table(rows, selection: selection) {
@@ -231,6 +232,7 @@ internal struct LiveMessageTabView: View {
                 textColumn(.key)
                 textColumn(.payload)
             }
+            .accessibilityLabel(String(localized: "Live Messages"))
             .onCopyCommand { copyProviders() }
         case .notifications:
             channelTable
@@ -245,6 +247,7 @@ internal struct LiveMessageTabView: View {
             textColumn(.channel)
             textColumn(.payload)
         }
+        .accessibilityLabel(String(localized: "Live Messages"))
         .onCopyCommand { copyProviders() }
     }
 
@@ -281,6 +284,7 @@ internal struct LiveMessageTabView: View {
             Button(String(localized: "Send")) { send() }
                 .disabled(!controller.canPublish || isPublishing
                     || publishChannel.trimmingCharacters(in: .whitespaces).isEmpty)
+                .help(controller.isReadOnly ? String(localized: "Safe Mode is read-only for this connection.") : "")
         }
         .controlSize(.small)
         .padding(.horizontal, 12)
@@ -298,7 +302,7 @@ internal struct LiveMessageTabView: View {
                 try await controller.publish(payload, to: channel)
                 publishPayload = ""
             } catch {
-                publishError = error.localizedDescription
+                publishError = GatedOperationFailure(error).message
             }
             isPublishing = false
         }

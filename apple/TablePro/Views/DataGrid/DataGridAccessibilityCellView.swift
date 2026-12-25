@@ -137,6 +137,14 @@ final class DataGridAccessibilityCellView: NSTableCellView {
         return String(format: String(localized: "Row %d, column %d: %@"), rowNumber, columnNumber, text)
     }
 
+    // The row number is the handle of a reorder drag, whose help tag only the pointer finds.
+    override func accessibilityHelp() -> String? {
+        guard case .rowNumber = slot, let reason = controller?.model.configuration.rowReorder.unavailableReason else {
+            return super.accessibilityHelp()
+        }
+        return reason
+    }
+
     private func checkboxMark(row: Row, column: DataGridColumn) -> DataGridCheckboxMark? {
         guard let controller else { return nil }
         return controller.presenter.checkboxMark(of: row, column: column, checkboxColumns: controller.model.configuration.checkboxColumns)
@@ -277,8 +285,8 @@ extension DataGridViewController {
         guard selection.hasMultipleCells, let rect = selection.boundingRectangle else {
             return String(localized: "Cell selection cleared")
         }
-        return String(
-            format: String(localized: "%d cells selected, rows %d to %d, columns %d to %d"),
+        return String.localizedStringWithFormat(
+            String(localized: "%d cells selected, rows %d to %d, columns %d to %d"),
             selection.uniqueCellCount,
             rect.rows.lowerBound + 1,
             rect.rows.upperBound + 1,

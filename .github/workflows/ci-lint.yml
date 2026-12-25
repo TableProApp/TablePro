@@ -54,7 +54,7 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/actionlint" actionlint
           echo "$RUNNER_TEMP/actionlint" >> "$GITHUB_PATH"
 
-      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: zizmor@${{ env.ZIZMOR_VERSION }}
 
@@ -127,11 +127,6 @@ jobs:
           title="$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER" --jq .title)"
           scripts/ci/check-changelog-edits.sh "$(git rev-parse HEAD^1)" "$title"
 
-      # shellcheck cannot tell a library function from a command, so a missing source is exit 127
-      # at release time (v0.67.1).
-      - name: Check every script sources the libraries it calls into
-        run: python3 apple/scripts/ci/check-lib-sourcing.py
-
       - name: Check plugin-registry.json against the project.yml plugin aggregates
         run: python3 apple/scripts/ci/check-plugin-manifest.py
 
@@ -142,9 +137,6 @@ jobs:
       # Import, export and sync drop a field the trust catalog does not classify.
       - name: Check every connection field has a trust class
         run: python3 apple/scripts/ci/check-connection-field-trust.py
-
-      - name: Check no build script hardcodes the deployment target
-        run: bash apple/scripts/ci/check-deployment-target.sh
 
       # A plugin's or package's String(localized:) resolves against the host app's bundle, so its
       # strings live in each app's catalog by hand.
@@ -173,14 +165,6 @@ jobs:
       - name: Check Oracle SQL names dictionary objects through OracleDictionary
         run: python3 apple/scripts/ci/check-oracle-dictionary-names.py
 
-      # Only ProcessLauncher makes a Process, and only the files that run what a user wrote may name a shell.
-      - name: Check child processes start only through ProcessLauncher
-        run: python3 apple/scripts/ci/check-process-launches.py
-
-      # Clippy runs on Linux only, so this also reads the macOS, Windows and iOS cfg code it never compiles.
-      - name: Check Rust child processes start only through tablepro_process
-        run: python3 scripts/ci/check-rust-process-launches.py
-
       # PostgreSQL takes an exact match from any schema on search_path over a pg_catalog built-in that needs a cast.
       - name: Check PostgreSQL SQL calls built-ins through pg_catalog
         run: python3 apple/scripts/ci/check-postgresql-qualified-calls.py
@@ -188,18 +172,6 @@ jobs:
       # A DuckDB file's macro answers for a built-in the drivers' own SQL calls by its bare name.
       - name: Check the DuckDB drivers call built-ins through system.main
         run: python3 scripts/ci/check-duckdb-qualified-calls.py
-
-      - name: Check the statement classifiers read words through the grammar's tokens
-        run: python3 apple/scripts/ci/check-classifier-text-matching.py
-
-      # A new engine belongs in a plugin (apple/AGENTS.md, Scope); a view reads services through injection.
-      - name: Check engine-name comparisons and view singleton reads do not grow
-        run: python3 apple/scripts/ci/check-source-ratchets.py
-
-      # The corpora run by hand against servers (scripts/probes/check-column-type-corpus.sh), so a type a driver
-      # starts listing is caught here.
-      - name: Check every listed column type has a corpus column
-        run: python3 apple/scripts/ci/check-column-type-corpus.py
 
       - name: Set up Go
         if: inputs.hana

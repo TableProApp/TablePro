@@ -22,7 +22,7 @@ struct HistoryListPane: View {
         }
     }
 
-    // A history is read by arrowing through it, so the list owns the keyboard: Return loads the query and
+    // A history is read by arrowing through it, so the list owns the keyboard: Return opens the query and
     // Command-Return runs it, as in the spec for every navigator that holds SQL.
     private var entryList: some View {
         FieldDrivenList(
@@ -34,6 +34,7 @@ struct HistoryListPane: View {
                 )
             },
             selection: selectionBinding,
+            accessibilityLabel: String(localized: "Query History"),
             rowHeight: 40,
             usesSourceListStyle: true,
             onPrimaryAction: { id in
@@ -133,12 +134,11 @@ struct HistoryListPane: View {
 
     private func menuItems(for ids: Set<UUID>) -> [FieldDrivenMenuItem] {
         guard let id = ids.first, let entry = entry(id) else { return [] }
-        return [
-            FieldDrivenMenuItem(title: String(localized: "Load in Editor")) { actions.load(entry) },
-            FieldDrivenMenuItem(
-                title: String(localized: "Run in New Tab"),
-                isEnabled: actions.canRun(entry)
-            ) { actions.runInNewTab(entry) },
+        var items = [FieldDrivenMenuItem(title: String(localized: "Open in New Tab")) { actions.load(entry) }]
+        if actions.canRun(entry) {
+            items.append(FieldDrivenMenuItem(title: String(localized: "Run in New Tab")) { actions.runInNewTab(entry) })
+        }
+        return items + [
             .separator,
             FieldDrivenMenuItem(title: String(localized: "Copy Query")) { actions.copy(entry) },
             FieldDrivenMenuItem(title: String(localized: "Save Query…")) { actions.saveQuery(entry) },
@@ -152,12 +152,9 @@ struct HistoryListPane: View {
 
     // Only a grid save has rows to put back. Everything else in this list is SQL somebody typed.
     private func rewindItems(for entry: QueryHistoryEntry) -> [FieldDrivenMenuItem] {
-        guard entry.source == .rowEdit else { return [] }
+        guard entry.source == .rowEdit, actions.canRestorePreviousValues(entry) else { return [] }
         return [
-            FieldDrivenMenuItem(
-                title: String(localized: "Restore Previous Values…"),
-                isEnabled: actions.canRestorePreviousValues(entry)
-            ) {
+            FieldDrivenMenuItem(title: String(localized: "Restore Previous Values…")) {
                 actions.restorePreviousValues(entry)
             },
             .separator,

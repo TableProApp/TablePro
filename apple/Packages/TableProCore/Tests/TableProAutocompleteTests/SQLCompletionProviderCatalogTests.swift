@@ -259,6 +259,38 @@ struct SQLCompletionProviderCatalogTests {
         #expect(session.context.isInsideString)
     }
 
+    @Test(
+        "A number offers no name it is only a part of",
+        arguments: ["SELECT * FROM orders LIMIT 1", "SELECT * FROM orders WHERE id = 1", "SELECT 1"],
+        [false, true]
+    )
+    func numberOffersNothing(text: String, indexesTables: Bool) async {
+        let provider = SQLCompletionProvider(
+            catalog: StubCatalog(tables: ["orders", "sales1"], columns: ["orders": ["id", "line1"]], indexesTables: indexesTables),
+            grammar: .engine("MySQL"),
+            vocabulary: .generic
+        )
+        let session = await provider.completionSession(text: text, cursorPosition: (text as NSString).length)
+        #expect(session.items.isEmpty, "\(session.items.map(\.label))")
+        #expect(provider.filterAndRank([.table("sales1")], prefix: "1", context: session.context).isEmpty)
+    }
+
+    @Test("A name that starts with the digits still completes, and a table slot matches digits anywhere")
+    func digitsStillFindNames() async {
+        let provider = SQLCompletionProvider(
+            catalog: StubCatalog(tables: ["orders", "sales_2024"], columns: ["orders": ["2019", "total"]]),
+            grammar: .engine("MySQL"),
+            vocabulary: .generic
+        )
+        let column = "SELECT * FROM orders WHERE 20"
+        let columns = await provider.completionSession(text: column, cursorPosition: (column as NSString).length)
+        #expect(columns.items.map(\.label) == ["2019"])
+
+        let table = "SELECT * FROM 2024"
+        let tables = await provider.completionSession(text: table, cursorPosition: (table as NSString).length)
+        #expect(tables.items.contains { $0.label == "sales_2024" })
+    }
+
     @Test("A quoted name with a space ranks on the whole name")
     func quotedNameRanksOnTheWholeName() async {
         let provider = SQLCompletionProvider(

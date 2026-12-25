@@ -15,7 +15,7 @@ public sealed partial class ShellTests
     {
         using var app = AppSession.Launch(theme);
         app.Find("SettingsButton").AsButton().Invoke();
-        app.Find("SettingsPage");
+        app.ShowSettingsPage("Editor");
 
         // Narrator and Voice Access press a card through its Invoke pattern, with no point on screen.
         app.Find("ShortcutsCard").Patterns.Invoke.Pattern.Invoke();
@@ -33,7 +33,7 @@ public sealed partial class ShellTests
         var settings = Path.Combine(app.DataFolder, "settings.json");
 
         app.Find("SettingsButton").AsButton().Invoke();
-        app.Find("SettingsPage");
+        app.ShowSettingsPage("Editor");
         var card = app.Find("ShortcutsCard");
         // The card sits below the fold on the runner's screen, and a click needs a point on screen.
         card.Patterns.ScrollItem.Pattern.ScrollIntoView();

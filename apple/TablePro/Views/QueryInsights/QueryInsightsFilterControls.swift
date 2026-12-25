@@ -61,10 +61,7 @@ struct QueryInsightsFilterControls: View {
         if viewModel.sources.count == QueryHistorySource.allCases.count {
             return String(localized: "Everything")
         }
-        return String(
-            format: String(localized: "%lld sources", comment: "Count of selected query history sources"),
-            viewModel.sources.count
-        )
+        return ItemCountPhrase.sources(viewModel.sources.count)
     }
 
     // The last source on stays on: an empty set would filter every panel to nothing.

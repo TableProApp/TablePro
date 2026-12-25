@@ -596,6 +596,7 @@ nonisolated enum MongoScriptPrelude {
                 : "update needs an update document or pipeline");
         }
         return __updateResult(this.__reply(op, {
+            method: caller,
             filter: __ejson(filter),
             update: __ejson(change),
             options: options === undefined ? null : __ejson(options),
@@ -650,6 +651,7 @@ nonisolated enum MongoScriptPrelude {
             throw new Error("findOneAndUpdate needs an update document or pipeline");
         }
         var reply = this.__call("findAndModify", {
+            method: caller,
             filter: __ejson(filter),
             update: change === undefined ? null : __ejson(change),
             options: options === undefined ? null : __ejson(options),
@@ -687,11 +689,18 @@ nonisolated enum MongoScriptPrelude {
         for (var i = 0; i < specs.length; i++) { made.push(this.createIndex(specs[i], options)); }
         return made;
     };
-    DBCollection.prototype.dropIndex = function (name) {
-        return this.__reply("dropIndex", { index: __ejson(name) });
+    DBCollection.prototype.dropIndex = function (index) {
+        __required(index, 0, "dropIndex");
+        if (index === "*" || Array.isArray(index)) {
+            throw new Error("dropIndex drops one index. To drop several or all of them, use dropIndexes()");
+        }
+        return this.__reply("dropIndex", { index: __ejson(index) });
     };
-    DBCollection.prototype.dropIndexes = function () {
-        return this.__reply("dropIndex", { index: __ejson("*") });
+    // Only a call with no argument means every index: a misspelt variable passed here is undefined too.
+    DBCollection.prototype.dropIndexes = function (indexes) {
+        if (arguments.length === 0) { return this.__reply("dropIndex", { index: __ejson("*") }); }
+        __required(indexes, 0, "dropIndexes");
+        return this.__reply("dropIndex", { index: __ejson(indexes) });
     };
     DBCollection.prototype.getIndexes = function () { return this.__reply("listIndexes", {}); };
     DBCollection.prototype.getIndices = DBCollection.prototype.getIndexes;

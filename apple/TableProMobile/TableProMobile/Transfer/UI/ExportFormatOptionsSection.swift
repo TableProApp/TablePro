@@ -53,8 +53,8 @@ private struct CSVExportOptionsForm: View {
                 }
             }
             .pickerStyle(.menu)
-            Toggle("Put field names in the first row", isOn: $plugin.settings.includeFieldNames)
-            Toggle("Convert NULL to EMPTY", isOn: $plugin.settings.convertNullToEmpty)
+            Toggle("Include column headers", isOn: $plugin.settings.includeFieldNames)
+            Toggle("Convert NULL to empty", isOn: $plugin.settings.convertNullToEmpty)
             Toggle("Convert line break to space", isOn: $plugin.settings.convertLineBreakToSpace)
         } header: {
             Text("CSV")
@@ -116,7 +116,7 @@ private struct SQLExportOptionsForm: View {
                     if size == 1 {
                         Text("1 (no batching)").tag(size)
                     } else {
-                        Text(verbatim: "\(size)").tag(size)
+                        Text(verbatim: size.formatted()).tag(size)
                     }
                 }
             }
@@ -195,7 +195,7 @@ private struct MQLExportOptionsForm: View {
         Section {
             Picker("Rows per batch", selection: $plugin.settings.batchSize) {
                 ForEach(MQLExportOptions.batchSizeChoices, id: \.self) { size in
-                    Text(verbatim: "\(size)").tag(size)
+                    Text(verbatim: size.formatted()).tag(size)
                 }
             }
             .pickerStyle(.menu)

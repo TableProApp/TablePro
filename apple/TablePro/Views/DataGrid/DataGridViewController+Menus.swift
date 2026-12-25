@@ -102,16 +102,24 @@ extension DataGridViewController {
             return commands.canPaste(scope)
         case #selector(delete(_:)):
             return commands.canDelete(scope)
+        case #selector(undoDeleteFromMenu(_:)):
+            return commands.offers(.undoDelete) && !commands.deletedRowIDs(scope).isEmpty
         case #selector(NSTableView.selectAll(_:)):
             return !selectionContext.isEmpty
         case #selector(GridCopyCommandResponding.copyCellValue(_:)):
             return commands.focusCell(scope) != nil
         case #selector(GridRowCopyCommandResponding.copyRowsWithHeaders(_:)),
-             #selector(GridRowCopyCommandResponding.copyRowsAsJson(_:)),
              #selector(GridCopyCommandResponding.copyRowsAsCsv(_:)),
-             #selector(GridCopyCommandResponding.copyRowsAsCsvWithHeaders(_:)),
              #selector(GridCopyCommandResponding.copyRowsAsMarkdown(_:)):
             return appliesRowFormat && commands.canCopy(scope)
+        case #selector(GridRowCopyCommandResponding.copyRowsAsJson(_:)):
+            return canCopyRows(scope, as: .json)
+        case #selector(GridCopyCommandResponding.copyRowsAsCsvWithHeaders(_:)):
+            return canCopyRows(scope, as: .csvWithHeaders)
+        case #selector(DefinitionCopyCommandResponding.copyDefinitionNames(_:)):
+            return canCopyDefinitions(scope, as: .names)
+        case #selector(DefinitionCopyCommandResponding.copyDefinitionStatements(_:)):
+            return canCopyDefinitions(scope, as: .statements)
         case #selector(GridCopyCommandResponding.copyRowsAsInClause(_:)):
             return appliesRowFormat && commands.canCopy(scope) && commands.inClauseColumn(scope) != nil
         case #selector(GridCopyCommandResponding.copyRowsAsInsertStatements(_:)):
@@ -139,6 +147,7 @@ extension DataGridViewController {
             if let command = Self.setValueCommand(for: action) {
                 return commands.isSetValueOffered(command, for: commands.cells(scope))
             }
+            if let isEnabled = validateColumnCommand(item) { return isEnabled }
             // The menus build these items only where they apply.
             return Self.contextMenuActions.contains(action) ? true : nil
         }

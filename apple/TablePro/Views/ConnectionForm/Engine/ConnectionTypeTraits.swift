@@ -47,6 +47,8 @@ struct ConnectionTypeTraits: Sendable {
     var hidesBuiltInPassword = false
     var showsBuiltInDatabaseField = true
     var containerEntityName = String(localized: "Database")
+    // An example of a name on the server, so it keeps the engine's English word.
+    var databasePrompt = String(format: String(localized: "%@_name"), "database")
     var fileExtensions: [String] = []
     var newDatabaseFileExtensions: [String] = []
     var localFilePathField: LocalFilePathField?
@@ -117,6 +119,10 @@ struct ConnectionTypeTraits: Sendable {
             switchesDatabases: pluginManager.supportsDatabaseSwitching(for: type)
         )
         traits.containerEntityName = pluginManager.containerEntityName(for: type)
+        traits.databasePrompt = String(
+            format: String(localized: "%@_name"),
+            pluginManager.declaredContainerEntityName(for: type).lowercased()
+        )
         traits.fileExtensions = pluginManager.fileExtensions(for: type)
         traits.newDatabaseFileExtensions = pluginManager.newDatabaseFileExtensions(for: type)
         traits.localFilePathField = pluginManager.localFilePathField(for: type)

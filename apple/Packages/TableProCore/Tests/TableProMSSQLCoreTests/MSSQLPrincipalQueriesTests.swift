@@ -3,6 +3,11 @@ import Foundation
 import Testing
 
 struct MSSQLPrincipalQueriesTests {
+    // A bare SELECT would set the @@ROWCOUNT the user's next batch reads.
+    @Test func testImplicitTransactionsIsReadThroughSpExecutesql() {
+        #expect(MSSQLPrincipalQueries.implicitTransactions == "EXEC sp_executesql N'SELECT @@OPTIONS & 2'")
+    }
+
     @Test func testGranteeNamesAreUnicodeLiterals() {
         #expect(MSSQLPrincipalQueries.serverPermissions(grantee: "o'brien").contains("g.name = N'o''brien'"))
         #expect(MSSQLPrincipalQueries.databasePermissions(grantee: "日本", database: "Sales").contains("g.name = N'日本'"))

@@ -117,7 +117,6 @@ posthog-rs = { version = "0.27.0", default-features = false }
 # The assistant's replies are Markdown; the HTML writer stays off.
 pulldown-cmark = { version = "0.13", default-features = false }
 semver = "1"
-sqlformat = "0.5"
 
 [dev-dependencies]
 proptest.workspace = true

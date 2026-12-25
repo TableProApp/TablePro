@@ -7,6 +7,7 @@ import Foundation
 @testable import TablePro
 import TableProPluginKit
 import TableProTestSupport
+import TableProUIModels
 import Testing
 
 @MainActor
@@ -19,14 +20,16 @@ struct ServerDashboardSessionRouteTests {
 
     // No database chosen, so the metadata route is the session itself, where a plain read would otherwise
     // move an open transaction's confirmation.
-    private func makeServerScopedFixture() -> Fixture {
+    private func makeServerScopedFixture(gate: any ExecutionGate = AlwaysAllowGate()) -> Fixture {
         let connection = TestFixtures.makeConnection(database: "", type: .mysql)
         let driver = MockDatabaseDriver(connection: connection)
         driver.sessionTransactionStateToReturn = .inTransaction
         var session = ConnectionSession(connection: connection, driver: driver)
         session.status = .connected
         DatabaseManager.shared.injectSession(session, for: connection.id)
-        let viewModel = ServerDashboardViewModel(connectionId: connection.id, databaseType: .mysql, services: .live)
+        let viewModel = ServerDashboardViewModel(
+            connectionId: connection.id, databaseType: .mysql, services: .live, gate: gate
+        )
         viewModel.refreshInterval = .off
         return Fixture(connection: connection, driver: driver, viewModel: viewModel)
     }
@@ -103,6 +106,7 @@ struct ServerDashboardSessionRouteTests {
             connectionId: fixture.connection.id,
             databaseType: .mysql,
             services: .live,
+            gate: AlwaysAllowGate(),
             openDedicatedDriver: { _ in openedDedicated = true; return MockDatabaseDriver(connection: fixture.connection) }
         )
 
@@ -127,6 +131,7 @@ struct ServerDashboardSessionRouteTests {
             connectionId: fixture.connection.id,
             databaseType: .mysql,
             services: .live,
+            gate: AlwaysAllowGate(),
             openDedicatedDriver: { _ in dedicated }
         )
 
@@ -154,6 +159,7 @@ struct ServerDashboardSessionRouteTests {
             connectionId: fixture.connection.id,
             databaseType: .mysql,
             services: .live,
+            gate: AlwaysAllowGate(),
             openDedicatedDriver: { _ in throw NoSpareConnection() }
         )
 
@@ -166,7 +172,84 @@ struct ServerDashboardSessionRouteTests {
         }
 
         #expect(!fixture.sessionDriver.executedQueries.contains("KILL 42"))
-        #expect(viewModel.actionError != nil)
+        #expect(viewModel.actionError?.title == String(localized: "Couldn't Terminate the Session"))
+    }
+
+    private static let runningSession = DashboardSession(
+        id: "42", user: "app", database: "shop", state: "executing", durationSeconds: 3, duration: "3s",
+        query: "SELECT SLEEP(3)"
+    )
+
+    @Test("At Read-Only Terminate and Stop Query send nothing and say why, and both are unavailable")
+    func readOnlyStopsSessionActions() async throws {
+        // Read-Only refuses before the gate would ask anything.
+        let fixture = makeServerScopedFixture(gate: ExecutionGateProvider.shared)
+        let manager = DatabaseManager.shared
+        defer { manager.removeSession(for: fixture.connection.id) }
+        let viewModel = fixture.viewModel
+        #expect(viewModel.canKill(Self.runningSession))
+        #expect(viewModel.canCancel(Self.runningSession))
+
+        // The level changes under an open dashboard, as the toolbar's Safe Mode list changes it.
+        var session = try #require(manager.session(for: fixture.connection.id))
+        session.connection.preferredSafeModeLevel = .readOnly
+        manager.setSession(session, for: fixture.connection.id)
+
+        #expect(viewModel.isReadOnly)
+        #expect(!viewModel.canKill(Self.runningSession))
+        #expect(!viewModel.canCancel(Self.runningSession))
+
+        viewModel.confirmKillSession(Self.runningSession)
+        await viewModel.executeKillSession()
+        #expect(viewModel.actionError?.message == DefaultExecutionGate.readOnlyWriteRefusal)
+        viewModel.actionError = nil
+        viewModel.confirmCancelQuery(Self.runningSession)
+        await viewModel.executeCancelQuery()
+        #expect(viewModel.actionError?.message == DefaultExecutionGate.readOnlyWriteRefusal)
+        #expect(!fixture.driver.executedQueries.contains { $0.hasPrefix("KILL") })
+    }
+
+    @Test("The gate gets the statement as a write the person already confirmed, once per action")
+    func sessionActionsAskTheGateOnce() async throws {
+        let connection = TestFixtures.makeConnection(database: "", type: .mysql)
+        let driver = MockDatabaseDriver(connection: connection)
+        var session = ConnectionSession(connection: connection, driver: driver)
+        session.status = .connected
+        DatabaseManager.shared.injectSession(session, for: connection.id)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
+        let gate = RequestRecordingGate(allows: true)
+        let viewModel = ServerDashboardViewModel(
+            connectionId: connection.id, databaseType: .mysql, services: .live, gate: gate
+        )
+
+        viewModel.confirmKillSession(Self.runningSession)
+        await viewModel.executeKillSession()
+
+        let requests = await gate.requests
+        #expect(requests.map(\.sql) == ["KILL 42"])
+        #expect(requests.first?.kind.declaresWrite == true)
+        #expect(requests.first?.capabilities.contains(.confirmationPreCleared) == true)
+        #expect(requests.first?.capabilities.contains(.preCleared) == false)
+        #expect(driver.executedQueries.contains("KILL 42"))
+    }
+
+    @Test("Stop Query stops nothing once the session runs another query than the one confirmed")
+    func cancelLeavesAnotherQueryAlone() async throws {
+        let fixture = makeServerScopedFixture()
+        defer { DatabaseManager.shared.removeSession(for: fixture.connection.id) }
+        let viewModel = fixture.viewModel
+        viewModel.board.sessions = [Self.runningSession]
+        viewModel.confirmCancelQuery(Self.runningSession)
+        viewModel.board.sessions = [DashboardSession(
+            id: "42", user: "app", database: "shop", state: "executing", durationSeconds: 0, duration: "0s",
+            query: "UPDATE orders SET total = 0 WHERE id = 7"
+        )]
+
+        await viewModel.executeCancelQuery()
+
+        #expect(!fixture.driver.executedQueries.contains("KILL QUERY 42"))
+        #expect(viewModel.actionError?.message.contains("42") == true)
+        #expect(viewModel.actionError?.title == String(localized: "Couldn't Stop the Query"))
     }
 
     @Test("A PostgreSQL session that ended before Terminate reached it is reported, not counted as stopped")
@@ -177,7 +260,7 @@ struct ServerDashboardSessionRouteTests {
         session.status = .connected
         DatabaseManager.shared.injectSession(session, for: connection.id)
         defer { DatabaseManager.shared.removeSession(for: connection.id) }
-        let viewModel = ServerDashboardViewModel(connectionId: connection.id, databaseType: .postgresql, services: .live)
+        let viewModel = ServerDashboardViewModel(connectionId: connection.id, databaseType: .postgresql, services: .live, gate: AlwaysAllowGate())
         driver.executeResultToReturn = QueryResult(
             columns: ["pg_terminate_backend"],
             columnTypes: [],
@@ -194,7 +277,7 @@ struct ServerDashboardSessionRouteTests {
         await viewModel.executeKillSession()
 
         #expect(driver.executedQueries.first == "SELECT pg_catalog.pg_terminate_backend(42)")
-        #expect(viewModel.actionError?.contains("42") == true)
+        #expect(viewModel.actionError?.message.contains("42") == true)
     }
 
     @Test("Cancel on a server-scoped connection runs while a tab's statement holds the session's turn")

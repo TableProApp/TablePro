@@ -37,7 +37,7 @@ struct HighlightRuleRow: View {
                     .accessibilityIdentifier("highlight-rule-enabled")
                     .help(String(localized: "Apply this rule"))
                 conditionEditor
-                    .opacity(rule.isEnabled ? 1 : 0.5)
+                    .opacity(rule.isEnabled ? 1 : 0.7)
             }
             HStack(spacing: 8) {
                 colorPicker
@@ -53,29 +53,34 @@ struct HighlightRuleRow: View {
                 removeButton
             }
             .padding(.leading, 22)
-            .opacity(rule.isEnabled ? 1 : 0.5)
+            .opacity(rule.isEnabled ? 1 : 0.7)
         }
         .controlSize(.small)
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(HighlightRuleDescription.condition(of: rule))
-        .accessibilityActions {
-            if canMoveUp {
-                Button(String(localized: "Move Rule Up"), action: onMoveUp)
-            }
-            if canMoveDown {
-                Button(String(localized: "Move Rule Down"), action: onMoveDown)
-            }
+        .contextMenu { moveCommands }
+        .accessibilityActions { moveCommands }
+    }
+
+    // Dragging the row is the other way to move it.
+    @ViewBuilder
+    private var moveCommands: some View {
+        if canMoveUp {
+            Button(String(localized: "Move Rule Up"), action: onMoveUp)
+        }
+        if canMoveDown {
+            Button(String(localized: "Move Rule Down"), action: onMoveDown)
         }
     }
 
     private var conditionEditor: some View {
         FilterRowLayout(spacing: 6, fillMinimum: FilterRowView.valueCellMinimumWidth(spacing: 6)) {
             columnPicker
-                .fillsReservedWidth()
+                .flexibleButtonSizing()
                 .filterRowRole(.reserved(columnCellWidth, minimum: FilterControlMetrics.popUpMinimumWidth))
             operatorMenu
-                .fillsReservedWidth()
+                .flexibleButtonSizing()
                 .filterRowRole(.reserved(
                     FilterControlMetrics.operatorWidth(reservesCaseIndicator: true),
                     minimum: FilterControlMetrics.operatorMinimumWidth(reservesCaseIndicator: true)

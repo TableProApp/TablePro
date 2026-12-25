@@ -113,7 +113,10 @@ final class ForeignKeyReferenceMenus {
             let tables = listState(.tables, schema: foreignKey.referencedSchema)
             return reporting(
                 tables,
-                over: ForeignKeyReferenceVocabulary.options(names: tables.names, loading: tables.isLoading)
+                over: ForeignKeyReferenceVocabulary.options(
+                    names: tables.names,
+                    loading: tables.isLoading ? String(localized: "Loading tables…") : nil
+                )
             )
         case 3:
             let table = foreignKey.referencedTable.trimmingCharacters(in: .whitespaces)
@@ -161,7 +164,7 @@ final class ForeignKeyReferenceMenus {
     ) -> [GridMenuOption] {
         let joined = current.joined(separator: ", ")
         let options = ForeignKeyReferenceVocabulary
-            .options(names: names, loading: state.isLoading)
+            .options(names: names, loading: state.isLoading ? String(localized: "Loading columns…") : nil)
             .map { option -> GridMenuOption in
                 guard case .value(let title, _) = option else { return option }
                 return .value(title: title, sql: ForeignKeyReferenceVocabulary.appending(title, to: joined))

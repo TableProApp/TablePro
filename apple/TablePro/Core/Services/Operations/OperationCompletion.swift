@@ -21,6 +21,7 @@ internal enum TrackedOperationKind: String, CaseIterable, Sendable {
     case fetchAll
     case mcpQuery
     case scriptQuery
+    case maintenance
 }
 
 // What a completion is attributed to and what a click focuses; `connection` is for work with no tab, like MCP queries.

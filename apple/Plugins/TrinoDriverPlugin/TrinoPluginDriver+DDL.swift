@@ -11,31 +11,18 @@ extension TrinoPluginDriver {
         TrinoDDLSQL.dropColumn(qualifiedTable: qualifiedName(table: table, schema: schema), name: columnName)
     }
 
-    func generateModifyColumnSQL(
+    func generateModifyColumnStatements(
         table: String,
         schema: String?,
         oldColumn: PluginColumnDefinition,
         newColumn: PluginColumnDefinition
-    ) -> String? {
-        let target = qualifiedName(table: table, schema: schema)
-        var statements: [String] = []
-        if oldColumn.name != newColumn.name {
-            statements.append(TrinoDDLSQL.renameColumn(qualifiedTable: target, from: oldColumn.name, to: newColumn.name))
-        }
-        if oldColumn.dataType != newColumn.dataType {
-            guard let statement = TrinoDDLSQL.setColumnType(
-                qualifiedTable: target, name: newColumn.name, type: newColumn.dataType
-            ) else { return nil }
-            statements.append(statement)
-        }
-        if oldColumn.comment != newColumn.comment {
-            statements.append(TrinoDDLSQL.setColumnComment(
-                qualifiedTable: target,
-                name: newColumn.name,
-                comment: normalizedComment(newColumn.comment)
-            ))
-        }
-        return statements.isEmpty ? nil : statements.joined(separator: ";\n")
+    ) -> [String]? {
+        TrinoDDLSQL.modifyColumn(
+            qualifiedTable: qualifiedName(table: table, schema: schema),
+            old: columnSpec(oldColumn),
+            new: columnSpec(newColumn),
+            flavor: flavor
+        )
     }
 
     func generateCreateTableStatements(definition: PluginCreateTableDefinition, schema: String?) -> [String]? {
@@ -48,17 +35,34 @@ extension TrinoPluginDriver {
     }
 
     func schemaOperationRefusal(_ operation: PluginSchemaOperation) -> String? {
-        let column: PluginColumnDefinition
         switch operation {
         case .addColumn(let added):
-            column = added
-        case .modifyColumn(let old, let new) where old.dataType != new.dataType:
-            column = new
+            return Self.unwritableTypeRefusal(for: added)
+        case .modifyColumn(let old, let new):
+            if TrinoDDLSQL.requiresUnsupportedNotNull(old: columnSpec(old), new: columnSpec(new), flavor: flavor) {
+                return String(
+                    format: String(localized: "Trino cannot make %@ refuse NULL once the column exists."),
+                    old.name
+                )
+            }
+            if TrinoDDLSQL.requiresUnsupportedComment(old: columnSpec(old), new: columnSpec(new), flavor: flavor) {
+                return String(
+                    format: String(localized: "Presto cannot change the comment of %@ once the column exists."),
+                    old.name
+                )
+            }
+            if old.defaultValue != new.defaultValue {
+                return String(format: String(localized: "The default of %@ cannot be changed here."), old.name)
+            }
+            return old.dataType == new.dataType ? nil : Self.unwritableTypeRefusal(for: new)
         default:
             return nil
         }
+    }
+
+    private static func unwritableTypeRefusal(for column: PluginColumnDefinition) -> String? {
         guard !TrinoTypeMapper.isWritable(column.dataType) else { return nil }
-        return Self.unwritableTypeReason(column: column.name, type: column.dataType)
+        return unwritableTypeReason(column: column.name, type: column.dataType)
     }
 
     static func unwritableTypeReason(column: String, type: String) -> String {

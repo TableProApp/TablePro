@@ -48,6 +48,7 @@ internal struct QueriesNavigatorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            TeamLibraryFailureNoticeBar()
             TeamLibraryPublishNoticeBar()
             queriesContent
         }

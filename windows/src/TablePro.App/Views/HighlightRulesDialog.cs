@@ -38,12 +38,12 @@ internal sealed class HighlightRulesDialog
         var add = new Button { Content = Strings.Get("HighlightRulesAdd"), IsEnabled = columns.Count > 0 };
         AutomationProperties.SetAutomationId(add, "HighlightRulesAdd");
         add.Click += (_, _) => editor.Add();
-        var content = new StackPanel { Spacing = 12, MinWidth = 480 };
+        var content = new StackPanel { Spacing = 12 };
         content.Children.Add(new TextBlock
         {
             Text = Strings.Get("HighlightRulesDescription"),
             TextWrapping = TextWrapping.Wrap,
-            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
         });
         content.Children.Add(add);
         content.Children.Add(editor._list);
@@ -51,7 +51,7 @@ internal sealed class HighlightRulesDialog
         var dialog = new ContentDialog
         {
             Title = Strings.Get("HighlightRulesTitle"),
-            Content = new ScrollViewer { Content = content, MaxHeight = 560 },
+            Content = new ScrollViewer { Content = new FieldGrid { Children = { content } }, MaxHeight = 560 },
             CloseButtonText = Strings.Get("HighlightRulesDone"),
             DefaultButton = ContentDialogButton.Close,
             RequestedTheme = owner.ActualTheme,
@@ -148,8 +148,7 @@ internal sealed class HighlightRulesDialog
         {
             Text = Summary(rule),
             TextWrapping = TextWrapping.Wrap,
-            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+            Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
         };
         _summaries[rule.Id] = summary;
         var header = new StackPanel { Spacing = 2 };
@@ -353,7 +352,7 @@ internal sealed class HighlightRulesDialog
 
     private static ComboBox Combo(string header, string automationId)
     {
-        var combo = new ComboBox { Header = Strings.Get(header), MinWidth = 240 };
+        var combo = new ComboBox { Header = Strings.Get(header), MinWidth = 240, MaxWidth = 400 };
         AutomationProperties.SetAutomationId(combo, automationId);
         return combo;
     }

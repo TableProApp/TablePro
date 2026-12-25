@@ -71,11 +71,12 @@ pub(crate) fn connection_menu(
 ) -> gio::Menu {
     let open = gio::Menu::new();
     open.append_item(&connect_item(id));
-    connection_menu_with(&open, id, section, outline, tags)
+    connection_menu_with(&open, None, id, section, outline, tags)
 }
 
 pub(crate) fn connection_menu_with(
     lead: &gio::Menu,
+    extra_danger: Option<&gio::Menu>,
     id: Uuid,
     section: LibrarySection,
     outline: &LibraryOutline,
@@ -90,24 +91,50 @@ pub(crate) fn connection_menu_with(
     menu.append_section(None, &change);
     let file = gio::Menu::new();
     file.append_item(&favourite_item(id, outline.favourites().contains(&id)));
-    file.append_submenu(Some(&crate::i18n::gettext("Colou_r")), &color_menu());
-    file.append_submenu(Some(&crate::i18n::gettext("Tag_s")), &tag_menu(&target, tags));
     file.append_submenu(
-        Some(&crate::i18n::gettext("_Move to Group")),
-        &move_to_group_menu(&target, outline),
+        Some(&crate::i18n::gettext("O_rganize")),
+        &organize_menu(id, section, outline, tags),
     );
-    if let Some(projects) = move_to_project_menu(LibraryItem::Connection(id), outline) {
-        file.append_submenu(Some(&crate::i18n::gettext("Move to Pro_ject")), &projects);
-    }
     menu.append_section(None, &file);
+    let danger = gio::Menu::new();
+    if let Some(extra) = extra_danger {
+        for position in 0..extra.n_items() {
+            danger.append_item(&gio::MenuItem::from_model(extra, position));
+        }
+    }
+    // Keep `t` so this never clashes with Connect (`c`) or Disconnect (`d`).
+    danger.append_item(&item(
+        &crate::i18n::gettext("Dele_te Connection…"),
+        PICKER,
+        DELETE,
+        &target,
+    ));
+    menu.append_section(None, &danger);
+    menu
+}
+
+/// Where the connection sits in the library and how it is marked, in
+/// headed sections of one page: the HIG keeps a submenu out of a submenu.
+/// The moves lead, since the lists under them grow with the library.
+fn organize_menu(id: Uuid, section: LibrarySection, outline: &LibraryOutline, tags: &[ConnectionTag]) -> gio::Menu {
+    let target = id.to_string().to_variant();
+    let menu = gio::Menu::new();
     // Recent is ordered by the last connect, which a move cannot change.
     if section != LibrarySection::Recent {
         menu.append_section(None, &order_section());
     }
-    let danger = gio::Menu::new();
-    // Named as the dialog it opens names it.
-    danger.append_item(&item(&crate::i18n::gettext("Dele_te…"), PICKER, DELETE, &target));
-    menu.append_section(None, &danger);
+    menu.append_section(Some(&crate::i18n::gettext("Color")), &color_menu());
+    let mut tags_heading = Some(crate::i18n::gettext("Tags"));
+    for section in tag_sections(&target, tags) {
+        menu.append_section(tags_heading.take().as_deref(), &section);
+    }
+    let mut group_heading = Some(crate::i18n::gettext("Move to Group"));
+    for section in group_sections(&target, outline) {
+        menu.append_section(group_heading.take().as_deref(), &section);
+    }
+    if let Some(projects) = project_section(LibraryItem::Connection(id), outline) {
+        menu.append_section(Some(&crate::i18n::gettext("Move to Project")), &projects);
+    }
     menu
 }
 
@@ -120,9 +147,9 @@ pub(super) fn item(label: &str, group: &str, action: &str, target: &glib::Varian
 // One item whose label says what it will do, as a check item would not.
 fn favourite_item(id: Uuid, favourite: bool) -> gio::MenuItem {
     let label = if favourite {
-        crate::i18n::gettext("Remove from F_avourites")
+        crate::i18n::gettext("Remove from F_avorites")
     } else {
-        crate::i18n::gettext("_Add to Favourites")
+        crate::i18n::gettext("_Add to Favorites")
     };
     item(
         &label,
@@ -135,7 +162,7 @@ fn favourite_item(id: Uuid, favourite: bool) -> gio::MenuItem {
 pub(super) fn order_section() -> gio::Menu {
     let order = gio::Menu::new();
     order.append(
-        Some(&crate::i18n::gettext("Move U_p")),
+        Some(&crate::i18n::gettext("Mo_ve Up")),
         Some(&format!("{ROW}.{ROW_MOVE_UP}")),
     );
     order.append(
@@ -145,59 +172,51 @@ pub(super) fn order_section() -> gio::Menu {
     order
 }
 
-/// The colour choices, as a radio group. "No Colour" leads because it
+/// The colour choices, as a radio group. "No Color" leads because it
 /// is the state every connection starts in.
 fn color_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     menu.append_item(&item(
-        &crate::i18n::gettext("_No Colour"),
+        &crate::i18n::gettext("_No Color"),
         ROW,
         ROW_COLOR,
         &NONE.to_variant(),
     ));
-    let colors = gio::Menu::new();
     for color in ConnectionColor::ALL {
-        colors.append_item(&item(
+        menu.append_item(&item(
             &color_menu_label(color),
             ROW,
             ROW_COLOR,
             &color.id().to_variant(),
         ));
     }
-    menu.append_section(None, &colors);
     menu
 }
 
 // Each group by its path, so two groups of one name in different places read apart.
-fn move_to_group_menu(target: &glib::Variant, outline: &LibraryOutline) -> gio::Menu {
-    let menu = gio::Menu::new();
-    menu.append_item(&item(
-        &crate::i18n::gettext("_No Group"),
+fn group_sections(target: &glib::Variant, outline: &LibraryOutline) -> [gio::Menu; 2] {
+    let groups = gio::Menu::new();
+    groups.append_item(&item(
+        &crate::i18n::gettext("No Gro_up"),
         ROW,
         ROW_GROUP,
         &NONE.to_variant(),
     ));
-    let groups = outline.groups();
-    if !groups.is_empty() {
-        let existing = gio::Menu::new();
-        for (id, label, _) in groups {
-            existing.append_item(&item(&menu_label(&label), ROW, ROW_GROUP, &id.to_string().to_variant()));
-        }
-        menu.append_section(None, &existing);
+    for (id, label, _) in outline.groups() {
+        groups.append_item(&item(&menu_label(&label), ROW, ROW_GROUP, &id.to_string().to_variant()));
     }
     let new = gio::Menu::new();
     new.append_item(&item(
-        &crate::i18n::gettext("New _Group…"),
+        &crate::i18n::gettext("N_ew Group…"),
         PICKER,
         NEW_GROUP_FOR,
         target,
     ));
-    menu.append_section(None, &new);
-    menu
+    [groups, new]
 }
 
 // `None` with no project to move to, and for a connection or a subgroup whose group decides its project.
-pub(super) fn move_to_project_menu(moved: LibraryItem, outline: &LibraryOutline) -> Option<gio::Menu> {
+pub(super) fn project_section(moved: LibraryItem, outline: &LibraryOutline) -> Option<gio::Menu> {
     if outline.parent_of(moved) != Some(None) {
         return None;
     }
@@ -211,24 +230,22 @@ pub(super) fn move_to_project_menu(moved: LibraryItem, outline: &LibraryOutline)
     };
     let to = |project: &str| (id.to_string(), project.to_owned()).to_variant();
     let menu = gio::Menu::new();
-    menu.append_item(&item(&crate::i18n::gettext("_No Project"), PICKER, action, &to(NONE)));
-    let listed = gio::Menu::new();
+    menu.append_item(&item(&crate::i18n::gettext("No Proje_ct"), PICKER, action, &to(NONE)));
     for project in projects {
-        listed.append_item(&item(
+        menu.append_item(&item(
             &menu_label(project.name.as_str()),
             PICKER,
             action,
             &to(&project.id.to_string()),
         ));
     }
-    menu.append_section(None, &listed);
     Some(menu)
 }
 
 /// Every tag as a check item ticked at the ones the connection has,
 /// then a way to make one and to change them all.
-fn tag_menu(target: &glib::Variant, tags: &[ConnectionTag]) -> gio::Menu {
-    let menu = gio::Menu::new();
+fn tag_sections(target: &glib::Variant, tags: &[ConnectionTag]) -> Vec<gio::Menu> {
+    let mut sections = Vec::new();
     if !tags.is_empty() {
         let existing = gio::Menu::new();
         for tag in tags {
@@ -237,24 +254,26 @@ fn tag_menu(target: &glib::Variant, tags: &[ConnectionTag]) -> gio::Menu {
                 Some(&format!("{ROW}.{}", tag_action(tag.id))),
             ));
         }
-        menu.append_section(None, &existing);
+        sections.push(existing);
     }
     let change = gio::Menu::new();
-    change.append_item(&item(&crate::i18n::gettext("_New Tag…"), PICKER, NEW_TAG, target));
+    change.append_item(&item(&crate::i18n::gettext("New T_ag…"), PICKER, NEW_TAG, target));
     change.append_item(&gio::MenuItem::new(
         Some(&crate::i18n::gettext("_Manage Tags…")),
         Some(MANAGE_TAGS),
     ));
-    menu.append_section(None, &change);
-    menu
+    sections.push(change);
+    sections
 }
 
 #[cfg(test)]
 pub(super) mod tests {
-    use tablepro_storage::{ConnectionGroup, ConnectionGroupName, ConnectionList, SavedConnection};
+    use tablepro_storage::{
+        ConnectionGroup, ConnectionGroupName, ConnectionList, ConnectionProject, ConnectionProjectName, SavedConnection,
+    };
 
     use super::*;
-    use crate::test_support::assert_access_keys;
+    use crate::test_support::{access_key_problems, assert_access_keys, menu_pages};
 
     /// Each item's label, action and target, in order, sections and
     /// submenus flattened.
@@ -324,7 +343,7 @@ pub(super) mod tests {
         assert_eq!(first.0, "_Connect");
         assert_eq!(first.1.as_deref(), Some("picker.connect"));
         let last = found.last().expect("an item");
-        assert_eq!(last.0, "Dele_te…");
+        assert_eq!(last.0, "Dele_te Connection…");
         assert_eq!(last.1.as_deref(), Some("picker.delete"));
         for (label, action, target) in &found {
             if action.as_deref().is_some_and(|action| action.starts_with("picker.")) {
@@ -361,42 +380,86 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn the_menu_reads_connect_edit_duplicate_favourite_colour_tags_group_order_delete() {
-        let labels = labels(&connection_menu(Uuid::new_v4(), LibrarySection::Tree, &empty(), &[]));
-        let shown = |label: &str| {
-            labels
-                .iter()
-                .position(|candidate| candidate == label)
-                .unwrap_or_else(|| panic!("{label} is missing: {labels:?}"))
+    fn the_menu_reads_connect_edit_duplicate_favourite_organize_delete() {
+        let menu = connection_menu(Uuid::new_v4(), LibrarySection::Tree, &empty(), &[]);
+
+        let pages = menu_pages(&menu);
+
+        let read: Vec<Vec<&str>> = pages
+            .iter()
+            .map(|page| page.labels.iter().map(String::as_str).collect())
+            .collect();
+        let [top, organize] = read.as_slice() else {
+            panic!("Organize opens a submenu of its own: {read:?}");
+        };
+        assert_eq!(
+            top[..],
+            [
+                "_Connect",
+                "_Edit…",
+                "D_uplicate",
+                "_Add to Favorites",
+                "O_rganize",
+                "Dele_te Connection…"
+            ]
+        );
+        assert_eq!(organize[..4], ["O_rganize", "Mo_ve Up", "Move Do_wn", "_No Color"]);
+        assert_eq!(
+            organize[organize.len() - 4..],
+            ["New T_ag…", "_Manage Tags…", "No Gro_up", "N_ew Group…"]
+        );
+    }
+
+    #[test]
+    fn organize_heads_each_list_once() {
+        let project = ConnectionProject::new(ConnectionProjectName::new("Acme").expect("a project name"));
+        let saved = saved(None);
+        let outline = LibraryOutline::new(
+            &ConnectionList::new(vec![saved.clone()], Vec::<ConnectionTag>::new()).with_projects(vec![project]),
+        );
+        let tag = ConnectionTag::new(
+            tablepro_storage::ConnectionTagName::new("prod").expect("a tag name"),
+            ConnectionColor::Red,
+        );
+        let headings = |tags: &[ConnectionTag]| -> Vec<String> {
+            let menu = organize_menu(saved.id, LibrarySection::Tree, &outline, tags);
+            (0..menu.n_items())
+                .filter_map(|section| menu.item_attribute_value(section, "label", None)?.get::<String>())
+                .collect()
         };
 
-        let order = [
-            shown("_Connect"),
-            shown("_Edit…"),
-            shown("D_uplicate"),
-            shown("_Add to Favourites"),
-            shown("Colou_r"),
-            shown("Tag_s"),
-            shown("_Move to Group"),
-            shown("Move U_p"),
-            shown("Move Do_wn"),
-            shown("Dele_te…"),
-        ];
-
-        assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{labels:?}");
+        for tags in [&[] as &[ConnectionTag], std::slice::from_ref(&tag)] {
+            assert_eq!(headings(tags), ["Color", "Tags", "Move to Group", "Move to Project"]);
+        }
+        let menu = connection_menu(saved.id, LibrarySection::Tree, &outline, &[]);
+        // A project's name is the user's text, so only the app's own items have access keys.
+        let problems: Vec<String> = access_key_problems(&menu_pages(&menu))
+            .into_iter()
+            .filter(|problem| !problem.starts_with("\"Acme\""))
+            .collect();
+        assert!(problems.is_empty(), "{problems:#?}");
     }
 
     #[test]
     fn a_lead_section_takes_the_place_of_connect() {
         let id = Uuid::new_v4();
         let lead = gio::Menu::new();
-        lead.append(Some("Disconnect"), Some("win.disconnect-session"));
+        lead.append(Some("_Disconnect"), Some("win.disconnect-session"));
+        let extra_danger = gio::Menu::new();
+        extra_danger.append(Some("Drop Data_base…"), Some("win.drop-database-in"));
 
-        let labels = labels(&connection_menu_with(&lead, id, LibrarySection::Tree, &empty(), &[]));
+        let menu = connection_menu_with(&lead, Some(&extra_danger), id, LibrarySection::Tree, &empty(), &[]);
+        let labels = labels(&menu);
 
-        assert_eq!(labels.first().map(String::as_str), Some("Disconnect"));
+        assert_eq!(labels.first().map(String::as_str), Some("_Disconnect"));
         assert!(!labels.contains(&"_Connect".to_owned()), "{labels:?}");
-        assert_eq!(labels.last().map(String::as_str), Some("Dele_te…"));
+        assert_eq!(labels.last().map(String::as_str), Some("Dele_te Connection…"));
+        let danger = menu
+            .item_link(menu.n_items() - 1, gio::MENU_LINK_SECTION)
+            .expect("the final danger section");
+        let danger_labels: Vec<String> = items(&danger).into_iter().map(|(label, ..)| label).collect();
+        assert_eq!(danger_labels, ["Drop Data_base…", "Dele_te Connection…"]);
+        assert_access_keys(&menu);
         let (action, target) = connect_action(id);
         assert_eq!(action, "picker.connect");
         assert_eq!(target.get::<String>(), Some(id.to_string()));
@@ -422,7 +485,7 @@ pub(super) mod tests {
             .filter(|(_, action, _)| action.as_deref() == Some("picker-row.group"))
             .map(|(label, _, target)| (label.clone(), target_string(target.as_ref())))
             .collect();
-        let mut expected = vec![("_No Group".to_owned(), Some(NONE.to_owned()))];
+        let mut expected = vec![("No Gro_up".to_owned(), Some(NONE.to_owned()))];
         expected.extend(
             outline
                 .groups()
@@ -440,7 +503,7 @@ pub(super) mod tests {
         assert!(picks.iter().any(|(label, _)| label == "Work / Staging"), "{picks:?}");
         let new = found
             .iter()
-            .find(|(label, ..)| label == "New _Group…")
+            .find(|(label, ..)| label == "N_ew Group…")
             .expect("New Group…");
         assert_eq!(new.1.as_deref(), Some("picker.new-group-for"));
         assert_eq!(target_string(new.2.as_ref()), Some(saved.id.to_string()));
@@ -492,14 +555,11 @@ pub(super) mod tests {
 
         assert_eq!(
             favourite(&outline(vec![saved.clone()], Vec::new(), Vec::new())),
-            [("_Add to Favourites".to_owned(), Some((saved.id.to_string(), true)))]
+            [("_Add to Favorites".to_owned(), Some((saved.id.to_string(), true)))]
         );
         assert_eq!(
             favourite(&outline(vec![saved.clone()], Vec::new(), vec![saved.id])),
-            [(
-                "Remove from F_avourites".to_owned(),
-                Some((saved.id.to_string(), false))
-            )]
+            [("Remove from F_avorites".to_owned(), Some((saved.id.to_string(), false)))]
         );
     }
 
@@ -539,7 +599,7 @@ pub(super) mod tests {
             .expect("the tag's item");
         assert_eq!(check.1.as_deref(), Some(format!("picker-row.tag-{}", tag.id).as_str()));
         assert_eq!(check.2, None, "a check item carries no target");
-        let new = found.iter().find(|(label, ..)| label == "_New Tag…").expect("New Tag…");
+        let new = found.iter().find(|(label, ..)| label == "New T_ag…").expect("New Tag…");
         assert_eq!(new.1.as_deref(), Some("picker.new-tag"));
         let manage = found
             .iter()

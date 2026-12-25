@@ -1,6 +1,6 @@
 // The one place in core/ and linux/ a process is built: an absolute, checked program, an environment the caller names,
 // PATH from the login shell and stdin closed. pty/ starts a terminal's shell from here, and on Windows builds the same
-// environment for CreateProcessW. scripts/ci/check-rust-process-launches.py holds every other file to it.
+// environment for CreateProcessW. Clippy's disallowed-methods holds every other file to it.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

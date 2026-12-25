@@ -164,7 +164,7 @@ struct RowImportSheet: View {
             if let message = validationMessage {
                 TransferStatusText(message, severity: .error)
             } else if isLoadingContext {
-                ProgressView().controlSize(.small)
+                TransferStatusText(readingPlaceholder)
             }
         } actions: {
             Button(String(localized: "Cancel")) { isPresented = false }
@@ -256,6 +256,11 @@ struct RowImportSheet: View {
     // A batch's edit step keeps its file: the batch owns which files run.
     private var formContent: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let tableListError {
+                TableListErrorNotice(reason: tableListError) {
+                    Task { await loadTables() }
+                }
+            }
             destinationForm
             contentArea
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -373,32 +378,6 @@ struct RowImportSheet: View {
                         .accessibilityLabel(String(localized: "New table"))
                 }
             }
-
-            if let tableListError {
-                GridRow {
-                    tableListErrorRow(tableListError)
-                        .gridCellColumns(2)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func tableListErrorRow(_ message: String) -> some View {
-        HStack(spacing: 6) {
-            Label(
-                String(format: String(localized: "Could not read the table list. %@"), message),
-                systemImage: "exclamationmark.triangle"
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(2)
-            Button(String(localized: "Try Again")) {
-                Task { await loadTables() }
-            }
-            .buttonStyle(.link)
-            .font(.caption)
-            .disabled(isLoadingTables)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -447,19 +426,14 @@ struct RowImportSheet: View {
     }
 
     private func unreadableFile(reason: String) -> some View {
-        UnavailableStateView {
-            Label(String(localized: "Cannot read this file"), systemImage: "exclamationmark.triangle")
-        } description: {
-            Text(reason)
-        } actions: {
-            Button(String(localized: "Try Again")) {
-                Task { await retryLoad() }
-            }
-        }
+        StatePane(.failed(.init(
+            title: String(localized: "Couldn't Read the File"),
+            message: reason,
+            primary: PaneAction(String(localized: "Try Again")) { retryLoad() }
+        )))
     }
 
-    @MainActor
-    private func retryLoad() async {
+    private func retryLoad() {
         loadError = nil
         readAttempts[destination, default: 0] += 1
     }
@@ -969,5 +943,21 @@ struct RowImportSheet: View {
                 }
             }
         }
+    }
+}
+
+// Shared with the import of several files, whose list has the same destinations to offer.
+struct TableListErrorNotice: View {
+    let reason: String
+    let onRetry: () -> Void
+
+    var body: some View {
+        NoticeBar(
+            severity: .error,
+            message: String(localized: "Couldn't Load Tables"),
+            detail: reason,
+            actions: [PaneAction(String(localized: "Try Again"), identifier: "import-tables-retry") { onRetry() }],
+            detailIdentifier: "import-tables-error"
+        )
     }
 }

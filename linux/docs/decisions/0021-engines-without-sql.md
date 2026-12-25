@@ -23,7 +23,7 @@ An engine without SQL implements the same `DatabaseDriver`, `Connection` and `Ed
 - `DriverCapabilities` has `data_model` and `username_required`, `Connection` has `scan_keys` and `read_key` with defaults that return `Unsupported(Keys)`, and `ReadOnlyEnforcement` has `ClientGuard`. Every relational driver states `Relational`.
 - The workspace reads `data_model` once: a key-value session's sidebar sends its search to the server, a key opens in a key tab, and the editor has no SQL highlighting, completion, formatter or comment toggle.
 - `keyspace_conformance_suite!` is the key-value engines' contract test, beside the TLS suite; the SQL suites do not apply to them.
-- `adding-drivers.md`, Engines without SQL, is the recipe. A document engine adds its own `DataModel` variant and listing, and reuses the grammar, dialect and read-only rules.
+- `core/docs/adding-drivers.md`, Engines without SQL, is the recipe. A document engine adds its own `DataModel` variant and listing, and reuses the grammar, dialect and read-only rules.
 
 ## Alternatives considered
 

@@ -8,334 +8,85 @@
 
     <Grid x:Name="RootGrid" SizeChanged="OnRootSizeChanged">
         <VisualStateManager.VisualStateGroups>
-            <VisualStateGroup x:Name="LayoutStates">
-                <VisualState x:Name="LargeLayout" />
-                <VisualState x:Name="MediumLayout" />
-                <VisualState x:Name="NarrowLayout" />
+            <VisualStateGroup x:Name="ObjectsStates">
+                <VisualState x:Name="ObjectsBeside" />
+                <VisualState x:Name="ObjectsOver">
+                    <VisualState.Setters>
+                        <Setter Target="ObjectsSplit.PaneBackground" Value="{ThemeResource NavigationViewDefaultPaneBackground}" />
+                        <Setter Target="ObjectsSplitter.Visibility" Value="Collapsed" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+            <VisualStateGroup x:Name="SideStates">
+                <VisualState x:Name="SideBeside" />
+                <VisualState x:Name="SideOver">
+                    <VisualState.Setters>
+                        <Setter Target="SideSplit.PaneBackground" Value="{ThemeResource NavigationViewDefaultPaneBackground}" />
+                    </VisualState.Setters>
+                </VisualState>
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
 
-        <StackPanel
-            x:Name="ConnectingPanel"
-            HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            Spacing="16"
+        <local:ConnectionStatusView x:Name="Status" />
+
+        <SplitView
+            x:Name="ObjectsSplit"
+            DisplayMode="Inline"
+            IsPaneOpen="True"
+            OpenPaneLength="280"
+            PaneBackground="Transparent"
             Visibility="Collapsed">
-            <ProgressRing x:Name="ConnectingRing" IsActive="False" Width="32" Height="32" />
-            <TextBlock
-                x:Name="ConnectingText"
-                AutomationProperties.AutomationId="ConnectingText"
-                AutomationProperties.LiveSetting="Polite"
-                HorizontalAlignment="Center"
-                Style="{StaticResource BodyTextBlockStyle}"
-                TextAlignment="Center" />
-            <Button
-                x:Uid="CancelConnectButton"
-                x:Name="CancelConnectButton"
-                AutomationProperties.AutomationId="CancelConnectButton"
-                HorizontalAlignment="Center"
-                Click="OnCancelConnect" />
-        </StackPanel>
-
-        <StackPanel
-            x:Name="FailedPanel"
-            MaxWidth="720"
-            Margin="24"
-            VerticalAlignment="Top"
-            Visibility="Collapsed">
-            <InfoBar
-                x:Name="FailureBar"
-                AutomationProperties.AutomationId="FailureBar"
-                IsClosable="False"
-                IsOpen="False"
-                Severity="Error">
-                <InfoBar.Content>
-                    <StackPanel Margin="0,0,0,16" Orientation="Horizontal" Spacing="8">
-                        <Button x:Uid="RetryButton" x:Name="RetryButton" AutomationProperties.AutomationId="RetryButton" Click="OnRetry" Style="{StaticResource AccentButtonStyle}" />
-                        <Button x:Uid="EditConnectionButton" x:Name="EditConnectionButton" AutomationProperties.AutomationId="EditConnectionButton" Click="OnEditConnection" />
-                        <Button x:Uid="CopyDetailsButton" x:Name="CopyDetailsButton" AutomationProperties.AutomationId="CopyDetailsButton" Click="OnCopyDetails" />
-                    </StackPanel>
-                </InfoBar.Content>
-            </InfoBar>
-        </StackPanel>
-
-        <Grid x:Name="WorkspaceGrid" Visibility="Collapsed">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="ObjectsColumn" Width="280" MinWidth="180" MaxWidth="640" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition x:Name="SideColumn" Width="0" />
-            </Grid.ColumnDefinitions>
-
-            <Grid
-                x:Name="ObjectsPane"
-                AutomationProperties.LandmarkType="Navigation"
-                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                BorderThickness="0,0,1,0"
-                SizeChanged="OnObjectsPaneSizeChanged">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-
-                <DropDownButton
-                    x:Name="DatabaseButton"
-                    Margin="8,8,8,0"
-                    HorizontalAlignment="Stretch"
-                    HorizontalContentAlignment="Left"
-                    AutomationProperties.AutomationId="DatabaseButton"
-                    Click="OnDatabaseButtonClick"
-                    Visibility="Collapsed">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon FontSize="14" Glyph="&#xE1D3;" />
-                        <TextBlock x:Name="DatabaseButtonText" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </DropDownButton>
-
-                <BreadcrumbBar
-                    x:Name="ObjectBreadcrumb"
-                    Grid.Row="1"
-                    Margin="8,4,8,0"
-                    AutomationProperties.AutomationId="ObjectBreadcrumb"
-                    ItemClicked="OnBreadcrumbItemClicked"
-                    Visibility="Collapsed" />
-
-                <AutoSuggestBox
-                    x:Uid="ObjectFilter"
-                    x:Name="ObjectFilter"
-                    Grid.Row="2"
-                    Margin="8,8,8,4"
-                    AutomationProperties.AutomationId="ObjectFilter"
-                    QueryIcon="Find"
-                    TextChanged="OnFilterChanged" />
-
-                <Grid x:Name="ListHeader" Grid.Row="3" Margin="8,0,8,4" Visibility="Collapsed">
+            <SplitView.Pane>
+                <Grid BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,1,0">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Button x:Uid="BackToTreeButton" x:Name="BackToTreeButton" Click="OnBackToTree">
-                        <SymbolIcon Symbol="Back" />
-                    </Button>
-                    <TextBlock
-                        x:Name="ListHeaderText"
+                    <local:ObjectSidebar x:Name="Sidebar" />
+                    <toolkit:PropertySizer
+                        x:Name="ObjectsSplitter"
+                        x:Uid="ObjectsSplitter"
                         Grid.Column="1"
-                        Margin="8,0,0,0"
-                        VerticalAlignment="Center"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        TextTrimming="CharacterEllipsis" />
+                        Width="8"
+                        AutomationProperties.AutomationId="ObjectsSplitter"
+                        Binding="{x:Bind ObjectsSplit.OpenPaneLength, Mode=TwoWay}"
+                        Maximum="640"
+                        Minimum="180" />
                 </Grid>
+            </SplitView.Pane>
 
-                <TreeView
-                    x:Name="ObjectTree"
-                    x:Uid="ObjectTree"
-                    Grid.Row="4"
-                    AutomationProperties.AutomationId="ObjectTree"
-                    CanDragItems="False"
-                    CanReorderItems="False"
-                    Collapsed="OnTreeCollapsed"
-                    Expanding="OnTreeExpanding"
-                    ItemInvoked="OnTreeItemInvoked"
-                    ItemsSource="{x:Bind Objects}"
-                    SelectionMode="Single">
-                    <TreeView.ItemTemplate>
-                        <DataTemplate x:DataType="local:ObjectNode">
-                            <TreeViewItem
-                                AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}"
-                                ContextRequested="OnObjectRowContextRequested"
-                                Loaded="OnObjectRowLoaded"
-                                HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
-                                ItemsSource="{x:Bind Children}">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Viewbox Width="16" Height="16" AutomationProperties.AccessibilityView="Raw">
-                                        <SymbolIcon Symbol="{x:Bind Icon}" />
-                                    </Viewbox>
-                                    <TextBlock Text="{x:Bind Title}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" VerticalAlignment="Center" />
-                                    <TextBlock
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        Text="{x:Bind Detail}"
-                                        VerticalAlignment="Center" />
-                                    <FontIcon
-                                        FontSize="12"
-                                        Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                                        Glyph="{x:Bind PendingGlyph, Mode=OneWay}"
-                                        ToolTipService.ToolTip="{x:Bind PendingTip, Mode=OneWay}"
-                                        VerticalAlignment="Center"
-                                        Visibility="{x:Bind PendingVisibility, Mode=OneWay}" />
-                                </StackPanel>
-                            </TreeViewItem>
-                        </DataTemplate>
-                    </TreeView.ItemTemplate>
-                </TreeView>
+            <SplitView
+                x:Name="SideSplit"
+                DisplayMode="Inline"
+                IsPaneOpen="False"
+                OpenPaneLength="320"
+                PaneBackground="Transparent"
+                PanePlacement="Right">
+                <SplitView.Pane>
+                    <Grid BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0">
+                        <local:SidePaneHost x:Name="SidePane" />
+                    </Grid>
+                </SplitView.Pane>
 
-                <ListView
-                    x:Name="ObjectList"
-                    x:Uid="ObjectList"
-                    Grid.Row="4"
-                    AutomationProperties.AutomationId="ObjectList"
-                    ContextRequested="OnObjectListContextRequested"
-                    IsItemClickEnabled="True"
-                    ItemClick="OnObjectListClick"
-                    SelectionMode="Single"
-                    Visibility="Collapsed">
-                    <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="local:ObjectNode">
-                            <StackPanel Orientation="Horizontal" Spacing="8" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}">
-                                <Viewbox Width="16" Height="16" AutomationProperties.AccessibilityView="Raw">
-                                    <SymbolIcon Symbol="{x:Bind Icon}" />
-                                </Viewbox>
-                                <TextBlock Text="{x:Bind Title}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" VerticalAlignment="Center" />
-                                <TextBlock
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="{x:Bind Detail}"
-                                    VerticalAlignment="Center" />
-                                <FontIcon
-                                    FontSize="12"
-                                    Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                                    Glyph="{x:Bind PendingGlyph, Mode=OneWay}"
-                                    ToolTipService.ToolTip="{x:Bind PendingTip, Mode=OneWay}"
-                                    VerticalAlignment="Center"
-                                    Visibility="{x:Bind PendingVisibility, Mode=OneWay}" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
+                <Grid x:Name="TabsPart" AutomationProperties.LandmarkType="Main">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
 
-                <TextBlock
-                    x:Name="NoMatchesText"
-                    Grid.Row="4"
-                    Margin="16"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    TextWrapping="Wrap"
-                    Visibility="Collapsed" />
-            </Grid>
+                    <local:SessionNotices x:Name="Notices" />
 
-            <Grid Grid.Column="1" AutomationProperties.LandmarkType="Main">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
+                    <!-- Over the tabs, since the user may switch tabs while a file is written. -->
+                    <local:ActivityBar x:Name="Activity" Grid.Row="1" />
 
-                <InfoBar
-                    x:Name="HealthBar"
-                    Margin="8,8,8,0"
-                    AutomationProperties.AutomationId="HealthBar"
-                    AutomationProperties.LiveSetting="Assertive"
-                    IsClosable="False"
-                    IsOpen="False">
-                    <InfoBar.ActionButton>
-                        <Button x:Uid="ReconnectButton" x:Name="ReconnectButton" AutomationProperties.AutomationId="ReconnectButton" Click="OnReconnect" />
-                    </InfoBar.ActionButton>
-                </InfoBar>
+                    <local:PendingBar x:Name="PendingChanges" Grid.Row="2" />
 
-                <InfoBar
-                    x:Name="ElsewhereBar"
-                    Grid.Row="1"
-                    Margin="8,8,8,0"
-                    AutomationProperties.AutomationId="TransactionElsewhereBar"
-                    IsClosable="False"
-                    IsOpen="False"
-                    Severity="Warning">
-                    <InfoBar.ActionButton>
-                        <Button x:Uid="ShowTransactionTabButton" x:Name="ShowTransactionTabButton" AutomationProperties.AutomationId="ShowTransactionTabButton" Click="OnShowTransactionTab" />
-                    </InfoBar.ActionButton>
-                </InfoBar>
-
-                <InfoBar
-                    x:Name="ChangesBar"
-                    Grid.Row="2"
-                    Margin="8,8,8,0"
-                    AutomationProperties.AutomationId="ChangesBar"
-                    IsOpen="False"
-                    Visibility="Collapsed"
-                    Severity="Warning" />
-
-                <!-- Over the tabs, since the user may switch tabs while a file is written. -->
-                <InfoBar
-                    x:Name="ExportBar"
-                    Grid.Row="3"
-                    Margin="8,8,8,0"
-                    AutomationProperties.AutomationId="ExportBar"
-                    AutomationProperties.LiveSetting="Polite"
-                    Closed="OnExportBarClosed"
-                    IsOpen="False"
-                    Visibility="Collapsed">
-                    <InfoBar.ActionButton>
-                        <Button x:Uid="CancelExportButton" x:Name="CancelExportButton" AutomationProperties.AutomationId="CancelExportButton" Click="OnCancelExport" />
-                    </InfoBar.ActionButton>
-                    <InfoBar.Content>
-                        <ProgressBar x:Name="ExportProgress" x:Uid="ExportProgress" Margin="0,0,0,12" IsIndeterminate="True" />
-                    </InfoBar.Content>
-                </InfoBar>
-
-                <!-- Truncate and Drop wait here for Save, as the Mac holds them until Save. -->
-                <InfoBar
-                    x:Name="PendingBar"
-                    Grid.Row="4"
-                    Margin="8,8,8,0"
-                    AutomationProperties.AutomationId="PendingBar"
-                    IsClosable="False"
-                    IsOpen="False"
-                    Severity="Warning"
-                    Visibility="Collapsed">
-                    <InfoBar.Content>
-                        <StackPanel Margin="0,0,0,16" Orientation="Horizontal" Spacing="8">
-                            <Button x:Uid="PendingSaveButton" x:Name="PendingSaveButton" AutomationProperties.AutomationId="PendingSaveButton" Click="OnSavePending" Style="{StaticResource AccentButtonStyle}" />
-                            <Button x:Uid="PendingPreviewButton" x:Name="PendingPreviewButton" AutomationProperties.AutomationId="PendingPreviewButton" Click="OnPreviewPending" />
-                            <Button x:Uid="PendingDiscardButton" x:Name="PendingDiscardButton" AutomationProperties.AutomationId="PendingDiscardButton" Click="OnDiscardPending" />
-                        </StackPanel>
-                    </InfoBar.Content>
-                </InfoBar>
-
-                <!-- The title bar's TabView owns the strip; this host shows the selected tab's content. -->
-                <Border x:Name="TabContentHost" Grid.Row="5" />
-            </Grid>
-
-            <!-- Closed by default; View > Show query history or Show saved queries opens one of them beside the tabs. -->
-            <Border
-                x:Name="SideHost"
-                Grid.Column="2"
-                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                BorderThickness="1,0,0,0"
-                Visibility="Collapsed" />
-
-            <!-- On the next column's left edge, over the pane's border, as the Toolkit's sizers page lays it out. -->
-            <toolkit:GridSplitter
-                x:Name="ObjectsSplitter"
-                x:Uid="ObjectsSplitter"
-                Grid.Column="1"
-                Width="16"
-                HorizontalAlignment="Left"
-                AutomationProperties.AutomationId="ObjectsSplitter"
-                ResizeBehavior="BasedOnAlignment"
-                ResizeDirection="Auto">
-                <toolkit:GridSplitter.RenderTransform>
-                    <TranslateTransform X="-7" />
-                </toolkit:GridSplitter.RenderTransform>
-            </toolkit:GridSplitter>
-
-            <Button
-                x:Name="SidebarToggleButton"
-                x:Uid="SidebarToggleButton"
-                Grid.Column="1"
-                Width="32"
-                Height="32"
-                Padding="0"
-                HorizontalAlignment="Left"
-                VerticalAlignment="Top"
-                Margin="4,4,0,0"
-                Canvas.ZIndex="1"
-                AutomationProperties.AutomationId="SidebarToggleButton"
-                Click="OnSidebarToggle"
-                Style="{StaticResource SubtleButtonStyle}">
-                <FontIcon x:Name="SidebarToggleIcon" FontSize="12" Glyph="&#xE89F;" />
-            </Button>
-        </Grid>
+                    <!-- The title bar's TabView owns the strip; this host shows the selected tab's content. -->
+                    <Border x:Name="TabContentHost" Grid.Row="3" />
+                </Grid>
+            </SplitView>
+        </SplitView>
     </Grid>
 </UserControl>

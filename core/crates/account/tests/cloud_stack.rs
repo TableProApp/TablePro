@@ -1,4 +1,4 @@
-//! The account against a running tablepro-cloud: linux/docs/testing.md, tablepro-cloud stack.
+//! The account against a running tablepro-cloud: core/docs/testing.md, tablepro-cloud stack.
 
 #![allow(clippy::disallowed_methods, reason = "a test runs the cloud stack's node scripts")]
 #![expect(
@@ -38,7 +38,7 @@ struct Stack {
 impl Stack {
     fn from_env() -> Self {
         let read =
-            |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set; see linux/docs/testing.md"));
+            |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set; see core/docs/testing.md"));
         Self {
             account_url: read("TABLEPRO_CLOUD_ACCOUNT_URL"),
             api_url: read("TABLEPRO_CLOUD_API_URL"),

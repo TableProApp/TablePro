@@ -9,6 +9,10 @@ import Testing
 
 @testable import TablePro
 
+private struct TransferStubInsertFailure: LocalizedError {
+    var errorDescription: String? { "Duplicate entry" }
+}
+
 private final class TransferStubDriver: PluginDriverStub, @unchecked Sendable {
     let header: [String]
     let rows: [PluginRow]
@@ -21,6 +25,8 @@ private final class TransferStubDriver: PluginDriverStub, @unchecked Sendable {
     private let eventLock = NSLock()
     private var recordedEvents: [String] = []
     var onFetchColumns: (@Sendable () async -> Void)?
+    // An INSERT into this table fails, as a later table of a transfer can.
+    var failsInsertsInto: String?
 
     // `stream` when a row stream opens, `columns` when the catalog is read: a real source serves one at a time.
     var events: [String] { eventLock.withLock { recordedEvents } }
@@ -70,6 +76,9 @@ private final class TransferStubDriver: PluginDriverStub, @unchecked Sendable {
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
+        if let failsInsertsInto, query.contains("`\(failsInsertsInto)`") {
+            throw TransferStubInsertFailure()
+        }
         executedQueries.append(query)
         executedParameters.append(parameters)
         return PluginQueryResult(columns: [], columnTypeNames: [], rows: [], rowsAffected: 0, executionTime: 0)
@@ -274,6 +283,34 @@ struct TableTransferServiceTests {
 
         #expect(destination.executedParameters.last?.contains(.text("a\u{FFFD}b")) == true)
         #expect(service.state.warnings.contains(UnreadableTextTally.warning(count: 1, table: "people")))
+    }
+
+    @MainActor @Test("A later table that fails keeps the warnings about the tables already copied", arguments: [true, false])
+    func failureKeepsCopiedTablesWarnings(wrapInTransaction: Bool) async throws {
+        let source = TransferStubDriver(header: ["id", "name"], rows: [[.text("1"), .text("a\u{FFFD}b")]])
+        let destination = TransferStubDriver(columns: ["id", "name"])
+        destination.failsInsertsInto = "orders"
+        let request = TableTransferService.Request(
+            objects: [
+                ExportObjectItem(name: "people", kind: .table, isSelected: true),
+                ExportObjectItem(name: "orders", kind: .table, isSelected: true),
+            ],
+            sourceType: .mssql,
+            destinationType: .mysql,
+            sourceColumns: ["people": ["id", "name"], "orders": ["id", "name"]],
+            wrapInTransaction: wrapInTransaction
+        )
+
+        let service = TableTransferService()
+        await #expect(throws: TableTransferError.self) {
+            try await service.transfer(
+                request: request,
+                sourceDriver: adapter(source, type: .mssql),
+                destinationDriver: adapter(destination, type: .mysql)
+            )
+        }
+
+        #expect(service.state.warnings == [UnreadableTextTally.warning(count: 1, table: "people")])
     }
 
     @MainActor @Test("Unreadable text in a column the mapping leaves out never reaches the destination, so it is not counted")

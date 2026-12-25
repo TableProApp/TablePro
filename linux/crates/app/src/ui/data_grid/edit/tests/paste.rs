@@ -242,7 +242,7 @@ fn one_value_a_cell_cannot_take_says_why() {
     assert_eq!(grid.tracker.pending_count(), 0);
     assert_eq!(
         said,
-        ["A saved row's key can't be changed here", "Enter a whole number"]
+        ["A saved row’s key can’t be changed here", "Enter a whole number"]
     );
 }
 
@@ -294,7 +294,7 @@ fn a_value_the_column_refuses_stops_the_paste_and_names_it() {
     assert_eq!(drafts(&grid), 0, "part of the paste landed");
     assert_eq!(
         alerts,
-        ["Couldn't Paste: Line 2, column age: Enter a whole number (the value was “forty”)"]
+        ["Could Not Paste: Line 2, column age: Enter a whole number (the value was “forty”)"]
     );
 }
 

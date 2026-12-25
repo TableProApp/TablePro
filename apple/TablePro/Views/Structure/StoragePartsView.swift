@@ -7,13 +7,10 @@ import os
 import SwiftUI
 import TableProPluginKit
 import TableProSQLGrammar
+import TableProUIModels
 
-internal struct StoragePartsAlert: Equatable {
-    let title: String
-    let message: String
-}
-
-// A failed or refused action never replaces the list it acted on; only a load with nothing shown does.
+// A failed or refused action never replaces the list it acted on, and neither does a failed reload.
+// The session holds it, so a command still running shows its progress when the pane comes back.
 internal struct StoragePartsPaneState {
     internal enum Display: Equatable {
         case loading
@@ -22,10 +19,20 @@ internal struct StoragePartsPaneState {
         case parts
     }
 
+    internal struct Job: Equatable {
+        let title: String
+        let since: ContinuousClock.Instant
+    }
+
     private(set) var parts: [PluginStoragePart] = []
     private(set) var isLoading = true
+    // Takes the pane's place while no list is shown, and sits over the list otherwise.
     private(set) var loadError: String?
-    var alert: StoragePartsAlert?
+    // From the click until the list is read again, with the questions it asks in between.
+    private(set) var isCommandInFlight = false
+    // Only while the statement is on its way: nothing runs before it is confirmed and authorized.
+    private(set) var job: Job?
+    var failure: ErrorPresentation?
 
     var display: Display {
         guard parts.isEmpty else { return .parts }
@@ -45,16 +52,65 @@ internal struct StoragePartsPaneState {
 
     mutating func failLoad(_ message: String) {
         isLoading = false
-        guard parts.isEmpty else {
-            alert = StoragePartsAlert(title: String(localized: "Couldn't Read the Parts"), message: message)
-            return
-        }
         loadError = message
+    }
+
+    // False while another command is in flight.
+    mutating func beginCommand() -> Bool {
+        guard !isCommandInFlight else { return false }
+        isCommandInFlight = true
+        return true
+    }
+
+    mutating func beginJob(_ title: String) {
+        job = Job(title: title, since: .now)
+    }
+
+    mutating func endCommand() {
+        job = nil
+        isCommandInFlight = false
     }
 
     mutating func actionEnded(_ failure: GatedOperationFailure, title: String) {
         guard let message = failure.message else { return }
-        alert = StoragePartsAlert(title: title, message: message)
+        self.failure = ErrorPresentation(title: title, message: message)
+    }
+}
+
+// What the pane says, kept apart so the wording is testable.
+internal enum StoragePartsWording {
+    static var loadFailed: String { String(localized: "Couldn't Read the Parts") }
+
+    static func dropQuestion(_ partition: String) -> String {
+        String(format: String(localized: "Drop Partition “%@”?"), partition)
+    }
+
+    static func detachQuestion(_ partition: String) -> String {
+        String(format: String(localized: "Detach Partition “%@”?"), partition)
+    }
+
+    static func optimizeFailed(_ table: String) -> String {
+        String(format: String(localized: "Couldn't Optimize “%@”"), table)
+    }
+
+    static func dropFailed(_ partition: String) -> String {
+        String(format: String(localized: "Couldn't Drop Partition “%@”"), partition)
+    }
+
+    static func detachFailed(_ partition: String) -> String {
+        String(format: String(localized: "Couldn't Detach Partition “%@”"), partition)
+    }
+
+    static func optimizing(_ table: String) -> String {
+        String(format: String(localized: "Optimizing “%@”"), table)
+    }
+
+    static func dropping(_ partition: String) -> String {
+        String(format: String(localized: "Dropping partition “%@”"), partition)
+    }
+
+    static func detaching(_ partition: String) -> String {
+        String(format: String(localized: "Detaching partition “%@”"), partition)
     }
 }
 
@@ -66,8 +122,8 @@ struct StoragePartsView: View {
     let scope: DatabaseScope
     let connection: DatabaseConnection
     let reloadToken: Int
+    @Binding var pane: StoragePartsPaneState
 
-    @State private var pane = StoragePartsPaneState()
     @State private var loadedToken: Int?
     @StateObject private var grid = StructureListGridModel<String>(accessibilityLabel: StructurePane.parts.displayName)
     @StateObject private var selection = StructureListSelection<String>()
@@ -76,69 +132,79 @@ struct StoragePartsView: View {
         VStack(spacing: 0) {
             switch pane.display {
             case .loading:
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                StatePane(.loading(PaneState.Loading(title: String(localized: "Loading parts"))))
                     .gridStandInBackground()
             case .loadFailed(let message):
-                UnavailableStateView {
-                    Label(String(localized: "Couldn't Read the Parts"), systemImage: "exclamationmark.triangle")
-                } description: {
-                    RevealedTextView(message)
-                } actions: {
-                    Button(String(localized: "Try Again")) {
-                        Task { await loadParts() }
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                StatePane(.failed(PaneState.Failure(
+                    title: StoragePartsWording.loadFailed,
+                    message: RevealedText(message).plainText,
+                    primary: retryLoad
+                )))
                 .gridStandInBackground()
             case .empty:
-                VStack(spacing: 8) {
-                    Image(systemName: "tray")
-                        .font(.largeTitle)
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    Text("No parts found")
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .gridStandInBackground()
+                StatePane(.empty(PaneState.Empty(title: String(localized: "No Parts"), systemImage: "square.stack.3d.up")))
+                    .gridStandInBackground()
             case .parts:
                 partsToolbar
+                if let message = pane.loadError {
+                    reloadNotice(message)
+                }
                 partsTable
             }
         }
-        .alert(
-            pane.alert?.title ?? "",
-            isPresented: Binding(get: { pane.alert != nil }, set: { if !$0 { pane.alert = nil } }),
-            presenting: pane.alert
-        ) { _ in
-            Button(String(localized: "OK"), role: .cancel) {}
-        } message: { alert in
-            Text(verbatim: RevealedText(alert.message).plainText)
-        }
+        .errorAlert($pane.failure)
         .task(id: reloadToken) { await loadPartsIfNeeded() }
+    }
+
+    private var retryLoad: PaneAction {
+        PaneAction(String(localized: "Try Again"), identifier: "structure-parts-retry") {
+            Task { await loadParts() }
+        }
+    }
+
+    // The list under it is the last one read. Coming back to the pane reads it again, so an alert here could open
+    // over nothing the person did.
+    private func reloadNotice(_ message: String) -> some View {
+        VStack(spacing: 0) {
+            NoticeBar(
+                severity: .error,
+                message: StoragePartsWording.loadFailed,
+                detail: RevealedText(message).plainText,
+                actions: [retryLoad],
+                detailLineLimit: 3,
+                detailIdentifier: "structure-parts-reload-error"
+            )
+            Divider()
+        }
     }
 
     private var partsToolbar: some View {
         HStack(spacing: 8) {
-            Button(action: optimizeTable) {
-                Label(String(localized: "Optimize"), systemImage: "arrow.triangle.merge")
-            }
-            .help(String(localized: "Optimize table (merge parts)"))
+            Group {
+                Button(action: optimizeTable) {
+                    Label(String(localized: "Optimize"), systemImage: "arrow.triangle.merge")
+                }
+                .help(String(localized: "Optimize table (merge parts)"))
 
-            Button(action: dropSelectedPartition) {
-                Label(String(localized: "Drop Partition"), systemImage: "trash")
-            }
-            .disabled(selection.ids.count != 1)
-            .help(String(localized: "Drop selected partition"))
+                Button(action: dropSelectedPartition) {
+                    Label(String(localized: "Drop Partition"), systemImage: "trash")
+                }
+                .disabled(selectedPart() == nil)
+                .help(String(localized: "Drop selected partition"))
 
-            Button(action: detachSelectedPartition) {
-                Label(String(localized: "Detach Partition"), systemImage: "arrow.down.doc")
+                Button(action: detachSelectedPartition) {
+                    Label(String(localized: "Detach Partition"), systemImage: "arrow.down.doc")
+                }
+                .disabled(selectedPart() == nil)
+                .help(String(localized: "Detach selected partition"))
             }
-            .disabled(selection.ids.count != 1)
-            .help(String(localized: "Detach selected partition"))
+            .disabled(pane.isCommandInFlight)
 
             Spacer()
+
+            if let job = pane.job {
+                StatusLine(job.title, since: job.since, identifier: "structure-parts-progress")
+            }
         }
         .padding(.horizontal)
         .padding(.vertical, 6)
@@ -155,7 +221,8 @@ struct StoragePartsView: View {
             databaseType: connection.type,
             selectedIDs: selection.ids,
             select: { selection.ids = $0 },
-            sortState: nil
+            sortState: nil,
+            checkboxColumns: [Self.activeColumn]
         )
     }
 
@@ -174,7 +241,8 @@ struct StoragePartsView: View {
         ]
     }
 
-    // A part's name is unique within its table, active or not.
+    // A part's name is unique within its table, active or not. Active draws as the system checkbox, and the text
+    // under it is what Copy takes.
     static func gridRow(for part: PluginStoragePart) -> StructureListRow<String> {
         StructureListRow(
             id: part.name,
@@ -186,7 +254,8 @@ struct StoragePartsView: View {
                 part.modificationTime,
                 part.isActive ? "YES" : "NO",
             ],
-            spokenValues: [activeColumn: part.isActive ? String(localized: "Active") : String(localized: "Inactive")]
+            spokenValues: [activeColumn: part.isActive ? String(localized: "Active") : String(localized: "Inactive")],
+            checks: [activeColumn: part.isActive]
         )
     }
 
@@ -196,13 +265,22 @@ struct StoragePartsView: View {
         DatabaseManager.shared.driver(for: scope.connectionId)?.plugin as? any PluginStorageParts
     }
 
-    private func optimizeTable() {
+    private func startCommand(_ command: @escaping @MainActor () async -> Void) {
+        guard pane.beginCommand() else { return }
         Task { @MainActor in
+            await command()
+            pane.endCommand()
+        }
+    }
+
+    private func optimizeTable() {
+        startCommand {
             guard let sql = storageParts?.mergePartsStatement(table: tableName, database: scope.database) else { return }
             await run(
                 sql,
                 description: String(localized: "Optimize Table"),
-                failureTitle: String(localized: "Couldn't Optimize Table"),
+                progress: StoragePartsWording.optimizing(tableName),
+                failureTitle: StoragePartsWording.optimizeFailed(tableName),
                 kind: .maintenance
             )
         }
@@ -210,27 +288,28 @@ struct StoragePartsView: View {
 
     private func dropSelectedPartition() {
         guard let part = selectedPart() else { return }
-        Task { @MainActor in
+        startCommand {
             let confirmed = await AlertHelper.confirm(
-                title: String(localized: "Drop Partition?"),
-                message: String(
-                    format: String(localized: "Every row in the partition “%@” is deleted."),
-                    part.partition
-                ),
+                title: StoragePartsWording.dropQuestion(part.partition),
+                message: String(localized: "Every row in this partition is deleted."),
                 confirmButton: String(localized: "Drop")
             )
             guard confirmed else { return }
 
             guard let storageParts else { return }
-            let failureTitle = String(localized: "Couldn't Drop Partition")
+            let failureTitle = StoragePartsWording.dropFailed(part.partition)
             guard let sql = storageParts.dropPartitionStatement(
                 table: tableName, database: scope.database, partitionId: part.partitionId
             ) else {
-                pane.alert = StoragePartsAlert(title: failureTitle, message: Self.unusablePartitionIdMessage)
+                pane.failure = ErrorPresentation(title: failureTitle, message: Self.unusablePartitionIdMessage)
                 return
             }
             guard await run(
-                sql, description: String(localized: "Drop Partition"), failureTitle: failureTitle, kind: .destructiveQuery
+                sql,
+                description: String(localized: "Drop Partition"),
+                progress: StoragePartsWording.dropping(part.partition),
+                failureTitle: failureTitle,
+                kind: .destructiveQuery
             ) else { return }
             selection.ids.removeAll()
         }
@@ -238,27 +317,28 @@ struct StoragePartsView: View {
 
     private func detachSelectedPartition() {
         guard let part = selectedPart() else { return }
-        Task { @MainActor in
+        startCommand {
             let confirmed = await AlertHelper.confirm(
-                title: String(localized: "Detach Partition?"),
-                message: String(
-                    format: String(localized: "The partition “%@” keeps its rows, but they can’t be read until it is attached again."),
-                    part.partition
-                ),
+                title: StoragePartsWording.detachQuestion(part.partition),
+                message: String(localized: "Its rows are kept, but they can’t be read until the partition is attached again."),
                 confirmButton: String(localized: "Detach")
             )
             guard confirmed else { return }
 
             guard let storageParts else { return }
-            let failureTitle = String(localized: "Couldn't Detach Partition")
+            let failureTitle = StoragePartsWording.detachFailed(part.partition)
             guard let sql = storageParts.detachPartitionStatement(
                 table: tableName, database: scope.database, partitionId: part.partitionId
             ) else {
-                pane.alert = StoragePartsAlert(title: failureTitle, message: Self.unusablePartitionIdMessage)
+                pane.failure = ErrorPresentation(title: failureTitle, message: Self.unusablePartitionIdMessage)
                 return
             }
             guard await run(
-                sql, description: String(localized: "Detach Partition"), failureTitle: failureTitle, kind: .destructiveQuery
+                sql,
+                description: String(localized: "Detach Partition"),
+                progress: StoragePartsWording.detaching(part.partition),
+                failureTitle: failureTitle,
+                kind: .destructiveQuery
             ) else { return }
             selection.ids.removeAll()
         }
@@ -270,7 +350,13 @@ struct StoragePartsView: View {
 
     @MainActor
     @discardableResult
-    private func run(_ sql: String, description: String, failureTitle: String, kind: OperationKind) async -> Bool {
+    private func run(
+        _ sql: String,
+        description: String,
+        progress: String,
+        failureTitle: String,
+        kind: OperationKind
+    ) async -> Bool {
         let scope = scope
         do {
             let decision = await ExecutionGateProvider.shared.authorize(
@@ -285,6 +371,7 @@ struct StoragePartsView: View {
                 )
             )
             if let denial = decision.denialError { throw denial }
+            pane.beginJob(progress)
             _ = try await DatabaseManager.shared.withScopedDriver(
                 scope: scope,
                 route: DatabaseManager.shared.schemaChangeRoute(for: scope),

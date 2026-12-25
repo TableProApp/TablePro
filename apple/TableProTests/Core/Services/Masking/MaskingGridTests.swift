@@ -65,6 +65,23 @@ struct MaskingTableRowsTests {
         #expect(rows.value(at: 0, column: 1) == .text("••••"))
     }
 
+    @Test("A row that comes back through undo or redo after a rule was saved comes back masked")
+    func restoredInsertedRowsAreMasked() {
+        var rows = TableRows.from(
+            queryRows: [[.text("1"), .text("jane@example.com")]],
+            columns: ["id", "email"],
+            columnTypes: [.integer(rawType: nil), .text(rawType: nil)],
+            masks: masks
+        )
+
+        rows.appendInsertedRow(values: [.text("2"), .text("john@example.com")])
+        rows.insertInsertedRow(at: 0, values: [.text("3"), .text("ann@example.com")])
+
+        #expect(rows.count == 3)
+        #expect(!leaks(rows))
+        #expect(rows.value(at: 0, column: 0) == .text("3"))
+    }
+
     @Test("A masked cell takes no edit, so a mask is never staged as a new value")
     func maskedCellRefusesEdits() {
         var rows = TableRows.from(
@@ -130,6 +147,101 @@ extension GlobalStateSuites {
             let copied = try #require(clipboard.text)
             #expect(!copied.contains("jane@example.com"))
             #expect(copied.contains("j•••@example.com"))
+        }
+
+        // An unsaved edit keeps the value it replaced, and a rule saved afterwards masks only what the grid shows.
+        private func editThenMask(
+            keyedBy keys: [String],
+            editing column: Int = 1,
+            masking pattern: String = "*.email",
+            style: MaskingStyle = .full
+        ) throws -> (exporter: DataTabSQLExporter, rows: TableRows, columns: [DataGridColumn]) {
+            var tab = QueryTab(title: "users", query: "SELECT * FROM users", tabType: .table, tableName: "users")
+            tab.tableContext.primaryKeyColumns = keys
+            let columns = ["id", "email", "name"]
+            let stored: [PluginCellValue] = [.text("4711"), .text("jane@example.com"), .text("Jane")]
+            fixture.addTab(tab, rows: TableRows.from(
+                queryRows: [stored],
+                columns: columns,
+                columnTypes: [.integer(rawType: "int"), .text(rawType: "varchar"), .text(rawType: "varchar")],
+                hasAuthoritativeSchema: true
+            ))
+            let edited = PluginCellValue.text(column == 0 ? "4712" : "ann@example.org")
+            fixture.coordinator.changeManager(forTab: tab.id).recordCellChange(
+                rowID: .existing(0), columnIndex: column, columnName: columns[column],
+                oldValue: stored[column], newValue: edited, originalRow: stored
+            )
+            let policy = MaskingPolicy(rules: [MaskingRule(pattern: pattern, style: style)])
+            fixture.coordinator.mutateActiveTableRows(for: tab.id) { rows in
+                _ = rows.edit(row: 0, column: column, value: edited)
+                return rows.addMasks(
+                    policy.columnMasks(table: "users", columns: columns, typeNames: [nil, nil, nil]), policy: policy, table: "users"
+                )
+            }
+            let rows = fixture.coordinator.tabSessionRegistry.tableRows(for: tab.id)
+            return (
+                DataTabSQLExporter(tabId: tab.id, coordinator: fixture.coordinator),
+                rows,
+                fixture.coordinator.gridModel(forTab: tab.id).columns.columns
+            )
+        }
+
+        @Test("Copy as UPDATE leaves a masked column out, so neither the mask nor the value under it is written")
+        func updateLeavesTheMaskedColumnOut() throws {
+            let (exporter, rows, columns) = try editThenMask(keyedBy: ["id"])
+
+            #expect(exporter.canCopyAsUpdate(rows, columns: columns))
+            let copied = try #require(exporter.updateStatements(for: [.existing(0)], columns: columns, in: rows)?())
+
+            #expect(copied == "UPDATE `users` SET `name` = 'Jane' WHERE `id` = '4711';")
+        }
+
+        @Test("Copy as UPDATE of a masked column alone writes nothing")
+        func updateOfOnlyAMaskedColumnWritesNothing() throws {
+            let (exporter, rows, columns) = try editThenMask(keyedBy: ["id"])
+
+            #expect(!exporter.canCopyAsUpdate(rows, columns: [columns[1]]))
+            #expect(!exporter.canCopyAsUpdate(rows, columns: Array(columns.prefix(2))))
+            #expect(exporter.updateStatements(for: [.existing(0)], columns: [columns[1]], in: rows)?() == nil)
+        }
+
+        @Test("Copy as UPDATE is refused when only a masked column could name the row", arguments: [
+            (keys: [String](), editing: 1, pattern: "email"),
+            (keys: ["id"], editing: 0, pattern: "id"),
+            (keys: ["id", "email"], editing: 1, pattern: "email"),
+        ])
+        func updateIsRefusedWhenTheMatchIsMasked(keys: [String], editing: Int, pattern: String) throws {
+            let (exporter, rows, columns) = try editThenMask(keyedBy: keys, editing: editing, masking: pattern)
+
+            #expect(!exporter.canCopyAsUpdate(rows, columns: columns))
+            #expect(exporter.updateStatements(for: [.existing(0)], columns: columns, in: rows)?() == nil)
+        }
+
+        @Test("Undoing or discarding an edit made before the rule shows the stored value's mask, not the edit's", arguments: [
+            true, false,
+        ])
+        func droppedEditShowsTheStoredValueMasked(discards: Bool) throws {
+            var rows = try editThenMask(keyedBy: ["id"], style: .email).rows
+            #expect(rows.value(at: 0, column: 1) == .text("a•••@example.org"))
+
+            if discards {
+                fixture.coordinator.rowEditingCoordinator.restoreRowBufferToOriginals()
+                let tabId = try #require(fixture.tabManager.selectedTabId)
+                rows = fixture.coordinator.tabSessionRegistry.tableRows(for: tabId)
+            } else {
+                let undo = UndoResult(
+                    action: .cellEdit(
+                        rowID: .existing(0), columnIndex: 1, columnName: "email",
+                        previousValue: .text("jane@example.com"), newValue: .text("ann@example.org"), originalRow: nil
+                    ),
+                    needsRowRemoval: false,
+                    needsRowRestore: false,
+                    restoreRow: nil
+                )
+                _ = RowOperationsManager(changeManager: DataChangeManager()).applyUndoResult(undo, tableRows: &rows)
+            }
+
+            #expect(rows.value(at: 0, column: 1) == .text("j•••@example.com"))
         }
 
         @Test("A grid holding masked values is read-only and says why")

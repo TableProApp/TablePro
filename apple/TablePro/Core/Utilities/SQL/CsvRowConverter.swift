@@ -10,14 +10,11 @@ internal struct CsvRowConverter {
     internal let columns: [String]
     internal let columnTypes: [ColumnType]
 
-    private static let maxRows = 50_000
-
-    func generateCsv(rows: [[PluginCellValue]], includeHeaders: Bool) -> String {
-        let cappedRows = rows.prefix(Self.maxRows)
+    func generateCsv(rows: some Sequence<[PluginCellValue]>, includeHeaders: Bool) -> String {
         let columnCount = columns.count
 
         var result = String()
-        result.reserveCapacity(cappedRows.count * columnCount * 16)
+        result.reserveCapacity(rows.underestimatedCount * columnCount * 16)
 
         if includeHeaders {
             for (idx, header) in columns.enumerated() {
@@ -27,7 +24,7 @@ internal struct CsvRowConverter {
             result.append("\n")
         }
 
-        for row in cappedRows {
+        for row in rows {
             for idx in 0..<columnCount {
                 if idx > 0 { result.append(",") }
                 guard row.indices.contains(idx) else { continue }

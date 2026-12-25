@@ -27,6 +27,23 @@ struct GeminiProviderEncodingTests {
         #expect((parts?[0])?["text"] as? String == "hello")
     }
 
+    @Test("An attached image goes out as inline data, also in a turn without text")
+    func imageBecomesInlineData() throws {
+        let bytes = Data([0x89, 0x50, 0x4E, 0x47])
+        let filename = AIImageCache.shared.store(data: bytes, mediaType: "image/png")
+        defer { AIImageCache.shared.delete(filename: filename) }
+        let image = ChatImageInput(source: .cacheFile(filename: filename, mediaType: "image/png"))
+
+        let encoded = try #require(
+            makeProvider().encodeTurn(ChatTurnWire(role: .user, blocks: [.image(image)]), priorTurns: [])
+        )
+
+        let parts = try #require(encoded["parts"] as? [[String: Any]])
+        #expect(parts.count == 1)
+        let inline = try #require(parts.first?["inlineData"] as? [String: String])
+        #expect(inline == ["mimeType": "image/png", "data": bytes.base64EncodedString()])
+    }
+
     @Test("Assistant role maps to model")
     func assistantRoleMapsToModel() throws {
         let turn = ChatTurnWire(role: .assistant, blocks: [.text("hi")])

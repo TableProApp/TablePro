@@ -86,13 +86,14 @@ extension ConnectionFormViewModel {
 
     @discardableResult
     func importJumpHostKey(_ result: Result<[URL], any Error>, for id: UUID) -> Bool {
+        jumpHostKeyFileErrors[id] = nil
         let url: URL
         switch result {
         case .success(let urls):
             guard let first = urls.first else { return false }
             url = first
         case .failure(let error):
-            jumpHostKeyFileError = error.localizedDescription
+            jumpHostKeyFileErrors[id] = error.localizedDescription
             return false
         }
         let didStart = url.startAccessingSecurityScopedResource()
@@ -100,7 +101,7 @@ extension ConnectionFormViewModel {
             if didStart { url.stopAccessingSecurityScopedResource() }
         }
         guard let content = try? String(contentsOf: url, encoding: .utf8) else {
-            jumpHostKeyFileError = String(localized: "That file is not a text private key.")
+            jumpHostKeyFileErrors[id] = String(localized: "That file is not a text private key.")
             return false
         }
         updateJumpHost(id) { hop in
@@ -108,9 +109,5 @@ extension ConnectionFormViewModel {
             hop.keyContent = content
         }
         return true
-    }
-
-    func dismissJumpHostKeyFileError() {
-        jumpHostKeyFileError = nil
     }
 }

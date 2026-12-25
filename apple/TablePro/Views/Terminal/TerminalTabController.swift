@@ -2,22 +2,28 @@ import AppKit
 import SwiftUI
 import TableProFFI
 
-// A terminal tab's content: the find bar, the surface in its scroller, and once the program ends, a pane that says so
-// and offers Reopen. A client that ran a file keeps its output on screen with a bar under it instead. A tab switch frees
-// the controller and its reader; the session goes on without them.
+// A terminal tab's content: the find bar, the surface in its scroller, and once the program ends, a bar under its output
+// that says so and offers Reopen. A tab switch frees the controller and its reader; the session goes on without them.
 @MainActor
 final class TerminalTabController: NSViewController, TerminalTabSessionObserver {
     let session: TerminalTabSession
     private let surface: TerminalSurfaceView
     private let scrollView: TerminalScrollView
     private var findBar: TerminalFindBar?
-    private var exitPane: NSView?
+    private var exitBar: NSView?
     private let stack = NSStackView()
+    private let closeTitle: String
     private let onReopen: @MainActor () -> Void
     private let onClose: @MainActor () -> Void
 
-    init(session: TerminalTabSession, onReopen: @escaping @MainActor () -> Void, onClose: @escaping @MainActor () -> Void) {
+    init(
+        session: TerminalTabSession,
+        closeTitle: String = String(localized: "Close Tab"),
+        onReopen: @escaping @MainActor () -> Void,
+        onClose: @escaping @MainActor () -> Void
+    ) {
         self.session = session
+        self.closeTitle = closeTitle
         self.onReopen = onReopen
         self.onClose = onClose
         surface = TerminalSurfaceView(session: session)
@@ -54,24 +60,22 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
         ])
         view = container
         session.observer = self
+        session.finder = self
         showState()
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
-        // A program that ended while another tab showed has its last line read only once the surface can fetch.
-        if !session.isRunning {
-            showState()
-        }
         surface.requestFrame()
-        if session.isRunning || showsOutputAfterExit {
-            view.window?.makeFirstResponder(surface)
-        }
+        view.window?.makeFirstResponder(surface)
     }
 
     func teardown() {
         if session.observer === self {
             session.observer = nil
+        }
+        if session.finder === self {
+            session.finder = nil
         }
         findBar?.cancel()
         surface.releaseReader()
@@ -93,51 +97,20 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
         }
     }
 
-    // A file's output is what the tab was opened for.
-    private var showsOutputAfterExit: Bool {
-        session.kind.script != nil
-    }
-
     private func showState() {
-        exitPane?.removeFromSuperview()
-        exitPane = nil
+        exitBar?.removeFromSuperview()
+        exitBar = nil
+        surface.requestFrame()
         guard case .exited(let code, let signal) = session.state else {
             dropFindBar()
-            scrollView.isHidden = false
-            surface.requestFrame()
-            // A Reopen brings the surface back with no appearance callback, so it takes the keys here.
+            // A Reopen brings a program back with no appearance callback, so it takes the keys here.
             view.window?.makeFirstResponder(surface)
             return
         }
-        if showsOutputAfterExit {
-            showExitBar(code: code, signal: signal)
-            return
-        }
-        dropFindBar()
-        // The program's last words are at the bottom, wherever the user had scrolled.
-        try? session.core.scroll(target: .bottom)
-        surface.render()
-        let pane = NSHostingView(rootView: StatePane(.empty(PaneState.Empty(
-            title: session.exitedTitle,
-            message: exitMessage(code: code, signal: signal),
-            systemImage: "terminal",
-            primary: PaneAction(String(localized: "Reopen"), identifier: "terminal.reopen") { [weak self] in
-                self?.onReopen()
-            },
-            secondary: [PaneAction(String(localized: "Close Tab"), identifier: "terminal.closeTab") { [weak self] in
-                self?.onClose()
-            }]
-        ))))
-        pane.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(pane)
-        NSLayoutConstraint.activate([
-            pane.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            pane.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            pane.topAnchor.constraint(equalTo: view.topAnchor),
-            pane.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-        ])
-        scrollView.isHidden = true
-        exitPane = pane
+        let bar = NSHostingView(rootView: session.opening.map(openingBar) ?? endedBar(code: code, signal: signal))
+        bar.setContentHuggingPriority(.required, for: .vertical)
+        stack.addArrangedSubview(bar)
+        exitBar = bar
     }
 
     // The bar searched the program that ended; a Reopen starts a new one with nothing to find yet.
@@ -149,26 +122,42 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
         findBar = nil
     }
 
-    // psql and others exit with 0 after a statement failed, so a clean exit is no success to show.
-    private func showExitBar(code: Int32?, signal: Int32?) {
-        surface.requestFrame()
-        let exitedCleanly = session.endCause == nil && signal == nil && code == 0
-        let bar = NSHostingView(rootView: NoticeBar(
-            severity: exitedCleanly ? .info : .error,
-            message: TerminalCLIRegistry.exitedTitle(for: session.kind.client),
+    private func openingBar(_ opening: TerminalOpening) -> NoticeBar {
+        let tabId = session.tabId
+        return NoticeBar(
+            severity: .info,
+            message: opening.title,
+            actions: [PaneAction(String(localized: "Cancel"), identifier: "terminal.cancelOpening") {
+                TerminalSessions.shared.cancelLaunch(tabId: tabId)
+            }],
+            showsProgress: true
+        )
+    }
+
+    private func endedBar(code: Int32?, signal: Int32?) -> NoticeBar {
+        let again = session.kind.script == nil ? String(localized: "Reopen") : String(localized: "Run Again")
+        return NoticeBar(
+            severity: Self.exitSeverity(
+                kind: session.kind, code: code, endedByItself: session.endCause == nil && signal == nil
+            ),
+            message: session.exitedTitle,
             detail: exitReason(code: code, signal: signal),
             actions: [
-                PaneAction(String(localized: "Run Again"), identifier: "terminal.reopen") { [weak self] in
+                PaneAction(again, identifier: "terminal.reopen") { [weak self] in
                     self?.onReopen()
                 },
-                PaneAction(String(localized: "Close Tab"), identifier: "terminal.closeTab") { [weak self] in
+                PaneAction(closeTitle, identifier: "terminal.closeTab") { [weak self] in
                     self?.onClose()
                 },
             ]
-        ))
-        bar.setContentHuggingPriority(.required, for: .vertical)
-        stack.addArrangedSubview(bar)
-        exitPane = bar
+        )
+    }
+
+    // psql and others exit with 0 after a statement failed, so a clean exit is no success to show. A shell exits with
+    // its last command's code, which says nothing went wrong with the shell.
+    static func exitSeverity(kind: TerminalTabSession.Kind, code: Int32?, endedByItself: Bool) -> NoticeSeverity {
+        guard endedByItself, let code else { return .error }
+        return code == 0 || kind.client == nil ? .info : .error
     }
 
     private func exitReason(code: Int32?, signal: Int32?) -> String? {
@@ -187,22 +176,12 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
         return code.map { String(format: String(localized: "Exit code %lld."), Int64($0)) }
     }
 
-    private func exitMessage(code: Int32?, signal: Int32?) -> String {
-        var lines = [exitReason(code: code, signal: signal)].compactMap { $0 }
-        let last = surface.reader?.textModel.string
-            .split(separator: "\n", omittingEmptySubsequences: true)
-            .last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        if let last {
-            lines.append(String(last).trimmingCharacters(in: .whitespaces))
-        }
-        return lines.joined(separator: "\n")
+    private func showFindBar() {
+        shownFindBar().focus()
     }
 
-    private func showFindBar() {
-        if let findBar {
-            findBar.focus()
-            return
-        }
+    private func shownFindBar() -> TerminalFindBar {
+        if let findBar { return findBar }
         let bar = TerminalFindBar(session: session)
         bar.onClose = { [weak self] in
             self?.hideFindBar()
@@ -213,7 +192,7 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
         bar.setContentHuggingPriority(.required, for: .vertical)
         stack.insertArrangedSubview(bar, at: 0)
         findBar = bar
-        bar.focus()
+        return bar
     }
 
     private func hideFindBar() {
@@ -223,5 +202,26 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
         findBar = nil
         surface.requestFrame()
         view.window?.makeFirstResponder(surface)
+    }
+}
+
+extension TerminalTabController: TerminalFinding {
+    func showFind() {
+        showFindBar()
+    }
+
+    // With the bar closed or empty, the last term is looked for again, and the search lands on the newest match by itself.
+    func stepFind(older: Bool) {
+        guard let findBar, !findBar.isEmpty else {
+            guard !session.findTerm.isEmpty else { return }
+            shownFindBar().find(session.findTerm)
+            return
+        }
+        findBar.step(older: older)
+    }
+
+    func useSelectionForFind() {
+        guard let term = session.findableSelection else { return }
+        shownFindBar().find(term)
     }
 }

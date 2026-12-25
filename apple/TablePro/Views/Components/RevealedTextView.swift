@@ -5,6 +5,7 @@
 
 import AppKit
 import SwiftUI
+import TableProTextEngine
 
 internal struct RevealedTextView: View {
     private let text: String
@@ -28,9 +29,9 @@ internal struct RevealedTextView: View {
 }
 
 internal extension RevealedText {
-    static let markColor = Color(nsColor: .systemOrange)
-    static let markBackground = markColor.opacity(0.18)
-    static let blankSpaceBackground = markColor.opacity(0.4)
+    static let markColor = Color(nsColor: SpecialCharacterStyle.markColor)
+    static let markBackground = Color(nsColor: .systemOrange).opacity(0.18)
+    static let blankSpaceBackground = Color(nsColor: .systemOrange).opacity(0.4)
 
     var styledText: AttributedString {
         segments.reduce(into: AttributedString()) { styled, segment in

@@ -69,6 +69,7 @@ struct CredentialProfilesPage: View {
                     .accessibilityIdentifier("credential-profile-row-\(profile.id.uuidString)")
             }
         }
+        .accessibilityLabel(String(localized: "Credential Profiles"))
         .accessibilityIdentifier("credential-profiles-list")
         .settingsListCommands(
             selection: selection,
@@ -179,6 +180,7 @@ struct SSHProfilesPage: View {
                     .accessibilityIdentifier("ssh-profile-row-\(profile.id.uuidString)")
             }
         }
+        .accessibilityLabel(String(localized: "SSH Profiles"))
         .accessibilityIdentifier("ssh-profiles-list")
         .settingsListCommands(
             selection: selection,

@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using TablePro.App.Model;
 using TablePro.App.Services;
-using Windows.ApplicationModel.DataTransfer;
+using TablePro.Graphics;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 
@@ -144,7 +144,7 @@ internal static class CellValueViewer
         Grid.SetColumn(copy, 1);
         copy.VerticalAlignment = VerticalAlignment.Center;
         top.Children.Add(copy);
-        var content = new StackPanel { Spacing = 8, Width = ViewerWidth };
+        var content = new StackPanel { Spacing = 8 };
         content.Children.Add(top);
         content.Children.Add(notice);
         content.Children.Add(image);
@@ -154,7 +154,8 @@ internal static class CellValueViewer
         {
             RequestedTheme = owner.ActualTheme,
             Title = Strings.Format("ValueViewerTitle", value.Column),
-            Content = content,
+            // As wide as the dialog lets it be, whichever view shows.
+            Content = new FieldGrid { Children = { content } },
             CloseButtonText = Strings.Get("ValueViewerClose"),
             DefaultButton = ContentDialogButton.Close,
         };
@@ -166,9 +167,10 @@ internal static class CellValueViewer
 
     private static void Copy(string text, InfoBar notice)
     {
-        var package = new DataPackage();
-        package.SetText(text);
-        Put(package, notice);
+        if (!ClipboardText.TrySet(text))
+        {
+            ShowCopyFailed(notice);
+        }
     }
 
     private static async Task CopyPictureAsync(byte[] bytes, InfoBar notice)
@@ -182,25 +184,17 @@ internal static class CellValueViewer
         }
 
         stream.Seek(0);
-        var package = new DataPackage();
-        package.SetBitmap(RandomAccessStreamReference.CreateFromStream(stream));
-        // Flush hands the clipboard the bitmap now, while the stream is still open.
-        Put(package, notice);
+        if (!ClipboardText.TrySetPicture(RandomAccessStreamReference.CreateFromStream(stream)))
+        {
+            ShowCopyFailed(notice);
+        }
     }
 
-    private static void Put(DataPackage package, InfoBar notice)
+    private static void ShowCopyFailed(InfoBar notice)
     {
-        try
-        {
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
-        }
-        catch (COMException)
-        {
-            notice.Severity = InfoBarSeverity.Warning;
-            notice.Message = Strings.Get("ValueViewerCopyFailed");
-            notice.IsOpen = true;
-        }
+        notice.Severity = InfoBarSeverity.Warning;
+        notice.Message = Strings.Get("ValueViewerCopyFailed");
+        notice.IsOpen = true;
     }
 
     // Null where no codec on the system reads the bytes as an image, or the image is too large to decode here. Only

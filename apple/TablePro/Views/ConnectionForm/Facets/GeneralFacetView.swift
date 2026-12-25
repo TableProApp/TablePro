@@ -29,11 +29,13 @@ struct GeneralFacetView: View {
                         Text(verbatim: title)
                     }
                 } footer: {
-                    if let footer = section.footer {
-                        Text(verbatim: footer)
-                    } else if let status = socketStatus(for: section) {
-                        Text(verbatim: status)
-                            .accessibilityIdentifier("connection-form-socket-status")
+                    FormFooter {
+                        if let footer = section.footer {
+                            Text(verbatim: footer)
+                        } else if let status = socketStatus(for: section) {
+                            Text(verbatim: status)
+                                .accessibilityIdentifier("connection-form-socket-status")
+                        }
                     }
                 }
             }
@@ -136,7 +138,7 @@ struct GeneralFacetView: View {
             EditorTextRow(
                 store.traits.containerEntityName,
                 text: store.binding(\.database),
-                prompt: String(format: String(localized: "%@_name"), store.traits.containerEntityName.lowercased()),
+                prompt: store.traits.databasePrompt,
                 subtitle: ConnectionFieldHelp.database,
                 row: .builtIn(.database),
                 store: store

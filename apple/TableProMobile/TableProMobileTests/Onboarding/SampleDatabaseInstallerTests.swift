@@ -86,4 +86,10 @@ struct SampleDatabaseInstallerTests {
         let values = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
         #expect(values.isExcludedFromBackup == true)
     }
+
+    @Test("A failed reset and a failed open have their own titles")
+    func failureTitles() {
+        #expect(SampleDatabaseFailure(action: .open, message: "").title == "Sample Database Unavailable")
+        #expect(SampleDatabaseFailure(action: .reset, message: "").title == "Couldn't Reset the Sample Database")
+    }
 }

@@ -1753,7 +1753,7 @@ mod share_links {
         wait_until(WAIT, || {
             window
                 .toast_titles()
-                .contains(&"This shared link is no longer available.".to_owned())
+                .contains(&"This shared link is no longer available".to_owned())
         })
         .expect("the toast saying why");
         assert_eq!(test.app.windows().len(), 1);

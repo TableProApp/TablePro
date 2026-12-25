@@ -94,7 +94,7 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
 
     func streamExportRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         countingUnreadableText(
-            in: wholeTableRows(table: table, databaseName: databaseName),
+            in: wholeTableRows(table: table, databaseName: databaseName, adding: []),
             of: PluginExportTable(
                 name: table, databaseName: databaseName, tableType: "table", schema: exportSchema(for: databaseName), kind: .table
             )
@@ -108,12 +108,16 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         unreadableText.counting(
             rows,
-            table: UnreadableTextTally.tableName(of: object),
+            of: object,
             rewriteFor: UnreadableTextTally.masked(by: maskingPolicy, table: object.name)
         )
     }
 
-    private func wholeTableRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
+    private func wholeTableRows(
+        table: String,
+        databaseName: String,
+        adding items: [String]
+    ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         guard let pluginDriver else {
             return AsyncThrowingStream { $0.finish(throwing: PluginExportError.exportFailed("No plugin driver available")) }
         }
@@ -130,7 +134,7 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
             )
         }
         let query = leadingRowsQuery(
-            columns: "*",
+            columns: (["*"] + items).joined(separator: ", "),
             from: qualifiedTableRef(table: table, databaseName: databaseName),
             where: nil,
             limit: nil,
@@ -214,7 +218,7 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         let scope = object.rowScope
         if scope.isUnrestricted, source == nil {
-            return wholeTableRows(table: object.name, databaseName: object.databaseName)
+            return wholeTableRows(table: object.name, databaseName: object.databaseName, adding: object.addedSelectItems)
         }
         guard scope.isUnrestricted || appliesRowScope else {
             let reason = String(
@@ -226,23 +230,21 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         guard let pluginDriver else {
             return AsyncThrowingStream { $0.finish(throwing: PluginExportError.exportFailed("No plugin driver available")) }
         }
-        let projection = scope.columns.isEmpty
-            ? "*"
-            : scope.columns.map { driver.quoteIdentifier($0) }.joined(separator: ", ")
+        let columns = scope.columns.isEmpty ? ["*"] : scope.columns.map { driver.quoteIdentifier($0) }
         let conditions = [source?.condition, scope.sanitizedFilter.nilIfEmpty].compactMap { $0 }
         let aliased = SQLRowLimitClause.distinctlyNamedList(scope.columns, quote: driver.quoteIdentifier)
         let query = leadingRowsQuery(
-            columns: projection,
+            columns: (columns + object.addedSelectItems).joined(separator: ", "),
             from: source?.from ?? qualifiedTableRef(table: object.name, databaseName: object.databaseName),
             where: conditions.count > 1
                 ? conditions.map { "(\(SQLRowLimitClause.closedCondition($0)))" }.joined(separator: " AND ")
                 : conditions.first,
             limit: scope.rowLimit,
             driver: pluginDriver,
-            windowedColumns: aliased
+            windowedColumns: aliased.map { ([$0] + object.addedSelectItems).joined(separator: ", ") }
         )
         let rows = streamLeadingRows(query: query, table: object.name)
-        return aliased == nil ? rows : ExportHeaderNaming.naming(scope.columns, in: rows)
+        return aliased == nil ? rows : ExportHeaderNaming.naming(scope.columns, adding: object.addedSelectItems.count, in: rows)
     }
 
     func fetchTableDDL(table: String, databaseName: String) async throws -> String {
@@ -440,6 +442,11 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         }
     }
 
+    func fetchSequence(_ object: PluginExportTable) async throws -> PluginSequenceInfo? {
+        guard pluginDriver != nil, object.kind == .sequence else { return nil }
+        return try await matchedSequence(object, schema: exportSchema(for: object.databaseName))
+    }
+
     // Matched the way `fetchObjectDDL` matches, so the settings wrap the definition the dump writes.
     func fetchCreationScope(_ object: PluginExportTable) async throws -> PluginStatementScope? {
         guard let pluginDriver else { return nil }
@@ -634,30 +641,34 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     }
 }
 
-// A window that aliased a repeated column reads it under the alias, so the header names the columns as chosen.
+// A window that aliased a repeated column reads it under the alias, so the header names the columns as chosen. The items
+// a format added after them keep their own aliases.
 // One consumer reads an export stream, so one call at a time reaches the iterator.
 final class ExportHeaderNaming: @unchecked Sendable {
     private var iterator: AsyncThrowingStream<PluginExportStreamElement, Error>.AsyncIterator
     private let names: [String]
+    private let addedCount: Int
 
-    private init(_ upstream: AsyncThrowingStream<PluginExportStreamElement, Error>, names: [String]) {
+    private init(_ upstream: AsyncThrowingStream<PluginExportStreamElement, Error>, names: [String], addedCount: Int) {
         self.iterator = upstream.makeAsyncIterator()
         self.names = names
+        self.addedCount = addedCount
     }
 
     static func naming(
         _ names: [String],
+        adding addedCount: Int = 0,
         in upstream: AsyncThrowingStream<PluginExportStreamElement, Error>
     ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
-        let naming = ExportHeaderNaming(upstream, names: names)
+        let naming = ExportHeaderNaming(upstream, names: names, addedCount: addedCount)
         return AsyncThrowingStream(unfolding: { try await naming.next() })
     }
 
     private func next() async throws -> PluginExportStreamElement? {
         guard let element = try await iterator.next() else { return nil }
-        guard case .header(let header) = element, header.columns.count == names.count else { return element }
+        guard case .header(let header) = element, header.columns.count == names.count + addedCount else { return element }
         var named = PluginStreamHeader(
-            columns: names, columnTypeNames: header.columnTypeNames, estimatedRowCount: header.estimatedRowCount
+            columns: names + header.columns.suffix(addedCount), columnTypeNames: header.columnTypeNames, estimatedRowCount: header.estimatedRowCount
         )
         named.columnOrigins = header.columnOrigins
         named.rowLimit = header.rowLimit

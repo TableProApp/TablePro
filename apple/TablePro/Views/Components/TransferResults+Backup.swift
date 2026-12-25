@@ -229,8 +229,8 @@ internal struct BackupOutcomeList: View {
 
     private static func tint(for state: BackupOutcomeRow.State) -> Color {
         switch state {
-        case .succeeded: return .green
-        case .failed: return .red
+        case .succeeded: return NoticeSeverity.success.tint
+        case .failed: return NoticeSeverity.error.tint
         case .cancelled: return .secondary
         }
     }

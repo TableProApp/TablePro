@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use gtk4::prelude::*;
+use gtk4::subclass::prelude::*;
 use libadwaita::prelude::*;
 use tablepro_core::WriteReport;
 use tablepro_session::SessionKey;
@@ -181,7 +182,7 @@ fn read_only_reopens_the_other_databases_at_the_new_level() {
 }
 
 /// A reconnect for Read-Only that fails keeps the connection's other
-/// databases with its failure, and Retry opens them beside it again.
+/// databases with its failure, and Try Again opens them beside it again.
 #[gtk4::test]
 fn a_failed_reconnect_reopens_the_other_databases_on_retry() {
     let test = network_window("OtherDatabaseRetry", vec![answering(), answering(), refused()]);
@@ -344,6 +345,29 @@ fn dropping_window(name: &str, close: CloseBehaviour, later: Vec<FakeEstablish>)
     )
 }
 
+/// The connection's own session, which drops its other databases while
+/// one of them can be in front.
+fn root(test: &TestWindow) -> crate::ui::workspace::Workspace {
+    test.window
+        .workspaces()
+        .into_iter()
+        .find(|workspace| workspace.key().as_ref() == Some(&test.key()))
+        .expect("the connection's workspace")
+}
+
+/// Confirm the drop as `confirm_dropping_analytics` does, and save it from
+/// the connection's bar, which shows over the tabs of the database too.
+fn save_dropping_analytics(test: &TestWindow, edited: bool) -> SessionKey {
+    let sibling = confirm_dropping_analytics(test, edited);
+    let root = root(test);
+    let handle = root.handle().expect("the connection's handle");
+    wait_until(WAIT, || handle.catalog_titles() == ["Drop database analytics"]).expect("the drop to wait");
+    let bar = root.imp().pending_bar.get();
+    wait_until(WAIT, || bar.imp().revealer.reveals_child()).expect("the bar");
+    bar.imp().save_button.emit_clicked();
+    sibling
+}
+
 /// Open `ANALYTICS` beside the connection, with an unsaved edit in it
 /// when `edited`, then confirm Drop Database on its row.
 fn confirm_dropping_analytics(test: &TestWindow, edited: bool) -> SessionKey {
@@ -392,7 +416,7 @@ fn dropping_another_database_closes_it_through_its_prompts_first() {
         CloseBehaviour::Delay(Duration::from_millis(300)),
         Vec::new(),
     );
-    let sibling = confirm_dropping_analytics(&test, true);
+    let sibling = save_dropping_analytics(&test, true);
     wait_for_alert(&test, "Save Changes?");
     let connections = test.connector.connections();
     let (connection, database) = (connections[0].clone(), connections[1].clone());
@@ -408,10 +432,50 @@ fn dropping_another_database_closes_it_through_its_prompts_first() {
     assert_eq!(test.services.sessions.window_for(&sibling), None);
 }
 
+/// Confirming the drop closes nothing: the database stays open, and
+/// closing its connection asks about the drop with the rest.
+#[gtk4::test]
+fn a_waiting_drop_leaves_the_database_open_until_save() {
+    let test = dropping_window("DropOtherDatabaseWaits", CloseBehaviour::Immediate, Vec::new());
+    let sibling = confirm_dropping_analytics(&test, false);
+    let handle = root(&test).handle().expect("the connection's handle");
+    wait_until(WAIT, || !handle.catalog_titles().is_empty()).expect("the drop to wait");
+    drain_main_context();
+
+    assert!(
+        test.window.held_session(&sibling).is_some(),
+        "the database closed before Save"
+    );
+    let connection = test.connector.connections()[0].clone();
+    test.window.send(SessionWindowInput::DisconnectSession(test.key()));
+    wait_for_alert(&test, "Save Changes?");
+    assert!(answer(&test.window, "discard"));
+    test.wait_for_page("picker");
+    assert!(!sent_drop(&connection), "a discarded drop ran");
+}
+
+/// The close prompt's Save drops the database through its session's
+/// close, without a second prompt that would wait for the first.
+#[gtk4::test]
+fn save_in_the_close_prompt_drops_a_database_that_is_open() {
+    let test = dropping_window("DropOtherDatabaseOnClose", CloseBehaviour::Immediate, Vec::new());
+    confirm_dropping_analytics(&test, false);
+    let handle = root(&test).handle().expect("the connection's handle");
+    wait_until(WAIT, || !handle.catalog_titles().is_empty()).expect("the drop to wait");
+    let connection = test.connector.connections()[0].clone();
+
+    test.window.send(SessionWindowInput::DisconnectSession(test.key()));
+    wait_for_alert(&test, "Save Changes?");
+    assert!(answer(&test.window, "save"));
+
+    test.wait_for_page("picker");
+    assert!(sent_drop(&connection), "the connection closed without the drop");
+}
+
 #[gtk4::test]
 fn a_cancelled_prompt_drops_nothing() {
     let test = dropping_window("DropOtherDatabaseCancelled", CloseBehaviour::Immediate, Vec::new());
-    let sibling = confirm_dropping_analytics(&test, true);
+    let sibling = save_dropping_analytics(&test, true);
     wait_for_alert(&test, "Save Changes?");
 
     assert!(answer(&test.window, "cancel"));
@@ -424,23 +488,34 @@ fn a_cancelled_prompt_drops_nothing() {
         test.window.held_session(&sibling).is_some(),
         "a cancelled prompt closed the database"
     );
+    let handle = root(&test).handle().expect("the connection's handle");
+    wait_until(WAIT, || handle.ledger().in_flight() == 0).expect("the save to end");
+    assert_eq!(
+        handle.catalog_titles(),
+        ["Drop database analytics"],
+        "a cancelled prompt lost the drop"
+    );
 }
 
 /// The connection disconnected and connected again while the database
-/// was closing: the new session, perhaps to another server by now, was
-/// never asked to drop anything.
+/// was closing: Stop Saving ends the drop's save, and the new session,
+/// perhaps to another server by now, was never asked to drop anything.
 #[gtk4::test]
 fn a_drop_never_runs_on_a_session_opened_again_under_the_same_key() {
     let test = dropping_window(
         "DropAfterReconnect",
-        CloseBehaviour::Delay(Duration::from_secs(3)),
+        CloseBehaviour::Delay(Duration::from_secs(6)),
         vec![FakeEstablish::Connect(writing_postgres())],
     );
-    confirm_dropping_analytics(&test, false);
+    save_dropping_analytics(&test, false);
     let database = test.connector.connections()[1].clone();
     wait_until(WAIT, || database.is_closed()).expect("the database to start closing");
 
     test.window.send(SessionWindowInput::DisconnectSession(test.key()));
+    wait_for_alert(&test, "Saving Changes");
+    assert!(answer(&test.window, "stop"));
+    wait_for_alert(&test, "Save Changes?");
+    assert!(answer(&test.window, "discard"));
     test.wait_for_page("picker");
     connect(&test);
     assert!(
@@ -469,7 +544,7 @@ fn a_database_on_its_way_to_a_drop_does_not_open_again() {
         CloseBehaviour::Delay(Duration::from_secs(2)),
         vec![FakeEstablish::Connect(reopened)],
     );
-    let sibling = confirm_dropping_analytics(&test, false);
+    let sibling = save_dropping_analytics(&test, false);
     wait_until(WAIT, || test.window.held_session(&sibling).is_none()).expect("the database to close");
     let connection = test.connector.connections()[0].clone();
     let connects = test.connector.calls().len();

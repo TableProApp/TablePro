@@ -16,15 +16,36 @@ use super::database_file_row::DatabaseFileRow;
 use super::pem_validation::PemValidation;
 use super::tls_section::TlsSection;
 use super::{DialogServices, DriverEntry};
+use crate::ui::error_text::TlsRemedy;
 use crate::ui::ssh_section::SshSection;
 
 #[derive(Default, gtk4::CompositeTemplate)]
 #[template(resource = "/app/tablepro/TablePro/ui/connect-dialog.ui")]
 pub struct ConnectDialog {
     #[template_child]
-    pub test_button: TemplateChild<gtk4::Button>,
+    pub navigation: TemplateChild<adw::NavigationView>,
+    #[template_child]
+    pub engine_group: TemplateChild<adw::PreferencesGroup>,
+    #[template_child]
+    pub form_page: TemplateChild<adw::NavigationPage>,
+    #[template_child]
+    pub cancel_button: TemplateChild<gtk4::Button>,
+    #[template_child]
+    pub engine_cancel_button: TemplateChild<gtk4::Button>,
     #[template_child]
     pub connect_button: TemplateChild<gtk4::Button>,
+    #[template_child]
+    pub network_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub safety_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub advanced_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub test_result_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub test_fix_row: TemplateChild<adw::ButtonRow>,
+    #[template_child]
+    pub test_row: TemplateChild<adw::ButtonRow>,
     #[template_child]
     pub toast_overlay: TemplateChild<adw::ToastOverlay>,
     #[template_child]
@@ -43,6 +64,8 @@ pub struct ConnectDialog {
     pub host_row: TemplateChild<adw::EntryRow>,
     #[template_child]
     pub seed_list_row: TemplateChild<adw::SwitchRow>,
+    #[template_child]
+    pub hosts_group: TemplateChild<adw::PreferencesGroup>,
     #[template_child]
     pub more_hosts_row: TemplateChild<adw::EntryRow>,
     #[template_child]
@@ -68,6 +91,8 @@ pub struct ConnectDialog {
     #[template_child]
     pub remember_row: TemplateChild<adw::SwitchRow>,
     #[template_child]
+    pub binding_group: TemplateChild<adw::PreferencesGroup>,
+    #[template_child]
     pub binding_row: TemplateChild<adw::SwitchRow>,
     #[template_child]
     pub file_access_row: TemplateChild<adw::SwitchRow>,
@@ -91,6 +116,10 @@ pub struct ConnectDialog {
     pub query_timeout_row: TemplateChild<adw::ExpanderRow>,
     #[template_child]
     pub query_timeout_seconds_row: TemplateChild<adw::SpinRow>,
+    #[template_child]
+    pub color_row: TemplateChild<adw::ComboRow>,
+    #[template_child]
+    pub group_row: TemplateChild<adw::ComboRow>,
     #[template_child]
     pub icon_row: TemplateChild<adw::ComboRow>,
     #[template_child]
@@ -132,6 +161,13 @@ pub struct ConnectDialog {
     /// cancels it, and its late answer is dropped.
     pub tests: ConnectAttempts,
     pub testing: Cell<bool>,
+    /// The setting that fixes the failed Test the form shows.
+    pub test_remedy: Cell<Option<TlsRemedy>>,
+    /// The groups the Group row offers, after its None.
+    pub groups: RefCell<Vec<uuid::Uuid>>,
+    /// A group the list cannot name yet, as one a sync has still to
+    /// bring, kept until the user picks another.
+    pub unlisted_group: Cell<Option<uuid::Uuid>>,
     /// Each tag the Tags row offers, with its check button.
     pub tag_checks: RefCell<Vec<(tablepro_storage::ConnectionTag, gtk4::CheckButton)>>,
     /// The Tags row's last row, which makes a tag.

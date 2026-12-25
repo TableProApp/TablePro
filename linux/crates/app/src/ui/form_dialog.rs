@@ -1,14 +1,18 @@
-//! The frame the Add Index, Add Foreign Key, New Schema and New
-//! Database forms share: an `adw::Dialog` with Cancel and the suggested
-//! submit in its header bar and the fields on a preferences page, as in
-//! GNOME Settings' Add dialogs. The HIG keeps AlertDialog for
-//! confirmations.
+//! The frame the app's action dialogs share: Cancel at the start of the
+//! header bar, the suggested action at its end and no window buttons, as
+//! in GNOME Settings' Add dialogs. `ActionHeader` is that header bar,
+//! for a dialog with content of its own; the Connect and Import CSV
+//! templates write the same one out.
 //!
-//! The form is checked on every change. Submit is on only while it is
+//! `FormDialog` is a whole form in that frame, with the fields on a
+//! preferences page. The HIG keeps AlertDialog for confirmations.
+//!
+//! A form is checked on every change. Submit is on only while it is
 //! valid, so Enter, which reaches it as the default widget, does
 //! nothing until then; the first problem the user can act on shows
 //! under the fields.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gtk4 as gtk;
@@ -17,6 +21,38 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
+/// Cancel, which closes the dialog, and the action, which is its default
+/// widget.
+pub(crate) struct ActionHeader {
+    pub bar: adw::HeaderBar,
+    pub cancel: gtk::Button,
+    pub action: gtk::Button,
+}
+
+impl ActionHeader {
+    pub(crate) fn new(dialog: &adw::Dialog, action_label: &str) -> Self {
+        let bar = adw::HeaderBar::builder()
+            .show_start_title_buttons(false)
+            .show_end_title_buttons(false)
+            .build();
+        let cancel = gtk::Button::with_mnemonic(&crate::i18n::gettext("_Cancel"));
+        let action = gtk::Button::with_mnemonic(action_label);
+        action.add_css_class("suggested-action");
+        bar.pack_start(&cancel);
+        bar.pack_end(&action);
+        // A row reaches this only with activates-default set, which is
+        // why every entry row of a form sets it.
+        dialog.set_default_widget(Some(&action));
+        let closing = dialog.downgrade();
+        cancel.connect_clicked(move |_| {
+            if let Some(dialog) = closing.upgrade() {
+                dialog.close();
+            }
+        });
+        Self { bar, cancel, action }
+    }
+}
+
 pub(crate) struct FormDialog {
     /// Weak, since the dialog owns the state the form lives in
     /// (`give_state`), and a strong reference back would keep both.
@@ -24,6 +60,8 @@ pub(crate) struct FormDialog {
     pub page: adw::PreferencesPage,
     pub submit: gtk::Button,
     caption: gtk::Label,
+    /// As tall as its rows, which `prompt` asks for.
+    fits_rows: bool,
 }
 
 impl FormDialog {
@@ -35,16 +73,10 @@ impl FormDialog {
             .content_width(420)
             .content_height(560)
             .build();
-        let header = adw::HeaderBar::builder()
-            .show_start_title_buttons(false)
-            .show_end_title_buttons(false)
-            .build();
-        let cancel = gtk::Button::with_mnemonic(&crate::i18n::gettext("_Cancel"));
-        let submit = gtk::Button::with_mnemonic(submit_label);
-        submit.add_css_class("suggested-action");
+        let ActionHeader {
+            bar, action: submit, ..
+        } = ActionHeader::new(&dialog, submit_label);
         submit.set_sensitive(false);
-        header.pack_start(&cancel);
-        header.pack_end(&submit);
 
         let page = adw::PreferencesPage::new();
         let caption = gtk::Label::builder()
@@ -57,29 +89,28 @@ impl FormDialog {
             .visible(false)
             .build();
         caption.add_css_class("caption");
-        caption.add_css_class("error");
 
         let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&header);
+        toolbar.add_top_bar(&bar);
         toolbar.set_content(Some(&page));
         toolbar.add_bottom_bar(&caption);
         dialog.set_child(Some(&toolbar));
-        // A row reaches this only with activates-default set, which is
-        // why every entry row of a form sets it.
-        dialog.set_default_widget(Some(&submit));
-
-        let dialog_for_cancel = dialog.downgrade();
-        cancel.connect_clicked(move |_| {
-            if let Some(dialog) = dialog_for_cancel.upgrade() {
-                dialog.close();
-            }
-        });
         let form = Self {
             dialog: dialog.downgrade(),
             page,
             submit,
             caption,
+            fits_rows: false,
         };
+        (form, dialog)
+    }
+
+    /// A form of a row or two, as tall as its rows.
+    pub(crate) fn prompt(title: &str, submit_label: &str) -> (Self, adw::Dialog) {
+        let (mut form, dialog) = Self::new(title, submit_label);
+        form.fits_rows = true;
+        // The rows come after this, and -1 measures the dialog as it is set.
+        dialog.connect_map(fit_height);
         (form, dialog)
     }
 
@@ -99,16 +130,63 @@ impl FormDialog {
     pub(crate) fn show_state(&self, valid: bool, problem: Option<String>) {
         self.submit.set_sensitive(valid);
         match problem {
-            Some(problem) => {
-                let news = !self.caption.is_visible() || self.caption.label() != problem;
-                self.caption.set_label(&problem);
-                self.caption.set_visible(true);
-                if news {
-                    crate::ui::a11y::announce(&self.caption, &problem, gtk::AccessibleAnnouncementPriority::Medium);
-                }
+            Some(problem) => self.show_caption(&problem, "error"),
+            None => {
+                self.caption.set_visible(false);
+                self.fit_rows();
             }
-            None => self.caption.set_visible(false),
         }
+    }
+
+    /// Something to know about a form that can be submitted as it is.
+    pub(crate) fn show_warning(&self, warning: &str) {
+        self.submit.set_sensitive(true);
+        self.show_caption(warning, "warning");
+    }
+
+    fn show_caption(&self, text: &str, class: &str) {
+        let news = !self.caption.is_visible() || self.caption.label() != text;
+        self.caption.set_css_classes(&["caption", class]);
+        self.caption.set_label(text);
+        self.caption.set_visible(true);
+        self.fit_rows();
+        if news {
+            crate::ui::a11y::announce(&self.caption, text, gtk::AccessibleAnnouncementPriority::Medium);
+        }
+    }
+
+    /// The problem under the fields takes room of its own.
+    fn fit_rows(&self) {
+        if self.fits_rows
+            && let Some(dialog) = self.dialog.upgrade()
+        {
+            fit_height(&dialog);
+        }
+    }
+
+    /// Present `dialog`, which this form is drawn in, on `parent` and
+    /// wait for the user. False for Cancel, Escape and a window that went
+    /// with the form open.
+    pub(crate) async fn submitted(&self, dialog: &adw::Dialog, parent: &gtk::Widget) -> bool {
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        let sender = Rc::new(RefCell::new(Some(sender)));
+        let reply = move |submitted: bool| {
+            if let Some(sender) = sender.borrow_mut().take() {
+                let _ = sender.send(submitted);
+            }
+        };
+        let (on_submit, closing) = (reply.clone(), dialog.downgrade());
+        self.submit.connect_clicked(move |_| {
+            on_submit(true);
+            if let Some(dialog) = closing.upgrade() {
+                dialog.close();
+            }
+        });
+        let on_closed = reply.clone();
+        dialog.connect_closed(move |_| on_closed(false));
+        let _watch = crate::workspace::WindowWatch::new(parent, move || reply(false));
+        dialog.present(Some(parent));
+        receiver.await.unwrap_or(false)
     }
 
     #[cfg(test)]
@@ -121,6 +199,11 @@ impl FormDialog {
             dialog.close();
         }
     }
+}
+
+/// Takes the height of what the dialog holds now.
+fn fit_height(dialog: &adw::Dialog) {
+    dialog.set_content_height(-1);
 }
 
 /// The dialog keeps `state` until GTK lets the dialog go, once it closes
@@ -181,6 +264,33 @@ pub(crate) mod tests {
     }
 
     #[gtk4::test]
+    fn a_prompt_shows_its_row_and_its_problem_whole() {
+        let window = window();
+        window.set_default_size(800, 600);
+        let (form, dialog) = FormDialog::prompt("New Group", "_Create");
+        let group = adw::PreferencesGroup::new();
+        group.add(&FormDialog::entry_row("Name"));
+        form.page.add(&group);
+        dialog.present(Some(window.upcast_ref::<gtk::Widget>()));
+        let wanted = |form: &FormDialog| form.page.measure(gtk::Orientation::Vertical, form.page.width()).1;
+        let whole = |form: &FormDialog| form.page.height() > 0 && form.page.height() >= wanted(form);
+
+        crate::test_support::wait_until(WAIT, || whole(&form)).unwrap_or_else(|_| {
+            panic!("the row needs {} and has {}", wanted(&form), form.page.height());
+        });
+
+        form.show_state(false, Some("This name is taken.".to_owned()));
+        crate::test_support::wait_until(WAIT, || form.caption.height() > 0 && whole(&form)).unwrap_or_else(|_| {
+            panic!(
+                "with a problem the row needs {} and has {}",
+                wanted(&form),
+                form.page.height()
+            );
+        });
+        dialog.force_close();
+    }
+
+    #[gtk4::test]
     fn an_open_form_keeps_its_state_until_it_closes() {
         let window = window();
         let (dialog, held) = open_form(&window);
@@ -215,6 +325,7 @@ pub(crate) mod tests {
         adw::init().expect("libadwaita initialises under the test backend");
         let (form, dialog) = FormDialog::new("Add Index", "_Add");
 
+        crate::test_support::assert_button_access_keys(&dialog);
         assert_eq!(dialog.default_widget().as_ref(), Some(form.submit.upcast_ref()));
         assert!(!form.submit.is_sensitive());
         assert_eq!(form.caption(), None);

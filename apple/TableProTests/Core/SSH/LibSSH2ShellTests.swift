@@ -2,7 +2,7 @@ import CLibSSH2
 import Foundation
 import os
 @testable import TablePro
-import TableProSSHConfig
+@testable import TableProSSHConfig
 import TableProSSHTransport
 import TableProTestSupport
 import Testing
@@ -85,6 +85,41 @@ struct LibSSH2ShellTests {
 
         shell.channel.close()
         #expect(try await shell.ended().connectionLost == false)
+        try await waitUntil { !server.session.isRunning }
+    }
+
+    @Test("A shell opened with no tunnel signs in as the route does and is the session's only holder", .timeLimit(.minutes(1)))
+    func opensWithNoTunnel() async throws {
+        let server = try SSHDFixture()
+        defer { server.stop() }
+        let chain = ResolvedSSHChain(
+            config: SSHConfiguration(enabled: true, host: "127.0.0.1", port: 22, username: "tp", authMethod: .sshAgent),
+            document: SSHConfigParser.parseDocumentContent(""),
+            env: ResolverEnvironment(
+                runShell: { _ in true }, canonicalize: { host, _ in host },
+                currentLocalUser: { "tester" }, localHostname: { "Mac" }
+            )
+        )
+        let credentials = SSHTunnelCredentials(
+            sshPassword: nil, keyPassphrase: nil, totpSecret: nil, keyboardInteractivePromptProvider: nil
+        )
+        let destination = SSHForwardDestination.tcp(host: "db.internal", port: 5_432)
+        let sessions = SSHSessions()
+        // The sign-in another connection on the route already made, so the shell joins it and dials nothing.
+        let route = try SSHSessionRoute(chain: chain, credentials: credentials, destination: destination)
+        let other = try await sessions.acquire(route) { server.session }
+
+        let shell = try await SSHTunnelOpener.openShell(
+            connectionId: UUID(), chain: chain, credentials: credentials, destination: destination,
+            sessions: sessions, deadline: Self.deadline()
+        )
+        #expect(await sessions.liveSessionCount == 1, "the other connection keeps its session")
+        await sessions.release(route, token: other.token)
+        #expect(await sessions.liveSessionCount == 0)
+        #expect(server.session.isRunning, "the shell keeps it once the last connection let go")
+
+        try await shell.openTerminal(size: Self.size, deadline: Self.deadline())
+        shell.close()
         try await waitUntil { !server.session.isRunning }
     }
 

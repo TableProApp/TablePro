@@ -19,10 +19,52 @@ pub struct GridMenus {
     pub references: gio::Menu,
     /// Filled with the expressions the cell takes as a menu opens.
     pub expressions: gio::Menu,
+    /// Edit Cell and Set Value, for a grid that edits.
+    pub edits: Option<EditItems>,
     /// The keys a column is in, for Ctrl+J to choose from.
     pub reference_chooser: gtk::PopoverMenu,
     /// An enum or set cell's labels, for a grid that edits.
     pub choices: Option<gtk::PopoverMenu>,
+}
+
+/// The cell menu's edit section. GTK hides an item with its action but
+/// never a submenu, so Set Value is taken out for a cell that takes none
+/// of its values.
+#[derive(Debug)]
+pub struct EditItems {
+    section: gio::Menu,
+    values: gio::Menu,
+}
+
+impl EditItems {
+    /// Set Value's place, under Edit Cell.
+    const VALUES: i32 = 1;
+
+    fn new(expressions: &gio::Menu) -> Self {
+        let values = gio::Menu::new();
+        values.append_section(None, &presets_section());
+        values.append_section(None, expressions);
+        let items = Self {
+            section: section([hidden_while_disabled(&gettext("_Edit Cell"), "grid.edit")]),
+            values,
+        };
+        items.offer_values(true);
+        // Its keys follow a preset while it is out of the menu too.
+        crate::application::keymap::follow_menu(&items.values);
+        items
+    }
+
+    fn offer_values(&self, offered: bool) {
+        let shown = self.section.n_items() > Self::VALUES;
+        match (offered, shown) {
+            (true, false) => {
+                self.section
+                    .insert_submenu(Self::VALUES, Some(&gettext("Set _Value")), &self.values);
+            }
+            (false, true) => self.section.remove(Self::VALUES),
+            _ => {}
+        }
+    }
 }
 
 /// An item shown only while its action is enabled, so a cell it does not
@@ -37,12 +79,16 @@ fn item(label: &str, action: &str) -> gio::MenuItem {
     crate::application::menu_item(label, action)
 }
 
+const SET_EMPTY: &str = "set-empty";
+const SET_NULL: &str = "set-null";
+const SET_DEFAULT: &str = "set-default";
+
 /// Set to Empty, NULL or DEFAULT, each shown where the cell takes it.
 pub(crate) fn presets_section() -> gio::Menu {
     section([
-        hidden_while_disabled(&gettext("Set _to Empty"), "grid.set-empty"),
-        hidden_while_disabled(&gettext("Set to _NULL"), "grid.set-null"),
-        hidden_while_disabled(&gettext("Set to DEFAU_LT"), "grid.set-default"),
+        hidden_while_disabled(&gettext("Set _to Empty"), &format!("grid.{SET_EMPTY}")),
+        hidden_while_disabled(&gettext("Set to _NULL"), &format!("grid.{SET_NULL}")),
+        hidden_while_disabled(&gettext("Set to DEFAU_LT"), &format!("grid.{SET_DEFAULT}")),
     ])
 }
 
@@ -59,8 +105,9 @@ impl GridMenus {
         let editable = grid.config().is_some_and(|config| config.tracker.is_some());
         let references = gio::Menu::new();
         let expressions = gio::Menu::new();
+        let edits = editable.then(|| EditItems::new(&expressions));
         let wraps = grid.config().is_some_and(|config| config.wrap_text);
-        let cell = popover(grid, &cell_menu(grid, &references, &expressions));
+        let cell = popover(grid, &cell_menu(grid, &references, edits.as_ref()));
         let empty = editable.then(|| {
             popover(
                 grid,
@@ -78,6 +125,7 @@ impl GridMenus {
             empty,
             references,
             expressions,
+            edits,
             reference_chooser,
             choices,
         }
@@ -111,52 +159,20 @@ fn popover(grid: &DataGrid, model: &gio::Menu) -> gtk::PopoverMenu {
     popover
 }
 
-fn cell_menu(grid: &DataGrid, references: &gio::Menu, expressions: &gio::Menu) -> gio::Menu {
+/// Export and Share are the bar's, since they take the whole result
+/// rather than the cell.
+fn cell_menu(grid: &DataGrid, references: &gio::Menu, edits: Option<&EditItems>) -> gio::Menu {
     let config = grid.config();
     let editable = config.as_ref().is_some_and(|config| config.tracker.is_some());
     let sorts = config
         .as_ref()
         .is_some_and(|config| config.sorting != GridSorting::None);
     let menu = gio::Menu::new();
-    if editable {
-        let edits = presets_section();
-        edits.prepend_item(&hidden_while_disabled(&gettext("_Edit Cell"), "grid.edit"));
-        menu.append_section(None, &edits);
-        menu.append_section(None, expressions);
+    if let Some(edits) = edits {
+        menu.append_section(None, &edits.section);
     }
-    let copy_as = section([
-        item(&gettext("_Rows"), "grid.copy-rows"),
-        item(&gettext("_With Headers"), "grid.copy-rows-headers"),
-        item(&gettext("_CSV"), "grid.copy-csv"),
-        item(&gettext("CSV With _Headers"), "grid.copy-csv-headers"),
-    ]);
-    copy_as.append_section(
-        None,
-        &section([
-            item(&gettext("_JSON"), "grid.copy-json"),
-            item(&gettext("JSON _Lines"), "grid.copy-json-lines"),
-            item(&gettext("_Markdown"), "grid.copy-markdown"),
-            item(&gettext("_Text Table"), "grid.copy-text-table"),
-        ]),
-    );
-    copy_as.append_section(
-        None,
-        &section([
-            hidden_while_disabled(&gettext("_IN Clause"), "grid.copy-in-clause"),
-            hidden_while_disabled(&gettext("_One Row"), "grid.copy-one-row"),
-            hidden_while_disabled(&gettext("INSERT _Statement"), "grid.copy-insert"),
-            hidden_while_disabled(
-                &gettext("INSERT Without Generated _Keys"),
-                "grid.copy-insert-without-generated-keys",
-            ),
-        ]),
-    );
-    copy_as.append_section(
-        None,
-        &section([item(&gettext("Column _Name"), "grid.copy-column-name")]),
-    );
     let clipboard = section([item(&gettext("_Copy"), "grid.copy")]);
-    clipboard.append_submenu(Some(&gettext("Copy _As")), &copy_as);
+    clipboard.append_submenu(Some(&gettext("Copy _As")), &copy_as_menu());
     if editable {
         clipboard.append_item(&item(&gettext("_Paste"), "grid.paste"));
     }
@@ -166,7 +182,7 @@ fn cell_menu(grid: &DataGrid, references: &gio::Menu, expressions: &gio::Menu) -
             None,
             &section([
                 hidden_while_disabled(&gettext("_Filter by Value"), "grid.filter-by-value"),
-                hidden_while_disabled(&gettext("Exclude _Value"), "grid.exclude-value"),
+                hidden_while_disabled(&gettext("E_xclude Value"), "grid.exclude-value"),
             ]),
         );
     }
@@ -178,21 +194,59 @@ fn cell_menu(grid: &DataGrid, references: &gio::Menu, expressions: &gio::Menu) -
             item(&gettext("Show Row as _JSON"), "grid.show-row-json"),
         ]),
     );
+    if editable {
+        menu.append_section(
+            None,
+            &section([
+                item(&gettext("_Insert Row"), "grid.insert-row"),
+                item(&gettext("D_uplicate"), "grid.duplicate-rows"),
+                item(&gettext("_Delete"), "grid.delete-rows"),
+            ]),
+        );
+    }
     let wraps = config.as_ref().is_some_and(|config| config.wrap_text);
     menu.append_section(None, &column_section(sorts, wraps));
-    let export = item(&gettext("E_xport…"), "grid.export");
-    // The window's Export Results key reaches the grid of the tab in front.
-    crate::application::keymap::show_key_of(&export, "win.export-results");
-    let rows = section([export]);
-    if config.as_ref().is_some_and(|config| config.share) {
-        rows.append_item(&item(&gettext("_Share Result…"), "grid.share"));
-    }
-    if editable {
-        rows.append_item(&item(&gettext("_Insert Row"), "grid.insert-row"));
-        rows.append_item(&item(&gettext("D_uplicate"), "grid.duplicate-rows"));
-        rows.append_item(&item(&gettext("_Delete"), "grid.delete-rows"));
-    }
-    menu.append_section(None, &rows);
+    menu
+}
+
+/// The formats under the job each copy is for.
+fn copy_as_menu() -> gio::Menu {
+    let menu = gio::Menu::new();
+    menu.append_section(
+        Some(&gettext("For a Spreadsheet")),
+        &section([
+            item(&gettext("_Rows"), "grid.copy-rows"),
+            item(&gettext("_With Headers"), "grid.copy-rows-headers"),
+            item(&gettext("_CSV"), "grid.copy-csv"),
+            item(&gettext("CSV With _Headers"), "grid.copy-csv-headers"),
+        ]),
+    );
+    menu.append_section(
+        Some(&gettext("For Code")),
+        &section([
+            item(&gettext("_JSON"), "grid.copy-json"),
+            item(&gettext("JSON _Lines"), "grid.copy-json-lines"),
+        ]),
+    );
+    menu.append_section(
+        Some(&gettext("For a Document")),
+        &section([
+            item(&gettext("_Markdown"), "grid.copy-markdown"),
+            item(&gettext("_Text Table"), "grid.copy-text-table"),
+        ]),
+    );
+    menu.append_section(
+        Some(&gettext("For SQL")),
+        &section([
+            hidden_while_disabled(&gettext("_IN Clause"), "grid.copy-in-clause"),
+            hidden_while_disabled(&gettext("_One Row"), "grid.copy-one-row"),
+            hidden_while_disabled(&gettext("INSERT _Statement"), "grid.copy-insert"),
+            hidden_while_disabled(
+                &gettext("INSERT Without Generated _Keys"),
+                "grid.copy-insert-without-generated-keys",
+            ),
+        ]),
+    );
     menu
 }
 
@@ -218,6 +272,7 @@ fn column_section(sorts: bool, wraps: bool) -> gio::Menu {
             item(&gettext("_Size to Fit"), "grid.size-to-fit"),
             item(&gettext("Move Column _Left"), "grid.move-column-left"),
             item(&gettext("Move Column _Right"), "grid.move-column-right"),
+            item(&gettext("Copy Column _Name"), "grid.copy-column-name"),
             item(&gettext("Col_umns…"), "grid.columns"),
         ]),
     );
@@ -346,6 +401,23 @@ impl DataGrid {
         self.refresh_actions();
         self.arm_references(cell);
         self.edit().arm_expressions(self, cell);
+        self.arm_values();
+    }
+
+    /// Offer Set Value where the cell takes a value of it, once the
+    /// actions and the expressions are the menu's own.
+    fn arm_values(&self) {
+        let Some(menus) = self.menus() else {
+            return;
+        };
+        let Some(edits) = &menus.edits else {
+            return;
+        };
+        let actions = self.actions();
+        let preset = [SET_EMPTY, SET_NULL, SET_DEFAULT]
+            .iter()
+            .any(|action| actions.is_action_enabled(action));
+        edits.offer_values(preset || menus.expressions.n_items() > 0);
     }
 
     /// A popover parented to the grid points in the grid's coordinates.

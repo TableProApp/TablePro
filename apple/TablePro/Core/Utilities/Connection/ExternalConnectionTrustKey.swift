@@ -39,7 +39,7 @@ internal struct ExternalConnectionTrustKey: Hashable, Codable, Sendable {
     internal init(connection: DatabaseConnection, scopeName: String?, isSaved: Bool = false) {
         self.init(
             databaseType: connection.type.rawValue,
-            host: connection.host,
+            host: connection.linkedServer.host,
             database: connection.database,
             username: connection.username,
             scopeName: scopeName ?? "",

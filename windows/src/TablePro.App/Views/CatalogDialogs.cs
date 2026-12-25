@@ -1,9 +1,9 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using TablePro.App.Services;
 using TablePro.Interop;
+using Windows.System;
 
 namespace TablePro.App.Views;
 
@@ -11,8 +11,6 @@ namespace TablePro.App.Views;
 // statements its options plan, planned again as they change, and answers with the plan shown.
 internal static class CatalogDialogs
 {
-    private const string MonoFont = "Cascadia Mono, Consolas, Courier New";
-
     public static Task<CatalogChange?> AskTruncateAsync(
         FrameworkElement owner,
         DatabaseSession session,
@@ -106,7 +104,7 @@ internal static class CatalogDialogs
         CatalogAbilities abilities,
         NewDatabaseChoices choices)
     {
-        var form = new Form(Strings.Get("NewSchemaTitle"), null, "CreateAction");
+        var form = new Form(Strings.Get("NewSchemaTitle"), null, "CreateAction", ContentDialogButton.Primary);
         var name = form.Name();
         var schemaOwner = abilities.SchemaOwner ? form.Pick("CatalogOwner", "CatalogOwner", choices.Owners, choices.DefaultOwner) : null;
         return form.AskAsync(
@@ -122,7 +120,11 @@ internal static class CatalogDialogs
         NewDatabaseChoices choices)
     {
         var fields = abilities.DatabaseFields;
-        var form = new Form(Strings.Get(abilities.Keyspaces ? "NewKeyspaceTitle" : "NewDatabaseTitle"), null, "CreateAction");
+        var form = new Form(
+            Strings.Get(abilities.Keyspaces ? "NewKeyspaceTitle" : "NewDatabaseTitle"),
+            null,
+            "CreateAction",
+            ContentDialogButton.Primary);
         var name = form.Name();
         var databaseOwner = fields.Owner ? form.Pick("CatalogOwner", "CatalogOwner", choices.Owners, choices.DefaultOwner) : null;
         var template = fields.Template ? form.Pick("CatalogTemplate", "CatalogTemplate", choices.Templates, null) : null;
@@ -190,7 +192,7 @@ internal static class CatalogDialogs
             RequestedTheme = owner.ActualTheme,
             Title = title,
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
-            CloseButtonText = Strings.Get("PreviewSqlDone"),
+            CloseButtonText = Strings.Get("Close"),
             DefaultButton = ContentDialogButton.Close,
         };
         await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true);
@@ -206,18 +208,17 @@ internal static class CatalogDialogs
     private sealed class Form
     {
         private readonly StackPanel _content = new() { Spacing = 12 };
-        private readonly TextBlock _statements = new()
-        {
-            FontFamily = new FontFamily(MonoFont),
-            TextWrapping = TextWrapping.Wrap,
-            IsTextSelectionEnabled = true,
-        };
-
+        private readonly PlanPreview _preview = new("Catalog");
         private readonly ContentDialog _dialog;
         private readonly List<Action<Action>> _watches = [];
         private CatalogChange? _planned;
 
-        public Form(string title, string? message, string verb)
+        // Enter cancels a question that removes something, and creates where a name was typed.
+        public Form(
+            string title,
+            string? message,
+            string verb,
+            ContentDialogButton defaultButton = ContentDialogButton.Close)
         {
             _dialog = new ContentDialog
             {
@@ -225,9 +226,8 @@ internal static class CatalogDialogs
                 Content = new ScrollViewer { Content = _content, MaxHeight = 480 },
                 PrimaryButtonText = Strings.Get(verb),
                 CloseButtonText = Strings.Get("Cancel"),
-                DefaultButton = ContentDialogButton.Close,
+                DefaultButton = defaultButton,
             };
-            AutomationProperties.SetAutomationId(_statements, "CatalogStatements");
             if (message is not null)
             {
                 _content.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
@@ -277,8 +277,7 @@ internal static class CatalogDialogs
                 Text = detailValue is null ? Strings.Get(detail) : Strings.Format(detail, detailValue),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(28, 0, 0, 0),
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
             });
             _content.Children.Add(panel);
             _watches.Add(refresh =>
@@ -324,7 +323,7 @@ internal static class CatalogDialogs
         // Null when cancelled; ready says whether the fields typed so far can plan at all.
         public async Task<CatalogChange?> AskAsync(FrameworkElement owner, Func<CatalogChange> plan, Func<bool>? ready = null)
         {
-            _content.Children.Add(_statements);
+            _content.Children.Add(_preview.Root);
             _dialog.RequestedTheme = owner.ActualTheme;
             void Refresh()
             {
@@ -332,7 +331,7 @@ internal static class CatalogDialogs
                 _planned = null;
                 if (ready is not null && !ready())
                 {
-                    _statements.Text = string.Empty;
+                    _preview.Clear();
                     _dialog.IsPrimaryButtonEnabled = false;
                     return;
                 }
@@ -341,18 +340,18 @@ internal static class CatalogDialogs
                 {
                     var next = plan();
                     _planned = next;
-                    _statements.Text = string.Join("\n\n", next.Statements.Select(statement => statement + ";"));
+                    _preview.Show(next.Statements);
                     _dialog.IsPrimaryButtonEnabled = next.Gate != SaveGate.Refuse;
                 }
                 catch (TableProException exception)
                 {
-                    _statements.Text = Strings.Error(exception.Error);
+                    _preview.Fail(Strings.Error(exception.Error));
                     _dialog.IsPrimaryButtonEnabled = false;
                 }
                 catch (ObjectDisposedException)
                 {
                     // The window let go of its session while the question was open.
-                    _statements.Text = string.Empty;
+                    _preview.Clear();
                     _dialog.IsPrimaryButtonEnabled = false;
                 }
             }
@@ -429,15 +428,28 @@ internal static class CatalogDialogs
             }
         }
 
-        private static NumberBox Replicas(string header, double least, double value) => new()
+        private static NumberBox Replicas(string header, double least, double value)
         {
-            Header = header,
-            Minimum = least,
-            Maximum = 100,
-            Value = value,
-            SmallChange = 1,
-            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
-        };
+            var box = new NumberBox
+            {
+                Header = header,
+                Minimum = least,
+                Maximum = 100,
+                Value = value,
+                SmallChange = 1,
+                SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
+            };
+            // NumberBox takes a typed number when Enter is released, and the dialog's default button acts when it is
+            // pressed, so Enter here only plans the number typed and never creates with the one before it.
+            box.KeyDown += (_, args) =>
+            {
+                if (args.Key == VirtualKey.Enter)
+                {
+                    args.Handled = true;
+                }
+            };
+            return box;
+        }
 
         private static int Count(NumberBox box) => double.IsNaN(box.Value) ? 0 : (int)Math.Round(box.Value);
 

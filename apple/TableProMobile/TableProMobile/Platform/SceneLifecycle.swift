@@ -113,6 +113,12 @@ final class TableProSceneDelegate: NSObject, UIWindowSceneDelegate, ObservableOb
         return windows.first { $0.isKeyWindow } ?? windows.first
     }
 
+    // What the app switcher and the window menu call this window.
+    func setTitle(_ title: String) {
+        guard windowScene?.title != title else { return }
+        windowScene?.title = title
+    }
+
     func showCover(_ mode: LockCoverMode?, lockState: AppLockState) {
         guard let mode else {
             hideCover()

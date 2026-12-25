@@ -54,8 +54,8 @@ struct PrivilegeChecklistView: View {
         if let scope = viewModel.singleSelectedScope {
             return scope.displayPath
         }
-        return String(
-            format: String(localized: "%lld objects selected"),
+        return String.localizedStringWithFormat(
+            String(localized: "%lld objects selected"),
             viewModel.selectedScopes.count
         )
     }
@@ -98,11 +98,11 @@ struct PrivilegeChecklistView: View {
                 systemImage: "hand.tap",
                 description: Text("Select an object on the left to edit its privileges.")
             )
-        } else if let error = viewModel.grantsError {
+        } else if let error = viewModel.selection.flatMap({ viewModel.grantsError(for: $0) }) {
             StatePane(.failed(PaneState.Failure(
                 title: String(localized: "Couldn't Load Privileges"),
                 message: error,
-                primary: PaneAction(String(localized: "Retry")) { Task { await reloadGrants() } }
+                primary: PaneAction(String(localized: "Try Again")) { Task { await reloadGrants() } }
             )))
         } else if viewModel.privilegeSections.isEmpty {
             emptyPrivileges
@@ -141,6 +141,7 @@ struct PrivilegeChecklistView: View {
                 }
             }
             .tableStyle(.inset)
+            .accessibilityLabel(String(localized: "Privileges"))
             .alternatingRowBackgroundsCompat()
             .accessibilityIdentifier("usersroles-privilege-table")
         } else {
@@ -154,6 +155,7 @@ struct PrivilegeChecklistView: View {
                 }
             }
             .tableStyle(.inset)
+            .accessibilityLabel(String(localized: "Privileges"))
             .accessibilityIdentifier("usersroles-privilege-table")
         }
     }

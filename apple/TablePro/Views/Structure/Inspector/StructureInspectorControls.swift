@@ -15,7 +15,7 @@ struct StructureInspectorTextField: View {
     var isMultiline = false
     // Shown while empty only where the label does not say what goes in, as "Choose a Table" under Ref Table.
     var prompt = ""
-    // The types offered while typing in a type field; the field's own text filters them once it differs from the value.
+    // The types offered while typing in a type field: all of them until the text changes, then the ones that match it.
     var suggestions: TypeSuggestions?
     // Moved by a pick from a menu beside the field: the field shows the picked value even while it has focus.
     var resetToken = 0
@@ -27,6 +27,8 @@ struct StructureInspectorTextField: View {
     @State private var base = ""
     // The stored value, so leaving a field whose write was refused puts it back.
     @State private var latest = ""
+    // The text the field had when typing started. `latest` can't say what was typed: it follows every keystroke.
+    @State private var opening = ""
     @State private var hasSeeded = false
     @FocusState private var isFocused: Bool
 
@@ -52,15 +54,19 @@ struct StructureInspectorTextField: View {
                 onType(text)
             }
             .onChange(of: isFocused) { focused in
-                guard !focused else { return }
+                guard !focused else {
+                    opening = draft
+                    return
+                }
                 onEnd()
                 draft = latest
                 base = latest
             }
-            .onChange(of: resetToken) { _ in
+            .onValueChange(of: resetToken) { _, _ in
                 draft = value
                 base = value
                 latest = value
+                opening = value
             }
             .onSubmit(onEnd)
             .onDisappear(perform: onEnd)
@@ -76,7 +82,7 @@ struct StructureInspectorTextField: View {
         } else {
             TextField(text: $draft, prompt: Text(verbatim: prompt)) { Text(label) }
                 .labelsHidden()
-                .typeSuggestions(suggestions, query: draft == latest ? "" : draft)
+                .typeSuggestions(suggestions, query: draft == opening ? "" : draft)
         }
     }
 
@@ -86,6 +92,7 @@ struct StructureInspectorTextField: View {
         draft = value
         base = value
         latest = value
+        opening = value
     }
 }
 

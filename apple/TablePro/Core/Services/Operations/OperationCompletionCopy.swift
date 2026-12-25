@@ -85,6 +85,7 @@ internal enum OperationCompletionCopy {
         case .dataImport: return String(localized: "Import finished")
         case .dataExport: return String(localized: "Export finished")
         case .objectCopy: return String(localized: "Copy finished")
+        case .maintenance: return String(localized: "Maintenance finished")
         case .query, .queryBatch, .fetchAll, .mcpQuery, .scriptQuery: return String(localized: "Finished")
         }
     }

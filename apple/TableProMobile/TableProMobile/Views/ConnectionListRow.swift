@@ -50,7 +50,24 @@ struct ConnectionListRow: View {
             : AnyLayout(HStackLayout(spacing: 12))
     }
 
+    @ViewBuilder
     private var content: some View {
+        if showsStatusWord, !isRenaming, !dynamicTypeSize.isAccessibilitySize {
+            // The name comes first: where the state would cut it short, the state takes a line of its own.
+            ViewThatFits(in: .horizontal) {
+                columns(statusWord: .trailing)
+                columns(statusWord: .underDetail)
+            }
+        } else {
+            columns(statusWord: .trailing)
+        }
+    }
+
+    private var showsStatusWord: Bool {
+        model.status == .connected && model.presentation.statusText != nil
+    }
+
+    private func columns(statusWord: StatusWordPlace) -> some View {
         contentLayout {
             ConnectionTile(type: model.type, iconName: model.iconName, color: model.color)
                 .opacity(model.isMacOnly ? 0.5 : 1)
@@ -61,6 +78,12 @@ struct ConnectionListRow: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(lineLimit)
+                    .givesWayToName()
+                if statusWord == .underDetail, let text = model.presentation.statusText {
+                    Text(text)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if model.isMacOnly {
                     Label(MacOnlyConnection.status, systemImage: "laptopcomputer")
                         .font(.caption)
@@ -72,11 +95,12 @@ struct ConnectionListRow: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(lineLimit)
+                        .givesWayToName()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            ConnectionRowAccessories(model: model)
+            ConnectionRowAccessories(model: model, showsStatusWord: statusWord == .trailing)
         }
     }
 
@@ -110,6 +134,18 @@ struct ConnectionListRow: View {
     }
 }
 
+private enum StatusWordPlace {
+    case trailing
+    case underDetail
+}
+
+private extension View {
+    // A long address or tag line is cut as before, and does not count when the row looks for room for its name.
+    func givesWayToName() -> some View {
+        frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 // The identity color tints the engine glyph only; the tile stays a system fill so no row reads as an alarm.
 struct ConnectionTile: View {
     let type: DatabaseType
@@ -135,6 +171,7 @@ struct ConnectionTile: View {
 // Trailing marks, each spoken through the row's label: the live state, Safe Mode, an open transaction, a favorite.
 private struct ConnectionRowAccessories: View {
     let model: ConnectionListRowModel
+    let showsStatusWord: Bool
 
     var body: some View {
         let status = ConnectionStatusPresentation(model.status)
@@ -147,7 +184,7 @@ private struct ConnectionRowAccessories: View {
                     Image(systemName: name)
                         .foregroundStyle(status.tint.color)
                 }
-            } else if model.status == .connected, let text = model.presentation.statusText {
+            } else if showsStatusWord, model.status == .connected, let text = model.presentation.statusText {
                 Text(text)
                     .foregroundStyle(.secondary)
             }

@@ -21,6 +21,18 @@ struct PromptedPasswordKeyTests {
         #expect(DatabaseManager.promptCacheKey(for: orders) == DatabaseManager.promptCacheKey(for: billing))
     }
 
+    // A link's password was approved for that link's server, and the profile's answer opens every connection on it.
+    @Test("A password a link carries never becomes the answer of a profile that asks every time")
+    func linkPasswordIsNotShared() async throws {
+        var connection = DatabaseConnection(name: "Orders", host: "orders.example.com", type: .postgresql)
+        connection.promptForPassword = true
+
+        let linked = try await DatabaseManager.shared.resolvePasswordOverride(for: connection, incoming: "from-link", attempt: 0)
+
+        #expect(linked.0 == "from-link")
+        #expect(!linked.1)
+    }
+
     @Test("A linked row whose file now names another server asks for the password again")
     func movedServerDoesNotReuseTheAnswer() {
         let linked = DatabaseConnection(name: "Shared", host: "es.team.example", port: 9_200, type: .elasticsearch)

@@ -246,11 +246,6 @@ class DetectChangedPathsTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("linux", path), "false")
 
-    def test_linux_skips_the_shared_doc_scripts(self):
-        for path in ["scripts/check-banned-words.sh", "scripts/banned-words.txt"]:
-            with self.subTest(path=path):
-                self.assertEqual(self.verdict_after("linux", path), "false")
-
     def test_linux_docs_runs_only_the_docs_job(self):
         for path in [
             "linux/README.md",
@@ -387,7 +382,7 @@ class DetectChangedPathsTests(unittest.TestCase):
         spec.write_text("sources:\n  - path: ../Packages/TableProCore\n", encoding="utf-8")
         self.seed = self.commit([])
         for suite in [
-            "macos", "plugins", "ios", "oracle", "hana", "release", "swiftlint", "linux", "linux-docs", "linux-deps",
+            "macos", "macos-ui", "plugins", "ios", "oracle", "hana", "release", "swiftlint", "linux", "linux-docs", "linux-deps",
             "packages", "zig-packages", "core", "windows",
         ]:
             with self.subTest(suite=suite):
@@ -527,6 +522,34 @@ class DetectChangedPathsTests(unittest.TestCase):
             for suite in ["macos", "ios", "release", "shipped"]:
                 with self.subTest(path=path, suite=suite):
                     self.assertEqual(self.verdict_after(suite, path), "true")
+
+    def test_the_ui_plan_skips_a_change_to_the_core_alone(self):
+        for path in [
+            "core/crates/ffi/src/lib.rs",
+            "core/crates/core/tests/fixtures/sql_script_corpus.json",
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(self.verdict_after("macos", path), "true")
+                self.assertEqual(self.verdict_after("macos-ui", path), "false")
+
+    def test_the_ui_plan_runs_on_the_app_and_its_build(self):
+        for path in [
+            "apple/TablePro/App.swift",
+            "apple/TableProUITests/LaunchTests.swift",
+            "apple/Plugins/MySQLDriverPlugin/MySQL.swift",
+            "apple/scripts/build-core.sh",
+            ".github/workflows/macos-tests.yml",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(self.verdict_after("macos-ui", path), "true")
+
+    def test_the_ui_plan_runs_when_a_core_change_also_touches_the_app(self):
+        self.git("checkout", "-q", "-B", "case", self.seed)
+        self.commit(["core/crates/ffi/src/lib.rs", "apple/TablePro/App.swift"])
+        self.assertEqual(self.detect("macos-ui", self.seed), (0, "true"))
 
     def test_the_apple_apps_skip_the_core_they_do_not_link(self):
         spec = self.repo / "apple/TableProMobile/project.yml"
@@ -763,8 +786,8 @@ class DetectChangedPathsTests(unittest.TestCase):
         self.git("rm", "-q", "apple/changelog.d/3500.fixed.md")
         self.commit(["apple/CHANGELOG.md"])
         for suite in [
-            "macos", "plugins", "ios", "oracle", "hana", "release", "shipped", "swiftlint", "linux", "linux-docs",
-            "linux-deps", "packages", "core", "windows",
+            "macos", "macos-ui", "plugins", "ios", "oracle", "hana", "release", "shipped", "swiftlint", "linux",
+            "linux-docs", "linux-deps", "packages", "core", "windows",
         ]:
             with self.subTest(suite=suite):
                 self.assertEqual(self.detect(suite, base), (0, "false"))

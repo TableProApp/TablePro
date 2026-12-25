@@ -166,23 +166,15 @@ internal struct CompareRowDiffPane: View {
     }
 
     private var recompareNotice: some View {
-        HStack(spacing: 8) {
-            Label {
-                Text("Some included tables have not been compared with their current settings.")
-                    .foregroundStyle(.secondary)
-            } icon: {
-                Image(systemName: "exclamationmark.arrow.circlepath")
-                    .foregroundStyle(CompareStatusStyle.warning)
-            }
-            .font(.callout)
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button("Compare", action: onCompare)
-                .disabled(!session.canCompare)
-                .accessibilityIdentifier("compare.rows.recompare")
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
+        NoticeBar(
+            severity: .warning,
+            message: String(localized: "Some Tables Aren't Compared Yet"),
+            detail: String(localized: "Some included tables have not been compared with their current settings."),
+            actions: session.canCompare
+                ? [PaneAction(String(localized: "Compare"), identifier: "compare.rows.recompare") { onCompare() }]
+                : [],
+            systemImage: "exclamationmark.arrow.circlepath"
+        )
     }
 
     // MARK: - Notices
@@ -240,8 +232,8 @@ internal struct CompareRowDiffPane: View {
             }
             if summary.skippedNullKeyCount > 0 {
                 notice(
-                    String(
-                        format: String(
+                    String.localizedStringWithFormat(
+                        String(
                             localized: "%d rows hold NULL in a key column and were left out. Choose a key with no NULLs to compare them."
                         ),
                         summary.skippedNullKeyCount
@@ -251,8 +243,8 @@ internal struct CompareRowDiffPane: View {
             }
             if summary.conflictCount > 0 {
                 notice(
-                    String(
-                        format: String(
+                    String.localizedStringWithFormat(
+                        String(
                             localized: "%d rows exist on the other side outside its filter. They are never written. Widen the filter to sync them."
                         ),
                         summary.conflictCount
@@ -262,8 +254,8 @@ internal struct CompareRowDiffPane: View {
             }
             if filter == .same || filter == .all, summary.identicalCount > summary.identicalEntries.count {
                 notice(
-                    String(
-                        format: String(localized: "%1$d rows match. The first %2$d are listed."),
+                    String.localizedStringWithFormat(
+                        String(localized: "%1$d rows match. The first %2$d are listed."),
                         summary.identicalCount, summary.identicalEntries.count
                     ),
                     systemImage: "info.circle.fill"

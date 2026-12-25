@@ -26,6 +26,11 @@ struct ChatImageInput: Codable, Equatable, Sendable {
         }
     }
 
+    var cacheFilename: String? {
+        guard case .cacheFile(let filename, _) = source else { return nil }
+        return filename
+    }
+
     func imageURLString() -> String? {
         switch source {
         case .cacheFile(let filename, let mediaType):
@@ -39,8 +44,8 @@ struct ChatImageInput: Codable, Equatable, Sendable {
     /// The image bytes alone, for a wire format that takes base64 rather than a URL. A remote
     /// image has none to give without a download.
     func base64Payload() -> String? {
-        guard case .cacheFile(let filename, _) = source else { return nil }
-        return AIImageCache.shared.read(filename: filename)?.base64EncodedString()
+        guard let cacheFilename else { return nil }
+        return AIImageCache.shared.read(filename: cacheFilename)?.base64EncodedString()
     }
 }
 

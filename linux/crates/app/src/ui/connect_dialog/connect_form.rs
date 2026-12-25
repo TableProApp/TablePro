@@ -10,7 +10,8 @@ use tablepro_core::{
 };
 use tablepro_session::RequestTarget;
 use tablepro_storage::{
-    ConnectionIcon, FileEdit, LibraryIcon, SavedConnection, SavedSshAuth, SavedSshConfig, offers_file_access,
+    ConnectionColor, ConnectionIcon, FileEdit, LibraryIcon, SavedConnection, SavedSshAuth, SavedSshConfig,
+    offers_file_access,
 };
 use uuid::Uuid;
 
@@ -137,6 +138,8 @@ pub struct ConnectForm {
     pub file: Option<FileEndpoint>,
     // Off for every new connection: a file's views and triggers are SQL its author wrote.
     pub allows_file_access: bool,
+    pub color: Option<ConnectionColor>,
+    pub group: Option<Uuid>,
     /// The ids of the tags ticked in the Appearance group.
     pub tags: Vec<Uuid>,
     pub icon: Option<ConnectionIcon>,
@@ -174,6 +177,8 @@ impl ConnectForm {
             ssh: None,
             file: None,
             allows_file_access: false,
+            color: None,
+            group: None,
             tags: Vec::new(),
             icon: None,
             options: NetworkOptions::default(),
@@ -191,6 +196,8 @@ impl ConnectForm {
         form.external_access = saved.external_access;
         form.ai_policy = saved.ai_policy.or_app_default(AiPolicy::Ask);
         form.query_timeout_secs = saved.query_timeout_secs;
+        form.color = saved.color;
+        form.group = saved.group_id;
         form.tags.clone_from(&saved.tags);
         form.icon = saved.icon.as_ref().and_then(LibraryIcon::named);
         if caps.is_file_based() {
@@ -418,7 +425,7 @@ impl ConnectForm {
     }
 
     /// The form a pasted URL fills. What a URL does not say, such as the
-    /// name, Safe Mode, the tags and the tunnel, stays as `current` has it.
+    /// name, Safe Mode, the group and the tunnel, stays as `current` has it.
     pub fn from_url(url: ConnectionUrl, caps: &DriverCapabilities, current: &Self) -> Result<Self, ConfigError> {
         let mut form = Self::new(url.driver_id, caps);
         form.name.clone_from(&current.name);
@@ -426,6 +433,8 @@ impl ConnectForm {
         form.external_access = current.external_access;
         form.ai_policy = current.ai_policy;
         form.query_timeout_secs = current.query_timeout_secs;
+        form.color = current.color;
+        form.group = current.group;
         form.tags.clone_from(&current.tags);
         form.icon = current.icon;
         form.remember_password = current.remember_password;
@@ -513,9 +522,9 @@ impl ConnectForm {
         }
     }
 
-    /// The entry a successful connect writes. Colour, group and the
-    /// last-opened time come from the entry it replaces, because this
-    /// form does not show them; its tags and icon are the form's.
+    /// The entry a successful connect writes. Its project, its place in
+    /// the list and the last-opened time come from the entry it replaces,
+    /// because this form does not show them.
     pub fn saved_connection(
         &self,
         caps: &DriverCapabilities,
@@ -581,8 +590,8 @@ impl ConnectForm {
             auth_mode,
             ssh: edited_tunnel(valid, existing.and_then(|saved| saved.ssh.as_ref())),
             last_opened_at: existing.and_then(|saved| saved.last_opened_at),
-            color: existing.and_then(|saved| saved.color),
-            group_id: existing.and_then(|saved| saved.group_id),
+            color: self.color,
+            group_id: self.group,
             project_id: existing.and_then(|saved| saved.project_id),
             order: existing.map_or(0, |saved| saved.order),
             tags: self.tags.clone(),

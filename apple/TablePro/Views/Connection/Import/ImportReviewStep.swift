@@ -48,14 +48,14 @@ internal struct ImportReviewStep: View {
                     .disabled(isRequestingImport)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: String(
-                    format: String(localized: "%d of %d connections selected"),
+                Text(verbatim: String.localizedStringWithFormat(
+                    String(localized: "%d of %d connections selected"),
                     review.selectedConnectionCount,
                     review.preview.connections.count
                 ))
                 if !review.preview.queries.isEmpty {
-                    Text(verbatim: String(
-                        format: String(localized: "%d of %d saved queries selected"),
+                    Text(verbatim: String.localizedStringWithFormat(
+                        String(localized: "%d of %d saved queries selected"),
                         review.includedQueryCount,
                         review.preview.queries.count
                     ))
@@ -89,8 +89,8 @@ internal struct ImportReviewStep: View {
         let connections = preview.connections
         guard !connections.isEmpty, selectedCount == 0,
               connections.allSatisfy({ $0.duplicate != nil }) else { return nil }
-        return String(
-            format: String(localized: "All %lld connections are already in your library. Select the ones to add again and choose how."),
+        return String.localizedStringWithFormat(
+            String(localized: "All %lld connections are already in your library. Select the ones to add again and choose how."),
             connections.count
         )
     }

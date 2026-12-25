@@ -71,10 +71,11 @@ impl BrowseModel {
             None => Vec::new(),
         };
         let policy = self.edit_policy();
-        let hint = selection_hint(rows.len(), policy.delete);
+        let hint = selection_hint(rows.len());
         let label = &self.widgets.selection_label;
         label.set_label(hint.as_deref().unwrap_or_default());
         label.set_visible(hint.is_some());
+        self.widgets.pager_bar.set_selecting(hint.is_some());
         self.grid.selection_summary().set_visible(self.shown_page().is_some());
         let ids: Vec<GridRowId> = rows.iter().map(GridRow::id).collect();
         let blocked = match delete_availability(&ids, self.read_only) {

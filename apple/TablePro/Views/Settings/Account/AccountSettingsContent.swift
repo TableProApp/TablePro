@@ -317,19 +317,19 @@ extension AccountSettingsContent.Notice {
     var title: String {
         switch self {
         case .deviceLimit:
-            return String(localized: "Device limit reached")
+            return String(localized: "Device Limit Reached")
         case .paymentProblem:
-            return String(localized: "Payment problem")
+            return String(localized: "Payment Problem")
         case .canceling:
-            return String(localized: "Your plan is canceling")
+            return String(localized: "Your Plan Is Canceling")
         case .expiringSoon(_, true):
-            return String(localized: "Your offline file expires soon")
+            return String(localized: "Your Offline File Expires Soon")
         case .expiringSoon:
-            return String(localized: "Verify your plan soon")
+            return String(localized: "Verify Your Plan Soon")
         case .expired(_, true):
-            return String(localized: "Your offline file has expired")
+            return String(localized: "Your Offline File Has Expired")
         case .expired, .verificationFailed:
-            return String(localized: "Your plan could not be verified")
+            return String(localized: "Your Plan Could Not Be Verified")
         }
     }
 

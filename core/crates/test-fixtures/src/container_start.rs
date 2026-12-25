@@ -32,7 +32,7 @@ pub async fn start_container<I: Image>(
     }
 }
 
-// A daemon's registry-mirrors, which a job container cannot set on the runner's daemon (linux/docs/testing.md, Docker
+// A daemon's registry-mirrors, which a job container cannot set on the runner's daemon (core/docs/testing.md, Docker
 // or Podman). When the mirror fails, testcontainers pulls from Docker Hub as before.
 async fn pull_through_mirror(descriptor: &str, mirror: &str) -> Result<(), TestcontainersError> {
     let Some((mirrored, repository, tag)) = docker_hub_mirror_reference(descriptor, mirror) else {

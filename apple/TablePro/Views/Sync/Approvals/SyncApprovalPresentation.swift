@@ -515,13 +515,13 @@ internal enum SyncApprovalPresentation {
     nonisolated static func waitingLine(_ count: Int) -> String {
         count == 1
             ? String(localized: "1 change needs your approval")
-            : String(format: String(localized: "%lld changes need your approval"), Int64(count))
+            : String.localizedStringWithFormat(String(localized: "%lld changes need your approval"), Int64(count))
     }
 
     nonisolated static func approvingLine(_ count: Int) -> String {
         count == 1
             ? String(localized: "Approving 1 change…")
-            : String(format: String(localized: "Approving %lld changes…"), Int64(count))
+            : String.localizedStringWithFormat(String(localized: "Approving %lld changes…"), Int64(count))
     }
 
     // MARK: - Spoken

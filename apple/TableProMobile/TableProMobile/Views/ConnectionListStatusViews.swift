@@ -38,7 +38,7 @@ struct ConnectionListStatusView: View {
             Text("TablePro could not read your saved connections. Nothing on this device has been changed.")
         } actions: {
             Button("Try Again", action: actions.retryLoad)
-                .buttonStyle(.borderedProminent)
+                .mainActionButton()
         }
     }
 
@@ -76,10 +76,10 @@ struct ConnectionListStatusView: View {
             }
             if presentation.mobileActions.isEmpty {
                 startButton(.addConnection)
-                    .buttonStyle(.borderedProminent)
+                    .mainActionButton()
             } else {
                 startButton(.addConnection)
-                    .buttonStyle(.bordered)
+                    .secondaryActionButton()
             }
         }
     }
@@ -95,18 +95,18 @@ struct ConnectionListStatusView: View {
             }
         } actions: {
             startButton(.addConnection)
-                .buttonStyle(.borderedProminent)
+                .mainActionButton()
                 .accessibilityIdentifier("empty-add-connection")
             startButton(.openSample)
-                .buttonStyle(.bordered)
+                .secondaryActionButton()
                 .accessibilityIdentifier("empty-open-sample")
             if actions.offersICloud {
                 startButton(.turnOnICloud)
-                    .buttonStyle(.bordered)
+                    .secondaryActionButton()
                     .accessibilityIdentifier("empty-turn-on-icloud")
             } else {
                 startButton(.importConnections)
-                    .buttonStyle(.bordered)
+                    .secondaryActionButton()
                     .accessibilityIdentifier("empty-import-connections")
             }
         }
@@ -167,10 +167,10 @@ private struct SyncActionButton: View {
     var body: some View {
         if isPrimary {
             Button(action.title) { perform(action) }
-                .buttonStyle(.borderedProminent)
+                .mainActionButton()
         } else {
             Button(action.title) { perform(action) }
-                .buttonStyle(.bordered)
+                .secondaryActionButton()
         }
     }
 }

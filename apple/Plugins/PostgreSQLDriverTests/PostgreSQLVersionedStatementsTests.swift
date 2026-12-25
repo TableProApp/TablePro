@@ -246,6 +246,48 @@ struct PostgreSQLVersionedStatementsTests {
         #expect(PostgreSQLVersionedStatements.refusal(for: .addColumn(generated), capabilities: Self.v12) == nil)
     }
 
+    private func modifyRefusal(
+        _ old: PluginColumnDefinition,
+        _ new: PluginColumnDefinition,
+        on capabilities: PostgreSQLCapabilities
+    ) -> String? {
+        PostgreSQLVersionedStatements.refusal(for: .modifyColumn(old: old, new: new), capabilities: capabilities)
+    }
+
+    /// Each of these edits also renames the column, so the rename alone would have gone out.
+    @Test("An edit whose generation cannot be written is refused, not half applied")
+    func generationChangeRefusal() {
+        let plain = PluginColumnDefinition(name: "a", dataType: "int")
+        let generated = PluginColumnDefinition(
+            name: "b", dataType: "int", generationExpression: "x * 2", generationKind: .stored
+        )
+        let tripled = PluginColumnDefinition(
+            name: "c", dataType: "int", generationExpression: "x * 3", generationKind: .stored
+        )
+        let virtual = PluginColumnDefinition(
+            name: "d", dataType: "int", generationExpression: "x * 2", generationKind: .virtual
+        )
+        #expect(modifyRefusal(plain, generated, on: Self.v17)?.contains("already exists") == true)
+        #expect(modifyRefusal(generated, plain, on: Self.v17)?.contains("already exists") == true)
+        #expect(modifyRefusal(generated, virtual, on: Self.v17)?.contains("already exists") == true)
+        #expect(modifyRefusal(generated, tripled, on: Self.v12)?.contains("PostgreSQL 17 or later") == true)
+        #expect(modifyRefusal(generated, tripled, on: Self.v17) == nil)
+    }
+
+    @Test("Auto Increment is refused when neither an identity nor a sequence default carries it")
+    func autoIncrementRefusal() {
+        let plain = PluginColumnDefinition(name: "id", dataType: "int")
+        let serial = PluginColumnDefinition(name: "id", dataType: "int", defaultValue: "nextval('t_id_seq'::regclass)")
+        let counted = PluginColumnDefinition(name: "key", dataType: "int", autoIncrement: true)
+        let countedSerial = PluginColumnDefinition(
+            name: "key", dataType: "int", defaultValue: "nextval('t_id_seq'::regclass)", autoIncrement: true
+        )
+        #expect(modifyRefusal(plain, counted, on: Self.v17)?.contains("Auto Increment on id") == true)
+        #expect(modifyRefusal(serial, counted, on: Self.v17)?.contains("Auto Increment on id") == true)
+        #expect(modifyRefusal(serial, countedSerial, on: Self.v17) == nil)
+        #expect(modifyRefusal(counted, counted, on: Self.v17) == nil)
+    }
+
     @Test("BRIN is refused before 9.5; FULLTEXT and SPATIAL are refused on every version")
     func indexRefusal() {
         func index(_ type: String?) -> PluginIndexDefinition {
@@ -306,5 +348,40 @@ struct PostgreSQLVersionedStatementsTests {
         #expect(legacy.contains(.replication))
         #expect(legacy.count == PostgreSQLRoleAttribute.allCases.count - 1)
         #expect(PostgreSQLVersionedStatements.roleAttributes(capabilities: Self.v96) == Set(PostgreSQLRoleAttribute.allCases))
+    }
+
+    @Test(
+        "A default calls nextval when the name, bare, quoted or qualified, meets an opening parenthesis",
+        arguments: [
+            "nextval('s.orders_id_seq'::regclass)",
+            "NEXTVAL('orders_id_seq')",
+            #"pg_catalog."nextval"('orders_id_seq')"#,
+            "pg_catalog . nextval ('orders_id_seq')",
+            "nextval /* note */ ('orders_id_seq')",
+            "nextval -- note\n('orders_id_seq')",
+            "nextval('orders_id_seq') * 100",
+            "coalesce(NULL, nextval('orders_id_seq'))",
+            "@nextval('orders_id_seq'::regclass)",
+        ]
+    )
+    func defaultCallingNextval(_ expression: String) {
+        #expect(PostgreSQLVersionedStatements.callsNextval(expression))
+    }
+
+    @Test(
+        "A default that only mentions nextval in a literal, a comment or a longer name reads no sequence",
+        arguments: [
+            "current_setting('app.nextValue')::integer",
+            "'nextval(x)'",
+            "$$nextval(1)$$",
+            "0 /* nextval(seq) */",
+            "my_nextval('orders_id_seq')",
+            #""NEXTVAL"('orders_id_seq')"#,
+            "nextval_counter",
+            "0",
+        ]
+    )
+    func defaultNotCallingNextval(_ expression: String) {
+        #expect(!PostgreSQLVersionedStatements.callsNextval(expression))
     }
 }

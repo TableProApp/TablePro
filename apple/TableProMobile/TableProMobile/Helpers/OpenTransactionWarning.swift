@@ -14,7 +14,7 @@ nonisolated enum OpenTransactionWarning {
     static func deletion(deletingCount: Int, holdingTransactions names: [String], locale: Locale = .current) -> String {
         let credentials = deletingCount > 1
             ? String(localized: "Saved credentials for these connections will be permanently removed.")
-            : String(localized: "Are you sure you want to delete this connection? Saved credentials will be permanently removed.")
+            : String(localized: "Saved credentials for this connection will be permanently removed.")
         let transactions: String
         switch names.count {
         case 0:

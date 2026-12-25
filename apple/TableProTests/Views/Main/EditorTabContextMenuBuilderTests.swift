@@ -77,7 +77,7 @@ struct EditorTabContextMenuBuilderTests {
         #expect(titles.contains(Self.newWindowTitle))
     }
 
-    @Test("A tab Keep Open does not apply to opens on Pin Tab, and choosing it pins that tab")
+    @Test("A tab Keep Tab Open does not apply to opens on Pin Tab, and choosing it pins that tab")
     func unpinnedTabOffersPin() throws {
         let tabId = UUID()
         let recorder = EditorTabCommandRecorder()
@@ -87,7 +87,7 @@ struct EditorTabContextMenuBuilderTests {
         )
         let titles = menu.items.map(\.title)
 
-        #expect(!titles.contains(String(localized: "Keep Open")))
+        #expect(!titles.contains(String(localized: "Keep Tab Open")))
         #expect(titles.first == String(localized: "Pin Tab"))
         #expect(!titles.contains(String(localized: "Unpin Tab")))
 

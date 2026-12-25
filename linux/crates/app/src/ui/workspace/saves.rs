@@ -42,7 +42,7 @@ impl WorkspaceModel {
                     SaveStart::Started(save) => tracing::debug!(?save, %tab, "save started"),
                     SaveStart::Rejected(rejection) if rejection.needs_alert() => {
                         input.deliver(WorkspaceInput::ShowAlert {
-                            title: crate::i18n::gettext("Cannot Save"),
+                            title: crate::i18n::gettext("Could Not Save"),
                             body: rejection.message(),
                         });
                     }
@@ -60,7 +60,7 @@ impl WorkspaceModel {
         glib::spawn_future_local(async move {
             match handle.save_rows_of(&parent, tab).await {
                 SaveStart::Rejected(rejection) if rejection.needs_alert() => input.deliver(WorkspaceInput::ShowAlert {
-                    title: crate::i18n::gettext("Cannot Save"),
+                    title: crate::i18n::gettext("Could Not Save"),
                     body: rejection.message(),
                 }),
                 start => tracing::debug!(?start, %tab, "rows save"),
@@ -76,7 +76,7 @@ impl WorkspaceModel {
         glib::spawn_future_local(async move {
             match handle.save_structure_of(&parent, tab).await {
                 SaveStart::Rejected(rejection) if rejection.needs_alert() => input.deliver(WorkspaceInput::ShowAlert {
-                    title: crate::i18n::gettext("Cannot Save"),
+                    title: crate::i18n::gettext("Could Not Save"),
                     body: rejection.message(),
                 }),
                 start => tracing::debug!(?start, %tab, "structure save"),
@@ -99,6 +99,9 @@ impl WorkspaceModel {
             }
             WorkspaceEvent::SaveSettled { settled, in_prompt } => self.on_save_settled(*settled, in_prompt),
             WorkspaceEvent::Discarded { tabs, reload } => {
+                if tabs.contains(&self.workspace_handle.catalog_tab()) {
+                    self.on_pending_catalog_discarded(reload);
+                }
                 for tab in tabs {
                     let browse = match reload {
                         true => browse_tab::SaveInput::DiscardAndRefresh,
@@ -115,6 +118,19 @@ impl WorkspaceModel {
                     }
                 }
             }
+            WorkspaceEvent::CatalogSaveSettled {
+                landed,
+                outcome,
+                error,
+                in_prompt,
+            } => self.on_catalog_save_settled(landed, outcome, error, in_prompt),
+            WorkspaceEvent::DropDatabaseNext { container, run } => self.on_drop_database_next(container, run),
+            WorkspaceEvent::ContainerDropSettled {
+                container,
+                outcome,
+                error,
+                in_prompt,
+            } => self.on_container_drop_settled(&container, outcome, error, in_prompt),
         }
         self.refresh_unsaved();
     }
@@ -159,7 +175,7 @@ impl WorkspaceModel {
             (WriteKind::RowChanges, SaveOutcome::RolledBack(cause)) => match self.editor_tab(tab) {
                 Some(editor) => {
                     editor.rows_save_failed(failing);
-                    self.show_error_alert(&crate::i18n::gettext("Save Failed"), &cause.message());
+                    self.show_error_alert(&crate::i18n::gettext("Could Not Save"), &cause.message());
                 }
                 None => {
                     // The row behind the failing step is marked before the

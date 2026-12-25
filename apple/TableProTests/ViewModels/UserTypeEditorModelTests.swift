@@ -154,6 +154,19 @@ struct UserTypeEditorModelTests {
         #expect(model.saveSummary != nil)
     }
 
+    @Test("A failed reload keeps the type on screen and says why")
+    func failedReloadSaysWhy() async throws {
+        let (connection, model) = try await install(EditableDomainDriver(readsBeforeFailing: 1))
+        defer { uninstall(connection) }
+        #expect(model.reloadFailure == nil)
+
+        #expect(await model.load() == false)
+
+        #expect(model.loadState == .loaded)
+        #expect(model.serverType?.comment == "Counts")
+        #expect(model.reloadFailure?.contains("server closed the connection unexpectedly") == true)
+    }
+
     /// The copy on screen would be the old one, and a change that put a property back would be
     /// dropped as a no-op against it.
     @Test("A save whose reload fails holds editing until a reload succeeds")

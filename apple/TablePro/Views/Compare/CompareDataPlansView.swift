@@ -16,7 +16,7 @@ import SwiftUI
 
 internal struct CompareDataPlansView: View {
     @ObservedObject internal var session: CompareSyncSession
-    internal let onCompare: () -> Void
+    internal let actions: CompareResultsActions
 
     @State private var sortOrder = [KeyPathComparator(\CompareDataPlanRow.tableName)]
 
@@ -24,7 +24,7 @@ internal struct CompareDataPlansView: View {
 
     internal var body: some View {
         VStack(spacing: 0) {
-            CompareMessageBanner(session: session)
+            CompareMessageBanner(session: session, actions: actions)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -80,6 +80,7 @@ if #available(macOS 14.0, *) {
                     }
                 }
             }
+            .accessibilityLabel(String(localized: "Tables"))
             .contextMenu(forSelectionType: CompareDataPlanRow.ID.self) { selection in
                 planCommands(for: selection, groups: groups)
             }
@@ -93,6 +94,7 @@ if #available(macOS 14.0, *) {
                     SwiftUI.TableRow(row)
                 }
             }
+            .accessibilityLabel(String(localized: "Tables"))
             .contextMenu(forSelectionType: CompareDataPlanRow.ID.self) { selection in
                 planCommands(for: selection, groups: groups)
             }
@@ -149,15 +151,15 @@ if #available(macOS 14.0, *) {
         let comparable = session.dataPlans
             .filter { selected.contains($0.id) && $0.isComparable }
             .map { $0.id }
-        Button("Include") {
-            setEnabled(true, forIds: comparable)
+        if !comparable.isEmpty {
+            Button("Include") {
+                setEnabled(true, forIds: comparable)
+            }
+            Button("Exclude") {
+                setEnabled(false, forIds: comparable)
+            }
+            Divider()
         }
-        .disabled(comparable.isEmpty)
-        Button("Exclude") {
-            setEnabled(false, forIds: comparable)
-        }
-        .disabled(comparable.isEmpty)
-        Divider()
         Button("Include Every Table") {
             session.setAllPlansEnabled(true)
         }
@@ -210,8 +212,8 @@ if #available(macOS 14.0, *) {
         guard total != 1 else {
             return String(format: String(localized: "%d of 1 table will be compared."), enabledPlanCount)
         }
-        return String(
-            format: String(localized: "%1$d of %2$d tables will be compared."),
+        return String.localizedStringWithFormat(
+            String(localized: "%1$d of %2$d tables will be compared."),
             enabledPlanCount, total
         )
     }
@@ -285,7 +287,7 @@ if #available(macOS 14.0, *) {
     private func countTint(_ value: Int, kind: RowDiffKind) -> Color {
         guard value > 0 else { return .secondary }
         guard !differentiateWithoutColor else { return .primary }
-        return CompareStatusStyle.tint(for: kind)
+        return CompareStatusStyle.textTint(for: kind)
     }
 
     static func scopeDescription(_ scope: DataTableScope) -> String {
@@ -346,7 +348,7 @@ if #available(macOS 14.0, *) {
             Text(emptyDescription)
         } actions: {
             if session.compareDisabledReason == nil, !session.isBusy {
-                Button("Reload Tables", action: onCompare)
+                Button("Reload Tables", action: actions.compare)
                     .accessibilityIdentifier("compare.plans.compare")
             }
         }

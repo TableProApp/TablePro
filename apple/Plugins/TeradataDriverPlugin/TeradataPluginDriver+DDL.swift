@@ -16,15 +16,38 @@ extension TeradataPluginDriver {
         switch operation {
         case .addColumn(let column):
             return Self.refusal(for: column)
-        case .modifyColumn(let old, let new) where old.name == new.name:
-            return Self.refusal(for: new)
+        case .modifyColumn(let old, let new):
+            return Self.refusal(changing: old, to: new)
         default:
             return nil
         }
     }
 
+    private static func refusal(changing old: PluginColumnDefinition, to new: PluginColumnDefinition) -> String? {
+        let oldSpec = columnSpec(old)
+        let newSpec = columnSpec(new)
+        if oldSpec.isIdentity != newSpec.isIdentity {
+            return String(
+                format: String(localized: "Auto Increment on %@ cannot be changed, because the column already exists."),
+                old.name
+            )
+        }
+        if TeradataColumnStatements.removesDefaultOfRequiredColumn(old: oldSpec, new: newSpec) {
+            return String(
+                format: String(localized: "Teradata cannot remove the default of %@ while the column refuses NULL."),
+                new.name
+            )
+        }
+        return (oldSpec.type == newSpec.type ? nil : typeRefusal(for: new))
+            ?? (oldSpec.defaultValue == newSpec.defaultValue ? nil : defaultRefusal(for: new))
+    }
+
     // A copy or a sync takes the type and the default from the source's catalog, and a request runs every statement in it.
     static func refusal(for column: PluginColumnDefinition) -> String? {
+        typeRefusal(for: column) ?? defaultRefusal(for: column)
+    }
+
+    private static func typeRefusal(for column: PluginColumnDefinition) -> String? {
         if !SQLExpressionFragment.isSingleType(column.dataType, databaseTypeId: "Teradata") {
             return String(
                 format: String(localized: "The type of column %@ does not read as one type: %@"),
@@ -32,6 +55,10 @@ extension TeradataPluginDriver {
                 column.dataType
             )
         }
+        return nil
+    }
+
+    private static func defaultRefusal(for column: PluginColumnDefinition) -> String? {
         if let value = column.defaultValue, !value.isEmpty,
            !SQLExpressionFragment.isSingleExpression(value, databaseTypeId: "Teradata") {
             return String(
@@ -44,15 +71,18 @@ extension TeradataPluginDriver {
 
     func generateColumnDefinitionSQL(column: PluginColumnDefinition) -> String? {
         guard Self.refusal(for: column) == nil else { return nil }
-        var parts = ["\(identifier(column.name)) \(column.dataType)"]
-        if column.autoIncrement {
-            parts.append("GENERATED ALWAYS AS IDENTITY")
-        }
-        if let defaultValue = column.defaultValue, !defaultValue.isEmpty {
-            parts.append("DEFAULT \(defaultValue)")
-        }
-        parts.append(column.isNullable ? "" : "NOT NULL")
-        return parts.filter { !$0.isEmpty }.joined(separator: " ")
+        return TeradataColumnStatements.definition(Self.columnSpec(column))
+    }
+
+    private static func columnSpec(_ column: PluginColumnDefinition) -> TeradataColumnSpec {
+        TeradataColumnSpec(
+            name: column.name,
+            type: column.dataType,
+            isNullable: column.isNullable,
+            defaultValue: column.defaultValue,
+            isIdentity: column.autoIncrement,
+            comment: column.comment
+        )
     }
 
     /// Teradata's referential constraints carry no `ON DELETE` or `ON UPDATE` action, so none is
@@ -114,20 +144,22 @@ extension TeradataPluginDriver {
         "CREATE VIEW view_name AS\nSELECT column1, column2\nFROM table_name\nWHERE condition;"
     }
 
-    func generateAddColumnSQL(table: String, column: PluginColumnDefinition) -> String? {
-        guard let definition = generateColumnDefinitionSQL(column: column) else { return nil }
-        return "ALTER TABLE \(qualified(table)) ADD \(definition)"
+    func generateAddColumnStatements(table: String, schema: String?, column: PluginColumnDefinition) -> [String]? {
+        guard Self.refusal(for: column) == nil else { return nil }
+        return TeradataColumnStatements.add(qualifiedTable: qualified(table), column: Self.columnSpec(column))
     }
 
-    func generateModifyColumnSQL(
-        table: String, oldColumn: PluginColumnDefinition, newColumn: PluginColumnDefinition
-    ) -> String? {
-        if oldColumn.name != newColumn.name {
-            return "ALTER TABLE \(qualified(table)) "
-                + "RENAME \(identifier(oldColumn.name)) TO \(identifier(newColumn.name))"
-        }
-        guard let definition = generateColumnDefinitionSQL(column: newColumn) else { return nil }
-        return "ALTER TABLE \(qualified(table)) ADD \(definition)"
+    func generateModifyColumnStatements(
+        table: String,
+        schema: String?,
+        oldColumn: PluginColumnDefinition,
+        newColumn: PluginColumnDefinition
+    ) -> [String]? {
+        guard Self.refusal(changing: oldColumn, to: newColumn) == nil else { return nil }
+        let statements = TeradataColumnStatements.modify(
+            qualifiedTable: qualified(table), old: Self.columnSpec(oldColumn), new: Self.columnSpec(newColumn)
+        )
+        return statements.isEmpty ? nil : statements
     }
 
     func generateDropColumnSQL(table: String, columnName: String) -> String? {

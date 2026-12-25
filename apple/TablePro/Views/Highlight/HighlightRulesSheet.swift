@@ -92,6 +92,7 @@ struct HighlightRulesSheet: View {
             .onMove(perform: move)
         }
         .listStyle(.bordered(alternatesRowBackgrounds: false))
+        .accessibilityLabel(String(localized: "Highlight Rules"))
         // Shrinks and scrolls in a short window rather than pushing Done off screen.
         .frame(
             minHeight: Self.rowHeight + 8,

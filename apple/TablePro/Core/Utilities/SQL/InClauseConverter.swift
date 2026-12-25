@@ -26,15 +26,12 @@ internal struct InClauseConverter {
     // Picks the binary literal's spelling; without one it is the standard X'...'.
     internal var databaseType: DatabaseType?
 
-    private static let maxRows = 50_000
-
     func generateInClause(rows: [[PluginCellValue]]) -> String {
-        let cappedRows = rows.prefix(Self.maxRows)
         let columnType: ColumnType = columnTypes.indices.contains(columnIndex)
             ? columnTypes[columnIndex]
             : .text(rawType: nil)
 
-        let values: [String] = cappedRows.compactMap { row in
+        let values: [String] = rows.compactMap { row in
             guard row.indices.contains(columnIndex) else { return nil }
             return format(cell: row[columnIndex], type: columnType)
         }

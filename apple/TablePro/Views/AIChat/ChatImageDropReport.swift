@@ -14,15 +14,15 @@ internal enum ChatImageDropReport {
 
         if attached == 0 {
             guard failures.count > 1 else { return first }
-            return String(
-                format: String(localized: "Could not attach %1$d files. %2$@"),
+            return String.localizedStringWithFormat(
+                String(localized: "Could not attach %1$d files. %2$@"),
                 failures.count,
                 first
             )
         }
 
-        return String(
-            format: String(localized: "Attached %1$d of %2$d files. %3$@"),
+        return String.localizedStringWithFormat(
+            String(localized: "Attached %1$d of %2$d files. %3$@"),
             attached,
             attached + failures.count,
             first

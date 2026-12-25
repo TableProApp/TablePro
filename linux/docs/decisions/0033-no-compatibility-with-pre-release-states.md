@@ -21,6 +21,6 @@ Nothing reads or upgrades what a build before the first release wrote: every app
 
 - A file or database from a pre-release build reads as one from a newer build: the connection list and a workspace wait for Reset, the open sessions record moves aside, and the query history reports it cannot open until `history.db` is deleted.
 - Column layouts move to `column_layouts.json`; the old `column_widths.json` is left as it is.
-- The first release's formats are version 1, and their golden fixtures are `connections-v1.json` and `workspace-v1.json`. From then on, `docs/storage.md`, Changing a format, applies.
+- The first release's formats are version 1, and their golden fixtures are `connections-v1.json` and `workspace-v1.json`. From then on, `core/docs/storage.md`, Changing a format, applies.
 - What the macOS app reaches stays: the CloudKit mapping, and the escape a macOS group name of invisible characters reads as.
 - Supersedes the version 2 upgrade in [core 0006](../../../core/docs/decisions/0006-connection-library.md) and, in [0022](0022-ai-assistant-and-mcp-server.md), the level of a connection saved before the External Clients level existed.

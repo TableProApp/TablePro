@@ -61,15 +61,17 @@ internal struct TeamRestartSheet: View {
                         row(member)
                     }
                 } footer: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if !candidates.isEmpty {
-                            Text("Compare each member's words with them. Only those whose words match get the new key.")
-                        }
-                        if !waitingForKeyChange.isEmpty {
-                            Text(String(
-                                format: String(localized: "Left out until you compare their new keys on the team page: %@."),
-                                waitingForKeyChange.map(\.displayName).formatted(.list(type: .and))
-                            ))
+                    FormFooter {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if !candidates.isEmpty {
+                                Text("Compare each member's words with them. Only those whose words match get the new key.")
+                            }
+                            if !waitingForKeyChange.isEmpty {
+                                Text(String(
+                                    format: String(localized: "Left out until you compare their new keys on the team page: %@."),
+                                    waitingForKeyChange.map(\.displayName).formatted(.list(type: .and))
+                                ))
+                            }
                         }
                     }
                 }

@@ -1347,6 +1347,7 @@ internal enum ExternalDisconnectRefusal {
         case transfer
         case agentReply
         case comparison
+        case terminal
         case transaction
         case unsavedChanges
 
@@ -1356,6 +1357,7 @@ internal enum ExternalDisconnectRefusal {
             case .transfer: return String(localized: "an import, export, backup, restore or copy")
             case .agentReply: return String(localized: "an agent reply")
             case .comparison: return String(localized: "a comparison or sync")
+            case .terminal: return String(localized: "a program in a terminal")
             case .transaction: return String(localized: "an open transaction")
             case .unsavedChanges: return String(localized: "unsaved changes")
             }
@@ -1390,10 +1392,11 @@ internal enum ExternalDisconnectRefusal {
 
     private static func loss(for kind: RunningWorkKind) -> Loss {
         switch kind {
-        case .query: return .query
+        case .query, .maintenance: return .query
         case .restore, .dataImport, .dataExport, .backup, .tableTransfer, .objectCopy: return .transfer
         case .agentReply: return .agentReply
         case .compareRun, .compareApply: return .comparison
+        case .terminalProgram, .sshShell: return .terminal
         }
     }
 }

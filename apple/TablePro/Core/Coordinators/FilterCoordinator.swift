@@ -122,7 +122,8 @@ final class FilterCoordinator: ObservableObject {
                 selectColumns: columns.selectColumns,
                 unloadedValues: columns.unloadedValues,
                 limit: tab.pagination.pageSize,
-                offset: 0
+                offset: 0,
+                browse: tab.id
             )
         }
 
@@ -174,19 +175,30 @@ final class FilterCoordinator: ObservableObject {
         parent.confirmDiscardChangesIfNeeded(forTab: tabId, action: .filter) { [weak self] confirmed in
             guard let self, confirmed, existingTab(tabId) != nil else { return }
 
-            mutateFilterState(ofTab: tabId) { state in
-                state.browseSearch = search
-                state.isVisible = true
-            }
-            // An exact total is never replaced by a later estimate, so the previous search's would describe this one.
-            parent.tabManager.mutate(tabId: tabId) { tab in
-                tab.pagination.reset()
-                tab.pagination.retireDerivedRowCount()
-            }
-            rebuildTableQuery(forTab: tabId)
-            saveBrowseSearch(for: tableName, ofTab: tabId)
+            installBrowseSearch(search, for: tableName, ofTab: tabId)
             parent.runQuery(onTab: tabId, viewport: .firstRow)
         }
+    }
+
+    // For a tab whose first read is still to come, which then carries the search.
+    func installBrowseSearch(_ search: BrowseSearchState) {
+        guard let (selected, _) = parent.tabManager.selectedTabAndIndex,
+              let tableName = selected.tableContext.tableName else { return }
+        installBrowseSearch(search, for: tableName, ofTab: selected.id)
+    }
+
+    private func installBrowseSearch(_ search: BrowseSearchState, for tableName: String, ofTab tabId: UUID) {
+        mutateFilterState(ofTab: tabId) { state in
+            state.browseSearch = search
+            state.isVisible = true
+        }
+        // An exact total is never replaced by a later estimate, so the previous search's would describe this one.
+        parent.tabManager.mutate(tabId: tabId) { tab in
+            tab.pagination.reset()
+            tab.pagination.retireDerivedRowCount()
+        }
+        rebuildTableQuery(forTab: tabId)
+        saveBrowseSearch(for: tableName, ofTab: tabId)
     }
 
     func clearBrowseSearchAndReload() {
@@ -251,7 +263,8 @@ final class FilterCoordinator: ObservableObject {
             tableName: tableName,
             limit: tab.pagination.pageSize,
             offset: tab.pagination.currentOffset,
-            columns: schema.map { parent.tableQueryColumns(for: tab, builtOn: $0) } ?? parent.tableQueryColumns(for: tab)
+            columns: schema.map { parent.tableQueryColumns(for: tab, builtOn: $0) } ?? parent.tableQueryColumns(for: tab),
+            browse: tab.id
         )
 
         parent.tabManager.mutate(at: tabIndex) {
@@ -270,8 +283,9 @@ final class FilterCoordinator: ObservableObject {
     // The table tab's view, its filters, search and sort, read from the first row: what Share Result reads.
     func viewQuery(for tab: QueryTab, limit: Int) -> String? {
         guard let tableName = tab.tableContext.tableName else { return nil }
+        // A read of its own: given the tab's browse, a driver that keeps a window per browse would move the tab's.
         return tableQuery(
-            for: tab, tableName: tableName, limit: limit, offset: 0, columns: parent.tableQueryColumns(for: tab)
+            for: tab, tableName: tableName, limit: limit, offset: 0, columns: parent.tableQueryColumns(for: tab), browse: nil
         ).query
     }
 
@@ -283,7 +297,8 @@ final class FilterCoordinator: ObservableObject {
             tableName: tableName,
             limit: tab.pagination.pageSize,
             offset: tab.pagination.currentOffset,
-            columns: parent.tableQueryColumns(for: tab, builtOn: schema)
+            columns: parent.tableQueryColumns(for: tab, builtOn: schema),
+            browse: tab.id
         ).query
     }
 
@@ -294,7 +309,7 @@ final class FilterCoordinator: ObservableObject {
         let built = parent.tableQueryColumns(for: tab)
         let page = tableQuery(
             for: tab, tableName: tableName, limit: tab.pagination.pageSize,
-            offset: tab.pagination.currentOffset, columns: built
+            offset: tab.pagination.currentOffset, columns: built, browse: tab.id
         )
         guard !page.isRefused, page.query == tab.content.query,
               let seek = parent.keysetSeek(for: tab, columns: built.columns, columnTypes: built.columnTypes),
@@ -351,7 +366,8 @@ final class FilterCoordinator: ObservableObject {
         tableName: String,
         limit: Int,
         offset: Int,
-        columns built: TableQueryColumns
+        columns built: TableQueryColumns,
+        browse: UUID?
     ) -> (query: String, isRefused: Bool) {
         let applied = tab.filterState.applied
         let (columns, columnTypes) = (built.columns, built.columnTypes)
@@ -396,7 +412,8 @@ final class FilterCoordinator: ObservableObject {
             selectColumns: built.selectColumns,
             unloadedValues: built.unloadedValues,
             limit: limit,
-            offset: offset
+            offset: offset,
+            browse: browse
         )
         return (query, isRefused)
     }
@@ -489,6 +506,8 @@ final class FilterCoordinator: ObservableObject {
     }
 
     func showFilterPanel() {
+        // A bar that is already open sees no change, so it is asked to take the keyboard.
+        parent.filterFocusRequests += 1
         withMotion(.easeInOut(duration: 0.15)) {
             mutateSelectedTabFilterState { state in
                 state.isVisible = true
@@ -594,6 +613,7 @@ final class FilterCoordinator: ObservableObject {
         guard let whereClause = generator.generateWhereClause(from: filtersToPreview, logicMode: application.logicMode)
         else {
             let message = FilterSQLGenerator.refusalMessage(for: filtersToPreview, databaseType: databaseType)
+                ?? driverRegexPreviewMessage(for: filtersToPreview, databaseType: databaseType)
                 ?? String(localized: "This database cannot filter rows with these conditions.")
             return "-- \(message)"
         }
@@ -601,6 +621,13 @@ final class FilterCoordinator: ObservableObject {
     }
 
     // MARK: - Private
+
+    private func driverRegexPreviewMessage(for filters: [TableFilter], databaseType: DatabaseType) -> String? {
+        guard PluginManager.shared.supportsRegexFilters(for: databaseType),
+              !PluginManager.shared.hostWritesRegexFilters(for: databaseType),
+              filters.contains(where: { !$0.isRawSQL && $0.filterOperator == .regex }) else { return nil }
+        return String(localized: "The database driver writes a pattern (regex) condition when the filter runs, so it can't be shown here.")
+    }
 
     private func existingTab(_ tabId: UUID) -> QueryTab? {
         parent.tabManager.tabs.first { $0.id == tabId }

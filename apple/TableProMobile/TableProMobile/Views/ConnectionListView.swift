@@ -28,6 +28,7 @@ struct ConnectionListView: View {
 
     @State private var searchText = ""
     @State private var searchTokens: [ConnectionTagToken] = []
+    @FocusState private var searchFocused: Bool
     @State private var matchesAllTags = false
     @State private var editMode: EditMode = .inactive
     @State private var selection: Set<LibraryRowID> = []
@@ -45,7 +46,7 @@ struct ConnectionListView: View {
     @State private var connectionPendingDisconnect: UUID?
     @State private var importResult: MobileImportOutcomeMessage?
     @State private var scrollTarget: LibraryRowID?
-    @State private var actionErrorMessage: String?
+    @State private var sampleFailure: SampleDatabaseFailure?
     @State private var duplicateFailure: LibraryWriteFailure?
     @State private var iCloudAccountAvailable = false
     @State private var tips = ConnectionListTips.makeGroup()
@@ -97,8 +98,8 @@ struct ConnectionListView: View {
         editMode == .active
     }
 
-    // The title menu takes the room of one bar item, so Edit moves into More and "+" stays on the bar.
-    private var foldsEditIntoMore: Bool {
+    // The title menu takes the room of one bar item on a phone. Edit and "+" are used more, so they stay on the bar.
+    private var foldsSettingsIntoMore: Bool {
         !appState.projects.isEmpty
     }
 
@@ -175,14 +176,19 @@ struct ConnectionListView: View {
                 .modifier(ProjectTitleModifier(
                     activeProject: appState.activeProject,
                     projects: appState.orderedProjects,
-                    selection: activeProjectBinding,
-                    manage: { presenter.present(.projects) }
+                    selection: activeProjectBinding
                 ))
                 .toolbar { toolbarContent }
                 .onChange(of: libraryMenuSignature, initial: true) { publishLibraryMenu() }
                 .onChange(of: editMode) { _, mode in
-                    guard mode == .inactive else { return }
+                    guard mode == .inactive else {
+                        presenter.noteUse(of: .sidebar)
+                        return
+                    }
                     selection = []
+                }
+                .onChange(of: searchFocused) { _, focused in
+                    if focused { presenter.noteUse(of: .sidebar) }
                 }
                 .onChange(of: hasLibraryItems) { _, hasItems in
                     guard !hasItems else { return }
@@ -221,7 +227,9 @@ struct ConnectionListView: View {
                 }
         } content: {
             if let connection = presentedConnection {
-                ConnectedView(connection: connection) { disconnect(connection.id) }
+                ConnectedView(connection: connection, isCollapsed: horizontalSizeClass == .compact) {
+                    disconnect(connection.id)
+                }
                     .id(connection.id)
             } else {
                 ContentUnavailableView {
@@ -232,11 +240,12 @@ struct ConnectionListView: View {
                     // In portrait the split view opens with the library tucked away, whatever visibility it was given.
                     if presenter.columnVisibility != .all {
                         Button("Show Connections") { presenter.showLibrary() }
+                            .mainActionButton()
                     }
                 }
             }
         } detail: {
-            ConnectionDetailColumn(connectionId: presentedConnection?.id)
+            ConnectionDetailColumn(connection: presentedConnection)
         }
         .openConnectionHost(presentedConnection, close: closeConnection)
         .onChange(of: presentedConnection?.id, initial: true) { _, id in
@@ -278,14 +287,7 @@ struct ConnectionListView: View {
         } message: { result in
             Text(result.message)
         }
-        .alert(
-            String(localized: "Sample Database Unavailable"),
-            isPresented: actionErrorPresented
-        ) {
-            Button(String(localized: "OK")) { actionErrorMessage = nil }
-        } message: {
-            Text(actionErrorMessage ?? "")
-        }
+        .sampleDatabaseFailureAlert($sampleFailure)
         .libraryWriteFailureAlert(duplicateFailure, onDismiss: { duplicateFailure = nil }, closeForm: {})
         .alert(refusal?.title ?? "", isPresented: refusalPresented, presenting: refusal) { _ in
             Button(String(localized: "OK")) { presenter.refusedConnectionId = nil }
@@ -298,7 +300,7 @@ struct ConnectionListView: View {
             open(id)
         }
         .confirmationDialog(
-            String(localized: "Disconnect?"),
+            disconnectionTitle,
             isPresented: disconnectPresented,
             titleVisibility: .visible,
             presenting: connectionPendingDisconnect
@@ -397,6 +399,7 @@ struct ConnectionListView: View {
                         Button("Search All Connections") {
                             appState.setActiveProject(nil)
                         }
+                        .mainActionButton()
                     }
                 } else {
                     ContentUnavailableView.search(text: searchText)
@@ -410,10 +413,10 @@ struct ConnectionListView: View {
                 } description: {
                     Text("Add a connection, or move one here from All Connections.")
                 } actions: {
-                    Button("New Connection") {
+                    Button("New Connection…") {
                         presenter.present(.addConnection)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .mainActionButton()
                     .disabled(!appState.isLibraryWritable)
                 }
             }
@@ -427,6 +430,7 @@ struct ConnectionListView: View {
         ) { token in
             Label(token.name, systemImage: "tag")
         }
+        .searchFocused($searchFocused)
         .modifier(SyncRefreshModifier(isEnabled: isSyncEnabled) {
             await appState.syncCoordinator.sync(.userRequest)
         })
@@ -438,7 +442,7 @@ struct ConnectionListView: View {
             Text(deletionMessage)
         }
         .confirmationDialog(
-            String(localized: "Delete Group"),
+            ConfirmationText.deleteTitle(groupPendingDeletion?.name ?? ""),
             isPresented: groupDeletionPresented,
             titleVisibility: .visible
         ) {
@@ -448,11 +452,10 @@ struct ConnectionListView: View {
                 }
             }
         } message: {
-            if let group = groupPendingDeletion,
-               !LibraryGroupGraph(groups: appState.groups).descendantIds(of: group.id).isEmpty {
-                Text("Its subgroups are deleted too. Their connections move to Ungrouped.")
-            } else {
-                Text("Connections in this group will be moved to ungrouped.")
+            if let group = groupPendingDeletion {
+                Text(ConfirmationText.deleteGroupMessage(
+                    deletesSubgroups: !LibraryGroupGraph(groups: appState.groups).descendantIds(of: group.id).isEmpty
+                ))
             }
         }
         .confirmationDialog(
@@ -561,13 +564,13 @@ struct ConnectionListView: View {
                     Button {
                         presenter.present(.editGroup(group))
                     } label: {
-                        Label("Edit Group", systemImage: "pencil")
+                        Label("Edit Group…", systemImage: "pencil")
                     }
                     if LibraryGroupGraph(groups: appState.groups).canCreateSubgroup(under: group.id) {
                         Button {
                             presenter.present(.newGroup(parentId: group.id))
                         } label: {
-                            Label("New Subgroup", systemImage: "folder.badge.plus")
+                            Label("New Subgroup…", systemImage: "folder.badge.plus")
                         }
                     }
                     if group.parentId == nil || appState.group(for: group.parentId) == nil {
@@ -577,7 +580,7 @@ struct ConnectionListView: View {
                     Button(role: .destructive) {
                         groupPendingDeletion = group
                     } label: {
-                        Label("Delete Group", systemImage: "trash")
+                        Label("Delete Group…", systemImage: "trash")
                     }
                 }
                 .accessibilityAction(named: Text("Delete Group")) {
@@ -651,7 +654,7 @@ struct ConnectionListView: View {
                 ConnectionListTips.connectionMenuUsed()
                 presenter.present(.editConnection(connection))
             } label: {
-                Label("Edit", systemImage: "slider.horizontal.3")
+                Label("Edit…", systemImage: "slider.horizontal.3")
             }
         }
         RenameButton()
@@ -669,7 +672,7 @@ struct ConnectionListView: View {
             ConnectionListTips.connectionMenuUsed()
             presenter.present(.moveConnections([connection.id]))
         } label: {
-            Label("Move to Group", systemImage: "folder")
+            Label("Move to Group…", systemImage: "folder")
         }
         // A connection in a group moves with its top-level group, which offers the same menu.
         if appState.group(for: connection.groupId) == nil {
@@ -686,14 +689,14 @@ struct ConnectionListView: View {
             Button {
                 isConfirmingSampleReset = true
             } label: {
-                Label("Reset Database", systemImage: "arrow.counterclockwise")
+                Label("Reset Database…", systemImage: "arrow.counterclockwise")
             }
         }
         Divider()
         Button(role: .destructive) {
             connectionsPendingDeletion = [connection.id]
         } label: {
-            Label("Delete", systemImage: "trash")
+            Label("Delete…", systemImage: "trash")
         }
     }
 
@@ -701,28 +704,30 @@ struct ConnectionListView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button {
-                presenter.present(.settings)
-            } label: {
-                Label("Settings", systemImage: "gear")
+        if !foldsSettingsIntoMore {
+            ToolbarItem(placement: .topBarLeading) {
+                settingsButton
             }
         }
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            if !(foldsEditIntoMore && isEditing) {
-                moreMenu
-            }
-            if hasLibraryItems, !foldsEditIntoMore || isEditing {
+        ToolbarItem(placement: .topBarTrailing) {
+            moreMenu
+        }
+        if hasLibraryItems {
+            ToolbarItem(placement: .topBarTrailing) {
                 editButton
             }
+            .keptOnBar()
+        }
+        ToolbarItem(placement: .topBarTrailing) {
             Button {
                 presenter.present(.addConnection)
             } label: {
-                Label("Add Connection", systemImage: "plus")
+                Label("New Connection…", systemImage: "plus")
             }
             .keyboardShortcut("n", modifiers: .command)
             .disabled(!appState.isLibraryWritable)
         }
+        .keptOnBar()
         if isEditing {
             ToolbarItemGroup(placement: .bottomBar) {
                 let ids = selectedConnectionIds
@@ -816,6 +821,14 @@ struct ConnectionListView: View {
         )
     }
 
+    private var settingsButton: some View {
+        Button {
+            presenter.present(.settings)
+        } label: {
+            Label("Settings…", systemImage: "gear")
+        }
+    }
+
     private var editButton: some View {
         Button {
             withMotion {
@@ -832,12 +845,6 @@ struct ConnectionListView: View {
 
     private var moreMenu: some View {
         Menu {
-            if foldsEditIntoMore, hasLibraryItems {
-                Section {
-                    editButton
-                }
-            }
-
             Picker(selection: sortModeBinding) {
                 ForEach(LibrarySortMode.allCases, id: \.self) { mode in
                     Text(mode.mobileTitle).tag(mode)
@@ -855,12 +862,12 @@ struct ConnectionListView: View {
                 Button {
                     presenter.present(.newGroup(parentId: nil))
                 } label: {
-                    Label("New Group", systemImage: "folder.badge.plus")
+                    Label("New Group…", systemImage: "folder.badge.plus")
                 }
                 Button {
                     presenter.present(.tags)
                 } label: {
-                    Label("Manage Tags", systemImage: "tag")
+                    Label("Manage Tags…", systemImage: "tag")
                 }
                 Button {
                     presenter.present(.projects)
@@ -886,9 +893,15 @@ struct ConnectionListView: View {
                 Button {
                     presenter.present(.export)
                 } label: {
-                    Label("Export Connections", systemImage: "square.and.arrow.up")
+                    Label("Export Connections…", systemImage: "square.and.arrow.up")
                 }
                 .disabled(!appState.scopedConnections.contains(where: \.participatesInSync))
+            }
+
+            if foldsSettingsIntoMore {
+                Section {
+                    settingsButton
+                }
             }
         } label: {
             Label("More", systemImage: ToolbarSymbols.more())
@@ -959,7 +972,7 @@ struct ConnectionListView: View {
             MobileConnectionExportSheet()
                 .environment(appState)
         case .importData(let url):
-            DataImportConnectionChooser(fileURL: url) { connectionId in
+            DataImportConnectionChooser(fileURL: url, objects: sceneObjects) { connectionId in
                 presenter.requestDataImport(url, in: connectionId)
                 presenter.sheet = nil
             }
@@ -1016,22 +1029,23 @@ struct ConnectionListView: View {
     }
 
     private var deletionTitle: String {
-        connectionsPendingDeletion.count > 1
-            ? String(format: String(localized: "Delete %d Connections"), connectionsPendingDeletion.count)
-            : String(localized: "Delete Connection")
+        ConfirmationText.deleteConnectionsTitle(connectionsPendingDeletion.map(displayName(of:)))
+    }
+
+    private var disconnectionTitle: String {
+        guard let connectionId = connectionPendingDisconnect else { return "" }
+        return ConfirmationText.disconnectTitle(displayName(of: connectionId))
+    }
+
+    private func displayName(of connectionId: UUID) -> String {
+        guard let connection = appState.connections.first(where: { $0.id == connectionId }) else { return "" }
+        return connection.name.isEmpty ? connection.host : connection.name
     }
 
     private var importResultPresented: Binding<Bool> {
         Binding(
             get: { importResult != nil },
             set: { if !$0 { importResult = nil } }
-        )
-    }
-
-    private var actionErrorPresented: Binding<Bool> {
-        Binding(
-            get: { actionErrorMessage != nil },
-            set: { if !$0 { actionErrorMessage = nil } }
         )
     }
 
@@ -1179,7 +1193,12 @@ struct ConnectionListView: View {
     // MARK: - Menu Bar
 
     private var libraryMenuSignature: [Bool] {
-        [appState.isLibraryWritable, appState.activeProject == nil, presenter.isHeldByEditor]
+        [appState.isLibraryWritable, appState.activeProject == nil, presenter.isHeldByEditor, showsLibraryList]
+    }
+
+    private var showsLibraryList: Bool {
+        guard case .content = listState else { return false }
+        return true
     }
 
     private func publishLibraryMenu() {
@@ -1189,10 +1208,16 @@ struct ConnectionListView: View {
             offersSample: appState.activeProject == nil,
             // A row with unsaved edits keeps the detail column, so no other connection opens over it.
             canOpenConnection: !presenter.isHeldByEditor,
+            canFind: showsLibraryList,
             newConnection: { perform(.addConnection) },
             openSample: { perform(.openSample) },
             welcomeTour: { presenter.presentSetupGuide() },
-            settings: { presenter.present(.settings) }
+            settings: { presenter.present(.settings) },
+            find: {
+                // A portrait iPad opens with the library tucked away.
+                if presenter.columnVisibility != .all { presenter.showLibrary() }
+                searchFocused = true
+            }
         ))
     }
 
@@ -1202,7 +1227,7 @@ struct ConnectionListView: View {
             presenter.requestTable(SampleDatabaseInstaller.startingTable, in: sampleId)
             open(sampleId)
         } catch {
-            actionErrorMessage = error.localizedDescription
+            sampleFailure = SampleDatabaseFailure(action: .open, message: error.localizedDescription)
         }
     }
 
@@ -1211,7 +1236,7 @@ struct ConnectionListView: View {
             do {
                 try await appState.resetSampleDatabase()
             } catch {
-                actionErrorMessage = error.localizedDescription
+                sampleFailure = SampleDatabaseFailure(action: .reset, message: error.localizedDescription)
             }
         }
     }
@@ -1314,13 +1339,24 @@ struct ConnectionListView: View {
     }
 }
 
+private extension ToolbarContent {
+    // A long project name pushes items into the system's overflow menu, and Done must not be the one that goes.
+    @ToolbarContentBuilder
+    func keptOnBar() -> some ToolbarContent {
+        if #available(iOS 27.0, *) {
+            visibilityPriority(.high)
+        } else {
+            self
+        }
+    }
+}
+
 // The title names the scope and its menu switches it. With no project the screen keeps its large "Connections" title
 // and no menu: a title menu opens from an inline title.
 private struct ProjectTitleModifier: ViewModifier {
     let activeProject: ConnectionProject?
     let projects: [ConnectionProject]
     let selection: Binding<UUID?>
-    let manage: () -> Void
 
     func body(content: Content) -> some View {
         if projects.isEmpty {
@@ -1338,9 +1374,6 @@ private struct ProjectTitleModifier: ViewModifier {
                         }
                     }
                     .pickerStyle(.inline)
-                    Button(action: manage) {
-                        Label("Manage Projects…", systemImage: "square.stack")
-                    }
                 }
         }
     }

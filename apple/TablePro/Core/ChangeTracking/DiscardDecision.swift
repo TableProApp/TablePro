@@ -61,7 +61,7 @@ struct DiscardPrompt: Equatable {
     var message: String {
         let unsaved = changeCount == 1
             ? String(localized: "1 change has not been saved.")
-            : String(format: String(localized: "%lld changes have not been saved."), Int64(changeCount))
+            : String.localizedStringWithFormat(String(localized: "%lld changes have not been saved."), Int64(changeCount))
         let lead = [consequence, unsaved].compactMap { $0 }.joined(separator: " ")
         guard let blockingIssue else { return lead }
         return "\(blockingIssue)\n\n\(lead) \(String(localized: "Don't Save discards them."))"

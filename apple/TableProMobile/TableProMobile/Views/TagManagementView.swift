@@ -13,66 +13,16 @@ struct TagManagementView: View {
         NavigationStack {
             List {
                 ForEach(appState.tags) { tag in
-                    Button {
-                        if !tag.isPreset {
-                            editingTag = tag
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "tag.fill")
-                                .foregroundStyle(ConnectionColorPicker.swiftUIColor(for: tag.color))
-                                .accessibilityHidden(true)
-
-                            Text(tag.name)
-                                .foregroundStyle(.primary)
-
-                            if tag.isPreset {
-                                Image(systemName: "lock.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer()
-
-                            Text("\(usage[tag.id] ?? 0)")
-                                .foregroundStyle(.secondary)
-                                .font(.subheadline)
-                        }
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        if !tag.isPreset {
-                            Button {
-                                requestDeletion(of: tag)
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                            .tint(.red)
-                        }
-                    }
-                    .contextMenu {
-                        if !tag.isPreset {
-                            Button {
-                                editingTag = tag
-                            } label: {
-                                Label("Edit Tag", systemImage: "pencil")
-                            }
-                            Divider()
-                            Button(role: .destructive) {
-                                requestDeletion(of: tag)
-                            } label: {
-                                Label("Delete Tag", systemImage: "trash")
-                            }
-                        }
-                    }
-                    .accessibilityActions {
-                        if !tag.isPreset {
-                            Button("Delete Tag") { requestDeletion(of: tag) }
-                        }
+                    let row = TagRow(tag: tag, connectionCount: usage[tag.id] ?? 0)
+                    if tag.isPreset {
+                        row.accessibilityElement(children: .combine)
+                    } else {
+                        editableRow(tag, row: row)
                     }
                 }
             }
             .confirmationDialog(
-                String(localized: "Delete Tag"),
+                ConfirmationText.deleteTitle(tagPendingDeletion?.tag.name ?? ""),
                 isPresented: deletionPresented,
                 titleVisibility: .visible,
                 presenting: tagPendingDeletion
@@ -90,8 +40,8 @@ struct TagManagementView: View {
                     } description: {
                         Text("Create a tag to organize your connections.")
                     } actions: {
-                        Button("Create Tag") { showingAddTag = true }
-                            .buttonStyle(.borderedProminent)
+                        Button("Create Tag…") { showingAddTag = true }
+                            .mainActionButton()
                     }
                 }
             }
@@ -102,7 +52,7 @@ struct TagManagementView: View {
                     Button {
                         showingAddTag = true
                     } label: {
-                        Label("Add Tag", systemImage: "plus")
+                        Label("Add Tag…", systemImage: "plus")
                     }
                     CloseButton { dismiss() }
                 }
@@ -113,6 +63,39 @@ struct TagManagementView: View {
             .sheet(item: $editingTag) { tag in
                 TagFormSheet(editing: tag)
             }
+        }
+    }
+
+    private func editableRow(_ tag: ConnectionTag, row: TagRow) -> some View {
+        Button {
+            editingTag = tag
+        } label: {
+            row
+        }
+        .tint(.primary)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button {
+                requestDeletion(of: tag)
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            .tint(.red)
+        }
+        .contextMenu {
+            Button {
+                editingTag = tag
+            } label: {
+                Label("Edit Tag…", systemImage: "pencil")
+            }
+            Divider()
+            Button(role: .destructive) {
+                requestDeletion(of: tag)
+            } label: {
+                Label("Delete Tag…", systemImage: "trash")
+            }
+        }
+        .accessibilityActions {
+            Button("Delete Tag") { requestDeletion(of: tag) }
         }
     }
 

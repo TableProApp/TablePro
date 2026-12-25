@@ -66,12 +66,8 @@ struct DocumentEditorSheet: View {
     private var content: some View {
         if presentation.showsEditor {
             editor
-        } else if let message = presentation.message {
-            Text(message)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .accessibilityIdentifier("document-editor-message")
+        } else if let state = presentation.paneState(tryAgain: retry) {
+            StatePane(state)
         } else {
             ProgressView()
                 .controlSize(.small)
@@ -96,6 +92,11 @@ struct DocumentEditorSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private func retry() {
+        phase = .loading
+        Task { await load() }
     }
 
     private func load() async {

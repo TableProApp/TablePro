@@ -35,6 +35,8 @@ mod sqlite_engine;
 #[cfg(test)]
 mod stream_bound;
 #[cfg(test)]
+mod stream_close;
+#[cfg(test)]
 mod support;
 mod value_corpus;
 #[cfg(test)]

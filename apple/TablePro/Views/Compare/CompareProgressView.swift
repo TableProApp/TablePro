@@ -49,113 +49,71 @@ internal struct CompareProgressView: View {
                 .progressViewStyle(.linear)
         }
     }
-
-    @ViewBuilder
-    private var messages: some View {
-        Text(session.bannerText)
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-
-        if let message = session.errorMessage {
-            messageLabel(message, systemImage: "exclamationmark.triangle.fill", tint: CompareStatusStyle.error)
-        }
-
-        if let message = session.informationalMessage {
-            messageLabel(message, systemImage: "info.circle", tint: CompareStatusStyle.warning)
-        }
-    }
-
-    private func messageLabel(_ text: String, systemImage: String, tint: Color) -> some View {
-        Label {
-            RevealedTextView(text)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: systemImage)
-                .foregroundStyle(tint)
-        }
-        .font(.callout)
-    }
 }
 
 // Inline rather than an alert: a message is set when work stops, and a restored window can raise several at once.
 internal struct CompareMessageBanner: View {
-    @ObservedObject internal var session: CompareSyncSession
+    private static let detailLineLimit = 8
 
-    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @ObservedObject internal var session: CompareSyncSession
+    internal let actions: CompareResultsActions
 
     internal var body: some View {
-        if session.errorMessage != nil || session.informationalMessage != nil
-            || session.setupErrorMessage != nil {
-            VStack(alignment: .leading, spacing: 6) {
-                // A setup problem outlives the reset a setup change performs, so it is dismissed on its own.
-                if let message = session.setupErrorMessage {
-                    messageRow(
-                        message,
-                        systemImage: "exclamationmark.triangle.fill",
-                        tint: CompareStatusStyle.error,
-                        identifier: "compare.message.dismissSetupError"
-                    ) {
-                        session.setupErrorMessage = nil
-                    }
-                }
-                if let message = session.errorMessage {
-                    messageRow(
-                        message,
-                        systemImage: "exclamationmark.triangle.fill",
-                        tint: CompareStatusStyle.error,
-                        identifier: "compare.message.dismissError"
-                    ) {
-                        session.errorMessage = nil
-                    }
-                }
-                if let message = session.informationalMessage {
-                    messageRow(
-                        message,
-                        systemImage: "info.circle.fill",
-                        tint: CompareStatusStyle.warning,
-                        identifier: "compare.message.dismissNotice"
-                    ) {
-                        session.informationalMessage = nil
-                    }
+        VStack(spacing: 0) {
+            // A setup problem outlives the reset a setup change performs, so it is dismissed on its own.
+            if let message = session.setupErrorMessage {
+                row(
+                    CompareNotice(severity: .error, title: String(localized: "Connection Not Found"), detail: message),
+                    action: chooseEndpointAction
+                ) {
+                    session.setupErrorMessage = nil
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Divider()
+            if let message = session.errorMessage {
+                row(
+                    CompareNotice(severity: .error, title: session.failedWork.title, detail: message),
+                    action: nextStepAction
+                ) {
+                    session.errorMessage = nil
+                }
+            }
+            if let notice = session.notice {
+                row(notice, action: nil) {
+                    session.notice = nil
+                }
+            }
         }
     }
 
-    private func messageRow(
-        _ text: String,
-        systemImage: String,
-        tint: Color,
-        identifier: String,
-        onDismiss: @escaping () -> Void
-    ) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Label {
-                RevealedTextView(text)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            } icon: {
-                Image(systemName: systemImage)
-                    .foregroundStyle(differentiateWithoutColor ? Color.primary : tint)
-            }
+    @ViewBuilder
+    private func row(_ notice: CompareNotice, action: PaneAction?, onDismiss: @escaping () -> Void) -> some View {
+        NoticeBar(
+            severity: notice.severity,
+            message: notice.title,
+            detail: notice.detail.map { RevealedText($0).plainText },
+            actions: [action].compactMap { $0 },
+            detailLineLimit: Self.detailLineLimit,
+            onDismiss: onDismiss
+        )
+        Divider()
+    }
 
-            Spacer(minLength: 0)
-
-            Button(String(localized: "Dismiss"), systemImage: "xmark", action: onDismiss)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .controlSize(.small)
-                .accessibilityIdentifier(identifier)
+    private var chooseEndpointAction: PaneAction? {
+        guard session.canChangeSetup, let side = session.missingEndpointSide else { return nil }
+        return PaneAction(side.placeholderTitle, identifier: "compare.message.chooseEndpoint") {
+            actions.chooseEndpoint(side)
         }
-        .font(.callout)
+    }
+
+    private var nextStepAction: PaneAction? {
+        let work = session.failedWork
+        guard work == .script ? session.canBuildScript : session.canCompare else { return nil }
+        return PaneAction(work.nextStepTitle, identifier: "compare.message.nextStep") {
+            if work == .script {
+                actions.generateScript()
+            } else {
+                actions.compare()
+            }
+        }
     }
 }

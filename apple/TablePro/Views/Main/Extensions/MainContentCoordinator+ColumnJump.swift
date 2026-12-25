@@ -56,7 +56,12 @@ extension MainContentCoordinator {
                 self?.jumpToColumn(entry, from: origin)
             }
         )
-        quickSwitcherPanel.present(panelView, over: contentWindow, identity: Self.columnJumpPanelIdentity)
+        quickSwitcherPanel.present(
+            panelView,
+            over: contentWindow,
+            title: String(localized: "Jump to Column"),
+            identity: Self.columnJumpPanelIdentity
+        )
     }
 
     // A hidden column is shown first, which on a table tab means fetching it, so the jump waits for it.

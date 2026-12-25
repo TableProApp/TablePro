@@ -6,11 +6,17 @@
 import AppKit
 
 public struct SpecialCharacterStyle: Equatable {
+    // A mark is text, and system orange is 2.3:1 on a white page.
+    public static let markColor = NSColor(name: NSColor.Name("tablepro.specialCharacterMark")) { appearance in
+        let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return NSColor.systemOrange.blended(withFraction: isDark ? 0.04 : 0.51, of: isDark ? .white : .black) ?? .systemOrange
+    }
+
     public var color: NSColor
     public var maximumMarksPerLine: Int
     public var marksLineBreaks: Bool
 
-    public init(color: NSColor = .systemOrange, maximumMarksPerLine: Int = 4_096, marksLineBreaks: Bool = false) {
+    public init(color: NSColor = SpecialCharacterStyle.markColor, maximumMarksPerLine: Int = 4_096, marksLineBreaks: Bool = false) {
         self.color = color
         self.maximumMarksPerLine = maximumMarksPerLine
         self.marksLineBreaks = marksLineBreaks

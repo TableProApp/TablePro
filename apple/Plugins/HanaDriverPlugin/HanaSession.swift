@@ -15,6 +15,7 @@ protocol HanaSession: AnyObject, Sendable {
     func explain(sql: String, cancellation: HanaOperationSlot) async throws -> HanaResultEnvelope
     func stream(
         sql: String,
+        parameters: [HanaBridgeCell]?,
         cancellation: HanaOperationSlot,
         onHeader: @escaping @Sendable (HanaCursorHeader) -> Void,
         onBatch: @escaping @Sendable (HanaCursorBatch) -> Void

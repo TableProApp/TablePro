@@ -28,6 +28,13 @@ pub struct SavedQueryFolder {
 
 const MAX_NAME_CHARS: usize = 200;
 
+impl SavedQueryFolder {
+    /// Whether the store would take `typed` beside `siblings`, for a prompt to say so before it closes.
+    pub fn check_name<'a>(typed: &str, siblings: impl IntoIterator<Item = &'a str>) -> Result<(), StorageError> {
+        check_not_taken(&checked_name(typed)?, siblings.into_iter())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SavedQueryFolders {
     pool: SqlitePool,
@@ -251,14 +258,16 @@ async fn check_name(
             .bind(parent)
             .fetch_all(database)
             .await?;
+    let others = siblings.iter().filter(|(id, _)| Some(*id) != own_id);
+    check_not_taken(name, others.map(|(_, sibling)| sibling.as_str()))
+}
+
+fn check_not_taken<'a>(name: &str, mut siblings: impl Iterator<Item = &'a str>) -> Result<(), StorageError> {
     let key = name_key(name);
-    if siblings
-        .into_iter()
-        .any(|(id, sibling)| Some(id) != own_id && name_key(&sibling) == key)
-    {
-        return Err(StorageError::FolderNameTaken);
+    match siblings.any(|sibling| name_key(sibling) == key) {
+        true => Err(StorageError::FolderNameTaken),
+        false => Ok(()),
     }
-    Ok(())
 }
 
 // Two folder names are one when they read the same in any case.

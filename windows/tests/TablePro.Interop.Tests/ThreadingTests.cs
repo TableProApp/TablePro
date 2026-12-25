@@ -9,7 +9,9 @@ public sealed class ThreadingTests(ITestOutputHelper output)
     private const string Million =
         "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000000) SELECT x FROM c";
 
-    private static readonly TimeSpan CallBudget = TimeSpan.FromMilliseconds(100);
+    // The bound is for Windows. A shared Mac runner can pause a thread for longer than 100 ms.
+    private static readonly TimeSpan CallBudget =
+        TimeSpan.FromMilliseconds(OperatingSystem.IsWindows() ? 100 : 1000);
 
     [Fact]
     public async Task EveryCallReturnsAtOnceAndResumesOnTheUiThread()

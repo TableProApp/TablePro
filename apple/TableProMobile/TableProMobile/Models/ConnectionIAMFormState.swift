@@ -129,7 +129,10 @@ nonisolated struct IdentityCenterSetupState: Equatable, Sendable {
 }
 
 nonisolated struct ConnectionIAMFormState: Equatable, Sendable {
-    var method: IAMSignIn?
+    var method: IAMSignIn? {
+        // Two methods take a key file, and one's failure is not the other's.
+        didSet { if method != oldValue { serviceAccountKeyFileError = nil } }
+    }
     var region = ""
     var accessKeyId = ""
     var profileName = ""

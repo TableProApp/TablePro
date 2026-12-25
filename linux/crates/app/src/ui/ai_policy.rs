@@ -20,7 +20,7 @@ pub(crate) fn subtitle(policy: AiPolicy) -> String {
             "The assistant sends this connection’s table structure and your SQL to the provider without asking. It reads no rows.",
         ),
         AiPolicy::Never => crate::i18n::gettext(
-            "Nothing from this connection is sent to the AI provider, and the assistant is off here.",
+            "The assistant is off here and sends nothing from this connection. MCP clients and the tablepro command do not see it either.",
         ),
     }
 }

@@ -1,6 +1,6 @@
 # 0018: One command line for the apps on the core
 
-- **Status**: Accepted; Windows host by [0036](0036-mcp-and-the-command-line-through-the-ffi.md)
+- **Status**: Accepted; Windows host by [0036](0036-mcp-and-the-command-line-through-the-ffi.md); the connections it lists amended by [0148](0148-never-hides-a-connection-from-every-tool.md)
 - **Date**: 2026-11-08
 
 ## Context
@@ -103,7 +103,7 @@ Host and command errors retain their `code()` values.
   existing Windows socket helper accepts only the current process. It cannot
   verify a separate app process as written. PowerShell completion also remains
   to be added.
-- Messages currently name Linux settings such as Preferences > MCP. Another app
+- Messages currently name Linux settings such as Preferences > AI. Another app
   must account for its own settings names when adopting the crate.
 - Commands remain subject to server limits. Query and export report truncation;
   they do not fetch the rest of a result automatically.

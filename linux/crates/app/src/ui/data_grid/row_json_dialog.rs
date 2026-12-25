@@ -127,9 +127,9 @@ pub(crate) async fn present_row_json(
 fn refused_alert(refused: &EncodeError) -> adw::AlertDialog {
     let (EncodeError::Undecodable { column } | EncodeError::NotXmlText { column }) = refused;
     let alert = adw::AlertDialog::new(
-        Some(&crate::i18n::gettext("Can't Show Row as JSON")),
+        Some(&crate::i18n::gettext("Could Not Show Row as JSON")),
         Some(&crate::i18n::gettext_f(
-            "The column “{column}” holds a value TablePro couldn't read, so the row has no JSON to show.",
+            "The column “{column}” holds a value TablePro couldn’t read, so the row has no JSON to show.",
             &[("column", column)],
         )),
     );
@@ -313,7 +313,7 @@ mod tests {
             .expect("an alert, not the JSON view");
         assert_eq!(
             alert.body().as_str(),
-            "The column “body” holds a value TablePro couldn't read, so the row has no JSON to show."
+            "The column “body” holds a value TablePro couldn’t read, so the row has no JSON to show."
         );
         alert.force_close();
         runtime.shutdown();

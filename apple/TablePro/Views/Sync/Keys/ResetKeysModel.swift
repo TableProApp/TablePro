@@ -37,7 +37,7 @@ internal struct ResetNotice: Identifiable, Equatable {
 
     var text: String {
         switch kind {
-        case .ended(.cancelled): String(localized: "The key reset was cancelled.")
+        case .ended(.cancelled): String(localized: "The key reset was stopped.")
         case .ended(.superseded): String(localized: "The key reset ended without changing your keys.")
         case .ended(.active): String(localized: "Your keys were reset.")
         case .ended(.pending): String(localized: "A key reset is waiting.")
@@ -74,7 +74,11 @@ internal final class ResetKeysModel: ObservableObject {
     @Published private(set) var loadFailure: String?
     @Published private(set) var work: Work?
     @Published var proposal: ResetProposalRequest?
-    @Published var cancelsWithRecoveryKey: ResetCancelRequest?
+    @Published var cancelsWithRecoveryKey: ResetCancelRequest? {
+        didSet { recoveryKeyFailure = nil }
+    }
+    // Shown in the sheet that asks for the recovery key: an alert behind an open sheet waits until it closes.
+    @Published private(set) var recoveryKeyFailure: String?
     @Published var pendingActivation: PendingResetInfo?
     @Published var pendingCancel: PendingResetInfo?
     @Published var failure: AccountActionFailure?
@@ -219,7 +223,8 @@ internal final class ResetKeysModel: ObservableObject {
 
     @discardableResult
     func cancel(_ reset: PendingResetInfo, recoveryKey: String) async -> Bool {
-        await perform(.cancelling, failureTitle: String(localized: "Couldn't Stop the Reset")) { [service] in
+        recoveryKeyFailure = nil
+        return await perform(.cancelling, report: { self.recoveryKeyFailure = $0 }) { [service] in
             try await service.cancelReset(reset: reset.reset, recoveryKey: recoveryKey)
         }
     }
@@ -283,6 +288,10 @@ internal final class ResetKeysModel: ObservableObject {
 
     @discardableResult
     private func perform(_ work: Work, failureTitle: String, _ call: @escaping () async throws -> Void) async -> Bool {
+        await perform(work, report: { self.failure = AccountActionFailure(title: failureTitle, message: $0) }, call)
+    }
+
+    private func perform(_ work: Work, report: (String) -> Void, _ call: @escaping () async throws -> Void) async -> Bool {
         guard self.work == nil else { return false }
         self.work = work
         defer { self.work = nil }
@@ -293,7 +302,7 @@ internal final class ResetKeysModel: ObservableObject {
             succeeded = true
         } catch {
             if started == account, let message = TeamKeysFailureText.message(error) {
-                failure = AccountActionFailure(title: failureTitle, message: message)
+                report(message)
             }
         }
         guard started == account else { return false }

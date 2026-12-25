@@ -42,11 +42,11 @@ struct TabBarSettingTests {
     // The old key meant the bar was on, which every install had; read as Always Show it would pin the bar for everyone.
     @Test("Settings saved with the old Show Tab Bar key leave Always Show off")
     func oldKeyIsNotRead() throws {
-        let json = #"{"enablePreviewTabs":false,"showTabBar":true}"#
+        let json = #"{"tableClickAction":"selectOnly","showTabBar":true}"#
         let decoded = try JSONDecoder().decode(TabSettings.self, from: Data(json.utf8))
 
         #expect(!decoded.alwaysShowTabBar)
-        #expect(!decoded.enablePreviewTabs)
+        #expect(decoded.tableClickAction == .selectOnly)
     }
 
     @Test("Always Show Tab Bar survives the settings store and a relaunch")
@@ -59,7 +59,7 @@ struct TabBarSettingTests {
 
         #expect(AppSettingsStorage(userDefaults: defaults).loadTabs().alwaysShowTabBar)
         #expect(makeManager(defaults: defaults).tabs.alwaysShowTabBar)
-        #expect(manager.tabs.enablePreviewTabs == TabSettings.default.enablePreviewTabs)
+        #expect(manager.tabs.tableClickAction == TabSettings.default.tableClickAction)
     }
 
     @Test("Only a change of Always Show Tab Bar tells the windows")
@@ -71,7 +71,7 @@ struct TabBarSettingTests {
         let subscription = events.editorTabBarVisibilityChanged.sink { posts += 1 }
         defer { subscription.cancel() }
 
-        manager.tabs.enablePreviewTabs.toggle()
+        manager.tabs.tableClickAction = .selectOnly
         #expect(posts == 0)
 
         manager.tabs.alwaysShowTabBar = true

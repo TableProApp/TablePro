@@ -11,14 +11,15 @@ import Testing
 
 @MainActor
 struct SidebarMenuBuilderTests {
-    private func build(_ sections: [DatabaseTreeMenuSection]) -> NSMenu {
+    private func build(_ sections: [DatabaseTreeMenuSection], showsShortcuts: Bool = true) -> NSMenu {
         let menu = NSMenu()
         SidebarMenuBuilder.fill(
             menu,
             with: sections,
             target: NSObject(),
             action: #selector(NSObject.description as () -> String),
-            keyboard: KeyboardSettings.default
+            keyboard: KeyboardSettings.default,
+            showsShortcuts: showsShortcuts
         )
         return menu
     }
@@ -66,6 +67,21 @@ struct SidebarMenuBuilderTests {
         let expected = keyboard.menuKeyEquivalent(for: .truncateTable)
         #expect(menu.items[0].keyEquivalent == (expected?.characters ?? ""))
         #expect(menu.items[0].keyEquivalentModifierMask == (expected?.modifiers ?? []))
+    }
+
+    @Test("A button's menu shows no shortcut, so it never answers one ahead of the menu bar")
+    func buttonMenusShowNoShortcut() {
+        let ref = DatabaseTreeTableRef(
+            database: "app",
+            schema: "public",
+            table: TableInfo(name: "orders", type: .table, rowCount: nil, schema: "public")
+        )
+        let menu = build(
+            [DatabaseTreeMenuSection([.command("Delete All Rows…", .truncateTables(targets: [ref], ref: ref))])],
+            showsShortcuts: false
+        )
+
+        #expect(menu.items.map { $0.keyEquivalent } == [""])
     }
 
     @Test("A submenu's items show no shortcut, even when the command has one")

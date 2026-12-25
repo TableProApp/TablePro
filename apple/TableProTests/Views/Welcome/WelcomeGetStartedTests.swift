@@ -8,38 +8,32 @@ import AppKit
 import Testing
 
 struct WelcomeGetStartedTests {
-    @Test("Get Started offers the sample first, then a connection, a theme and sign-in")
+    @Test("Get Started offers a theme and sign-in, and leaves New Connection and the sample to the window's buttons")
     func itemsInOrder() {
         let kinds = WelcomeGetStartedItem.items(isSignedIn: false).map { $0.kind }
-        #expect(kinds == [.sample, .connection, .theme, .signIn])
+        #expect(kinds == [.theme, .signIn])
     }
 
-    @Test("The sample row opens the sample, never marked done while the list is empty")
-    func sampleRow() throws {
-        let sample = try #require(WelcomeGetStartedItem.items(isSignedIn: true).first)
-        #expect(sample.kind == .sample)
-        #expect(!sample.isDone)
-        #expect(sample.actionTitle == String(localized: "Open Sample"))
+    @Test("Beside the panel, the first-run pane offers only another app's connections, when found")
+    func firstRunActionsBesideThePanel() {
+        #expect(WelcomeFirstRunAction.primary(isActionsPanelHidden: false) == nil)
+        #expect(WelcomeFirstRunAction.secondary(isActionsPanelHidden: false, hasImportableApp: false).isEmpty)
+        #expect(WelcomeFirstRunAction.secondary(isActionsPanelHidden: false, hasImportableApp: true) == [.importFromApp])
     }
 
-    @Test("The sample row's button opens the sample and nothing else")
-    @MainActor
-    func sampleRowOpensTheSample() {
-        var opened = 0
-        WelcomeGetStartedItem.Kind.sample.perform(openSample: { opened += 1 })
-        #expect(opened == 1)
-    }
-
-    @Test("The first-run pane leads with New Connection, then the sample, then another app's connections when found")
-    func firstRunActions() {
-        #expect(WelcomeFirstRunAction.primary == .newConnection)
-        #expect(WelcomeFirstRunAction.secondary(hasImportableApp: false) == [.openSample])
-        #expect(WelcomeFirstRunAction.secondary(hasImportableApp: true) == [.openSample, .importFromApp])
+    @Test("With the panel hidden, the pane leads with New Connection, then the sample, then another app's connections")
+    func firstRunActionsWithoutThePanel() {
+        #expect(WelcomeFirstRunAction.primary(isActionsPanelHidden: true) == .newConnection)
+        #expect(WelcomeFirstRunAction.secondary(isActionsPanelHidden: true, hasImportableApp: false) == [.openSample])
+        #expect(
+            WelcomeFirstRunAction.secondary(isActionsPanelHidden: true, hasImportableApp: true)
+                == [.openSample, .importFromApp]
+        )
     }
 
     @Test("Each first-run action has its own identifier, apart from the buttons beside the list")
     func firstRunIdentifiers() {
-        let all = [WelcomeFirstRunAction.primary] + WelcomeFirstRunAction.secondary(hasImportableApp: true)
+        let all: [WelcomeFirstRunAction] = [.newConnection, .openSample, .importFromApp]
         let identifiers = all.map(\.identifier)
         #expect(Set(identifiers).count == all.count)
         #expect(!identifiers.contains("welcome-open-sample"))

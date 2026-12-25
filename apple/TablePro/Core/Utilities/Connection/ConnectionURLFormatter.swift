@@ -10,14 +10,24 @@ import TableProSSHConfig
 
 @MainActor
 struct ConnectionURLFormatter {
+    // The commands that copy a URL ask here first: one the parser refuses, or reads back as another database or another
+    // server, is no use.
+    static func canFormat(_ connection: DatabaseConnection) -> Bool {
+        ConnectionURLParser.resolveDBType(from: urlScheme(for: connection.type)) == connection.type
+            && !connection.reachesItsServerAnotherWay
+            && connection.withServerInHost != nil
+    }
+
     static func format(
-        _ connection: DatabaseConnection,
+        _ record: DatabaseConnection,
         password: String?,
         sshPassword: String?,
         sshProfile: SSHProfile? = nil
     ) -> String {
-        let schemeType = urlSchemeType(for: connection.type)
-        let scheme = urlScheme(for: schemeType)
+        // The profile as it stands, or its password would go out with the server of a stale snapshot.
+        let routed = sshProfile?.applied(to: record) ?? record
+        let connection = routed.withServerInHost ?? routed
+        let scheme = urlScheme(for: connection.type)
 
         if connection.type == .duckdb {
             return formatDuckDB(connection, sshPassword: sshPassword)
@@ -30,7 +40,7 @@ struct ConnectionURLFormatter {
         let ssh = connection.resolvedSSHConfig
         if ssh.enabled {
             return formatSSH(
-                connection, sshConfig: ssh, scheme: scheme, defaultPort: schemeType.defaultPort,
+                connection, sshConfig: ssh, scheme: scheme, omittedPort: omittedPort(for: connection),
                 password: password, sshPassword: sshPassword
             )
         }
@@ -39,20 +49,28 @@ struct ConnectionURLFormatter {
             return formatMongoSrv(connection, password: password)
         }
 
-        return formatStandard(connection, scheme: scheme, defaultPort: schemeType.defaultPort, password: password)
+        return formatStandard(connection, scheme: scheme, omittedPort: omittedPort(for: connection), password: password)
     }
 
     // MARK: - Private
 
+    // The port the parser fills in for a URL that names none. A TLS URL can get another one, as ClickHouse's 8443, and
+    // then the default port has to be written.
+    private static func omittedPort(for connection: DatabaseConnection) -> Int? {
+        let port = connection.type.defaultPort
+        return connection.type.portWhenOmitted(tlsEnabled: connection.sslConfig.isEnabled) == port ? port : nil
+    }
+
+    // A server such as Redis can take a password with no username: `redis://:password@host`.
+    private static func login(username: String, password: String?) -> String {
+        let secret = password.flatMap { $0.isEmpty ? nil : ":\(percentEncodeUserinfo($0))" } ?? ""
+        guard !username.isEmpty || !secret.isEmpty else { return "" }
+        return "\(percentEncodeUserinfo(username))\(secret)@"
+    }
+
     private static func urlScheme(for type: DatabaseType) -> String {
         PluginMetadataRegistry.shared.snapshot(for: type)?.primaryUrlScheme
             ?? type.rawValue.lowercased()
-    }
-
-    private static func urlSchemeType(for type: DatabaseType) -> DatabaseType {
-        guard urlScheme(for: type).isEmpty else { return type }
-        let driverType = DatabaseType(rawValue: type.pluginTypeId)
-        return urlScheme(for: driverType).isEmpty ? type : driverType
     }
 
     // Encoded, a `?`, `#` or `%` in a file name stays in the path the parser reads back.
@@ -92,7 +110,7 @@ struct ConnectionURLFormatter {
             server.database = alias
             server.username = ""
             return formatSSH(
-                server, sshConfig: ssh, scheme: "quack", defaultPort: connection.type.defaultPort,
+                server, sshConfig: ssh, scheme: "quack", omittedPort: connection.type.defaultPort,
                 password: nil, sshPassword: sshPassword
             )
         }
@@ -122,13 +140,7 @@ struct ConnectionURLFormatter {
     // An SRV record names the servers and their ports, so the URL carries the lookup name alone.
     private static func formatMongoSrv(_ connection: DatabaseConnection, password: String?) -> String {
         var result = "mongodb+srv://"
-        if !connection.username.isEmpty {
-            result += percentEncodeUserinfo(connection.username)
-            if let password, !password.isEmpty {
-                result += ":\(percentEncodeUserinfo(password))"
-            }
-            result += "@"
-        }
+        result += login(username: connection.username, password: password)
         let listed = connection.additionalFields["mongoHosts"]?
             .split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) }
         let host = listed.flatMap { $0.isEmpty ? nil : $0 } ?? connection.host
@@ -143,19 +155,13 @@ struct ConnectionURLFormatter {
         _ connection: DatabaseConnection,
         sshConfig ssh: SSHConfiguration,
         scheme: String,
-        defaultPort: Int,
+        omittedPort: Int?,
         password: String?,
         sshPassword: String?
     ) -> String {
         var result = "\(scheme)+ssh://"
 
-        if !ssh.username.isEmpty {
-            result += percentEncodeUserinfo(ssh.username)
-            if let sshPassword, !sshPassword.isEmpty {
-                result += ":\(percentEncodeUserinfo(sshPassword))"
-            }
-            result += "@"
-        }
+        result += login(username: ssh.username, password: sshPassword)
         result += HostListEndpoint.urlHost(ssh.host)
         if let port = ssh.port, port != 22 {
             result += ":\(port)"
@@ -163,16 +169,10 @@ struct ConnectionURLFormatter {
 
         result += "/"
 
-        if !connection.username.isEmpty {
-            result += percentEncodeUserinfo(connection.username)
-            if let password, !password.isEmpty {
-                result += ":\(percentEncodeUserinfo(password))"
-            }
-            result += "@"
-        }
+        result += login(username: connection.username, password: password)
 
         result += HostListEndpoint.urlHost(connection.host)
-        if connection.port != defaultPort {
+        if connection.port != omittedPort {
             result += ":\(connection.port)"
         }
 
@@ -198,24 +198,18 @@ struct ConnectionURLFormatter {
     private static func formatStandard(
         _ connection: DatabaseConnection,
         scheme: String,
-        defaultPort: Int,
+        omittedPort: Int?,
         password: String?
     ) -> String {
         var result = "\(scheme)://"
 
-        if !connection.username.isEmpty {
-            result += percentEncodeUserinfo(connection.username)
-            if let password, !password.isEmpty {
-                result += ":\(percentEncodeUserinfo(password))"
-            }
-            result += "@"
-        }
+        result += login(username: connection.username, password: password)
 
         let socket = connection.localSocketEndpoint
         let socketIsDirectory = connection.type.localSocketIsDirectory
         if let socket {
             result += "localhost"
-            if socketIsDirectory, socket.port != defaultPort {
+            if socketIsDirectory, socket.port != omittedPort {
                 result += ":\(socket.port)"
             }
         } else if connection.type.pluginTypeId == "MongoDB",
@@ -223,7 +217,7 @@ struct ConnectionURLFormatter {
             result += mongoHosts
         } else {
             result += HostListEndpoint.urlHost(connection.host)
-            if connection.port != defaultPort {
+            if connection.port != omittedPort {
                 result += ":\(connection.port)"
             }
         }

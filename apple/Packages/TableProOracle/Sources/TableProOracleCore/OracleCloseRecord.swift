@@ -34,6 +34,14 @@ internal struct OracleCloseRecord: Sendable, Equatable {
         !isFinished && reason?.allowsReplay == true
     }
 
+    // A channel gone from a session the app still holds, until a connect clears the reason. A close the app asked for
+    // is no loss, nor is a connection that never had a session, unless the session held what no redial puts back: a
+    // Stop closes the channel, and the next statement would otherwise run on a new session as if nothing happened.
+    func reportsLostSession(hasConnected: Bool, isConnected: Bool, sessionHeld: Bool) -> Bool {
+        guard hasConnected, !isConnected, !isFinished, let reason else { return false }
+        return reason.allowsReplay || sessionHeld
+    }
+
     /// Whether a statement that finds no channel may open one.
     var allowsReconnect: Bool {
         !isFinished

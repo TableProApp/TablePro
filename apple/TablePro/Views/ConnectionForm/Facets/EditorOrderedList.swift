@@ -6,13 +6,14 @@
 import AppKit
 import SwiftUI
 
-// An ordered list of files as System Settings shows one in a form: a bordered list sized to its rows, drag to reorder,
-// Delete or − to remove, + to add, and the row's commands in its context menu. Double-click runs the row's primary
-// action, which renames where an entry has a name.
+// An ordered list as System Settings shows one in a form: a bordered list sized to its rows, drag to reorder,
+// Delete or − to remove, + to add, and the row's commands in its context menu and in Actions. Double-click runs the
+// row's primary action, which renames where an entry has a name.
 struct EditorOrderedList<Entry: Identifiable, Row: View, Menu: View>: View where Entry.ID == UUID {
     let entries: [Entry]
     @Binding var selection: Set<UUID>
     let identifier: String
+    let accessibilityLabel: String
     let addHelp: String
     let removeHelp: String
     let onAdd: () -> Void
@@ -52,6 +53,7 @@ struct EditorOrderedList<Entry: Identifiable, Row: View, Menu: View>: View where
                 .onMove(perform: onMove)
             }
             .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .accessibilityLabel(accessibilityLabel)
             .frame(height: listHeight)
             .contextMenu(forSelectionType: UUID.self) { ids in
                 menu(ids)
@@ -87,6 +89,24 @@ struct EditorOrderedList<Entry: Identifiable, Row: View, Menu: View>: View where
                 .help(removeHelp)
                 .accessibilityLabel(removeHelp)
                 .accessibilityIdentifier("\(identifier)-remove")
+                Divider()
+                    .frame(height: 14)
+                // Qualified: `Menu` here is the generic parameter.
+                SwiftUI.Menu {
+                    menu(selection)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .disabled(selection.isEmpty)
+                .help(String(localized: "Actions"))
+                .accessibilityLabel(String(localized: "Actions"))
+                .accessibilityIdentifier("\(identifier)-actions")
                 Spacer()
             }
             .buttonStyle(.borderless)

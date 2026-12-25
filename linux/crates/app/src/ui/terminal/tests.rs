@@ -164,10 +164,10 @@ fn a_refusal_shows_its_page_and_no_host_access_offers_no_reopen() {
     let shown = shown();
 
     shown.tab.show_state(TerminalState::Refused {
-        title: "Cannot Open psql".to_owned(),
+        title: "Could Not Open psql".to_owned(),
         description: "The connection goes through an SSH tunnel.".to_owned(),
     });
-    assert_eq!(shown.tab.status_title().as_deref(), Some("Cannot Open psql"));
+    assert_eq!(shown.tab.status_title().as_deref(), Some("Could Not Open psql"));
 
     shown.tab.show_state(TerminalState::NoHostAccess);
     assert_eq!(shown.tab.status_title().as_deref(), Some("No Access to the Host"));
@@ -180,7 +180,7 @@ fn a_refusal_shows_its_page_and_no_host_access_offers_no_reopen() {
 #[gtk4::test]
 fn a_page_in_place_of_the_terminal_keeps_the_keyboard_in_the_tab() {
     let refused = TerminalState::Refused {
-        title: "Cannot Start the Shell".to_owned(),
+        title: "Could Not Start the Shell".to_owned(),
         description: "No login shell was found for your account.".to_owned(),
     };
     for (state, on_reopen) in [(refused, true), (TerminalState::NoHostAccess, false)] {

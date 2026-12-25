@@ -28,6 +28,7 @@ internal final class QuickSwitcherPanel: NSPanel {
     init<Content: View>(
         hostingController: NSHostingController<Content>,
         surfaceCornerRadius: CGFloat,
+        title: String,
         focus: QuickSwitcherPanelFocus = .key,
         accessibilityIdentifier: String = "quick-switcher-panel"
     ) {
@@ -46,6 +47,9 @@ internal final class QuickSwitcherPanel: NSPanel {
         /// instead of walking the whole application. A SwiftUI modifier could not do it, because an
         /// identifier on the content view overwrites the one every control inside it publishes.
         identifier = NSUserInterfaceItemIdentifier(accessibilityIdentifier)
+        // Never drawn on a borderless panel; VoiceOver says it when the panel takes focus.
+        self.title = title
+        isExcludedFromWindowsMenu = true
         isFloatingPanel = true
         level = .floating
         collectionBehavior.insert(.fullScreenAuxiliary)
@@ -143,6 +147,7 @@ internal final class QuickSwitcherPanelController: NSObject, NSWindowDelegate {
     func present(
         _ content: some View,
         over parentWindow: NSWindow?,
+        title: String,
         identity: String? = nil,
         focus: QuickSwitcherPanelFocus = .key,
         accessibilityIdentifier: String = "quick-switcher-panel",
@@ -167,6 +172,7 @@ internal final class QuickSwitcherPanelController: NSObject, NSWindowDelegate {
             panel = QuickSwitcherPanel(
                 hostingController: hostingController,
                 surfaceCornerRadius: QuickSwitcherMetrics.cornerRadius,
+                title: title,
                 focus: focus,
                 accessibilityIdentifier: accessibilityIdentifier
             )

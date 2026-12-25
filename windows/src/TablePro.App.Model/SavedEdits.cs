@@ -219,10 +219,12 @@ public sealed record SavedEdits
         return named;
     }
 
+    // A copied double the core marks as a float goes back as one, since its text would bind as TEXT where it stood.
     private static CellEdit Edit(PendingCell cell) => cell.Kind switch
     {
         PendingKind.Null => CellEdit.Null.Instance,
         PendingKind.Default => CellEdit.ServerDefault.Instance,
+        _ when cell.Float => new CellEdit.Float(cell.Text),
         _ => new CellEdit.Text(cell.Text),
     };
 
@@ -433,6 +435,7 @@ public sealed record SavedCell
         return edit switch
         {
             CellEdit.Text text => new SavedCell { Kind = nameof(CellEdit.Text), Text = text.Value },
+            CellEdit.Float number => new SavedCell { Kind = nameof(CellEdit.Float), Text = number.Value },
             CellEdit.Null => new SavedCell { Kind = nameof(CellEdit.Null) },
             _ => new SavedCell { Kind = nameof(CellEdit.ServerDefault) },
         };
@@ -441,6 +444,7 @@ public sealed record SavedCell
     public CellEdit? ToEdit() => Kind switch
     {
         nameof(CellEdit.Text) => new CellEdit.Text(Text ?? string.Empty),
+        nameof(CellEdit.Float) when Text is not null => new CellEdit.Float(Text),
         nameof(CellEdit.Null) => CellEdit.Null.Instance,
         nameof(CellEdit.ServerDefault) => CellEdit.ServerDefault.Instance,
         _ => null,

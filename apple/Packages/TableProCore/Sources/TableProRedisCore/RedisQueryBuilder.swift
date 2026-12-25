@@ -52,6 +52,17 @@ public struct RedisQueryBuilder: Sendable {
         (extractBrowsePattern(from: filters, namespace: namespace), extractTypeScope(from: filters))
     }
 
+    /// Whether a browse can narrow by all of these. `browseScope` leaves out what `SCAN` has no form for, a regex or a
+    /// condition on the value, and every key would come back as if it matched.
+    public func honors(_ filters: [(column: String, op: String, value: String)], logicMode: String) -> Bool {
+        guard filters.count < 2 || logicMode.lowercased() == "and" else { return false }
+        let keys = filters.filter { $0.column == "Key" }
+        let types = filters.filter { $0.column == "Type" }
+        guard keys.count + types.count == filters.count, keys.count < 2, types.count < 2 else { return false }
+        let scope = browseScope(filters: filters)
+        return (keys.isEmpty || scope.pattern != nil) && (types.isEmpty || scope.typeScope != nil)
+    }
+
     /// Streamed, so the whole database is read and `LIMIT` is never consulted.
     public func buildExportQuery(database: Int?) -> String {
         guard let database else { return "KEYBROWSE" }

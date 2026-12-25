@@ -16,10 +16,13 @@ extension MainContentCommandActions {
         for item in work { item.cancel() }
     }
 
-    // A cell still in its field editor is not in the change manager yet, so it lands before the window is read.
     func holdsWorkOnWindowClose() -> Bool {
-        coordinator?.commitActiveGridEdit()
-        return hasUnsavedWorkInWindow || !workInWindow.isEmpty
+        commitsEditsThenHasUnsavedWorkInWindow() || !workInWindow.isEmpty
+    }
+
+    // Every connection in the window, since closing it closes them all.
+    func commitsEditsThenHasUnsavedWorkInWindow() -> Bool {
+        MainContentCoordinator.commitsEditsThenHasUnsavedWork(in: coordinatorsInWindow)
     }
 
     // Every hosted connection, also one with no coordinator yet: an agent reply runs without one.
@@ -42,7 +45,7 @@ extension MainContentCommandActions {
         guard let coordinator else { return }
         // An open cell editor or the editor's pending text is unsaved work too, so it lands before the tab is read.
         if coordinator.tabManager.selectedTabId == id {
-            coordinator.commitActiveGridEdit()
+            coordinator.commitStageableEdit()
         }
         guard let tab = coordinator.tabManager.tabs.first(where: { $0.id == id }) else { return }
         let work = runningWork(.tabs([id]))
@@ -127,6 +130,9 @@ extension MainContentCommandActions {
         guard let coordinator = coordinator else { return true }
         let stillOnTab = { self.isShowing(tabId) }
         guard stillOnTab() else { return false }
+        // Whatever the commit leaves in a value window cannot be staged, so the save stops and the window keeps it.
+        guard coordinator.commitStageableEdit() else { return false }
+        if let tabId, coordinator.holdsUnstagedDraft(inTab: tabId) { return false }
 
         if isUsersRolesTab, coordinator.usersRolesActions?.hasChanges() == true {
             coordinator.usersRolesActions?.reviewAndApply()

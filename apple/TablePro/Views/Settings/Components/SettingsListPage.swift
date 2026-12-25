@@ -80,18 +80,8 @@ struct SettingsRemoval: Identifiable {
 
 extension View {
     func settingsRemovalPrompt(_ removal: Binding<SettingsRemoval?>) -> some View {
-        alert(
-            removal.wrappedValue?.title ?? "",
-            isPresented: Binding(
-                get: { removal.wrappedValue != nil },
-                set: { if !$0 { removal.wrappedValue = nil } }
-            ),
-            presenting: removal.wrappedValue
-        ) { item in
-            Button(item.actionTitle, role: .destructive) { item.perform() }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { item in
-            Text(verbatim: item.message)
+        messageAlert(removal) { item in
+            .command(item.title, message: item.message, verb: item.actionTitle, onConfirm: item.perform)
         }
     }
 

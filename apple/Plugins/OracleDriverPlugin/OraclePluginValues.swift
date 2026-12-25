@@ -38,7 +38,7 @@ nonisolated extension OracleColumnRow {
             extra: nil,
             charset: nil,
             collation: nil,
-            comment: nil,
+            comment: comment,
             identityKind: identityGeneration.map(\.identityKind),
             isGenerated: isVirtual,
             allowedValues: nil,
@@ -48,7 +48,9 @@ nonisolated extension OracleColumnRow {
             ddlDefault: nil,
             ddlGenerationExpression: nil,
             ddlCollation: nil,
-            classificationTypeName: classificationTypeName
+            classificationTypeName: classificationTypeName,
+            columnCheck: nil,
+            identity: identityGeneration.map { PluginIdentityOptions(seed: "", increment: "", kind: $0.identityKind) }
         )
     }
 }

@@ -4,6 +4,7 @@ import TableProModels
 
 // Routes carry the row as the user saw it, so a form stays open when a pull deletes the record.
 enum SavedQueryListRoute: Hashable, Identifiable {
+    case view(SavedQuery)
     case edit(SavedQuery)
     case move(SavedQuery)
     case newFolder(parentId: UUID?)
@@ -20,6 +21,7 @@ struct SavedQueryListView: View {
     let connectionId: UUID
     @Binding var expandedFolderIds: Set<UUID>
     let onOpen: (String) -> Void
+    let onShowEditor: () -> Void
 
     @State private var searchText = ""
     @State private var route: SavedQueryListRoute?
@@ -38,29 +40,32 @@ struct SavedQueryListView: View {
             SavedQueryTreeLevel(
                 nodes: shown,
                 isExpanded: { folderExpansion($0, isSearching: isSearching) },
-                queryRow: { queryRow($0, canMove: hasFolders || $0.folderId != nil) },
-                folderLabel: { folderRow($0) }
+                queryRow: { queryRow($0, canMove: hasFolders || $0.folderId != nil).dimmedWhenDisabled() },
+                folderLabel: { folderRow($0).dimmedWhenDisabled() }
             )
         }
         .listStyle(.insetGrouped)
         .overlay {
             if outline.isEmpty {
-                ContentUnavailableView(
-                    "No Saved Queries",
-                    systemImage: "star",
-                    description: Text("Queries you save from the Query menu appear here.")
-                )
+                ContentUnavailableView {
+                    Label("No Saved Queries", systemImage: "star")
+                } description: {
+                    Text("In the query editor, choose More, then Save Query.")
+                } actions: {
+                    Button("Query Editor", action: onShowEditor)
+                        .mainActionButton()
+                }
             } else if shown.isEmpty {
                 ContentUnavailableView.search(text: searchText)
             }
         }
-        .searchable(text: $searchText, prompt: Text("Search Saved Queries"))
+        .navigatorSearch(text: $searchText, prompt: Text("Search Saved Queries"), isCovered: route != nil)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     route = .newFolder(parentId: nil)
                 } label: {
-                    Label("New Folder", systemImage: "folder.badge.plus")
+                    Label("New Folder…", systemImage: "folder.badge.plus")
                 }
                 .disabled(appState.savedQueries.status != .ready)
             }
@@ -71,7 +76,7 @@ struct SavedQueryListView: View {
             }
         }
         .confirmationDialog(
-            String(localized: "Delete Saved Query?"),
+            ConfirmationText.deleteTitle(queryPendingDeletion?.name ?? ""),
             isPresented: queryDeletionPresented,
             titleVisibility: .visible,
             presenting: queryPendingDeletion
@@ -79,11 +84,11 @@ struct SavedQueryListView: View {
             Button(String(localized: "Delete"), role: .destructive) {
                 delete(query)
             }
-        } message: { query in
-            Text(String(format: String(localized: "\"%@\" will be permanently deleted."), query.name))
+        } message: { _ in
+            Text(ConfirmationText.cannotBeUndone)
         }
         .confirmationDialog(
-            String(localized: "Delete Folder?"),
+            ConfirmationText.deleteTitle(folderPendingDeletion?.name ?? ""),
             isPresented: folderDeletionPresented,
             titleVisibility: .visible,
             presenting: folderPendingDeletion
@@ -91,11 +96,8 @@ struct SavedQueryListView: View {
             Button(String(localized: "Delete"), role: .destructive) {
                 delete(folder)
             }
-        } message: { folder in
-            Text(String(
-                format: String(localized: "The folder \"%@\" will be deleted. Items inside will be moved to the parent level."),
-                folder.name
-            ))
+        } message: { _ in
+            Text("Items in this folder move to the parent level.")
         }
         .savedQueryWriteFailureAlert($failure)
     }
@@ -107,6 +109,7 @@ struct SavedQueryListView: View {
             query: query,
             isRenaming: renamingQueryId == query.id,
             onOpen: { onOpen(query.query) },
+            onView: { route = .view(query) },
             onCommitRename: { commitRename(query, to: $0) },
             onCancelRename: { renamingQueryId = nil }
         )
@@ -145,6 +148,11 @@ struct SavedQueryListView: View {
             Label("Open in Editor", systemImage: "arrow.right.circle")
         }
         Button {
+            route = .view(query)
+        } label: {
+            Label("View Query", systemImage: "info.circle")
+        }
+        Button {
             ClipboardExporter.copyToClipboard(query.query)
         } label: {
             Label("Copy Query", systemImage: "doc.on.doc")
@@ -167,7 +175,7 @@ struct SavedQueryListView: View {
         Button(role: .destructive) {
             queryPendingDeletion = query
         } label: {
-            Label("Delete", systemImage: "trash")
+            Label("Delete…", systemImage: "trash")
         }
     }
 
@@ -206,7 +214,7 @@ struct SavedQueryListView: View {
         Button {
             route = .newFolder(parentId: folder.id)
         } label: {
-            Label("New Subfolder", systemImage: "folder.badge.plus")
+            Label("New Subfolder…", systemImage: "folder.badge.plus")
         }
         Divider()
         RenameButton()
@@ -220,13 +228,15 @@ struct SavedQueryListView: View {
         Button(role: .destructive) {
             folderPendingDeletion = folder
         } label: {
-            Label("Delete Folder", systemImage: "trash")
+            Label("Delete Folder…", systemImage: "trash")
         }
     }
 
     @ViewBuilder
     private func destination(_ target: SavedQueryListRoute) -> some View {
         switch target {
+        case .view(let query):
+            SavedQueryTextView(query: query)
         case .edit(let query):
             SavedQueryFormView(editing: query, connectionId: connectionId)
         case .move(let query):

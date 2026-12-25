@@ -99,6 +99,20 @@ internal enum CompareStatusStyle {
         }
     }
 
+    /// The tint of a number or a word, which needs more contrast than the symbols `tint(for:)` colors.
+    internal static func textTint(for kind: RowDiffKind) -> Color {
+        switch kind {
+        case .insert:
+            return Color(nsColor: NativeThemeColors.greenText)
+        case .update, .conflict:
+            return Color(nsColor: NativeThemeColors.orangeText)
+        case .delete:
+            return Color(nsColor: NativeThemeColors.redText)
+        case .identical:
+            return .secondary
+        }
+    }
+
     // MARK: - Changed lines
 
     /// The grid's own row tints, so a changed line reads like the same row in the grid under any theme.
@@ -155,9 +169,9 @@ internal enum CompareStatusStyle {
 
     // MARK: - Message tints
 
-    internal static let warning = Color.orange
-    internal static let error = Color.red
-    internal static let success = Color.green
+    internal static let warning = NoticeSeverity.warning.tint
+    internal static let error = NoticeSeverity.error.tint
+    internal static let success = NoticeSeverity.success.tint
 }
 
 private struct DiffLineForeground: ViewModifier {

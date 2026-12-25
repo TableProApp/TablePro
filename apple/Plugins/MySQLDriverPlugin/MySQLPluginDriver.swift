@@ -186,6 +186,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
     var supportsSchemas: Bool { flavor.isStarRocks }
     var supportsTransactions: Bool { !flavor.isStarRocks }
+    // The data dictionary keys a routine by schema, type and name, so function `calc` and procedure `calc` coexist.
+    var routinesShareOneNamespace: Bool { false }
     var requiresBackslashEscapingInLiterals: Bool { true }
 
     /// `NO_BACKSLASH_ESCAPES` from the status flags of the last reply the connection read. Databend reports no such
@@ -1483,10 +1485,20 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         return literalSpelling.respelled("ALTER TABLE \(quoteIdentifier(table)) ADD COLUMN \(definition)")
     }
 
-    func generateModifyColumnSQL(table: String, oldColumn: PluginColumnDefinition, newColumn: PluginColumnDefinition) -> String? {
+    func generateModifyColumnStatements(
+        table: String,
+        schema: String?,
+        oldColumn: PluginColumnDefinition,
+        newColumn: PluginColumnDefinition
+    ) -> [String]? {
         guard !flavor.isDatabend else {
-            return DatabendCatalog.modifyColumnSQL(table: table, oldColumn: oldColumn, newColumn: newColumn)
+            return DatabendCatalog.modifyColumnStatements(table: table, oldColumn: oldColumn, newColumn: newColumn)
         }
+        return generateModifyColumnSQL(table: table, oldColumn: oldColumn, newColumn: newColumn).map { [$0] }
+    }
+
+    func generateModifyColumnSQL(table: String, oldColumn: PluginColumnDefinition, newColumn: PluginColumnDefinition) -> String? {
+        guard !flavor.isDatabend else { return nil }
         let tableName = quoteIdentifier(table)
         let isMariaDB = flavor.isMariaDB
         let check = isMariaDB

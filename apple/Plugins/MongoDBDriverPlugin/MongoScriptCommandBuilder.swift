@@ -63,16 +63,18 @@ nonisolated enum MongoScriptCommandBuilder {
         filter: String,
         update: String,
         multi: Bool,
-        options: [String: Any],
+        options: String?,
         writeConcern: String?
     ) -> String {
         var fields = [
             "\"q\": \(filter)",
             "\"u\": \(update)",
             "\"multi\": \(multi)",
-            "\"upsert\": \(options["upsert"] as? Bool ?? false)"
+            "\"upsert\": \(isTrue("upsert", in: options))"
         ]
         appendPassThrough(&fields, options: options, keys: ["arrayFilters", "hint", "collation"])
+        // The server refuses a sort beside `multi`, where the order changes nothing.
+        if !multi { appendPassThrough(&fields, options: options, keys: ["sort"]) }
         return command(
             ["\"update\": \(MongoScriptJson.jsonString(collection))", "\"updates\": [{\(fields.joined(separator: ", "))}]"],
             writeConcern: writeConcern
@@ -83,7 +85,7 @@ nonisolated enum MongoScriptCommandBuilder {
         collection: String,
         filter: String,
         multi: Bool,
-        options: [String: Any],
+        options: String?,
         writeConcern: String?
     ) -> String {
         var fields = ["\"q\": \(filter)", "\"limit\": \(multi ? 0 : 1)"]
@@ -99,7 +101,7 @@ nonisolated enum MongoScriptCommandBuilder {
         filter: String,
         update: String?,
         remove: Bool,
-        options: [String: Any],
+        options: String?,
         writeConcern: String?
     ) -> String {
         var fields = [
@@ -111,10 +113,10 @@ nonisolated enum MongoScriptCommandBuilder {
         } else if let update {
             fields.append("\"update\": \(update)")
             fields.append("\"new\": \(returnsUpdatedDocument(options))")
-            fields.append("\"upsert\": \(options["upsert"] as? Bool ?? false)")
+            fields.append("\"upsert\": \(isTrue("upsert", in: options))")
         }
         appendPassThrough(&fields, options: options, keys: ["sort", "arrayFilters", "hint", "collation"])
-        if let projection = jsonText(options["projection"]) {
+        if let projection = options.flatMap({ presentMember(of: $0, key: "projection") }) {
             fields.append("\"fields\": \(projection)")
         }
         return command(fields, writeConcern: writeConcern)
@@ -205,6 +207,7 @@ nonisolated enum MongoScriptCommandBuilder {
             guard let body = MongoScriptJson.member(of: operation, key: name) else { continue }
             let filter = try requiredMember(of: body, key: "filter")
             let change = try requiredMember(of: body, key: name == "replaceOne" ? "replacement" : "update")
+            try checkUpdate(change, method: name)
             return BulkStatement(
                 kind: .update,
                 touchesMany: name == "updateMany",
@@ -213,7 +216,7 @@ nonisolated enum MongoScriptCommandBuilder {
                     filter: filter,
                     update: change,
                     multi: name == "updateMany",
-                    options: MongoScriptJson.options(body),
+                    options: body,
                     writeConcern: writeConcern
                 )
             )
@@ -228,12 +231,28 @@ nonisolated enum MongoScriptCommandBuilder {
                     collection: collection,
                     filter: filter,
                     multi: name == "deleteMany",
-                    options: MongoScriptJson.options(body),
+                    options: body,
                     writeConcern: writeConcern
                 )
             )
         }
         throw MongoScriptError(MongoScriptText.unsupportedBulkOperation(operation))
+    }
+
+    /// Refuses an update without operators and a replacement with them, as mongosh does: the server reads
+    /// `updateOne(filter, {name: "Ann"})` as a whole new document and erases every field it leaves out.
+    /// The legacy `update` takes either.
+    static func checkUpdate(_ change: String, method: String) throws {
+        let isPipeline = change.hasPrefix("[")
+        let hasOperators = isPipeline || MongoScriptJson.members(of: change).first?.key.hasPrefix("$") == true
+        switch method {
+        case "updateOne", "updateMany", "findOneAndUpdate":
+            guard hasOperators else { throw MongoScriptError(MongoScriptText.updateNeedsOperators(method)) }
+        case "replaceOne", "findOneAndReplace":
+            guard !hasOperators else { throw MongoScriptError(MongoScriptText.replacementTakesNoOperators(method)) }
+        default:
+            break
+        }
     }
 
     // MARK: - Helpers
@@ -272,11 +291,17 @@ nonisolated enum MongoScriptCommandBuilder {
         return String(number)
     }
 
-    private static func returnsUpdatedDocument(_ options: [String: Any]) -> Bool {
-        if let flag = options["returnNewDocument"] as? Bool { return flag }
-        if let document = options["returnDocument"] as? String { return document.lowercased() == "after" }
-        if let flag = options["new"] as? Bool { return flag }
-        return false
+    private static func returnsUpdatedDocument(_ options: String?) -> Bool {
+        guard let options else { return false }
+        if let flag = presentMember(of: options, key: "returnNewDocument") { return flag == "true" }
+        if let document = presentMember(of: options, key: "returnDocument").flatMap(MongoScriptJson.decodedString) {
+            return document.lowercased() == "after"
+        }
+        return isTrue("new", in: options)
+    }
+
+    private static func isTrue(_ key: String, in options: String?) -> Bool {
+        options.flatMap { presentMember(of: $0, key: key) } == "true"
     }
 
     private static func command(_ fields: [String], writeConcern: String?) -> String {
@@ -335,21 +360,13 @@ nonisolated enum MongoScriptCommandBuilder {
         return value
     }
 
-    private static func appendPassThrough(_ fields: inout [String], options: [String: Any], keys: [String]) {
+    /// Copied as the text the script wrote: rebuilt through a dictionary, the keys of a `sort` or a `hint`
+    /// change order, and the write lands on another document.
+    private static func appendPassThrough(_ fields: inout [String], options: String?, keys: [String]) {
+        guard let options else { return }
         for key in keys {
-            guard let text = jsonText(options[key]) else { continue }
+            guard let text = presentMember(of: options, key: key) else { continue }
             fields.append("\"\(key)\": \(text)")
         }
-    }
-
-    private static func jsonText(_ value: Any?) -> String? {
-        guard let value, !(value is NSNull) else { return nil }
-        if let flag = value as? Bool { return flag ? "true" : "false" }
-        if let number = value as? NSNumber { return number.stringValue }
-        if let text = value as? String { return MongoScriptJson.jsonString(text) }
-        guard JSONSerialization.isValidJSONObject(value),
-              let data = try? JSONSerialization.data(withJSONObject: value),
-              let text = String(data: data, encoding: .utf8) else { return nil }
-        return text
     }
 }

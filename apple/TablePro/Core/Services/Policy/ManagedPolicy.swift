@@ -111,6 +111,7 @@ internal struct ManagedPolicySnapshot: Equatable, Sendable {
     var usageDataAllowed: Bool?
     var pluginCatalogAllowed: Bool?
     var iCloudSyncAllowed: Bool?
+    var minimumSafeModeLevel: String?
 
     init(
         accountServerURL: String? = nil,
@@ -118,7 +119,8 @@ internal struct ManagedPolicySnapshot: Equatable, Sendable {
         personalSyncProvider: [String]? = nil,
         usageDataAllowed: Bool? = nil,
         pluginCatalogAllowed: Bool? = nil,
-        iCloudSyncAllowed: Bool? = nil
+        iCloudSyncAllowed: Bool? = nil,
+        minimumSafeModeLevel: String? = nil
     ) {
         self.accountServerURL = accountServerURL
         self.allowOtherAccountServers = allowOtherAccountServers
@@ -126,6 +128,7 @@ internal struct ManagedPolicySnapshot: Equatable, Sendable {
         self.usageDataAllowed = usageDataAllowed
         self.pluginCatalogAllowed = pluginCatalogAllowed
         self.iCloudSyncAllowed = iCloudSyncAllowed
+        self.minimumSafeModeLevel = minimumSafeModeLevel
     }
 
     init(reading policy: any ManagedPolicyReading) {
@@ -135,7 +138,8 @@ internal struct ManagedPolicySnapshot: Equatable, Sendable {
             personalSyncProvider: policy.strings(.personalSyncProvider),
             usageDataAllowed: policy.bool(.usageDataAllowed),
             pluginCatalogAllowed: policy.bool(.pluginCatalogAllowed),
-            iCloudSyncAllowed: policy.bool(.iCloudSyncAllowed)
+            iCloudSyncAllowed: policy.bool(.iCloudSyncAllowed),
+            minimumSafeModeLevel: policy.string(.minimumSafeModeLevel)
         )
     }
 

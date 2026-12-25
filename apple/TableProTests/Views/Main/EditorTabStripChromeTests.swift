@@ -137,8 +137,10 @@ struct EditorTabStripChromeTests {
         let gap = EditorTabStripLayout.slotSpacing
         #expect(tab.closeButton.frame.maxX + gap <= tab.titleField.frame.minX)
         #expect(tab.titleField.frame.minX - tab.closeButton.frame.maxX
-            == EditorTabStripLayout.slotSize + gap * 2)
+            == EditorTabStripLayout.slotSize + gap * 2 - EditorTabStripLayout.closeButtonOutset)
         #expect(tab.closeButton.frame.minX > EditorTabStripLayout.contentInset)
+        #expect(tab.closeButton.frame.width >= IconControlMetrics.minimumSide)
+        #expect(tab.closeButton.frame.height >= IconControlMetrics.minimumSide)
     }
 
     @Test("A tab with unsaved changes shows a dot where the close button goes, and the button under the pointer")
@@ -152,7 +154,8 @@ struct EditorTabStripChromeTests {
         #expect(!tab.pendingDot.isHidden)
         #expect(tab.closeButton.isHidden)
         #expect(clean.pendingDot.isHidden)
-        #expect(tab.pendingDot.frame == tab.closeButton.frame)
+        let outset = EditorTabStripLayout.closeButtonOutset
+        #expect(tab.pendingDot.frame == tab.closeButton.frame.insetBy(dx: outset, dy: outset))
 
         tab.isHovered = true
         #expect(tab.pendingDot.isHidden)
