@@ -294,6 +294,7 @@ internal extension MainSplitViewController {
             for: connection.id
         )
 
+        let credentials = workspace.linkCredentials.flatMap { $0.matches(connection) ? $0 : nil }
         Task { [weak self] in
             if let declined = await ConnectConsent.declined(for: connection) {
                 self?.finishAttempt(token, for: connection.id, outcome: .declined(declined))
@@ -303,12 +304,21 @@ internal extension MainSplitViewController {
                 await DatabaseManager.shared.cancelEnsureConnected(connection.id)
             }
             do {
-                try await DatabaseManager.shared.ensureConnected(connection, adoptsSSHProfileEdits: adoptsSSHProfileEdits)
+                try await DatabaseManager.shared.ensureConnected(
+                    connection,
+                    passwordOverride: credentials?.password,
+                    sshPasswordOverride: credentials?.sshPassword,
+                    adoptsSSHProfileEdits: adoptsSSHProfileEdits
+                )
                 self?.finishAttempt(token, for: connection.id, outcome: nil)
             } catch {
                 Self.connectionLogger.error(
                     "Connect failed for \(connection.id, privacy: .public): \(error.publicLogShape, privacy: .public)"
                 )
+                // Refused, so the next connect asks for one instead of sending it again.
+                if ConnectionFailureClassifier.isAuthenticationFailure(error) {
+                    self?.workspaces.workspace(for: connection.id)?.linkCredentials = nil
+                }
                 if let outcome = self?.signInOutcome(for: connection, error: error, token: token) {
                     self?.finishAttempt(token, for: connection.id, outcome: outcome)
                     return

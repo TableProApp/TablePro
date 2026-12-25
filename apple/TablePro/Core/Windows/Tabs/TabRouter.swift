@@ -235,13 +235,33 @@ internal final class TabRouter {
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
         WindowOpener.shared.closeWelcome()
 
-        try await DatabaseManager.shared.ensureConnected(
-            connection,
-            passwordOverride: passwordOverride,
-            sshPasswordOverride: sshPasswordOverride
+        try await connectWithLinkCredentials(
+            connection, password: passwordOverride, sshPassword: sshPasswordOverride
         )
 
         await applyContainerSwitch(connectionId: connectionId, database: database, schema: schema)
+    }
+
+    // Held by the workspace the window just opened, for the connects its pane starts after this one. A refused password
+    // is not kept.
+    internal func connectWithLinkCredentials(
+        _ connection: DatabaseConnection, password: String?, sshPassword: String?
+    ) async throws {
+        let workspace = (WindowManager.shared.window(for: connection.id)?.contentViewController as? MainSplitViewController)?
+            .workspaces.workspace(for: connection.id)
+        if let credentials = LinkCredentials(password: password, sshPassword: sshPassword, for: connection) {
+            workspace?.linkCredentials = credentials
+        }
+        do {
+            try await DatabaseManager.shared.ensureConnected(
+                connection, passwordOverride: password, sshPasswordOverride: sshPassword
+            )
+        } catch {
+            if ConnectionFailureClassifier.isAuthenticationFailure(error) {
+                workspace?.linkCredentials = nil
+            }
+            throw error
+        }
     }
 
     private func focusExistingTableTab(
@@ -346,10 +366,8 @@ internal final class TabRouter {
             AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
             WindowOpener.shared.closeWelcome()
             try await failuresShownInWindow(of: connection.id) {
-                try await DatabaseManager.shared.ensureConnected(
-                    connection,
-                    passwordOverride: passwordOverride,
-                    sshPasswordOverride: sshPasswordOverride
+                try await connectWithLinkCredentials(
+                    connection, password: passwordOverride, sshPassword: sshPasswordOverride
                 )
             }
         }
