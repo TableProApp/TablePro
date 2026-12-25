@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use crate::safe_mode_level::{SafeModeLevel, WriteGate};
 use crate::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
 use crate::sql_syntax::{SqlGrammar, StatementAccess, runs_while_planned, statement_access};
@@ -63,6 +65,16 @@ pub fn gate_sql(sql: &str, grammar: SqlGrammar, level: SafeModeLevel) -> RunGate
     gate
 }
 
+/// Where the first statement of `text` is, without its terminator. A plan is of
+/// one statement: a prefix goes before the first alone, and the server would run
+/// the ones after it. `None` when the text holds none.
+pub fn first_statement(text: &str, grammar: SqlGrammar) -> Option<Range<usize>> {
+    ScriptPlan::build(text, grammar, LexicalSettings::default_for(grammar))
+        .statements()
+        .first()
+        .map(|statement| statement.range.clone())
+}
+
 /// Judge an EXPLAIN request by what it actually runs. A prefix variant is judged
 /// as the text it sends, a driver variant that runs the statement as the
 /// statement, and one that only plans it reads unless the server runs part of
@@ -73,9 +85,11 @@ pub fn gate_explain(
     grammar: SqlGrammar,
     level: SafeModeLevel,
 ) -> RunGate {
-    match variant.map(|variant| (variant.step, variant.sql_prefix)) {
-        Some((ExplainStep::SqlPrefix, prefix)) => gate_sql(&format!("{prefix} {statement}"), grammar, level),
-        Some((ExplainStep::Driver { runs_statement: false }, _)) if !runs_while_planned(statement, grammar) => {
+    let Some(variant) = variant else {
+        return gate_sql(statement, grammar, level);
+    };
+    match variant.step {
+        ExplainStep::Driver { runs_statement: false } if !runs_while_planned(statement, grammar) => {
             let mut gate = RunGate::default();
             match level.gate(StatementAccess::Read) {
                 WriteGate::Run => {}
@@ -84,7 +98,7 @@ pub fn gate_explain(
             }
             gate
         }
-        _ => gate_sql(statement, grammar, level),
+        ExplainStep::SqlPrefix | ExplainStep::Driver { .. } => gate_sql(&variant.sent_text(statement), grammar, level),
     }
 }
 
@@ -102,6 +116,16 @@ fn sent_in_batches(sql: &str, grammar: SqlGrammar, plan: &ScriptPlan) -> bool {
 mod tests {
     use super::*;
     use crate::plan::ExplainPlanFormat;
+
+    #[test]
+    fn only_the_first_statement_is_explained() {
+        let first = |text| first_statement(text, SqlGrammar::PostgreSql).and_then(|range| text.get(range));
+
+        assert_eq!(first("SELECT 1; INSERT INTO t VALUES (1)"), Some("SELECT 1"));
+        assert_eq!(first("\n SELECT 1;; "), Some("SELECT 1"));
+        assert_eq!(first("SELECT ';' FROM t; DELETE FROM t"), Some("SELECT ';' FROM t"));
+        assert_eq!(first(" -- nothing here;\n ; "), None);
+    }
 
     #[test]
     fn explain_read_confirm_and_refuse() {

@@ -599,7 +599,9 @@ impl DatabaseSession {
     // What Safe Mode does to the plan `QueryEditor::explain` makes of `statement` with the engine's variant `variant_id`.
     pub fn gate_explain(&self, statement: String, variant_id: String) -> RunGate {
         let variant = crate::editor::explain_variant(&self.session.metadata().driver_id, &variant_id);
-        safe_mode_gate::gate_explain(&statement, variant, self.session.grammar(), self.session.safe_mode())
+        let grammar = self.session.grammar();
+        let statement = crate::editor::explained_text(&statement, variant, grammar);
+        safe_mode_gate::gate_explain(statement, variant, grammar, self.session.safe_mode())
     }
 
     // The batches Run All sends with `QueryEditor::run_script`, each judged by Safe Mode at the session's level now.
@@ -746,7 +748,7 @@ impl DatabaseSession {
         on_runtime(&self.tasks, async move {
             let editor = editor_in(&session, database, &cancel).await?;
             let engine = session.metadata().driver_id.clone();
-            Ok(Arc::new(QueryEditor::new(editor, tasks, engine)))
+            Ok(Arc::new(QueryEditor::new(editor, tasks, engine, session.grammar())))
         })
         .await
     }

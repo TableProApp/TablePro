@@ -2,7 +2,8 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tablepro_core::plan::ExplainVariant;
+use tablepro_core::plan::{self, ExplainStep, ExplainVariant};
+use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::{
     ByteLimit, CallOptions, DriverError, EditorSession, EditorSessionState, ResultSink, RowLimit, RunOptions,
     RunSummary, UnsupportedFeature, UserSql,
@@ -23,6 +24,7 @@ pub struct QueryEditor {
     tasks: Tasks,
     // The engine's id, whose EXPLAIN variants `explain` runs.
     engine: String,
+    grammar: SqlGrammar,
 }
 
 /// What one run may do. `None` takes the editor's defaults: 10,000 rows,
@@ -36,8 +38,13 @@ pub struct RunSettings {
 }
 
 impl QueryEditor {
-    pub(crate) fn new(editor: Arc<dyn EditorSession>, tasks: Tasks, engine: String) -> Self {
-        Self { editor, tasks, engine }
+    pub(crate) fn new(editor: Arc<dyn EditorSession>, tasks: Tasks, engine: String, grammar: SqlGrammar) -> Self {
+        Self {
+            editor,
+            tasks,
+            engine,
+            grammar,
+        }
     }
 
     fn start<Work, Running>(&self, settings: RunSettings, listener: Box<dyn RunListener>, work: Work) -> Arc<QueryRun>
@@ -80,6 +87,16 @@ pub(crate) fn explain_variant(engine: &str, id: &str) -> Option<&'static Explain
         .find(|variant| variant.id == id)
 }
 
+// The part of `text` a plan is of. A driver's own plan takes the whole batch.
+pub(crate) fn explained_text<'a>(text: &'a str, variant: Option<&ExplainVariant>, grammar: SqlGrammar) -> &'a str {
+    if !variant.is_some_and(|variant| variant.step == ExplainStep::SqlPrefix) {
+        return text;
+    }
+    plan::first_statement(text, grammar)
+        .and_then(|range| text.get(range))
+        .unwrap_or(text)
+}
+
 #[uniffi::export]
 impl QueryEditor {
     /// Starts `sql` and returns at once. `listener` hears when events
@@ -92,6 +109,7 @@ impl QueryEditor {
 
     // Returns at once, as `run` does. The plan's text comes as the run's result sets, which `parse_query_plan` reads
     // with the variant's format; a variant the engine does not offer fails the run with `unsupported.query_plan`.
+    // A variant with a prefix plans the first statement alone.
     pub fn explain(
         &self,
         variant_id: String,
@@ -100,6 +118,7 @@ impl QueryEditor {
         listener: Box<dyn RunListener>,
     ) -> Arc<QueryRun> {
         let variant = explain_variant(&self.engine, &variant_id);
+        let statement = explained_text(&statement, variant, self.grammar).to_owned();
         self.start(settings, listener, move |editor, options, sink| async move {
             match variant {
                 Some(variant) => {
@@ -175,5 +194,26 @@ impl std::fmt::Debug for QueryEditor {
         f.debug_struct("QueryEditor")
             .field("id", &self.editor.id())
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tablepro_core::plan::ExplainPlanFormat;
+
+    use super::*;
+
+    #[test]
+    fn a_prefix_explains_the_first_statement_and_a_driver_plan_takes_the_batch() {
+        let prefix = ExplainVariant::prefix("e", "EXPLAIN", "EXPLAIN", ExplainPlanFormat::PLAIN_TEXT);
+        let driver = ExplainVariant::driver("p", "Estimated", ExplainPlanFormat::PLAIN_TEXT, false);
+        let script = "SELECT 1; INSERT INTO t VALUES (1)";
+
+        assert_eq!(
+            explained_text(script, Some(&prefix), SqlGrammar::PostgreSql),
+            "SELECT 1"
+        );
+        assert_eq!(explained_text(script, Some(&driver), SqlGrammar::MsSql), script);
+        assert_eq!(explained_text(script, None, SqlGrammar::PostgreSql), script);
     }
 }

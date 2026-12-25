@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio_util::sync::CancellationToken;
 
 use tablepro_core::column::{ColumnType, ResultColumn};
+use tablepro_core::plan::{ExplainPlanFormat, ExplainVariant};
 use tablepro_core::script_run::{
     AfterRun, BatchReporter, RUN_ROW_LIMIT, ReportFlow, RunBatch, ScriptBatchReport, ScriptEntry, ScriptResultStore,
     ScriptRun, run_batches,
@@ -18,7 +19,8 @@ use tablepro_core::sql_syntax::script::text_offsets::CharCounter;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan};
 use tablepro_core::value::Value;
 use tablepro_core::{
-    ByteLimit, DriverError, EditorSession, LossPhase, ResultBatch, ResultEvent, RowLimit, TransactionState, Truncation,
+    ByteLimit, DriverError, EditorSession, LossPhase, ResultBatch, ResultEvent, RowLimit, ServerDiagnostics,
+    TransactionState, Truncation,
 };
 use tablepro_test_support::{FakeEditorSession, FakeRun, Replies};
 
@@ -131,6 +133,7 @@ fn script(text: &str, grammar: SqlGrammar) -> ScriptRun {
         row_limit: RowLimit::EDITOR_DEFAULT,
         run_row_limit: RUN_ROW_LIMIT,
         byte_limit: ByteLimit::EDITOR_DEFAULT,
+        explain: None,
     }
 }
 
@@ -165,6 +168,51 @@ async fn pg_script_sends_one_statement_per_run() {
 
     assert_eq!(texts(&editor), ["SELECT 1", "SELECT 2", "SELECT 3"]);
     assert_eq!(log.entries.len(), 3);
+}
+
+const EXPLAIN: ExplainVariant = ExplainVariant::prefix("explain", "EXPLAIN", "EXPLAIN", ExplainPlanFormat::PLAIN_TEXT);
+
+fn refused_at(position: u32) -> Replies<FakeRun> {
+    let mut diagnostics = ServerDiagnostics::new(None, "relation \"boom\" does not exist");
+    diagnostics.position = Some(position);
+    let mut runs = Replies::default();
+    runs.always(FakeRun::failed(DriverError::Server(Box::new(diagnostics))));
+    runs
+}
+
+async fn explain_after_two_chars(runs: Replies<FakeRun>) -> (Vec<String>, Vec<ScriptEntry>) {
+    let editor = Arc::new(FakeEditorSession::new(runs));
+    let mut spec = script("  SELECT * FROM boom", SqlGrammar::PostgreSql);
+    spec.explain = Some(&EXPLAIN);
+    let (log, _) = run(&editor, &spec, &CancellationToken::new()).await;
+    (texts(&editor), log.entries)
+}
+
+#[tokio::test]
+async fn an_explained_batch_asks_for_the_plan_and_finds_its_error_in_the_buffer() {
+    let (sent, entries) = explain_after_two_chars(refused_at(23)).await;
+
+    assert_eq!(sent, ["EXPLAIN SELECT * FROM boom"]);
+    assert!(
+        matches!(
+            entries[..],
+            [ScriptEntry::Failed {
+                error_char: Some(16),
+                ..
+            }]
+        ),
+        "{entries:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_error_in_the_words_before_an_explained_statement_is_nowhere_in_the_buffer() {
+    let (_, entries) = explain_after_two_chars(refused_at(3)).await;
+
+    assert!(
+        matches!(entries[..], [ScriptEntry::Failed { error_char: None, .. }]),
+        "{entries:?}"
+    );
 }
 
 #[tokio::test]

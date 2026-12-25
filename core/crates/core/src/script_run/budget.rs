@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use crate::byte_limit::ByteLimit;
+use crate::plan::ExplainVariant;
 use crate::row_limit::RowLimit;
 use crate::sql_syntax::script::BatchErrorPolicy;
 
@@ -26,6 +27,9 @@ pub struct ScriptRun {
     pub row_limit: RowLimit,
     pub run_row_limit: u64,
     pub byte_limit: ByteLimit,
+    /// Ask for the plan of each batch this way instead of running it. The
+    /// plan's text comes as the batch's result sets.
+    pub explain: Option<&'static ExplainVariant>,
 }
 
 /// The rows a batch may still keep under its run's limit.
