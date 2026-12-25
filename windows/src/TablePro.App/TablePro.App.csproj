@@ -33,6 +33,7 @@
   </PropertyGroup>
 
   <!-- PostHog's public project key, which only the release workflow passes; without it the app sends no usage data. -->
+  <PropertyGroup><PostHogProjectKey>phc_not_a_real_key</PostHogProjectKey></PropertyGroup>
   <ItemGroup Condition="'$(PostHogProjectKey)' != ''">
     <AssemblyMetadata Include="PostHogProjectKey" Value="$(PostHogProjectKey)" />
   </ItemGroup>
