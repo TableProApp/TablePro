@@ -19,6 +19,10 @@ public protocol ConnectionPrompter: Sendable {
     // One answer per prompt, in order, or nil when the user declined.
     @MainActor
     func answer(_ challenge: KeyboardInteractiveChallenge) async -> [String]?
+
+    // The key of an encrypted database file, or nil when nobody gave one. `reason` is why the file did not open.
+    @MainActor
+    func encryptionKey(forFile fileName: String, reason: String) async -> String?
 }
 
 public extension ConnectionPrompter {
@@ -26,6 +30,11 @@ public extension ConnectionPrompter {
 
     @MainActor
     func answer(_ challenge: KeyboardInteractiveChallenge) async -> [String]? {
+        nil
+    }
+
+    @MainActor
+    func encryptionKey(forFile fileName: String, reason: String) async -> String? {
         nil
     }
 }

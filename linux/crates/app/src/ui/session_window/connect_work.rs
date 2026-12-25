@@ -152,7 +152,6 @@ fn connect_intent(
         }
         .boxed();
     };
-    let asked_to_keep = pending_save.secrets.len();
     let secrets = context.secrets.clone();
     let writes = StoreConnectionWrites::new(
         state.services.storage.connections().clone(),
@@ -170,11 +169,11 @@ fn connect_intent(
         )
         .await;
         match saving {
-            Ok((pending, report)) => Ok(Connected {
-                pending,
-                secrets: SecretSaveOutcome::of_connection(asked_to_keep, &report.secret_failures),
-                session_only: report.secret_failures.iter().map(|(kind, _)| *kind).collect(),
-                saved: Some(report.saved),
+            Ok(login) => Ok(Connected {
+                pending: login.pending,
+                secrets: SecretSaveOutcome::of_connection(login.asked_to_keep, &login.report.secret_failures),
+                session_only: login.report.secret_failures.iter().map(|(kind, _)| *kind).collect(),
+                saved: Some(login.report.saved),
             }),
             Err(connect_flow::SubmitError::Connect(error)) => Err(attempt_error(&error, server_name_shown)),
             Err(connect_flow::SubmitError::Save(error)) => Err(AttemptError::Failed(ConnectFailure {

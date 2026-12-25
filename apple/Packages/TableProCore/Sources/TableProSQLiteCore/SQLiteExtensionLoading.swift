@@ -1,4 +1,4 @@
-// The SDK's SQLite has no extension loader, and iOS may not run code it did not ship with (App Store Review 2.5.2).
+// The iOS app's SQLite is built with no extension loader: iOS may not run code it did not ship with (App Store Review 2.5.2).
 #if os(macOS)
 import CSQLite
 

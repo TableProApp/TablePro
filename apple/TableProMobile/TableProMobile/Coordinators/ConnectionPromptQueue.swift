@@ -78,6 +78,17 @@ final class ConnectionPromptQueue: ConnectionPrompter {
         return typedValues.removeValue(forKey: prompt.id) ?? Array(repeating: "", count: prompt.fields.count)
     }
 
+    func encryptionKey(forFile fileName: String, reason: String) async -> String? {
+        let prompt = ConnectionPrompt(
+            title: String(format: String(localized: "Encryption Key for “%@”"), fileName),
+            message: reason + "\n\n" + String(localized: "TablePro keeps the key in the Keychain with this connection."),
+            confirmTitle: String(localized: "Open"),
+            fields: [ConnectionPrompt.Field(label: String(localized: "Encryption Key"), isSecure: true, isCode: false)]
+        )
+        guard await ask(prompt) else { return nil }
+        return typedValues.removeValue(forKey: prompt.id)?.first ?? ""
+    }
+
     func ask(_ prompt: ConnectionPrompt) async -> Bool {
         guard prompt.style != .notice else {
             Self.logger.error("A notice cannot be asked as a question")
