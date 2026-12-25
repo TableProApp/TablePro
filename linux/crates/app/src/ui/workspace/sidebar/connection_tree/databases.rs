@@ -27,7 +27,10 @@ pub(super) struct DatabaseBranch {
     others: HashMap<String, TreeNode>,
     /// The active one, then the others in their order.
     pub(super) store: gio::ListStore,
-    /// Those the search names, over `store` only while there is a search.
+    /// The same, for the search. A row the tree makes again is taken out
+    /// of `store`, which would take the keyboard off the search's row.
+    searched: gio::ListStore,
+    /// Those the search names, over `searched` only while there is a search.
     pub(super) named: gtk::FilterListModel,
     /// Those the window is still opening.
     opening: HashSet<String>,
@@ -40,11 +43,14 @@ impl DatabaseBranch {
         active.set_open(true);
         let store = gio::ListStore::new::<TreeNode>();
         store.append(&active);
+        let searched = gio::ListStore::new::<TreeNode>();
+        searched.append(&active);
         Self {
             active,
             others: HashMap::new(),
-            named: gtk::FilterListModel::new(searching.then(|| store.clone()), Some(matches.clone())),
+            named: gtk::FilterListModel::new(searching.then(|| searched.clone()), Some(matches.clone())),
             store,
+            searched,
             opening: HashSet::new(),
         }
     }
@@ -111,15 +117,15 @@ impl TreeInner {
 
     /// Look through every connection's databases, or none.
     pub(super) fn search_databases(&self, searching: bool) {
-        let searched: Vec<(gtk::FilterListModel, gio::ListStore)> = self
+        let lists: Vec<(gtk::FilterListModel, gio::ListStore)> = self
             .branches
             .borrow()
             .values()
             .filter_map(|branch| branch.databases.as_ref())
-            .map(|databases| (databases.named.clone(), databases.store.clone()))
+            .map(|databases| (databases.named.clone(), databases.searched.clone()))
             .collect();
-        for (named, store) in searched {
-            named.set_model(searching.then_some(&store));
+        for (named, searched) in lists {
+            named.set_model(searching.then_some(&searched));
         }
     }
 
@@ -157,7 +163,7 @@ impl TreeInner {
             .map(|database| database.name.clone())
             .or_else(|| view.own_database());
         let show_system = self.settings.show_system_databases();
-        let (store, active, others) = {
+        let (store, searched, active, others) = {
             let mut branches = self.branches.borrow_mut();
             let Some(databases) = branches
                 .get_mut(&connection)
@@ -182,7 +188,12 @@ impl TreeInner {
                         (key, node, database.is_system)
                     })
                     .collect();
-            (databases.store.clone(), databases.active.clone(), others)
+            (
+                databases.store.clone(),
+                databases.searched.clone(),
+                databases.active.clone(),
+                others,
+            )
         };
         // Translators: the database a connection opened, until the server says which one it is.
         let title = own.unwrap_or_else(|| crate::i18n::gettext("Default Database"));
@@ -207,5 +218,6 @@ impl TreeInner {
             desired.push(node);
         }
         store_sync::sync(&store, &desired);
+        store_sync::sync(&searched, &desired);
     }
 }

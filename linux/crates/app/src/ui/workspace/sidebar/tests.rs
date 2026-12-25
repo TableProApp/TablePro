@@ -2270,24 +2270,29 @@ fn a_read_only_connection_refuses_writes_from_a_stale_menu() {
     assert!(events.take().is_empty());
 }
 
+/// Whether the keyboard is on the row named `name` of either list: its
+/// expander in the tree, the list's own row in what the search finds.
+fn keyboard_is_on(shown: &Shown, name: &str) -> bool {
+    gtk::prelude::GtkWindowExt::focus(&shown.window)
+        .filter(|focus| focus.is_ancestor(&shown.pane().list_view))
+        .and_then(|focus| match focus.downcast::<gtk::TreeExpander>() {
+            Ok(expander) => expander.child(),
+            Err(row) => row.first_child(),
+        })
+        .and_downcast::<TreeRow>()
+        .and_then(|row| row.imp().item.upgrade()?.item())
+        .and_then(|item| item_title(&item))
+        .as_deref()
+        == Some(name)
+}
+
 /// The scroll marks the row the list focuses next; the grab carries the
-/// focus to its expander.
+/// focus to it.
 fn focus_row(shown: &Shown, name: &str) {
     let list_view = shown.pane().list_view.clone();
     list_view.scroll_to(shown.position(name), gtk::ListScrollFlags::FOCUS, None);
     list_view.grab_focus();
-    wait_until(WAIT, || {
-        let focused = gtk::prelude::GtkWindowExt::focus(&shown.window);
-        focused.is_some_and(|widget| {
-            widget
-                .downcast_ref::<gtk::TreeExpander>()
-                .and_then(|expander| expander.list_row())
-                .and_then(|row| item_title(row.upcast_ref()))
-                .as_deref()
-                == Some(name)
-        })
-    })
-    .expect("the row's expander focused");
+    wait_until(WAIT, || keyboard_is_on(shown, name)).expect("the row focused");
 }
 
 #[gtk4::test]
@@ -2361,6 +2366,8 @@ fn the_keyboard_focus_is_on_the_rows_expander() {
 
     focus_row(&shown, "Work");
 
+    let focus = gtk::prelude::GtkWindowExt::focus(&shown.window).expect("the focus");
+    assert!(focus.is::<gtk::TreeExpander>(), "the focus is on {focus:?}");
     let item = shown.row_widget("Work").imp().item.upgrade().expect("the row's item");
     assert!(!item.is_focusable(), "the row takes the focus the expander's keys need");
 }
@@ -3219,15 +3226,6 @@ fn the_servers_list_landing_late_keeps_what_was_folded_and_selected() {
     assert_eq!(shown.rows(), ["Alpha", "app", "billing"], "a new list opened the row");
 }
 
-fn keyboard_is_on(shown: &Shown, name: &str) -> bool {
-    gtk::prelude::GtkWindowExt::focus(&shown.window)
-        .and_downcast::<gtk::TreeExpander>()
-        .and_then(|expander| expander.list_row())
-        .and_then(|row| item_title(row.upcast_ref()))
-        .as_deref()
-        == Some(name)
-}
-
 #[gtk4::test]
 fn the_keyboard_stays_on_a_database_as_it_opens_and_closes() {
     let alpha = connection("Alpha", None);
@@ -3243,6 +3241,41 @@ fn the_keyboard_stays_on_a_database_as_it_opens_and_closes() {
 
     shown.tree.remove_session(&analytics);
     wait_until(WAIT, || keyboard_is_on(&shown, "analytics")).expect("the keyboard on the database that closed");
+}
+
+/// The tree makes the database's row again as it opens. The search's list
+/// keeps its own, or the next Enter would act on another row.
+#[gtk4::test]
+fn the_keyboard_stays_on_a_database_the_search_found_as_it_opens_and_closes() {
+    let alpha = connection("Alpha", None);
+    let shown = Shown::new(std::slice::from_ref(&alpha));
+    let view = one_database(&["orders"]);
+    view.set_databases(Arc::from([
+        database("app", true, false),
+        database("sales_eu", false, false),
+        database("sales_us", false, false),
+    ]));
+    shown.open(&alpha, &view);
+    let sales = beside(&alpha, "sales_us");
+    shown.search("sales");
+    wait_until(WAIT, || shown.rows() == ["sales_eu", "sales_us"]).expect("the databases found");
+    wait_until(WAIT, || shown.pane().list_view.height() > 0).expect("the list laid out");
+    focus_row(&shown, "sales_us");
+
+    shown.join(&sales, &one_database(&["events"]));
+    drain_main_context();
+    assert_eq!(shown.rows(), ["sales_eu", "sales_us"]);
+    assert!(
+        keyboard_is_on(&shown, "sales_us"),
+        "the keyboard left the database that opened"
+    );
+
+    shown.tree.remove_session(&sales);
+    drain_main_context();
+    assert!(
+        keyboard_is_on(&shown, "sales_us"),
+        "the keyboard left the database that closed"
+    );
 }
 
 /// GtkTreeExpander opens a folded row a drag stays over, so a closed
