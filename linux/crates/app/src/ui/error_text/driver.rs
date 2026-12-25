@@ -332,7 +332,7 @@ fn file_message(error: &DriverError) -> String {
             &[("path", &path.display().to_string())],
         ),
         DriverError::FileKeyRequired { path } => crate::i18n::gettext_f(
-            "{path} is encrypted and opens only with its encryption key.",
+            "{path} is encrypted or damaged. An encrypted file opens only with its encryption key.",
             &[("path", &path.display().to_string())],
         ),
         DriverError::FileKeyRefused { path } => crate::i18n::gettext_f(
