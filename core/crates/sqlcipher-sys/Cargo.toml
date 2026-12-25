@@ -1,0 +1,42 @@
+[package]
+name = "sqlcipher-sys"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+links = "sqlcipher"
+
+# The Apple apps link their own SQLite, so there this crate is empty and links nothing. The feature
+# compiles it there too, for the tests: a core that ships in an Apple app never turns it on.
+[features]
+on-apple = ["libsqlite3-sys/in_gecko"]
+
+[dependencies]
+aws-lc-rs.workspace = true
+libsqlite3-sys.workspace = true
+# Only build.rs reads it. It is here too because the license tools list what a binary links and skip
+# build dependencies, and a binary does hold this code.
+sqlcipher-src = "=422.0.0"
+
+# in_gecko is the switch that makes libsqlite3-sys link nothing and leave SQLite to the build around
+# it, so every crate that calls through it reaches the one copy compiled here (core ADR 0150).
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
+libsqlite3-sys = { workspace = true, features = ["in_gecko"] }
+
+[build-dependencies]
+cc = "1.4.6"
+# The amalgamation as SQLCipher's own release generates it; a test holds its SHA-256. Exact, so a new
+# SQLCipher comes in as its own change.
+sqlcipher-src = "=422.0.0"
+
+[dev-dependencies]
+hex.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
+
+# In [dependencies] for the license tools, as said there.
+[package.metadata.cargo-shear]
+ignored = ["sqlcipher-src"]

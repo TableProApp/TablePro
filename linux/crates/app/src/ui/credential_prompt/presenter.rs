@@ -208,6 +208,57 @@ mod tests {
         settings.set_gtk_enable_animations(animations);
     }
 
+    /// A refused key asks its next question while the answered dialog is
+    /// still leaving the screen.
+    #[gtk4::test]
+    fn a_question_asked_right_after_an_answer_shows_with_animations_on_or_off() {
+        use secrecy::ExposeSecret;
+
+        adw::init().expect("libadwaita initialises under the test backend");
+        let settings = gtk4::Settings::default().expect("the default settings");
+        let animations = settings.is_gtk_enable_animations();
+        for enabled in [true, false] {
+            settings.set_gtk_enable_animations(enabled);
+            let window = adw::Window::new();
+            window.present();
+            let (prompter, queue) = GtkCredentialPrompter::new();
+            let presenter = CredentialPromptPresenter::start(queue, &window);
+            let answers = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            let sink = answers.clone();
+            glib::spawn_future_local(async move {
+                for target in ["first", "second"] {
+                    if let PromptReply::Submitted { values, .. } = prompter.prompt(prompt(target)).await {
+                        sink.borrow_mut().push(values[0].expose_secret().to_owned());
+                    }
+                }
+            });
+
+            for target in ["first", "second"] {
+                let in_front = || {
+                    crate::workspace::visible_alert(&window)
+                        .filter(|alert| alert.is_mapped() && alert.body().contains(target))
+                };
+                crate::test_support::wait_until(Duration::from_secs(5), || in_front().is_some())
+                    .unwrap_or_else(|_| panic!("the {target} question is not in front with animations {enabled}"));
+                let alert = in_front().expect("the question");
+                crate::test_support::descendants(&alert.extra_child().expect("the prompt's rows"))
+                    .into_iter()
+                    .find_map(|widget| widget.downcast::<adw::PasswordEntryRow>().ok())
+                    .expect("the password row")
+                    .set_text(target);
+                assert!(crate::workspace::answer(&window, super::super::prompt_form::ACCEPT));
+            }
+
+            crate::test_support::wait_until(Duration::from_secs(5), || answers.borrow().len() == 2)
+                .expect("both answers");
+            assert_eq!(*answers.borrow(), ["first", "second"]);
+            presenter.abort();
+            window.close();
+            crate::test_support::drain_main_context();
+        }
+        settings.set_gtk_enable_animations(animations);
+    }
+
     #[gtk4::test]
     fn a_prompt_whose_dialog_is_forced_shut_is_cancelled() {
         adw::init().expect("libadwaita initialises under the test backend");

@@ -16,6 +16,7 @@ members = [
     "core/crates/process",
     "core/crates/records",
     "core/crates/session",
+    "core/crates/sqlcipher-sys",
     "core/crates/ssh",
     "core/crates/storage",
     "core/crates/sync",
@@ -76,6 +77,7 @@ tablepro-sync-testing = { path = "core/crates/sync/testing" }
 tablepro-terminal = { path = "core/crates/terminal" }
 tablepro-test-fixtures = { path = "core/crates/test-fixtures" }
 tablepro-test-support = { path = "core/crates/test-support" }
+sqlcipher-sys = { path = "core/crates/sqlcipher-sys" }
 async-trait = "0.1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
@@ -295,6 +297,10 @@ debug = false
 [profile.dev.package.libduckdb-sys]
 opt-level = 2
 debug = false
+
+# Its key derivation runs hundreds of thousands of rounds at each open.
+[profile.dev.package.sqlcipher-sys]
+opt-level = 2
 
 # Left unset, a build script's dependency takes the profile of a normal
 # one it matches, and the tests add such a match (xattr, through

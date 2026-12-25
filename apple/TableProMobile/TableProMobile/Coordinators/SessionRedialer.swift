@@ -160,6 +160,14 @@ final class SharedDialPrompter: ConnectionPrompter {
         return nil
     }
 
+    func encryptionKey(forFile fileName: String, reason: String) async -> String? {
+        while let asker = askers.first(where: { !$0.prompter.hasNoScreen }) {
+            if let key = await asker.prompter.encryptionKey(forFile: fileName, reason: reason) { return key }
+            guard passedOn(by: asker) else { return nil }
+        }
+        return nil
+    }
+
     // A window whose screen closed answers no before it leaves the dial, and that no is nobody's answer. It stays
     // listed, so it is asked again once a screen shows its queue.
     private func passedOn(by asker: (id: ObjectIdentifier?, prompter: ConnectionPromptQueue)) -> Bool {

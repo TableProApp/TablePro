@@ -49,6 +49,7 @@ License:        %{shrink:
     (Apache-2.0 OR ISC OR MIT-0) AND
     (Apache-2.0 OR MIT) AND
     (Apache-2.0 OR MIT OR Zlib) AND
+    blessing AND
     BSD-2-Clause AND
     (BSD-2-Clause OR BSL-1.0) AND
     BSD-3-Clause AND
@@ -86,10 +87,6 @@ BuildRequires:  pkgconfig(gio-2.0) >= 2.88
 BuildRequires:  pkgconfig(gtk4) >= 4.22
 BuildRequires:  pkgconfig(libadwaita-1) >= 1.9
 BuildRequires:  pkgconfig(gtksourceview-5) >= 5.18
-# The SQLite driver and the query history link the system library
-# (sqlx's sqlite-unbundled) rather than a copy in the binary, so SQLite
-# security fixes arrive through Fedora's sqlite package.
-BuildRequires:  pkgconfig(sqlite3) >= 3.46
 BuildRequires:  pkgconfig(mit-krb5-gssapi)
 # glycin, which decodes a value's picture in a sandbox.
 BuildRequires:  pkgconfig(libseccomp)
@@ -131,7 +128,9 @@ Suggests:       krb5-workstation
 
 # Fedora asks for a bundled() Provides for each library built from a copy
 # the package carries: DuckDB and AWS-LC have no Fedora package, and the
-# duckdb and aws-lc-sys crates build only their own copies.
+# duckdb and aws-lc-sys crates build only their own copies. SQLCipher
+# is built on that AWS-LC, and Fedora's sqlcipher package is older than
+# the version the app needs (core ADR 0150).
 # build-aux/update-third-party-licenses.sh writes these from build-aux/about/bundled.
 Provides:       bundled(aws-lc) = 5.7.0
 Provides:       bundled(jitterentropy) = 3.6.3
@@ -164,6 +163,8 @@ Provides:       bundled(vergesort)
 Provides:       bundled(yyjson) = 0.9.0
 Provides:       bundled(zstd) = 1.5.6
 Provides:       bundled(nanoarrow)
+Provides:       bundled(sqlcipher) = 4.22.0
+Provides:       bundled(sqlite) = 3.55.0
 # build-aux/update-third-party-licenses.sh writes these from the workspace crates in build-aux/about/bundled.
 %if %{with terminal}
 Provides:       bundled(libghostty-vt) = 1.1.0

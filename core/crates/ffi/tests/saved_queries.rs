@@ -360,6 +360,7 @@ async fn a_pinned_run_comes_first_and_an_export_writes_the_runs_asked_for() {
                 driver_id: None,
                 read_only: false,
                 create: true,
+                key: None,
             },
             None,
         )

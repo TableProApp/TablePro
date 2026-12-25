@@ -201,6 +201,28 @@ path = "LICENSE-MIT"
 license = "MIT"
 checksum = "5abbdd842310c8f1650fcde3a5a51a3e09412b9e5a6eea87519e0db9e32b339d"
 
+# SQLCipher's one source file, which sqlcipher-sys compiles: SQLite, which its authors put in the
+# public domain with a blessing, and Zetetic's code in it. The crate also packs LibTomCrypt, which is
+# not compiled.
+[sqlcipher-src]
+accepted = ["MIT", "BSD-3-Clause", "blessing"]
+[sqlcipher-src.clarify]
+license = "MIT AND BSD-3-Clause AND blessing"
+[[sqlcipher-src.clarify.files]]
+path = "LICENSE"
+license = "MIT"
+checksum = "413f82e0f4f8191a8624a7b7b2c9809466f7f3d930ad52a74ad29f2dd907881d"
+[[sqlcipher-src.clarify.files]]
+path = "sqlcipher/LICENSE-sqlcipher"
+license = "BSD-3-Clause"
+checksum = "2a2826f6acf46fa650730cf42cbb22a642be33a7ef119c9c4f4bf6daf3bef48e"
+[[sqlcipher-src.clarify.files]]
+path = "sqlcipher/sqlite3.h"
+license = "blessing"
+start = "The author disclaims copyright to this source code."
+end = "never taking more than you give."
+checksum = "1e60ef821477b022d622792e3493f65a54d0b638fea612ff8fb3f9d8802f4966"
+
 # The crate packages no license file; the repository root holds it.
 [duckdb.clarify]
 license = "MIT"

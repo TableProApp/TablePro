@@ -117,7 +117,7 @@ targets:
         excludes:
           - Info.plist
           - CDuckDB/**
-      # The SQLite plugin driver runs whole behind PluginBackedDriver on the SDK's SQLite. The agent that runs SQLite on an
+      # The SQLite plugin driver runs whole behind PluginBackedDriver on SQLCipher.xcframework. The agent that runs SQLite on an
       # SSH server stays on the Mac.
       - path: ../Plugins/SQLiteDriverPlugin
         excludes:
@@ -335,6 +335,8 @@ targets:
         embed: false
       - framework: ../Libs/ios/OpenSSL-SSL.xcframework
         embed: false
+      - framework: ../Libs/ios/SQLCipher.xcframework
+        embed: false
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -362,6 +364,9 @@ targets:
           - -liconv
           - -lc++
           - -lresolv
+          # TableProFFI asks for the system's SQLite. Loading the whole archive settles every sqlite3_ call on SQLCipher
+          # instead, since two copies in one process break each other's locks (core ADR 0010).
+          - -force_load $(BUILT_PRODUCTS_DIR)/libsqlcipher.a
         PRODUCT_BUNDLE_IDENTIFIER: com.TablePro.TableProMobile
         PRODUCT_NAME: $(TARGET_NAME)
         SWIFT_APPROACHABLE_CONCURRENCY: YES

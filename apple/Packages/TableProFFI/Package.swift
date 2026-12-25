@@ -27,7 +27,8 @@ let package = Package(
                 .linkedFramework("Security"),
                 .linkedFramework("SystemConfiguration"),
                 .linkedLibrary("iconv"),
-                // The system's SQLite, the one the app links (core/crates/storage/Cargo.toml).
+                // The system's SQLite, the one the Mac app links (core/crates/storage/Cargo.toml). The iOS app force-loads
+                // its own, which answers first (TableProMobile/project.yml).
                 .linkedLibrary("sqlite3")
             ]
         ),

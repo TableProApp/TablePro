@@ -3,7 +3,8 @@
 //! another file, and `VACUUM INTO` writes a copy of the database through
 //! an attach of its own; a pragma such as `foreign_keys` or
 //! `hard_heap_limit` changes the connection or the process, and SQLite
-//! applies it while compiling, so `EXPLAIN PRAGMA` does too.
+//! applies it while compiling, so `EXPLAIN PRAGMA` does too. The key of an
+//! encrypted file is a pragma of that kind.
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 
@@ -97,12 +98,13 @@ pub(crate) async fn refuse_more_than_one(connection: &mut SqlxConnection, sql: &
     Ok(())
 }
 
-/// SQLite's authorizer: no ATTACH, and a pragma only when it reports.
+/// SQLite's authorizer: no ATTACH, a pragma only when it reports, and not
+/// the function that fills another database from inside a SELECT.
 unsafe extern "C" fn authorize(
     _data: *mut c_void,
     action: c_int,
     first: *const c_char,
-    _second: *const c_char,
+    second: *const c_char,
     _database: *const c_char,
     _trigger: *const c_char,
 ) -> c_int {
@@ -116,6 +118,14 @@ unsafe extern "C" fn authorize(
             match name.to_str().is_ok_and(sqlite_pragma_reports) {
                 true => libsqlite3_sys::SQLITE_OK,
                 false => libsqlite3_sys::SQLITE_DENY,
+            }
+        }
+        libsqlite3_sys::SQLITE_FUNCTION if !second.is_null() => {
+            // SAFETY: as above, for the function's name.
+            let name = unsafe { CStr::from_ptr(second) };
+            match name.to_bytes().eq_ignore_ascii_case(b"sqlcipher_export") {
+                true => libsqlite3_sys::SQLITE_DENY,
+                false => libsqlite3_sys::SQLITE_OK,
             }
         }
         _ => libsqlite3_sys::SQLITE_OK,

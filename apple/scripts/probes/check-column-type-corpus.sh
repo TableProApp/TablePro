@@ -115,7 +115,7 @@ case "$ENGINE" in
         ;;
     sqlite)
         FOLDER=SQLiteDriverPlugin CLASS=SQLitePlugin
-        LINK="$ROOT/Libs/libsqlite3_vendored.a"
+        LINK="$ROOT/Libs/libsqlite3_vendored.a -framework Security"
         ;;
     *)
         echo "usage: $0 <postgresql|mysql|mariadb|clickhouse|duckdb|mssql|oracle|sqlite> [--only <type>] [--keep]" >&2

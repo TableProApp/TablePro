@@ -37,6 +37,9 @@ const CASES: &[(SqlGrammar, &[&str], &str)] = &[
             "PRAGMA key = 'x'",
             "PRAGMA main.rekey = 'x'",
             "ATTACH DATABASE 'other.db' AS other KEY 'x'",
+            "ATTACH 'file:other.db?mode=ro&key=x' AS other",
+            "ATTACH \"file:other.db?hexkey=00\" AS other",
+            "ATTACH 'file:other.db?%74extkey=x' AS other",
         ],
         "ATTACH DATABASE 'other.db' AS other",
     ),
@@ -102,6 +105,21 @@ fn every_engine_withholds_its_driver_s_secret_carrying_statements_and_keeps_a_pl
             grammar.history_recording(plain),
             HistoryRecording::Record,
             "{grammar:?}: {plain}"
+        );
+    }
+}
+
+#[test]
+fn a_file_uri_without_a_key_is_recorded() {
+    for sql in [
+        "ATTACH 'file:key.db?mode=ro' AS other",
+        "ATTACH 'file:other.db#?key=x' AS other",
+        "ATTACH 'a?key=x.db' AS other",
+    ] {
+        assert_eq!(
+            SqlGrammar::Sqlite.history_recording(sql),
+            HistoryRecording::Record,
+            "{sql}"
         );
     }
 }

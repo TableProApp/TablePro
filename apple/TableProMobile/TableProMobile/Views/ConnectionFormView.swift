@@ -402,6 +402,12 @@ struct ConnectionFormView: View {
         } footer: {
             FormSectionFooter(failure: viewModel.fileError)
         }
+        Section {
+            // The key is the connection's password, so the Keychain and iCloud keep it under the Mac's item.
+            LabeledFormField("Encryption Key", text: $viewModel.password, prompt: Text("Optional"), input: .secret)
+        } footer: {
+            Text("Only for a file encrypted with SQLCipher. A new database is encrypted with the key you enter.")
+        }
     }
 
     // MARK: - DuckDB Section

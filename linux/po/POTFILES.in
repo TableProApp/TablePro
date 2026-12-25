@@ -82,6 +82,7 @@ crates/app/src/services/connection_search.rs
 crates/app/src/services/deletion_error.rs
 crates/app/src/services/deletion_report.rs
 crates/app/src/services/duplicate_name.rs
+crates/app/src/services/file_key.rs
 crates/app/src/services/file_location.rs
 crates/app/src/services/file_location_kind.rs
 crates/app/src/services/file_resolution.rs
@@ -267,6 +268,7 @@ crates/app/src/ui/connect_dialog/database_file_row.rs
 crates/app/src/ui/connect_dialog/form_errors.rs
 crates/app/src/ui/connect_dialog/form_field.rs
 crates/app/src/ui/connect_dialog/imp.rs
+crates/app/src/ui/connect_dialog/login_secret.rs
 crates/app/src/ui/connect_dialog/mod.rs
 crates/app/src/ui/connect_dialog/pages.rs
 crates/app/src/ui/connect_dialog/pem_validation.rs
@@ -600,6 +602,7 @@ crates/app/src/ui/session_window/session_window_command.rs
 crates/app/src/ui/session_window/session_window_input.rs
 crates/app/src/ui/session_window/setup_guide.rs
 crates/app/src/ui/session_window/state_file_status.rs
+crates/app/src/ui/session_window/tests/encrypted_file.rs
 crates/app/src/ui/session_window/tests/mod.rs
 crates/app/src/ui/session_window/tests/notification.rs
 crates/app/src/ui/session_window/tests/open_file.rs

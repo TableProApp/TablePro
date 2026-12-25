@@ -85,6 +85,14 @@
                             <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE756;" /></toolkit:SettingsCard.HeaderIcon>
                             <ToggleSwitch x:Name="TerminalSwitch" x:Uid="TerminalSwitch" AutomationProperties.AutomationId="TerminalSwitch" Toggled="OnTerminalToggled" />
                         </toolkit:SettingsCard>
+
+                        <!-- Shown in a build with a PostHog key; without one there is nothing to turn off. -->
+                        <TextBlock x:Uid="PrivacyHeader" x:Name="PrivacyHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" Visibility="Collapsed" />
+                        <toolkit:SettingsCard x:Uid="ShareUsageDataCard" x:Name="ShareUsageDataCard" AutomationProperties.AutomationId="ShareUsageDataCard" Visibility="Collapsed">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE9D9;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="ShareUsageDataSwitch" x:Uid="ShareUsageDataSwitch" AutomationProperties.AutomationId="ShareUsageDataSwitch" Toggled="OnShareUsageDataToggled" />
+                        </toolkit:SettingsCard>
+                        <HyperlinkButton x:Uid="UsageDataLink" x:Name="UsageDataLink" AutomationProperties.AutomationId="UsageDataLink" Visibility="Collapsed" />
                     </StackPanel>
 
                     <StackPanel Tag="Appearance" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed">
@@ -466,7 +474,7 @@
                             <toolkit:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE8D7;" /></toolkit:SettingsExpander.HeaderIcon>
                         </toolkit:SettingsExpander>
                         <StackPanel Orientation="Horizontal" Spacing="4">
-                            <HyperlinkButton x:Uid="BuyLicenseLink" x:Name="BuyLicenseLink" AutomationProperties.AutomationId="BuyLicenseLink" Visibility="Collapsed" />
+                            <HyperlinkButton x:Uid="BuyLicenseLink" x:Name="BuyLicenseLink" AutomationProperties.AutomationId="BuyLicenseLink" Visibility="Collapsed" Click="OnBuyLicense" />
                             <HyperlinkButton x:Uid="LicensingGuideLink" x:Name="LicensingGuideLink" AutomationProperties.AutomationId="LicensingGuideLink" />
                         </StackPanel>
                     </StackPanel>

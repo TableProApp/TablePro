@@ -671,6 +671,12 @@
   <data name="FileBox.PlaceholderText" xml:space="preserve">
     <value>The full path of the database file</value>
   </data>
+  <data name="FileKeyInput.Header" xml:space="preserve">
+    <value>Encryption key</value>
+  </data>
+  <data name="FileKeyInput.Description" xml:space="preserve">
+    <value>Only for a file encrypted with SQLCipher. A new file is encrypted with the key you type.</value>
+  </data>
   <data name="BrowseButton.Content" xml:space="preserve">
     <value>Browse...</value>
   </data>
@@ -1202,6 +1208,9 @@
   <data name="GroupNone" xml:space="preserve">
     <value>No group</value>
   </data>
+  <data name="FileKeyKeptPlaceholder" xml:space="preserve">
+    <value>Leave empty to keep a saved key</value>
+  </data>
   <data name="DatabaseOptionalPlaceholder" xml:space="preserve">
     <value>Optional</value>
   </data>
@@ -1289,6 +1298,9 @@
   <data name="TestSucceeded" xml:space="preserve">
     <value>Connected. These settings work.</value>
   </data>
+  <data name="TestKeyNotUsed" xml:space="preserve">
+    <value>Connected. This file isn't encrypted, so the encryption key wasn't used.</value>
+  </data>
   <data name="FileCreated" xml:space="preserve">
     <value>Created {0}</value>
   </data>
@@ -1323,6 +1335,12 @@
   </data>
   <data name="Error_driver_not_a_database" xml:space="preserve">
     <value>This file isn't a database TablePro can open.</value>
+  </data>
+  <data name="Error_driver_file_key_required" xml:space="preserve">
+    <value>This file is encrypted or damaged. An encrypted file opens only with its encryption key.</value>
+  </data>
+  <data name="Error_driver_file_key_refused" xml:space="preserve">
+    <value>The encryption key doesn't open this file.</value>
   </data>
   <data name="Error_driver_busy" xml:space="preserve">
     <value>The database is busy: another connection holds the file, or the server has no room for another connection.</value>
@@ -1590,6 +1608,15 @@
   <data name="Secret_SshPassphrase" xml:space="preserve">
     <value>Key passphrase</value>
   </data>
+  <data name="Secret_FileKey" xml:space="preserve">
+    <value>Encryption key</value>
+  </data>
+  <data name="FileKeyTitle" xml:space="preserve">
+    <value>Encryption key for “{0}”</value>
+  </data>
+  <data name="FileKeyRequiredMessage" xml:space="preserve">
+    <value>This file is encrypted or damaged. If it's encrypted, enter its encryption key.</value>
+  </data>
   <data name="SaveSecret" xml:space="preserve">
     <value>Save it in Credential Manager</value>
   </data>
@@ -1728,6 +1755,12 @@
   </data>
   <data name="ConnectCancelledKeepsTabs" xml:space="preserve">
     <value>Connecting was canceled. Choose Try again to open the tabs.</value>
+  </data>
+  <data name="KeyNotUsedBar.Title" xml:space="preserve">
+    <value>This file isn't encrypted</value>
+  </data>
+  <data name="KeyNotUsedBar.Message" xml:space="preserve">
+    <value>It opened without the encryption key.</value>
   </data>
   <data name="ChangesOnConnectTitle" xml:space="preserve">
     <value>Changes apply the next time you connect</value>
@@ -11776,6 +11809,33 @@ New fingerprint: {2}</value>
   </data>
   <data name="TerminalSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Terminal tabs</value>
+  </data>
+  <data name="PrivacyHeader.Text" xml:space="preserve">
+    <value>Privacy</value>
+  </data>
+  <data name="ShareUsageDataCard.Header" xml:space="preserve">
+    <value>Share usage data</value>
+  </data>
+  <data name="ShareUsageDataCard.Description" xml:space="preserve">
+    <value>Help improve TablePro with app activity and system information. Never hostnames, credentials, queries or rows.</value>
+  </data>
+  <data name="ShareUsageDataSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Share usage data</value>
+  </data>
+  <data name="ShareUsageDataManaged" xml:space="preserve">
+    <value>Your organization doesn't allow usage data on this computer.</value>
+  </data>
+  <data name="UsageDataLink.Content" xml:space="preserve">
+    <value>See what's shared</value>
+  </data>
+  <data name="UsageDataBar.Title" xml:space="preserve">
+    <value>TablePro shares usage data</value>
+  </data>
+  <data name="UsageDataBar.Message" xml:space="preserve">
+    <value>It helps improve the app and never includes hostnames, credentials, queries or rows. You can turn it off in Settings.</value>
+  </data>
+  <data name="UsageDataBarSettings.Content" xml:space="preserve">
+    <value>Open Settings</value>
   </data>
   <data name="TerminalTitle" xml:space="preserve">
     <value>Terminal</value>

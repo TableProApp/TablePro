@@ -10,6 +10,7 @@ mod database_file_row;
 mod form_errors;
 mod form_field;
 mod imp;
+mod login_secret;
 mod pages;
 mod pem_validation;
 mod row_problem;
@@ -28,9 +29,9 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use secrecy::SecretString;
 use tablepro_core::connection_url::ConnectionUrl;
-use tablepro_core::credentials::CredentialInteraction;
+use tablepro_core::credentials::{CredentialInteraction, SecretKind};
 use tablepro_core::{
-    AuthMode, ConfigError, DatabaseDriver, DriverCapabilities, DriverRegistry, ExternalAccess, FileOpenMode,
+    AuthMode, ConfigError, DatabaseDriver, DriverCapabilities, DriverRegistry, ExternalAccess, FileKey, FileOpenMode,
     LocalSocket, NetworkOption, NetworkOptions, QueryTimeout, SafeModeLevel, TlsConfig, TlsMode, TransportClass,
     WorkspaceSettings, is_local_socket_host,
 };
@@ -43,15 +44,17 @@ use uuid::Uuid;
 
 pub use self::connect_dialog_mode::ConnectDialogMode;
 pub use self::connect_form::{ConnectForm, driver_shows_server_name};
-use self::connect_form::{TlsFormState, ValidatedForm};
+use self::connect_form::{TlsFormState, ValidatedForm, stored_secret};
 pub use self::connect_submission::ConnectSubmission;
 pub(crate) use self::database_file_row::{DatabaseFiles, database_file_dialog};
 pub use self::form_errors::FormErrors;
 pub use self::form_field::FormField;
+use self::login_secret::LoginSecret;
 use self::pages::Page;
 use self::pem_validation::{PemState, PemValidation};
 pub use self::row_problem::show_problem;
 pub(crate) use self::tls_section::mode_label as tls_mode_label;
+use crate::services::file_key::{KeyAsker, KeyedConnection, establish_asking, opening_key, warning_text};
 use crate::services::saved_connection_editor::SavedConnectionEditor;
 use crate::services::secret_changes::SecretChanges;
 use crate::services::session_context::CredentialSourceFactory;
@@ -99,7 +102,7 @@ pub struct ConnectDialogInit {
 #[derive(Debug, Clone)]
 pub struct ConnectPrefill {
     pub connection: SavedConnection,
-    /// The password typed last time, held in memory only.
+    /// The password or the file's key typed last time, held in memory only.
     pub password: Option<SecretString>,
 }
 
@@ -263,8 +266,7 @@ impl ConnectDialog {
         self.services().and_then(|services| services.editor.stored(id))
     }
 
-    /// An Edit saves where a Create connects, and says the password rows
-    /// may stay empty.
+    /// An Edit saves where a Create connects.
     fn show_mode(&self, mode: &ConnectDialogMode) {
         let imp = self.imp();
         imp.driver_row.set_visible(mode.editing().is_some());
@@ -275,9 +277,6 @@ impl ConnectDialog {
         // A URL describes a new connection, as on macOS and Windows.
         imp.url_group.set_visible(false);
         imp.connect_button.set_label(&crate::i18n::gettext("_Save"));
-        imp.auth_group.set_description(Some(&crate::i18n::gettext(
-            "Leave password fields empty to keep the saved passwords.",
-        )));
     }
 
     /// Open the page a row is on and put the focus in the row, for an
@@ -458,6 +457,7 @@ impl ConnectDialog {
         }
         let imp = self.imp();
         imp.other_host.replace(String::new());
+        imp.other_password.take();
         // A look still out for an earlier default must not land on what the URL names.
         imp.socket_lookups.set(imp.socket_lookups.get().wrapping_add(1));
         imp.updating.set(true);
@@ -762,6 +762,7 @@ impl ConnectDialog {
         let socket_before = imp.shown_socket.get();
         let socket_after = entry.capabilities().local_socket();
         form.switch_driver(&entry.id, entry.capabilities());
+        self.swap_password(&mut form, entry.capabilities());
         // A folder is not a socket file, and an engine without sockets takes a host name.
         let moved = socket_before.is_some() && socket_before != socket_after;
         if moved {
@@ -790,6 +791,19 @@ impl ConnectDialog {
         }
         self.recheck_files();
         self.refresh();
+    }
+
+    /// A server's password is never offered as a file's key, nor the key
+    /// as a password: the row empties, and changing back brings back what
+    /// was typed. An engine that takes neither leaves both as they are.
+    fn swap_password(&self, form: &mut ConnectForm, caps: &DriverCapabilities) {
+        let imp = self.imp();
+        let Some(next) = LoginSecret::of(caps) else {
+            return;
+        };
+        if imp.shown_secret.get().is_some_and(|shown| shown != next) {
+            form.password = imp.other_password.replace(form.password.clone());
+        }
     }
 
     /// Show the rows `index`'s driver uses, filled from `form`.
@@ -878,7 +892,7 @@ impl ConnectDialog {
         imp.file_access_row
             .set_visible(file_based && tablepro_storage::offers_file_access(&entry.id));
         imp.file_row.set_files(DatabaseFiles::of(entry.driver.as_ref()));
-        imp.auth_group.set_visible(!file_based && !caps.auth_modes.is_empty());
+        self.show_login_secret(caps);
         imp.ssh_section.set_visible(!file_based);
         let tls = if file_based { None } else { caps.tls.as_ref() };
         imp.tls_section.apply(tls, self.route(), &form.tls);
@@ -919,15 +933,75 @@ impl ConnectDialog {
         let imp = self.imp();
         imp.auth_mode_row.set_visible(imp.auth_modes.borrow().len() > 1);
         let password = self.form().auth == AuthMode::Password;
-        imp.username_row.set_visible(password);
-        imp.password_row.set_visible(password);
-        imp.remember_row.set_visible(password);
         let entry = self.current_entry();
         let caps = entry.as_ref().map_or(&NO_DRIVER, DriverEntry::capabilities);
+        imp.username_row.set_visible(password && !caps.is_file_based());
+        imp.password_row.set_visible(password);
+        imp.remember_row.set_visible(password);
         imp.auth_database_row
             .set_visible(password && caps.offers(NetworkOption::AuthDatabase));
         imp.binding_row
             .set_visible(password && caps.offers(NetworkOption::ChannelBinding));
+    }
+
+    /// Name the password row and its switch after what `caps` takes. A
+    /// file engine without encryption has neither.
+    fn show_login_secret(&self, caps: &DriverCapabilities) {
+        let imp = self.imp();
+        let secret = LoginSecret::of(caps);
+        // An engine that takes neither keeps the row's text out of sight, so the row stays what it was.
+        if secret.is_some() {
+            imp.shown_secret.set(secret);
+        }
+        imp.auth_group.set_visible(match secret {
+            Some(LoginSecret::Password) => !caps.auth_modes.is_empty(),
+            Some(LoginSecret::FileKey) => true,
+            None => false,
+        });
+        let (group, row, remember) = match secret {
+            Some(LoginSecret::FileKey) => (
+                crate::i18n::gettext("Encryption"),
+                crate::i18n::gettext("Encryption key (optional)"),
+                crate::i18n::gettext("Remember Encryption Key"),
+            ),
+            Some(LoginSecret::Password) | None => (
+                crate::i18n::gettext("Authentication"),
+                crate::i18n::gettext("Password"),
+                crate::i18n::gettext("Remember Password"),
+            ),
+        };
+        imp.auth_group.set_title(&group);
+        imp.password_row.set_title(&row);
+        imp.remember_row.set_title(&remember);
+        self.show_secret_hint();
+    }
+
+    /// What an empty password row does, and what the key of a file is.
+    fn show_secret_hint(&self) {
+        let imp = self.imp();
+        let entry = self.current_entry();
+        let caps = entry.as_ref().map_or(&NO_DRIVER, DriverEntry::capabilities);
+        let editing = imp.mode.borrow().editing().is_some();
+        let new_file = imp
+            .file_row
+            .endpoint()
+            .is_some_and(|file| file.mode() != FileOpenMode::OpenExisting);
+        let hint = match LoginSecret::of(caps) {
+            Some(LoginSecret::FileKey) if new_file => Some(crate::i18n::gettext(
+                "A key encrypts the new file with SQLCipher. It is a passphrase, or a raw key as x'…'.",
+            )),
+            Some(LoginSecret::FileKey) if editing => Some(crate::i18n::gettext(
+                "Only for a file encrypted with SQLCipher. Leave the field empty to keep the saved key.",
+            )),
+            Some(LoginSecret::FileKey) => Some(crate::i18n::gettext(
+                "Only for a file encrypted with SQLCipher. Enter its passphrase, or a raw key as x'…'.",
+            )),
+            Some(LoginSecret::Password) if editing => Some(crate::i18n::gettext(
+                "Leave password fields empty to keep the saved passwords.",
+            )),
+            Some(LoginSecret::Password) | None => None,
+        };
+        imp.auth_group.set_description(hint.as_deref());
     }
 
     /// A seed list's SRV records give the ports, so the port row goes
@@ -1069,6 +1143,7 @@ impl ConnectDialog {
         if is_another && !imp.updating.get() {
             imp.file_access_row.set_active(false);
         }
+        self.show_secret_hint();
     }
 
     fn refresh(&self) {
@@ -1170,17 +1245,20 @@ impl ConnectDialog {
         Ok(ConnectSubmission { request, pending_save })
     }
 
+    fn caps_of(&self, saved: &SavedConnection) -> &'static DriverCapabilities {
+        self.imp()
+            .drivers
+            .borrow()
+            .iter()
+            .find(|candidate| candidate.id == saved.driver_id)
+            .map_or(&NO_DRIVER, DriverEntry::capabilities)
+    }
+
     /// The saved connection an Edit's form describes, under its own id,
     /// and what saving it does to each secret.
     fn edited(&self, original: &SavedConnection, checked: &CheckedForm) -> (SavedConnection, SecretChanges) {
         let CheckedForm { entry, form, valid } = checked;
-        let original_caps = self
-            .imp()
-            .drivers
-            .borrow()
-            .iter()
-            .find(|candidate| candidate.id == original.driver_id)
-            .map_or(&NO_DRIVER, DriverEntry::capabilities);
+        let original_caps = self.caps_of(original);
         let changes = form.secret_changes(original, original_caps, valid);
         let mut connection = form.saved_connection(entry.capabilities(), valid, original.id, Some(original));
         changes.settle_passphrase(&mut connection, original);
@@ -1266,7 +1344,7 @@ impl ConnectDialog {
         let checked = self.checked_form()?;
         let (connection, _) = self.edited(&original, &checked);
         let stored = self.stored(original.id);
-        let request = connect_request(
+        let mut request = connect_request(
             &checked.entry,
             &checked.form,
             &checked.valid,
@@ -1274,7 +1352,16 @@ impl ConnectDialog {
             Some(&original),
             stored.as_ref(),
         )?;
-        let typed = checked.form.typed_secrets(&checked.valid);
+        let mut typed = checked.form.typed_secrets(&checked.valid);
+        // The keyring still holds the server's password for what is a file now, or the other way round.
+        let holds_another = stored_secret(&original, self.caps_of(&original))
+            .is_some_and(|stored| checked.valid.secret.is_some_and(|secret| secret != stored));
+        if holds_another && typed.iter().all(|kind| *kind != SecretKind::DatabasePassword) {
+            typed.push(SecretKind::DatabasePassword);
+            if let RequestTarget::File(file) = &mut request.target {
+                *file = file.clone().with_key(FileKey::given(SecretString::default()));
+            }
+        }
         let kept = self
             .services()
             .map(|services| services.credentials.for_connection(Some(&connection), &typed));
@@ -1314,6 +1401,11 @@ impl ConnectDialog {
             RequestTarget::File(file) if file.mode() != FileOpenMode::OpenExisting => Some(file.clone()),
             _ => None,
         };
+        let tested = match &request.target {
+            RequestTarget::File(file) => Some(file.path().to_path_buf()),
+            RequestTarget::Network { .. } => None,
+        };
+        let typed = imp.password_row.text();
         let connector = services.connector.clone();
         let interaction = services.interaction.clone();
         let cancel = ticket.cancel().clone();
@@ -1331,10 +1423,13 @@ impl ConnectDialog {
                 }
                 None => request,
             };
-            let pending = connector.establish(request, interaction, cancel).await?;
+            let KeyedConnection { pending, answer } =
+                establish_asking(&*connector, request, interaction, &cancel, KeyAsker::Prompt).await?;
+            let warnings = pending.established().connection.warnings();
+            let asked = answer.and_then(|_| opening_key(&pending).cloned());
             let report = pending.discard().await;
             tracing::debug!(?report, "closed the test connection");
-            Ok::<(), ConnectError>(())
+            Ok::<_, ConnectError>((warnings, asked))
         };
         let weak = self.downgrade();
         crate::runtime::spawn_and_deliver(&services.tasks, work, move |outcome| {
@@ -1347,7 +1442,14 @@ impl ConnectDialog {
             }
             dialog.stop_test();
             match outcome {
-                Ok(Ok(())) => {
+                Ok(Ok((warnings, asked))) => {
+                    // The key the user was asked for is the form's from here, so Connect does not ask again.
+                    if let Some(key) = asked
+                        && imp.password_row.text() == typed
+                        && imp.file_row.endpoint().map(|file| file.path().to_path_buf()) == tested
+                    {
+                        imp.password_row.set_text(secrecy::ExposeSecret::expose_secret(&key));
+                    }
                     if let Some(made) = made
                         && let Some(file) = imp.file_row.endpoint()
                         && (file.path(), file.mode()) == (made.path(), made.mode())
@@ -1355,6 +1457,9 @@ impl ConnectDialog {
                         imp.file_row.set_endpoint(Some(file.for_reopen()));
                     }
                     dialog.show_toast(&crate::i18n::gettext("Connection works"));
+                    for warning in warnings {
+                        dialog.show_toast(&warning_text(warning));
+                    }
                 }
                 Ok(Err(ConnectError::Cancelled)) => {}
                 Ok(Err(error)) => dialog.show_test_problem(
@@ -1463,6 +1568,7 @@ static NO_DRIVER: DriverCapabilities = DriverCapabilities {
         suffixes: &[],
         mime_types: &[],
         empty_file_is_database: false,
+        opens_encrypted_files: false,
     }),
     auth_modes: &[],
     username_required: true,

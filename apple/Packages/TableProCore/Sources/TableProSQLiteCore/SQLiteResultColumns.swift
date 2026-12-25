@@ -1,8 +1,4 @@
-#if os(iOS)
-import SQLite3
-#else
 import CSQLite
-#endif
 
 // Column names read after the first step: prepare compiles against the schema this connection last read, and the
 // first step re-prepares when another connection altered the table, as the structure editor's pooled one does.

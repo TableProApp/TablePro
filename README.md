@@ -37,7 +37,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/app-dark.png">
     <source media="(prefers-color-scheme: light)" srcset=".github/assets/app-light.png">
-    <img alt="TablePro database client with SQL editor and data grid" src=".github/assets/app-light.png" width="800">
+    <img alt="TablePro on a Mac, a Windows laptop, a Linux laptop, an iPad and an iPhone" src=".github/assets/app-light.png" width="1040">
   </picture>
 </p>
 

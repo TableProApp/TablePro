@@ -223,8 +223,10 @@ public sealed partial class MainWindow
             window.AppWindow.Hide();
         }
 
+        var usageDataSent = _workbench.CloseUsageDataAsync();
         await CloseConnectionsAsync(windows);
         await CloseSyncAsync();
+        await usageDataSent;
         foreach (var window in _tabWindows.ToList())
         {
             window.CloseForGood();

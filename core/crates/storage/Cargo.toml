@@ -23,14 +23,15 @@ chrono.workspace = true
 tempfile.workspace = true
 tracing.workspace = true
 
-# Linux links the distribution's SQLite, so its security fixes arrive
-# through the distribution. Apple targets link the system's, the one the
-# app opens its own files with: two copies in one process break each
-# other's POSIX locks (core ADR 0010). Windows builds the copy sqlx ships.
-[target.'cfg(any(target_os = "linux", target_vendor = "apple"))'.dependencies]
+# Apple targets link the system's SQLite, the one the app opens its own
+# files with: two copies in one process break each other's POSIX locks
+# (core ADR 0010). Every other target links SQLCipher, which the SQLite
+# driver needs, and the process has one copy (core ADR 0150).
+[target.'cfg(target_vendor = "apple")'.dependencies]
 sqlx = { workspace = true, features = ["sqlite-unbundled"] }
 
-[target.'cfg(not(any(target_os = "linux", target_vendor = "apple")))'.dependencies]
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
+sqlcipher-sys.workspace = true
 sqlx = { workspace = true, features = ["sqlite"] }
 
 [lints]
