@@ -6,6 +6,7 @@ import TableProPluginKit
 import TableProTestSupport
 import Testing
 
+@MainActor
 struct SQLiteEncryptedFileTests {
     private let documents: URL
 
@@ -59,14 +60,14 @@ struct SQLiteEncryptedFileTests {
 
         let session = try await manager.connect(connection, prompter: prompter)
         #expect(try await body(session.driver) == "kept")
-        #expect(await prompter.asked.map(\.fileName) == ["app.db", "app.db"])
-        #expect(await prompter.asked.allSatisfy { $0.reason.contains("does not open this file") })
+        #expect(prompter.asked.map(\.fileName) == ["app.db", "app.db"])
+        #expect(prompter.asked.allSatisfy { $0.reason.contains("does not open this file") })
         #expect(try store.retrieve(forKey: account(connection)) == "it's secret")
         await manager.disconnect(connection.id)
 
         let again = KeyPrompter([])
         _ = try await manager.connect(connection, prompter: again)
-        #expect(await again.asked.isEmpty)
+        #expect(again.asked.isEmpty)
         await manager.disconnect(connection.id)
     }
 

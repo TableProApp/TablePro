@@ -8819,6 +8819,9 @@
         }
       }
     },
+    "Another encrypted file is being copied. Try again when that finishes." : {
+
+    },
     "Another row holds the same value in every column, so this row cannot be changed on its own. Change these rows with a query." : {
       "localizations" : {
         "ko" : {
@@ -25260,6 +25263,12 @@
           }
         }
       }
+    },
+    "Encryption Key" : {
+
+    },
+    "Encryption Key for “%@”" : {
+
     },
     "Encryption Not Established" : {
       "localizations" : {
@@ -43497,6 +43506,9 @@
         }
       }
     },
+    "Only for a file encrypted with SQLCipher. A new database is encrypted with the key you enter." : {
+
+    },
     "Only the name of %@ can be changed here. The rest needs the table to be created again." : {
       "localizations" : {
         "ko" : {
@@ -61733,6 +61745,9 @@
         }
       }
     },
+    "TablePro keeps the key in the Keychain with this connection." : {
+
+    },
     "TablePro on iPhone and iPad can't connect to %1$@ with the SSL mode %2$@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -75436,7 +75451,7 @@
         }
       }
     },
-    "This file is encrypted, or it is not a SQLite database." : {
+    "This file is encrypted, or it is not a SQLite database. If it is encrypted with SQLCipher, enter its encryption key." : {
 
     },
     "This file is not a TablePro theme or a VS Code color theme." : {

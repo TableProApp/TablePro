@@ -407,7 +407,9 @@ struct ConnectionFormViewModelChangesTests {
         #expect(viewModel.secretWrites == ConnectionFormSecretWrites(password: "file key"))
         viewModel.password = ""
         viewModel.database = "/notes.db"
-        _ = try #require(await viewModel.save(appState: makeAppState(holding: connection), secureStore: store))
+        let appState = fixture.makeState(syncEnabled: false, secureStore: store)
+        #expect(appState.addConnection(connection))
+        _ = try #require(await viewModel.save(appState: appState, secureStore: store))
         #expect(try store.retrieve(forKey: account) == nil)
     }
 
