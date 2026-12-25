@@ -32,7 +32,7 @@ A reconnect uses `FileEndpoint::for_reopen`, which is always `OpenExisting`, so 
 Only on Linux and Windows. A file SQLCipher encrypted looks like random bytes: SQLite answers `SQLITE_NOTADB` at the first read, whether the key is missing, the key is wrong, the version is, or the file is no database at all. So the driver (`opened_file.rs`) tries, and only that answer moves it on:
 
 1. Open the file without a key. A plain file ends here, and a key the user gave for it is reported as `ConnectionWarning::EncryptionKeyNotUsed` from `Connection::warnings`.
-2. Without a key from here on, the connect fails as `FileKeyRequired`. A file whose size is not a multiple of 1,024 bytes was never SQLCipher's, and stays `NotADatabase`.
+2. Without a key from here on, the connect fails as `FileKeyRequired`, which a damaged database of whole pages gets too. A file whose size is not a multiple of 1,024 bytes was never SQLCipher's, and stays `NotADatabase`.
 3. Set the key with the settings of SQLCipher 4, then 3, 2 and 1. If none reads the file, it is `FileKeyRefused`.
 
 A new or empty file takes the key it is given, with SQLCipher 4's settings.

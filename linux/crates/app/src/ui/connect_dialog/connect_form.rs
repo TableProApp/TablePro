@@ -724,12 +724,14 @@ impl ConnectForm {
     ) -> SecretChanges {
         let typed = |secret: &SecretString| !secret.expose_secret().is_empty();
         let stored = stored_secret(original, original_caps);
+        // Also for a login that keeps none, since an older entry may hold one all the same.
+        let changed_kind = original_caps.is_file_based() != matches!(valid.target, RequestTarget::File(_));
         let database_password = match valid.secret {
             Some(_) if self.remember_password && self.has_password() => SecretChange::Replace(self.password.clone()),
-            Some(secret) if self.remember_password && stored.is_none_or(|stored| stored == secret) => {
+            Some(secret) if self.remember_password && !changed_kind && stored.is_none_or(|stored| stored == secret) => {
                 SecretChange::Keep
             }
-            _ if stored.is_some() => SecretChange::Remove,
+            _ if stored.is_some() || changed_kind => SecretChange::Remove,
             _ => SecretChange::Keep,
         };
         let original_ssh = original.ssh.as_ref().map(|ssh| &ssh.auth);

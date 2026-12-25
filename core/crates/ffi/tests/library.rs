@@ -653,6 +653,98 @@ async fn an_edit_whose_password_is_refused_keeps_the_old_host_and_the_old_passwo
     );
 }
 
+fn server() -> ConnectionRecord {
+    let mut server = record("shop", "postgres", "shop");
+    server.host = "db.internal".to_owned();
+    server.port = 5432;
+    server
+}
+
+#[tokio::test]
+async fn a_stored_password_leaves_when_a_server_becomes_a_file_or_a_file_a_server() {
+    let file = record("notes", "sqlite", "/data/notes.db");
+    for (from, to) in [(server(), file.clone()), (file, server())] {
+        let dir = tempfile::tempdir().unwrap();
+        let secrets = RefusingSecrets::default();
+        let core = core(dir.path(), secrets.clone());
+        let library = core.library().unwrap();
+        let saved = library.save(from, with_password("old")).await.unwrap();
+        let mut changed = to;
+        changed.id.clone_from(&saved.id);
+
+        library
+            .save(changed.clone(), ConnectionSecrets::default())
+            .await
+            .unwrap();
+        assert!(secrets.held().is_empty(), "{}", changed.driver_id);
+
+        library.save(changed.clone(), with_password("new")).await.unwrap();
+        library
+            .save(changed.clone(), ConnectionSecrets::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            secrets.value(&saved.id, SecretKindTag::DatabasePassword).as_deref(),
+            Some("new"),
+            "{}",
+            changed.driver_id
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_password_typed_with_the_change_of_engine_is_kept_and_another_server_keeps_the_stored_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = RefusingSecrets::default();
+    let core = core(dir.path(), secrets.clone());
+    let library = core.library().unwrap();
+    let saved = library.save(server(), with_password("old")).await.unwrap();
+    let held = || secrets.value(&saved.id, SecretKindTag::DatabasePassword);
+    let mut mysql = saved.clone();
+    mysql.driver_id = "mysql".to_owned();
+    let mut file = record("notes", "sqlite", "/data/notes.db");
+    file.id.clone_from(&saved.id);
+
+    library.save(mysql, ConnectionSecrets::default()).await.unwrap();
+    let on_mysql = held();
+    library.save(file, with_password("key")).await.unwrap();
+
+    assert_eq!(on_mysql.as_deref(), Some("old"));
+    assert_eq!(held().as_deref(), Some("key"));
+}
+
+#[tokio::test]
+async fn a_change_of_engine_that_is_refused_keeps_the_server_and_its_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = RefusingSecrets::default();
+    let core = core(dir.path(), secrets.clone());
+    let library = core.library().unwrap();
+    let saved = library.save(server(), with_password("old")).await.unwrap();
+    let mut file = record("notes", "sqlite", "/data/notes.db");
+    file.id.clone_from(&saved.id);
+
+    secrets.refuse(&[], true);
+    let locked = library
+        .save(file.clone(), ConnectionSecrets::default())
+        .await
+        .unwrap_err();
+    secrets.refuse(&[SecretKindTag::SshPassword], false);
+    let ssh = ConnectionSecrets {
+        ssh_password: Some(SecretString::from("hop")),
+        ..ConnectionSecrets::default()
+    };
+    let refused = library.save(file, ssh).await.unwrap_err();
+
+    assert_eq!(locked.code(), "secret.locked");
+    assert_eq!(refused.code(), "secret.locked");
+    let snapshot = library.snapshot().await.unwrap();
+    assert_eq!(snapshot.connections[0].driver_id, "postgres");
+    assert_eq!(
+        secrets.value(&saved.id, SecretKindTag::DatabasePassword).as_deref(),
+        Some("old")
+    );
+}
+
 #[tokio::test]
 async fn an_edit_refused_at_its_second_secret_takes_back_the_first() {
     let dir = tempfile::tempdir().unwrap();

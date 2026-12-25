@@ -93,6 +93,20 @@ pub trait RecordAdapter: Send + Sync {
         Ok(())
     }
 
+    // As `parent_landing` where passwords stay off sync, so each secret is the device's own and follows its record
+    // (0114). Only a password whose record moves between a server and a file leaves: it was the one's password and
+    // would become the other's key, or the reverse (0150).
+    async fn parent_retyping(
+        &self,
+        scope: ScopeName,
+        kind: Kind,
+        record_id: &str,
+        fields: &Value,
+    ) -> Result<(), AdapterError> {
+        let _ = (scope, kind, record_id, fields);
+        Ok(())
+    }
+
     // The record's store took the copy `parent_landing` was asked about, or refused it: a secret for where the record
     // points now comes back, the one taken out or the one its envelope was sealed for. One for where it no longer points
     // stays out, its envelope held back, until the record points there again (0117). An error keeps the secret out and
