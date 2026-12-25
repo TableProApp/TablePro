@@ -28,6 +28,9 @@ engines = [
 # The terminal, on libghostty-vt built with Zig (core ADR 0132). Without it the same API answers terminal.unavailable.
 terminal = ["dep:tablepro-terminal"]
 
+# Encrypted SQLite files on macOS, for the tests: what ships in an Apple app never turns it on (core ADR 0150).
+sqlcipher = ["engines", "tablepro-driver-sqlite?/sqlcipher"]
+
 [[bin]]
 # The Windows package's tablepro command, beside TablePro.exe (src/command_line/mod.rs).
 name = "tablepro-cli"

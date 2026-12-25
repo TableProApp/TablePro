@@ -91,6 +91,7 @@ async fn open(dir: &Path, file: &str, driver: Option<&str>) -> (Arc<Core>, Arc<D
         driver_id: driver.map(str::to_owned),
         read_only: false,
         create: true,
+        key: None,
     };
     let session = core.open_file(request, None).await.unwrap();
     (core, session)

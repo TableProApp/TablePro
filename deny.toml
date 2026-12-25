@@ -45,6 +45,12 @@ allow = [
 [licenses.private]
 ignore = true
 
+# SQLite's public domain blessing, and LibTomCrypt's license, which the crate packs and nothing
+# compiles (core ADR 0150).
+[[licenses.exceptions]]
+crate = "sqlcipher-src"
+allow = ["blessing", "WTFPL"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

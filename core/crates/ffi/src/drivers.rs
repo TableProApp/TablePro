@@ -99,6 +99,8 @@ pub enum EndpointInfo {
     /// gets first.
     File {
         suffixes: Vec<String>,
+        /// Whether a connection's password is the key of an encrypted file.
+        opens_encrypted_files: bool,
     },
 }
 
@@ -136,6 +138,7 @@ impl DriverInfo {
                 },
                 EndpointKind::File(format) => EndpointInfo::File {
                     suffixes: format.suffixes.iter().map(|suffix| (*suffix).to_owned()).collect(),
+                    opens_encrypted_files: format.opens_encrypted_files,
                 },
             },
         }
@@ -295,6 +298,8 @@ mod tests {
         let sqlite = DriverInfo::of(&tablepro_driver_sqlite::SqliteDriver);
 
         assert_eq!(sqlite.display_name, "SQLite");
-        assert!(matches!(&sqlite.endpoint, EndpointInfo::File { suffixes } if suffixes.iter().any(|s| s == "sqlite")));
+        assert!(
+            matches!(&sqlite.endpoint, EndpointInfo::File { suffixes, .. } if suffixes.iter().any(|s| s == "sqlite"))
+        );
     }
 }

@@ -1463,6 +1463,7 @@ static NO_DRIVER: DriverCapabilities = DriverCapabilities {
         suffixes: &[],
         mime_types: &[],
         empty_file_is_database: false,
+        opens_encrypted_files: false,
     }),
     auth_modes: &[],
     username_required: true,

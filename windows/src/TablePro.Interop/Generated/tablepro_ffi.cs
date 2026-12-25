@@ -2599,6 +2599,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -7705,6 +7707,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_databasesession_table_structure(ulong @ptr,RustBuffer @table,RustBuffer @kind,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_warnings(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -16438,6 +16451,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_warnings(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_import_sql_file(
     );
 
@@ -21579,6 +21603,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_table_structure();
             if (checksum != 41263) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_table_structure` checksum `41263`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_warnings();
+            if (checksum != 57306) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_warnings` checksum `57306`, library returned `{checksum}`");
             }
         }
         {
@@ -27327,6 +27357,7 @@ internal interface IDatabaseSession {
     Task<RowEstimate> TableRowEstimate(TableName @table, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
     Task<TableStructure> TableStructure(TableName @table, ObjectKindTag @kind, CancelToken? @cancel);
+    ConnectionWarningTag[] Warnings();
     /// <exception cref="CoreException"></exception>
     Task<SqlImportReportRecord> ImportSqlFile(string @path, SqlImportOptionsArg @options, string? @database, bool @confirmed, SqlImportProgress? @progress, CancelToken? @cancel);
     SqlTransferInfo SqlTransfer();
@@ -28356,6 +28387,14 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         FfiConverterTypeCoreError.INSTANCE
     );
     }
+    
+    public ConnectionWarningTag[] Warnings() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeConnectionWarningTag.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_warnings(thisPtr,  ref _status)
+)));
+    }
+    
     
     /// <exception cref="CoreException"></exception>
     public async Task<SqlImportReportRecord> ImportSqlFile(string @path, SqlImportOptionsArg @options, string? @database, bool @confirmed, SqlImportProgress? @progress, CancelToken? @cancel) {
@@ -42751,7 +42790,8 @@ internal record FileOpenRequest (
     string Path, 
     string? DriverId, 
     bool ReadOnly, 
-    bool Create
+    bool Create, 
+    SecretString? Key = null
 ) {
 }
 
@@ -42763,7 +42803,8 @@ class FfiConverterTypeFileOpenRequest: FfiConverterRustBuffer<FileOpenRequest> {
             Path: FfiConverterString.INSTANCE.Read(stream),
             DriverId: FfiConverterOptionalString.INSTANCE.Read(stream),
             ReadOnly: FfiConverterBoolean.INSTANCE.Read(stream),
-            Create: FfiConverterBoolean.INSTANCE.Read(stream)
+            Create: FfiConverterBoolean.INSTANCE.Read(stream),
+            Key: FfiConverterOptionalTypeSecretString.INSTANCE.Read(stream)
         );
     }
 
@@ -42772,7 +42813,8 @@ class FfiConverterTypeFileOpenRequest: FfiConverterRustBuffer<FileOpenRequest> {
             + FfiConverterString.INSTANCE.AllocationSize(value.Path)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.DriverId)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.ReadOnly)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Create);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Create)
+            + FfiConverterOptionalTypeSecretString.INSTANCE.AllocationSize(value.Key);
     }
 
     public override void Write(FileOpenRequest value, BigEndianStream stream) {
@@ -42780,6 +42822,7 @@ class FfiConverterTypeFileOpenRequest: FfiConverterRustBuffer<FileOpenRequest> {
             FfiConverterOptionalString.INSTANCE.Write(value.DriverId, stream);
             FfiConverterBoolean.INSTANCE.Write(value.ReadOnly, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Create, stream);
+            FfiConverterOptionalTypeSecretString.INSTANCE.Write(value.Key, stream);
     }
 }
 
@@ -54569,6 +54612,39 @@ class FfiConverterTypeConflictChoiceTag: FfiConverterRustBuffer<ConflictChoiceTa
 
 
 
+internal enum ConnectionWarningTag: int {
+    EncryptionKeyNotUsed
+}
+
+class FfiConverterTypeConnectionWarningTag: FfiConverterRustBuffer<ConnectionWarningTag> {
+    public static FfiConverterTypeConnectionWarningTag INSTANCE = new FfiConverterTypeConnectionWarningTag();
+
+    public override ConnectionWarningTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return ConnectionWarningTag.EncryptionKeyNotUsed;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeConnectionWarningTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(ConnectionWarningTag value) {
+        return 4;
+    }
+
+    public override void Write(ConnectionWarningTag value, BigEndianStream stream) {
+        switch (value) {
+            case ConnectionWarningTag.EncryptionKeyNotUsed: stream.WriteInt(1); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeConnectionWarningTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 /// <summary>
 /// Why a call produced no value. A cancel is its own variant, so a
 /// binding can turn it into its language's cancellation.
@@ -56366,7 +56442,8 @@ internal record EndpointInfo {
     /// gets first.
     /// </summary>
     public record File (
-        string[] Suffixes
+        string[] Suffixes,
+        bool OpensEncryptedFiles
     ) : EndpointInfo {}
     
 
@@ -56385,7 +56462,8 @@ class FfiConverterTypeEndpointInfo : FfiConverterRustBuffer<EndpointInfo>{
                 );
             case 2:
                 return new EndpointInfo.File(
-                    FfiConverterSequenceString.INSTANCE.Read(stream)
+                    FfiConverterSequenceString.INSTANCE.Read(stream),
+                    FfiConverterBoolean.INSTANCE.Read(stream)
                 );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeEndpointInfo.Read()", value));
@@ -56399,7 +56477,8 @@ class FfiConverterTypeEndpointInfo : FfiConverterRustBuffer<EndpointInfo>{
                     + FfiConverterUInt16.INSTANCE.AllocationSize(variant_value.DefaultPort);
             case EndpointInfo.File variant_value:
                 return 4
-                    + FfiConverterSequenceString.INSTANCE.AllocationSize(variant_value.Suffixes);
+                    + FfiConverterSequenceString.INSTANCE.AllocationSize(variant_value.Suffixes)
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.OpensEncryptedFiles);
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeEndpointInfo.AllocationSize()", value));
         }
@@ -56414,6 +56493,7 @@ class FfiConverterTypeEndpointInfo : FfiConverterRustBuffer<EndpointInfo>{
             case EndpointInfo.File variant_value:
                 stream.WriteInt(2);
                 FfiConverterSequenceString.INSTANCE.Write(variant_value.Suffixes, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.OpensEncryptedFiles, stream);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeEndpointInfo.Write()", value));
@@ -61143,6 +61223,11 @@ internal record PromptPurposeTag {
         PromptReasonTag Reason
     ) : PromptPurposeTag {}
     
+    public record FileKey (
+        string Path,
+        PromptReasonTag Reason
+    ) : PromptPurposeTag {}
+    
     public record SshPassword (
         PromptReasonTag Reason
     ) : PromptPurposeTag {}
@@ -61182,26 +61267,31 @@ class FfiConverterTypePromptPurposeTag : FfiConverterRustBuffer<PromptPurposeTag
                     FfiConverterTypePromptReasonTag.INSTANCE.Read(stream)
                 );
             case 2:
-                return new PromptPurposeTag.SshPassword(
+                return new PromptPurposeTag.FileKey(
+                    FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterTypePromptReasonTag.INSTANCE.Read(stream)
                 );
             case 3:
+                return new PromptPurposeTag.SshPassword(
+                    FfiConverterTypePromptReasonTag.INSTANCE.Read(stream)
+                );
+            case 4:
                 return new PromptPurposeTag.SshPassphrase(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterTypePromptReasonTag.INSTANCE.Read(stream)
                 );
-            case 4:
+            case 5:
                 return new PromptPurposeTag.SshKeyboardInteractive(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 5:
+            case 6:
                 return new PromptPurposeTag.SshHostKey(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 6:
+            case 7:
                 return new PromptPurposeTag.SshConfirmation(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
@@ -61214,6 +61304,10 @@ class FfiConverterTypePromptPurposeTag : FfiConverterRustBuffer<PromptPurposeTag
         switch (value) {
             case PromptPurposeTag.DatabasePassword variant_value:
                 return 4
+                    + FfiConverterTypePromptReasonTag.INSTANCE.AllocationSize(variant_value.Reason);
+            case PromptPurposeTag.FileKey variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Path)
                     + FfiConverterTypePromptReasonTag.INSTANCE.AllocationSize(variant_value.Reason);
             case PromptPurposeTag.SshPassword variant_value:
                 return 4
@@ -61245,28 +61339,33 @@ class FfiConverterTypePromptPurposeTag : FfiConverterRustBuffer<PromptPurposeTag
                 stream.WriteInt(1);
                 FfiConverterTypePromptReasonTag.INSTANCE.Write(variant_value.Reason, stream);
                 break;
-            case PromptPurposeTag.SshPassword variant_value:
+            case PromptPurposeTag.FileKey variant_value:
                 stream.WriteInt(2);
+                FfiConverterString.INSTANCE.Write(variant_value.Path, stream);
+                FfiConverterTypePromptReasonTag.INSTANCE.Write(variant_value.Reason, stream);
+                break;
+            case PromptPurposeTag.SshPassword variant_value:
+                stream.WriteInt(3);
                 FfiConverterTypePromptReasonTag.INSTANCE.Write(variant_value.Reason, stream);
                 break;
             case PromptPurposeTag.SshPassphrase variant_value:
-                stream.WriteInt(3);
+                stream.WriteInt(4);
                 FfiConverterString.INSTANCE.Write(variant_value.Path, stream);
                 FfiConverterTypePromptReasonTag.INSTANCE.Write(variant_value.Reason, stream);
                 break;
             case PromptPurposeTag.SshKeyboardInteractive variant_value:
-                stream.WriteInt(4);
+                stream.WriteInt(5);
                 FfiConverterString.INSTANCE.Write(variant_value.Name, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.Instructions, stream);
                 break;
             case PromptPurposeTag.SshHostKey variant_value:
-                stream.WriteInt(5);
+                stream.WriteInt(6);
                 FfiConverterString.INSTANCE.Write(variant_value.Host, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.Algorithm, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.Fingerprint, stream);
                 break;
             case PromptPurposeTag.SshConfirmation variant_value:
-                stream.WriteInt(6);
+                stream.WriteInt(7);
                 FfiConverterString.INSTANCE.Write(variant_value.Text, stream);
                 break;
             default:
@@ -82822,6 +82921,52 @@ class FfiConverterSequenceTypeCombinatorTag: FfiConverterRustBuffer<CombinatorTa
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeCombinatorTag.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeConnectionWarningTag: FfiConverterRustBuffer<ConnectionWarningTag[]> {
+    public static FfiConverterSequenceTypeConnectionWarningTag INSTANCE = new FfiConverterSequenceTypeConnectionWarningTag();
+
+    public override ConnectionWarningTag[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new ConnectionWarningTag[length];
+        var readFn = FfiConverterTypeConnectionWarningTag.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(ConnectionWarningTag[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeConnectionWarningTag.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(ConnectionWarningTag[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeConnectionWarningTag.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

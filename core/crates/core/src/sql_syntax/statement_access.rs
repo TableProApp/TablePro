@@ -1282,6 +1282,9 @@ mod tests {
             ),
             (SqlGrammar::MsSql, "SELECT NEXT VALUE FOR dbo.order_ids"),
             (SqlGrammar::Sqlite, "SELECT load_extension('x')"),
+            (SqlGrammar::Sqlite, "SELECT sqlcipher_export('copy')"),
+            (SqlGrammar::Sqlite, "PRAGMA rekey = 'new'"),
+            (SqlGrammar::Sqlite, "PRAGMA cipher_compatibility = 3"),
         ] {
             assert_eq!(access(sql, grammar), StatementAccess::Write, "{grammar:?}: {sql}");
         }

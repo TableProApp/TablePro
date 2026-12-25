@@ -78,6 +78,7 @@ fn file(path: &Path, create: bool) -> FileOpenRequest {
         driver_id: None,
         read_only: false,
         create,
+        key: None,
     }
 }
 

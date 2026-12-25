@@ -89,6 +89,7 @@ async fn fixture(dir: &Path, sql: &str) -> (Arc<Core>, Arc<DatabaseSession>) {
         driver_id: None,
         read_only: false,
         create: true,
+        key: None,
     };
     let session = core.open_file(request, None).await.unwrap();
     execute(&session, sql).await;
@@ -307,14 +308,9 @@ async fn a_tables_info_has_its_estimate_and_its_size_but_sqlite_keeps_no_comment
 
     assert_eq!(info.rows, RowEstimate::Approximate { rows: 7 });
     assert_eq!(info.comment, None);
-    // A system SQLite may be built without dbstat, so only the bundled one is sure to report sizes.
-    if cfg!(not(target_os = "linux")) {
-        assert!(info.data_bytes.is_some_and(|bytes| bytes > 0), "{info:?}");
-        assert!(info.index_bytes.is_some_and(|bytes| bytes > 0), "{info:?}");
-    }
-    if let (Some(data), Some(index), Some(total)) = (info.data_bytes, info.index_bytes, info.total_bytes) {
-        assert_eq!(total, data + index);
-    }
+    let (data, index) = (info.data_bytes.unwrap(), info.index_bytes.unwrap());
+    assert!(data > 0 && index > 0, "{info:?}");
+    assert_eq!(info.total_bytes, Some(data + index));
 }
 
 #[tokio::test]
@@ -341,6 +337,7 @@ async fn a_file_engine_names_the_library_it_runs_on_in_this_process() {
                 driver_id: Some("duckdb".to_owned()),
                 read_only: false,
                 create: true,
+                key: None,
             },
             None,
         )

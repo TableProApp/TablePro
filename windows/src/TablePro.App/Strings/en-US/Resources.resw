@@ -1324,6 +1324,12 @@
   <data name="Error_driver_not_a_database" xml:space="preserve">
     <value>This file isn't a database TablePro can open.</value>
   </data>
+  <data name="Error_driver_file_key_required" xml:space="preserve">
+    <value>This file is encrypted and opens only with its encryption key.</value>
+  </data>
+  <data name="Error_driver_file_key_refused" xml:space="preserve">
+    <value>The encryption key doesn't open this file.</value>
+  </data>
   <data name="Error_driver_busy" xml:space="preserve">
     <value>The database is busy: another connection holds the file, or the server has no room for another connection.</value>
   </data>

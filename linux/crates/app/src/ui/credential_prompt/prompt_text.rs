@@ -23,6 +23,18 @@ impl PromptText {
                 ),
                 crate::i18n::gettext("C_onnect"),
             ),
+            PromptPurpose::FileKey { path, reason } => (
+                crate::i18n::gettext("Encryption Key Required"),
+                with_reason(
+                    crate::i18n::gettext_f(
+                        "Enter the encryption key for {path}.",
+                        &[("path", &path.display().to_string())],
+                    ),
+                    reason,
+                    Asked::FileKey,
+                ),
+                crate::i18n::gettext("C_onnect"),
+            ),
             PromptPurpose::SshPassword { reason } => (
                 crate::i18n::gettext("Password Required"),
                 with_reason(
@@ -75,6 +87,7 @@ impl PromptText {
         };
         let remember = match prompt.purpose {
             PromptPurpose::SshPassphrase { .. } => crate::i18n::gettext("Remember Passphrase"),
+            PromptPurpose::FileKey { .. } => crate::i18n::gettext("Remember Encryption Key"),
             _ => crate::i18n::gettext("Remember Password"),
         };
         Self {
@@ -91,6 +104,7 @@ impl PromptText {
 enum Asked {
     Password,
     Passphrase,
+    FileKey,
 }
 
 /// Why the user is being asked, which tells them whether something is
@@ -99,6 +113,7 @@ fn with_reason(request: String, reason: &PromptReason, asked: Asked) -> String {
     let because = match (reason, asked) {
         (PromptReason::NotStored, Asked::Password) => crate::i18n::gettext("No password is saved for this connection."),
         (PromptReason::NotStored, Asked::Passphrase) => crate::i18n::gettext("No passphrase is saved for this key."),
+        (PromptReason::NotStored, Asked::FileKey) => crate::i18n::gettext("No encryption key is saved for this file."),
         (PromptReason::KeyringLocked, _) => {
             crate::i18n::gettext("The keyring is locked, so the saved one could not be read.")
         }
@@ -109,6 +124,7 @@ fn with_reason(request: String, reason: &PromptReason, asked: Asked) -> String {
         (PromptReason::Rejected, Asked::Passphrase) => {
             crate::i18n::gettext("The one given before did not unlock the key.")
         }
+        (PromptReason::Rejected, Asked::FileKey) => crate::i18n::gettext("The one given before did not open the file."),
     };
     format!("{because} {request}")
 }

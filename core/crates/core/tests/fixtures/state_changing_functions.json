@@ -47,6 +47,7 @@
     "pg_file_rename",
     "pg_file_unlink",
     "pg_file_write",
+    "sqlcipher_export",
     "writefile"
   ],
   "hypertables_and_chunks": [

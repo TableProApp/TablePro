@@ -217,6 +217,7 @@ async fn sqlite_file(core: &Core, path: &Path) {
                 driver_id: None,
                 read_only: false,
                 create: true,
+                key: None,
             },
             None,
         )

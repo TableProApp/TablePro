@@ -331,6 +331,14 @@ fn file_message(error: &DriverError) -> String {
             "{path} is not a database file.",
             &[("path", &path.display().to_string())],
         ),
+        DriverError::FileKeyRequired { path } => crate::i18n::gettext_f(
+            "{path} is encrypted and opens only with its encryption key.",
+            &[("path", &path.display().to_string())],
+        ),
+        DriverError::FileKeyRefused { path } => crate::i18n::gettext_f(
+            "The encryption key does not open {path}.",
+            &[("path", &path.display().to_string())],
+        ),
         DriverError::FileIo { path, kind } => file_io_message(path, *kind),
         DriverError::FileAccessOff { path: Some(path) } => crate::i18n::gettext_f(
             "This connection keeps SQL from files outside its database, so {path} was not opened. Turn on Allow File Access for the connection to let it.",

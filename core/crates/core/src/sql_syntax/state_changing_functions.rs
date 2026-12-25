@@ -137,6 +137,8 @@ const FILES_AND_EXTENSIONS: &[&str] = &[
     "pg_file_unlink",
     "writefile",
     "load_extension",
+    // SQLCipher fills an attached database from inside a SELECT, which SQLite still counts as a read.
+    "sqlcipher_export",
 ];
 
 /// Writes to the catalog, or straight to a table's pages.
@@ -424,6 +426,7 @@ mod tests {
             "pg_replication_origin_create",
             "gin_clean_pending_list",
             "load_extension",
+            "SQLCipher_Export",
             "PG_FILE_WRITE",
             "heap_force_kill",
             "CROSSTAB",
