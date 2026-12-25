@@ -10,7 +10,17 @@ pub(crate) fn show_whole_value(row: &adw::ComboRow) {
     if row.list_factory().is_none() {
         row.set_list_factory(row.factory().as_ref());
     }
-    row.set_factory(Some(&value_factory()));
+    row.set_factory(Some(&value_factory(gtk::pango::EllipsizeMode::None)));
+}
+
+/// For a drop-down in a bar that can be narrow: GTK's own value label never shrinks, so the longest
+/// value would set how narrow the bar gets. This one ellipsizes, and the popup shows every value whole.
+pub(crate) fn shorten_value(picker: &gtk::DropDown) {
+    // The popup keeps GTK's own items, which mark the selected one.
+    if picker.list_factory().is_none() {
+        picker.set_list_factory(picker.factory().as_ref());
+    }
+    picker.set_factory(Some(&value_factory(gtk::pango::EllipsizeMode::End)));
 }
 
 /// For values the user named, such as a group's path, whose length has no limit: the row shows the
@@ -23,11 +33,15 @@ pub(crate) fn wrap_value(row: &adw::ComboRow) {
     row.set_list_factory(Some(&wrapped_factory(row)));
 }
 
-fn value_factory() -> gtk::SignalListItemFactory {
+fn value_factory(ellipsize: gtk::pango::EllipsizeMode) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(|_, item| {
+    factory.connect_setup(move |_, item| {
         if let Some(item) = item.downcast_ref::<gtk::ListItem>() {
-            let label = gtk::Label::builder().xalign(0.0).valign(gtk::Align::Center).build();
+            let label = gtk::Label::builder()
+                .xalign(0.0)
+                .valign(gtk::Align::Center)
+                .ellipsize(ellipsize)
+                .build();
             item.set_child(Some(&label));
         }
     });
@@ -122,7 +136,7 @@ mod tests {
     use libadwaita as adw;
     use libadwaita::prelude::*;
 
-    use super::{show_whole_value, shown_value, wrap_value};
+    use super::{shorten_value, show_whole_value, shown_value, wrap_value};
     use crate::test_support::wait_until;
 
     const WAIT: Duration = Duration::from_secs(10);
@@ -206,5 +220,21 @@ mod tests {
         assert!(libadwaita_items.is_some());
         assert_eq!(row.list_factory(), libadwaita_items);
         assert_ne!(row.factory(), libadwaita_items);
+    }
+
+    #[gtk4::test]
+    fn a_shortened_drop_down_shrinks_and_keeps_gtk_s_own_popup_items() {
+        let picker = gtk::DropDown::from_strings(&["Cost", "A value much longer than the bar has room for"]);
+        let gtk_items = picker.factory();
+        picker.set_selected(1);
+
+        shorten_value(&picker);
+        // GTK makes the value's label once the drop-down is in a window.
+        let _window = crate::test_support::OwnedWindow::presented(gtk::Window::builder().child(&picker).build());
+
+        assert!(gtk_items.is_some());
+        assert_eq!(picker.list_factory(), gtk_items);
+        let (minimum, natural, _, _) = picker.measure(gtk::Orientation::Horizontal, -1);
+        assert!(minimum < natural / 2, "{minimum} of {natural}");
     }
 }

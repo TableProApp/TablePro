@@ -40,8 +40,6 @@ mod imp {
         #[template_child]
         pub stack: TemplateChild<adw::ViewStack>,
         #[template_child]
-        pub tree_page: TemplateChild<adw::BreakpointBin>,
-        #[template_child]
         pub split_view: TemplateChild<adw::OverlaySplitView>,
         #[template_child]
         pub tree: TemplateChild<gtk::ListView>,
@@ -91,7 +89,7 @@ impl QueryPlanView {
         match &answer.plan {
             Some(plan) => view.show_tree(plan),
             None => {
-                imp.stack.remove(&*imp.tree_page);
+                imp.stack.remove(&*imp.split_view);
                 for only_with_tree in [
                     imp.switcher.upcast_ref::<gtk::Widget>(),
                     imp.metric_picker.upcast_ref(),
@@ -134,6 +132,7 @@ impl QueryPlanView {
         let metrics = scale.metrics();
         let names: Vec<String> = metrics.iter().map(|metric| metric_name(*metric)).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        crate::ui::combo_value::shorten_value(&imp.metric_picker);
         imp.metric_picker.set_model(Some(&gtk::StringList::new(&names)));
 
         // The bars and the details belong to the tree, so their controls leave with it.
@@ -332,10 +331,12 @@ fn plan_summary(answer: &PlanAnswer) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use tablepro_core::plan::{ExplainPlanFormat, parse};
 
     use super::*;
-    use crate::test_support::{OwnedWindow, drain_main_context, first_descendant_of_type};
+    use crate::test_support::{OwnedWindow, drain_main_context, first_descendant_of_type, wait_until};
 
     const SORTED_JOIN: &str = r#"[{"Plan": {
         "Node Type": "Sort", "Total Cost": 100.0, "Plan Rows": 20, "Sort Key": ["o.id"],
@@ -354,6 +355,10 @@ mod tests {
     }
 
     fn shown(raw_text: &str) -> Shown {
+        shown_at(raw_text, 900)
+    }
+
+    fn shown_at(raw_text: &str, width: i32) -> Shown {
         crate::register_test_resources();
         let view = QueryPlanView::new(
             &PlanAnswer {
@@ -366,7 +371,7 @@ mod tests {
         let window = OwnedWindow::presented(
             gtk::Window::builder()
                 .child(&view)
-                .default_width(900)
+                .default_width(width)
                 .default_height(500)
                 .build(),
         );
@@ -460,6 +465,32 @@ mod tests {
 
         assert_eq!(shown.figures(), ["20", "12,500", "5", "5"]);
         assert!(!changed.get(), "the rows were made again");
+    }
+
+    #[gtk4::test]
+    fn the_bar_fits_the_narrowest_window_with_the_longest_metric() {
+        let shown = shown_at(SORTED_JOIN, 360);
+        let imp = shown.view.imp();
+        imp.metric_picker.set_selected(1);
+        wait_until(Duration::from_secs(10), || {
+            imp.split_view.is_collapsed() && !imp.summary.is_visible()
+        })
+        .expect("the narrow layout");
+
+        // The breakpoint bin asks for its own size only, so what is in it is measured.
+        let content = first_descendant_of_type::<adw::ToolbarView>(&shown.view).expect("the bar and the plan");
+        let (needs, ..) = content.measure(gtk::Orientation::Horizontal, -1);
+        assert!(needs <= 360, "the view needs {needs}px");
+        assert!(imp.details_toggle.is_mapped());
+        let toggle = imp
+            .details_toggle
+            .compute_bounds(&shown.view)
+            .expect("where Step Details is");
+        assert!(
+            toggle.x() + toggle.width() <= 360.0,
+            "Step Details ends at {}px",
+            toggle.x() + toggle.width()
+        );
     }
 
     #[gtk4::test]
