@@ -6,6 +6,7 @@ use crate::meta::{CtidWindow, EngineRowIdPart, PageCost, PagePosition, PageStabi
 use crate::statement::StatementBuilder;
 use crate::value::Value;
 
+use super::exact_key::{ExactKey, exact_keys};
 use super::select_parts::{
     direction, identity_components, identity_order, projection_list, user_order, where_clause, with_tiebreak,
 };
@@ -14,7 +15,8 @@ use super::{BrowseSqlError, PageLayout, PageRequest, PageSpec, PagingMode, RowKe
 /// The query for one page of a table.
 ///
 /// The visible columns come first, through the dialect's projections,
-/// and any engine row id parts follow as hidden columns that
+/// and any engine row id parts, then the exact values of key columns
+/// whose cells do not name them, follow as hidden columns that
 /// `split_page` strips. The position decides how the page is found:
 /// past a key, inside a block window, or at an offset, under the one
 /// mode `paging_mode` picks for the table and sort.
@@ -24,12 +26,18 @@ pub fn build_page(dialect: &dyn SqlDialect, request: &PageRequest<'_>) -> Result
     }
     let mode = paging_mode(dialect.table_paging(), request.identity, request.sort);
     let components = identity_components(request.identity, request.columns)?;
-    let (row_key, hidden) = row_key_layout(dialect, request.identity, request.columns, &components)?;
-    let layout = PageLayout::new(request.columns.len(), hidden.as_ref().map_or(0, |(count, _)| *count));
+    let exact = exact_keys(dialect, request.columns, &components);
+    let (row_key, address) = row_key_layout(dialect, request.identity, request.columns, &components, &exact)?;
+    let address_width = address.as_ref().map_or(0, |(count, _)| *count);
+    let layout = PageLayout::new(request.columns.len(), address_width + exact.len());
 
     let mut projection = projection_list(dialect, request.columns)?;
-    if let Some((_, hidden_sql)) = hidden {
-        projection = format!("{projection}, {hidden_sql}");
+    let hidden = address
+        .map(|(_, sql)| sql)
+        .into_iter()
+        .chain(exact.into_iter().map(|key| key.projection));
+    for sql in hidden {
+        projection = format!("{projection}, {sql}");
     }
 
     let mut builder = StatementBuilder::new();
@@ -92,6 +100,7 @@ fn row_key_layout(
     identity: &RowIdentity,
     columns: &[ColumnInfo],
     components: &[KeyComponent<'_>],
+    exact: &[ExactKey],
 ) -> Result<(RowKeyLayout, Option<(usize, String)>), BrowseSqlError> {
     match identity {
         RowIdentity::Unordered => Ok((RowKeyLayout::ReadOnly, None)),
@@ -107,10 +116,17 @@ fn row_key_layout(
             ))
         }
         RowIdentity::UniqueKey { .. } | RowIdentity::SortingKey { .. } => {
+            // A key of columns has no row address before its exact values.
+            let read_at = |visible: usize| {
+                exact
+                    .iter()
+                    .position(|key| key.column == visible)
+                    .map_or(visible, |hidden| columns.len() + hidden)
+            };
             let positions = components
                 .iter()
                 .filter_map(|component| match component {
-                    KeyComponent::Column(key) => columns.iter().position(|column| column.name == key.name),
+                    KeyComponent::Column(key) => columns.iter().position(|column| column.name == key.name).map(read_at),
                     KeyComponent::EngineRowId(_) => None,
                 })
                 .collect();

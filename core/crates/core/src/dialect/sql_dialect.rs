@@ -217,6 +217,22 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
         false
     }
 
+    /// What a page reads beside a key column to name the row again, for a
+    /// type whose cell can show two values alike: a ClickHouse DateTime
+    /// reads the same twice in the hour a clock change repeats.
+    /// `placeholder` binds what this reads. `None` when the cell itself
+    /// names the value.
+    fn exact_key(&self, _column: &ColumnInfo) -> Option<String> {
+        None
+    }
+
+    /// The condition that finds the rows whose key column holds `value`,
+    /// which `marker_sql` names. It has to match every row whose cell
+    /// reads as `value`, so a probe counts them all.
+    fn key_condition(&self, column: &ColumnInfo, _value: &Value, marker_sql: &str) -> String {
+        format!("{} = {marker_sql}", self.quote_identifier(&column.name))
+    }
+
     /// The column where it meets a bound value of its own type, for a
     /// type the engine compares only once it is cast to another. `None`
     /// when the column compares as it is.
