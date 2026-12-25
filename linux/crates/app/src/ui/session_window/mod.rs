@@ -776,8 +776,10 @@ impl SessionWindow {
             if let Some(id) = connected.take() {
                 clock.disconnect(id);
             }
+            // A question asked before this paint focuses its own field, unless something in it already has the focus.
             if let Some(window) = window.upgrade()
                 && GtkWindowExt::focus(&window).is_none()
+                && window.visible_dialog().is_none()
             {
                 window.child_focus(gtk::DirectionType::TabForward);
             }
