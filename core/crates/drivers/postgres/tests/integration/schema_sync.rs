@@ -56,7 +56,7 @@ async fn synced(connection: &dyn Connection) -> Vec<SyncStep> {
         connection
             .write_batch(&step.plan.into_write_batch(step.table), within(CALL))
             .await
-            .unwrap_or_else(|error| panic!("{error}: {sql}"));
+            .expect(&sql);
     }
     let left = compared(&source, &read(connection, "live").await, connection);
     assert!(

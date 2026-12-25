@@ -614,6 +614,21 @@ fn an_index_of_another_kind_is_another_index_and_is_made_as_the_source_states_it
 }
 
 #[test]
+fn an_index_whose_statement_cannot_be_read_is_left_alone() {
+    let docs = |indexes: Vec<IndexInfo>| table(Some("public"), "docs", vec![id_column()], indexes, Vec::new());
+    let unread = || index("docs_odd", &["id"], false, Some("ODD INDEX docs_odd"));
+
+    let kept = diffed(&[docs(vec![unread()])], &[docs(vec![unread()])]);
+    let missing = diffed(&[docs(vec![unread()])], &[docs(Vec::new())]);
+
+    for diff in [kept, missing] {
+        let note = SchemaDiffNote::IndexUnreadable("docs_odd".to_owned());
+        assert_eq!(diff.tables[0].notes, [note]);
+        assert_eq!(planned(&diff), SchemaSyncPlan::default());
+    }
+}
+
+#[test]
 fn an_index_name_the_source_uses_for_another_index_is_freed_first() {
     let with = |indexes: Vec<IndexInfo>| {
         let columns = vec![

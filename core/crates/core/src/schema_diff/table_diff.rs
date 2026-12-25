@@ -218,7 +218,15 @@ fn table_diff(
         }
         (Some(_), None) => diff.status = TableDiffStatus::Unreadable(UnreadableSide::Target),
         (Some(_), Some(current)) => {
-            let (changes, notes) = compare(&wanted, current, options, restatement.ddl);
+            let unread: Vec<String> = diff
+                .notes
+                .iter()
+                .filter_map(|note| match note {
+                    SchemaDiffNote::IndexUnreadable(name) => Some(name.clone()),
+                    _ => None,
+                })
+                .collect();
+            let (changes, notes) = compare(&wanted, current, &unread, options, restatement.ddl);
             diff.notes.extend(notes);
             diff.changes = (!changes.is_empty()).then_some(changes);
             if diff.changes.is_some() || !diff.notes.is_empty() {

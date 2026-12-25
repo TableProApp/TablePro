@@ -972,8 +972,10 @@ fn a_stored_generated_column_is_added_by_a_rebuild() {
             expression: SqlExpression::from_catalog_text("id * 2"),
             storage,
         });
-        let mut changes = catalog::TableChanges::default();
-        changes.added_columns = vec![DraftColumn::from_definition(definition)];
+        let changes = catalog::TableChanges {
+            added_columns: vec![DraftColumn::from_definition(definition)],
+            ..Default::default()
+        };
         dialect().plan_alter_table(&table, &changes).expect("the change plans")
     };
 

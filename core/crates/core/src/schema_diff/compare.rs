@@ -11,10 +11,12 @@ use crate::sql_syntax::catalog_text::{normal_form, unqualified_form};
 use crate::value::Value;
 
 /// What turns `target` into `wanted`, the source's table by the target's
-/// names, and what still differs after that.
+/// names, and what still differs after that. `unread` are the source's
+/// indexes `wanted` lacks because their statements could not be read.
 pub(super) fn compare(
     wanted: &TableDefinition,
     target: &TableDefinition,
+    unread: &[String],
     options: &SchemaDiffOptions,
     ddl: &dyn DdlDialect,
 ) -> (TableChanges, Vec<SchemaDiffNote>) {
@@ -24,7 +26,7 @@ pub(super) fn compare(
         grammar: ddl.sql_dialect().grammar(),
         notes: Vec::new(),
     };
-    comparison.run(wanted, target)
+    comparison.run(wanted, target, unread)
 }
 
 struct Comparison<'a> {
@@ -35,7 +37,12 @@ struct Comparison<'a> {
 }
 
 impl Comparison<'_> {
-    fn run(mut self, wanted: &TableDefinition, target: &TableDefinition) -> (TableChanges, Vec<SchemaDiffNote>) {
+    fn run(
+        mut self,
+        wanted: &TableDefinition,
+        target: &TableDefinition,
+        unread: &[String],
+    ) -> (TableChanges, Vec<SchemaDiffNote>) {
         // The draft takes the target's own spelling wherever the two say
         // the same, so `diff_table` finds only what differs.
         let mut draft = TableDraft::from_definition(target);
@@ -50,7 +57,14 @@ impl Comparison<'_> {
                 },
             })
             .collect();
-        draft.indexes = self.indexes(&wanted.indexes, &target.indexes);
+        // The source has an index of the name, so the target keeps its own.
+        let (kept, compared): (Vec<_>, Vec<_>) = target
+            .indexes
+            .iter()
+            .cloned()
+            .partition(|index| unread.iter().any(|name| self.same_name(name, &index.name)));
+        draft.indexes = self.indexes(&wanted.indexes, &compared);
+        draft.indexes.extend(kept);
         draft.foreign_keys = self.foreign_keys(wanted, target);
         draft.options = self.table_options(wanted, target);
 

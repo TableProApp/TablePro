@@ -178,9 +178,9 @@ impl DdlDialect for MssqlDialect {
             let name = self.quote_identifier(&index.name);
             // The index of a UNIQUE constraint has no statement of its own,
             // and goes only with the constraint (error 3723).
-            statements.push(match index.definition {
-                Some(_) => format!("DROP INDEX {name} ON {qualified}"),
-                None => alter(format!("DROP CONSTRAINT {name}")),
+            statements.push(match index.unique && index.definition.is_none() {
+                true => alter(format!("DROP CONSTRAINT {name}")),
+                false => format!("DROP INDEX {name} ON {qualified}"),
             });
         }
         let old_key = changes.dropped_primary_key_name()?;
@@ -1134,13 +1134,13 @@ mod tests {
 
     #[test]
     fn an_index_drops_by_its_name_and_a_unique_constraint_as_one() {
-        let index = |name: &str, definition: Option<&str>| IndexInfo {
+        let index = |name: &str, unique: bool, definition: Option<&str>| IndexInfo {
             name: name.to_owned(),
             keys: vec![tablepro_core::meta::IndexKey::Column {
                 name: "note".to_owned(),
                 descending: false,
             }],
-            unique: true,
+            unique,
             primary: false,
             predicate: None,
             definition: definition.map(str::to_owned),
@@ -1149,9 +1149,11 @@ mod tests {
         original.indexes = vec![
             index(
                 "IX_note",
+                true,
                 Some("CREATE UNIQUE NONCLUSTERED INDEX [IX_note] ON [dbo].[orders] ([note])"),
             ),
-            index("UQ_note", None),
+            index("UQ_note", true, None),
+            index("HX_note", false, None),
         ];
 
         let plan = alter(&original, |draft| draft.indexes.clear());
@@ -1161,6 +1163,7 @@ mod tests {
             [
                 "DROP INDEX [IX_note] ON [dbo].[orders]",
                 "ALTER TABLE [dbo].[orders] DROP CONSTRAINT [UQ_note]",
+                "DROP INDEX [HX_note] ON [dbo].[orders]",
             ]
         );
     }
