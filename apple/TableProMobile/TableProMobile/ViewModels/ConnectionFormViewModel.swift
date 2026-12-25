@@ -602,7 +602,7 @@ final class ConnectionFormViewModel {
         }
         // A file's key is no server's password, and the other way round.
         if type == .sqlite || oldType == .sqlite {
-            password = ""
+            password = leavesPasswordBehind ? "" : storedSecrets.password
         }
         selectedFileURL = nil
         database = ""
@@ -852,12 +852,13 @@ final class ConnectionFormViewModel {
             let session = try await manager.connect(testConn, prompter: prompts)
             // The test asks for a missing key, and the save would leave that answer out.
             if type == .sqlite, let key = Self.storedSecret(.password, for: tempId, in: secrets) { password = key }
+            let warning = (session.driver as? SQLiteBackedDriver)?.openingWarning
             let serverVersion = session.driver.serverVersion.flatMap { $0.isEmpty ? nil : $0 }
             await manager.disconnect(tempId)
             testResult = TestResult(
                 success: true,
                 message: String(localized: "Connection successful"),
-                recovery: nil,
+                recovery: warning,
                 serverVersion: serverVersion
             )
         } catch {

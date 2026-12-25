@@ -400,6 +400,9 @@ struct ConnectionFormViewModelChangesTests {
         #expect(viewModel.password == "stored")
 
         viewModel.type = .sqlite
+        viewModel.type = .postgresql
+        #expect(viewModel.password == "stored")
+        viewModel.type = .sqlite
         #expect(viewModel.password.isEmpty)
         #expect(viewModel.secretWrites == ConnectionFormSecretWrites(deletesPassword: true))
         #expect(viewModel.reconnectsAfterSave)

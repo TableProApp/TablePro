@@ -110,7 +110,7 @@ extension ConnectionFormViewModel {
     }
 
     // A file's key is no server's password, and the other way round.
-    private var leavesPasswordBehind: Bool {
+    var leavesPasswordBehind: Bool {
         guard let existingConnection else { return false }
         return (existingConnection.type == .sqlite) != (type == .sqlite)
     }

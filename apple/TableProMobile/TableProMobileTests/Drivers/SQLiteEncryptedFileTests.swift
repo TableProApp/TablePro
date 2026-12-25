@@ -123,6 +123,7 @@ struct SQLiteEncryptedFileTests {
         let driver = SQLiteBackedDriver(source: .file(file("plain.db")), encryptionKey: "secret")
         try await driver.connect()
         #expect(try await body(driver) == "kept")
+        #expect(driver.openingWarning?.contains("not encrypted") == true)
         try await driver.disconnect()
 
         // The form creates the file first and opens it with the key after.
@@ -130,6 +131,7 @@ struct SQLiteEncryptedFileTests {
         let new = SQLiteBackedDriver(source: .file(file("new.db")), encryptionKey: "secret")
         try await new.connect()
         _ = try await new.execute(query: "CREATE TABLE notes (body TEXT)")
+        #expect(new.openingWarning == nil)
         try await new.disconnect()
         #expect(try isEncrypted(file("new.db")))
     }

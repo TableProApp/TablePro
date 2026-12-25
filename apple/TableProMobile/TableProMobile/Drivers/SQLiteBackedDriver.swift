@@ -60,6 +60,9 @@ nonisolated final class SQLiteBackedDriver: PluginBackedDriver, DedicatedTransfe
         )
     }
 
+    // What the open left out, such as a key the file does not need.
+    var openingWarning: String? { sqlite.connectionWarning }
+
     private static func openFlags(source: LocalDatabaseFileSource, openMode: LocalDatabaseOpenMode, access: SQLiteAccess) -> Int32 {
         guard access == .readWrite else { return SQLITE_OPEN_READONLY }
         guard openMode == .createNew || source == .inMemory else { return SQLITE_OPEN_READWRITE }
