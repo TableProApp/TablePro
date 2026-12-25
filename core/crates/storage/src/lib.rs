@@ -1,3 +1,7 @@
+// Links the SQLite sqlx calls (core ADR 0150).
+#[cfg(not(target_vendor = "apple"))]
+use sqlcipher_sys as _;
+
 mod connection_color;
 mod connection_group;
 mod connection_group_name;

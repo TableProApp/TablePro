@@ -4,6 +4,7 @@ import TableProSQLiteCore
 
 struct LibSQLProductionLocalDatabaseRuntime: LibSQLLocalDatabaseRuntime {
     func prepareDatabase(_ db: OpaquePointer, loading extensions: [LoadableExtension]) throws {
+        SQLiteTemporaryStorage.keepOnDisk(db)
         if !extensions.isEmpty {
             let loading = SQLiteExtensionLoading(db: db)
             try LoadableExtensionLoader.load(

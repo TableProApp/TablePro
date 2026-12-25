@@ -88,6 +88,7 @@ async fn open_file(dir: &Path, read_only: bool) -> (Arc<Core>, Arc<DatabaseSessi
         driver_id: None,
         read_only,
         create: !read_only,
+        key: None,
     };
     let session = core.open_file(request, None).await.unwrap();
     (core, session)

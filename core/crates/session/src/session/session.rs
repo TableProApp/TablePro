@@ -8,8 +8,8 @@ use tablepro_core::dump::SqlTransfer;
 use tablepro_core::meta::{ObjectInfo, ObjectScope, SchemaInfo, TableStorage};
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::{
-    CallOptions, ColumnInfo, DriverError, EditorSession, EditorSessionOptions, FileEndpoint, SafeModeLevel, ServerInfo,
-    TableRef, TlsConfig, UnsupportedFeature, WorkspaceSettings,
+    CallOptions, ColumnInfo, ConnectionWarning, DriverError, EditorSession, EditorSessionOptions, FileEndpoint,
+    SafeModeLevel, ServerInfo, TableRef, TlsConfig, UnsupportedFeature, WorkspaceSettings,
 };
 use tablepro_storage::{CredentialDemand, KeyringError};
 use tokio::sync::watch;
@@ -255,6 +255,12 @@ impl Session {
     /// reconnect reads again. `None` once the session shut down.
     pub fn server_info(&self) -> Option<ServerInfo> {
         self.link.lease().map(|lease| lease.server_info().clone())
+    }
+
+    /// What to tell the user about how the current connection opened, which
+    /// a reconnect finds out again. Empty once the session shut down.
+    pub fn warnings(&self) -> Vec<ConnectionWarning> {
+        self.link.lease().map(|lease| lease.warnings()).unwrap_or_default()
     }
 
     // The database the current connection opened where its driver picked one the request left out, which a reconnect

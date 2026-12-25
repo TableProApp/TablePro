@@ -2,7 +2,7 @@
 #
 # Asserts that Libs/libsqlite3_vendored.a is the SQLite the SQLite and libSQL plugins expect.
 #
-# Three things are checked against the archive itself, because each one is a hand-maintained
+# These are checked against the archive itself, because each one is a hand-maintained
 # claim that nothing else verifies:
 #
 #   1. The compile options scripts/build-sqlite.sh sets actually reached the binary: extension
@@ -12,9 +12,11 @@
 #      through the CSQLite shim opens the C API only, the load_extension() SQL function stays
 #      "not authorized" throughout, a loaded extension keeps working once loading is closed
 #      again, and it is registered on that connection only.
-#   3. No sqlite3_ symbol is exported, so a plugin bundle never offers a second sqlite3_open to the
+#   3. The SQLCipher codec is in it: a file made with a key opens with that key only, and a file made
+#      without one opens as before.
+#   4. No sqlite3_ symbol is exported, so a plugin bundle never offers a second sqlite3_open to the
 #      process that also links the system library.
-#   4. Packages/TableProMacCore/Sources/TableProUtilities/SQL/SQLiteBuiltinNames.swift names exactly the
+#   5. Packages/TableProMacCore/Sources/TableProUtilities/SQL/SQLiteBuiltinNames.swift names exactly the
 #      functions, table-valued functions and keywords this SQLite provides. A statement from outside
 #      the app may call only those on a connection that loads extensions, so a stale list either
 #      refuses a built-in or lets an extension's function through.
@@ -154,6 +156,21 @@ int main(int argc, char **argv) {
 
     sqlite3_close(db);
     sqlite3_close(other);
+
+    const char *encrypted = argv[2];
+    sqlite3_open(encrypted, &db);
+    run(db, "PRAGMA key = 'probe'", out, sizeof out);
+    expect(run(db, "CREATE TABLE t(x)", out, sizeof out) == SQLITE_OK, "a new file takes a key");
+    sqlite3_close(db);
+    sqlite3_open(encrypted, &db);
+    expect(run(db, "SELECT count(*) FROM t", out, sizeof out) == SQLITE_NOTADB, "the file does not open without its key");
+    sqlite3_close(db);
+    sqlite3_open(encrypted, &db);
+    run(db, "PRAGMA key = 'probe'", out, sizeof out);
+    expect(run(db, "SELECT count(*) FROM t", out, sizeof out) == SQLITE_OK, "the file opens with its key");
+    run(db, "PRAGMA cipher_provider", out, sizeof out);
+    expect(strcmp(out, "commoncrypto") == 0, "the cryptography is CommonCrypto");
+    sqlite3_close(db);
     printf("\n%d failure%s\n", failures, failures == 1 ? "" : "s");
     return failures == 0 ? 0 : 1;
 }
@@ -162,10 +179,10 @@ EOF
 xcrun clang -arch "$ARCH" -dynamiclib -I "$CSQLITE/include" \
     "$WORK_DIR/tableproprobe.c" -o "$WORK_DIR/tableproprobe.dylib"
 xcrun clang -arch "$ARCH" -I "$CSQLITE/include" \
-    "$WORK_DIR/harness.c" "$CSQLITE/tablepro_sqlite3.c" "$LIB" -o "$WORK_DIR/harness"
+    "$WORK_DIR/harness.c" "$CSQLITE/tablepro_sqlite3.c" "$LIB" -framework Security -framework CoreFoundation -o "$WORK_DIR/harness"
 
 status=0
-"$WORK_DIR/harness" "$WORK_DIR/tableproprobe.dylib" || status=1
+"$WORK_DIR/harness" "$WORK_DIR/tableproprobe.dylib" "$WORK_DIR/encrypted.db" || status=1
 
 exported="$(xcrun nm -m "$LIB" 2> /dev/null | grep -E ' external _sqlite3_' | grep -cv 'private external' || true)"
 if [ "$exported" -eq 0 ]; then
@@ -214,7 +231,7 @@ int main(void) {
 }
 EOF
 
-xcrun clang -arch "$ARCH" -I "$CSQLITE/include" "$WORK_DIR/names.c" "$LIB" -o "$WORK_DIR/names"
+xcrun clang -arch "$ARCH" -I "$CSQLITE/include" "$WORK_DIR/names.c" "$LIB" -framework Security -framework CoreFoundation -o "$WORK_DIR/names"
 "$WORK_DIR/names" > "$WORK_DIR/names.txt"
 
 swift_set() {

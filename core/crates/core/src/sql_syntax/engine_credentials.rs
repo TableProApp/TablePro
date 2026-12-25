@@ -124,7 +124,8 @@ const MYSQL: CredentialRules = CredentialRules {
 };
 
 // Statements whose text can hold an encryption key, on builds with
-// SQLCipher or the SQLite Encryption Extension.
+// SQLCipher or the SQLite Encryption Extension. An ATTACH takes the key
+// after KEY or as a parameter of a `file:` URI.
 const SQLITE: CredentialRules = CredentialRules {
     statement_prefixes: &[],
     conditional_prefixes: &[
@@ -132,7 +133,7 @@ const SQLITE: CredentialRules = CredentialRules {
             &["PRAGMA"],
             &["KEY", "REKEY", "HEXKEY", "HEXREKEY", "TEXTKEY", "TEXTREKEY"],
         ),
-        (&["ATTACH"], &["KEY"]),
+        (&["ATTACH"], &["KEY", "HEXKEY", "TEXTKEY"]),
     ],
     carriers: &[],
     secret_parameters: &[],

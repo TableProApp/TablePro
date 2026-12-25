@@ -24,7 +24,10 @@ public sealed class ConnectionDraftTests
         DefaultTlsMode = TlsMode.Disable,
         TlsPorts = [443, 8443],
     };
-    private static readonly DatabaseEngine Sqlite = new("sqlite", "SQLite", DataModel.Relational, null, ["sqlite", "db"]);
+    private static readonly DatabaseEngine Sqlite = new("sqlite", "SQLite", DataModel.Relational, null, ["sqlite", "db"])
+    {
+        OpensEncryptedFiles = true,
+    };
     private static readonly DatabaseEngine DuckDb = new("duckdb", "DuckDB", DataModel.Relational, null, ["duckdb"])
     {
         OffersFileAccess = true,
@@ -672,6 +675,33 @@ public sealed class ConnectionDraftTests
         Assert.Null(edited.Secrets().DatabasePassword);
         Assert.Equal("new", retyped.Secrets().DatabasePassword);
         Assert.Equal(ConnectionSecrets.None, ConnectionDraft.New(Sqlite).Secrets());
+    }
+
+    [Fact]
+    public void AFilesKeyIsStoredAsThePasswordAndAnEmptyFieldKeepsTheStoredOne()
+    {
+        var fresh = ConnectionDraft.New(Sqlite);
+        fresh.Database = AbsolutePath("notes.db");
+        fresh.Password = "correct horse";
+        var edited = ConnectionDraft.From(fresh.ToConnection() with { Id = Guid.NewGuid() }, Sqlite);
+
+        Assert.Equal(new ConnectionSecrets("correct horse"), fresh.Secrets());
+        Assert.Equal("correct horse", fresh.Key);
+        Assert.Equal(ConnectionSecrets.None, edited.Secrets());
+        Assert.Null(edited.Key);
+        edited.Password = "battery staple";
+        Assert.Equal(new ConnectionSecrets("battery staple"), edited.Secrets());
+        Assert.False(edited.HoldsTheSameAs(ConnectionDraft.From(fresh.ToConnection() with { Id = edited.Id }, Sqlite)));
+    }
+
+    [Fact]
+    public void AnEngineWithoutEncryptedFilesNeverGetsAPassword()
+    {
+        var draft = ConnectionDraft.New(DuckDb);
+        draft.Password = "left over";
+
+        Assert.Equal(ConnectionSecrets.None, draft.Secrets());
+        Assert.Null(draft.Key);
     }
 
     [Fact]

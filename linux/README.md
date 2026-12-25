@@ -153,13 +153,13 @@ System dependencies:
 
 ```bash
 # Ubuntu 26.04 and 26.10
-sudo apt install -y build-essential pkgconf meson ninja-build gettext desktop-file-utils appstream libglib2.0-bin libxml2-utils libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev libsqlite3-dev libkrb5-dev liblcms2-dev libseccomp-dev clang libclang-dev openssh-client
+sudo apt install -y build-essential pkgconf meson ninja-build gettext desktop-file-utils appstream libglib2.0-bin libxml2-utils libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev libkrb5-dev liblcms2-dev libseccomp-dev clang libclang-dev openssh-client
 
 # Fedora 44 and 45
-sudo dnf install -y gcc gcc-c++ pkgconf meson ninja-build gettext desktop-file-utils appstream glib2-devel libxml2 gtk4-devel libadwaita-devel gtksourceview5-devel sqlite-devel krb5-devel lcms2-devel libseccomp-devel clang-devel openssh-clients
+sudo dnf install -y gcc gcc-c++ pkgconf meson ninja-build gettext desktop-file-utils appstream glib2-devel libxml2 gtk4-devel libadwaita-devel gtksourceview5-devel krb5-devel lcms2-devel libseccomp-devel clang-devel openssh-clients
 
 # Arch (not covered by CI)
-sudo pacman -S --needed base-devel pkgconf meson ninja gettext desktop-file-utils appstream libxml2 gtk4 libadwaita gtksourceview5 sqlite krb5 lcms2 libseccomp clang openssh
+sudo pacman -S --needed base-devel pkgconf meson ninja gettext desktop-file-utils appstream libxml2 gtk4 libadwaita gtksourceview5 krb5 lcms2 libseccomp clang openssh
 ```
 
 The Ubuntu list is the .deb's build dependencies in `build-aux/debian/control` and the Fedora list the RPM's in `build-aux/rpm/tablepro.spec`, less the ones only their tests need. CI builds both.
@@ -179,11 +179,10 @@ sudo dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon adwaita-icon
 ```
 
 Check the installed versions against the floors in
-[ADR 0015](docs/decisions/0015-gnome-50-platform-floor.md). SQLite needs
-3.46 or later.
+[ADR 0015](docs/decisions/0015-gnome-50-platform-floor.md).
 
 ```bash
-pkg-config --modversion gtk4 libadwaita-1 gtksourceview-5 glib-2.0 sqlite3
+pkg-config --modversion gtk4 libadwaita-1 gtksourceview-5 glib-2.0
 ```
 
 Install Rust with [rustup](https://rustup.rs). `rust-toolchain.toml` pins
@@ -212,15 +211,13 @@ metainfo, the GSettings schema, the icons and the man page. See
 
 Before pushing, run the [fast-job commands](CONTRIBUTING.md#fast-job-commands). [docs/testing.md](docs/testing.md) describes the test suites, including the ones that need Docker.
 
-`libsqlite3-dev` is there because the SQLite driver and the query history
-link the system SQLite through sqlx's `sqlite-unbundled` feature rather
-than compiling a second copy into the binary. `libclang-dev` lets
-`libsqlite3-sys` run bindgen against the installed `sqlite3.h`.
-
 `libseccomp-dev` and `liblcms2-dev` are there for glycin, which decodes
 the picture of a binary value in Row Details in a sandbox
 ([ADR 0029](docs/decisions/0029-images-decode-in-glycin.md)). At run time
 it needs the glycin loaders, which GNOME installs.
+
+SQLite is not in the list: the app compiles its own, SQLCipher, which also
+reads encrypted files ([core ADR 0150](../core/docs/decisions/0150-linux-and-windows-link-sqlcipher.md)).
 
 A C++ compiler is there for DuckDB, which the `duckdb` crate compiles
 from its own sources: `build-essential` brings g++ on Ubuntu, `gcc-c++`
@@ -228,10 +225,9 @@ on Fedora. The first build of it takes several minutes.
 
 `libkrb5-dev` is there for the app's default `kerberos` feature: SQL
 Server Windows integrated auth links MIT Kerberos and runs bindgen against
-its headers. `meson setup _build -Dkerberos=false`, or
-`cargo build -p tablepro --no-default-features`, leaves it out, and the
-connect dialog then hides Windows (Kerberos). clang and libclang stay
-either way, for the SQLite bindings.
+its headers, which needs `libclang-dev`. `meson setup _build -Dkerberos=false`,
+or `cargo build -p tablepro --no-default-features`, leaves it out, and the
+connect dialog then hides Windows (Kerberos).
 
 ## Flatpak
 

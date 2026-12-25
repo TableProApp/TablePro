@@ -3,6 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::driver::DatabaseDriver;
+use crate::file_format::FileFormat;
 
 #[derive(Default)]
 pub struct DriverRegistry {
@@ -50,7 +51,9 @@ impl DriverRegistry {
     /// A file too short to carry any signature goes by its name, so the
     /// engine it names reports what is wrong with it, and an empty file
     /// with a name no engine claims goes to the one engine that reads an
-    /// empty file as a new database. Anything else is no engine's.
+    /// empty file as a new database. A file with none of the signatures may
+    /// be encrypted, so its name takes it to the engine that opens those,
+    /// which says whether it wants a key. Anything else is no engine's.
     pub fn file_driver_for(&self, header: &[u8], path: &Path) -> Option<Arc<dyn DatabaseDriver>> {
         let format_of = |driver: &&Arc<dyn DatabaseDriver>| driver.capabilities().file_format().copied();
         if let Some(signed) = self
@@ -66,7 +69,11 @@ impl DriverRegistry {
             .min()
             .unwrap_or(0);
         if header.len() >= shortest {
-            return None;
+            let encrypted = |format: FileFormat| format.opens_encrypted_files && format.names(path);
+            return self
+                .file_drivers()
+                .find(|driver| format_of(driver).is_some_and(encrypted))
+                .cloned();
         }
         if let Some(named) = self
             .file_drivers()
@@ -139,6 +146,7 @@ mod tests {
         suffixes: &["sqlite3", "sqlite", "db", "db3"],
         mime_types: &["application/vnd.sqlite3"],
         empty_file_is_database: true,
+        opens_encrypted_files: false,
     }));
 
     static DUCKDB: DriverCapabilities = capabilities(EndpointKind::File(FileFormat {
@@ -149,6 +157,18 @@ mod tests {
         suffixes: &["duckdb", "ddb"],
         mime_types: &[],
         empty_file_is_database: false,
+        opens_encrypted_files: false,
+    }));
+
+    static ENCRYPTING: DriverCapabilities = capabilities(EndpointKind::File(FileFormat {
+        signature: FileSignature {
+            offset: 0,
+            bytes: b"SQLite format 3\0",
+        },
+        suffixes: &["sqlite3", "db"],
+        mime_types: &[],
+        empty_file_is_database: true,
+        opens_encrypted_files: true,
     }));
 
     static NETWORK: DriverCapabilities = capabilities(EndpointKind::Network { default_port: 5432 });
@@ -225,6 +245,20 @@ mod tests {
             None,
             "a header long enough to carry a signature carries none"
         );
+    }
+
+    #[test]
+    fn a_file_with_none_of_the_signatures_may_be_an_encrypted_one() {
+        let mut registry = DriverRegistry::new();
+        registry.register(Arc::new(Engine("sqlite", &ENCRYPTING)));
+        registry.register(Arc::new(Engine("duckdb", &DUCKDB)));
+        let encrypted: Vec<u8> = (0..16).map(|byte| byte * 13 + 7).collect();
+
+        assert_eq!(chosen(&registry, &encrypted, "vault.db"), Some("sqlite"));
+        assert_eq!(chosen(&registry, &encrypted, "VAULT.SQLITE3"), Some("sqlite"));
+        assert_eq!(chosen(&registry, &encrypted, "vault.duckdb"), None);
+        assert_eq!(chosen(&registry, &encrypted, "photo.jpg"), None);
+        assert_eq!(chosen(&registry, &duckdb_header(), "vault.db"), Some("duckdb"));
     }
 
     #[test]

@@ -6858,34 +6858,6 @@
         }
       }
     },
-    "Add a row to ${table}" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "${table}에 행 추가"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thêm một dòng vào ${table}"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "向 ${table} 添加一行"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "向 ${table} 新增一列"
-          }
-        }
-      }
-    },
     "Add a Row to “%@”?" : {
       "localizations" : {
         "ko" : {
@@ -6910,6 +6882,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要向「%@」新增一列嗎？"
+          }
+        }
+      }
+    },
+    "Add a row to ${table}" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${table}에 행 추가"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thêm một dòng vào ${table}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向 ${table} 添加一行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向 ${table} 新增一列"
           }
         }
       }
@@ -8818,6 +8818,9 @@
           }
         }
       }
+    },
+    "Another encrypted file is being copied. Try again when that finishes." : {
+
     },
     "Another row holds the same value in every column, so this row cannot be changed on its own. Change these rows with a query." : {
       "localizations" : {
@@ -12042,34 +12045,6 @@
         }
       }
     },
-    "bulkWrite does not know this operation: %@" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "bulkWrite에서 알 수 없는 작업: %@"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "bulkWrite không biết thao tác này: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "bulkWrite 无法识别此操作：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "bulkWrite 不認識此操作：%@"
-          }
-        }
-      }
-    },
     "Built-in" : {
       "localizations" : {
         "ko" : {
@@ -12094,6 +12069,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "內建"
+          }
+        }
+      }
+    },
+    "bulkWrite does not know this operation: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bulkWrite에서 알 수 없는 작업: %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bulkWrite không biết thao tác này: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bulkWrite 无法识别此操作：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bulkWrite 不認識此操作：%@"
           }
         }
       }
@@ -25260,6 +25263,12 @@
           }
         }
       }
+    },
+    "Encryption Key" : {
+
+    },
+    "Encryption Key for “%@”" : {
+
     },
     "Encryption Not Established" : {
       "localizations" : {
@@ -43497,6 +43506,9 @@
         }
       }
     },
+    "Only for a file encrypted with SQLCipher. A new database is encrypted with the key you enter." : {
+
+    },
     "Only the name of %@ can be changed here. The rest needs the table to be created again." : {
       "localizations" : {
         "ko" : {
@@ -61733,6 +61745,9 @@
         }
       }
     },
+    "TablePro keeps the key in the Keychain with this connection." : {
+
+    },
     "TablePro on iPhone and iPad can't connect to %1$@ with the SSL mode %2$@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -65393,6 +65408,12 @@
           }
         }
       }
+    },
+    "The encryption key does not open this file. Check the key, and that the file uses SQLCipher’s default settings." : {
+
+    },
+    "The encryption key was not used. An encrypted file opens only on this Mac, or as a read-only copy." : {
+
     },
     "The export was cancelled. No file was kept." : {
       "localizations" : {
@@ -75430,6 +75451,9 @@
         }
       }
     },
+    "This file is encrypted, or it is not a SQLite database. If it is encrypted with SQLCipher, enter its encryption key." : {
+
+    },
     "This file is not a TablePro theme or a VS Code color theme." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -75519,6 +75543,9 @@
           }
         }
       }
+    },
+    "This file is not encrypted, so its encryption key was not used." : {
+
     },
     "This file requires a newer version of TablePro (format version %d)" : {
       "extractionState" : "manual",

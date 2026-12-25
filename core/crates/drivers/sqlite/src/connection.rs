@@ -1,10 +1,10 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use futures::future::BoxFuture;
-use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection as SqlxConnection, SqlitePool, SqlitePoolOptions};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection as SqlxConnection, SqlitePool};
 use sqlx::{Connection as _, Executor as _};
 use tablepro_core::ddl::{InboundForeignKey, OutboundForeignKey, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
@@ -15,7 +15,7 @@ use tablepro_core::meta::{
 };
 use tablepro_core::statement::Statement;
 use tablepro_core::{
-    CallOptions, ColumnInfo, CommitResolution, CommitToken, Connection, DriverError, EditorSession,
+    CallOptions, ColumnInfo, CommitResolution, CommitToken, Connection, ConnectionWarning, DriverError, EditorSession,
     EditorSessionOptions, FileEndpoint, FileOpenMode, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase,
     OwnedCalls, QueryResult, ReadOnlyRefusal, ReadStatement, ResultSink, RowLimit, ServerInfo, StopReason,
     StreamSummary, TimeoutPhase, WorkspaceSettings, WriteAtomicity, WriteBatch, WriteKind, WriteLedger, WriteReport,
@@ -24,16 +24,16 @@ use tablepro_core::{
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
-use crate::catalog::{SqliteVersion, check_runtime_version};
+use crate::cipher::Access;
 use crate::create_file::make_file;
 use crate::deadline;
 use crate::dialect::SqliteDialect;
-use crate::driver::WORKSPACE_POOL_MAX_SIZE;
 use crate::editor_session::SqliteEditorSession;
 use crate::errors::{map_error, map_open_error};
 use crate::interrupt::{InterruptFlag, SqliteStop};
 use crate::metadata;
 use crate::open::connect_options;
+use crate::opened_file::{FileOpener, OpenedFile};
 use crate::result_stream::{StreamOutcome, collect, count, run_bound, run_script, stream_bound as stream_bound_rows};
 use crate::sqlite_pooled::SqlitePooled;
 use crate::sqlite_standalone::SqliteStandalone;
@@ -48,6 +48,8 @@ use crate::write_batch;
 pub(crate) struct SqliteConnection {
     pool: SqlitePool,
     path: PathBuf,
+    access: Access,
+    key_not_used: bool,
     settings: WorkspaceSettings,
     liveness: LivenessPolicy,
     server_info: ServerInfo,
@@ -64,8 +66,7 @@ impl SqliteConnection {
         liveness: LivenessPolicy,
     ) -> Result<Self, DriverError> {
         let path = endpoint.path().to_path_buf();
-        // Until the pool holds a descriptor on the file, a header read
-        // elsewhere in the process could close one and drop its locks.
+        // Making the file must not meet another engine opening it.
         let opening = tablepro_core::opening_file().await;
         // SQLite would close a DuckDB file again on finding no database in
         // it, which drops the locks DuckDB holds on it.
@@ -84,32 +85,18 @@ impl SqliteConnection {
         if std::fs::metadata(&path).is_ok_and(|metadata| !metadata.is_file()) {
             return Err(DriverError::NotADatabase { path });
         }
-        let options = connect_options(&path, settings.read_only, settings.lock_timeout);
-        let pool = SqlitePoolOptions::new()
-            .max_connections(u32::try_from(WORKSPACE_POOL_MAX_SIZE).unwrap_or(1))
-            .acquire_timeout(liveness.pool_wait)
-            .after_connect(|connection, _| {
-                Box::pin(async move {
-                    crate::statement_limit::install(connection)
-                        .await
-                        .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
-                    crate::attach_guard::install(connection)
-                        .await
-                        .map_err(|error| sqlx::Error::Protocol(error.to_string()))
-                })
-            })
-            .connect_with(options)
-            .await
-            .map_err(|error| map_open_error(error, &path))?;
         drop(opening);
-
-        let version = match check_file(&pool, &path).await {
-            Ok(version) => version,
-            Err(error) => {
-                pool.close().await;
-                return Err(error);
-            }
+        let opener = FileOpener {
+            path: path.clone(),
+            settings,
+            liveness,
         };
+        let OpenedFile {
+            pool,
+            access,
+            library: version,
+            key_not_used,
+        } = opener.open(endpoint.key()).await?;
         let server_info = ServerInfo::library(
             "SQLite",
             version.to_string(),
@@ -120,6 +107,8 @@ impl SqliteConnection {
         Ok(Self {
             pool,
             path,
+            access,
+            key_not_used,
             settings,
             liveness,
             server_info,
@@ -275,15 +264,21 @@ pub(crate) fn stopped_before_running(reason: Option<StopReason>) -> DriverError 
 
 // Runs to its end whatever stops the read meanwhile: a connection dropped half made closes its file on its own thread,
 // after the read has returned.
-async fn open_standalone(options: SqliteConnectOptions, path: PathBuf) -> Result<SqlxConnection, DriverError> {
+async fn open_standalone(
+    options: SqliteConnectOptions,
+    access: Access,
+    path: PathBuf,
+) -> Result<SqlxConnection, DriverError> {
     let mut connection = SqlxConnection::connect_with(&options)
         .await
         .map_err(|error| map_open_error(error, &path))?;
-    let installed = match crate::statement_limit::install(&mut connection).await {
-        Ok(()) => crate::read_guard::install(&mut connection).await,
-        Err(error) => Err(error),
+    let set_up = async {
+        access.unlock(&mut connection).await?;
+        crate::statement_limit::install(&mut connection).await?;
+        // Last, since it refuses the pragmas that unlock the file.
+        crate::read_guard::install(&mut connection).await
     };
-    match installed {
+    match set_up.await {
         Ok(()) => Ok(connection),
         Err(error) => {
             let _ = connection.close().await;
@@ -337,29 +332,8 @@ async fn read_user_sql(
     crate::read_guard::refuse_more_than_one(connection, sql).await?;
     // The count took the busy handler off.
     flag.install(connection, lock_timeout).await?;
-    run_script(connection, sql, None, sink, || false).await
-}
-
-/// Read the file once, so a file that is not a database fails the
-/// connect rather than the first browse, and refuse a library older
-/// than the catalogue queries need.
-///
-/// Every statement here is part of the open, because which one reads
-/// the file first depends on the library: SQLite 3.51 reads the schema
-/// to compile `sqlite_version()`, 3.46 only for `sqlite_schema`.
-async fn check_file(pool: &SqlitePool, path: &Path) -> Result<SqliteVersion, DriverError> {
-    let version: String = sqlx::query_scalar("SELECT sqlite_version()")
-        .fetch_one(pool)
-        .await
-        .map_err(|error| map_open_error(error, path))?;
-    let version = SqliteVersion::parse(&version)
-        .ok_or_else(|| DriverError::Protocol(format!("SQLite reported version {version:?}")))?;
-    check_runtime_version(&version)?;
-    sqlx::query("SELECT count(*) FROM sqlite_schema")
-        .execute(pool)
-        .await
-        .map_err(|error| map_open_error(error, path))?;
-    Ok(version)
+    // The guard refuses every statement that opens another file.
+    run_script(connection, sql, None, None, sink, || false).await
 }
 
 #[async_trait]
@@ -374,6 +348,13 @@ impl Connection for SqliteConnection {
 
     fn read_only(&self) -> bool {
         self.settings.read_only
+    }
+
+    fn warnings(&self) -> Vec<ConnectionWarning> {
+        match self.key_not_used {
+            true => vec![ConnectionWarning::EncryptionKeyNotUsed],
+            false => Vec::new(),
+        }
     }
 
     fn link_state(&self) -> LinkState {
@@ -692,7 +673,11 @@ impl Connection for SqliteConnection {
         if options.deadline().is_some_and(|deadline| deadline <= Instant::now()) {
             return Err(stopped_before_running(Some(StopReason::DeadlineElapsed)));
         }
-        let (standalone, close) = SqliteStandalone::opening(open_standalone(self.options(true), self.path.clone()));
+        let (standalone, close) = SqliteStandalone::opening(open_standalone(
+            self.options(true),
+            self.access.clone(),
+            self.path.clone(),
+        ));
         let flag = InterruptFlag::new();
         let stop = Arc::new(SqliteStop::new(flag.clone()));
         let lock_timeout = self.settings.lock_timeout;
@@ -789,6 +774,7 @@ impl Connection for SqliteConnection {
         self.ensure_open()?;
         let session = SqliteEditorSession::open(
             &self.options(self.settings.read_only),
+            &self.access,
             &self.path,
             options,
             &self.liveness,
@@ -825,7 +811,7 @@ mod tests {
         let options = SqliteConnectOptions::new()
             .filename(directory.path().join("snapshot.sqlite3"))
             .create_if_missing(true);
-        let pool = SqlitePoolOptions::new()
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(options)
             .await

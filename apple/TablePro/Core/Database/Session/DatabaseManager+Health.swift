@@ -717,10 +717,21 @@ extension DatabaseManager {
         error: Error,
         currentPassword: String?,
         allowsCredentialPrompt: Bool = true,
-        prompt: @escaping @MainActor (_ connectionName: String, _ isAPIToken: Bool, _ window: NSWindow?) async -> String? = PasswordPromptHelper.prompt
+        prompt: @escaping @MainActor (_ connectionName: String, _ isAPIToken: Bool, _ window: NSWindow?) async -> String? = PasswordPromptHelper.prompt,
+        askForFileKey: @MainActor (SecretPromptRequest, NSWindow?) async -> PasswordPromptAnswer? = PasswordPromptHelper.ask
     ) async -> ReconnectCredentialResolution {
         // An unattended reconnect never asks.
         guard allowsCredentialPrompt else { return .fail }
+        // The key changes under an open session: PRAGMA rekey here, or another program.
+        if pluginManager.takesFileEncryptionKey(for: session.connection.type), ConnectionFailureClassifier.isFileKeyRefusal(error) {
+            let request = PasswordPromptHelper.fileKeyRequest(
+                connectionName: session.connection.name,
+                refusal: error.localizedDescription,
+                offersRemember: false
+            )
+            guard let answer = await askForFileKey(request, NSApp.keyWindow) else { return .abort }
+            return .retry(answer.password)
+        }
         guard ConnectionCredentialResolver.promptsForPassword(session.connection),
               !pluginManager.hidesPassword(for: session.connection),
               ConnectionFailureClassifier.isAuthenticationFailure(error)

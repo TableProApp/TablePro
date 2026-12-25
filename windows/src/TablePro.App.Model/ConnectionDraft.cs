@@ -61,6 +61,9 @@ public sealed class ConnectionDraft
 
     public bool IsFileEngine { get; set; }
 
+    // The file engines the form has a key field for.
+    public bool OpensEncryptedFiles { get; set; }
+
     public bool DatabaseRequired { get; set; }
 
     public bool SupportsClientIdentity { get; set; }
@@ -92,7 +95,7 @@ public sealed class ConnectionDraft
 
     public bool IntegratedAuth { get; set; }
 
-    // Left empty while editing, the stored password stays.
+    // Left empty while editing, the stored password stays. For an engine that encrypts its files, the key.
     public string Password { get; set; } = string.Empty;
 
     public bool UseSsh { get; set; }
@@ -187,6 +190,7 @@ public sealed class ConnectionDraft
         {
             EngineId = engine.Id,
             IsFileEngine = engine.DefaultPort is null,
+            OpensEncryptedFiles = engine.OpensEncryptedFiles,
             DatabaseRequired = engine.DatabaseRequired,
             SupportsClientIdentity = engine.SupportsClientIdentity,
             ServerNameOverride = engine.ServerNameOverride,
@@ -225,6 +229,7 @@ public sealed class ConnectionDraft
             Id = connection.Id,
             EngineId = connection.EngineId,
             IsFileEngine = engine.DefaultPort is null,
+            OpensEncryptedFiles = engine.OpensEncryptedFiles,
             DatabaseRequired = engine.DatabaseRequired,
             SupportsClientIdentity = engine.SupportsClientIdentity,
             ServerNameOverride = engine.ServerNameOverride,
@@ -272,6 +277,7 @@ public sealed class ConnectionDraft
         ArgumentNullException.ThrowIfNull(engine);
         EngineId = url.EngineId;
         IsFileEngine = engine.DefaultPort is null;
+        OpensEncryptedFiles = engine.OpensEncryptedFiles;
         DatabaseRequired = engine.DatabaseRequired;
         SupportsClientIdentity = engine.SupportsClientIdentity;
         ServerNameOverride = engine.ServerNameOverride;
@@ -521,12 +527,15 @@ public sealed class ConnectionDraft
         } != before;
     }
 
+    // The key the form gives a file: null when none was typed, which keeps a stored one, or when the engine takes none.
+    public string? Key => OpensEncryptedFiles && Password.Length > 0 ? Password : null;
+
     // A new connection saves even an empty password, for a server that takes none; an edit keeps the stored one.
     public ConnectionSecrets Secrets()
     {
         if (IsFileEngine)
         {
-            return ConnectionSecrets.None;
+            return new ConnectionSecrets(Key);
         }
 
         var password = !IntegratedAuth && (IsNew || Password.Length > 0) ? Password : null;

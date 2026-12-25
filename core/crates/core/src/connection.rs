@@ -7,6 +7,7 @@ use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use crate::call_options::CallOptions;
 use crate::column::ColumnInfo;
 use crate::commit::{CommitResolution, CommitToken};
+use crate::connection_warning::ConnectionWarning;
 use crate::ddl::{CharacterSet, DatabaseChoices, InboundForeignKey, OutboundForeignKey, TableDefinition};
 use crate::dialect::SqlDialect;
 use crate::dump::{DumpCatalog, DumpScope};
@@ -52,6 +53,11 @@ pub trait Connection: Send + Sync {
     // started for the session must open too. None where the server alone decides.
     fn default_database(&self) -> Option<&str> {
         None
+    }
+
+    /// What the user should know about how the connection opened.
+    fn warnings(&self) -> Vec<ConnectionWarning> {
+        Vec::new()
     }
 
     fn link_state(&self) -> LinkState;

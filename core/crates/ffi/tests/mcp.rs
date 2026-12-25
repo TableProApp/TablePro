@@ -229,6 +229,7 @@ async fn make_shop(core: &Core, path: &Path) {
                 driver_id: None,
                 read_only: false,
                 create: true,
+                key: None,
             },
             None,
         )

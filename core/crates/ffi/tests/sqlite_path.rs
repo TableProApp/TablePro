@@ -85,6 +85,7 @@ fn request(path: &Path, create: bool) -> FileOpenRequest {
         driver_id: None,
         read_only: false,
         create,
+        key: None,
     }
 }
 
@@ -162,7 +163,9 @@ fn every_engine_of_the_first_release_is_listed_and_sqlite_opens_files() {
 
     assert_eq!(drivers.len(), 10);
     let sqlite = drivers.iter().find(|driver| driver.id == "sqlite").unwrap();
-    assert!(matches!(&sqlite.endpoint, EndpointInfo::File { suffixes } if suffixes.contains(&"sqlite3".to_owned())));
+    assert!(
+        matches!(&sqlite.endpoint, EndpointInfo::File { suffixes, .. } if suffixes.contains(&"sqlite3".to_owned()))
+    );
 }
 
 #[tokio::test]
@@ -310,6 +313,7 @@ async fn a_new_file_never_replaces_one_made_after_the_path_was_checked() {
                     driver_id: Some(engine.to_owned()),
                     read_only: false,
                     create: true,
+                    key: None,
                 },
                 None,
             )

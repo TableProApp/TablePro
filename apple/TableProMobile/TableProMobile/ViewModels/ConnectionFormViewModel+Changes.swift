@@ -14,6 +14,8 @@ nonisolated struct ConnectionFormSecrets: Equatable, Sendable {
 
 nonisolated struct ConnectionFormSecretWrites: Equatable, Sendable {
     var password: String?
+    // The stored one belonged to the type the form left.
+    var deletesPassword = false
     var sshPassword: String?
     var sshKeyPassphrase: String?
     var totpSecret: String?
@@ -85,6 +87,7 @@ extension ConnectionFormViewModel {
     var secretWrites: ConnectionFormSecretWrites {
         ConnectionFormSecretWrites(
             password: Self.changedSecret(password, loaded: storedSecrets.password),
+            deletesPassword: leavesPasswordBehind && password.isEmpty && !storedSecrets.password.isEmpty,
             sshPassword: sshEnabled ? Self.changedSecret(sshPassword, loaded: storedSecrets.sshPassword) : nil,
             sshKeyPassphrase: sshEnabled
                 ? Self.changedSecret(sshKeyPassphrase, loaded: storedSecrets.sshKeyPassphrase)
@@ -96,7 +99,7 @@ extension ConnectionFormViewModel {
 
     private var secretsAfterSave: ConnectionFormSecrets {
         ConnectionFormSecrets(
-            password: password.isEmpty ? storedSecrets.password : password,
+            password: password.isEmpty && !leavesPasswordBehind ? storedSecrets.password : password,
             sshPassword: sshEnabled && !sshPassword.isEmpty ? sshPassword : storedSecrets.sshPassword,
             sshKeyPassphrase: sshEnabled && !sshKeyPassphrase.isEmpty ? sshKeyPassphrase : storedSecrets.sshKeyPassphrase,
             privateKey: pastedPrivateKey,
@@ -104,6 +107,12 @@ extension ConnectionFormViewModel {
             totpSecret: sshEnabled && !totpSecret.isEmpty ? totpSecret : storedSecrets.totpSecret,
             iam: iamSecretsAfterSave
         )
+    }
+
+    // A file's key is no server's password, and the other way round.
+    var leavesPasswordBehind: Bool {
+        guard let existingConnection else { return false }
+        return (existingConnection.type == .sqlite) != (type == .sqlite)
     }
 
     private static func changedSecret(_ value: String, loaded: String) -> String? {

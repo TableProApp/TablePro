@@ -43,8 +43,15 @@ internal sealed class FakeConnector : IConnector<FakeDatabase>
         return await OpenAsync(cancellationToken);
     }
 
-    public Task<FakeDatabase> OpenFileAsync(string path, string? engineId, CancellationToken cancellationToken) =>
-        OpenAsync(cancellationToken);
+    // The key each open of a file was given.
+    public List<string?> FileKeys { get; } = [];
+
+    public Task<FakeDatabase> OpenFileAsync(
+        string path, string? engineId, string? key, CancellationToken cancellationToken)
+    {
+        FileKeys.Add(key);
+        return OpenAsync(cancellationToken);
+    }
 
     // Each team row connect, by the copy's name, with the secrets it logged in with.
     public List<(string Name, ConnectionSecrets Secrets)> SharedRows { get; } = [];
@@ -116,6 +123,15 @@ internal sealed class FakeConnectionView : IConnectionView<FakeDatabase>
     {
         Shown.Add($"asked {kind}");
         return Task.FromResult(Answer(kind));
+    }
+
+    // The answers to the questions about a file's key, in turn; none left closes the question.
+    public Queue<SecretAnswer> FileKeyAnswers { get; } = new();
+
+    public Task<SecretAnswer?> AskFileKeyAsync(PromptPurpose.FileKey question, CancellationToken cancellationToken)
+    {
+        Shown.Add($"asked key of {question.Path}, {question.Reason}");
+        return Task.FromResult(FileKeyAnswers.TryDequeue(out var answer) ? answer : null);
     }
 
     public Task<bool> RecoverHostKeyAsync(Guid id, HostKeyFailure failure, CancellationToken cancellationToken)

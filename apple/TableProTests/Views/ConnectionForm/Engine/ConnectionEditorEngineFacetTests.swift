@@ -45,7 +45,7 @@ struct ConnectionEditorEngineFacetTests {
         #expect(!facets(draft, postgres).contains(.sslTLS))
     }
 
-    @Test("SQLite offers Remote File under its own title and no SSL")
+    @Test("SQLite offers Remote File under its own title, a password as the file's key, and no user or SSL")
     func sqliteFacets() throws {
         let sqlite = traits(.sqlite)
         let draft = ConnectionDraft.new(type: .sqlite, traits: sqlite)
@@ -54,7 +54,9 @@ struct ConnectionEditorEngineFacetTests {
         #expect(transport.title == String(localized: "Location"))
         #expect(layout.facet(.sslTLS) == nil)
         #expect(layout.contains(.builtIn(.databaseFile)))
-        #expect(!layout.contains(.builtIn(.password)))
+        #expect(layout.contains(.builtIn(.password)))
+        #expect(!layout.contains(.builtIn(.username)))
+        #expect(!layout.contains(.builtIn(.credentialProfile)))
     }
 
     @Test("A credential profile hides the inline username and password rows")
