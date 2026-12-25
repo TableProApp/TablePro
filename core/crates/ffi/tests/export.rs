@@ -93,6 +93,7 @@ async fn fixture(dir: &Path) -> (Arc<Core>, Arc<DatabaseSession>) {
         driver_id: None,
         read_only: false,
         create: true,
+        key: None,
     };
     let session = core.open_file(request, None).await.unwrap();
     run(

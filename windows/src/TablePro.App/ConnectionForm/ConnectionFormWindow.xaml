@@ -151,6 +151,7 @@
                     <Button x:Uid="BrowseButton" x:Name="BrowseFileButton" Grid.Column="1" Margin="0,28,0,0" VerticalAlignment="Top" Click="OnBrowseFile" />
                     <Button x:Uid="NewFileButton" x:Name="NewFileButton" Grid.Column="2" Margin="0,28,0,0" VerticalAlignment="Top" Click="OnNewFile" />
                 </Grid>
+                <PasswordBox x:Uid="FileKeyInput" x:Name="FileKeyInput" AutomationProperties.AutomationId="FileKeyInput" Visibility="Collapsed" />
 
                 <StackPanel x:Name="Sections" Spacing="{StaticResource SettingsCardSpacing}">
                     <toolkit:SettingsExpander x:Uid="SshExpander" x:Name="SshExpander" AutomationProperties.AutomationId="SshExpander">

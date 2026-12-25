@@ -25,6 +25,7 @@ struct Harness {
 
 struct Options {
     connector: FakeConnector,
+    interaction: CredentialInteraction,
     remembered: &'static str,
     environment: SshEnvironment,
     saved: Vec<SavedConnection>,
@@ -40,6 +41,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             connector: FakeConnector::new([]),
+            interaction: CredentialInteraction::Unattended,
             remembered: "postgres",
             environment: SshEnvironment::default(),
             saved: Vec::new(),
@@ -109,7 +111,7 @@ fn open(options: Options) -> Harness {
     let dialog = ConnectDialog::new(ConnectDialogInit {
         drivers: registry(),
         connector: Arc::new(options.connector.clone()),
-        interaction: CredentialInteraction::Unattended,
+        interaction: options.interaction,
         tasks: runtime.tasks(),
         saved_connections: Arc::from(options.saved),
         new_project: options.new_project,
@@ -469,7 +471,8 @@ fn sqlite_shows_file_row_and_hides_security_and_ssh() {
     assert!(!imp.host_row.is_visible());
     assert!(!imp.port_row.is_visible());
     assert!(!imp.database_row.is_visible());
-    assert!(!imp.auth_group.is_visible());
+    assert!(!imp.username_row.is_visible());
+    assert!(!imp.auth_mode_row.is_visible());
     assert!(!imp.tls_section.is_visible());
     assert!(!imp.ssh_section.is_visible());
 
@@ -477,6 +480,237 @@ fn sqlite_shows_file_row_and_hides_security_and_ssh() {
     assert!(!imp.file_row.is_visible());
     assert!(imp.tls_section.is_visible());
     assert!(imp.ssh_section.is_visible());
+}
+
+#[gtk4::test]
+fn sqlite_asks_for_an_encryption_key_and_duckdb_for_none() {
+    let harness = dialog();
+    let imp = harness.dialog.imp();
+
+    select(&harness.dialog, "sqlite");
+    assert!(imp.auth_group.is_visible());
+    assert!(imp.password_row.is_visible());
+    assert_eq!(imp.auth_group.title(), "Encryption");
+    assert_eq!(imp.password_row.title(), "Encryption key (optional)");
+    assert_eq!(imp.remember_row.title(), "Remember Encryption Key");
+
+    select(&harness.dialog, "duckdb");
+    assert!(!imp.auth_group.is_visible());
+
+    select(&harness.dialog, "postgres");
+    assert!(imp.auth_group.is_visible());
+    assert_eq!(imp.auth_group.title(), "Authentication");
+    assert_eq!(imp.password_row.title(), "Password");
+    assert_eq!(imp.remember_row.title(), "Remember Password");
+}
+
+#[gtk4::test]
+fn a_password_never_becomes_a_files_key_nor_the_key_a_password() {
+    let harness = dialog();
+    let imp = harness.dialog.imp();
+    fill_network(&harness.dialog);
+
+    select(&harness.dialog, "sqlite");
+    assert_eq!(
+        imp.password_row.text(),
+        "",
+        "the server's password became the file's key"
+    );
+    imp.password_row.set_text("the key");
+
+    select(&harness.dialog, "mysql");
+    assert_eq!(imp.password_row.text(), "s3cret", "the server's password was lost");
+    select(&harness.dialog, "duckdb");
+    select(&harness.dialog, "sqlite");
+    assert_eq!(imp.password_row.text(), "the key", "the file's key was lost");
+    select(&harness.dialog, "duckdb");
+    select(&harness.dialog, "postgres");
+    assert_eq!(imp.password_row.text(), "s3cret");
+}
+
+#[gtk4::test]
+fn the_key_goes_with_a_new_file_and_is_kept_as_the_password() {
+    let harness = dialog();
+    let _window = present(&harness.dialog);
+    select(&harness.dialog, "sqlite");
+    let imp = harness.dialog.imp();
+    let root = tempfile::tempdir().expect("tempdir");
+    imp.file_row
+        .adopt_choice(root.path().join("new.db"), FileOpenMode::CreateNew);
+    imp.password_row.set_text("the key");
+    assert!(
+        imp.auth_group
+            .description()
+            .is_some_and(|text| text.contains("encrypts the new file")),
+        "the form does not say the key encrypts the new file"
+    );
+    let log = SignalLog::connect(&harness.dialog, "submitted", |values| {
+        values[1].get::<ConnectSubmission>().expect("a submission")
+    });
+
+    imp.connect_button.emit_clicked();
+
+    let submission = log.take().remove(0);
+    assert_eq!(tested_key(&submission.request).as_deref(), Some("the key"));
+    assert_eq!(submission.pending_save.secrets.len(), 1);
+    assert_eq!(submission.pending_save.secrets[0].kind, SecretKind::DatabasePassword);
+    assert!(!format!("{submission:?}").contains("the key"), "{submission:?}");
+}
+
+/// The key `request` gives its file.
+fn tested_key(request: &ConnectRequest) -> Option<String> {
+    let RequestTarget::File(file) = &request.target else {
+        panic!("expected a file");
+    };
+    crate::services::file_key::given_key(file).map(|key| secrecy::ExposeSecret::expose_secret(key).to_owned())
+}
+
+fn file_key_failure(path: &std::path::Path, refused: bool) -> FakeEstablish {
+    let path = path.to_path_buf();
+    FakeEstablish::Fail(ConnectError::Driver(match refused {
+        true => DriverError::FileKeyRefused { path },
+        false => DriverError::FileKeyRequired { path },
+    }))
+}
+
+fn typing(keys: &[&str]) -> Arc<tablepro_test_support::FakePrompter> {
+    Arc::new(tablepro_test_support::FakePrompter::new(keys.iter().map(|key| {
+        tablepro_core::credentials::PromptReply::Submitted {
+            values: vec![SecretString::from(*key)],
+            remember: false,
+        }
+    })))
+}
+
+#[gtk4::test]
+fn a_test_asks_for_the_key_until_it_opens_and_leaves_it_in_the_form() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let path = root.path().join("notes.db");
+    let prompter = typing(&["wrong", "right"]);
+    let harness = open(Options {
+        connector: FakeConnector::new([
+            file_key_failure(&path, false),
+            file_key_failure(&path, true),
+            FakeEstablish::Connect(ConnectionScript::default()),
+        ]),
+        interaction: CredentialInteraction::Attended(prompter.clone()),
+        ..Options::default()
+    });
+    select(&harness.dialog, "sqlite");
+    let imp = harness.dialog.imp();
+    imp.file_row.adopt_choice(path, FileOpenMode::OpenExisting);
+
+    press_test(&harness.dialog);
+    wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the test result");
+
+    assert_eq!(imp.toasts.borrow().as_slice(), ["Connection works"]);
+    assert_eq!(prompter.requests().len(), 2);
+    assert_eq!(imp.password_row.text(), "right", "Connect would ask for the key again");
+    assert!(harness.vault.is_empty(), "a Test stored the key");
+}
+
+#[gtk4::test]
+fn a_cancelled_question_ends_the_test_without_an_error() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let path = root.path().join("notes.db");
+    let harness = open(Options {
+        connector: FakeConnector::new([file_key_failure(&path, false)]),
+        interaction: CredentialInteraction::Attended(typing(&[])),
+        ..Options::default()
+    });
+    select(&harness.dialog, "sqlite");
+    let imp = harness.dialog.imp();
+    imp.file_row.adopt_choice(path, FileOpenMode::OpenExisting);
+
+    press_test(&harness.dialog);
+    wait_until(WAIT, || !imp.testing.get()).expect("the test to end");
+
+    assert_eq!(test_problem(&harness.dialog), None);
+    assert!(imp.toasts.borrow().is_empty());
+}
+
+#[gtk4::test]
+fn a_test_says_when_the_file_did_not_need_the_key() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let harness = open(Options {
+        connector: FakeConnector::new([FakeEstablish::Connect(ConnectionScript {
+            warnings: vec![tablepro_core::ConnectionWarning::EncryptionKeyNotUsed],
+            ..ConnectionScript::default()
+        })]),
+        ..Options::default()
+    });
+    select(&harness.dialog, "sqlite");
+    let imp = harness.dialog.imp();
+    imp.file_row
+        .adopt_choice(root.path().join("plain.db"), FileOpenMode::OpenExisting);
+    imp.password_row.set_text("needless");
+
+    press_test(&harness.dialog);
+    wait_until(WAIT, || imp.toasts.borrow().len() == 2).expect("the test result");
+
+    assert!(imp.toasts.borrow()[1].contains("not encrypted"));
+}
+
+/// A server's connection changed to a file keeps the server's password in
+/// the keyring until Save, which a Test must not open the file with.
+#[gtk4::test]
+fn an_edit_to_a_file_neither_tests_nor_keeps_the_servers_password() {
+    let saved = shop();
+    let harness = editing(
+        &saved,
+        FakeConnector::new([FakeEstablish::Connect(ConnectionScript::default())]),
+    );
+    let _window = present(&harness.dialog);
+    let imp = harness.dialog.imp();
+    let root = tempfile::tempdir().expect("tempdir");
+    select(&harness.dialog, "sqlite");
+    imp.file_row
+        .adopt_choice(root.path().join("notes.db"), FileOpenMode::OpenExisting);
+
+    press_test(&harness.dialog);
+    wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the test result");
+
+    let request = harness.connector.calls().remove(0).request;
+    let RequestTarget::File(file) = &request.target else {
+        panic!("expected a file");
+    };
+    assert_eq!(
+        format!("{:?}", file.key()),
+        "Some(FileKey(given))",
+        "the Test would read the server's password as the key"
+    );
+    assert_eq!(tested_key(&request), None);
+
+    let log = SignalLog::connect(&harness.dialog, "saved", |_| ());
+    imp.connect_button.emit_clicked();
+    wait_until(WAIT, || log.count() == 1).expect("the save");
+    assert_eq!(
+        harness.vault.stored_secret(saved.id, SecretKind::DatabasePassword),
+        None,
+        "the server's password is the file's key now"
+    );
+}
+
+#[gtk4::test]
+fn an_edit_changed_back_before_saving_keeps_the_stored_password() {
+    let saved = shop();
+    let harness = editing(&saved, FakeConnector::new([]));
+    let _window = present(&harness.dialog);
+    let imp = harness.dialog.imp();
+    select(&harness.dialog, "sqlite");
+    select(&harness.dialog, "postgres");
+    let log = SignalLog::connect(&harness.dialog, "saved", |_| ());
+
+    imp.connect_button.emit_clicked();
+    wait_until(WAIT, || log.count() == 1).expect("the save");
+
+    assert_eq!(
+        harness
+            .vault
+            .stored_secret(saved.id, SecretKind::DatabasePassword)
+            .as_deref(),
+        Some("s3cret")
+    );
 }
 
 #[gtk4::test]

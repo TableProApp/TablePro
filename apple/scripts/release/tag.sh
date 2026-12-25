@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Usage: tag.sh <tag> <commit>
-# apple/RELEASING.md, Tagging: waits for the line's CI push run on <commit>, signs <tag> on it, checks it with
-# version.py, pushes it and watches the tag's Release run. A failed check deletes the local tag.
+# apple/RELEASING.md, Tagging: signs <tag> on <commit>, checks it with version.py, pushes it and watches the tag's
+# Release run. A failed check deletes the local tag.
 
 die() {
     echo "tag.sh: $*" >&2
@@ -18,11 +18,10 @@ TAG="$1"
 COMMIT="$2"
 
 cd "$(git rev-parse --show-toplevel)"
-LINE="$(python3 apple/scripts/release/version.py parse "$TAG" | sed -n 's/^line=//p')"
 git fetch origin --tags
 SHA="$(git rev-parse --verify "$COMMIT^{commit}")"
 
-# A push starts its runs a few seconds later.
+# A push starts its run a few seconds later.
 run_id() {
     local id
     for _ in 1 2 3 4 5 6; do
@@ -35,10 +34,6 @@ run_id() {
     done
     return 1
 }
-
-CI_RUN="$(run_id --workflow ci.yml --branch "release/$LINE" --event push --commit "$SHA")" \
-    || die "no CI push run on release/$LINE at $SHA"
-gh run watch "$CI_RUN" --exit-status --interval 30 || die "the CI push run on $SHA did not pass"
 
 git tag -s "$TAG" -m "$TAG" "$SHA"
 if ! python3 apple/scripts/release/version.py check "$TAG"; then

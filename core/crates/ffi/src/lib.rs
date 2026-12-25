@@ -245,8 +245,8 @@ pub use script::{
 };
 pub use server_settings::{ServerSettingInfo, ServerSettingMeasureTag, ServerSettingText, ServerSettingsSupport};
 pub use session::{
-    ColumnSort, DatabaseLayoutTag, DatabaseSession, FailureCauseTag, PageResume, RowEstimate, ServerIdentity,
-    ServerKind, SessionHealthTag, TableInfoRecord, TablePageRead,
+    ColumnSort, ConnectionWarningTag, DatabaseLayoutTag, DatabaseSession, FailureCauseTag, PageResume, RowEstimate,
+    ServerIdentity, ServerKind, SessionHealthTag, TableInfoRecord, TablePageRead,
 };
 pub use snippet::{SnippetFieldInfo, SnippetRange, SnippetText, read_snippet};
 pub use sql_import::{

@@ -37,7 +37,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/app-dark.png">
     <source media="(prefers-color-scheme: light)" srcset=".github/assets/app-light.png">
-    <img alt="TablePro 数据库客户端的 SQL 编辑器和数据表格" src=".github/assets/app-light.png" width="800">
+    <img alt="TablePro 在 Mac、Windows 笔记本、Linux 笔记本、iPad 和 iPhone 上运行" src=".github/assets/app-light.png" width="1040">
   </picture>
 </p>
 

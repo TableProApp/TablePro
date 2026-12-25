@@ -330,10 +330,10 @@ let package = Package(
             dependencies: ["TableProTabularIO", "TableProNumberFormatting"],
             path: "Sources/TableProTabular"
         ),
-        // The plugins link the vendored SQLite through CSQLite; the iOS app has no vendored build and uses the SDK's.
+        // CSQLite carries the headers only. The plugins and the iOS app link the vendored SQLite.
         .target(
             name: "TableProSQLiteCore",
-            dependencies: [.target(name: "CSQLite", condition: .when(platforms: [.macOS]))],
+            dependencies: ["CSQLite"],
             path: "Sources/TableProSQLiteCore"
         ),
         // Linked by a plugin bundle, so never TableProPluginKit: the plugin would carry its own copy of PluginKit's types.

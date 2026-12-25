@@ -398,9 +398,11 @@ internal sealed partial class Workbench : IDisposable
         using var signingIn = new CancellationTokenSource();
         _signingIn = signingIn;
         AccountChanged?.Invoke(this, EventArgs.Empty);
+        var signedIn = false;
         try
         {
             await account.SignInAsync(signingIn.Token).ConfigureAwait(true);
+            signedIn = true;
             return true;
         }
         catch (OperationCanceledException)
@@ -411,6 +413,10 @@ internal sealed partial class Workbench : IDisposable
         {
             _signingIn = null;
             ShowAccount(account.Status);
+            if (signedIn)
+            {
+                UsageData?.SignedIn();
+            }
         }
     }
 
@@ -439,6 +445,7 @@ internal sealed partial class Workbench : IDisposable
     public void ShowAccount(AccountStatus status)
     {
         AccountStatus = status;
+        FollowAccountInUsageData(status);
         AccountChanged?.Invoke(this, EventArgs.Empty);
     }
 

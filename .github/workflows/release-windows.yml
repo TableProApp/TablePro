@@ -10,6 +10,9 @@ name: Release Windows
 # WINDOWS_STORE_PUBLISHER: the bundle is an artifact to upload to Partner Center. The Store re-signs
 # the package, so signing vars are not checked and no GitHub release is published.
 #
+# POSTHOG_PROJECT_KEY, a repository variable the macOS and Linux releases use too, is the public key
+# the packages send usage data with (windows/docs/decisions/0062-usage-data.md).
+#
 # Signing uses Azure Artifact Signing through OpenID Connect, in the windows-release environment.
 # It runs once these repository variables are set, and the packages stay unsigned without them:
 # WINDOWS_SIGNING_ENDPOINT: the signing account's regional endpoint, https://<region>.codesigning.azure.net/.
@@ -73,6 +76,14 @@ jobs:
       store: ${{ steps.check.outputs.store }}
       identity-name: ${{ steps.check.outputs.identity-name }}
     steps:
+      - name: The PostHog key is set
+        env:
+          POSTHOG_KEY: ${{ vars.POSTHOG_PROJECT_KEY }}
+        run: |
+          if [ -z "$POSTHOG_KEY" ]; then
+            echo "::error::Set the POSTHOG_PROJECT_KEY repository variable, the PostHog project key the packages send usage data to"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -225,9 +236,12 @@ jobs:
           if ($LASTEXITCODE) { throw "fetch.ps1 failed with $LASTEXITCODE" }
       - name: Build the MSIX
         working-directory: windows
+        env:
+          POSTHOG_KEY: ${{ vars.POSTHOG_PROJECT_KEY }}
         run: >-
           dotnet publish src/TablePro.App -c Release -r ${{ matrix.rid }} -p:Platform=${{ matrix.platform }}
-          "-p:Version=$env:VERSION" -p:WindowsPackageType=MSIX -p:GenerateAppxPackageOnBuild=true
+          "-p:Version=$env:VERSION" "-p:PostHogProjectKey=$env:POSTHOG_KEY"
+          -p:WindowsPackageType=MSIX -p:GenerateAppxPackageOnBuild=true
           "-p:AppxPackageDir=$env:RUNNER_TEMP/packages/"
       - name: The package's identity, floor and dependencies
         run: |
@@ -417,6 +431,12 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Export-Certificate -Cert $certificate -FilePath "$env:RUNNER_TEMP\test.cer" | Out-Null
           Import-Certificate -FilePath "$env:RUNNER_TEMP\test.cer" -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
+      # These packages carry the PostHog key, and a runner is nobody's use of the app.
+      - name: Turn usage data off by policy
+        shell: pwsh
+        run: |
+          $policy = New-Item -Force HKLM:\SOFTWARE\Policies\TablePro\TablePro
+          $policy | New-ItemProperty -Name UsageDataAllowed -PropertyType DWord -Value 0 | Out-Null
       - name: Install the bundle
         id: install
         shell: powershell

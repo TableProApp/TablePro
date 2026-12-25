@@ -78,6 +78,7 @@ fn file(path: &Path, read_only: bool) -> FileOpenRequest {
         driver_id: None,
         read_only,
         create: false,
+        key: None,
     }
 }
 
@@ -549,6 +550,7 @@ async fn a_column_says_what_it_holds_and_an_enum_names_its_labels() {
         driver_id: Some("duckdb".to_owned()),
         read_only: false,
         create: true,
+        key: None,
     };
     let core = core(dir.path());
     let session = core.open_file(request, None).await.unwrap();
@@ -595,6 +597,7 @@ async fn a_timestamp_with_a_time_zone_needs_its_offset_typed() {
         driver_id: Some("duckdb".to_owned()),
         read_only: false,
         create: true,
+        key: None,
     };
     let core = core(dir.path());
     let session = core.open_file(request, None).await.unwrap();

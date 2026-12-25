@@ -80,6 +80,7 @@ async fn a_run_keeps_whole_rows_up_to_its_byte_limit() {
         driver_id: None,
         read_only: false,
         create: true,
+        key: None,
     };
     let core = core();
     let session = core.open_file(request, None).await.unwrap();

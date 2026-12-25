@@ -7,12 +7,14 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;
 use libadwaita::subclass::prelude::*;
+use secrecy::SecretString;
 use tablepro_core::{AuthMode, TlsConfig};
 use tablepro_session::ConnectAttempts;
 
 use super::connect_dialog_mode::ConnectDialogMode;
 use super::connect_submission::ConnectSubmission;
 use super::database_file_row::DatabaseFileRow;
+use super::login_secret::LoginSecret;
 use super::pem_validation::PemValidation;
 use super::tls_section::TlsSection;
 use super::{DialogServices, DriverEntry};
@@ -140,6 +142,10 @@ pub struct ConnectDialog {
     pub shown_socket: Cell<Option<tablepro_core::LocalSocket>>,
     // The file the access switch is for, which another choice of file turns off.
     pub access_file: RefCell<Option<std::path::PathBuf>>,
+    /// What the password row holds: a server's password, or a file's key.
+    pub shown_secret: Cell<Option<LoginSecret>>,
+    // What was typed in the password row as the other one of the two, to give back when the engine changes back.
+    pub other_password: RefCell<SecretString>,
     /// Set while the code writes rows, so its writes are not taken for
     /// the user's.
     pub updating: Cell<bool>,

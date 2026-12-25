@@ -18,7 +18,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: read
       pull-requests: read
     outputs:
       tag: ${{ steps.parse.outputs.tag }}

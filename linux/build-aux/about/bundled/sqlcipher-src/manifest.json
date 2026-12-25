@@ -1,0 +1,9 @@
+{
+  "crate": "sqlcipher-src",
+  "version": "422.0.0+sqlcipher-4.22.0-sqlite-3.55.0-libtomcrypt-1.18.2",
+  "source": "https://github.com/sqlcipher/sqlcipher/archive/refs/tags/v4.22.0.tar.gz",
+  "components": [
+    {"name": "SQLCipher", "path": "LICENSE.txt", "license": "BSD-3-Clause", "provides": "sqlcipher", "version": "4.22.0"},
+    {"name": "SQLite", "path": "sqlite3.h", "license": "blessing", "provides": "sqlite", "version": "3.55.0"}
+  ]
+}

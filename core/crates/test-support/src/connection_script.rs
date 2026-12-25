@@ -5,8 +5,8 @@ use tablepro_core::dialect::SqlDialect;
 use tablepro_core::keyspace::{KeyListing, KeyPage};
 use tablepro_core::meta::{ObjectDefinition, ObjectInfo, RowIdentity, SchemaInfo, TableEstimate, TableStorage};
 use tablepro_core::{
-    ColumnInfo, CommitResolution, EditorSession, ForeignKeyInfo, IndexInfo, QueryResult, ResultEvent, ServerInfo,
-    WriteReport,
+    ColumnInfo, CommitResolution, ConnectionWarning, EditorSession, ForeignKeyInfo, IndexInfo, QueryResult,
+    ResultEvent, ServerInfo, WriteReport,
 };
 
 use crate::{CloseBehaviour, FakeDialect, FakeReply, Replies, StreamEnd};
@@ -24,6 +24,7 @@ pub struct ConnectionScript {
     pub read_only: bool,
     // What `default_database` answers, as a driver that picks one the request left out.
     pub default_database: Option<String>,
+    pub warnings: Vec<ConnectionWarning>,
     pub close: CloseBehaviour,
     pub probe: Replies<FakeReply<()>>,
     pub list_schemas: Replies<FakeReply<Vec<SchemaInfo>>>,
@@ -65,6 +66,7 @@ impl Default for ConnectionScript {
             dialect: Arc::new(FakeDialect),
             read_only: false,
             default_database: None,
+            warnings: Vec::new(),
             close: CloseBehaviour::Immediate,
             probe: Replies::default(),
             list_schemas: Replies::default(),

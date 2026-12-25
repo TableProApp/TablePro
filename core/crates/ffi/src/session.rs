@@ -11,8 +11,8 @@ use tablepro_core::meta::{ObjectInfo, ObjectScope, PagePosition, RowCountEstimat
 use tablepro_core::sql_syntax::completion::CatalogAnswer;
 use tablepro_core::sql_syntax::{SortReference, sort_reference, with_order_by};
 use tablepro_core::{
-    ByteLimit, ByteLimitSink, CallOptions, ColumnInfo, DriverError, EditorSession, EditorSessionOptions, FileEndpoint,
-    LossPhase, ResultEvent, ResultSink, ServerInfo, SinkFlow,
+    ByteLimit, ByteLimitSink, CallOptions, ColumnInfo, ConnectionWarning, DriverError, EditorSession,
+    EditorSessionOptions, FileEndpoint, LossPhase, ResultEvent, ResultSink, ServerInfo, SinkFlow,
 };
 use tablepro_session::completion::read_catalog;
 use tablepro_session::runtime::{Tasks, catch_panic};
@@ -115,6 +115,20 @@ impl From<DatabaseLayout> for DatabaseLayoutTag {
             DatabaseLayout::Single => Self::Single,
             DatabaseLayout::AsSchemas => Self::AsSchemas,
             DatabaseLayout::WithSchemas => Self::WithSchemas,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ConnectionWarningTag {
+    // The file is not encrypted, so the key given for it protects nothing.
+    EncryptionKeyNotUsed,
+}
+
+impl From<ConnectionWarning> for ConnectionWarningTag {
+    fn from(warning: ConnectionWarning) -> Self {
+        match warning {
+            ConnectionWarning::EncryptionKeyNotUsed => Self::EncryptionKeyNotUsed,
         }
     }
 }
@@ -747,6 +761,16 @@ impl DatabaseSession {
     // The current connection's server, read again by a reconnect; None once the session closed.
     pub fn server(&self) -> Option<ServerIdentity> {
         self.session.server_info().as_ref().map(ServerIdentity::from)
+    }
+
+    // What to tell the user about how the connection opened. Read it once the session is there, and again after a
+    // reconnect.
+    pub fn warnings(&self) -> Vec<ConnectionWarningTag> {
+        self.session
+            .warnings()
+            .into_iter()
+            .map(ConnectionWarningTag::from)
+            .collect()
     }
 
     // The database the connection was asked to open, as the user named it. None for a file or a login that named none.

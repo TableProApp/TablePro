@@ -146,6 +146,14 @@ extension ConnectionEditorEngine {
         // A file has no sign-in, so a file type shows only what its plugin declares.
         guard traits.connectionMode != .fileBased else {
             let rows = pluginRows(authFields, draft, traits)
+            guard !traits.takesFileEncryptionKey else {
+                return SectionLayout(
+                    id: "authentication",
+                    title: String(localized: "Encryption"),
+                    footer: String(localized: "Only for a file encrypted with SQLCipher. Enter its passphrase, or a raw key as x'…'."),
+                    rows: rows + [.builtIn(.password)]
+                )
+            }
             guard !rows.isEmpty else { return nil }
             return SectionLayout(id: "authentication", title: String(localized: "Authentication"), footer: nil, rows: rows)
         }

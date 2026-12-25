@@ -87,6 +87,24 @@ public sealed class TeamRowConnectTests : IDisposable
     }
 
     [Fact]
+    public async Task ATeamsEncryptedFileAsksForItsKeyUntilOneOpensIt()
+    {
+        _rows.Secrets = new ConnectionSecrets(DatabasePassword: "old key");
+        _connector.Failures.Enqueue(Errors.FileKeyRefused("/data/notes.db"));
+        _connector.Failures.Enqueue(Errors.FileKeyRefused("/data/notes.db"));
+        _view.FileKeyAnswers.Enqueue(new SecretAnswer("wrong", Save: false));
+        _view.FileKeyAnswers.Enqueue(new SecretAnswer("right", Save: false));
+        var life = New();
+
+        await life.ConnectAsync();
+
+        Assert.Equal(ConnectionState.Connected, life.State);
+        Assert.Equal<string?>(
+            ["old key", "wrong", "right"],
+            _connector.SharedRows.Select(connect => connect.Secrets.DatabasePassword));
+    }
+
+    [Fact]
     public async Task APasswordTheTeamKeepsNoneOfIsAskedForAndNeverOfferedToSave()
     {
         _connector.Failures.Enqueue(Errors.Of("keyring.secret_not_stored", SecretKind.DatabasePassword));

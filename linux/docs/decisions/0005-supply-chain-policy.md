@@ -85,6 +85,12 @@ The `tablepro` command prints rows as csv, tsv, json, jsonl and a padded table, 
 
 **Watch list**: a crates.io sys crate that builds a tagged libghostty-vt release from local, checksummed sources without network. The crate is deleted in the commit that adopts it.
 
+### SQLCipher build and provider (`sqlcipher-sys`)
+
+`sqlcipher-sys` compiles SQLCipher from the `sqlcipher-src` crate and gives it a cryptography provider over `aws-lc-rs` ([core ADR 0150](../../../core/docs/decisions/0150-linux-and-windows-link-sqlcipher.md)). `libsqlite3-sys` builds SQLCipher on OpenSSL alone, which `deny.toml` bans, and `sqlcipher-src` offers LibTomCrypt, which would be a second cryptography library. The provider calls aws-lc for every operation, and the tests check it with published vectors and against SQLCipher's CommonCrypto provider.
+
+**Watch list**: a `libsqlite3-sys` feature that builds SQLCipher on aws-lc, or a provider for aws-lc in SQLCipher itself.
+
 ### ConPTY spawn (`tablepro_process::pty`, Windows)
 
 std cannot start a child on a pseudo console: `spawn_with_attributes` is nightly-only (rust-lang/rust #114854). portable-pty 0.9.0, the crate that wraps ConPTY, was read on 2026-12-13:

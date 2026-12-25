@@ -132,6 +132,8 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
     // Opened from the list: the connect it starts once shown is the person's.
     public void ConnectWhenShownByPerson() => _life.ConnectWhenShownByPerson();
 
+    public void ConnectNextWith(ConnectionSecrets typed) => _life.ConnectNextWith(typed);
+
     public Task RestartConnectAsync() => _life.RestartConnectAsync();
 
     public void CancelConnect() => _life.CancelConnect();
@@ -183,15 +185,29 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    void IConnectionView<DatabaseSession>.ShowConnecting() => View.ShowConnecting();
+    void IConnectionView<DatabaseSession>.ShowConnecting()
+    {
+        // A file opened without saving names its engine only once it is open.
+        if (Origin.EngineId.Length > 0)
+        {
+            _workbench.UsageData?.ConnectionAttempted(Origin.EngineId);
+        }
+
+        View.ShowConnecting();
+    }
 
     // A session that names another engine than the one saved marks the rail with it.
     void IConnectionView<DatabaseSession>.ShowConnected(
         SessionShare<DatabaseSession> share, SessionConnection? restore, bool adopted)
     {
-        if (!adopted && Origin.EngineId != share.Session.EngineId)
+        if (!adopted)
         {
-            Mark(share.Session.EngineId, Color);
+            _workbench.UsageData?.ConnectionAttempted(share.Session.EngineId);
+            _workbench.UsageData?.ConnectionSucceeded(share.Session.EngineId);
+            if (Origin.EngineId != share.Session.EngineId)
+            {
+                Mark(share.Session.EngineId, Color);
+            }
         }
 
         View.ShowConnected(share, restore, adopted);
@@ -212,6 +228,10 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
 
     Task<SecretAnswer?> IConnectionView<DatabaseSession>.AskSecretAsync(
         SecretKind kind, CancellationToken cancellationToken) => View.AskSecretAsync(kind, cancellationToken);
+
+    Task<SecretAnswer?> IConnectionView<DatabaseSession>.AskFileKeyAsync(
+        PromptPurpose.FileKey question, CancellationToken cancellationToken) =>
+        View.AskFileKeyAsync(question, cancellationToken);
 
     async Task<bool> IConnectionView<DatabaseSession>.RecoverHostKeyAsync(
         Guid id, HostKeyFailure failure, CancellationToken cancellationToken)

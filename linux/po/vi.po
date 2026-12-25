@@ -352,6 +352,10 @@ msgstr "Đang kiểm tra xem có thể sửa các dòng này không…"
 msgid "The table’s columns couldn’t be read, so its rows can’t be edited"
 msgstr "Không đọc được các cột của bảng nên không thể sửa các dòng"
 
+#: crates/app/src/services/file_key.rs
+msgid "This file is not encrypted, so its encryption key was not used."
+msgstr "Tệp này không được mã hóa, nên khóa mã hóa của nó không được dùng."
+
 #: crates/app/src/services/history_availability.rs
 msgid ""
 "The query history was written by a newer version of TablePro. Update "
@@ -1287,6 +1291,33 @@ msgid "{engine} databases"
 msgstr "Cơ sở dữ liệu {engine}"
 
 #: crates/app/src/ui/connect_dialog/mod.rs
+msgid "Encryption key (optional)"
+msgstr "Khóa mã hóa (không bắt buộc)"
+
+#: crates/app/src/ui/connect_dialog/mod.rs
+msgid ""
+"A key encrypts the new file with SQLCipher. It is a passphrase, or a raw key "
+"as x'…'."
+msgstr ""
+"Khóa sẽ mã hóa tệp mới bằng SQLCipher. Đó là một cụm mật khẩu, hoặc khóa thô "
+"dạng x'…'."
+
+#: crates/app/src/ui/connect_dialog/mod.rs
+msgid ""
+"Only for a file encrypted with SQLCipher. Leave the field empty to keep the "
+"saved key."
+msgstr ""
+"Chỉ dành cho tệp mã hóa bằng SQLCipher. Để trống để giữ khóa đã lưu."
+
+#: crates/app/src/ui/connect_dialog/mod.rs
+msgid ""
+"Only for a file encrypted with SQLCipher. Enter its passphrase, or a raw key "
+"as x'…'."
+msgstr ""
+"Chỉ dành cho tệp mã hóa bằng SQLCipher. Nhập cụm mật khẩu của tệp, hoặc khóa "
+"thô dạng x'…'."
+
+#: crates/app/src/ui/connect_dialog/mod.rs
 msgid "Leave password fields empty to keep the saved passwords."
 msgstr "Để trống các ô mật khẩu để giữ các mật khẩu đã lưu."
 
@@ -1697,6 +1728,20 @@ msgstr "Các kết nối đã lưu đã được đặt lại. Tệp cũ là {na
 msgid "Passphrase"
 msgstr "Cụm mật khẩu"
 
+#: crates/app/src/ui/credential_prompt/prompt_form.rs
+msgid "Encryption key"
+msgstr "Khóa mã hóa"
+
+#: crates/app/src/ui/credential_prompt/prompt_text.rs
+#, rust-format
+msgid "Encryption Key for “{file}”"
+msgstr "Khóa mã hóa của “{file}”"
+
+#: crates/app/src/ui/credential_prompt/prompt_text.rs
+#, rust-format
+msgid "Enter the encryption key for {path}."
+msgstr "Nhập khóa mã hóa cho {path}."
+
 #: crates/app/src/ui/credential_prompt/prompt_text.rs
 msgid "Password Required"
 msgstr "Yêu cầu mật khẩu"
@@ -1765,6 +1810,12 @@ msgstr "Tin _cậy và kết nối"
 msgid "Remember Passphrase"
 msgstr "Nhớ cụm mật khẩu"
 
+#: crates/app/src/ui/connect_dialog/mod.rs
+#: crates/app/src/ui/credential_prompt/prompt_text.rs
+msgid "Remember Encryption Key"
+msgstr "Nhớ khóa mã hóa"
+
+#: crates/app/src/ui/connect_dialog/mod.rs
 #: crates/app/src/ui/credential_prompt/prompt_text.rs
 #: data/resources/ui/connect-dialog.ui
 msgid "Remember Password"
@@ -1777,6 +1828,10 @@ msgstr "Chưa có mật khẩu nào được lưu cho kết nối này."
 #: crates/app/src/ui/credential_prompt/prompt_text.rs
 msgid "No passphrase is saved for this key."
 msgstr "Chưa có cụm mật khẩu nào được lưu cho khóa này."
+
+#: crates/app/src/ui/credential_prompt/prompt_text.rs
+msgid "No encryption key is saved for this file."
+msgstr "Chưa có khóa mã hóa nào được lưu cho tệp này."
 
 #: crates/app/src/ui/credential_prompt/prompt_text.rs
 msgid "The keyring is locked, so the saved one could not be read."
@@ -1793,6 +1848,10 @@ msgstr "Máy chủ đã từ chối giá trị được gửi."
 #: crates/app/src/ui/credential_prompt/prompt_text.rs
 msgid "The one given before did not unlock the key."
 msgstr "Giá trị nhập trước đó không mở khóa được."
+
+#: crates/app/src/ui/credential_prompt/prompt_text.rs
+msgid "The one given before did not open the file."
+msgstr "Giá trị nhập trước đó không mở được tệp."
 
 #: crates/app/src/ui/data_grid/columns.rs
 #, rust-format
@@ -4333,6 +4392,20 @@ msgstr ""
 #, rust-format
 msgid "{path} is not a database file."
 msgstr "{path} không phải là tệp cơ sở dữ liệu."
+
+#: crates/app/src/ui/error_text/driver.rs
+#, rust-format
+msgid ""
+"{path} is encrypted or damaged. An encrypted file opens only with its "
+"encryption key."
+msgstr ""
+"{path} đã được mã hóa hoặc bị hỏng. Tệp mã hóa chỉ mở được bằng khóa mã hóa "
+"của nó."
+
+#: crates/app/src/ui/error_text/driver.rs
+#, rust-format
+msgid "The encryption key does not open {path}."
+msgstr "Khóa mã hóa không mở được {path}."
 
 #: crates/app/src/ui/error_text/driver.rs
 msgid "The database file cannot be used."
@@ -13207,6 +13280,7 @@ msgstr "Replica set (không bắt buộc)"
 msgid "Port"
 msgstr "Cổng"
 
+#: crates/app/src/ui/connect_dialog/mod.rs
 #: data/resources/ui/connect-dialog.ui data/resources/ui/ssh-section.ui
 msgid "Authentication"
 msgstr "Xác thực"
@@ -14272,7 +14346,7 @@ msgstr "Không tải được cấu trúc"
 msgid "Security"
 msgstr "Bảo mật"
 
-#: data/resources/ui/tls-section.ui
+#: crates/app/src/ui/connect_dialog/mod.rs data/resources/ui/tls-section.ui
 msgid "Encryption"
 msgstr "Mã hóa"
 

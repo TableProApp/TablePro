@@ -112,6 +112,12 @@ public sealed record AppSettings
     // (docs/decisions/0048-terminal-tabs.md).
     public bool TerminalEnabled { get; set; }
 
+    // On by default, as on macOS and Linux, and kept on this computer only (docs/decisions/0062-usage-data.md).
+    public bool ShareUsageData { get; set; } = true;
+
+    // Set once the person has closed the bar that says so.
+    public bool UsageDataNoticeSeen { get; set; }
+
     // A color scheme's id; null keeps the editor's default colors.
     public string? EditorLightScheme { get; set; }
 
@@ -366,6 +372,7 @@ public sealed class SettingsStore(string path)
 [JsonSerializable(typeof(ColumnLayoutFile))]
 [JsonSerializable(typeof(LocalUseApprovalFile))]
 [JsonSerializable(typeof(SettingsKept))]
+[JsonSerializable(typeof(UsageDataState))]
 internal sealed partial class ModelJson : JsonSerializerContext;
 
 internal static class JsonFile

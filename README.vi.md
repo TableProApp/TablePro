@@ -37,7 +37,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/app-dark.png">
     <source media="(prefers-color-scheme: light)" srcset=".github/assets/app-light.png">
-    <img alt="TablePro với trình soạn SQL và bảng dữ liệu" src=".github/assets/app-light.png" width="800">
+    <img alt="TablePro trên máy Mac, laptop Windows, laptop Linux, iPad và iPhone" src=".github/assets/app-light.png" width="1040">
   </picture>
 </p>
 

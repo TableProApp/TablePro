@@ -35,6 +35,9 @@ pub struct FileFormat {
     /// Whether a file of no bytes opens as an empty database, as SQLite
     /// reads one. Such a file carries no signature.
     pub empty_file_is_database: bool,
+    /// Whether the engine opens encrypted files. Such a file carries no
+    /// signature: its first bytes are as random as the rest.
+    pub opens_encrypted_files: bool,
 }
 
 impl FileFormat {
@@ -67,6 +70,7 @@ mod tests {
         suffixes: &["duckdb", "ddb"],
         mime_types: &[],
         empty_file_is_database: false,
+        opens_encrypted_files: false,
     };
 
     #[test]
