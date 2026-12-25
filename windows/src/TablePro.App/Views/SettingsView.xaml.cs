@@ -17,6 +17,7 @@ namespace TablePro.App.Views;
 public sealed partial class SettingsView : UserControl
 {
     public static readonly Uri DocumentationUri = new("https://docs.tablepro.app");
+    public static readonly Uri UsageDataUri = new("https://docs.tablepro.app/account/usage-data");
     public static readonly Uri IssuesUri = new("https://github.com/TableProApp/TablePro/issues/new/choose");
 
     private readonly Workbench _workbench;
@@ -60,6 +61,8 @@ public sealed partial class SettingsView : UserControl
             _workbench.SyncChanged += OnSyncChanged;
             _workbench.PolicyChanged -= OnSyncChanged;
             _workbench.PolicyChanged += OnSyncChanged;
+            _workbench.PolicyChanged -= OnUsageDataPolicyChanged;
+            _workbench.PolicyChanged += OnUsageDataPolicyChanged;
             _workbench.SettingsSynced -= OnSettingsSynced;
             _workbench.SettingsSynced += OnSettingsSynced;
             _workbench.TeamLibraryChanged -= OnSyncChanged;
@@ -70,6 +73,7 @@ public sealed partial class SettingsView : UserControl
             ShowSync();
             ShowMcp();
             ShowUpdateState();
+            ShowUsageData();
             ShowGuideChoices();
         };
         Unloaded += (_, _) =>
@@ -79,6 +83,7 @@ public sealed partial class SettingsView : UserControl
             _workbench.Updates.Changed -= OnUpdatesChanged;
             _workbench.SyncChanged -= OnSyncChanged;
             _workbench.PolicyChanged -= OnSyncChanged;
+            _workbench.PolicyChanged -= OnUsageDataPolicyChanged;
             _workbench.SettingsSynced -= OnSettingsSynced;
             _workbench.TeamLibraryChanged -= OnSyncChanged;
         };
@@ -224,6 +229,7 @@ public sealed partial class SettingsView : UserControl
         FoldingSwitch.IsOn = settings.CodeFolding;
         VimSwitch.IsOn = settings.VimMode;
         TerminalSwitch.IsOn = settings.TerminalEnabled;
+        ShowUsageData();
         FillSchemes(LightSchemeBox, dark: false, settings.EditorLightScheme);
         FillSchemes(DarkSchemeBox, dark: true, settings.EditorDarkScheme);
         FillFamilies(GridFontBox, SqlEditor.InstalledFontFamilies(monospacedOnly: false), settings.GridFontFamily, "GridFontDefault");

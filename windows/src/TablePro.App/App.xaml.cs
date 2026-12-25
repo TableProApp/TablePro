@@ -43,6 +43,7 @@ public partial class App : Application
         _presence = AppPresence.Hold(folder);
         // Before the account opens, so its server follows the organization from its first call.
         workbench.StartPolicy(DispatcherQueue.GetForCurrentThread());
+        workbench.StartUsageData();
         workbench.StartAccount(
             AccountSetup.Configuration(folder) with { Policy = workbench.Policy },
             new SystemBrowser(DispatcherQueue.GetForCurrentThread()),
@@ -56,6 +57,7 @@ public partial class App : Application
         _window.StartCrashReport();
         _window.StartUpdates();
         _window.StartLicenseAsk();
+        _window.StartUsageData();
         _window.StartApprovalNotices();
         workbench.StartMcp(new McpBridge(DispatcherQueue.GetForCurrentThread(), () => _closed ? null : _window));
         // Off the first grid's path: the fallback fonts for non-Latin cells load in the background.

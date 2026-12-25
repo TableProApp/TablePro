@@ -151,18 +151,6 @@ class CheckPluginKitABITests(unittest.TestCase):
         self.commit(["query"], 40, 40)
         self.assertPasses("against v1.0.0: breaking; kit 40, minimum 40.")
 
-    def test_frozen_passes_with_no_change(self):
-        self.commit(API, 39, 19)
-        self.assertPasses("against v1.0.0: unchanged; kit 39, minimum 19.", "--frozen")
-
-    def test_frozen_fails_on_added_api_even_with_a_kit_bump(self):
-        self.commit(API + ["prepare"], 40, 19)
-        self.assertFails("PluginKit's ABI differs from v1.0.0, and a release line never changes it.", "--frozen")
-
-    def test_frozen_fails_on_a_minimum_change(self):
-        self.commit(API, 39, 18)
-        self.assertFails("against v1.0.0: unchanged.", "--frozen")
-
     def test_default_base_is_the_nearest_v_tag_reachable_from_head(self):
         self.commit(API + ["prepare"], 40, 19, tag="v1.1.0")
         self.git("checkout", "-q", "-b", "side", "v1.0.0")
@@ -182,11 +170,16 @@ class CheckPluginKitABITests(unittest.TestCase):
         self.commit(API + ["prepare", "explain"], 41, 19)
         self.assertPasses("against v1.1.0: changed; kit 41, minimum 19.")
 
-    def test_frozen_base_is_the_tag_the_release_line_reaches(self):
+    def test_an_older_release_line_is_not_held_to_a_newer_kit(self):
         self.commit(API + ["prepare"], 40, 19, tag="v1.1.0")
         self.git("checkout", "-q", "-b", "release/1.0", "v1.0.0")
         self.commit(API, 39, 19)
-        self.assertPasses("against v1.0.0: unchanged; kit 39, minimum 19.", "--frozen")
+        self.assertPasses("against v1.0.0: unchanged; kit 39, minimum 19.")
+
+    def test_a_release_line_raises_the_kit_like_main(self):
+        self.git("checkout", "-q", "-b", "release/1.0")
+        self.commit(API + ["prepare"], 40, 19)
+        self.assertPasses("against v1.0.0: changed; kit 40, minimum 19.")
 
     def test_an_explicit_base_replaces_the_tag(self):
         self.commit(API + ["prepare"], 40, 19, tag="v1.1.0")

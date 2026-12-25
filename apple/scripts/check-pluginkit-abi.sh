@@ -1,17 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Usage: scripts/check-pluginkit-abi.sh [--frozen] [base]
+# Usage: scripts/check-pluginkit-abi.sh [base]
 # Rules: .claude/rules/plugin-system.md, ABI.
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-frozen=0
-if [ "${1:-}" = "--frozen" ]; then
-    frozen=1
-    shift
-fi
 if [ $# -gt 1 ]; then
-    echo "usage: scripts/check-pluginkit-abi.sh [--frozen] [base]" >&2
+    echo "usage: scripts/check-pluginkit-abi.sh [base]" >&2
     exit 2
 fi
 fail() {
@@ -50,8 +45,8 @@ tag_config() {
     fi
 }
 
-# A release tag sits on its release/* branch, so main cannot reach the kit it shipped. Off a release line the base is
-# the tag that shipped the highest kit, the reachable one on a tie.
+# A release tag sits on its release/* branch, so main cannot reach the kit it shipped. The base is the tag that shipped
+# the highest kit up to HEAD's, the reachable one on a tie: an older line is not held to a newer line's kit.
 shipped_base() {
     local reachable best best_kit tag kit
     reachable="$(git -C "$root" describe --tags --abbrev=0 --match 'v[0-9]*')"
@@ -61,7 +56,7 @@ shipped_base() {
         || { echo "$reachable"; return; }
     while IFS= read -r tag; do
         kit="$(git -C "$root" show "$tag:$(tag_config "$tag")" 2> /dev/null | kits | cut -d' ' -f1)" || continue
-        if [ "$kit" -gt "$best_kit" ]; then
+        if [ "$kit" -gt "$best_kit" ] && [ "$kit" -le "$head_kit" ]; then
             best="$tag"
             best_kit="$kit"
         fi
@@ -69,19 +64,18 @@ shipped_base() {
     echo "$best"
 }
 
+head_kits="$(kits < "$root/$config")" || fail "$config does not set $settings to integers."
+read -r head_kit head_minimum <<< "$head_kits"
+
 if [ $# -eq 1 ]; then
     base="$1"
-elif [ "$frozen" -eq 1 ]; then
-    base="$(git -C "$root" describe --tags --abbrev=0 --match 'v[0-9]*')"
 else
     base="$(shipped_base)"
 fi
 base_dir="$(tag_dir "$base")"
 base_config="$(tag_config "$base")"
 base_kits="$(git -C "$root" show "$base:$base_config" | kits)" || fail "$config at $base does not set $settings to integers."
-head_kits="$(kits < "$root/$config")" || fail "$config does not set $settings to integers."
 read -r base_kit base_minimum <<< "$base_kits"
-read -r head_kit head_minimum <<< "$head_kits"
 
 work="$(mktemp -d)"
 cleanup() {
@@ -139,9 +133,6 @@ else
     esac
 fi
 
-if [ "$frozen" -eq 1 ] && [ "$change" != unchanged ]; then
-    fail "PluginKit's ABI differs from $base, and a release line never changes it."
-fi
 next=$((base_kit + 1))
 case "$change" in
     breaking) want_kit=$next want_minimum=$next ;;

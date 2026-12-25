@@ -345,6 +345,22 @@
             </InfoBar>
 
             <InfoBar
+                x:Name="UsageDataBar"
+                x:Uid="UsageDataBar"
+                AutomationProperties.AutomationId="UsageDataBar"
+                AutomationProperties.LiveSetting="Polite"
+                IsOpen="False"
+                Severity="Informational"
+                Closed="OnUsageDataBarClosed">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Uid="UsageDataBarSettings"
+                        AutomationProperties.AutomationId="UsageDataBarSettings"
+                        Click="OnUsageDataBarSettings" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
+            <InfoBar
                 x:Name="UpdateBar"
                 AutomationProperties.AutomationId="UpdateBar"
                 AutomationProperties.LiveSetting="Polite"
@@ -404,7 +420,8 @@
             IsLightDismissEnabled="False"
             PreferredPlacement="BottomRight"
             PlacementMargin="12"
-            ActionButtonClick="OnLicenseAskBuy">
+            ActionButtonClick="OnLicenseAskBuy"
+            CloseButtonClick="OnLicenseAskNotNow">
             <HyperlinkButton
                 x:Uid="LicenseAskSignIn"
                 x:Name="LicenseAskSignIn"
