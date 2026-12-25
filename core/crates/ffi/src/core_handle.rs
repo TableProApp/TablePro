@@ -10,8 +10,8 @@ use tablepro_core::credentials::{
     CredentialInteraction, CredentialPrompter, SecretError, SecretItems, SecretKind, SecretLookup, SecretVault,
 };
 use tablepro_core::{
-    ConnectEnvironment, Credentials, DatabaseDriver, DriverError, DriverRegistry, FileEndpoint, FileKey,
-    LivenessPolicy, SafeModeLevel, UnsupportedFeature, WorkspaceSettings,
+    ConnectEnvironment, ConnectionWarning, Credentials, DatabaseDriver, DriverError, DriverRegistry, FileEndpoint,
+    FileKey, LivenessPolicy, SafeModeLevel, UnsupportedFeature, WorkspaceSettings,
 };
 use tablepro_mcp::TokenVault;
 use tablepro_session::runtime::Tasks;
@@ -44,7 +44,7 @@ use crate::mcp::{HistoryAccess, StoredTokens};
 use crate::prompter::{HostPrompter, HostPrompterBridge};
 use crate::runtime::{self, on_runtime};
 use crate::saved_query_database::{SavedQueryDatabaseStore, StoreFilesInfo};
-use crate::session::DatabaseSession;
+use crate::session::{ConnectionWarningTag, DatabaseSession};
 use crate::sync::HostSyncedSecrets;
 
 // An app makes one and keeps it.
@@ -316,7 +316,8 @@ impl Core {
                 cancel,
             )
             .await?;
-            keep_proved_secrets(&store, &vault, &writes, &tasks, &saved, keep.into_typed()).await;
+            let opened_file = opened_with_key(&registry, &saved, &pending);
+            keep_proved_secrets(&store, &vault, &writes, &tasks, &saved, keep.into_typed(), opened_file).await;
             let session = Session::start(
                 pending,
                 SessionDeps {
@@ -419,13 +420,14 @@ impl Core {
         .await
     }
 
+    // What to tell the user about how the connection opened, as `DatabaseSession::warnings` says it.
     pub async fn test_connection(
         &self,
         record: ConnectionRecord,
         secrets: ConnectionSecrets,
         prompter: Option<Box<dyn HostPrompter>>,
         cancel: Option<Arc<CancelToken>>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<Vec<ConnectionWarningTag>, CoreError> {
         let id = match record.id.trim() {
             "" => None,
             id => Some(parse_id(id)?),
@@ -470,9 +472,10 @@ impl Core {
             let pending = connector
                 .establish(refreshed.request, interaction(prompter.as_ref()), cancel)
                 .await?;
+            let warnings = pending.established().connection.warnings();
             let report = pending.discard().await;
             tracing::debug!(?report, "closed the test connection");
-            Ok(())
+            Ok(warnings.into_iter().map(ConnectionWarningTag::from).collect())
         })
         .await
     }
@@ -918,6 +921,18 @@ async fn log_in(
         return Err(CoreError::Cancelled);
     }
     Ok(pending)
+}
+
+// Whether the login read an encrypted file, so its key is known to be the file's.
+fn opened_with_key(registry: &DriverRegistry, saved: &SavedConnection, pending: &PendingSession) -> bool {
+    registry
+        .get(&saved.driver_id)
+        .is_some_and(|driver| driver.capabilities().opens_encrypted_files())
+        && !pending
+            .established()
+            .connection
+            .warnings()
+            .contains(&ConnectionWarning::EncryptionKeyNotUsed)
 }
 
 // Before any secret is read: the dial would reach the host the tunnel stands in front of, or this device's localhost.
@@ -1419,18 +1434,18 @@ mod tests {
                 .map(|secret| secret.expose_secret().to_owned())
         };
 
-        keep_proved_secrets(&store, &vault, &writes, &tasks, &proved, typed()).await;
+        keep_proved_secrets(&store, &vault, &writes, &tasks, &proved, typed(), false).await;
         let deleted = held(vault.clone(), proved.id).await;
         let mut renamed = proved.clone();
         renamed.name = "renamed".to_owned();
         store.upsert_blocking(renamed.clone()).unwrap();
-        keep_proved_secrets(&store, &vault, &writes, &tasks, &proved, typed()).await;
+        keep_proved_secrets(&store, &vault, &writes, &tasks, &proved, typed(), false).await;
         let kept = held(vault.clone(), proved.id).await;
         vault.delete_connection(proved.id).await.unwrap();
         let mut moved = renamed.clone();
         moved.ssh.as_mut().unwrap().host = "prod-bastion".to_owned();
         store.upsert_blocking(moved).unwrap();
-        keep_proved_secrets(&store, &vault, &writes, &tasks, &proved, typed()).await;
+        keep_proved_secrets(&store, &vault, &writes, &tasks, &proved, typed(), false).await;
         let after_move = held(vault.clone(), proved.id).await;
         store.upsert_blocking(renamed).unwrap();
         vault
@@ -1442,7 +1457,7 @@ mod tests {
             )
             .await
             .unwrap();
-        keep_proved_secrets(&store, &vault, &writes, &tasks, &proved, typed()).await;
+        keep_proved_secrets(&store, &vault, &writes, &tasks, &proved, typed(), false).await;
         let after_save = held(vault.clone(), proved.id).await;
 
         assert_eq!(deleted, None);

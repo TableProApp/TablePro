@@ -22,6 +22,7 @@ pub(crate) async fn keep_proved_secrets(
     tasks: &Tasks,
     proved: &SavedConnection,
     typed: Vec<(SecretKind, SecretString)>,
+    opened_file: bool,
 ) {
     if typed.is_empty() {
         return;
@@ -44,8 +45,9 @@ pub(crate) async fn keep_proved_secrets(
         return;
     };
     for (kind, secret) in typed {
-        // The connect asked for it because none was stored, so one stored now came from a save since.
-        if !matches!(vault.load(id, kind).await, Ok(SecretLookup::NotStored)) {
+        // The connect asked for it because none was stored, so one stored now came from a save since. Only one key opens
+        // a file, so the one that did replaces the one that no longer does.
+        if !opened_file && !matches!(vault.load(id, kind).await, Ok(SecretLookup::NotStored)) {
             continue;
         }
         let target = current.secret_target(kind);
