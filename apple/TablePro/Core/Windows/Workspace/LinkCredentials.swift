@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProConnectionLibrary
 
 // The passwords a link carried, held for the window's own connects: nothing else keeps them once the first one fails,
 // as it does while the driver is missing.
