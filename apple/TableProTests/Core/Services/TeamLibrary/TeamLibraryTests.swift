@@ -390,6 +390,46 @@ struct TeamLibraryTests {
         }
     }
 
+    // MARK: - Try Again
+
+    @Test("Try Again after a failed sync runs a pass and reads the library again")
+    func tryAgainRunsAPass() async throws {
+        let engine = FakeTeamLibraryEngine()
+        engine.hold(statuses: [Self.status(problem: "sync.network")])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        #expect(fixture.library.status == .failed(.offline))
+
+        engine.hold(statuses: [Self.status(problem: nil)])
+        await fixture.library.sync()
+
+        #expect(engine.passes == 1)
+        #expect(fixture.library.status == .synced(Date(timeIntervalSince1970: 1_700_000_000)))
+
+        await fixture.library.sync()
+        #expect(engine.passes == 1)
+    }
+
+    @Test("A sync tried again that fails says why again")
+    func tryAgainThatFails() async throws {
+        let engine = FakeTeamLibraryEngine()
+        engine.hold(statuses: [Self.status(problem: "sync.network")])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+
+        engine.answerPasses(with: TeamConflictFixture.failure("sync.server"))
+        await fixture.library.sync()
+
+        #expect(engine.passes == 1)
+        #expect(fixture.library.status == .failed(.server))
+    }
+
+    private static func status(problem: String?) -> TeamScopeStatusInfo {
+        TeamScopeStatusInfo(
+            teamId: "t1", lastSyncedMs: 1_700_000_000_000, pullOnly: false, writeForbidden: false, problem: problem
+        )
+    }
+
     // MARK: - Sign Out
 
     @Test("Upload runs a pass and lists what the team still has not taken, with why")

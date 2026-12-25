@@ -5,7 +5,7 @@
 <h1 align="center">TablePro</h1>
 
 <p align="center">
-  适用于 macOS、iPhone、iPad 和 Linux 的原生数据库应用。<br>
+  适用于 macOS、Windows、Linux、iPhone 和 iPad 的原生数据库应用。<br>
   免费且开源。
 </p>
 
@@ -37,7 +37,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/app-dark.png">
     <source media="(prefers-color-scheme: light)" srcset=".github/assets/app-light.png">
-    <img alt="TablePro 数据库客户端的 SQL 编辑器和数据表格" src=".github/assets/app-light.png" width="800">
+    <img alt="TablePro 在 Mac、Windows 笔记本、Linux 笔记本、iPad 和 iPhone 上运行" src=".github/assets/app-light.png" width="1040">
   </picture>
 </p>
 
@@ -47,7 +47,7 @@ TablePro 是我心目中的 TablePlus:原生、快速、开源。
 
 TablePro 是免费的开源数据库客户端，每个平台都有原生应用。可以浏览数据、编写查询，以及编辑 SQL 和 NoSQL 数据库中的行。
 
-Apple 应用使用 Swift 和原生框架。Linux 使用 Rust、GTK 4 和 libadwaita。Windows 使用 C# 和 WinUI 3，目前正在开发。Linux 和 Windows 基于共享的 Rust 核心；Apple 应用正在迁移到该核心。
+Apple 应用使用 Swift 和原生框架。Linux 使用 Rust、GTK 4 和 libadwaita。Windows 使用 C# 和 WinUI 3。Linux 和 Windows 基于共享的 Rust 核心；Apple 应用正在迁移到该核心。
 
 ## 为什么选 TablePro
 
@@ -66,7 +66,7 @@ TablePro 补上缺失的第四类:每个平台都原生、多数据库、开源�
 | macOS 13+ | 稳定版 | `brew install --cask tablepro` 或 [GitHub Releases](https://github.com/TableProApp/TablePro/releases) |
 | iPhone / iPad，iOS / iPadOS 18+ | 稳定版 | [iPhone 和 iPad 指南](https://docs.tablepro.app/ios) |
 | Linux，amd64 / arm64 | 稳定版 | [Ubuntu PPA、Fedora COPR 或 Flatpak 仓库](https://docs.tablepro.app/linux/install) |
-| Windows | 开发中 | [源码与构建指南](windows/CONTRIBUTING.md) |
+| Windows 10（1809）+，x64 / Arm64 | 稳定版 | [Microsoft Store](https://apps.microsoft.com/detail/9NP29CB9L13X) |
 
 Linux 原生安装包需要 GNOME 50 库：Ubuntu 26.04 / 26.10 使用 `ppa:tablepro/tablepro`，Fedora 44 / 45 使用 `@tablepro/tablepro`。其他发行版使用 Flatpak 仓库。安装和更新步骤见 [Linux 安装指南](https://docs.tablepro.app/linux/install)。安装包也可从 [GitHub Releases](https://github.com/TableProApp/TablePro/releases) 获取。
 
@@ -79,23 +79,23 @@ Linux 原生安装包需要 GNOME 50 库：Ubuntu 26.04 / 26.10 使用 `ppa:tabl
 | macOS | PostgreSQL、MySQL、MariaDB、SQLite、Redis、MongoDB、SQL Server 等。使用内置驱动和已签名插件；见[数据库目录](https://tablepro.app/databases)和[插件指南](https://docs.tablepro.app/features/plugins)。 |
 | iPhone / iPad | 包括 PostgreSQL、MySQL、MariaDB、SQLite、DuckDB、Redis、MongoDB 和 SQL Server。驱动随应用提供；见[移动端数据库支持](https://docs.tablepro.app/ios#supported-databases)。 |
 | Linux | 11 种引擎：PostgreSQL、MySQL、MariaDB、SQL Server、ClickHouse、Cassandra、ScyllaDB、SQLite、DuckDB、Redis 和 MongoDB。见[支持的服务器及版本](linux/README.md#supported-servers)。 |
-| Windows | 基于[共享核心的驱动](core/ARCHITECTURE.md#crate-layout)开发中。尚未发布应用。 |
+| Windows | PostgreSQL、MySQL、MariaDB、SQL Server、ClickHouse、Cassandra、ScyllaDB、SQLite、DuckDB、Redis、Valkey、MongoDB 和 SAP HANA。见[各数据库的限制](https://docs.tablepro.app/windows/connections#which-databases-work)。 |
 
 ## 功能
 
 - 查询编辑器、数据浏览和行编辑。
 - SSH 隧道和 SSL/TLS 连接。
 - 保存查询和查询历史。
-- Mac 和 Linux：自动补全、多光标编辑和 Vim 模式。
+- Mac、Windows 和 Linux：自动补全、多光标编辑和 Vim 模式。
 - Mac：分栏和驱动插件。
-- Mac 和 Linux：使用自选服务商或 Ollama 的 AI 助手，以及供本机客户端使用的 MCP 服务器。
+- Mac、Windows 和 Linux：使用自选服务商或 Ollama 的 AI 助手，以及供本机客户端使用的 MCP 服务器。
 - iPhone 和 iPad：浏览和编辑数据，可选用 iCloud 同步连接和已保存的查询。
 
-各应用的功能见 [Mac 功能指南](https://docs.tablepro.app/features/overview)、[Linux 指南](linux/README.md)和 [iPhone 与 iPad 指南](https://docs.tablepro.app/ios)。
+各应用的功能见 [Mac 功能指南](https://docs.tablepro.app/features/overview)、[Windows 指南](https://docs.tablepro.app/windows/quickstart)、[Linux 指南](linux/README.md)和 [iPhone 与 iPad 指南](https://docs.tablepro.app/ios)。
 
 ## 免费与付费
 
-上述数据库工具对所有支持的数据库免费，没有试用期或时间限制。Pro 和 Team 为 Mac 增加付费功能。Linux 使用相同的套餐和账户；一份许可可用于最多 3 台 Mac 或 Linux 电脑。功能因平台而异：见[套餐与价格](https://tablepro.app/pricing)及 [Linux 账户](linux/README.md#tablepro-account)。iPhone 和 iPad 应用无需许可。
+上述数据库工具对所有支持的数据库免费，没有试用期或时间限制。Pro 和 Team 为 Mac 和 Windows 增加付费功能。Linux 使用相同的套餐和账户；一份许可可用于最多 3 台 Mac、Windows 或 Linux 电脑。功能因平台而异：见[套餐与价格](https://tablepro.app/pricing)及 [Linux 账户](linux/README.md#tablepro-account)。iPhone 和 iPad 应用无需许可。
 
 ## 构建与贡献
 

@@ -4,7 +4,7 @@
 //! for nothing more and adds no entry or secret.
 
 use tablepro_core::DriverRegistry;
-use tablepro_core::credentials::{CredentialInteraction, SecretError, SecretKind, SecretVault};
+use tablepro_core::credentials::{CredentialInteraction, SecretError, SecretKind, SecretSave, SecretVault};
 use tablepro_session::connect::ConnectionWrites;
 use tablepro_session::{
     ConnectError, ConnectRequest, Connector, CredentialSource, PendingSave, PendingSession, PersistReport,
@@ -14,11 +14,22 @@ use tablepro_storage::{CredentialDemand, SavedConnection, StorageError};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::services::file_key::{self, KeyAsker, KeyedConnection, establish_asking};
+use crate::services::secret_labels;
+
 /// Why a submitted connection did not open.
 #[derive(Debug)]
 pub(super) enum SubmitError {
     Connect(ConnectError),
     Save(StorageError),
+}
+
+/// A connection the dialog was filled in with, connected and saved.
+#[derive(Debug)]
+pub(super) struct SubmittedLogin {
+    pub pending: PendingSession,
+    pub report: PersistReport,
+    pub asked_to_keep: usize,
 }
 
 /// Connect to what the dialog was filled in with, then save it. The
@@ -31,13 +42,13 @@ pub(super) async fn connect_then_save(
     cancel: CancellationToken,
     secrets: &dyn SecretVault,
     writes: &dyn ConnectionWrites,
-    save: PendingSave,
-) -> Result<(PendingSession, PersistReport), SubmitError> {
-    let pending = connector
-        .establish(request, interaction, cancel.clone())
+    mut save: PendingSave,
+) -> Result<SubmittedLogin, SubmitError> {
+    let pending = connect_request(connector, request, interaction, cancel.clone())
         .await
         .map_err(SubmitError::Connect)?;
-    let pending = unless_cancelled(pending, &cancel).await.map_err(SubmitError::Connect)?;
+    keep_opening_key(&mut save, &pending);
+    let asked_to_keep = save.secrets.len();
     let is_new = save.is_new;
     let report = match tablepro_session::persist_pending_save(secrets, writes, save).await {
         Ok(report) => report,
@@ -55,8 +66,32 @@ pub(super) async fn connect_then_save(
     }
     unless_cancelled(pending, &cancel)
         .await
-        .map(|pending| (pending, report))
+        .map(|pending| SubmittedLogin {
+            pending,
+            report,
+            asked_to_keep,
+        })
         .map_err(SubmitError::Connect)
+}
+
+/// An encrypted file's key is saved as the one that opened it, which the
+/// user may have been asked for since the dialog, and never for a file
+/// that opened without one.
+fn keep_opening_key(save: &mut PendingSave, pending: &PendingSession) {
+    let kind = SecretKind::DatabasePassword;
+    if !pending.request().driver.capabilities().opens_encrypted_files() {
+        return;
+    }
+    save.secrets.retain(|secret| secret.kind != kind);
+    if let Some(key) = file_key::opening_key(pending)
+        && !save.forget.contains(&kind)
+    {
+        save.secrets.push(SecretSave {
+            kind,
+            secret: key.clone(),
+            label: secret_labels::secret_label(kind, &save.connection),
+        });
+    }
 }
 
 async fn unsave(secrets: &dyn SecretVault, writes: &dyn ConnectionWrites, id: Uuid) {
@@ -99,16 +134,21 @@ pub(super) async fn connect_saved(
     // Dropping the resolve on a cancel drops its prompt too, which is
     // what takes a password dialog still on screen down with it.
     let resolving = tablepro_session::resolve_saved(saved, drivers, credentials, interaction.clone(), demand);
-    let RefreshedRequest {
-        request,
-        remember,
-        typed,
-    } = cancel
+    let resolved = cancel
         .run_until_cancelled(resolving)
         .await
         .ok_or(ConnectError::Cancelled)??;
-    let pending = connector.establish(request, interaction, cancel.clone()).await?;
+    let KeyedConnection { pending, answer } = establish_asking(
+        connector,
+        resolved.request.clone(),
+        interaction,
+        &cancel,
+        KeyAsker::Saved(credentials),
+    )
+    .await?;
     let pending = unless_cancelled(pending, &cancel).await?;
+    // Only the last key typed opened the file, so the ones before it are not kept.
+    let RefreshedRequest { remember, typed, .. } = answer.unwrap_or(resolved);
     let kept: Vec<SecretKind> = remember.iter().map(|save| save.kind).collect();
     let refused = credentials.remember(remember).await;
     for (kind, error) in &refused {
@@ -126,15 +166,16 @@ pub(super) async fn connect_saved(
     })
 }
 
-/// Connect to a request that carries every secret it needs, such as a
-/// file nobody saved.
+/// Connect to a request that carries every secret it needs but an
+/// encrypted file's key, such as a file nobody saved.
 pub(super) async fn connect_request(
     connector: &dyn Connector,
     request: ConnectRequest,
     interaction: CredentialInteraction,
     cancel: CancellationToken,
 ) -> Result<PendingSession, ConnectError> {
-    let pending = connector.establish(request, interaction, cancel.clone()).await?;
+    let KeyedConnection { pending, .. } =
+        establish_asking(connector, request, interaction, &cancel, KeyAsker::Prompt).await?;
     unless_cancelled(pending, &cancel).await
 }
 
@@ -159,12 +200,13 @@ mod tests {
 
     use futures::future::BoxFuture;
     use secrecy::SecretString;
-    use tablepro_core::credentials::{CredentialPrompter, SecretSave};
-    use tablepro_core::{AuthMode, TlsConfig};
+    use tablepro_core::credentials::{CredentialPrompter, PromptReply};
+    use tablepro_core::{AuthMode, ConnectionWarning, DriverError, FileKey, TlsConfig};
+    use tablepro_session::RequestTarget;
     use tablepro_session::connect::StoreConnectionWrites;
     use tablepro_session::fakes::{FakeConnector, FakeEstablish};
     use tablepro_storage::{ConnectionStore, FileEdit, KeyringCredentials, StoragePaths};
-    use tablepro_test_support::{ConnectionScript, FakeDriver, FakeSecretVault};
+    use tablepro_test_support::{ConnectionScript, FakeDriver, FakePrompter, FakeSecretVault, fake_db_path};
 
     use super::*;
     use crate::ui::credential_prompt::GtkCredentialPrompter;
@@ -292,7 +334,7 @@ mod tests {
         let connector = late_connector();
         let id = Uuid::new_v4();
 
-        let (pending, report) = connect_then_save(
+        let SubmittedLogin { pending, report, .. } = connect_then_save(
             &connector,
             FakeConnector::request().expect("a request"),
             CredentialInteraction::Unattended,
@@ -421,7 +463,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_refused_password_is_asked_for_again_and_kept_once_it_works() {
-        use tablepro_core::credentials::{PromptPurpose, PromptReason, PromptReply};
+        use tablepro_core::credentials::{PromptPurpose, PromptReason};
         use tablepro_test_support::Call;
 
         let saved = connection(Uuid::new_v4());
@@ -488,8 +530,6 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_password_typed_but_not_kept_is_the_sessions_own() {
-        use tablepro_core::credentials::PromptReply;
-
         let saved = connection(Uuid::new_v4());
         let vault = Arc::new(FakeSecretVault::new());
         vault
@@ -502,11 +542,10 @@ mod tests {
             .await
             .expect("the refused password");
         let credentials = KeyringCredentials::for_saved(vault.clone(), &saved);
-        let prompter: Arc<dyn CredentialPrompter> =
-            Arc::new(tablepro_test_support::FakePrompter::new([PromptReply::Submitted {
-                values: vec![SecretString::from("new")],
-                remember: false,
-            }]));
+        let prompter: Arc<dyn CredentialPrompter> = Arc::new(FakePrompter::new([PromptReply::Submitted {
+            values: vec![SecretString::from("new")],
+            remember: false,
+        }]));
         let connector = FakeConnector::new([FakeEstablish::Connect(ConnectionScript::default())]);
 
         let login = connect_saved(
@@ -531,19 +570,16 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_password_the_keyring_refused_to_keep_is_the_sessions_own() {
-        use tablepro_core::credentials::PromptReply;
-
         let lines = crate::test_support::LogLines::default();
         let _logging = tracing::subscriber::set_default(lines.subscriber(tracing::Level::WARN));
         let saved = connection(Uuid::new_v4());
         let vault = Arc::new(FakeSecretVault::new());
         vault.fail_store(SecretKind::DatabasePassword, SecretError::Locked);
         let credentials = KeyringCredentials::for_saved(vault.clone(), &saved);
-        let prompter: Arc<dyn CredentialPrompter> =
-            Arc::new(tablepro_test_support::FakePrompter::new([PromptReply::Submitted {
-                values: vec![SecretString::from("typed")],
-                remember: true,
-            }]));
+        let prompter: Arc<dyn CredentialPrompter> = Arc::new(FakePrompter::new([PromptReply::Submitted {
+            values: vec![SecretString::from("typed")],
+            remember: true,
+        }]));
         let connector = FakeConnector::new([FakeEstablish::Connect(ConnectionScript::default())]);
 
         let login = connect_saved(
@@ -592,7 +628,7 @@ mod tests {
             let shown = queue.next().await.expect("the password prompt");
             shown
                 .reply
-                .send(tablepro_core::credentials::PromptReply::Submitted {
+                .send(PromptReply::Submitted {
                     values: vec![SecretString::from("typed")],
                     remember: true,
                 })
@@ -607,5 +643,189 @@ mod tests {
         let built = connector.connections();
         assert_eq!(built.len(), 1);
         assert!(built[0].is_closed(), "the late connection was left open");
+    }
+
+    fn encrypted_drivers() -> DriverRegistry {
+        let mut drivers = DriverRegistry::new();
+        drivers.register(Arc::new(encrypted_driver()));
+        drivers
+    }
+
+    fn encrypted_driver() -> FakeDriver {
+        FakeDriver::connecting(&FakeDriver::ENCRYPTED_FILE_CAPABILITIES, ConnectionScript::default())
+    }
+
+    fn file_connection(id: Uuid) -> SavedConnection {
+        SavedConnection {
+            host: String::new(),
+            port: 0,
+            username: String::new(),
+            database: fake_db_path().display().to_string(),
+            ..connection(id)
+        }
+    }
+
+    fn wants_key() -> FakeEstablish {
+        FakeEstablish::Fail(ConnectError::Driver(DriverError::FileKeyRequired {
+            path: fake_db_path(),
+        }))
+    }
+
+    fn refuses_key() -> FakeEstablish {
+        FakeEstablish::Fail(ConnectError::Driver(DriverError::FileKeyRefused {
+            path: fake_db_path(),
+        }))
+    }
+
+    fn typing(keys: &[(&str, bool)]) -> Arc<FakePrompter> {
+        Arc::new(FakePrompter::new(keys.iter().map(|(key, remember)| {
+            PromptReply::Submitted {
+                values: vec![SecretString::from(*key)],
+                remember: *remember,
+            }
+        })))
+    }
+
+    async fn open_saved_file(
+        saved: &SavedConnection,
+        vault: &Arc<FakeSecretVault>,
+        connector: &FakeConnector,
+        prompter: &Arc<FakePrompter>,
+    ) -> SavedLogin {
+        let credentials = KeyringCredentials::for_saved(vault.clone(), saved);
+        connect_saved(
+            saved,
+            &encrypted_drivers(),
+            &credentials,
+            connector,
+            CredentialInteraction::Attended(prompter.clone()),
+            CredentialDemand::default(),
+            CancellationToken::new(),
+        )
+        .await
+        .expect("a connection")
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_the_key_that_opened_the_file_is_remembered() {
+        let saved = file_connection(Uuid::new_v4());
+        let vault = Arc::new(FakeSecretVault::new());
+        let connector = FakeConnector::new([
+            wants_key(),
+            refuses_key(),
+            FakeEstablish::Connect(ConnectionScript::default()),
+        ]);
+        let prompter = typing(&[("wrong", true), ("right", true)]);
+
+        let login = open_saved_file(&saved, &vault, &connector, &prompter).await;
+
+        assert_eq!(prompter.requests().len(), 2);
+        assert_eq!(login.asked_to_keep, 1);
+        assert!(login.session_only.is_empty());
+        assert_eq!(
+            vault.stored_secret(saved.id, SecretKind::DatabasePassword).as_deref(),
+            Some("right")
+        );
+        let _closed = login.pending.discard().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_key_the_user_did_not_ask_to_keep_is_the_sessions_own() {
+        let saved = file_connection(Uuid::new_v4());
+        let vault = Arc::new(FakeSecretVault::new());
+        let connector = FakeConnector::new([
+            wants_key(),
+            refuses_key(),
+            FakeEstablish::Connect(ConnectionScript::default()),
+        ]);
+
+        let login = open_saved_file(
+            &saved,
+            &vault,
+            &connector,
+            &typing(&[("wrong", true), ("right", false)]),
+        )
+        .await;
+
+        assert!(
+            vault.is_empty(),
+            "a key that opened nothing, or was not to be kept, was stored"
+        );
+        assert_eq!(login.session_only, [SecretKind::DatabasePassword]);
+        let _closed = login.pending.discard().await;
+    }
+
+    /// Connect to a new encrypted file from the dialog, which typed `typed`.
+    async fn submit_file(
+        connector: &FakeConnector,
+        prompter: &Arc<FakePrompter>,
+        typed: Option<&str>,
+        remember: bool,
+    ) -> (Option<String>, usize) {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let store = ConnectionStore::new(&StoragePaths::under(root.path(), "tablepro-test", "app.tablepro.Test"));
+        let writes = StoreConnectionWrites::new(store, crate::test_support::paused_tasks());
+        let vault = FakeSecretVault::new();
+        let id = Uuid::new_v4();
+        let mut request = FakeConnector::request().expect("a request");
+        request.driver = Arc::new(encrypted_driver());
+        if let (Some(key), RequestTarget::File(file)) = (typed, &mut request.target) {
+            *file = file.clone().with_key(FileKey::given(SecretString::from(key)));
+        }
+        let kind = SecretKind::DatabasePassword;
+        let save = PendingSave {
+            connection: file_connection(id),
+            secrets: typed
+                .filter(|_| remember)
+                .map(|key| SecretSave {
+                    kind,
+                    secret: SecretString::from(key),
+                    label: "notes.db".to_owned(),
+                })
+                .into_iter()
+                .collect(),
+            forget: if remember { Vec::new() } else { vec![kind] },
+            ..save(id)
+        };
+
+        let login = connect_then_save(
+            connector,
+            request,
+            CredentialInteraction::Attended(prompter.clone()),
+            CancellationToken::new(),
+            &vault,
+            &writes,
+            save,
+        )
+        .await
+        .expect("a saved connection");
+
+        let _closed = login.pending.discard().await;
+        (vault.stored_secret(id, kind), login.asked_to_keep)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_dialogs_remember_switch_decides_for_a_key_asked_for_after_it() {
+        for (remember, stored) in [(true, Some("right")), (false, None)] {
+            let connector = FakeConnector::new([refuses_key(), FakeEstablish::Connect(ConnectionScript::default())]);
+
+            let (kept, asked) = submit_file(&connector, &typing(&[("right", false)]), Some("wrong"), remember).await;
+
+            assert_eq!(kept.as_deref(), stored, "with Remember {remember}");
+            assert_eq!(asked, usize::from(remember));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_key_the_file_did_not_need_is_not_stored() {
+        let connector = FakeConnector::new([FakeEstablish::Connect(ConnectionScript {
+            warnings: vec![ConnectionWarning::EncryptionKeyNotUsed],
+            ..ConnectionScript::default()
+        })]);
+
+        let (kept, asked) = submit_file(&connector, &typing(&[]), Some("needless"), true).await;
+
+        assert_eq!(kept, None);
+        assert_eq!(asked, 0);
     }
 }

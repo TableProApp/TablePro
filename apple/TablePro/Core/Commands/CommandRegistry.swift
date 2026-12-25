@@ -342,7 +342,7 @@ enum CommandRegistry {
             )
         case .previewSQL:
             Command(
-                action, String(localized: "Preview SQL"), .editor, context: .editor,
+                action, String(localized: "Review Changes"), .editor, context: .editor,
                 key: .character("p", command: true, shift: true)
             )
         case .toggleQueryParameters:
@@ -468,7 +468,7 @@ enum CommandRegistry {
                 key: .character("h", command: true, shift: true)
             )
         case .previewFKReference:
-            Command(action, String(localized: "Preview FK Reference"), .dataGrid, context: .dataGrid, key: .special(.space))
+            Command(action, String(localized: "Preview Referenced Row"), .dataGrid, context: .dataGrid, key: .special(.space))
         case .openValueEditor:
             Command(
                 action, String(localized: "Edit Value"), .dataGrid, context: .dataGrid,
@@ -607,7 +607,7 @@ enum CommandRegistry {
             Command(action, String(localized: "Pin Result"), .navigation, key: .character("p", command: true, option: true))
         case .closeResultTab:
             Command(
-                action, String(localized: "Close Result Tab"), .navigation,
+                action, String(localized: "Close Result"), .navigation,
                 key: .character("w", command: true, shift: true)
             )
         // Control added to Show Connections, as Focus Inspector adds it to Show Inspector.

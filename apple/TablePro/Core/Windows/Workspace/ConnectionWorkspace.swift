@@ -38,6 +38,8 @@ internal final class ConnectionWorkspace {
     // A driver install or a browser sign-in the unavailable pane runs before it connects again.
     internal let paneActivity = ConnectionPaneActivity()
     internal var pendingSignIn: PendingSignIn?
+    internal var linkCredentials: LinkCredentials?
+    internal let serverShell = ServerShell()
 
     internal private(set) var openedContainers: Set<String> = []
 
@@ -260,6 +262,7 @@ internal final class ConnectionWorkspace {
     internal func teardown() {
         isReleased = true
         paneActivity.cancel()
+        serverShell.close()
         dropPendingMoves(reason: "workspace closed")
         browseCancellable = nil
         statusCancellable = nil

@@ -13,7 +13,6 @@ struct GeneralCredentialsRows: View {
     @ObservedObject var store: ConnectionEditorStore
 
     @State private var pickerGeneration = 0
-    @State private var profileSheet: ProfileSheet?
 
     private enum Choice: Hashable {
         case mode(CredentialMode)
@@ -21,18 +20,6 @@ struct GeneralCredentialsRows: View {
         case editProfile
         case newProfile
         case manageProfiles
-    }
-
-    private enum ProfileSheet: Identifiable {
-        case create
-        case edit(CredentialProfile)
-
-        var id: String {
-            switch self {
-            case .create: return "create"
-            case .edit(let profile): return "edit-\(profile.id.uuidString)"
-            }
-        }
     }
 
     private var row: EditorRow { .builtIn(.credentialProfile) }
@@ -44,7 +31,7 @@ struct GeneralCredentialsRows: View {
                     picker
                         .labelsHidden()
                         .fixedSize()
-                    Button(String(localized: "Enter Credentials Here")) {
+                    Button(String(localized: "Enter Here")) {
                         store.switchToInlineCredentials()
                     }
                     .accessibilityIdentifier("credential-profile-relink")
@@ -102,25 +89,6 @@ struct GeneralCredentialsRows: View {
         }
         .id(pickerGeneration)
         .accessibilityIdentifier(row.accessibilityIdentifier)
-        .sheet(item: $profileSheet) { sheet in
-            profileEditor(sheet)
-        }
-    }
-
-    // The store links a profile made here, as it does one saved from these values; an edit or a delete reaches it as
-    // a profiles change.
-    @ViewBuilder
-    private func profileEditor(_ sheet: ProfileSheet) -> some View {
-        switch sheet {
-        case .create:
-            CredentialProfileEditorSheet(
-                existingProfile: nil,
-                initialDatabaseType: store.draft.type,
-                onSave: { store.didSaveCredentialProfile($0) }
-            )
-        case .edit(let profile):
-            CredentialProfileEditorSheet(existingProfile: profile, initialDatabaseType: store.draft.type)
-        }
     }
 
     private var canSaveAsProfile: Bool {
@@ -141,12 +109,10 @@ struct GeneralCredentialsRows: View {
                     store.presentSaveCredentialsAsProfile()
                 case .editProfile:
                     pickerGeneration += 1
-                    if let profile = store.selectedCredentialProfile {
-                        profileSheet = .edit(profile)
-                    }
+                    store.presentCredentialProfileEditing()
                 case .newProfile:
                     pickerGeneration += 1
-                    profileSheet = .create
+                    store.presentCredentialProfileCreation()
                 case .manageProfiles:
                     pickerGeneration += 1
                     WindowOpener.shared.openSettings(SettingsLocation(page: .credentialProfiles))
@@ -163,7 +129,8 @@ struct GeneralCredentialsRows: View {
 
 @MainActor
 private func passwordTitle(_ store: ConnectionEditorStore) -> String {
-    store.traits.connectionMode == .apiOnly ? String(localized: "API Token") : String(localized: "Password")
+    if store.traits.takesFileEncryptionKey { return String(localized: "Encryption Key") }
+    return store.traits.connectionMode == .apiOnly ? String(localized: "API Token") : String(localized: "Password")
 }
 
 // The field takes the row's width; where the password is kept is the row above it, and Ask Every Time drops the field.

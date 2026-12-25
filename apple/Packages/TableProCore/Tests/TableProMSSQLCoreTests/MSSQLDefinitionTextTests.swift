@@ -134,4 +134,12 @@ struct MSSQLDefinitionTextTests {
         #expect(MSSQLDefinitionText.indexKind("CLUSTERED; DROP TABLE t") == nil)
         #expect(MSSQLDefinitionText.indexKind(nil) == nil)
     }
+
+    @Test("Only the pair around a whole catalog expression is removed", arguments: [
+        ("([price]*[qty])", "[price]*[qty]"), ("(getdate())", "getdate()"), ("([a])*([b])", "([a])*([b])"),
+        ("(([a]+(1))*[b])", "([a]+(1))*[b]"), ("[a]", "[a]"),
+    ])
+    func unwrapped(definition: String, expression: String) {
+        #expect(MSSQLDefinitionText.unwrappedExpression(definition) == expression)
+    }
 }

@@ -277,6 +277,8 @@ targetTemplates:
           - $(inherited)
           - -force_load
           - $(SRCROOT)/Libs/libsqlite3_vendored.a
+          - -framework
+          - Security
 
   # An export spills what its reader has not taken yet, as SQLite's does.
   ClickHouseLinkage:
@@ -809,7 +811,7 @@ targets:
       principalClass: SQLExportPlugin
     dependencies:
       - package: TableProCore
-        product: TableProGzip
+        products: [TableProGzip, TableProMSSQLCore]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.TablePro.SQLExportPlugin
@@ -916,7 +918,7 @@ targets:
       - TablePro/Core/RemoteSQLite/RemoteSQLiteWire.swift
     dependencies:
       - package: TableProCore
-        products: [TableProGzip, TableProSQLGrammar, TableProTestSupport]
+        products: [TableProGzip, TableProMSSQLCore, TableProSQLGrammar, TableProTestSupport]
 
   # Also holds the tests of the HTTP code the registry-only drivers share, since those have no test target.
   ClickHouseDriverTests:
@@ -980,7 +982,7 @@ targets:
     dependencies:
       - target: TableProPluginKit
       - package: TableProCore
-        products: [TableProJavaScriptText, TableProGzip, TableProNumberFormatting, TableProTabularIO]
+        products: [TableProJavaScriptText, TableProGzip, TableProMSSQLCore, TableProNumberFormatting, TableProTabularIO]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -1256,6 +1258,8 @@ targets:
           - $(inherited)
           - -force_load
           - $(SRCROOT)/Libs/libsqlite3_vendored.a
+          - -framework
+          - Security
 
   MSSQLDriver:
     templates: [DriverPlugin]

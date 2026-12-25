@@ -1,4 +1,5 @@
 import SwiftUI
+import TableProModels
 import TableProTabularIO
 
 struct JSONValueEditorSheet: View {
@@ -89,5 +90,14 @@ struct JSONValueEditorSheet: View {
     private func finish() {
         onDone(draft)
         dismiss()
+    }
+}
+
+extension JSONValueEditorSheet {
+    init(field: IndexedRow<String>, of row: RowDetailViewModel) {
+        self.init(title: row.columns[field.id].name, text: field.values) { text in
+            guard text != field.values else { return }
+            row.setEditedValue(text, at: field.id)
+        }
     }
 }

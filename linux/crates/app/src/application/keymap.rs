@@ -400,7 +400,12 @@ pub(crate) fn linux_actions(action: KeymapAction) -> &'static [&'static str] {
         KeymapAction::NewConnection => &["win.new-connection"],
         KeymapAction::QuickSwitcher => &["win.quick-open"],
         KeymapAction::ToggleTableBrowser => &["win.show-sidebar"],
-        KeymapAction::SaveChanges => &["table.save", "results.save", "structure.save"],
+        KeymapAction::SaveChanges => &[
+            "table.save",
+            "results.save",
+            "structure.save",
+            "win.save-pending-changes",
+        ],
         KeymapAction::AddRow => &["grid.insert-row"],
         KeymapAction::Delete => &["grid.delete-rows"],
         KeymapAction::DuplicateRow => &["grid.duplicate-rows"],

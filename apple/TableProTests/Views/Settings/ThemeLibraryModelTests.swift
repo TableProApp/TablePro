@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 @testable import TablePro
 import TableProTheme
+import TableProUIModels
 import Testing
 
 @MainActor
@@ -231,6 +232,15 @@ struct ThemeLibraryModelTests {
 
         let builtIn = try library.dragExportURL(for: BuiltInThemes.defaultDarkId)
         #expect(try ThemeFileFormat.decode(Data(contentsOf: builtIn)).id == BuiltInThemes.defaultDarkId)
+    }
+
+    @Test("A theme that could not be exported says so with the reason, and a closed panel says nothing")
+    func exportFailure() throws {
+        let error = CocoaError(.fileWriteNoPermission)
+        let failure = try #require(ThemeLibrarySection.exportFailure(error))
+        #expect(failure.title == "Couldn't Export the Theme")
+        #expect(failure.message == error.localizedDescription)
+        #expect(ThemeLibrarySection.exportFailure(CocoaError(.userCancelled)) == nil)
     }
 
     @Test("A row dragged back onto the list is not imported again")

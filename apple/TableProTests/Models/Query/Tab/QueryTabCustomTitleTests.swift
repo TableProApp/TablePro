@@ -188,10 +188,10 @@ struct QueryTabCustomTitleTests {
         var file = QueryTab(title: "a.sql", tabType: .query)
         file.content.sourceFileURL = URL(fileURLWithPath: "/tmp/a.sql")
 
-        #expect(QueryTab(title: "Query 1", query: " \n", tabType: .query).canAdoptLinkedFile)
-        #expect(!namedTab("Report", automatic: "Query 1").canAdoptLinkedFile)
-        #expect(!QueryTab(title: "Query 1", query: "SELECT 1", tabType: .query).canAdoptLinkedFile)
-        #expect(!file.canAdoptLinkedFile)
+        #expect(QueryTab(title: "Query 1", query: " \n", tabType: .query).isBlankQueryTab)
+        #expect(!namedTab("Report", automatic: "Query 1").isBlankQueryTab)
+        #expect(!QueryTab(title: "Query 1", query: "SELECT 1", tabType: .query).isBlankQueryTab)
+        #expect(!file.isBlankQueryTab)
     }
 
     // MARK: - Numbering

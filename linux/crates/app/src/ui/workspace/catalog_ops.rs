@@ -1,7 +1,8 @@
-//! Emptying a table and dropping a schema or database from the sidebar,
-//! what follows once one lands, and the runner every catalog change
-//! shares with Drop Table: one recorded write the window's close waits
-//! for.
+//! Emptying a table and dropping a schema or database from the sidebar:
+//! what each asks before it waits for Save, what the bar over the tabs
+//! does with them, and what follows once one lands. Also the runner of a
+//! change that does not wait, a schema or database created: one recorded
+//! write the window's close waits for.
 
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -10,6 +11,7 @@ use std::sync::{Arc, Weak};
 use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::subclass::prelude::ObjectSubclassIsExt;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use uuid::Uuid;
@@ -25,6 +27,7 @@ use tablepro_core::{SafeModeLevel, WriteKind};
 use tablepro_session::{OperationError, OperationKind, Session};
 
 use super::catalog_dialogs::CatalogForm;
+use super::pending_catalog_bar::BarState;
 use super::structure::{display_name, key_list, read_definition, referencing_keys, settled};
 use super::{WorkspaceInput, WorkspaceModel, WorkspaceTab};
 use crate::i18n::{gettext, gettext_f, ngettext_f};
@@ -32,8 +35,10 @@ use crate::runtime::DeliverInput;
 use crate::ui::SessionWindowInput;
 use crate::ui::error_text;
 use crate::ui::structure_tab::StructureMode;
-use crate::ui::write_confirmation::asks_before_writes;
-use crate::workspace::{CatalogChange, PendingState, database_target, run_catalog_change};
+use crate::workspace::{
+    CatalogChange, CatalogRun, CloseScope, PendingCatalogKind, PendingCatalogOp, PendingCatalogOutcome,
+    PendingContainerDrop, PendingState, SaveStart, run_catalog_change,
+};
 
 const CANCEL: &str = "cancel";
 pub(super) const TRUNCATE: &str = "truncate";
@@ -50,6 +55,14 @@ pub(crate) enum CatalogInput {
         /// The other tables the truncate empties through Cascade.
         cascaded: Vec<TableRef>,
     },
+    /// What waits for Save changed, or a save of it started or ended.
+    PendingChanged,
+    PreviewPending,
+    DiscardPending,
+    SavePending,
+    StopPending,
+    /// Take back the truncate or the drop of the table.
+    CancelPending(TableRef),
     /// Every tab on these tables reads them again.
     ReloadTables(Vec<TableRef>),
     /// How many objects the schema still holds, read before the drop asks.
@@ -78,12 +91,6 @@ pub(crate) enum CatalogInput {
     },
     CreateSchema(SchemaDraft),
     CreateDatabase(Box<DatabaseDraft>),
-    /// The DROP DATABASE ran, or failed, which lets the window open the
-    /// database again.
-    DatabaseDropSettled {
-        target: DatabaseDrop,
-        result: Result<(), OperationError>,
-    },
     Landed(CatalogLanded),
 }
 
@@ -98,7 +105,7 @@ pub(crate) struct DatabaseDrop {
 }
 
 impl DatabaseDrop {
-    /// Whether `session` is the one the user confirmed the drop on.
+    /// Whether `session` is the one the user saved the drop on.
     pub(crate) fn confirmed_by(&self, session: &Arc<Session>) -> bool {
         self.origin
             .upgrade()
@@ -120,7 +127,6 @@ pub(crate) struct TruncateCheck {
 /// A catalog change the server applied.
 #[derive(Debug)]
 pub(crate) enum CatalogLanded {
-    Truncated { table: TableRef, cascaded: Vec<TableRef> },
     SchemaCreated,
     SchemaDropped(String),
     DatabaseCreated(String),
@@ -136,6 +142,14 @@ impl WorkspaceModel {
                 options,
                 cascaded,
             } => self.on_truncate_table_confirmed(table, options, cascaded),
+            CatalogInput::PendingChanged => self.on_pending_catalog_changed(),
+            CatalogInput::PreviewPending => self.on_preview_pending_catalog(),
+            CatalogInput::DiscardPending => self.on_discard_pending_catalog(),
+            CatalogInput::SavePending => self.on_save_pending_catalog(),
+            CatalogInput::StopPending => self
+                .workspace_handle
+                .stop_saves(CloseScope::Tab(self.workspace_handle.catalog_tab())),
+            CatalogInput::CancelPending(table) => self.on_cancel_pending_catalog(&table),
             CatalogInput::ReloadTables(tables) => self.reload_tables(&tables),
             CatalogInput::DropSchemaChecked { schema, held } => self.on_drop_schema_checked(schema, held),
             CatalogInput::DropSchemaConfirmed { schema, options } => self.on_drop_schema_confirmed(schema, options),
@@ -150,7 +164,6 @@ impl WorkspaceModel {
             }
             CatalogInput::CreateSchema(draft) => self.on_create_schema(draft),
             CatalogInput::CreateDatabase(draft) => self.on_create_database(*draft),
-            CatalogInput::DatabaseDropSettled { target, result } => self.on_database_drop_settled(target, result),
             CatalogInput::Landed(landed) => self.on_catalog_landed(landed),
         }
     }
@@ -188,23 +201,22 @@ impl WorkspaceModel {
     /// for it or stops it, a quit keeps the process until it answers, and
     /// the history records it. `answer` goes through the workspace's
     /// input, so one that lands after a disconnect is dropped with it.
-    /// False when it did not start, and `answer` is never called.
-    pub(super) fn start_catalog_change<P, A>(&self, kind: WriteKind, target: TableRef, plan: P, answer: A) -> bool
+    pub(super) fn start_catalog_change<P, A>(&self, kind: WriteKind, target: TableRef, plan: P, answer: A)
     where
         P: Fn(&dyn SqlDialect, &TableRef) -> Result<DdlPlan, BuildDdlError> + Send + Sync + 'static,
         A: FnOnce(Result<(), OperationError>) -> WorkspaceInput + 'static,
     {
         let Some(session) = self.context.active.get() else {
             self.show_toast(&gettext("Connect to a database first."));
-            return false;
+            return;
         };
         if session.read_only() {
             self.show_toast(&gettext("This connection is read-only."));
-            return false;
+            return;
         }
         let handle = self.workspace_handle.clone();
         let Some(ticket) = handle.ledger().begin(&*self.context.hold, Uuid::new_v4(), kind) else {
-            return false;
+            return;
         };
         let change = CatalogChange {
             kind,
@@ -218,19 +230,79 @@ impl WorkspaceModel {
             input.deliver(answer(settled(result)));
             handle.ledger().settle(ticket.id);
         });
+    }
+
+    /// Whether what waits for Save can change now. Says why when it
+    /// cannot: it is being saved, or nobody knows what its last save did.
+    pub(super) fn may_change_pending(&self) -> bool {
+        match self.workspace_handle.catalog_locked() {
+            Some(rejection) => {
+                self.show_toast(&rejection.message());
+                false
+            }
+            None => true,
+        }
+    }
+
+    pub(super) fn say_waits(&self, title: &str) {
+        self.show_toast(&gettext_f("“{change}” waits for Save", &[("change", title)]));
+    }
+
+    /// Take the table's change of this kind back when it waits already, as
+    /// the same command does on the Mac. False when none does, so the
+    /// command asks.
+    pub(super) fn takes_back_table(&mut self, table: &TableRef, kind: PendingCatalogKind) -> bool {
+        let catalog = self.workspace_handle.catalog();
+        if catalog.pending_for(table) != Some(kind) {
+            return false;
+        }
+        self.on_cancel_pending_catalog(table);
         true
+    }
+
+    /// Take the drop of a schema, or of a database, back when it waits
+    /// already.
+    fn takes_back_container(&self, name: &str, database: bool) -> bool {
+        let catalog = self.workspace_handle.catalog();
+        if !catalog.container_waits(name, database) {
+            return false;
+        }
+        if self.may_change_pending()
+            && let Some(taken) = catalog.unstage_container(name, database)
+        {
+            self.say_taken_back(&taken.title());
+        }
+        true
+    }
+
+    fn say_taken_back(&self, title: &str) {
+        self.show_toast(&gettext_f("“{change}” no longer waits for Save", &[("change", title)]));
+    }
+
+    /// Whether the session's tables are collections, which are emptied by
+    /// deleting their documents.
+    pub(super) fn holds_documents(&self) -> bool {
+        self.context
+            .active
+            .get()
+            .and_then(|session| session.current_dialect())
+            .is_some_and(|dialect| dialect.grammar() == SqlGrammar::Mongo)
     }
 
     /// Sidebar "Truncate Table…" or "Delete All Documents…". Where another
     /// table's foreign key decides whether the table can be emptied, the
     /// keys are read first, so a refusal comes before the question. Where
-    /// Cascade can empty them too, every table it would reach is read.
+    /// Cascade can empty them too, every table it would reach is read. A
+    /// truncate that waits for Save already is taken back.
     pub(super) fn on_truncate_table_prompt(&mut self, table: TableRef) {
+        if self.takes_back_table(&table, PendingCatalogKind::Truncate) {
+            return;
+        }
         let Some((session, _, capabilities)) = self.writable_catalog() else {
             return;
         };
         if !capabilities.truncate_table {
-            self.refuse_catalog_change(&gettext("Cannot Truncate Table"), DdlOperation::TruncateTable);
+            self.refuse_catalog_change(&gettext("Could Not Truncate Table"), DdlOperation::TruncateTable);
             return;
         }
         let (walks_cascade, refuses_referenced) = (
@@ -268,12 +340,12 @@ impl WorkspaceModel {
     }
 
     fn on_truncate_table_checked(&mut self, check: TruncateCheck) {
-        let Some((session, dialect, capabilities)) = self.writable_catalog() else {
+        let Some((_, dialect, capabilities)) = self.writable_catalog() else {
             return;
         };
         if !check.referencing.is_empty() && capabilities.truncate_refused_when_referenced {
             self.show_error_alert(
-                &gettext("Cannot Truncate Table"),
+                &gettext("Could Not Truncate Table"),
                 &gettext_f(
                     "Foreign keys on other tables point at {table}: {keys}. Drop those foreign keys first, or delete the rows in a query.",
                     &[
@@ -291,7 +363,7 @@ impl WorkspaceModel {
                 .iter()
                 .any(|table| !self.unsaved_tabs_on(table).is_empty()),
         };
-        let prompt = truncate_prompt(check, unsaved, &session, dialect, &capabilities);
+        let prompt = truncate_prompt(check, unsaved, dialect, &capabilities);
         let input = self.input.clone();
         let (table, cascades, controls) = (prompt.table, prompt.cascades, prompt.controls);
         prompt.prompt.on_response(TRUNCATE, move || {
@@ -310,19 +382,238 @@ impl WorkspaceModel {
     }
 
     fn on_truncate_table_confirmed(&mut self, table: TableRef, options: TruncateTableOptions, cascaded: Vec<TableRef>) {
-        let emptied = table.clone();
-        self.start_catalog_change(
-            WriteKind::SchemaChanges,
-            table,
-            move |dialect, table| ddl::plan_truncate_table(dialect, table, &options),
-            move |result| match result {
-                Ok(()) => WorkspaceInput::Catalog(CatalogInput::Landed(CatalogLanded::Truncated {
-                    table: emptied,
-                    cascaded,
-                })),
-                Err(error) => failed(gettext("Truncate Failed"), &error),
-            },
+        if self.writable_catalog().is_none() || !self.may_change_pending() {
+            return;
+        }
+        if cascaded.is_empty() {
+            self.pending_cascades.remove(&table);
+        } else {
+            self.pending_cascades.insert(table.clone(), cascaded);
+        }
+        let title = PendingCatalogOp::Truncate {
+            table: table.clone(),
+            options: options.clone(),
+        }
+        .title(self.holds_documents());
+        self.workspace_handle.catalog().stage_truncate(table, options);
+        self.say_waits(&title);
+    }
+
+    fn on_pending_catalog_changed(&mut self) {
+        // `pending_cascades` stays: a truncate that landed has left the list by now, and the event that empties its
+        // tables' tabs is still on its way.
+        self.refresh_pending_bar();
+        self.refresh_unsaved();
+        self.sidebar.notify_pending_changed();
+    }
+
+    /// Show what waits over the tabs, and turn Ctrl+S on for it.
+    pub(super) fn refresh_pending_bar(&self) {
+        let Some(workspace) = self.this.upgrade() else {
+            return;
+        };
+        let (handle, catalog) = (&self.workspace_handle, self.workspace_handle.catalog());
+        let state = BarState {
+            saving: catalog.is_saving(),
+            unknown: catalog.unknown_landed().is_some(),
+        };
+        workspace
+            .imp()
+            .pending_bar
+            .show_pending(&workspace.connection_name(), &handle.catalog_titles(), state);
+        let can_save = !catalog.is_empty() && handle.catalog_locked().is_none();
+        if workspace.imp().can_save_pending.replace(can_save) != can_save {
+            workspace.notify_can_save_pending();
+        }
+    }
+
+    fn on_preview_pending_catalog(&self) {
+        let sql = match self.workspace_handle.catalog_preview() {
+            Ok(sql) => sql,
+            Err(rejection) => {
+                self.show_error_alert(&gettext("Could Not Preview SQL"), &rejection.message());
+                return;
+            }
+        };
+        let catalog = self.workspace_handle.catalog();
+        let count = catalog.len();
+        let heading = ngettext_f(
+            "SQL of {n} Change",
+            "SQL of {n} Changes",
+            count,
+            &[("n", &count.to_string())],
         );
+        let body = match catalog.unknown_landed() {
+            Some(_) => gettext("The last save may already have run some of these statements."),
+            None => gettext("These statements run in this order when you save."),
+        };
+        let dialog = adw::AlertDialog::new(Some(&heading), Some(&body));
+        dialog.set_prefer_wide_layout(true);
+        dialog.set_extra_child(Some(&crate::ui::review_dialog::sql_view(&sql, &dialog)));
+        dialog.add_response("close", &gettext("_Close"));
+        dialog.set_default_response(Some("close"));
+        dialog.set_close_response("close");
+        dialog.present(self.dialog_parent().as_ref());
+    }
+
+    fn on_discard_pending_catalog(&self) {
+        if self.workspace_handle.catalog().is_saving() {
+            return;
+        }
+        // After a save nobody can vouch for, the sidebar shows what the server holds now.
+        let reload = self.workspace_handle.catalog().unknown_landed().is_some();
+        self.workspace_handle
+            .discard(&[self.workspace_handle.catalog_tab()], reload);
+    }
+
+    /// The drops and truncates that waited were discarded.
+    pub(super) fn on_pending_catalog_discarded(&mut self, reload: bool) {
+        self.pending_cascades.clear();
+        if reload {
+            self.sidebar_out_of_date();
+        }
+    }
+
+    fn on_cancel_pending_catalog(&mut self, table: &TableRef) {
+        if !self.may_change_pending() {
+            return;
+        }
+        if let Some(taken) = self.workspace_handle.catalog().unstage(table) {
+            self.pending_cascades.remove(table);
+            self.say_taken_back(&taken.title(self.holds_documents()));
+        }
+    }
+
+    pub(super) fn on_save_pending_catalog(&self) {
+        let Some(parent) = self.dialog_parent() else {
+            return;
+        };
+        let (handle, input) = (self.workspace_handle.clone(), self.input.clone());
+        glib::spawn_future_local(async move {
+            match handle.save_catalog(&parent).await {
+                SaveStart::Rejected(rejection) if rejection.needs_alert() => {
+                    input.deliver(WorkspaceInput::ShowAlert {
+                        title: gettext("Could Not Save"),
+                        body: rejection.message(),
+                    });
+                }
+                SaveStart::Started(_) | SaveStart::Saved | SaveStart::NothingToSave | SaveStart::Rejected(_) => {}
+            }
+        });
+    }
+
+    pub(super) fn on_catalog_save_settled(
+        &mut self,
+        landed: Vec<PendingCatalogOp>,
+        outcome: PendingCatalogOutcome,
+        error: Option<String>,
+        in_prompt: bool,
+    ) {
+        let mut dropped = Vec::new();
+        let mut truncated = Vec::new();
+        for op in landed {
+            let cascaded = self.pending_cascades.remove(op.table()).unwrap_or_default();
+            match op {
+                PendingCatalogOp::Truncate { table, .. } => truncated.push((table, cascaded)),
+                PendingCatalogOp::Drop { table } => dropped.push(table),
+            }
+        }
+        self.reconcile_catalog_ops(truncated, dropped);
+        self.say_not_saved(&gettext("Could Not Save"), outcome, error, in_prompt);
+    }
+
+    /// Save dropped a schema or a database, or did not.
+    pub(super) fn on_container_drop_settled(
+        &mut self,
+        container: &PendingContainerDrop,
+        outcome: PendingCatalogOutcome,
+        error: Option<String>,
+        in_prompt: bool,
+    ) {
+        if container.is_database()
+            && let Some(target) = self.database_drop(container.name())
+        {
+            self.drop_finished(target);
+        }
+        let name = container.name().to_owned();
+        let title = match (container.is_database(), outcome) {
+            (false, PendingCatalogOutcome::Done) => {
+                self.on_catalog_landed(CatalogLanded::SchemaDropped(name));
+                return;
+            }
+            (true, PendingCatalogOutcome::Done) => {
+                self.on_catalog_landed(CatalogLanded::DatabaseDropped(name));
+                return;
+            }
+            (false, _) => gettext("Could Not Drop Schema"),
+            (true, _) => gettext("Could Not Drop Database"),
+        };
+        self.say_not_saved(&title, outcome, error, in_prompt);
+    }
+
+    /// Say why the drops and truncates did not land. A close prompt asks
+    /// about an outcome nobody knows itself, in front of the user.
+    fn say_not_saved(&mut self, title: &str, outcome: PendingCatalogOutcome, error: Option<String>, in_prompt: bool) {
+        let error = error.unwrap_or_default();
+        match outcome {
+            PendingCatalogOutcome::Done => {}
+            PendingCatalogOutcome::Failed => self.show_error_alert(title, &error),
+            PendingCatalogOutcome::Unknown { landed } => {
+                self.sidebar_out_of_date();
+                if in_prompt {
+                    return;
+                }
+                let count = landed.to_string();
+                let args = [("landed", count.as_str()), ("error", error.as_str())];
+                let body = match landed {
+                    0 => gettext_f("The changes may already be in the database: {error}", &args),
+                    _ => ngettext_f(
+                        "{landed} change was saved. The others may already be in the database: {error}",
+                        "{landed} changes were saved. The others may already be in the database: {error}",
+                        landed,
+                        &args,
+                    ),
+                };
+                self.show_error_alert(&gettext("Save Result Unknown"), &body);
+            }
+        }
+    }
+
+    /// A save may have dropped what the sidebar still lists.
+    fn sidebar_out_of_date(&mut self) {
+        self.databases_changed_everywhere();
+    }
+
+    fn reconcile_catalog_ops(&mut self, truncated: Vec<(TableRef, Vec<TableRef>)>, dropped: Vec<TableRef>) {
+        if truncated.len() == 1 && dropped.is_empty() {
+            let Some((table, cascaded)) = truncated.into_iter().next() else {
+                return;
+            };
+            self.on_truncated(table, cascaded);
+            return;
+        }
+        let total = truncated.len() + dropped.len();
+        if !truncated.is_empty() {
+            let mut emptied: Vec<TableRef> = truncated
+                .into_iter()
+                .flat_map(|(table, cascaded)| std::iter::once(table).chain(cascaded))
+                .collect();
+            let discarded: Vec<Uuid> = emptied.iter().flat_map(|table| self.unsaved_tabs_on(table)).collect();
+            if !discarded.is_empty() {
+                self.workspace_handle.discard(&discarded, false);
+            }
+            emptied.extend(self.clean_table_tabs_besides(&emptied));
+            self.input
+                .deliver(WorkspaceInput::Catalog(CatalogInput::ReloadTables(emptied)));
+        }
+        for table in &dropped {
+            self.on_drop_table_succeeded(table.clone());
+        }
+        if total > 1 {
+            self.show_toast(&gettext("Saved"));
+        } else if let [only] = dropped.as_slice() {
+            self.show_toast(&gettext_f("Dropped “{table}”", &[("table", &display_name(only))]));
+        }
     }
 
     /// Every tab on the tables reads them again.
@@ -406,13 +697,17 @@ impl WorkspaceModel {
 
     /// Sidebar "Drop Schema…". What the schema still holds is counted
     /// first: an engine that cannot drop it with everything in it is
-    /// refused before the question.
+    /// refused before the question. A drop that waits for Save already is
+    /// taken back.
     pub(super) fn on_drop_schema_prompt(&mut self, schema: String) {
+        if self.takes_back_container(&schema, false) {
+            return;
+        }
         let Some((session, dialect, capabilities)) = self.writable_catalog() else {
             return;
         };
         if !capabilities.drop_schema {
-            self.refuse_catalog_change(&gettext("Cannot Drop Schema"), DdlOperation::DropSchema);
+            self.refuse_catalog_change(&gettext("Could Not Drop Schema"), DdlOperation::DropSchema);
             return;
         }
         if !droppable_schema(&self.catalog_schemas, session.database(), &*dialect, &schema) {
@@ -445,14 +740,14 @@ impl WorkspaceModel {
     }
 
     fn on_drop_schema_checked(&mut self, schema: String, held: usize) {
-        let Some((session, dialect, capabilities)) = self.writable_catalog() else {
+        let Some((_, dialect, capabilities)) = self.writable_catalog() else {
             return;
         };
         let count = u32::try_from(held).unwrap_or(u32::MAX);
         let args = [("schema", schema.as_str()), ("n", &held.to_string())];
         if held > 0 && !capabilities.drop_schema_cascade {
             self.show_error_alert(
-                &gettext("Cannot Drop Schema"),
+                &gettext("Could Not Drop Schema"),
                 &ngettext_f(
                     "“{schema}” still holds {n} object. Drop it first.",
                     "“{schema}” still holds {n} objects. Drop them first.",
@@ -462,7 +757,7 @@ impl WorkspaceModel {
             );
             return;
         }
-        let mut body = gettext("Everything in it will be permanently deleted.");
+        let mut body = gettext("Everything in it will be permanently deleted when you save.");
         if held > 0 {
             body.push(' ');
             body.push_str(&ngettext_f(
@@ -476,7 +771,6 @@ impl WorkspaceModel {
             &gettext_f("Drop Schema “{schema}”?", &args),
             &body,
             (DROP, &gettext("_Drop")),
-            asks_first(&session).as_deref(),
         );
         let cascade = capabilities.drop_schema_cascade.then(|| {
             prompt.switch(
@@ -504,28 +798,31 @@ impl WorkspaceModel {
         prompt.present(self.dialog_parent().as_ref());
     }
 
-    fn on_drop_schema_confirmed(&mut self, schema: String, options: DropSchemaOptions) {
-        let (target, dropped) = (TableRef::new(Some(schema.clone()), ""), schema.clone());
-        self.start_catalog_change(
-            WriteKind::SchemaChanges,
-            target,
-            move |dialect, _| ddl::plan_drop_schema(dialect, &schema, options),
-            move |result| match result {
-                Ok(()) => WorkspaceInput::Catalog(CatalogInput::Landed(CatalogLanded::SchemaDropped(dropped))),
-                Err(error) => failed(gettext("Drop Failed"), &error),
-            },
-        );
+    fn on_drop_schema_confirmed(&self, schema: String, options: DropSchemaOptions) {
+        self.stage_container(PendingContainerDrop::Schema { schema, options });
+    }
+
+    fn stage_container(&self, container: PendingContainerDrop) {
+        if self.writable_catalog().is_none() || !self.may_change_pending() {
+            return;
+        }
+        let title = container.title();
+        self.workspace_handle.catalog().stage_container(container);
+        self.say_waits(&title);
     }
 
     /// Sidebar or window "Drop Database…". Whether it may still be
     /// dropped is checked again, since the menu that asked can be older
-    /// than the list.
+    /// than the list. A drop that waits for Save already is taken back.
     pub(super) fn on_drop_database_prompt(&mut self, database: String) {
+        if self.takes_back_container(&database, true) {
+            return;
+        }
         let Some((session, dialect, capabilities)) = self.writable_catalog() else {
             return;
         };
         if !capabilities.drop_database {
-            self.refuse_catalog_change(&gettext("Cannot Drop Database"), DdlOperation::DropDatabase);
+            self.refuse_catalog_change(&gettext("Could Not Drop Database"), DdlOperation::DropDatabase);
             return;
         }
         let free = match dialect.database_layout() {
@@ -555,7 +852,7 @@ impl WorkspaceModel {
     }
 
     fn present_drop_database_prompt(&self, database: String, clusters: Vec<String>) {
-        let Some((session, dialect, capabilities)) = self.writable_catalog() else {
+        let Some((_, dialect, capabilities)) = self.writable_catalog() else {
             return;
         };
         let args = [("name", database.as_str())];
@@ -563,17 +860,12 @@ impl WorkspaceModel {
             DatabaseNoun::Keyspace => gettext_f("Drop Keyspace “{name}”?", &args),
             DatabaseNoun::Database => gettext_f("Drop Database “{name}”?", &args),
         };
-        let mut body = gettext("All tables and data in it will be permanently deleted.");
+        let mut body = gettext("All tables and data in it will be permanently deleted when you save.");
         if dialect.database_layout() == DatabaseLayout::WithSchemas {
             body.push(' ');
             body.push_str(&gettext("Where it is open beside this connection, it closes first."));
         }
-        let mut prompt = CatalogPrompt::new(
-            &heading,
-            &body,
-            (DROP, &gettext("_Drop")),
-            asks_first(&session).as_deref(),
-        );
+        let mut prompt = CatalogPrompt::new(&heading, &body, (DROP, &gettext("_Drop")));
         let controls = DropDatabaseControls {
             force: capabilities.drop_database_force.then(|| {
                 prompt.switch(
@@ -597,63 +889,65 @@ impl WorkspaceModel {
         prompt.present(self.dialog_parent().as_ref());
     }
 
-    /// Where another database is a session of its own beside the
-    /// connection, the window closes the one it holds on this database
-    /// first and hands the drop back (0034).
-    fn on_drop_database_confirmed(&mut self, database: String, options: DropDatabaseOptions) {
-        let Some(session) = self.context.active.get() else {
+    fn on_drop_database_confirmed(&self, database: String, options: DropDatabaseOptions) {
+        let Some((_, _, capabilities)) = self.writable_catalog() else {
             return;
         };
-        let target = DatabaseDrop {
+        self.stage_container(PendingContainerDrop::Database {
+            database,
+            noun: capabilities.database_noun,
+            options,
+        });
+    }
+
+    fn database_drop(&self, database: &str) -> Option<DatabaseDrop> {
+        let session = self.context.active.get()?;
+        Some(DatabaseDrop {
             key: self.key.clone(),
             origin: Arc::downgrade(&session),
-            database,
+            database: database.to_owned(),
+        })
+    }
+
+    /// Save reached a database. Where another database is a session of its
+    /// own beside the connection, the window closes the one it holds on
+    /// this database first and hands the drop back (0034). Letting go of
+    /// `run` ends the save, and the drop waits again.
+    pub(super) fn on_drop_database_next(&self, container: PendingContainerDrop, run: Box<CatalogRun>) {
+        let Some(target) = self
+            .database_drop(container.name())
+            .filter(|target| target.confirmed_by(run.session()))
+        else {
+            tracing::debug!("a drop saved on a session this workspace no longer holds does not run");
+            return;
         };
         match (self.database_layout(), self.shell.upgrade()) {
             (Some(DatabaseLayout::WithSchemas), Some(shell)) => {
-                shell.tell_window(SessionWindowInput::ReleaseDatabase { target, options });
+                shell.tell_window(SessionWindowInput::ReleaseDatabase { target, container, run });
             }
-            _ => self.on_database_released(target, options),
+            _ => self.workspace_handle.run_container_drop(run, container),
         }
     }
 
     /// Nothing of the window holds the database any longer. The drop runs
-    /// only on the session it was confirmed on.
-    pub(super) fn on_database_released(&mut self, target: DatabaseDrop, options: DropDatabaseOptions) {
-        let confirmed_here = self
+    /// only on the session it was saved on.
+    pub(super) fn on_database_released(
+        &self,
+        target: DatabaseDrop,
+        container: PendingContainerDrop,
+        run: Box<CatalogRun>,
+    ) {
+        let saved_here = self
             .context
             .active
             .get()
             .is_some_and(|session| target.confirmed_by(&session));
-        if !confirmed_here {
-            tracing::debug!("a drop confirmed on a session this workspace no longer holds does not run");
+        if run.is_stopped() || !saved_here {
+            tracing::debug!("a drop stopped, or saved on a session this workspace no longer holds, does not run");
             self.drop_finished(target);
             return;
         }
-        let (database, settled) = (target.database.clone(), target.clone());
-        let started = self.start_catalog_change(
-            WriteKind::DatabaseChanges,
-            database_target(&target.database),
-            move |dialect, _| ddl::plan_drop_database(dialect, &database, &options),
-            move |result| {
-                WorkspaceInput::Catalog(CatalogInput::DatabaseDropSettled {
-                    target: settled,
-                    result,
-                })
-            },
-        );
-        if !started {
-            self.drop_finished(target);
-        }
-    }
-
-    fn on_database_drop_settled(&mut self, target: DatabaseDrop, result: Result<(), OperationError>) {
-        let database = target.database.clone();
-        self.drop_finished(target);
-        match result {
-            Ok(()) => self.on_catalog_landed(CatalogLanded::DatabaseDropped(database)),
-            Err(error) => self.show_error_alert(&gettext("Drop Failed"), &error_text::operation_error_message(&error)),
-        }
+        self.workspace_handle.run_container_drop(run, container);
     }
 
     /// The window may open the database again, which it refused while
@@ -666,7 +960,6 @@ impl WorkspaceModel {
 
     fn on_catalog_landed(&mut self, landed: CatalogLanded) {
         match landed {
-            CatalogLanded::Truncated { table, cascaded } => self.on_truncated(table, cascaded),
             CatalogLanded::SchemaCreated => self.catalog_shape_changed(),
             CatalogLanded::SchemaDropped(schema) => {
                 self.close_tabs_in(&schema);
@@ -803,13 +1096,6 @@ pub(super) fn asks_first(session: &Session) -> Option<String> {
     (session.safe_mode() == SafeModeLevel::Alert).then(|| session.metadata().name.clone())
 }
 
-fn failed(title: String, error: &OperationError) -> WorkspaceInput {
-    WorkspaceInput::ShowAlert {
-        title,
-        body: error_text::operation_error_message(error),
-    }
-}
-
 /// What the server offers for a new database's options. `None` when it
 /// lists none, so every picker keeps only the server's default.
 pub(super) async fn read_choices(session: Arc<Session>) -> Option<DatabaseChoices> {
@@ -899,7 +1185,6 @@ struct TruncatePrompt {
 fn truncate_prompt(
     check: TruncateCheck,
     unsaved: Unsaved,
-    session: &Session,
     dialect: Arc<dyn SqlDialect>,
     capabilities: &CatalogCapabilities,
 ) -> TruncatePrompt {
@@ -925,7 +1210,7 @@ fn truncate_prompt(
         ),
     };
     let body = truncate_body(&table, &referencing, documents, needs_cascade, unsaved.here);
-    let mut prompt = CatalogPrompt::new(&heading, &body, (TRUNCATE, &verb), asks_first(session).as_deref());
+    let mut prompt = CatalogPrompt::new(&heading, &body, (TRUNCATE, &verb));
     let controls = TruncateControls {
         restart_identity: capabilities.truncate_restart_identity.then(|| {
             prompt.switch(
@@ -996,9 +1281,11 @@ fn truncate_body(
     unsaved: bool,
 ) -> String {
     let mut body = match documents {
-        true => gettext("All documents in it will be deleted. The collection, its indexes and its options stay."),
+        true => gettext(
+            "All documents in it will be deleted when you save. The collection, its indexes and its options stay.",
+        ),
         false => gettext(
-            "All rows in it will be deleted. The table and its structure stay. This can't be undone from inside TablePro.",
+            "All rows in it will be deleted when you save. The table and its structure stay. Once saved, this can’t be undone from inside TablePro.",
         ),
     };
     if needs_cascade {
@@ -1101,25 +1388,19 @@ fn cluster_choice(
 }
 
 /// A destructive catalog question as the HIG asks for one: Cancel first,
-/// the default and what Escape answers; the verb in red; the options as
-/// rows of a boxed list; and under Confirm Writes the statements, written
-/// again whenever an option changes.
+/// the default and what Escape answers; the verb in red; and the options
+/// as rows of a boxed list. Save shows the statements, on a connection
+/// whose Safe Mode asks before every write.
 struct CatalogPrompt {
     dialog: adw::AlertDialog,
-    content: gtk::Box,
     options: gtk::ListBox,
     switches: Vec<adw::SwitchRow>,
     combos: Vec<adw::ComboRow>,
-    sql: Option<gtk::TextBuffer>,
 }
 
 impl CatalogPrompt {
-    fn new(heading: &str, body: &str, verb: (&'static str, &str), asks_first: Option<&str>) -> Self {
-        let body = match asks_first {
-            Some(connection) => format!("{}\n{body}", asks_before_writes(connection)),
-            None => body.to_owned(),
-        };
-        let dialog = adw::AlertDialog::new(Some(heading), Some(&body));
+    fn new(heading: &str, body: &str, verb: (&'static str, &str)) -> Self {
+        let dialog = adw::AlertDialog::new(Some(heading), Some(body));
         // A table, schema or connection name is never markup.
         dialog.set_heading_use_markup(false);
         dialog.set_body_use_markup(false);
@@ -1133,21 +1414,11 @@ impl CatalogPrompt {
             .visible(false)
             .build();
         options.add_css_class("boxed-list");
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        content.append(&options);
-        let sql = asks_first.and_then(|_| {
-            dialog.set_prefer_wide_layout(true);
-            let view = crate::ui::review_dialog::sql_view("", &dialog);
-            content.append(&view);
-            view.child().and_downcast::<gtk::TextView>().map(|text| text.buffer())
-        });
         Self {
             dialog,
-            content,
             options,
             switches: Vec::new(),
             combos: Vec::new(),
-            sql,
         }
     }
 
@@ -1179,23 +1450,15 @@ impl CatalogPrompt {
         weak
     }
 
-    /// Write the statements and turn the verb on or off now, and again
-    /// whenever an option changes. `state` gives the plan the options
-    /// make and whether the verb may answer with them.
+    /// Turn the verb on or off now, and again whenever an option changes.
+    /// `state` gives the plan the options make and whether the verb may
+    /// answer with them.
     fn follow(&self, verb: &'static str, state: impl Fn() -> (Result<DdlPlan, BuildDdlError>, bool) + 'static) {
         let dialog = self.dialog.downgrade();
-        let sql = self.sql.clone();
         let refresh = Rc::new(move || {
             let (planned, allowed) = state();
             if let Some(dialog) = dialog.upgrade() {
                 dialog.set_response_enabled(verb, allowed && planned.is_ok());
-            }
-            if let Some(buffer) = &sql {
-                let shown = match &planned {
-                    Ok(plan) => plan.preview(),
-                    Err(error) => error_text::build_error_text(error),
-                };
-                buffer.set_text(&shown);
             }
         });
         refresh();
@@ -1214,8 +1477,8 @@ impl CatalogPrompt {
     }
 
     fn present(self, parent: Option<&gtk::Widget>) {
-        if !self.switches.is_empty() || !self.combos.is_empty() || self.sql.is_some() {
-            self.dialog.set_extra_child(Some(&self.content));
+        if !self.switches.is_empty() || !self.combos.is_empty() {
+            self.dialog.set_extra_child(Some(&self.options));
         }
         self.dialog.present(parent);
     }

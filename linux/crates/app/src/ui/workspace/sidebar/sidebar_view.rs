@@ -13,11 +13,13 @@ use super::sidebar_affordances::SidebarAffordances;
 use super::sidebar_event::SidebarEvent;
 use super::sidebar_index::SidebarIndex;
 use super::sidebar_menu::{
-    DROP_DATABASE, DROP_SCHEMA, DROP_TABLE, EDIT_STRUCTURE, IMPORT_CSV, NEW_SCHEMA, NEW_TABLE, OPEN_IN_NEW_TAB,
-    SHOW_CREATE_TABLE, SHOW_DEFINITION, SHOW_DIAGRAM, SHOW_SCHEMA_DIAGRAM, TRUNCATE_TABLE, offers, schema_drop,
+    CANCEL_CATALOG_CHANGE, DROP_DATABASE, DROP_SCHEMA, DROP_TABLE, EDIT_STRUCTURE, IMPORT_CSV, NEW_SCHEMA, NEW_TABLE,
+    OPEN_IN_NEW_TAB, SHOW_CREATE_TABLE, SHOW_DEFINITION, SHOW_DIAGRAM, SHOW_SCHEMA_DIAGRAM, TRUNCATE_TABLE, offers,
+    schema_drop,
 };
 use super::sidebar_model::{RowsAsked, RowsWorkedOut, Search, SidebarModel};
 use super::tree_node::TreeNode;
+use crate::workspace::{PendingCatalogHandle, PendingCatalogKind};
 
 /// What a session's sidebar lists.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -56,7 +58,10 @@ struct SidebarInner {
     key_search: RefCell<String>,
     /// Asks the workspace for a new listing of keys.
     relist: RefCell<Option<Box<dyn Fn()>>>,
+    /// What waits for Save, which the rows mark.
+    catalog: RefCell<PendingCatalogHandle>,
     observers: RefCell<Vec<(u64, RowsObserver)>>,
+    pending_observers: RefCell<Vec<(u64, RowsObserver)>>,
     next_observer: Cell<u64>,
 }
 
@@ -79,7 +84,9 @@ impl SidebarView {
             holds: Cell::new(Holds::Tables),
             key_search: RefCell::new(String::new()),
             relist: RefCell::new(None),
+            catalog: RefCell::new(PendingCatalogHandle::new()),
             observers: RefCell::new(Vec::new()),
+            pending_observers: RefCell::new(Vec::new()),
             next_observer: Cell::new(0),
         });
         install_actions(&inner);
@@ -231,9 +238,52 @@ impl SidebarView {
             .retain(|(observer, _)| *observer != id.0);
     }
 
+    pub(crate) fn set_catalog(&self, catalog: PendingCatalogHandle) {
+        self.inner.catalog.replace(catalog);
+    }
+
+    pub(crate) fn pending_for(&self, table: &TableRef) -> Option<PendingCatalogKind> {
+        self.inner.catalog.borrow().pending_for(table)
+    }
+
+    /// Whether the drop of the schema, or of the database it is, waits for
+    /// Save.
+    pub(crate) fn schema_waits(&self, schema: &str) -> bool {
+        let database = self.affordances().lists_databases;
+        self.inner.catalog.borrow().container_waits(schema, database)
+    }
+
+    pub(crate) fn connect_pending_changed(&self, observer: impl Fn() + 'static) -> RowsObserverId {
+        let id = self.inner.next_observer.get();
+        self.inner.next_observer.set(id + 1);
+        self.inner.pending_observers.borrow_mut().push((id, Rc::new(observer)));
+        RowsObserverId(id)
+    }
+
+    pub(crate) fn disconnect_pending_changed(&self, id: RowsObserverId) {
+        self.inner
+            .pending_observers
+            .borrow_mut()
+            .retain(|(observer, _)| *observer != id.0);
+    }
+
+    pub(crate) fn notify_pending_changed(&self) {
+        let observers: Vec<RowsObserver> = self
+            .inner
+            .pending_observers
+            .borrow()
+            .iter()
+            .map(|(_, observer)| observer.clone())
+            .collect();
+        for observer in observers {
+            observer();
+        }
+    }
+
     /// Let go of the tree and the workspace, which outlive nothing here.
     pub(crate) fn shutdown(&self) {
         self.inner.observers.take();
+        self.inner.pending_observers.take();
         self.inner.relist.take();
     }
 }
@@ -269,6 +319,12 @@ impl SidebarInner {
             IMPORT_CSV => SidebarEvent::ImportCsv(table),
             TRUNCATE_TABLE => SidebarEvent::TruncateTable(table),
             DROP_TABLE => SidebarEvent::DropTable(table),
+            CANCEL_CATALOG_CHANGE => {
+                if self.catalog.borrow().pending_for(&table).is_none() {
+                    return;
+                }
+                SidebarEvent::CancelCatalogChange(table)
+            }
             SHOW_DIAGRAM => SidebarEvent::ShowDiagram(table.schema),
             _ => return,
         };
@@ -394,6 +450,7 @@ fn install_actions(inner: &Rc<SidebarInner>) {
         IMPORT_CSV,
         TRUNCATE_TABLE,
         DROP_TABLE,
+        CANCEL_CATALOG_CHANGE,
         SHOW_DEFINITION,
     ] {
         let action = gio::SimpleAction::new(name, Some(&ObjectKey::variant_type()));

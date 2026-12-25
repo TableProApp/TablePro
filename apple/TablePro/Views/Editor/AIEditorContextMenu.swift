@@ -5,7 +5,7 @@
 
 import AppKit
 
-final class AIEditorContextMenu: NSMenu, NSMenuDelegate, NSMenuItemValidation {
+final class AIEditorContextMenu: NSMenu, NSMenuDelegate {
     var fullText: (() -> String?)?
     var selection: (() -> EditorContextSelection)?
     // Live, not captured at setup: the tab's run and connection change while the menu stays installed.
@@ -45,18 +45,10 @@ final class AIEditorContextMenu: NSMenu, NSMenuDelegate, NSMenuItemValidation {
         fullText?()?.isEmpty == false
     }
 
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        switch menuItem.action {
-        case #selector(handleRun), #selector(handleExplain):
-            canRun?() ?? false
-        default:
-            true
-        }
-    }
-
+    // Left out while nothing can run; Run and Explain in the editor bar and the Query menu dim instead.
     // Titled by what runs: the selection when there is one, else the statement under the click.
     private var runItems: [NSMenuItem] {
-        guard hasText else { return [] }
+        guard hasText, canRun?() ?? false else { return [] }
         var items: [NSMenuItem] = []
         if onRun != nil {
             let title = effectiveSelection.length > 0

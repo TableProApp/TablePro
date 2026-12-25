@@ -18,6 +18,12 @@ nonisolated enum AppErrorCategory: Sendable {
     case system
 }
 
+// iOS has no API that says a dial failed on the Local Network switch, only a probe that can catch it.
+nonisolated enum LocalNetworkIssue: Sendable {
+    case blocked
+    case suspected
+}
+
 // MARK: - App Error
 
 nonisolated struct AppError: LocalizedError, Sendable {
@@ -30,6 +36,8 @@ nonisolated struct AppError: LocalizedError, Sendable {
     // mode it was given, so the form can offer the other mode in one tap.
     let suggestedOracleMode: OracleConnectionOptions.IdentifierMode?
     let opensEditor: Bool
+    // Set when the Local Network switch in Settings is, or may be, what refused the dial.
+    let localNetwork: LocalNetworkIssue?
 
     init(
         category: AppErrorCategory,
@@ -38,7 +46,8 @@ nonisolated struct AppError: LocalizedError, Sendable {
         recovery: String?,
         underlying: Error?,
         suggestedOracleMode: OracleConnectionOptions.IdentifierMode? = nil,
-        opensEditor: Bool = false
+        opensEditor: Bool = false,
+        localNetwork: LocalNetworkIssue? = nil
     ) {
         self.category = category
         self.title = title
@@ -47,6 +56,7 @@ nonisolated struct AppError: LocalizedError, Sendable {
         self.underlying = underlying
         self.suggestedOracleMode = suggestedOracleMode
         self.opensEditor = opensEditor
+        self.localNetwork = localNetwork
     }
 
     var errorDescription: String? { message }
@@ -86,6 +96,27 @@ nonisolated struct ErrorContext: Sendable {
         self.host = host
         self.sshEnabled = sshEnabled
         self.signsInWithIAM = signsInWithIAM
+    }
+
+    var isConnecting: Bool {
+        ["connect", "reconnect", "testConnection"].contains(operation)
+    }
+
+    // For an error no rule below names: at least what was being done.
+    var failureTitle: String {
+        if isConnecting { return String(localized: "Couldn't Connect") }
+        return switch operation {
+        case "loadRows", "loadData", "loadPage": String(localized: "Couldn't Load the Rows")
+        case "loadKeyContents": String(localized: "Couldn't Load the Key")
+        case "loadStructure": String(localized: "Couldn't Load the Structure")
+        case "executeQuery": String(localized: "Couldn't Run the Query")
+        case "saveChanges": String(localized: "Couldn't Save the Row")
+        case "insertRow": String(localized: "Couldn't Add the Row")
+        case "deleteRow": String(localized: "Couldn't Delete the Row")
+        case "checkRowKey": String(localized: "Couldn't Check the Row's Key")
+        case "exportRows": String(localized: "Couldn't Export the Rows")
+        default: String(localized: "Couldn't Complete the Action")
+        }
     }
 }
 
@@ -161,7 +192,8 @@ nonisolated enum ErrorClassifier {
                 title: String(localized: "Local Network Access Required"),
                 message: error.localizedDescription,
                 recovery: String(localized: "Open Settings > Privacy & Security > Local Network and turn TablePro on, then try again."),
-                underlying: error
+                underlying: error,
+                localNetwork: .blocked
             )
         }
 
@@ -202,8 +234,8 @@ nonisolated enum ErrorClassifier {
             return network(error, context: context)
         }
 
-        // Query errors
-        if message.contains("syntax") || message.contains("no such table") ||
+        // Query errors. A dial runs no query of the person's: there, a database or a role is what "does not exist".
+        if !context.isConnecting, message.contains("syntax") || message.contains("no such table") ||
             message.contains("does not exist") || message.contains("constraint") ||
             message.contains("duplicate") || message.contains("violation") ||
             message.contains("unknown column")
@@ -221,7 +253,7 @@ nonisolated enum ErrorClassifier {
         // Default
         return AppError(
             category: .system,
-            title: String(localized: "Error"),
+            title: context.failureTitle,
             message: error.localizedDescription,
             recovery: nil,
             underlying: error
@@ -236,7 +268,7 @@ nonisolated enum ErrorClassifier {
                 category: .system,
                 title: String(localized: "Still Closing"),
                 message: String(localized: "The previous session has not finished closing."),
-                recovery: String(localized: "Tap Retry in a moment."),
+                recovery: String(localized: "Try again in a moment."),
                 underlying: error
             )
         case .driverNotFound:
@@ -449,7 +481,8 @@ nonisolated enum ErrorClassifier {
             title: String(localized: "Connection Failed"),
             message: msg,
             recovery: recovery,
-            underlying: error
+            underlying: error,
+            localNetwork: isTimeout && mayUseLocalNetwork ? .suspected : nil
         )
     }
 

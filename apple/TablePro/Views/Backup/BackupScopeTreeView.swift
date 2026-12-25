@@ -260,7 +260,7 @@ internal final class BackupScopeTreeCoordinator: NSObject, NSOutlineViewDataSour
                 if isLoading {
                     ProgressView().controlSize(.small)
                 }
-                Text(isLoading ? String(localized: "Loading\u{2026}") : String(localized: "Not loaded yet"))
+                Text(isLoading ? String(localized: "Loading objects…") : String(localized: "Not loaded yet"))
                     .foregroundStyle(.secondary)
                 Spacer()
             }

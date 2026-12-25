@@ -26,7 +26,8 @@
             </child>
             <child type="end">
               <object class="GtkButton" id="save_button">
-                <property name="label" translatable="yes">Save</property>
+                <property name="label" translatable="yes">_Save</property>
+                <property name="use-underline">true</property>
                 <property name="tooltip-text" translatable="yes">Save Changes</property>
                 <style>
                   <class name="suggested-action"/>
@@ -35,7 +36,8 @@
             </child>
             <child type="end">
               <object class="GtkButton" id="discard_button">
-                <property name="label" translatable="yes">Discard</property>
+                <property name="label" translatable="yes">_Discard</property>
+                <property name="use-underline">true</property>
                 <property name="tooltip-text" translatable="yes">Discard All Changes</property>
               </object>
             </child>

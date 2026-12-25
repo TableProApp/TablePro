@@ -19,6 +19,7 @@ mod health_banner;
 mod imp;
 mod import;
 mod import_ledger;
+mod pending_catalog_bar;
 mod recent_tabs;
 mod references;
 mod saves;
@@ -76,8 +77,10 @@ use uuid::Uuid;
 
 pub(crate) use self::catalog_ops::DatabaseDrop;
 pub(crate) use self::database_transfer::TransferInput;
+pub(crate) use self::pending_catalog_bar::PendingCatalogBar;
 pub(crate) use self::saves::SaveRequest;
 use self::session_watches::SessionWatches;
+pub(crate) use self::sidebar::folder_destinations;
 pub(crate) use self::status_pages::SearchInput;
 #[cfg(feature = "terminal")]
 pub(crate) use self::tab_spec::TerminalOpen;
@@ -171,6 +174,8 @@ pub(crate) struct WorkspaceModel {
     /// Says the saved tabs could not be read, until Reset moves them
     /// aside.
     layout_banner: adw::Banner,
+    /// The other tables each waiting truncate empties through Cascade.
+    pending_cascades: HashMap<tablepro_core::TableRef, Vec<tablepro_core::TableRef>>,
     /// Removes a changed host key from known_hosts. `None` without ssh.
     ssh: Option<tablepro_ssh::SshServices>,
     file_revealer: Rc<dyn crate::ui::file_reveal::FileRevealer>,
@@ -460,11 +465,10 @@ impl Workspace {
         );
         let _ = imp.index.set(tabs.index.clone());
         imp.factory.replace(Some(tabs.factory.clone()));
-        let assistant = assistant::install(&tabs, &input);
+        let assistant = assistant::install(&key, &tabs, &input);
         let _ = imp.assistant_pane.set(assistant.pane());
         let watches = SessionWatches::new(&session, &services.saved_connections, &input);
         let draft_failures = draft_failure_watch(&drafts, &input);
-        transaction_banner::connect_show(&imp.transaction_banner, &input);
 
         let model = WorkspaceModel {
             assistant,
@@ -497,6 +501,7 @@ impl Workspace {
             catalog_banner: imp.catalog_banner.get(),
             keys: (data == DataModel::KeyValue).then(|| sidebar::KeySidebar::new(imp.key_limit_banner.get())),
             layout_banner: imp.layout_banner.get(),
+            pending_cascades: HashMap::new(),
             ssh: services.ssh(),
             file_revealer: services.file_revealer.clone(),
             reviewing_host_key: false,
@@ -532,6 +537,10 @@ impl Workspace {
         let _ = imp.sender.set(input.clone());
         let _ = imp.key.set(key.clone());
         let _ = imp.connection_id.set(session.metadata().id);
+        transaction_banner::connect_show(&imp.transaction_banner, &input);
+        let pending = input.clone();
+        imp.pending_bar
+            .connect_request(move |request| pending.deliver(WorkspaceInput::Catalog(request)));
         input
     }
 
@@ -539,6 +548,10 @@ impl Workspace {
     /// `blockers` first. The session is named before the shell holds it,
     /// which titles its row and the header bars from these.
     fn hold(&self, model: WorkspaceModel, blockers: [Rc<dyn CloseBlocker>; 2]) {
+        let catalog = model.workspace_handle.catalog();
+        let changed = model.input.clone();
+        catalog.on_change(move || changed.deliver(WorkspaceInput::Catalog(catalog_ops::CatalogInput::PendingChanged)));
+        model.sidebar.set_catalog(catalog.clone());
         model.refresh_title();
         model.show_affordances();
         model.refresh_assistant();

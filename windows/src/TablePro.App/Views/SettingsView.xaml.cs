@@ -7,6 +7,7 @@ using TablePro.App.Services;
 using TablePro.DataGrid.Model;
 using TablePro.Editor;
 using TablePro.Editor.Model;
+using TablePro.Graphics;
 using TablePro.Interop;
 using Windows.System;
 
@@ -16,6 +17,7 @@ namespace TablePro.App.Views;
 public sealed partial class SettingsView : UserControl
 {
     public static readonly Uri DocumentationUri = new("https://docs.tablepro.app");
+    public static readonly Uri UsageDataUri = new("https://docs.tablepro.app/account/usage-data");
     public static readonly Uri IssuesUri = new("https://github.com/TableProApp/TablePro/issues/new/choose");
 
     private readonly Workbench _workbench;
@@ -29,12 +31,15 @@ public sealed partial class SettingsView : UserControl
     private bool _accountBusy;
     private CoreError? _accountError;
     private int _devicesGeneration;
+    private SettingsPage? _page;
 
     internal SettingsView(Workbench workbench, IShell shell)
     {
         _workbench = workbench;
         _shell = shell;
         InitializeComponent();
+        SwitchTo(SettingsPage.General);
+        SizeChanged += OnSizeChanged;
         PlanFeaturesExpander.ItemsSource = _planFeatures;
         DevicesExpander.ItemsSource = _devices;
         McpClientsExpander.ItemsSource = _mcpClients;
@@ -56,6 +61,8 @@ public sealed partial class SettingsView : UserControl
             _workbench.SyncChanged += OnSyncChanged;
             _workbench.PolicyChanged -= OnSyncChanged;
             _workbench.PolicyChanged += OnSyncChanged;
+            _workbench.PolicyChanged -= OnUsageDataPolicyChanged;
+            _workbench.PolicyChanged += OnUsageDataPolicyChanged;
             _workbench.SettingsSynced -= OnSettingsSynced;
             _workbench.SettingsSynced += OnSettingsSynced;
             _workbench.TeamLibraryChanged -= OnSyncChanged;
@@ -66,6 +73,7 @@ public sealed partial class SettingsView : UserControl
             ShowSync();
             ShowMcp();
             ShowUpdateState();
+            ShowUsageData();
             ShowGuideChoices();
         };
         Unloaded += (_, _) =>
@@ -75,6 +83,7 @@ public sealed partial class SettingsView : UserControl
             _workbench.Updates.Changed -= OnUpdatesChanged;
             _workbench.SyncChanged -= OnSyncChanged;
             _workbench.PolicyChanged -= OnSyncChanged;
+            _workbench.PolicyChanged -= OnUsageDataPolicyChanged;
             _workbench.SettingsSynced -= OnSettingsSynced;
             _workbench.TeamLibraryChanged -= OnSyncChanged;
         };
@@ -83,14 +92,84 @@ public sealed partial class SettingsView : UserControl
     public void ShowAbout()
     {
         AboutExpander.IsExpanded = true;
-        AboutExpander.StartBringIntoView();
+        BringIntoView(SettingsPage.Updates, AboutExpander);
     }
 
-    public void ShowCard(string cardKey)
+    public void ShowCard(SettingsPage page, string cardKey)
     {
         if (FindName(cardKey) is FrameworkElement card)
         {
+            BringIntoView(page, card);
+        }
+    }
+
+    public void ShowPage(SettingsPage page)
+    {
+        if (SwitchTo(page))
+        {
+            Scroller.ChangeView(null, 0, null, disableAnimation: true);
+        }
+    }
+
+    // What F6 moves between: the list, on the page shown, then the page.
+    internal IReadOnlyList<WindowPane> Panes() =>
+    [
+        new WindowPane(PageList, () => (PageList.SelectedItem as Control)?.Focus(FocusState.Keyboard)),
+        new WindowPane(Scroller),
+    ];
+
+    // False when the page already shows, as it does once the list reports a choice made here.
+    private bool SwitchTo(SettingsPage page)
+    {
+        if (page == _page)
+        {
+            return false;
+        }
+
+        _page = page;
+        var name = page.ToString();
+        foreach (var panel in PagesHost.Children.OfType<StackPanel>())
+        {
+            panel.Visibility = panel.Tag as string == name ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        var item = PageList.MenuItems.OfType<NavigationViewItem>().First(entry => entry.Tag as string == name);
+        PageTitle.Text = item.Content as string ?? string.Empty;
+        PageList.SelectedItem = item;
+        return true;
+    }
+
+    private void OnPageSelected(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (sender.SelectedItem is NavigationViewItem { Tag: string tag })
+        {
+            ShowPage(Enum.Parse<SettingsPage>(tag));
+        }
+    }
+
+    private void OnSizeChanged(object sender, SizeChangedEventArgs e) =>
+        PageList.PaneDisplayMode = AdaptiveLayout.SettingsListBeside(e.NewSize.Width)
+            ? NavigationViewPaneDisplayMode.Left
+            : NavigationViewPaneDisplayMode.Top;
+
+    // Settings may have just opened with no layout yet, and an expander makes its cards only near the viewport. The caller
+    // names the page, since a card has no Parent to find it by until Settings has loaded.
+    private void BringIntoView(SettingsPage page, FrameworkElement card)
+    {
+        SwitchTo(page);
+        if (card.IsLoaded)
+        {
+            UpdateLayout();
             card.StartBringIntoView();
+            return;
+        }
+
+        card.Loaded += OnLoaded;
+
+        void OnLoaded(object sender, RoutedEventArgs args)
+        {
+            card.Loaded -= OnLoaded;
+            DispatcherQueue.TryEnqueueUi(card.StartBringIntoView);
         }
     }
 
@@ -150,6 +229,7 @@ public sealed partial class SettingsView : UserControl
         FoldingSwitch.IsOn = settings.CodeFolding;
         VimSwitch.IsOn = settings.VimMode;
         TerminalSwitch.IsOn = settings.TerminalEnabled;
+        ShowUsageData();
         FillSchemes(LightSchemeBox, dark: false, settings.EditorLightScheme);
         FillSchemes(DarkSchemeBox, dark: true, settings.EditorDarkScheme);
         FillFamilies(GridFontBox, SqlEditor.InstalledFontFamilies(monospacedOnly: false), settings.GridFontFamily, "GridFontDefault");

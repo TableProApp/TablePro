@@ -404,7 +404,7 @@ final class ImportService: ObservableObject {
     internal static func batchName(fileCount: Int) -> String {
         fileCount == 1
             ? String(localized: "1 file")
-            : String(format: String(localized: "%lld files"), Int64(fileCount))
+            : String.localizedStringWithFormat(String(localized: "%lld files"), Int64(fileCount))
     }
 
     @MainActor

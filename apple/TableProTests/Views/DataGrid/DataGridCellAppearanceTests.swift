@@ -126,7 +126,7 @@ struct DataGridCellAppearanceTests {
         let appearance = resolve(text: "", placeholder: .defaultMarker)
 
         #expect(appearance.font == palette.mediumFont)
-        #expect(appearance.textColor == .systemBlue)
+        #expect(appearance.textColor == NativeThemeColors.blueText)
     }
 
     @Test("A pending SQL expression draws like a pending DEFAULT and shows its SQL")
@@ -144,7 +144,7 @@ struct DataGridCellAppearanceTests {
 
         #expect(expression.text == "now()")
         #expect(expression.font == palette.mediumFont)
-        #expect(expression.textColor == .systemBlue)
+        #expect(expression.textColor == NativeThemeColors.blueText)
         #expect(literal.font == palette.regularFont)
         #expect(literal.textColor == .labelColor)
     }
@@ -524,8 +524,8 @@ struct DataGridCellAppearanceTests {
         )
 
         #expect(null.textColor == .systemBrown)
-        #expect(pendingDefault.textColor == .systemBlue)
-        #expect(expression.textColor == .systemBlue)
+        #expect(pendingDefault.textColor == NativeThemeColors.blueText)
+        #expect(expression.textColor == NativeThemeColors.blueText)
     }
 
     @Test("A boolean keeps its true and false colors whatever the tone, and an unreadable one draws plain")

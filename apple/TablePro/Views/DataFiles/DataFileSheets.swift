@@ -205,6 +205,7 @@ struct DataFileDuplicatesSheet: View {
                 CheckableObjectList(
                     searchText: $search,
                     searchPrompt: String(localized: "Search Columns"),
+                    listLabel: String(localized: "Columns"),
                     items: shown,
                     isChecked: { selected.contains($0.id) },
                     setChecked: { column, isOn in
@@ -222,8 +223,8 @@ struct DataFileDuplicatesSheet: View {
                             selected.formUnion(shown.map(\.id))
                         }
                     },
-                    summary: String(
-                        format: String(localized: "%1$lld of %2$lld columns"),
+                    summary: String.localizedStringWithFormat(
+                        String(localized: "%1$lld of %2$lld columns"),
                         Int64(selected.count),
                         Int64(columns.count)
                     ),

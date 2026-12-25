@@ -37,7 +37,8 @@ public enum ResultReplacement
 // What a query tab shows and asks while its result's rows are edited, as a table tab's view does for its page.
 public interface IResultEditView : IRowEditView
 {
-    Task<bool> ConfirmDiscardForReplaceAsync(ResultReplacement reason);
+    // Pending edits would go with the rows shown. Without Save when offerSave is off, as after an unsure save.
+    Task<SaveBeforeClose> AskSaveBeforeReplaceAsync(ResultReplacement reason, string table, bool offerSave);
 }
 
 // A result that is one keyed table's rows edits as a table tab's page does, and a save reads it again (core ADR 0033).
@@ -201,8 +202,9 @@ public sealed partial class QueryTab : IRowsClipboard, IRowEditHost
         return ResultLock is { } locked ? new EditRefusal.TableLocked(locked) : null;
     }
 
-    // The edits name rows of the set shown, so a run, a sort or a database switch asks first while any is pending.
-    private async Task<bool> MayReplaceResultAsync(ResultReplacement reason)
+    // The edits name rows of the set shown, so a run, a sort or a database switch asks first while any is pending: Save
+    // goes on only once every change is written, Don't save drops them, and Cancel keeps them and the rows.
+    private async Task<bool> MayReplaceResultAsync(ResultReplacement reason, bool rowsStay = false)
     {
         if (_editing is null || _resultView is not { } view)
         {
@@ -223,19 +225,34 @@ public sealed partial class QueryTab : IRowsClipboard, IRowEditHost
         _confirming = true;
         try
         {
-            if (!await view.ConfirmDiscardForReplaceAsync(reason).ConfigureAwait(true))
+            while (HasPendingRows)
             {
-                return false;
+                switch (await view.AskSaveBeforeReplaceAsync(reason, EditedTable, CanSaveRows).ConfigureAwait(true))
+                {
+                    // Rows that stay shown are read again as after any save; a run brings its own.
+                    case SaveBeforeClose.Save:
+                        if (!await _rowEditing.SaveAsync(rowsStay ? RereadAsync : null).ConfigureAwait(true))
+                        {
+                            return false;
+                        }
+
+                        break;
+                    case SaveBeforeClose.DontSave:
+                        // A save that may have landed stays blocked until rows are read again, which a held sort does
+                        // not do.
+                        _editing?.Edits.Discard();
+                        return true;
+                    default:
+                        return false;
+                }
             }
+
+            return true;
         }
         finally
         {
             _confirming = false;
         }
-
-        // A save that may have landed stays blocked until rows are read again, which a held sort does not do.
-        _editing?.Edits.Discard();
-        return true;
     }
 
     // What only the app knows refuses first; then the core says whether the rows are one keyed table's.
@@ -441,7 +458,9 @@ public sealed partial class QueryTab : IRowsClipboard, IRowEditHost
 
     bool IRowEditHost.CanPreview => CanPreviewRows;
 
-    string IRowEditHost.EditedTable => _editing?.Editor.Table?.Name ?? Title;
+    string IRowEditHost.EditedTable => EditedTable;
+
+    private string EditedTable => _editing?.Editor.Table?.Name ?? Title;
 
     string IRowEditHost.ConnectionName => _session.Name;
 

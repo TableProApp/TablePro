@@ -34,9 +34,9 @@ enum IntegrationsFormatting {
 
     static func outcomeTint(_ outcome: AuditOutcome?) -> Color {
         switch outcome {
-        case .success: .green
-        case .denied, .rateLimited: .orange
-        case .error: .red
+        case .success: NoticeSeverity.success.tint
+        case .denied, .rateLimited: NoticeSeverity.warning.tint
+        case .error: NoticeSeverity.error.tint
         case .none: Color(nsColor: .secondaryLabelColor)
         }
     }

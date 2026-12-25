@@ -11,6 +11,8 @@ use super::support_dialog::{present_support, referrer_of};
 use crate::runtime::DeliverInput;
 use crate::ui::{PreferencesDialog, SessionWindowInput};
 
+const DOCS_URL: &str = "https://docs.tablepro.app";
+
 pub fn install_app_actions(app: &TableProApplication) {
     let new_window = gio::ActionEntry::builder("new-window")
         .activate(|app: &TableProApplication, _, _| app.open_launch_windows())
@@ -26,6 +28,9 @@ pub fn install_app_actions(app: &TableProApplication) {
         .build();
     let shortcuts = gio::ActionEntry::builder("shortcuts")
         .activate(|app: &TableProApplication, _, _| present_shortcuts(app))
+        .build();
+    let help = gio::ActionEntry::builder("help")
+        .activate(|app: &TableProApplication, _, _| open_page(app, DOCS_URL))
         .build();
     // The license ask's Buy a License.
     let buy_license = gio::ActionEntry::builder("buy-license")
@@ -52,6 +57,7 @@ pub fn install_app_actions(app: &TableProApplication) {
         preferences,
         about,
         shortcuts,
+        help,
         buy_license,
         support,
         shared_links,

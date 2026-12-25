@@ -31,6 +31,30 @@ public sealed class DrawingTests
         Assert.Equal(14, grid.Painter.FontSize);
     });
 
+    // Closing a tab takes the grid's data and then the grid, with no layout between, so its rows are neither in use nor pooled.
+    [Fact]
+    public Task AGridThatLeavesWithItsDataGoneFreesItsRowDrawings() => WinUiHost.RunAsync(async () =>
+    {
+        var grid = await WinUiHost.ShowAsync(new SyntheticData(), frozen: 1);
+        var rows = grid.RealizedRows.Values.Concat(grid.RealizedFrozenRows.Values).Cast<DrawnRow>().ToList();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, row => Assert.True(row.SurfacePixels.Width > 0));
+        var unloaded = false;
+        grid.Unloaded += (_, _) => unloaded = true;
+        grid.SetData(null);
+        ((Microsoft.UI.Xaml.Controls.Grid)grid.Parent).Children.Remove(grid);
+        for (var i = 0; i < 300 && !unloaded; i++)
+        {
+            await WinUiHost.NextFrameAsync();
+        }
+        Assert.True(unloaded);
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(0, row.SurfacePixels.Width);
+            Assert.Equal(0, row.CellCount);
+        });
+    });
+
     // The host's size, as Settings sets it, takes the text scale's path: 21 px is 48 px rows, as 150% is.
     [Fact]
     public Task ALargerCellFontSizeGrowsTheTextAndTheRows() => WinUiHost.RunAsync(async () =>

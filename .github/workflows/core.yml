@@ -91,7 +91,7 @@ jobs:
             -p tablepro-core -p tablepro-net -p tablepro-storage -p tablepro-ssh -p tablepro-session \
             -p tablepro-foreign-import -p tablepro-ai -p tablepro-mcp -p tablepro-cloud-api -p tablepro-account -p tablepro-keys \
             -p tablepro-records -p tablepro-sync -p tablepro-sync-host -p tablepro-cli -p tablepro-process \
-            -p tablepro-terminal -p ghostty-vt-sys \
+            -p tablepro-terminal -p ghostty-vt-sys -p sqlcipher-sys \
             -p tablepro-test-support -p tablepro-test-fixtures -p tablepro-sync-testing \
             -p tablepro-driver-cassandra -p tablepro-driver-clickhouse -p tablepro-driver-duckdb \
             -p tablepro-driver-mongodb -p tablepro-driver-mssql -p tablepro-driver-mysql \
@@ -105,6 +105,13 @@ jobs:
       # Creating and replacing a file differ per platform: Windows refuses a rename onto a file another handle holds.
       - name: SQLite file opens
         run: cargo test --locked --target "$TARGET" -p tablepro-driver-sqlite --lib --test integration
+      # SQLCipher and its aws-lc provider. macOS builds them for the tests alone, and there the files are also read and
+      # written by SQLCipher's CommonCrypto provider (core ADR 0150).
+      - name: Encrypted SQLite files
+        run: |
+          cargo test --locked --target "$TARGET" --features sqlcipher-sys/on-apple -p sqlcipher-sys
+          cargo test --locked --target "$TARGET" --features sqlcipher -p tablepro-driver-sqlite \
+            --test integration --test statement_logging
       # The SQL Server driver's own: integrated login differs on every platform.
       - name: Core unit tests
         run: cargo test --locked --target "$TARGET" --features "$FEATURES" -p tablepro-core -p tablepro-driver-mssql --lib
@@ -162,7 +169,7 @@ jobs:
       - name: Swift binding tests
         if: ${{ !cancelled() && matrix.swift }}
         run: swift test --package-path apple/Packages/TableProFFI
-      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         if: ${{ !cancelled() && matrix.swift }}
         with:
           tool: cargo-about@0.9.2

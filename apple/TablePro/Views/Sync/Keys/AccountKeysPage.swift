@@ -58,7 +58,7 @@ internal struct AccountKeysPage: View {
             Section {
                 AccountKeysStatusRow(
                     symbol: "lock",
-                    title: String(localized: "Not included in your plan"),
+                    title: String(localized: "Not Included in Your Plan"),
                     message: String(
                         localized: """
                             End-to-end encryption protects everything TablePro Sync carries and Team Library's passwords. \
@@ -86,7 +86,7 @@ internal struct AccountKeysPage: View {
             Section {
                 AccountKeysStatusRow(
                     symbol: "lock.slash",
-                    title: String(localized: "This Mac can't keep keys"),
+                    title: String(localized: "This Mac Can't Keep Keys"),
                     message: String(localized: "Without a place to keep keys, TablePro Sync carries only team records without their secrets here.")
                 )
             }
@@ -276,9 +276,11 @@ private struct AccountKeysRequestsSection: View {
         } header: {
             Text("Waiting for Approval")
         } footer: {
-            Text("Approve only a device you're signing in to right now.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            FormFooter {
+                Text("Approve only a device you're signing in to right now.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -370,9 +372,8 @@ private struct AccountKeyDeviceRow: View {
             }
         }
         .contextMenu {
-            if !device.thisDevice, !isRemoving {
+            if !device.thisDevice, !isRemoving, !isDisabled {
                 Button(awaitsKeyChange ? String(localized: "Finish…") : String(localized: "Remove…"), action: onRemove)
-                    .disabled(isDisabled)
             }
         }
     }

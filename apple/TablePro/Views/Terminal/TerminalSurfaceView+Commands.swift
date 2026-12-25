@@ -31,14 +31,14 @@ extension TerminalSurfaceView: NSMenuItemValidation {
         switch info.code {
         case "terminal.paste_too_large":
             AlertHelper.showError(
-                title: String(localized: "The Text Is Too Large to Paste"),
+                title: String(localized: "Couldn't Paste the Text"),
                 message: String(localized: "A terminal takes at most 4 MB in one paste. Save the text to a file and have the program read it."),
                 window: window
             )
         case "terminal.input_full":
             AlertHelper.showError(
-                title: String(localized: "The Program Is Not Reading Input"),
-                message: String(localized: "Nothing was pasted. Paste again once the program reads the input it has."),
+                title: String(localized: "Couldn't Paste the Text"),
+                message: String(localized: "The program isn't reading its input. Paste again once it has read what it was given."),
                 window: window
             )
         default:
@@ -110,13 +110,15 @@ extension TerminalSurfaceView: NSMenuItemValidation {
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
         if let uri = link(at: convert(event.locationInWindow, from: nil)) {
-            let open = NSMenuItem(title: String(localized: "Open Link"), action: #selector(openTerminalLink(_:)), keyEquivalent: "")
-            open.representedObject = uri
-            open.target = self
+            if TerminalLinks.openableURL(uri) != nil {
+                let open = NSMenuItem(title: String(localized: "Open Link"), action: #selector(openTerminalLink(_:)), keyEquivalent: "")
+                open.representedObject = uri
+                open.target = self
+                menu.addItem(open)
+            }
             let copyLink = NSMenuItem(title: String(localized: "Copy Link"), action: #selector(copyTerminalLink(_:)), keyEquivalent: "")
             copyLink.representedObject = uri
             copyLink.target = self
-            menu.addItem(open)
             menu.addItem(copyLink)
             menu.addItem(.separator())
         }
@@ -135,9 +137,11 @@ extension TerminalSurfaceView: NSMenuItemValidation {
             menu.addItem(item)
         }
         menu.addItem(.separator())
-        let clear = NSMenuItem(title: String(localized: "Clear to Start"), action: #selector(clearTerminal(_:)), keyEquivalent: "")
-        clear.target = self
-        menu.addItem(clear)
+        if !isAlternateScreen {
+            let clear = NSMenuItem(title: String(localized: "Clear to Start"), action: #selector(clearTerminal(_:)), keyEquivalent: "")
+            clear.target = self
+            menu.addItem(clear)
+        }
         let find = NSMenuItem(title: String(localized: "Find…"), action: #selector(performFind(_:)), keyEquivalent: "")
         find.target = self
         menu.addItem(find)

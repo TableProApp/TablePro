@@ -31,11 +31,13 @@ internal struct VersionHistoryDetailPane: View {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let message):
-            UnavailableStateView {
-                Label(String(localized: "Version Unavailable"), systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(message)
-            }
+            StatePane(.failed(PaneState.Failure(
+                title: String(localized: "Couldn't Read the Version"),
+                message: message,
+                primary: PaneAction(String(localized: "Try Again"), identifier: "version-history-detail-retry") {
+                    viewModel.retryDetail()
+                }
+            )))
         case .loaded(let loaded):
             switch viewModel.displayMode {
             case .changes:

@@ -93,7 +93,7 @@ struct ResultStatusBar: View {
     @ViewBuilder
     private var readoutSentence: some View {
         if model.controls.showsLoadingMore {
-            StatusLine(String(localized: "Loading…"))
+            StatusLine(String(localized: "Loading more rows…"))
         } else if model.readoutOffers.isEmpty {
             ResultStatusReadoutView(readout: model.readout, showsLoadingIndicator: !executionOwnsSpinner)
         } else {
@@ -152,7 +152,7 @@ struct ResultStatusBar: View {
                 isExecuting: execution.isExecuting,
                 startedAt: execution.startedAt,
                 canStop: execution.canStop,
-                onCancel: execution.onCancel
+                onCancel: model.controls.showsStop ? execution.onCancel : nil
             )
         }
     }
@@ -172,7 +172,7 @@ struct ResultStatusBar: View {
     private var paginationControls: some View {
         PaginationControlsView(
             pagination: snapshot.pagination,
-            loadedRowCount: snapshot.rowCount,
+            loadedRowCount: snapshot.fetchedRowCount,
             tabId: snapshot.tabId,
             showsPageNavigation: model.controls.showsPageNavigation,
             maximumPageSize: snapshot.paginationCapability.maximumRows,

@@ -88,11 +88,11 @@ struct HistoryNavigatorView: View {
             entry.query,
             on: entry.connectionId,
             databaseName: entry.databaseName,
-            intent: .loadIntoFrontTab
+            intent: .openInNewTab
         )
     }
 
-    // Running belongs to the connection that recorded the query; a foreign entry loads into its own window instead.
+    // Running belongs to the connection that recorded the query; a foreign entry opens in its own window instead.
     private func runInNewTab(_ entry: QueryHistoryEntry) {
         guard entry.connectionId == connectionId else { return }
         coordinator.openQuery(

@@ -20,7 +20,7 @@ internal struct JoinBuilderSheet: View {
             Button(String(localized: "Cancel")) { dismiss() }
                 .keyboardShortcut(.cancelAction)
                 .secondaryActionStyle()
-            Button(String(localized: "Open in Query Tab")) {
+            Button(String(localized: "Open in New Tab")) {
                 guard let sql = model.sql else { return }
                 onOpen(sql)
             }
@@ -108,6 +108,7 @@ private struct JoinBuilderTableList: View {
                 }
             }
             .listStyle(.inset)
+            .accessibilityLabel(String(localized: "Tables"))
         }
     }
 
@@ -254,6 +255,7 @@ private struct JoinBuilderDetails: View {
                 model.removeFilter(filter.id)
             } label: {
                 Image(systemName: "minus.circle")
+                    .iconControlArea()
             }
             .buttonStyle(.borderless)
             .help(String(localized: "Remove Filter"))

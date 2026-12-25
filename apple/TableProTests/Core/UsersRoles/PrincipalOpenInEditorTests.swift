@@ -170,7 +170,7 @@ struct PrincipalOpenInEditorTests {
         """)
     }
 
-    @Test("Review and Open in Query Editor both leave the password out")
+    @Test("Review and Open in New Tab both leave the password out")
     func reviewSplitsEditorScriptFromExecutedStatements() async {
         await withViewModel { viewModel in
             viewModel.changeManager.stageCreate(PluginPrincipalDefinition(ref: alice, password: "s3cret"))

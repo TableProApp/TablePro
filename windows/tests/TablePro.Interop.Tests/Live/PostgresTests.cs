@@ -65,6 +65,42 @@ public sealed class PostgresTests : SqlEngineTests
         await AssertServerSettingsAsync(session, cancellationToken);
     }
 
+    // PostgreSQL drops no database inside a transaction, so those run after the write that holds everything else.
+    [Fact]
+    public async Task ChangesHeldUntilSaveDropDatabasesLastAndARefusedOneKeepsWhatLanded()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (session, editor) = await StartAsync(cancellationToken);
+        var kept = await PeopleAsync(session, editor, cancellationToken);
+        var (sales, shop, missing) = ($"sales_{Unique}", $"shop_{Unique}", $"missing_{Unique}");
+        await ExecuteAsync(editor, $"CREATE SCHEMA {sales}", cancellationToken);
+        await ExecuteAsync(editor, $"CREATE TABLE {sales}.orders (id integer)", cancellationToken);
+        await ExecuteAsync(editor, $"CREATE DATABASE {shop}", cancellationToken);
+        CatalogOperation dropMissing = new CatalogOperation.DropDatabase(missing, Force: false, Cluster: null);
+        CatalogOperation dropShop = new CatalogOperation.DropDatabase(shop, Force: false, Cluster: null);
+        CatalogOperation dropSales = new CatalogOperation.DropSchema(sales, Cascade: false);
+        CatalogOperation dropOrders = new CatalogOperation.DropTable(new TableName(sales, "orders"), Cascade: false);
+        CatalogOperation empty = new CatalogOperation.TruncateTable(kept, Cascade: false, RestartIdentity: false, Cluster: null);
+
+        // The schema still holds a table, so its write is refused whole and no database is touched.
+        using (var refused = session.PlanCatalogChanges([dropShop, dropSales, empty]))
+        {
+            Assert.IsType<CatalogChangeOutcome.Failed>(await refused.RunAsync(confirmed: true, cancellationToken));
+        }
+
+        Assert.Equal(3, await session.CountRowsAsync(kept, cancellationToken: cancellationToken));
+        Assert.Contains(await session.GetDatabasesAsync(cancellationToken), database => database.Name == shop);
+
+        using var change = session.PlanCatalogChanges([dropShop, dropMissing, dropSales, dropOrders, empty]);
+        var outcome = await change.RunAsync(confirmed: true, cancellationToken);
+
+        Assert.Equal([empty, dropOrders, dropSales, dropShop, dropMissing], change.Operations);
+        Assert.Equal(4, Assert.IsType<CatalogChangeOutcome.Unknown>(outcome).Landed);
+        Assert.Equal(0, await session.CountRowsAsync(kept, cancellationToken: cancellationToken));
+        Assert.DoesNotContain(await session.RefreshSchemasAsync(cancellationToken), schema => schema.Name == sales);
+        Assert.DoesNotContain(await session.GetDatabasesAsync(cancellationToken), database => database.Name == shop);
+    }
+
     // pg_settings words its own descriptions; the statistics views describe nothing, so the app words each counter.
     [Fact]
     public async Task TheStatisticsCountersComeAsKeysTheAppWords()

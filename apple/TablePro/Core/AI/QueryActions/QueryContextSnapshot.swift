@@ -40,7 +40,7 @@ struct QueryContextColumn: Equatable, Sendable {
             isNullable: column.isNullable,
             isPrimaryKey: column.isPrimaryKey,
             defaultValue: column.defaultValue,
-            generationExpression: column.generationExpression,
+            generationExpression: column.isReadable ? column.generationExpression : nil,
             comment: column.comment
         )
     }

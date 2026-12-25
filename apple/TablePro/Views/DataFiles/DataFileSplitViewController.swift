@@ -28,9 +28,15 @@ final class DataFileSplitViewController: NSSplitViewController {
         controller = document.controller
 
         let reference = WeakSplitReference()
-        let content = NSHostingController(rootView: DataFileContentView(controller: document.controller) {
-            reference.controller?.dataFileAddColumn(nil)
-        })
+        let content = NSHostingController(rootView: DataFileContentView(
+            controller: document.controller,
+            onAddColumn: { reference.controller?.dataFileAddColumn(nil) },
+            onTryAgain: { reference.controller?.dataFileDocument?.tryOpeningAgain() },
+            onShowInFinder: {
+                guard let url = reference.controller?.dataFileDocument?.fileURL else { return }
+                RecoveryActionPerformer.reveal(url)
+            }
+        ))
         content.sizingOptions = []
         topBarController = DataFileTopBarController(controller: document.controller)
         topBar = SplitItemTopBar(content: content, bar: topBarController) { NSSplitViewItem(viewController: $0) }

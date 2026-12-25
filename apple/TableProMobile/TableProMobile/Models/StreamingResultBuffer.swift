@@ -12,6 +12,9 @@ final class StreamingResultBuffer {
     private(set) var truncation: TruncationReason?
 
     @ObservationIgnored private var pendingRows: [Row] = []
+    // Set from `beginReplacing` until the first new rows take the place of the old ones.
+    @ObservationIgnored private var isReplacing = false
+    @ObservationIgnored private var pendingColumns: [ColumnInfo] = []
     @ObservationIgnored private var flushTask: Task<Void, Never>?
 
     private static let flushBatchSize = 200
@@ -27,7 +30,7 @@ final class StreamingResultBuffer {
     func apply(_ element: StreamElement) {
         switch element {
         case .columns(let cols):
-            columns = cols
+            if isReplacing { pendingColumns = cols } else { columns = cols }
         case .row(let row):
             pendingRows.append(row)
             scheduleFlush()
@@ -51,6 +54,7 @@ final class StreamingResultBuffer {
         flushTask?.cancel()
         flushTask = nil
         guard !pendingRows.isEmpty else { return }
+        finishReplacing()
         window.append(contentsOf: pendingRows)
         pendingRows.removeAll(keepingCapacity: true)
     }
@@ -65,14 +69,34 @@ final class StreamingResultBuffer {
     }
 
     func reset() {
-        flushTask?.cancel()
-        flushTask = nil
+        forgetRun()
         columns = []
         window.clear()
+    }
+
+    // Reads the same rows again: the ones on screen stay until the first new ones arrive.
+    func beginReplacing() {
+        forgetRun()
+        isReplacing = true
+    }
+
+    // A read that ended without a row leaves none on screen.
+    func finishReplacing() {
+        guard isReplacing else { return }
+        isReplacing = false
+        columns = pendingColumns
+        window.clear()
+    }
+
+    private func forgetRun() {
+        flushTask?.cancel()
+        flushTask = nil
         rowsAffected = nil
         statusMessage = nil
         truncation = nil
         pendingRows.removeAll(keepingCapacity: true)
+        isReplacing = false
+        pendingColumns = []
     }
 
     private func scheduleFlush() {

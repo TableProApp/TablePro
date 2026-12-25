@@ -46,13 +46,17 @@ internal extension CompareSyncSession {
     /// What the run did, in the window rather than in the sheet that closed before it started.
     func reportRunResult(_ result: CompareSyncRunResult, target: DatabaseEndpoint) {
         if let joined = result.joinedSessionTransaction {
-            informationalMessage = joined == .abortedTransaction
-                ? String(
-                    localized: "This sync ran inside the transaction already open on this connection, which can no longer be committed. Roll it back."
-                )
-                : String(
-                    localized: "This sync ran inside the transaction already open on this connection. Commit it to keep the changes, or roll it back to discard them."
-                )
+            notice = CompareNotice(
+                severity: .warning,
+                title: String(localized: "Transaction Still Open"),
+                detail: joined == .abortedTransaction
+                    ? String(
+                        localized: "This sync ran inside the transaction already open on this connection, which can no longer be committed. Roll it back."
+                    )
+                    : String(
+                        localized: "This sync ran inside the transaction already open on this connection. Commit it to keep the changes, or roll it back to discard them."
+                    )
+            )
         }
         if let rollbackFailure = result.rollbackFailure {
             errorMessage = String(
@@ -86,18 +90,18 @@ internal extension CompareSyncSession {
         }
         guard result.failedCount > 0 else { return }
         if result.rolledBack {
-            errorMessage = String(
-                format: String(localized: "%d statements failed, so the run was rolled back and %@ is unchanged."),
+            errorMessage = String.localizedStringWithFormat(
+                String(localized: "%d statements failed, so the run was rolled back and %@ is unchanged."),
                 result.failedCount, target.qualifiedDescription
             )
         } else if result.joinedSessionTransaction != nil {
-            errorMessage = String(
-                format: String(localized: "%d statements failed. What already ran is pending in the transaction on this connection."),
+            errorMessage = String.localizedStringWithFormat(
+                String(localized: "%d statements failed. What already ran is pending in the transaction on this connection."),
                 result.failedCount
             )
         } else {
-            errorMessage = String(
-                format: String(
+            errorMessage = String.localizedStringWithFormat(
+                String(
                     localized: "%d statements failed. What already ran stays applied. Compare again to see where the target stands."
                 ),
                 result.failedCount
@@ -347,8 +351,25 @@ internal extension CompareSyncSession {
         !isBusy
     }
 
-    func deleteProfile(_ profile: CompareSyncProfile) {
+    func deleteProfile(_ profile: CompareSyncProfile, undoManager: UndoManager?) {
         profileStorage.delete(profile)
+        registerUndo(on: undoManager) { $0.restoreProfile(profile, undoManager: $1) }
+    }
+
+    private func restoreProfile(_ profile: CompareSyncProfile, undoManager: UndoManager?) {
+        profileStorage.save(profile)
+        registerUndo(on: undoManager) { $0.deleteProfile(profile, undoManager: $1) }
+    }
+
+    // The manager keeps the handler, so the handler holds the manager weakly.
+    private func registerUndo(
+        on undoManager: UndoManager?,
+        _ change: @escaping @MainActor (CompareSyncSession, UndoManager?) -> Void
+    ) {
+        undoManager?.registerUndo(withTarget: self) { [weak undoManager] session in
+            change(session, undoManager)
+        }
+        undoManager?.setActionName(String(localized: "Delete Saved Comparison"))
     }
 
     // MARK: - Last setup

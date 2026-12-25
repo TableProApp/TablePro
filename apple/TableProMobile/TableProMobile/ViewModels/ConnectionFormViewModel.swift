@@ -30,6 +30,7 @@ final class ConnectionFormViewModel {
         let recovery: String?
         var suggestedOracleMode: OracleConnectionOptions.IdentifierMode?
         var serverVersion: String?
+        var localNetwork: LocalNetworkIssue?
     }
 
     nonisolated enum PendingDatabaseFile: Equatable, Sendable {
@@ -45,7 +46,7 @@ final class ConnectionFormViewModel {
     var type: DatabaseType = .mysql {
         didSet { onTypeChange(from: oldValue) }
     }
-    var host = "127.0.0.1"
+    var host = ""
     var port = "3306"
     var username = ""
     var password = ""
@@ -92,7 +93,9 @@ final class ConnectionFormViewModel {
     var safeModeLevel: SafeModeLevel = .off
 
     // SSH
-    var sshEnabled = false
+    var sshEnabled = false {
+        didSet { onSSHEnabledChange(from: oldValue) }
+    }
     var sshHost = ""
     var sshPort = ""
     var sshUsername = ""
@@ -114,7 +117,7 @@ final class ConnectionFormViewModel {
     var jumpHosts: [JumpHostDraft] = []
     // Hops only the Mac's ~/.ssh/config names, from the route it published. Host fields are the Mac's.
     var routeHops: [JumpHostDraft] = []
-    var jumpHostKeyFileError: String?
+    var jumpHostKeyFileErrors: [UUID: String] = [:]
     private(set) var jumpHostCredentialsUnreadable = false
 
     // File picker output
@@ -143,6 +146,7 @@ final class ConnectionFormViewModel {
     @ObservationIgnored private var bookmarkIsForAnotherFile = false
     @ObservationIgnored private var createdFileURL: URL?
     @ObservationIgnored private var addedNewConnection = false
+    @ObservationIgnored private var hostIsTunnelDefault = false
     @ObservationIgnored private var loadedStoredCredentials = false
     @ObservationIgnored private var sshProfileSecrets: [String: String] = [:]
     @ObservationIgnored private var driverSecrets: [ConnectionSecretKind: String] = [:]
@@ -382,6 +386,7 @@ final class ConnectionFormViewModel {
 
     private func defaultName(dialedHost: String, isAPIOnly: Bool) -> String {
         if let fileName = selectedFileURL?.lastPathComponent { return fileName }
+        if duckDBInMemory { return String(localized: "In-Memory Database") }
         return isAPIOnly ? database : dialedHost
     }
 
@@ -557,7 +562,6 @@ final class ConnectionFormViewModel {
         } catch {
             Self.logger.error("Failed to read jump host keys: \(error.localizedDescription, privacy: .private)")
             jumpHostCredentialsUnreadable = true
-            credentialError = Self.jumpHostKeysUnreadableMessage
             return
         }
         let shown = jumpHostIdsShown
@@ -586,6 +590,7 @@ final class ConnectionFormViewModel {
 
     private func onTypeChange(from oldType: DatabaseType) {
         guard oldType != type else { return }
+        fileError = nil
         iam.keepMethodOffered(for: type)
         updateDefaultPort()
         if type == .mongodb, mongoHosts.isEmpty, !host.isEmpty {
@@ -594,6 +599,10 @@ final class ConnectionFormViewModel {
         // The SSH section hides for this type, so a tunnel left on could not be turned off and every connect would dial it.
         if !hasNetworkTransport {
             sshEnabled = false
+        }
+        // A file's key is no server's password, and the other way round.
+        if type == .sqlite || oldType == .sqlite {
+            password = leavesPasswordBehind ? "" : storedSecrets.password
         }
         selectedFileURL = nil
         database = ""
@@ -606,7 +615,29 @@ final class ConnectionFormViewModel {
         }
     }
 
+    // Behind a tunnel the host is read on the SSH server, where the database is usually on the same machine. On its own
+    // this address is the iPhone or iPad. The baseline is unset while a stored connection is being read in.
+    private func onSSHEnabledChange(from wasEnabled: Bool) {
+        guard sshEnabled != wasEnabled, baseline != nil else { return }
+        if !sshEnabled {
+            guard hostIsTunnelDefault else { return }
+            hostIsTunnelDefault = false
+            if host == Self.tunnelHost { host = "" }
+            if mongoHosts == Self.tunnelMongoHosts { mongoHosts = "" }
+        } else if type == .mongodb, mongoHosts.isEmpty {
+            mongoHosts = Self.tunnelMongoHosts
+            hostIsTunnelDefault = true
+        } else if type != .mongodb, host.isEmpty {
+            host = Self.tunnelHost
+            hostIsTunnelDefault = true
+        }
+    }
+
+    private static let tunnelHost = "127.0.0.1"
+    private static let tunnelMongoHosts = HostListEndpoint(host: tunnelHost, port: mongoDefaultPort).entry
+
     private func onDuckDBInMemoryChange() {
+        fileError = nil
         if duckDBInMemory {
             selectedFileURL = nil
             pendingFile = nil
@@ -663,6 +694,7 @@ final class ConnectionFormViewModel {
     }
 
     private func pickedDatabaseURL(from result: Result<[URL], Error>) -> URL? {
+        fileError = nil
         switch result {
         case .success(let urls):
             return urls.first
@@ -688,6 +720,7 @@ final class ConnectionFormViewModel {
     }
 
     func handleSSHKeyFilePicker(_ result: Result<[URL], Error>) {
+        sshKeyFileError = nil
         let url: URL
         switch result {
         case .success(let urls):
@@ -718,11 +751,8 @@ final class ConnectionFormViewModel {
         }
     }
 
-    func dismissSSHKeyFileError() {
-        sshKeyFileError = nil
-    }
-
     func clearSelectedFile() {
+        fileError = nil
         selectedFileURL = nil
         database = ""
         pendingFile = nil
@@ -731,6 +761,7 @@ final class ConnectionFormViewModel {
     func createNewDatabase() {
         let requestedName = newDatabaseName
         newDatabaseName = ""
+        fileError = nil
         do {
             let url = try localFiles.newDatabaseFile(named: requestedName, type: type)
             adopt(url, pending: .newDocumentsFile(url))
@@ -739,11 +770,11 @@ final class ConnectionFormViewModel {
         }
     }
 
-    func dismissFileError() {
-        fileError = nil
-    }
-
     // MARK: - Test Connection
+
+    func dismissTestResult() {
+        testResult = nil
+    }
 
     func testSecrets(for connectionId: UUID) -> [String: String] {
         var secrets: [String: String] = [:]
@@ -819,12 +850,15 @@ final class ConnectionFormViewModel {
                 testConn.database = scratchPath
             }
             let session = try await manager.connect(testConn, prompter: prompts)
+            // The test asks for a missing key, and the save would leave that answer out.
+            if type == .sqlite, let key = Self.storedSecret(.password, for: tempId, in: secrets) { password = key }
+            let warning = (session.driver as? SQLiteBackedDriver)?.openingWarning
             let serverVersion = session.driver.serverVersion.flatMap { $0.isEmpty ? nil : $0 }
             await manager.disconnect(tempId)
             testResult = TestResult(
                 success: true,
                 message: String(localized: "Connection successful"),
-                recovery: nil,
+                recovery: warning,
                 serverVersion: serverVersion
             )
         } catch {
@@ -840,7 +874,8 @@ final class ConnectionFormViewModel {
                 success: false,
                 message: classified.message,
                 recovery: classified.recovery,
-                suggestedOracleMode: classified.suggestedOracleMode
+                suggestedOracleMode: classified.suggestedOracleMode,
+                localNetwork: classified.localNetwork
             )
         }
     }
@@ -896,6 +931,8 @@ final class ConnectionFormViewModel {
         guard !isSaving else { return nil }
         isSaving = true
         defer { isSaving = false }
+        credentialError = nil
+        fileError = nil
 
         let stored = appState.connections.first { $0.id == connectionId }
         if isEditing, let stored, edits.movesFileAway(from: stored, changedSince: openingEdits) {
@@ -1026,6 +1063,16 @@ final class ConnectionFormViewModel {
         let writes = secretWrites
         var storageFailed = !persistCertificates(for: connectionId)
 
+        if writes.deletesPassword {
+            do {
+                try appState.connectionManager.deletePassword(for: connectionId)
+                storedSecrets.password = ""
+            } catch {
+                Self.logger.error("Failed to delete password: \(LogRedaction.publicDescription(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)")
+                storageFailed = true
+            }
+        }
+
         if let changed = writes.password {
             do {
                 try appState.connectionManager.storePassword(changed, for: connectionId)
@@ -1128,7 +1175,9 @@ final class ConnectionFormViewModel {
         storedSecrets.jumpHostCredentials = credentials
     }
 
-    func dismissCredentialError() {
-        credentialError = nil
+    // What the form shows in its sections' footers, for VoiceOver to hear as each one appears.
+    var sectionFailures: [String] {
+        [credentialError, fileError, certificateError, sshKeyFileError, iam.serviceAccountKeyFileError].compactMap(\.self)
+            + jumpHostKeyFileErrors.values
     }
 }

@@ -219,7 +219,7 @@ fn copy_button(shown: &Rc<Shown>, hooks: &BlockHooks) -> gtk::Button {
 }
 
 fn insert_button(shown: &Rc<Shown>, hooks: &BlockHooks) -> gtk::Button {
-    let button = gtk::Button::with_label(&crate::i18n::gettext("Insert"));
+    let button = gtk::Button::with_mnemonic(&crate::i18n::gettext("_Insert"));
     button.add_css_class("flat");
     button.set_tooltip_text(Some(&crate::i18n::gettext("Insert Into the Editor")));
     let (shown, insert) = (Rc::downgrade(shown), hooks.insert.clone());
@@ -331,7 +331,7 @@ mod tests {
         let insert = crate::test_support::descendants(block.widget())
             .into_iter()
             .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
-            .find(|button| button.label().as_deref() == Some("Insert"))
+            .find(|button| button.label().as_deref() == Some("_Insert"))
             .expect("the Insert button");
         insert.emit_clicked();
 

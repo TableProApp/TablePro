@@ -57,39 +57,3 @@ internal enum LoadableExtensionPrompt {
         }))
     }
 }
-
-// One call for every question a person's connect asks before it starts, so no route skips one.
-@MainActor
-internal enum ConnectConsent {
-    internal static func requiresPrompt(for connection: DatabaseConnection, manager: DatabaseManager = .shared) -> Bool {
-        connection.hasPreConnectScript
-            || !LoadableExtensionGate.pendingApproval(for: connection).isEmpty
-            || manager.envVarReferenceConsent.requiresApproval(connection)
-            || manager.localCredentialConsent.requiresApproval(connection)
-    }
-
-    internal static func confirmIfNeeded(
-        for connection: DatabaseConnection,
-        manager: DatabaseManager = .shared
-    ) async -> Bool {
-        await declined(for: connection, manager: manager) == nil
-    }
-
-    // The first question answered No, so the window can say what it did not do.
-    internal static func declined(
-        for connection: DatabaseConnection,
-        manager: DatabaseManager = .shared
-    ) async -> ConnectConsentKind? {
-        if case .live = manager.connectionState(connection.id) { return nil }
-        // First, so the script approval's lifetime does not run down while these prompts are open.
-        guard await manager.localCredentialConsent.confirm(connection) else { return .localCredential }
-        guard await manager.envVarReferenceConsent.confirm(connection) else { return .envVarReferences }
-        let scriptConsent = manager.preConnectScriptConsent
-        guard await scriptConsent.confirm(connection) else { return .preConnectScript }
-        guard await LoadableExtensionPrompt.confirmIfNeeded(for: connection) else {
-            scriptConsent.withdrawApproval(for: connection.id)
-            return .extensions
-        }
-        return nil
-    }
-}

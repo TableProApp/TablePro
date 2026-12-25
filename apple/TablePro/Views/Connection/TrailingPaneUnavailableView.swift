@@ -18,30 +18,20 @@ internal struct TrailingPaneUnavailableView: View {
 
     private let surface: TrailingPaneSurface
     private let reason: Reason
-    private let paneState: TrailingPaneState?
     private let onConnect: (() -> Void)?
 
     internal init(
         surface: TrailingPaneSurface,
         reason: Reason,
-        paneState: TrailingPaneState?,
         onConnect: (() -> Void)? = nil
     ) {
         self.surface = surface
         self.reason = reason
-        self.paneState = paneState
         self.onConnect = onConnect
     }
 
     internal var body: some View {
-        VStack(spacing: 0) {
-            TrailingPaneHeaderView(
-                surface: surface,
-                paneState: paneState,
-                hasContent: false
-            ) { _ in
-                EmptyView()
-            }
+        Group {
             if reason == .connecting {
                 UnavailableStateView {
                     Label {

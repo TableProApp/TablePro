@@ -285,4 +285,23 @@ struct ConnectionFormViewModelIAMTests {
         #expect(form.iam.secrets.device.serviceAccountKey == Self.serviceAccountJSON)
         #expect(form.iam.secrets.serviceAccountKey.isEmpty)
     }
+
+    @Test("A key file that is refused says why until a key is taken or the method changes")
+    func refusedKeyFileSaysWhy() throws {
+        let file = fixture.root.appendingPathComponent("key.pem")
+        try Data("-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----".utf8).write(to: file)
+        let form = fixture.makeFormViewModel()
+        form.iam.method = .googleServiceAccount
+
+        form.importServiceAccountKeyFile(.success([file]))
+        #expect(form.iam.serviceAccountKeyFileError != nil)
+        #expect(form.iam.secrets.serviceAccountKey.isEmpty)
+
+        form.adoptServiceAccountKey(Self.serviceAccountJSON)
+        #expect(form.iam.serviceAccountKeyFileError == nil)
+
+        form.importServiceAccountKeyFile(.success([file]))
+        form.iam.method = .googleApplicationDefault
+        #expect(form.iam.serviceAccountKeyFileError == nil)
+    }
 }

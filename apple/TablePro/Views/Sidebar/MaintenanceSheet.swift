@@ -7,9 +7,10 @@ import SwiftUI
 import TableProPluginKit
 import TableProUIModels
 
-// The run happens in the sheet, as Disk Utility's First Aid does: the options and the statements, then progress,
-// then the result and Done. The preview is the driver's own statements, and Run sends the same option values back
-// through the same builder, so what ran is what was shown.
+// The run happens in the sheet, as Disk Utility's First Aid does: the options and the statements, then progress with
+// Stop, then the result and Done. Continue in Background hands a running one to the connection's notices.
+// The preview is the driver's own statements, and Run sends the same option values back through the same builder, so
+// what ran is what was shown.
 struct MaintenanceSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -19,6 +20,7 @@ struct MaintenanceSheet: View {
     let databaseType: DatabaseType
     // Synchronous and pure, so calling it for every toggle while `body` runs costs an array of strings.
     let preview: ([String: String]) -> [String]
+    let continueInBackground: (@MainActor (MaintenanceRun) -> Void)?
 
     @StateObject private var run: MaintenanceRun
     @State private var values: [String: String]
@@ -29,15 +31,34 @@ struct MaintenanceSheet: View {
         databaseName: String?,
         databaseType: DatabaseType,
         preview: @escaping ([String: String]) -> [String],
-        perform: @escaping ([String: String]) async -> MaintenanceOutcome
+        perform: @escaping @MainActor ([String: String]) async -> MaintenanceOutcome,
+        beginJob: (@MainActor (MaintenanceRun, @escaping @MainActor () -> Void) -> SheetJob)? = nil,
+        continueInBackground: (@MainActor (MaintenanceRun) -> Void)? = nil
     ) {
         self.operation = operation
         self.tableName = tableName
         self.databaseName = databaseName
         self.databaseType = databaseType
         self.preview = preview
-        _run = StateObject(wrappedValue: MaintenanceRun(perform: perform))
+        self.continueInBackground = continueInBackground
+        _run = StateObject(wrappedValue: Self.makeRun(
+            operationName: operation.name,
+            subject: Self.subject(of: operation, tableName: tableName, databaseName: databaseName) ?? "",
+            beginJob: beginJob,
+            perform: perform
+        ))
         _values = State(initialValue: operation.defaultOptionValues)
+    }
+
+    private static func makeRun(
+        operationName: String,
+        subject: String,
+        beginJob: (@MainActor (MaintenanceRun, @escaping @MainActor () -> Void) -> SheetJob)?,
+        perform: @escaping @MainActor ([String: String]) async -> MaintenanceOutcome
+    ) -> MaintenanceRun {
+        let run = MaintenanceRun(operationName: operationName, subject: subject, perform: perform)
+        run.beginJob = beginJob
+        return run
     }
 
     var body: some View {
@@ -49,7 +70,9 @@ struct MaintenanceSheet: View {
                     statementPreview
                     if case .running(let since) = run.phase {
                         StatusLine(
-                            String(format: String(localized: "Running %@"), operation.name),
+                            run.isStopping
+                                ? String(format: String(localized: "Stopping %@"), operation.name)
+                                : String(format: String(localized: "Running %@"), operation.name),
                             since: since,
                             identifier: "maintenance-progress"
                         )
@@ -72,18 +95,34 @@ struct MaintenanceSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .primaryActionStyle()
                 .accessibilityIdentifier("maintenance-done")
+        } else if run.isRunning {
+            Button(String(localized: "Stop")) {
+                Task { await MaintenanceStopPrompt.stop(run) }
+            }
+            .keyboardShortcut(.cancelAction)
+            .secondaryActionStyle()
+            .disabled(run.isStopping)
+            .accessibilityIdentifier("maintenance-stop")
+            if let continueInBackground {
+                Button(String(localized: "Continue in Background")) {
+                    continueInBackground(run)
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
+                .accessibilityIdentifier("maintenance-background")
+            }
         } else {
             Button(String(localized: "Cancel")) { dismiss() }
                 .keyboardShortcut(.cancelAction)
                 .secondaryActionStyle()
-                .disabled(run.isRunning)
             Button(String(format: String(localized: "Run %@"), operation.name)) {
                 let values = values
                 Task { await run.run(options: values) }
             }
             .keyboardShortcut(.defaultAction)
             .primaryActionStyle()
-            .disabled(run.isRunning || statements.isEmpty)
+            .disabled(statements.isEmpty)
             .accessibilityIdentifier("maintenance-run")
         }
     }
@@ -91,6 +130,14 @@ struct MaintenanceSheet: View {
     // What the statement acts on. An operation that names no object reads as the database it runs against, rather
     // than as the table the row it was reached from happened to be.
     private var subject: String? {
+        Self.subject(of: operation, tableName: tableName, databaseName: databaseName)
+    }
+
+    private static func subject(
+        of operation: PluginMaintenanceOperation,
+        tableName: String?,
+        databaseName: String?
+    ) -> String? {
         operation.target(tableName)?.nilIfEmpty ?? databaseName?.nilIfEmpty
     }
 
@@ -189,6 +236,22 @@ struct MaintenanceSheet: View {
             if let details = presentation.details {
                 ResultText(text: details)
             }
+        case .stopped:
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(format: String(localized: "%@ Stopped"), operation.name))
+                        .font(.headline)
+                    Text(String(localized: "The server may keep part of what it had already done."))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } icon: {
+                Image(systemName: "stop.circle")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("maintenance-result")
         case .cancelled:
             EmptyView()
         }

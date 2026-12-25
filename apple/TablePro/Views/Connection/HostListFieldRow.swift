@@ -38,6 +38,7 @@ struct HostListFieldRow: View {
                 }
             }
             .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .accessibilityLabel(label)
             .frame(height: listHeight)
             .listBar {
                 AddRemoveControlGroup(

@@ -75,7 +75,7 @@ public sealed partial class MainWindow
         _paletteCommands = invoke;
         items.AddRange(commands);
 
-        items.AddRange(PaletteSettings.Build());
+        items.AddRange(PaletteSettings.Build(_workbench.Settings, _workbench.UsageData is not null));
 
         model.SetItems(items);
     }
@@ -121,7 +121,7 @@ public sealed partial class MainWindow
                 break;
             case PaletteItemKind.Setting when e.Item.Action is { } cardKey:
                 ShowSettings();
-                Settings().ShowCard(cardKey);
+                PaletteSettings.Show(_primary.Settings(), cardKey);
                 break;
             default:
                 Workspace?.CommitPalette(e.Item, e.Intent);

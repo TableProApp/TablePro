@@ -9,22 +9,14 @@ import SwiftUI
 internal struct AssistantPaneView: View {
     private let connection: DatabaseConnection
     @ObservedObject private var state: AssistantState
-    private let paneState: TrailingPaneState
 
     internal init(connection: DatabaseConnection, paneState: TrailingPaneState) {
         self.connection = connection
         _state = ObservedObject(wrappedValue: paneState.assistant)
-        self.paneState = paneState
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            TrailingPaneHeaderView(
-                surface: .assistant,
-                paneState: paneState
-            ) { section in
-                menuSection(section)
-            }
             // Activated in `.task`, never in `body`: reading it here published mid-update and cost a second layout pass.
             if let viewModel = state.viewModelIfActivated {
                 AIChatPanelView(
@@ -42,6 +34,26 @@ internal struct AssistantPaneView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task(id: connection.id) {
             state.activate(connection: connection)
+        }
+    }
+}
+
+// The Assistant's header, in the pane's top bar over the conversation.
+internal struct AssistantPaneHeader: View {
+    @ObservedObject private var state: AssistantState
+    private let paneState: TrailingPaneState
+
+    internal init(paneState: TrailingPaneState) {
+        _state = ObservedObject(wrappedValue: paneState.assistant)
+        self.paneState = paneState
+    }
+
+    var body: some View {
+        TrailingPaneHeaderView(
+            surface: .assistant,
+            paneState: paneState
+        ) { section in
+            menuSection(section)
         }
     }
 
@@ -70,7 +82,7 @@ internal struct AssistantPaneView: View {
                 Label(String(localized: "Clear Recents…"), systemImage: "trash.slash")
             }
             .disabled(conversations.isEmpty)
-        case .jsonReading:
+        case .jsonReading, .queryPlanStep:
             EmptyView()
         }
     }

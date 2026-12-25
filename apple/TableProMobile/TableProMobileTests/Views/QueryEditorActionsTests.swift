@@ -19,7 +19,7 @@ struct QueryEditorActionsTests {
         let first = UUID()
         let second = UUID()
         let actions = QueryEditorActions(
-            canRun: true, isExecuting: false, canSave: true,
+            canRun: true, isExecuting: false, canSave: true, isCovered: false,
             run: {}, runAll: {}, stop: {}, save: {}, clear: {}
         )
         state.publishQueryEditor(actions, from: first)
@@ -29,7 +29,9 @@ struct QueryEditorActionsTests {
         state.withdrawQueryEditor(second)
         #expect(state.queryEditor == nil)
 
-        let navigators = ConnectionNavigatorActions(canShowQueryEditor: true, select: { _ in }, showQueryEditor: {})
+        let navigators = ConnectionNavigatorActions(
+            canShowQueryEditor: true, hasDetail: false, select: { _ in }, showQueryEditor: {}
+        )
         state.publishNavigators(navigators, from: first)
         state.publishNavigators(navigators, from: second)
         state.withdrawNavigators(first)
@@ -47,6 +49,14 @@ struct QueryEditorActionsTests {
         #expect(state.table != nil)
         state.withdrawTable(second)
         #expect(state.table == nil)
+
+        let search = NavigatorSearchActions(isCovered: false, focus: {})
+        state.publishNavigatorSearch(search, from: first)
+        state.publishNavigatorSearch(search, from: second)
+        state.withdrawNavigatorSearch(first)
+        #expect(state.navigatorSearch != nil)
+        state.withdrawNavigatorSearch(second)
+        #expect(state.navigatorSearch == nil)
     }
 }
 

@@ -82,44 +82,31 @@ internal struct TransferResultView<Accessory: View, Actions: View>: View {
     }
 
     internal var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Label {
-                    Text(result.title)
-                        .font(.headline)
-                } icon: {
-                    Image(systemName: result.severity.symbolName)
-                        .foregroundStyle(result.severity.tint)
-                        .accessibilityHidden(true)
-                }
+        DialogScaffold(result.title, severity: result.severity) {
+            VStack(alignment: .leading, spacing: 16) {
                 if !result.message.isEmpty {
                     Text(result.message)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-            }
-
-            if let details = result.details {
-                TransferReportBox(details: details)
-                    .id(details)
-            }
-
-            accessory
-
-            DialogFooter {
-                actions
-                if let onBack {
-                    Button(String(localized: "Back"), action: onBack)
+                if let details = result.details {
+                    TransferReportBox(details: details)
+                        .id(details)
                 }
-                Button(String(localized: "Done"), action: onDone)
-                    .keyboardShortcut(.defaultAction)
+                accessory
             }
+        } actions: {
+            actions
+                .secondaryActionStyle()
+            if let onBack {
+                Button(String(localized: "Back"), action: onBack)
+                    .secondaryActionStyle()
+            }
+            Button(String(localized: "Done"), action: onDone)
+                .keyboardShortcut(.defaultAction)
+                .primaryActionStyle()
         }
-        .controlSize(.regular)
-        .padding(20)
-        .frame(width: TransferProgressView.sheetWidth)
+        .transferOutcomeSheet()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("transfer-result")
     }

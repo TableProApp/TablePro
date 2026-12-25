@@ -5,7 +5,7 @@
 <h1 align="center">TablePro</h1>
 
 <p align="center">
-  Ứng dụng cơ sở dữ liệu native cho macOS, iPhone, iPad và Linux.<br>
+  Ứng dụng cơ sở dữ liệu native cho macOS, Windows, Linux, iPhone và iPad.<br>
   Miễn phí và mã nguồn mở.
 </p>
 
@@ -37,7 +37,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/app-dark.png">
     <source media="(prefers-color-scheme: light)" srcset=".github/assets/app-light.png">
-    <img alt="TablePro với trình soạn SQL và bảng dữ liệu" src=".github/assets/app-light.png" width="800">
+    <img alt="TablePro trên máy Mac, laptop Windows, laptop Linux, iPad và iPhone" src=".github/assets/app-light.png" width="1040">
   </picture>
 </p>
 
@@ -47,7 +47,7 @@ TablePro là TablePlus mà tôi luôn muốn có: native, nhanh, mã nguồn m�
 
 TablePro là ứng dụng quản lý cơ sở dữ liệu miễn phí, mã nguồn mở, với giao diện native riêng cho từng nền tảng. Duyệt dữ liệu, viết truy vấn và sửa hàng trong cơ sở dữ liệu SQL và NoSQL.
 
-Ứng dụng Apple dùng Swift và framework native. Linux dùng Rust, GTK 4 và libadwaita. Windows dùng C# và WinUI 3, hiện đang phát triển. Linux và Windows dùng lõi Rust chung; các ứng dụng Apple đang chuyển sang lõi này.
+Ứng dụng Apple dùng Swift và framework native. Linux dùng Rust, GTK 4 và libadwaita. Windows dùng C# và WinUI 3. Linux và Windows dùng lõi Rust chung; các ứng dụng Apple đang chuyển sang lõi này.
 
 ## Vì sao chọn TablePro
 
@@ -66,7 +66,7 @@ TablePro là mảnh thứ tư còn thiếu: native trên từng nền tảng, đ
 | macOS 13+ | Ổn định | `brew install --cask tablepro` hoặc [GitHub Releases](https://github.com/TableProApp/TablePro/releases) |
 | iPhone / iPad, iOS / iPadOS 18+ | Ổn định | [Hướng dẫn iPhone và iPad](https://docs.tablepro.app/ios) |
 | Linux, amd64 / arm64 | Ổn định | [Ubuntu PPA, Fedora COPR hoặc kho Flatpak](https://docs.tablepro.app/linux/install) |
-| Windows | Đang phát triển | [Mã nguồn và hướng dẫn build](windows/CONTRIBUTING.md) |
+| Windows 10 (1809)+, x64 / Arm64 | Ổn định | [Microsoft Store](https://apps.microsoft.com/detail/9NP29CB9L13X) |
 
 Gói native trên Linux cần thư viện GNOME 50: Ubuntu 26.04 / 26.10 dùng `ppa:tablepro/tablepro`, Fedora 44 / 45 dùng `@tablepro/tablepro`. Các bản phân phối khác dùng kho Flatpak. Xem [hướng dẫn cài Linux](https://docs.tablepro.app/linux/install) để cài đặt và cập nhật. Các gói cũng có trên [GitHub Releases](https://github.com/TableProApp/TablePro/releases).
 
@@ -79,23 +79,23 @@ Mỗi nền tảng hỗ trợ khác nhau. Danh sách đầy đủ và giới h�
 | macOS | PostgreSQL, MySQL, MariaDB, SQLite, Redis, MongoDB, SQL Server và nhiều loại khác. Driver tích hợp và plugin có chữ ký; xem [danh sách cơ sở dữ liệu](https://tablepro.app/databases) và [hướng dẫn plugin](https://docs.tablepro.app/features/plugins). |
 | iPhone / iPad | Có PostgreSQL, MySQL, MariaDB, SQLite, DuckDB, Redis, MongoDB và SQL Server. Driver đi kèm ứng dụng; xem [hỗ trợ trên di động](https://docs.tablepro.app/ios#supported-databases). |
 | Linux | 11 hệ quản trị: PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis và MongoDB. Xem [máy chủ và phiên bản được hỗ trợ](linux/README.md#supported-servers). |
-| Windows | Đang phát triển trên [driver của lõi chung](core/ARCHITECTURE.md#crate-layout). Chưa phát hành ứng dụng. |
+| Windows | PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis, Valkey, MongoDB và SAP HANA. Xem [giới hạn của từng loại](https://docs.tablepro.app/windows/connections#which-databases-work). |
 
 ## Tính năng
 
 - Trình soạn truy vấn, duyệt dữ liệu và sửa hàng.
 - SSH tunnel và kết nối SSL/TLS.
 - Truy vấn đã lưu và lịch sử truy vấn.
-- Trên Mac và Linux: tự hoàn thành, sửa với nhiều con trỏ và chế độ Vim.
+- Trên Mac, Windows và Linux: tự hoàn thành, sửa với nhiều con trỏ và chế độ Vim.
 - Trên Mac: chia khung và plugin driver.
-- Trên Mac và Linux: trợ lý AI dùng nhà cung cấp bạn chọn hoặc Ollama, và MCP server cho ứng dụng trên máy.
+- Trên Mac, Windows và Linux: trợ lý AI dùng nhà cung cấp bạn chọn hoặc Ollama, và MCP server cho ứng dụng trên máy.
 - Trên iPhone và iPad: duyệt và sửa dữ liệu, tùy chọn đồng bộ kết nối và truy vấn đã lưu qua iCloud.
 
-Xem [tính năng trên Mac](https://docs.tablepro.app/features/overview), [hướng dẫn Linux](linux/README.md) và [hướng dẫn iPhone và iPad](https://docs.tablepro.app/ios) để biết từng ứng dụng hỗ trợ gì.
+Xem [tính năng trên Mac](https://docs.tablepro.app/features/overview), [hướng dẫn Windows](https://docs.tablepro.app/windows/quickstart), [hướng dẫn Linux](linux/README.md) và [hướng dẫn iPhone và iPad](https://docs.tablepro.app/ios) để biết từng ứng dụng hỗ trợ gì.
 
 ## Miễn phí và trả phí
 
-Các công cụ cơ sở dữ liệu ở trên miễn phí với mọi cơ sở dữ liệu được hỗ trợ, không có thời hạn dùng thử hay giới hạn thời gian. Pro và Team thêm tính năng trả phí trên Mac. Linux dùng cùng gói và tài khoản; một giấy phép dùng được trên tối đa 3 máy tính, Mac hoặc Linux. Tính năng khác nhau theo nền tảng: xem [gói và giá](https://tablepro.app/pricing) và [tài khoản trên Linux](linux/README.md#tablepro-account). Ứng dụng iPhone và iPad không cần giấy phép.
+Các công cụ cơ sở dữ liệu ở trên miễn phí với mọi cơ sở dữ liệu được hỗ trợ, không có thời hạn dùng thử hay giới hạn thời gian. Pro và Team thêm tính năng trả phí trên Mac và Windows. Linux dùng cùng gói và tài khoản; một giấy phép dùng được trên tối đa 3 máy tính, dù là Mac, Windows hay Linux. Tính năng khác nhau theo nền tảng: xem [gói và giá](https://tablepro.app/pricing) và [tài khoản trên Linux](linux/README.md#tablepro-account). Ứng dụng iPhone và iPad không cần giấy phép.
 
 ## Build và đóng góp
 

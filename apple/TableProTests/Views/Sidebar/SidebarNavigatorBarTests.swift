@@ -176,6 +176,56 @@ struct SidebarNavigatorBarTests {
         #expect(await Self.waitFor { container.isFilterBarHidden })
     }
 
+    private final class QueriesHandler: FavoritesOutlineKeyHandling {
+        var selectedFilePath: FavoriteFilePath? { nil }
+        var selectedShareCommand: FavoritesMenuCommand? { nil }
+        func performPrimaryAction() {}
+        func performDelete() {}
+        func performMenuCommand(_ command: FavoritesMenuCommand) {}
+        func fillActionsMenu(_ menu: NSMenu) {
+            menu.addItem(NSMenuItem(title: "Selected Query", action: nil, keyEquivalent: ""))
+        }
+    }
+
+    private static func pullDowns(in view: NSView) -> [SidebarPullDownButton] {
+        view.subviews.flatMap { ($0 as? SidebarPullDownButton).map { [$0] } ?? pullDowns(in: $0) }
+    }
+
+    // The label item at index 0 is the button's own.
+    private static func actionTitles(in container: SidebarContainerViewController) throws -> [String] {
+        let button = try #require(pullDowns(in: container.view).first { $0.accessibilityIdentifier() == "sidebar-actions" })
+        #expect(!button.isHidden)
+        let menu = try #require(button.menu)
+        button.menuNeedsUpdate(menu)
+        return menu.items.dropFirst().map { $0.title }
+    }
+
+    @Test("Actions stands for tables with View Options, and for queries with the list's own commands")
+    func actionsFollowTheNavigator() async throws {
+        let connectionId = UUID()
+        defer { SharedSidebarState.removeConnection(connectionId) }
+        let state = SharedSidebarState.forConnection(connectionId)
+        state.selectedNavigator = .objects
+
+        let container = SidebarContainerViewController()
+        container.view.frame = NSRect(x: 0, y: 0, width: Self.sidebarMinimum, height: 600)
+        container.updateSidebarState(state)
+        defer { container.updateSidebarState(nil) }
+        #expect(try Self.actionTitles(in: container).contains(String(localized: "Show Comments")))
+
+        let handler = QueriesHandler()
+        let list = FavoritesNSOutlineView()
+        list.favoritesCoordinator = handler
+        let pane = NSViewController()
+        pane.view = list
+        container.show(pane)
+        state.selectedNavigator = .queries
+        let field = try #require(container.view.firstDescendant(of: NSSearchField.self))
+        #expect(await Self.waitFor { field.placeholderString == String(localized: "Filter Queries") })
+        #expect(try Self.actionTitles(in: container) == ["Selected Query"])
+        withExtendedLifetime(handler) {}
+    }
+
     // The list holds tables, so a word typed here is read as a table name, not a value in the rows.
     @Test("The table list's field says it filters tables, with or without a connection")
     func objectsFieldNamesWhatItFilters() async throws {

@@ -1,6 +1,7 @@
 import Combine
 import SwiftUI
 import TableProPluginKit
+import TableProUIModels
 
 struct UsersRolesTabView: View {
     @ObservedObject var viewModel: UsersRolesViewModel
@@ -22,6 +23,20 @@ struct UsersRolesTabView: View {
             UsersRolesPaneControls(viewModel: viewModel)
         } content: {
             VStack(spacing: 0) {
+                if let error = viewModel.refreshError {
+                    NoticeBar(
+                        severity: .error,
+                        message: String(localized: "Couldn't Refresh Users and Roles"),
+                        detail: error,
+                        actions: [
+                            PaneAction(String(localized: "Try Again"), identifier: "usersroles-refresh-retry") {
+                                Task { await viewModel.load(forceReload: true) }
+                            },
+                        ]
+                    )
+                    .accessibilityIdentifier("usersroles-refresh-error")
+                    Divider()
+                }
                 AutosavingSplitView(
                     autosaveName: "com.TablePro.usersRoles.mainSplit",
                     primaryMinimum: UsersRolesLayoutMetrics.principalListMinimumWidth,
@@ -62,14 +77,8 @@ struct UsersRolesTabView: View {
         .sheet(item: $viewModel.activeSheet) { sheet in
             sheetContent(sheet)
         }
-        .alert(
-            String(localized: "Couldn't Complete the Action"),
-            isPresented: actionErrorBinding,
-            presenting: viewModel.actionError
-        ) { _ in
-            Button(String(localized: "OK"), role: .cancel) { viewModel.actionError = nil }
-        } message: { message in
-            Text(verbatim: RevealedText(message).plainText)
+        .errorAlert($viewModel.actionError) { message in
+            ErrorPresentation(title: String(localized: "Couldn't Complete the Action"), message: message)
         }
         .onAppear { install() }
         .onDisappear { teardown() }
@@ -131,13 +140,6 @@ struct UsersRolesTabView: View {
         )
     }
 
-    private var actionErrorBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.actionError != nil },
-            set: { if !$0 { viewModel.actionError = nil } }
-        )
-    }
-
     private func requestApply() {
         Task { await viewModel.requestApply() }
     }
@@ -187,7 +189,7 @@ struct UsersRolesTabView: View {
         let title: String
         if existing.count == 1, let row = existing.first {
             title = String(
-                format: row.info.isRole ? String(localized: "Drop Role %@?") : String(localized: "Drop User %@?"),
+                format: row.info.isRole ? String(localized: "Drop Role “%@”?") : String(localized: "Drop User “%@”?"),
                 row.ref.displayName
             )
         } else {

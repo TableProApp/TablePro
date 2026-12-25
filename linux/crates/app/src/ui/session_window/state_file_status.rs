@@ -127,17 +127,17 @@ impl SessionWindow {
                 .iter()
                 .any(|kind| kind.error(&storage).is_some_and(|error| error.is_retryable()));
             let dialog = adw::AlertDialog::builder()
-                .heading(gettext("Table Settings Could Not Be Saved"))
+                .heading(gettext("Could Not Save Table Settings"))
                 .body(gettext(
                     "Closing now will lose changes to highlight rules, filters or column layouts.",
                 ))
                 .build();
             dialog.add_responses(&[
-                ("cancel", &gettext("Keep Open")),
-                ("discard", &gettext("Close Without Saving")),
+                ("cancel", &gettext("_Keep Open")),
+                ("discard", &gettext("Close _Without Saving")),
             ]);
             if retryable {
-                dialog.add_response("retry", &gettext("Retry"));
+                dialog.add_response("retry", &gettext("_Try Again"));
                 dialog.set_response_appearance("retry", adw::ResponseAppearance::Suggested);
             }
             dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
@@ -203,7 +203,7 @@ impl SessionWindow {
         let toast = crate::ui::plain_toast(&kind.message(retryable));
         toast.set_timeout(0);
         if retryable && let Some(input) = self.input() {
-            toast.set_button_label(Some(&gettext("Retry")));
+            toast.set_button_label(Some(&gettext("_Try Again")));
             toast.connect_button_clicked(move |_| input.deliver(SessionWindowInput::RetryStateFile(kind)));
         }
         self.imp().state_file_toasts.borrow_mut().insert(kind, toast.clone());
@@ -223,7 +223,7 @@ impl SessionWindow {
             if let Err(error) = kind.flush(&storage).await {
                 tracing::warn!(%error, "table settings retry failed");
             }
-            // A repeated failure leaves the watch unchanged, but still needs its Retry button back.
+            // A repeated failure leaves the watch unchanged, but still needs its Try Again button back.
             input.deliver(SessionWindowInput::StateFileStatus(kind));
             drop(hold);
         });
@@ -246,7 +246,7 @@ mod tests {
     use tablepro_core::Value;
     use tablepro_core::meta::TableRef;
 
-    const SETTINGS_PROMPT: &str = "Table Settings Could Not Be Saved";
+    const SETTINGS_PROMPT: &str = "Could Not Save Table Settings";
 
     fn wait_for_prompt(window: &SessionWindow, heading: &str) {
         wait_until(WAIT, || {
@@ -339,7 +339,7 @@ mod tests {
             .get(&StateFileKind::Highlights)
             .cloned()
             .expect("toast");
-        assert_eq!(toast.button_label().as_deref(), Some("Retry"));
+        assert_eq!(toast.button_label().as_deref(), Some("_Try Again"));
         assert_eq!(test.window.imp().state_file_toasts.borrow().len(), 1);
         std::fs::remove_dir(&path).expect("allow writes again");
         toast.emit_by_name::<()>("button-clicked", &[]);

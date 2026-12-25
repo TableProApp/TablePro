@@ -45,7 +45,7 @@ internal enum ToolbarContextResolver {
         }
         return changeCount == 1
             ? String(localized: "Save 1 Change")
-            : String(format: String(localized: "Save %lld Changes"), Int64(changeCount))
+            : String.localizedStringWithFormat(String(localized: "Save %lld Changes"), Int64(changeCount))
     }
 
     // The one prominent action. A dirty query file does not take Run's place: Save is on Command-S either way, and Run is
@@ -107,7 +107,6 @@ internal enum ToolbarContextResolver {
     // The same commands as the menu bar's `sheetCommandSelectors`: a window with a sheet attached takes no second one.
     private static let sheetCommandIdentifiers: Set<NSToolbarItem.Identifier> = [
         MainWindowToolbar.saveChanges,
-        MainWindowToolbar.previewSQL,
         MainWindowToolbar.exportTables,
         MainWindowToolbar.importTables,
         MainWindowToolbar.restorePreviousValues,
@@ -135,6 +134,9 @@ internal enum ToolbarContextResolver {
         case MainWindowToolbar.inspector:
             // A disconnected window must still let the user close its inspector.
             return context.canToggleTrailingPane
+        case MainWindowToolbar.assistant:
+            // The View menu's rule for Show Assistant.
+            return context.canToggleAssistant
         case MainWindowToolbar.addRow:
             // Below macOS 15 nothing hides, so the tab kind dims it where it would leave.
             return context.isConnected && context.canAddRow && context.tabKind == .table
@@ -144,8 +146,6 @@ internal enum ToolbarContextResolver {
             return context.isConnected && context.canNavigateBack
         case MainWindowToolbar.navigateForward:
             return context.isConnected && context.canNavigateForward
-        case MainWindowToolbar.previewSQL:
-            return context.isConnected && context.hasDataPendingChanges
         case MainWindowToolbar.results:
             // Only query tabs have a results pane to toggle.
             return context.isConnected && context.tabKind == .query

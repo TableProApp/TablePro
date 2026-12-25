@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 nonisolated enum RowLayout: String, CaseIterable, Identifiable, Sendable {
     case cards
@@ -7,10 +6,9 @@ nonisolated enum RowLayout: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    // The idiom, not the size class: a resize or rotation must not swap the layout under a pushed row.
-    static func resolved(preferred: RowLayout?, idiom: UIUserInterfaceIdiom) -> RowLayout {
+    static func resolved(preferred: RowLayout?, widthClass: UserInterfaceSizeClass?) -> RowLayout {
         if let preferred { return preferred }
-        return idiom == .phone ? .cards : .grid
+        return widthClass == .regular ? .grid : .cards
     }
 
     var title: String {
@@ -29,10 +27,11 @@ nonisolated enum RowLayout: String, CaseIterable, Identifiable, Sendable {
 }
 
 struct RowLayoutPicker: View {
+    let widthClass: UserInterfaceSizeClass?
     @AppStorage(AppPreferences.rowLayoutKey) private var preferredLayout: RowLayout?
 
     var body: some View {
-        let current = RowLayout.resolved(preferred: preferredLayout, idiom: UIDevice.current.userInterfaceIdiom)
+        let current = RowLayout.resolved(preferred: preferredLayout, widthClass: widthClass)
         Picker(selection: Binding(get: { current }, set: { preferredLayout = $0 })) {
             ForEach(RowLayout.allCases) { layout in
                 Label(layout.title, systemImage: layout.systemImage).tag(layout)

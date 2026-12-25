@@ -53,7 +53,7 @@ final class SafeModeMenuDelegate: NSObject, NSMenuDelegate {
 
     // Moves between the two levels of the chosen Ask tile, so it is open only where the floor allows both.
     private static func everyStatementItem(current: SafeModePresentation?, options: SafeModeOptions) -> NSMenuItem {
-        let item = NSMenuItem(title: everyStatementTitle, action: action, keyEquivalent: "")
+        let item = NSMenuItem(title: SafeModeLevel.everyStatementTitle, action: action, keyEquivalent: "")
         item.target = nil
         item.state = current?.asksForEveryStatement == true ? .on : .off
         if let current, options.offersEveryStatementSwitch(at: current) {
@@ -61,10 +61,6 @@ final class SafeModeMenuDelegate: NSObject, NSMenuDelegate {
                 .map { SafeModeLevel($0).rawValue }
         }
         return item
-    }
-
-    internal static var everyStatementTitle: String {
-        String(localized: "Ask for Every Statement")
     }
 
     // Stops AppKit's key-equivalent search from rebuilding a menu whose items carry no key equivalent.

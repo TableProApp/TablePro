@@ -132,7 +132,7 @@ extension MainContentCoordinator {
               let anchor = tabManager.tabs[tabIdx].display.resultSets
                   .first(where: { $0.id == resultSetId })?.statementAnchor
         else { return }
-        requestStatementJump(anchor, in: tabId)
+        requestStatementJump(StatementJump(anchor: anchor), in: tabId)
     }
 
     // No discard gate: for callers that already decided the outgoing result is going away.

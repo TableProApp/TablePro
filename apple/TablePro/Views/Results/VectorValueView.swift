@@ -107,6 +107,7 @@ internal struct VectorValueView: View {
                     .font(themeEngine.valueFontSwiftUI)
             }
         }
+        .accessibilityLabel(String(localized: "Values"))
         .onCopyCommand {
             let values = (shown?.elements ?? []).filter { selection.contains($0.id) }.map(\.text)
             guard !values.isEmpty else { return [] }

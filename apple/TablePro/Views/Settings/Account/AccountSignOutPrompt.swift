@@ -17,43 +17,44 @@ internal enum AccountSignOutPrompt {
     private static var open: NSAlert?
 
     static func ask(_ confirmation: AccountSignOutConfirmation) async -> AccountSignOutAnswer {
-        let (alert, answers) = makeAlert(confirmation)
+        let content = content(for: confirmation)
+        let alert = AlertHelper.makeAlert(content)
         open = alert
         defer { open = nil }
         let response = await AlertHelper.response(to: alert, in: nil)
-        let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-        return answers.indices.contains(index) ? answers[index] : .cancel
+        return answer(to: confirmation, choice: AlertHelper.result(of: alert, kind: content.kind, response: response).answer)
     }
 
     // A Sign Out that throws something away takes no Return, so the loss is never one keystroke from the question.
-    static func makeAlert(_ confirmation: AccountSignOutConfirmation) -> (NSAlert, [AccountSignOutAnswer]) {
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Sign Out of TablePro on This Mac?")
-        alert.informativeText = confirmation.message
-        let answers: [AccountSignOutAnswer]
-        if !confirmation.asksAboutTeamChanges {
-            let signOut = alert.addButton(withTitle: String(localized: "Sign Out"))
-            if confirmation.discardsSomething {
-                signOut.hasDestructiveAction = true
-                signOut.keyEquivalent = ""
-            }
-            answers = [.discard]
+    static func content(for confirmation: AccountSignOutConfirmation) -> AlertContent {
+        let signOut = String(localized: "Sign Out")
+        let kind: AlertKind
+        if confirmation.asksAboutTeamChanges {
+            kind = .choice([
+                AlertChoice(String(localized: "Upload and Sign Out"), isDefault: true),
+                AlertChoice(String(localized: "Discard and Sign Out"), isDestructive: true)
+            ])
         } else {
-            alert.addButton(withTitle: String(localized: "Upload and Sign Out"))
-            alert.addButton(withTitle: String(localized: "Discard and Sign Out")).hasDestructiveAction = true
-            answers = [.upload, .discard]
+            kind = confirmation.discardsSomething ? .loss(signOut) : .command(signOut)
         }
-        _ = AlertHelper.addCancelButton(to: alert, title: String(localized: "Cancel"))
-        return (alert, answers)
+        return AlertContent(
+            title: String(localized: "Sign Out of TablePro on This Mac?"),
+            message: confirmation.message,
+            kind: kind
+        )
+    }
+
+    static func answer(to confirmation: AccountSignOutConfirmation, choice: Int?) -> AccountSignOutAnswer {
+        switch choice {
+        case 0: confirmation.asksAboutTeamChanges ? .upload : .discard
+        case 1: .discard
+        default: .cancel
+        }
     }
 
     // Signed out another way while it asks: there is nothing left to answer.
     static func close() {
         guard let alert = open else { return }
-        if let parent = alert.window.sheetParent {
-            parent.endSheet(alert.window, returnCode: .cancel)
-        } else {
-            NSApp.stopModal(withCode: .cancel)
-        }
+        AlertHelper.withdraw(alert)
     }
 }

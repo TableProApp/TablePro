@@ -82,6 +82,8 @@ struct ResultReadoutOffer: Equatable, Identifiable {
 struct ResultStatusControls: Equatable {
     var showsReadout = false
     var showsExecution = false
+    // Only where the toolbar has no Stop: a query tab's toolbar carries it, a table tab's does not.
+    var showsStop = false
     var showsLoadingMore = false
     var showsExactCountAction = false
     var showsCountInProgress = false
@@ -150,9 +152,10 @@ struct ResultStatusModel: Equatable {
         let isTable = snapshot.tabType == .table
 
         controls.showsExecution = viewMode.reportsExecution
+        controls.showsStop = controls.showsExecution && snapshot.tabType != .query
 
-        // A plan keeps the bar so it stays choosable, and says nothing about rows: it has none.
-        guard !snapshot.isQueryPlan else { return controls }
+        // A plan keeps the bar so it stays choosable, and says nothing about rows: it has none. Nor does a view that shows none.
+        guard !snapshot.isQueryPlan, !snapshot.isContentWithheld else { return controls }
 
         // A table tab is decided by what it is, never by its buffer, which a retarget empties before the refetch.
         let describesAResult = isTable ? snapshot.hasTableName : snapshot.hasColumns
@@ -189,9 +192,9 @@ struct ResultStatusModel: Equatable {
         }
         guard snapshot.tabType == .table else { return false }
         if pagination.hasExactRowCount, let total = pagination.totalRowCount {
-            return total > snapshot.rowCount
+            return total > snapshot.fetchedRowCount
         }
-        return pagination.hasPreviousPage || pagination.canGoToNextPage(loadedRowCount: snapshot.rowCount)
+        return pagination.hasPreviousPage || pagination.canGoToNextPage(loadedRowCount: snapshot.fetchedRowCount)
     }
 
     private static func resolveReadout(snapshot: StatusBarSnapshot, selectedRowCount: Int) -> ResultStatusReadout {
@@ -217,11 +220,12 @@ struct ResultStatusModel: Equatable {
             return .partialLoad(displayed)
         }
 
-        if snapshot.tabType == .table {
+        // With nothing fetched, only unsaved rows are on screen and there is no range to name.
+        if snapshot.tabType == .table, snapshot.fetchedRowCount > 0 {
             if let total = pagination.totalRowCount, total > 0 {
                 return .range(
                     start: pagination.rangeStart,
-                    end: pagination.rangeEnd(loadedRowCount: snapshot.rowCount),
+                    end: pagination.rangeEnd(loadedRowCount: snapshot.fetchedRowCount),
                     total: total,
                     isEstimate: pagination.isApproximateRowCount
                 )
@@ -230,7 +234,7 @@ struct ResultStatusModel: Equatable {
             if snapshot.isPagedWithUnknownTotal || pagination.isCountPending {
                 return .rangeOfUnknownTotal(
                     start: pagination.rangeStart,
-                    end: pagination.rangeEnd(loadedRowCount: snapshot.rowCount)
+                    end: pagination.rangeEnd(loadedRowCount: snapshot.fetchedRowCount)
                 )
             }
         }

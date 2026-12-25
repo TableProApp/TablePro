@@ -133,6 +133,15 @@ struct ForeignKeyReferenceMenusTests {
         #expect(provider.requestedScopes.allSatisfy { $0.database != "sidebar_db" })
     }
 
+    @Test("While a list is read, the menu says which one")
+    func namesTheListBeingRead() async {
+        let menus = menus(provider: ScriptedColumnProvider())
+
+        #expect(titles(refTableOptions(menus)).first == String(localized: "Loading tables…"))
+        #expect(titles(refColumnOptions(menus)).first == String(localized: "Loading columns…"))
+        await settle(untilLoadsFinished: 2)
+    }
+
     /// On an engine with no schema layer the row's Ref Schema names a database, so it belongs in the
     /// database slot. Left in the schema slot it is inert and the read stays on the tab's database.
     @Test("A referenced schema on a schema-less engine routes to that database")

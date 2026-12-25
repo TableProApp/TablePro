@@ -1,17 +1,44 @@
 import SwiftUI
 
+// What an error offers, the likeliest way out first.
+nonisolated enum ErrorRecoveryAction: Hashable {
+    case retry
+    case editConnection
+    case openSettings
+
+    static func actions(for error: AppError, canRetry: Bool, canEdit: Bool) -> [ErrorRecoveryAction] {
+        let ordered: [ErrorRecoveryAction]
+        if error.opensEditor {
+            ordered = [.editConnection, .retry, .openSettings]
+        } else if error.localNetwork == .blocked {
+            ordered = [.openSettings, .editConnection, .retry]
+        } else {
+            ordered = [.retry, .editConnection, .openSettings]
+        }
+        return ordered.filter { action in
+            switch action {
+            case .retry: canRetry
+            case .editConnection: canEdit
+            case .openSettings: error.localNetwork != nil
+            }
+        }
+    }
+}
+
 struct ErrorView: View {
     let error: AppError
-    // A lost session reads as lost, whatever its redial failed on.
+    // What failed, where the error's own title does not say.
     var title: String?
-    var systemImage: String?
-    var retryTitle = String(localized: "Retry")
     var onRetry: (() async -> Void)?
     var onEditConnection: (() -> Void)?
 
+    private var actions: [ErrorRecoveryAction] {
+        ErrorRecoveryAction.actions(for: error, canRetry: onRetry != nil, canEdit: onEditConnection != nil)
+    }
+
     var body: some View {
         ContentUnavailableView {
-            Label(title ?? error.title, systemImage: systemImage ?? iconName)
+            Label(title ?? error.title, systemImage: iconName)
         } description: {
             VStack(spacing: 8) {
                 Text(verbatim: error.message)
@@ -22,23 +49,29 @@ struct ErrorView: View {
                 }
             }
         } actions: {
-            if error.opensEditor, let onEditConnection {
-                Button("Edit Connection", action: onEditConnection)
-                    .buttonStyle(.borderedProminent)
-                if let onRetry {
-                    retryButton(onRetry)
-                        .buttonStyle(.bordered)
+            ForEach(actions, id: \.self) { action in
+                if action == actions.first {
+                    button(for: action)
+                        .mainActionButton()
+                } else {
+                    button(for: action)
+                        .secondaryActionButton()
                 }
-            } else if let onRetry {
-                retryButton(onRetry)
-                    .buttonStyle(.borderedProminent)
             }
         }
     }
 
-    private func retryButton(_ onRetry: @escaping () async -> Void) -> some View {
-        Button(retryTitle) {
-            Task { await onRetry() }
+    @ViewBuilder
+    private func button(for action: ErrorRecoveryAction) -> some View {
+        switch action {
+        case .retry:
+            Button("Try Again") {
+                Task { await onRetry?() }
+            }
+        case .editConnection:
+            Button("Edit Connection…") { onEditConnection?() }
+        case .openSettings:
+            OpenSettingsButton()
         }
     }
 

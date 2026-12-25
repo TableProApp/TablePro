@@ -14,9 +14,9 @@ import SwiftUI
 /// No emphasis is threaded through: AppKit publishes `backgroundStyle` into the hosted view's
 /// environment as `backgroundProminence`, and every semantic foreground reads it, so a selected row
 /// switches to the selected-content colour on its own. Only an explicitly tinted glyph needs help,
-/// which is what `selectionAwareTint` is for.
+/// which is what `selectionAwareTint` is for. `SelectionAwareRow` passes the style on for macOS 13.
 internal class SidebarHostingCellView<Row: View>: NSTableCellView {
-    private var hosting: NSHostingView<Row>?
+    private var hosting: NSHostingView<SelectionAwareRow<Row>>?
 
     /// The inset between the row's own bounds and its content. Both lists use the same value, which
     /// they did not before: one inset by 2pt and the other by 1pt, so the two tabs of a single
@@ -25,13 +25,24 @@ internal class SidebarHostingCellView<Row: View>: NSTableCellView {
 
     internal var hostedView: NSView? { hosting }
 
+    override internal var backgroundStyle: NSView.BackgroundStyle {
+        didSet {
+            guard let hosting else { return }
+            let isEmphasized = SelectionAwareRow<Row>.isEmphasized(backgroundStyle)
+            guard hosting.rootView.isEmphasized != isEmphasized else { return }
+            hosting.rootView.isEmphasized = isEmphasized
+        }
+    }
+
     internal func update(rootView: Row) {
         if let hosting {
-            hosting.rootView = rootView
+            hosting.rootView.row = rootView
             applyContentVisibility()
             return
         }
-        let view = NSHostingView(rootView: rootView)
+        let view = NSHostingView(rootView: SelectionAwareRow(
+            row: rootView, isEmphasized: SelectionAwareRow<Row>.isEmphasized(backgroundStyle)
+        ))
         view.sizingOptions = []
         view.translatesAutoresizingMaskIntoConstraints = false
         addSubview(view)

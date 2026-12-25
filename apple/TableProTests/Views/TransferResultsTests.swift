@@ -18,7 +18,7 @@ struct TransferResultsTests {
 
         #expect(result.outcome == .succeeded)
         #expect(result.title == "Import completed")
-        #expect(result.message == "100015 statements executed\n12.40 seconds")
+        #expect(result.message == "\(100_015.formatted()) statements executed\n12.40 seconds")
         #expect(result.details == nil)
         #expect(result.errorReport == nil)
         #expect(!result.returnsToForm)

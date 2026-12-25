@@ -55,6 +55,15 @@ extension GlobalStateSuites {
             #expect(json.menuSections == [.jsonReading])
         }
 
+        @Test("The inspector's menu offers the step's copies over a query plan")
+        func queryPlanMenu() {
+            let plan = TrailingPaneHeaderModel(surface: .inspector, isAIEnabled: true, showsQueryPlan: true)
+            #expect(plan.menuSections == [.queryPlanStep])
+
+            let assistant = TrailingPaneHeaderModel(surface: .assistant, isAIEnabled: true, showsQueryPlan: true)
+            #expect(!assistant.menuSections.contains(.queryPlanStep))
+        }
+
         // A schema grid's column definition has no JSON form, and a pane with no row draws table info or nothing.
         @Test("A selection with one rendering offers no JSON commands")
         func singleRenderingOffersNoJSONCommands() {
@@ -124,8 +133,18 @@ extension GlobalStateSuites {
                     EmptyView()
                 }),
             ]
-            #expect(Set(heights).count == 1, "heights: \(heights)")
-            #expect(heights.allSatisfy { $0 >= TrailingPaneHeaderMetrics.height })
+            #expect(heights.allSatisfy { $0 == TrailingPaneHeaderMetrics.height() }, "heights: \(heights)")
+        }
+
+        // The accessory insets the bar and draws the scroll edge; stacked, the header brings its margins and its line.
+        @Test("Only a header stacked over the pane adds its own margins and line")
+        func stackedHeaderIsTaller() {
+            let heights = [true, false].map { isStacked in
+                measuredHeight(TrailingPaneHeaderView(surface: .inspector, paneState: nil, isStacked: isStacked) { _ in
+                    EmptyView()
+                })
+            }
+            #expect(heights == [31, TrailingPaneHeaderMetrics.rowHeight])
         }
 
         private func measuredHeight(_ header: some View) -> CGFloat {

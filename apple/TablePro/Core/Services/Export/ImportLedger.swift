@@ -256,10 +256,10 @@ internal struct ImportStopResult: Equatable, Sendable {
         let count: String
         if effect.table == nil {
             count = effect.statements == 1 ? String(localized: "1 statement completed.")
-                : String(format: String(localized: "%lld statements completed."), Int64(effect.statements))
+                : String.localizedStringWithFormat(String(localized: "%lld statements completed."), Int64(effect.statements))
         } else {
             count = effect.submittedRows == 1 ? String(localized: "1 row submitted in a completed write.")
-                : String(format: String(localized: "%lld rows submitted in completed writes."), Int64(effect.submittedRows))
+                : String.localizedStringWithFormat(String(localized: "%lld rows submitted in completed writes."), Int64(effect.submittedRows))
         }
         let fate = fate(for: index)
         let outcome: String

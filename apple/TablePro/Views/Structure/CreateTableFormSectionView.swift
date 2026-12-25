@@ -31,10 +31,12 @@ internal struct CreateTableFormSectionView: View {
                 Text(title)
             }
         } footer: {
-            if let footnote {
-                Text(footnote)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+            FormFooter {
+                if let footnote {
+                    Text(footnote)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -53,7 +55,7 @@ internal struct CreateTableFormSectionView: View {
                 } label: {
                     Label(String(localized: "Remove"), systemImage: "minus.circle")
                 }
-                .labelStyle(.iconOnly)
+                .labelStyle(.iconControl)
                 .buttonStyle(.borderless)
                 .help(String(localized: "Remove"))
                 .accessibilityLabel(String(format: String(localized: "Remove %@"), title))

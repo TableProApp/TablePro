@@ -51,3 +51,15 @@ if msgfmt.found()
     endforeach
   endforeach
 endif
+
+# Skipped for the words until tablepro-pot has written the template, as CI's
+# Translations job does first.
+python3 = find_program('python3', required: false)
+if python3.found()
+  test(
+    'po-wording',
+    python3,
+    args: [files('check-wording.py'), meson.project_source_root()],
+    suite: 'po',
+  )
+endif

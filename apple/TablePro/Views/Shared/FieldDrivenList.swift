@@ -66,10 +66,31 @@ internal struct FieldDrivenMenuItem {
     internal static var separator: FieldDrivenMenuItem { FieldDrivenMenuItem() }
 }
 
+// A list's context menu as the items of a pull-down beside it, so the two never drift apart.
+internal struct FieldDrivenMenuItems: View {
+    internal let items: [FieldDrivenMenuItem]
+
+    internal var body: some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            if item.isSeparator {
+                Divider()
+            } else if !item.submenu.isEmpty {
+                Menu(item.title) { FieldDrivenMenuItems(items: item.submenu) }
+            } else if item.isOn {
+                Toggle(item.title, isOn: Binding(get: { true }, set: { _ in item.action() }))
+            } else {
+                Button(item.title, action: item.action)
+                    .disabled(!item.isEnabled)
+            }
+        }
+    }
+}
+
 // The field keeps focus while the list draws its highlight emphasized, as Open Quickly does; a SwiftUI List can't.
 internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresentable where Item.ID: Hashable {
     internal let sections: [FieldDrivenListSection<Item>]
     @Binding internal var selection: Set<Item.ID>
+    internal let accessibilityLabel: String
     internal var allowsMultipleSelection: Bool = false
     internal var rowHeight: CGFloat = 28
     internal var usesSourceListStyle: Bool = false
@@ -98,7 +119,7 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
         tableView.backgroundColor = .clear
         tableView.allowsMultipleSelection = allowsMultipleSelection
         tableView.allowsEmptySelection = true
-        tableView.intercellSpacing = NSSize(width: 0, height: 2)
+        tableView.intercellSpacing = NSSize(width: 0, height: FieldDrivenListSizing.rowSpacing)
         tableView.style = usesSourceListStyle ? .sourceList : .inset
         tableView.floatsGroupRows = false
         tableView.target = context.coordinator
@@ -172,6 +193,7 @@ internal struct FieldDrivenList<Item: Identifiable, Row: View>: NSViewRepresenta
             self.owner = owner
             guard let tableView else { return }
             tableView.acceptsFocus = owner.acceptsFocus
+            tableView.setAccessibilityLabel(owner.accessibilityLabel)
             let next = FieldDrivenListEntry.flatten(owner.sections)
             let identityChanged = next.map(\.identity) != entries.map(\.identity)
             entries = next
@@ -501,15 +523,27 @@ internal final class FieldDrivenCellView<Row: View>: NSTableCellView {
         NSUserInterfaceItemIdentifier("FieldDrivenCell")
     }
 
-    private var hosting: NSHostingView<FieldDrivenRowContent<Row>>?
+    private var hosting: NSHostingView<SelectionAwareRow<FieldDrivenRowContent<Row>>>?
+
+    override internal var backgroundStyle: NSView.BackgroundStyle {
+        didSet {
+            guard let hosting else { return }
+            let isEmphasized = SelectionAwareRow<FieldDrivenRowContent<Row>>.isEmphasized(backgroundStyle)
+            guard hosting.rootView.isEmphasized != isEmphasized else { return }
+            hosting.rootView.isEmphasized = isEmphasized
+        }
+    }
 
     internal func update(rootView: Row) {
         identifier = Self.reuseIdentifier
         if let hosting {
-            hosting.rootView = FieldDrivenRowContent(row: rootView)
+            hosting.rootView.row = FieldDrivenRowContent(row: rootView)
             return
         }
-        let view = FieldDrivenCellHostingView(rootView: FieldDrivenRowContent(row: rootView))
+        let view = FieldDrivenCellHostingView(rootView: SelectionAwareRow(
+            row: FieldDrivenRowContent(row: rootView),
+            isEmphasized: SelectionAwareRow<FieldDrivenRowContent<Row>>.isEmphasized(backgroundStyle)
+        ))
         view.sizingOptions = []
         view.translatesAutoresizingMaskIntoConstraints = false
         addSubview(view)

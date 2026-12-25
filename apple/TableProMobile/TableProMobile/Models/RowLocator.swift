@@ -15,6 +15,15 @@ nonisolated struct RowLocator: Sendable {
         storedColumns ?? columns.map(\.name)
     }
 
+    // By its key where it has one, so a row whose other values changed on the server is still the same row.
+    func locatesSameRow(as other: RowLocator) -> Bool {
+        guard documentLocator == other.documentLocator else { return false }
+        guard let keyValues, let otherKeyValues = other.keyValues else {
+            return keyValues == nil && other.keyValues == nil && storedColumns == other.storedColumns && row == other.row
+        }
+        return keyValues.elementsEqual(otherKeyValues) { $0.column == $1.column && $0.value == $1.value }
+    }
+
     static func identity(of driver: (any DatabaseDriver)?) -> RowIdentity {
         (driver as? any DriverRowWriting)?.rowIdentity ?? .keyColumns
     }

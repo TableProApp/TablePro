@@ -20,6 +20,15 @@ enum TableHealthListState: Equatable {
     case noResolved
 }
 
+// What went wrong over findings that are still on screen.
+struct TableHealthNotice: Identifiable, Equatable {
+    let identifier: String
+    let title: String
+    let detail: String
+
+    var id: String { identifier }
+}
+
 @MainActor
 final class TableHealthViewModel: ObservableObject {
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "TableHealth")
@@ -259,6 +268,15 @@ final class TableHealthViewModel: ObservableObject {
         }
     }
 
+    var isSelectionIgnored: Bool {
+        let rows = selectedRows
+        return !rows.isEmpty && rows.allSatisfy { $0.status == .ignored }
+    }
+
+    func setSelectionIgnored(_ ignored: Bool) {
+        setIgnored(Set(selectedRows.map(\.id)), ignored: ignored)
+    }
+
     func clearResolved() {
         updateLedger {
             try history.clearResolved(connectionId: connectionId, database: database())
@@ -382,6 +400,26 @@ final class TableHealthViewModel: ObservableObject {
         return message
     }
 
+    // With no report yet, the pane itself says the read failed.
+    var notices: [TableHealthNotice] {
+        var notices: [TableHealthNotice] = []
+        if report != nil, let loadError {
+            notices.append(TableHealthNotice(
+                identifier: "table-health-refresh-failed",
+                title: String(localized: "Couldn't Refresh Table Health"),
+                detail: RevealedText(loadError).plainText
+            ))
+        }
+        if let storeError {
+            notices.append(TableHealthNotice(
+                identifier: "table-health-history-failed",
+                title: String(localized: "Couldn't Update the Finding History"),
+                detail: storeError
+            ))
+        }
+        return notices
+    }
+
     var notes: [String] {
         switch scope {
         case .all:
@@ -443,7 +481,7 @@ final class TableHealthViewModel: ObservableObject {
         )
     }
 
-    // One fix as it is; several as the script, so the preview, Copy and Open in Editor show the same text.
+    // One fix as it is; several as the script, so the preview, Copy and Open in New Tab show the same text.
     func fixText(for findings: [TableHealthFinding], databaseType: DatabaseType) -> String? {
         let fixes = findings.filter(Self.hasFix)
         if fixes.count == 1 { return fixes[0].fixSQL }

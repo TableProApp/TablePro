@@ -48,7 +48,7 @@ final class GhostTextRenderer {
         let font = ThemeEngine.shared.editorFonts.font
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: NSColor.tertiaryLabelColor.resolved(in: textView.effectiveAppearance)
+            .foregroundColor: NSColor.secondaryLabelColor.resolved(in: textView.effectiveAppearance)
         ]
         layer.string = NSAttributedString(string: text, attributes: attrs)
 

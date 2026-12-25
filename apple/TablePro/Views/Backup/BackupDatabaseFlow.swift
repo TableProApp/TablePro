@@ -8,6 +8,7 @@
 
 import AppKit
 import SwiftUI
+import TableProPluginKit
 
 struct BackupDatabaseFlow: View {
     @Binding var isPresented: Bool
@@ -84,9 +85,19 @@ struct BackupDatabaseFlow: View {
             lead: String(localized: "Each database is written to its own file."),
             stage: stage
         ) {
-            BackupPlanForm(model: model, formats: formats, formatId: $formatId, directory: $directory)
+            BackupPlanForm(
+                model: model,
+                formats: formats,
+                formatId: $formatId,
+                directory: $directory,
+                currentDatabase: currentDatabase
+            ) {
+                Task { await loadDatabases() }
+            }
         } status: {
-            TransferStatusText(model.summary())
+            if !model.rows.isEmpty {
+                TransferStatusText(model.summary())
+            }
         } actions: {
             Button(String(localized: "Cancel")) { isPresented = false }
                 .keyboardShortcut(.cancelAction)
@@ -116,12 +127,19 @@ struct BackupDatabaseFlow: View {
             isPresented = false
         }
         .background { WindowAccessor { window in hostWindow = window } }
-        .task {
-            await model.loadDatabases(
-                preselecting: preselectedDatabases,
-                activeDatabase: initialDatabase.isEmpty ? nil : initialDatabase
-            )
-        }
+        .task { await loadDatabases() }
+    }
+
+    private var currentDatabase: String? {
+        if preselectedDatabases.count == 1 { return preselectedDatabases.first }
+        return initialDatabase.nilIfEmpty ?? connection.database.nilIfEmpty
+    }
+
+    private func loadDatabases() async {
+        await model.loadDatabases(
+            preselecting: preselectedDatabases,
+            activeDatabase: initialDatabase.nilIfEmpty
+        )
     }
 
     // MARK: - Run
@@ -178,8 +196,8 @@ struct BackupDatabaseFlow: View {
             )
         } else {
             outcome = .failed(
-                reason: String(
-                    format: String(localized: "%1$lld of %2$lld databases were not backed up."),
+                reason: String.localizedStringWithFormat(
+                    String(localized: "%1$lld of %2$lld databases were not backed up."),
                     Int64(failures.count),
                     Int64(outcomes.count)
                 )

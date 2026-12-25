@@ -24,9 +24,12 @@ struct FilterSheetView: View {
         PluginSQLCaseFolding.isAdjustable(style: SQLBuilder.caseSensitivityStyle(for: databaseType))
     }
 
-    private func bindingForFilter(_ id: UUID) -> Binding<TableFilter>? {
-        guard let index = sheet.conditions.firstIndex(where: { $0.id == id }) else { return nil }
-        return $sheet.conditions[index]
+    // Found by id on every read: a field still on screen reads it once more after its condition was removed.
+    private func conditionBinding(for filter: TableFilter) -> Binding<TableFilter> {
+        Binding(
+            get: { sheet.conditions.first { $0.id == filter.id } ?? filter },
+            set: { sheet.update($0) }
+        )
     }
 
     private func operatorSelection(_ filter: Binding<TableFilter>) -> Binding<FilterOperator> {
@@ -68,7 +71,7 @@ struct FilterSheetView: View {
 
                 if sheet.hasAnything || !filters.isEmpty {
                     Section {
-                        Button("Clear", role: .destructive) {
+                        Button("Clear…", role: .destructive) {
                             showClearConfirmation = true
                         }
                     } footer: {
@@ -123,11 +126,13 @@ struct FilterSheetView: View {
         }
 
         ForEach(sheet.conditions) { filter in
-            if let binding = bindingForFilter(filter.id) {
-                Section {
-                    Toggle("Use This Condition", isOn: binding.isEnabled)
-                    conditionFields(filter: filter, binding: binding)
-                        .disabled(!filter.isEnabled)
+            let binding = conditionBinding(for: filter)
+            Section {
+                Toggle("Use This Condition", isOn: binding.isEnabled)
+                conditionFields(filter: filter, binding: binding)
+                    .disabled(!filter.isEnabled)
+                Button("Remove Condition", role: .destructive) {
+                    sheet.removeCondition(id: filter.id)
                 }
             }
         }
@@ -231,6 +236,15 @@ nonisolated struct FilterSheetDraft {
         }
     }
 
+    mutating func update(_ condition: TableFilter) {
+        guard let index = conditions.firstIndex(where: { $0.id == condition.id }) else { return }
+        conditions[index] = condition
+    }
+
+    mutating func removeCondition(id: UUID) {
+        conditions.removeAll { $0.id == id }
+    }
+
     var hasAnything: Bool {
         !conditions.isEmpty || !clause.isEmpty
     }
@@ -252,24 +266,26 @@ nonisolated struct FilterSheetDraft {
 // MARK: - Filter Operator Display
 
 extension FilterOperator {
-    var displayName: LocalizedStringResource {
+    var displayName: String { title.text }
+
+    var title: FilterOperatorTitle {
         switch self {
-        case .equal: return LocalizedStringResource("equals")
-        case .notEqual: return LocalizedStringResource("not equals")
-        case .greaterThan: return LocalizedStringResource("greater than")
-        case .greaterThanOrEqual: return LocalizedStringResource("≥")
-        case .lessThan: return LocalizedStringResource("less than")
-        case .lessThanOrEqual: return LocalizedStringResource("≤")
-        case .like: return LocalizedStringResource("like")
-        case .notLike: return LocalizedStringResource("not like")
-        case .isNull: return LocalizedStringResource("is null")
-        case .isNotNull: return LocalizedStringResource("is not null")
-        case .in: return LocalizedStringResource("in")
-        case .notIn: return LocalizedStringResource("not in")
-        case .between: return LocalizedStringResource("between")
-        case .contains: return LocalizedStringResource("contains")
-        case .startsWith: return LocalizedStringResource("starts with")
-        case .endsWith: return LocalizedStringResource("ends with")
+        case .equal: .equal
+        case .notEqual: .notEqual
+        case .greaterThan: .greaterThan
+        case .greaterThanOrEqual: .greaterOrEqual
+        case .lessThan: .lessThan
+        case .lessThanOrEqual: .lessOrEqual
+        case .like: .like
+        case .notLike: .notLike
+        case .isNull: .isNull
+        case .isNotNull: .isNotNull
+        case .in: .inList
+        case .notIn: .notInList
+        case .between: .between
+        case .contains: .contains
+        case .startsWith: .startsWith
+        case .endsWith: .endsWith
         }
     }
 

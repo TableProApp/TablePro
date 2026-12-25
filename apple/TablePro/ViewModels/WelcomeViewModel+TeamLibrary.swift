@@ -115,8 +115,8 @@ extension WelcomeViewModel {
 
     static func teamLibraryPublishConfirmationTitle(for connections: [DatabaseConnection]) -> String {
         guard connections.count == 1, let connection = connections.first else {
-            return String(format: String(localized: "Publish %d connections to your team?"), connections.count)
+            return String(format: String(localized: "Publish %d Connections to Your Team?"), connections.count)
         }
-        return String(format: String(localized: "Publish “%@” to your team?"), connection.name)
+        return String(format: String(localized: "Publish “%@” to Your Team?"), connection.name)
     }
 }

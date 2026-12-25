@@ -252,6 +252,35 @@ public sealed class EditingTests
         Assert.Equal(0, commits);
     });
 
+    // The window moves to the next tab on a key the grid leaves alone.
+    [Fact]
+    public Task ControlTabIsTheWindowsOnceTheHostTakesTheText() => WinUiHost.RunAsync(async () =>
+    {
+        var grid = await ShowEditableAsync(new SyntheticData());
+        var refused = true;
+        List<string> texts = [];
+        grid.CellEditCommitting += (_, e) =>
+        {
+            texts.Add(e.Text);
+            e.Error = refused ? "Not a number" : null;
+        };
+        grid.SelectCell(1, 2, extend: false);
+        grid.BeginEdit();
+        await SettleAsync(grid);
+
+        grid.Editor!.Text = "typed";
+        Assert.True(grid.HandleEditorKey(VirtualKey.Tab, control: true, shift: false));
+        Assert.True(grid.IsEditing);
+
+        refused = false;
+        Assert.False(grid.HandleEditorKey(VirtualKey.Tab, control: true, shift: false));
+        Assert.True(grid.IsEditing);
+        await SettleAsync(grid);
+
+        Assert.False(grid.IsEditing);
+        Assert.Equal<string>(["typed", "typed"], texts);
+    });
+
     [Fact]
     public Task AnErrorFromTheHostKeepsTheEditorOpenAndShowsIt() => WinUiHost.RunAsync(async () =>
     {
@@ -277,6 +306,40 @@ public sealed class EditingTests
         Assert.False(grid.IsEditing);
         Assert.Equal("", AutomationProperties.GetFullDescription(editor));
         Assert.Null(ToolTipService.GetToolTip(editor));
+    });
+
+    [Fact]
+    public Task ARefusedEditSaysWhyAtItsCellUntilTheCellOrTheViewChanges() => WinUiHost.RunAsync(async () =>
+    {
+        var grid = await ShowEditableAsync(new SyntheticData());
+        grid.CellEditStarting += (_, e) =>
+        {
+            e.Cancel = true;
+            grid.ShowRefusal("Read only");
+        };
+        grid.SelectCell(2, 3, extend: false);
+
+        grid.BeginEdit();
+        await SettleAsync(grid);
+
+        var tip = grid.OpenRefusal!;
+        Assert.False(grid.IsEditing);
+        Assert.True(tip.IsOpen);
+        Assert.Equal("Read only", tip.Subtitle);
+        var at = tip.Target.TransformToVisual(grid.ScrollingPane).TransformPoint(default);
+        Assert.Equal(grid.Columns.PaneX(3), at.X, 1);
+        Assert.Equal(2 * grid.RowHeight, at.Y, 1);
+        Assert.Equal(grid.Columns.Width(3), tip.Target.ActualWidth, 1);
+
+        grid.SelectCell(2, 4, extend: false);
+        Assert.Null(grid.OpenRefusal);
+        Assert.False(tip.IsOpen);
+
+        grid.BeginEdit();
+        await SettleAsync(grid);
+        Assert.NotNull(grid.OpenRefusal);
+        grid.ScrollTo(0, 40 * grid.RowHeight);
+        Assert.Null(grid.OpenRefusal);
     });
 
     [Fact]

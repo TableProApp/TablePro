@@ -15,7 +15,7 @@ pub fn account_error_message(error: &AccountError) -> String {
         AccountError::SignInTimedOut => {
             gettext("The sign-in was not finished in the browser within 10 minutes. Start it again.")
         }
-        AccountError::SignInCanceled => gettext("The sign-in was canceled."),
+        AccountError::SignInCanceled => gettext("The sign-in was stopped."),
         AccountError::SignInRefused { error, .. } if error == ACCESS_DENIED => {
             gettext("The sign-in was declined in the browser.")
         }

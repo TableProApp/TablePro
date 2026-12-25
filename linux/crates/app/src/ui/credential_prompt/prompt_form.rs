@@ -63,7 +63,7 @@ impl PromptForm {
     pub fn build(prompt: &CredentialPrompt) -> Self {
         let text = PromptText::for_prompt(prompt);
         let dialog = adw::AlertDialog::new(Some(&text.heading), Some(&text.body));
-        dialog.add_response(CANCEL, &crate::i18n::gettext("Cancel"));
+        dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
         dialog.add_response(ACCEPT, &text.accept);
         dialog.set_response_appearance(ACCEPT, adw::ResponseAppearance::Suggested);
         // Trusting a host key is a decision to read the fingerprint for,
@@ -121,13 +121,14 @@ impl PromptForm {
     }
 }
 
-/// The storage and SSH crates name their fields in English; the two
+/// The storage and SSH crates name their fields in English; the ones
 /// they use are translated here, and a server's own question is shown
 /// as the server wrote it.
 fn field_title(label: &str) -> String {
     match label {
         "Password" => crate::i18n::gettext("Password"),
         "Passphrase" => crate::i18n::gettext("Passphrase"),
+        "Encryption key" => crate::i18n::gettext("Encryption key"),
         other => other.to_owned(),
     }
 }

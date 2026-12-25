@@ -6,7 +6,7 @@
 import SwiftUI
 
 // The table's CREATE statement as the database reports it, read-only, with no bar of its own (CC-8): Edit > Copy,
-// File > Save As and File > Open in New Query Tab take it elsewhere, View > Zoom sizes it.
+// File > Save As and File > Open in New Tab take it elsewhere, View > Zoom sizes it.
 struct StructureDDLPane: View {
     let ddl: String
     let tableName: String
@@ -37,7 +37,12 @@ struct StructureDDLPane: View {
         } else if ddl.isEmpty {
             StructureDDLStandIn(isLoading: isLoading)
         } else {
-            CodeViewer(ddl, databaseType: databaseType, layout: .source, accessibilityIdentifier: "structure-ddl")
+            VStack(spacing: 0) {
+                if let failure {
+                    DefinitionReloadNotice(reason: failure) { onRetry() }
+                }
+                CodeViewer(ddl, databaseType: databaseType, layout: .source, accessibilityIdentifier: "structure-ddl")
+            }
         }
     }
 }
@@ -47,15 +52,18 @@ struct StructureDDLStandIn: View {
     var isLoading = false
 
     var body: some View {
-        Group {
-            if isLoading {
-                ProgressView().controlSize(.small)
-            } else {
-                Text(String(localized: "No DDL Available"))
-                    .foregroundStyle(.secondary)
-            }
+        StatePane(state)
+            .valueStandInBackground()
+    }
+
+    var state: PaneState {
+        guard !isLoading else {
+            return .loading(PaneState.Loading(title: String(localized: "Loading DDL")))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .valueStandInBackground()
+        return .empty(PaneState.Empty(
+            title: String(localized: "No DDL Available"),
+            message: String(localized: "The database returned no definition for this object."),
+            systemImage: "doc.plaintext"
+        ))
     }
 }

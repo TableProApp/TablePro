@@ -49,7 +49,7 @@ internal enum EditorTabContextMenuBuilder {
         let isPinned = commands.isPinned(tabId)
         var tab: [Command] = []
         if commands.canKeepOpen(tabId) {
-            tab.append(Command(title: String(localized: "Keep Open")) { commands.keepOpen(tabId) })
+            tab.append(Command(title: String(localized: "Keep Tab Open")) { commands.keepOpen(tabId) })
         }
         tab.append(Command(title: pinTitle(isPinned: isPinned)) { commands.setPinned(tabId, !isPinned) })
         if commands.canRename(tabId) {

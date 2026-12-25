@@ -592,3 +592,6 @@ be93ee6c9d58aadb5f836d5e293ec93c94ffc603c46a1d8d1c8b31cf83959fb9  ./OpenSSL-SSL.
 f51142998519410cae007ad2601cd7a93698d14da625b8110822af23811c9f2d  ./OpenSSL-SSL.xcframework/ios-arm64/Headers/openssl/x509v3.h
 b9be8b0429bfaefb973531e81d598e40779b3788e129c4cc9e33651d2308b990  ./OpenSSL-SSL.xcframework/ios-arm64/Headers/openssl/x509v3err.h
 17fb4faf1137db76743785086693ae45e10ab60475b9770205af1493333b0e35  ./OpenSSL-SSL.xcframework/ios-arm64/libssl.a
+0ef5c8ed0b2abc8a11b0db33e7202cd38b8acb417243bf0568861e59cc73e558  ./SQLCipher.xcframework/Info.plist
+27aa75491681ce033e203b1740e1eadb5a1ff299daeb5d7482ad1de041dc44df  ./SQLCipher.xcframework/ios-arm64-simulator/libsqlcipher.a
+c1113b06ca4c78c24444aa31b31af7ca0eb0bc91467460a752c00aad575eb476  ./SQLCipher.xcframework/ios-arm64/libsqlcipher.a

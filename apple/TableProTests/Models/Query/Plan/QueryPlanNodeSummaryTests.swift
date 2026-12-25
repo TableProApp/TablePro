@@ -109,7 +109,9 @@ struct QueryPlanNodeSummaryTests {
     func includesActualTiming() {
         let node = makeNode(actualTime: 3.25)
 
-        #expect(QueryPlanNodeSummary.text(for: node).contains("3.250"))
-        #expect(QueryPlanNodeSummary.accessibilityLabel(for: node).contains("3.250"))
+        let time = QueryPlanValueFormatter.string(3.25, unit: .milliseconds)
+        #expect(QueryPlanLabels.milliseconds(3.25) == time)
+        #expect(QueryPlanNodeSummary.text(for: node).contains(time))
+        #expect(QueryPlanNodeSummary.accessibilityLabel(for: node).contains(time))
     }
 }

@@ -54,16 +54,16 @@ extension MainWindowToolbar {
         NSApp.sendAction(#selector(MainSplitViewController.newEditorTab(_:)), to: nil, from: nil)
     }
 
-    @objc func performPreviewSQL(_ sender: Any?) {
-        coordinator?.commandActions?.previewSQL()
-    }
-
     @objc func performToggleResults(_ sender: Any?) {
         coordinator?.commandActions?.toggleResults()
     }
 
     @objc func performToggleFilters(_ sender: Any?) {
         coordinator?.commandActions?.toggleFilterPanel()
+    }
+
+    @objc func performToggleAssistant(_ sender: Any?) {
+        host?.toggleAssistant(sender)
     }
 
     @objc func performExport(_ sender: Any?) {

@@ -134,6 +134,8 @@ final class WelcomeViewModel: ObservableObject {
     // MARK: - Presentation
 
     @Published private(set) var hasImportableApp = false
+    // Written by the split view, which hides the panel beside the list in a narrow window.
+    @Published var isActionsPanelHidden = false
     @Published var connectionsToDelete: [DatabaseConnection] = []
     @Published var showDeleteConfirmation = false
     @Published var connectionsToExcludeFromSync: [DatabaseConnection] = []
@@ -150,6 +152,7 @@ final class WelcomeViewModel: ObservableObject {
 
     @Published var libraryErrorMessage: String?
 
+    @Published var connectionErrorTitle = ""
     @Published var connectionError: String?
     @Published var connectionErrorRecovery: PendingConnectionRecovery?
     @Published var showConnectionError = false
@@ -873,6 +876,7 @@ final class WelcomeViewModel: ObservableObject {
     }
 
     private func presentConnectionFailure(_ error: Error, connection: DatabaseConnection) {
+        connectionErrorTitle = ConnectionFailureClassifier.alertTitle(connectionName: connection.name)
         if let item = PluginDiagnosticItem.classify(
             error: error, connection: connection, username: connection.username
         ) {
@@ -897,13 +901,8 @@ final class WelcomeViewModel: ObservableObject {
         showConnectionError = true
     }
 
-    func performConnectionErrorRecovery() {
-        guard let recovery = connectionErrorRecovery else { return }
-        dismissConnectionError()
-        ConnectionRecoveryPerformer.perform(recovery.action, for: recovery.connection)
-    }
-
     func dismissConnectionError() {
+        showConnectionError = false
         connectionError = nil
         connectionErrorRecovery = nil
     }

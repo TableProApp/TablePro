@@ -42,13 +42,21 @@ The places the app steps around a GTK, libadwaita, GtkSourceView, IBus or gtk-rs
 - **Test.** As above: the buffer is empty after each close path.
 - **Remove when** the floor reaches GtkSourceView 5.22, together with the IBus entry or after it.
 
+## A menu given its items as it opens
+
+- **Defect.** `GtkMenuSectionBox` adds the separators between sections in an idle after the model is set (`gtk_menu_section_box_schedule_separator_sync` in `gtk/gtkmenusectionbox.c`). `gtk_popover_popup` measures the menu before that, so a menu of four sections asks for 39 pixels too few and its last item is out of sight. macOS asks again by itself; Wayland does not.
+- **Seen in.** GTK 4.22.4 on Wayland (Ubuntu 26.04), and measured on GTK 4.24.1.
+- **Workaround.** `popup_at` in `crates/app/src/ui/context_menu.rs` presents the menu once more in an idle of the same priority, which runs after GTK's and before the first frame.
+- **Test.** `a_menu_given_its_items_as_it_opens_shows_them_all` in the same file.
+- **Remove when** the floor's GTK adds the separators as it builds the menu, or measures again when the menu's content changes.
+
 ## AdwAlertDialog.choose
 
 - **Defect.** Two, both in libadwaita (`src/adw-alert-dialog.c`, `src/adw-dialog-host.c`). Upstream report pending, filed by the maintainer.
   - A window destroyed with an alert open takes the alert down with neither `response` nor `closed`: `adw_dialog_host_dispose` unparents its dialogs after clearing their callbacks. `choose` then never finishes, and `choose_future` never resolves.
   - A cancelled `choose` finishes with NULL, though `adw_alert_dialog_choose_finish` promises the close response: the task keeps GTask's check-cancellable, so `g_task_propagate_int` returns -1 and `g_quark_to_string` gives NULL. libadwaita-rs follows the non-nullable annotation and reads it with `from_glib_none` inside an `extern "C"` callback, where the panic aborts the process. `choose_future` cancels when its future is dropped.
 - **Seen in.** libadwaita 1.9.0, and 1.10.0, whose dialog code matches main 295aa0e8.
-- **Workaround.** `crate::workspace::respond` (`crates/app/src/workspace/dialog_response.rs`) answers from `response`, from `closed` with the close response once a click's `response` has had its turn ([state-management.md](state-management.md#alert-dialogs)), and from the window's `unrealize` with the close response. `gtk_window_destroy` unrealizes the window at once, while its `destroy` signal waits for the last reference, which the caller awaiting the answer holds.
+- **Workaround.** `crate::workspace::respond` (`crates/app/src/workspace/dialog_response.rs`) answers from `response`, from `closed` with the close response once a click's `response` has had its turn ([state-management.md](state-management.md#dialogs-that-ask)), and from the window's `unrealize` with the close response. `gtk_window_destroy` unrealizes the window at once, while its `destroy` signal waits for the last reference, which the caller awaiting the answer holds.
 - **Test.** `a_clicked_response_answers_and_closes_the_alert`, `an_alert_forced_shut_answers_with_its_close_response` and `an_alert_whose_window_is_destroyed_answers_with_its_close_response` in `dialog_response.rs`.
 - **Remove when** the floor's libadwaita finishes `choose` with the close response on cancel and when the window goes: use `choose_future` with a cancellable.
 

@@ -33,6 +33,7 @@ internal struct MCPOutsideServersPage: View {
                     .accessibilityIdentifier("mcp-outside-server-\(server.id.uuidString)")
                 }
             }
+            .accessibilityLabel(String(localized: "Outside MCP Servers"))
             .accessibilityIdentifier("mcp-outside-servers-list")
             .settingsListCommands(
                 selection: selection,
@@ -82,11 +83,8 @@ internal struct MCPOutsideServersPage: View {
         guard let server = store.servers.first(where: { $0.id == id }) else { return }
         let store = store
         removal = SettingsRemoval(
-            title: String(localized: "Remove Server?"),
-            message: String(
-                format: String(localized: "“%@” and its token are removed from this Mac. Sessions lose its tools."),
-                server.name
-            ),
+            title: String(format: String(localized: "Remove “%@”?"), server.name),
+            message: String(localized: "The server and its token are removed from this Mac. Sessions lose its tools."),
             actionTitle: String(localized: "Remove")
         ) {
             store.remove(id: id)

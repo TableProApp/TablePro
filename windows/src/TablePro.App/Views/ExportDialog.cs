@@ -111,10 +111,10 @@ internal static class ExportDialog
     private sealed class CsvPanel
     {
         private readonly Workbench _workbench;
-        private readonly ToggleSwitch _nullToEmpty;
-        private readonly ToggleSwitch _lineBreakToSpace;
-        private readonly ToggleSwitch _headerRow;
-        private readonly ToggleSwitch _sanitizeFormulas;
+        private readonly CheckBox _nullToEmpty;
+        private readonly CheckBox _lineBreakToSpace;
+        private readonly CheckBox _headerRow;
+        private readonly CheckBox _sanitizeFormulas;
         private readonly ComboBox _delimiter;
         private readonly ComboBox _quote;
         private readonly ComboBox _lineBreak;
@@ -125,20 +125,20 @@ internal static class ExportDialog
         {
             _workbench = workbench;
             var options = workbench.Settings.CsvExport();
-            _nullToEmpty = Switch("ExportCsvNullToEmpty", "ExportCsvNullToEmpty", options.NullToEmpty);
-            _lineBreakToSpace = Switch(
-                "ExportCsvLineBreakToSpace", "ExportCsvLineBreakToSpace", options.LineBreakToSpace);
-            _headerRow = Switch("ExportCsvHeaderRow", "ExportCsvHeaderRow", options.HeaderRow);
-            _sanitizeFormulas = Switch(
-                "ExportCsvSanitizeFormulas", "ExportCsvSanitizeFormulas", options.SanitizeFormulas);
+            _nullToEmpty = Option("ExportCsvNullToEmpty", options.NullToEmpty);
+            _lineBreakToSpace = Option("ExportCsvLineBreakToSpace", options.LineBreakToSpace);
+            _headerRow = Option("ExportCsvHeaderRow", options.HeaderRow);
+            _sanitizeFormulas = Option("ExportCsvSanitizeFormulas", options.SanitizeFormulas);
             _delimiter = Choice("ExportCsvDelimiter", "ExportCsvDelimiter", _delimiters, options.Delimiter);
             _quote = Choice("ExportCsvQuote", "ExportCsvQuote", _quotes, options.Quote);
             _lineBreak = Choice("ExportCsvLineBreak", "ExportCsvLineBreak", _lineBreaks, options.LineBreak);
             _decimal = Choice("ExportCsvDecimal", "ExportCsvDecimal", _decimals, options.DecimalSeparator);
-            foreach (var toggle in new[] { _nullToEmpty, _lineBreakToSpace, _headerRow, _sanitizeFormulas })
+            foreach (var box in new[] { _nullToEmpty, _lineBreakToSpace, _headerRow, _sanitizeFormulas })
             {
-                toggle.Toggled += (_, _) => Persist();
+                box.Checked += (_, _) => Persist();
+                box.Unchecked += (_, _) => Persist();
             }
+
             foreach (var box in new[] { _delimiter, _quote, _lineBreak, _decimal })
             {
                 box.SelectionChanged += (_, _) => Persist();
@@ -146,7 +146,7 @@ internal static class ExportDialog
 
             var description = Strings.Get("ExportCsvSanitizeFormulasDescription");
             AutomationProperties.SetHelpText(_sanitizeFormulas, description);
-            var sanitize = new StackPanel { Spacing = 2 };
+            var sanitize = new StackPanel();
             sanitize.Children.Add(_sanitizeFormulas);
             sanitize.Children.Add(Named(
                 new TextBlock
@@ -154,6 +154,8 @@ internal static class ExportDialog
                     Text = description,
                     Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
                     TextWrapping = TextWrapping.Wrap,
+                    // Under the box's own label.
+                    Margin = new Thickness(28, 0, 0, 0),
                 },
                 "ExportCsvSanitizeFormulasDescription"));
             var reset = Named(new Button { Content = Strings.Get("ExportCsvReset") }, "ExportCsvReset");
@@ -185,10 +187,10 @@ internal static class ExportDialog
             Panel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
         public CsvExportOptions Read() => new(
-            NullToEmpty: _nullToEmpty.IsOn,
-            LineBreakToSpace: _lineBreakToSpace.IsOn,
-            HeaderRow: _headerRow.IsOn,
-            SanitizeFormulas: _sanitizeFormulas.IsOn,
+            NullToEmpty: _nullToEmpty.IsChecked == true,
+            LineBreakToSpace: _lineBreakToSpace.IsChecked == true,
+            HeaderRow: _headerRow.IsChecked == true,
+            SanitizeFormulas: _sanitizeFormulas.IsChecked == true,
             Delimiter: Pick(_delimiters, _delimiter.SelectedIndex),
             Quote: Pick(_quotes, _quote.SelectedIndex),
             LineBreak: Pick(_lineBreaks, _lineBreak.SelectedIndex),
@@ -217,10 +219,10 @@ internal static class ExportDialog
             _showing = true;
             try
             {
-                _nullToEmpty.IsOn = options.NullToEmpty;
-                _lineBreakToSpace.IsOn = options.LineBreakToSpace;
-                _headerRow.IsOn = options.HeaderRow;
-                _sanitizeFormulas.IsOn = options.SanitizeFormulas;
+                _nullToEmpty.IsChecked = options.NullToEmpty;
+                _lineBreakToSpace.IsChecked = options.LineBreakToSpace;
+                _headerRow.IsChecked = options.HeaderRow;
+                _sanitizeFormulas.IsChecked = options.SanitizeFormulas;
                 _delimiter.SelectedIndex = IndexOf(_delimiters, options.Delimiter);
                 _quote.SelectedIndex = IndexOf(_quotes, options.Quote);
                 _lineBreak.SelectedIndex = IndexOf(_lineBreaks, options.LineBreak);
@@ -232,13 +234,8 @@ internal static class ExportDialog
             }
         }
 
-        private static ToggleSwitch Switch(string text, string automationId, bool isOn)
-        {
-            var header = Strings.Get(text);
-            var toggle = new ToggleSwitch { Header = header, IsOn = isOn };
-            Named(toggle, automationId, header);
-            return toggle;
-        }
+        private static CheckBox Option(string text, bool isChecked) =>
+            Named(new CheckBox { Content = Strings.Get(text), IsChecked = isChecked }, text);
 
         private static ComboBox Choice<T>(string text, string automationId, T[] values, T selected)
             where T : struct, Enum

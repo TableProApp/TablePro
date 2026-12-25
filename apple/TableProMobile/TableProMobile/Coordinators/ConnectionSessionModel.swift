@@ -1233,6 +1233,7 @@ final class ConnectionSessionModel {
         switch load.tables {
         case .success(let tables)?:
             next.tables = tables
+            next.tablesUnread = false
             if clearingRefusal { next.tablesRefused = false }
         case .failure?:
             switch onFailure {
@@ -1240,9 +1241,11 @@ final class ConnectionSessionModel {
                 break
             case .refuse:
                 next.tablesRefused = true
+                next.tablesUnread = next.tables.isEmpty
             case .empty:
                 next.tables = []
                 next.tablesRefused = true
+                next.tablesUnread = true
             }
         case nil:
             break

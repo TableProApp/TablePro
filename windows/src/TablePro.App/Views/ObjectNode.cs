@@ -48,6 +48,9 @@ public sealed partial class ObjectNode : INotifyPropertyChanged
 
     public string Detail { get; set; } = string.Empty;
 
+    // The gap goes with the detail, so a name alone is not cut for the space after it.
+    public string DetailAfterTitle => Detail.Length == 0 ? string.Empty : "\u2002" + Detail;
+
     public Symbol Icon { get; set; } = Symbol.Document;
 
     public string? Schema { get; set; }
@@ -130,6 +133,17 @@ public sealed partial class ObjectNode : INotifyPropertyChanged
         get => _hasUnrealizedChildren;
         set => Set(ref _hasUnrealizedChildren, value);
     }
+
+    // The tree's row and the object's tab show the same symbol.
+    internal static Symbol IconOf(ObjectKind kind) => kind switch
+    {
+        ObjectKind.View or ObjectKind.MaterializedView => Symbol.View,
+        ObjectKind.Sequence => Symbol.Sort,
+        ObjectKind.Function or ObjectKind.Procedure => Symbol.Calculator,
+        ObjectKind.Trigger => Symbol.Flag,
+        ObjectKind.Key => Symbol.Tag,
+        _ => Symbol.ViewAll,
+    };
 
     private void Set(ref bool field, bool value, [CallerMemberName] string? name = null)
     {

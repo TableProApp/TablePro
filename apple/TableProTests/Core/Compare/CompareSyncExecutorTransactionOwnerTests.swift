@@ -280,7 +280,7 @@ struct CompareSyncRunReportTests {
 
         session.reportRunResult(failedRun(joined: .abortedTransaction), target: target)
 
-        #expect(session.informationalMessage?.contains("can no longer be committed") == true)
+        #expect(session.notice?.detail?.contains("can no longer be committed") == true)
         #expect(session.errorMessage?.contains("stays applied") == false)
     }
 
@@ -290,7 +290,7 @@ struct CompareSyncRunReportTests {
 
         session.reportRunResult(failedRun(joined: .inTransaction), target: target)
 
-        #expect(session.informationalMessage?.contains("Commit it to keep the changes") == true)
+        #expect(session.notice?.detail?.contains("Commit it to keep the changes") == true)
     }
 
     @Test

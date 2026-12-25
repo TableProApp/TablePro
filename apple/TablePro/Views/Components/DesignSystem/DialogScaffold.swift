@@ -48,10 +48,12 @@ struct DialogFooterKeys: Equatable {
     }
 }
 
-// Every sheet: title, lead line, content, then the footer with Cancel and the primary trailing.
+// Every sheet: title, lead line, content, then the footer with Cancel and the primary trailing. A sheet that reports how
+// a job ended shows its severity beside the title.
 struct DialogScaffold<Content: View, Auxiliary: View, Actions: View>: View {
     private let title: String
     private let lead: String?
+    private let severity: NoticeSeverity?
     private let fillsHeight: Bool
     private let content: Content
     private let auxiliary: Auxiliary
@@ -60,6 +62,7 @@ struct DialogScaffold<Content: View, Auxiliary: View, Actions: View>: View {
     init(
         _ title: String,
         lead: String? = nil,
+        severity: NoticeSeverity? = nil,
         fillsHeight: Bool = true,
         @ViewBuilder content: () -> Content,
         @ViewBuilder auxiliary: () -> Auxiliary,
@@ -67,6 +70,7 @@ struct DialogScaffold<Content: View, Auxiliary: View, Actions: View>: View {
     ) {
         self.title = title
         self.lead = lead
+        self.severity = severity
         self.fillsHeight = fillsHeight
         self.content = content()
         self.auxiliary = auxiliary()
@@ -76,15 +80,26 @@ struct DialogScaffold<Content: View, Auxiliary: View, Actions: View>: View {
     var body: some View {
         VStack(alignment: .leading) {
             VStack(alignment: .leading) {
-                Text(title)
-                    .font(.title2.bold())
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("dialog-title")
+                HStack(alignment: .firstTextBaseline) {
+                    if let severity {
+                        Image(systemName: severity.symbolName)
+                            .foregroundStyle(severity.tint)
+                            .accessibilityHidden(true)
+                    }
+                    Text(title)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("dialog-title")
+                }
+                .font(.title2.bold())
                 if let lead {
                     Text(lead)
                         .font(.title3)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        // A sheet's least height is measured at no width at all. There the lead took a line for each letter,
+                        // and macOS 13 opened Copy To 1,299 pt tall, its buttons below the screen.
+                        .frame(minWidth: 280, alignment: .leading)
+                        .accessibilityIdentifier("dialog-lead")
                 }
             }
             // A fitted sheet keeps the height it opened at when its content shrinks, so the content reads from the top. A root
@@ -106,12 +121,19 @@ extension DialogScaffold where Auxiliary == EmptyView {
     init(
         _ title: String,
         lead: String? = nil,
+        severity: NoticeSeverity? = nil,
         fillsHeight: Bool = true,
         @ViewBuilder content: () -> Content,
         @ViewBuilder actions: () -> Actions
     ) {
         self.init(
-            title, lead: lead, fillsHeight: fillsHeight, content: content, auxiliary: { EmptyView() }, actions: actions
+            title,
+            lead: lead,
+            severity: severity,
+            fillsHeight: fillsHeight,
+            content: content,
+            auxiliary: { EmptyView() },
+            actions: actions
         )
     }
 }

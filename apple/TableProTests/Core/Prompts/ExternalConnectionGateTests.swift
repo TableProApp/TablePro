@@ -329,12 +329,50 @@ struct ExternalConnectionGateTests {
         #expect(prompt.callCount == 2)
     }
 
+    private func details(of alert: NSAlert) -> String {
+        ((alert.accessoryView as? NSScrollView)?.documentView as? NSTextView)?.string ?? ""
+    }
+
     @Test("The alert names each transport a loopback link crosses")
     func alertNamesTheTransports() {
         for (connection, named) in routedConnections() {
             let alert = ExternalConnectionAlertPrompt.makeAlert(for: connection, offerAlwaysAllow: false)
-            let shown = ((alert.accessoryView as? NSScrollView)?.documentView as? NSTextView)?.string ?? ""
-            #expect(shown.contains(named))
+            #expect(details(of: alert).contains(named))
         }
+    }
+
+    @Test("The alert for a saved connection names the server its driver reads, not a stale Host", arguments: [
+        ("libSQL", ["databaseUrl": "https://shop.example.com"], "shop.example.com", "Host: shop.example.com"),
+        ("libSQL", ["databaseUrl": "https://shop.example.com:8443"], "shop.example.com", "Host: shop.example.com:8443"),
+        ("Cloudflare D1", ["cfAccountId": "abc123"], "abc123", "Account ID: abc123")
+    ])
+    func alertNamesTheDriversServer(typeId: String, fields: [String: String], server: String, line: String) {
+        let connection = DatabaseConnection(
+            name: "", host: "old.example.com", port: 0, database: "", username: "",
+            type: DatabaseType(rawValue: typeId), additionalFields: fields
+        )
+        let alert = ExternalConnectionAlertPrompt.makeAlert(for: connection, offerAlwaysAllow: false)
+        #expect(alert.messageText.contains(server))
+        #expect(!alert.messageText.contains("old.example.com"))
+        #expect(details(of: alert).components(separatedBy: "\n").contains(line))
+    }
+
+    @Test("A saved connection to a remote server is never offered Always Allow through its placeholder Host", arguments: [
+        ("libSQL", ["databaseUrl": "https://shop.example.com"]),
+        ("Cloudflare D1", ["cfAccountId": "abc123"]),
+        ("DuckDB", ["duckdbMode": "remote", "duckdbHost": "quack.example.com"])
+    ])
+    func placeholderHostIsNotLoopback(typeId: String, fields: [String: String]) async throws {
+        let connection = DatabaseConnection(
+            name: "", host: "localhost", port: 0, database: "", username: "",
+            type: DatabaseType(rawValue: typeId), additionalFields: fields
+        )
+        let store = try makeStore()
+        let prompt = SpyPrompt(decision: .alwaysAllow)
+        let gate = ExternalConnectionGate(trustStore: store, prompt: prompt)
+
+        #expect(await gate.authorize(connection, isSaved: true, scopeName: nil))
+        #expect(prompt.offeredAlwaysAllow == false)
+        #expect(store.entries().isEmpty)
     }
 }

@@ -1,6 +1,6 @@
 # 0001: One shared Rust core, a native UI per platform
 
-- **Status**: Accepted; SSH on Windows amended by [0009](0009-in-process-ssh-on-windows.md)
+- **Status**: Accepted; SSH on Windows amended by [0009](0009-in-process-ssh-on-windows.md), the SQLite each platform links by [0150](0150-linux-and-windows-link-sqlcipher.md)
 - **Date**: 2026-11-02
 
 ## Context

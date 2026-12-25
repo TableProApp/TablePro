@@ -89,19 +89,11 @@ internal struct ResultsJsonView: View {
 
     // Deleted rows are left out of the document, so the count names them or they read as silently missing.
     private var rowCountText: String {
-        let rowCount = tableRows.count
-        if heldBackDeletionCount > 0 {
-            return String(
-                format: String(localized: "%1$d of %2$d rows, %3$d marked for deletion"),
-                resolvedRowCount,
-                rowCount,
-                heldBackDeletionCount
-            )
-        }
-        if resolvedRowCount == rowCount {
-            return String(format: String(localized: "%d rows"), rowCount)
-        }
-        return String(format: String(localized: "%d of %d rows"), resolvedRowCount, rowCount)
+        ItemCountPhrase.shownRows(
+            resolvedRowCount,
+            of: tableRows.count,
+            markedForDeletion: heldBackDeletionCount
+        )
     }
 
     var body: some View {

@@ -162,6 +162,12 @@ struct QueryHistoryEntryTests {
         #expect(entry.formattedRowCount == "–")
     }
 
+    @Test("one row reads in the singular")
+    func rowCountInflects() {
+        #expect(makeEntry(query: "SELECT 1", rowCount: 1).formattedRowCount == "1 row")
+        #expect(makeEntry(query: "SELECT 1", rowCount: 2).formattedRowCount == "2 rows")
+    }
+
     @Test("an unmeasured duration is reported as unmeasured, not as zero")
     func zeroDurationIsUnmeasured() {
         #expect(makeEntry(query: "SELECT 1", executionTime: 0).hasMeasuredDuration == false)

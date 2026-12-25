@@ -131,6 +131,11 @@ internal enum WelcomeMenuSpec {
         return multipleConnectionSections(context)
     }
 
+    // The toolbar's Actions menu. Clear Recent belongs to the Recent header, which refuses selection.
+    internal static func actionSections(for context: WelcomeMenuContext, showsRecent: Bool) -> [WelcomeMenuSection] {
+        sections(for: context) + (showsRecent ? [WelcomeMenuSection([.command(Titles.clearRecent, .clearRecent)])] : [])
+    }
+
     // MARK: - Background
 
     private static func backgroundSections() -> [WelcomeMenuSection] {

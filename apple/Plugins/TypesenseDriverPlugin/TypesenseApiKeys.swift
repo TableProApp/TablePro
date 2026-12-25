@@ -48,6 +48,8 @@ enum TypesenseApiKeys {
         ("aliases:*", "All alias actions", "Aliases"),
         ("synonyms:*", "All synonym actions", "Synonyms"),
         ("overrides:*", "All override actions", "Curation"),
+        ("presets:*", "All preset actions", "Presets"),
+        ("stopwords:*", "All stopword actions", "Stopwords"),
         ("keys:*", "All key actions", "Keys"),
         ("metrics.json:list", "Read metrics", "Operations"),
         ("stats.json:list", "Read stats", "Operations"),

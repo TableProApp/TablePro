@@ -28,6 +28,37 @@ struct WorkspaceRailControllerTests {
         #expect(clip.bounds.origin.y == away)
     }
 
+    @Test("Under Reduce Motion tiles settle after a scroll in one step, with nothing in between")
+    func reducedMotionSettlesAtOnce() async throws {
+        let entries = (0..<30).map { entry(name: "connection \($0)") }
+        let host = StubRailHost(selectedConnectionId: entries[0].workspace.connectionId)
+        let stage = try RailStage(entries: entries, host: host, width: WorkspaceRailMetrics.medium.minimumWidth)
+        defer { stage.tearDown() }
+        stage.rail.reducesMotion = { true }
+        try #require(stage.rail.presentation == .tiles)
+        let outline = try #require(stage.scrollView.documentView as? WorkspaceRailOutlineView)
+        let clip = stage.scrollView.contentView
+
+        // Not the middle of the row: a 1x screen rounds a half point, and the row's two edges are equally near there.
+        let row = outline.rect(ofRow: 5)
+        let away = (row.minY + row.height / 4).rounded()
+        let settled = outline.scrollGeometry(viewportHeight: clip.bounds.height)
+            .settledOrigin(proposed: away, selectedRow: outline.selectedRow >= 0 ? outline.selectedRow : nil)
+        try #require(abs(settled - away) > 5)
+
+        var origins: [CGFloat] = []
+        let observer = NotificationCenter.default.publisher(for: NSView.boundsDidChangeNotification, object: clip)
+            .sink { _ in
+                MainActor.assumeIsolated { origins.append(clip.bounds.origin.y) }
+            }
+        defer { observer.cancel() }
+        clip.scroll(to: NSPoint(x: 0, y: away))
+
+        try await waitUntil { abs(clip.bounds.origin.y - settled) <= 0.5 }
+        let between = (min(away, settled) + 0.5)..<(max(away, settled) - 0.5)
+        #expect(!origins.contains { between.contains($0) }, "\(origins)")
+    }
+
     @Test("Escape during a drag marks it canceled, and reading the mark stops the watch")
     func escapeDuringADragCancelsIt() {
         let rail = WorkspaceRailViewController(entries: { [] })
@@ -84,18 +115,19 @@ private final class RailStage {
     private(set) var reloads = 0
     private let host: StubRailHost
 
-    init(entries: [WorkspaceRailEntry], host: StubRailHost) throws {
+    init(entries: [WorkspaceRailEntry], host: StubRailHost, width: CGFloat = WorkspaceRailMetrics.defaultWidth) throws {
         self.host = host
         rail = WorkspaceRailViewController(entries: { entries })
         rail.host = host
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: WorkspaceRailMetrics.defaultWidth, height: 300),
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 300),
             styleMask: [.titled],
             backing: .buffered,
             defer: false
         )
         window.isReleasedWhenClosed = false
         window.contentViewController = rail
+        window.setContentSize(NSSize(width: width, height: 300))
         window.orderFront(nil)
         window.layoutIfNeeded()
         scrollView = try #require(rail.view.firstDescendant(of: NSScrollView.self))

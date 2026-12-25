@@ -7,7 +7,8 @@ use tablepro_session::SessionKey;
 use uuid::Uuid;
 
 use super::super::object_key::ObjectKey;
-use super::super::sidebar_menu::{GROUP, object_menu, schema_menu};
+use super::super::object_target::ObjectTarget;
+use super::super::sidebar_menu::{GROUP, SchemaDrop, object_menu, schema_menu};
 use super::super::sidebar_object::SidebarObject;
 use super::super::tree_menu::{InWindow, session_section};
 use super::super::tree_node::{NodeKind, TreeNode};
@@ -58,12 +59,18 @@ impl TreeInner {
         let view = key.and_then(|key| self.view_of(&key));
         if let Some(object) = item.downcast_ref::<SidebarObject>() {
             let view = view?;
+            let target = object.target();
+            let pending = match &target {
+                ObjectTarget::Rows(table) => view.pending_for(table),
+                ObjectTarget::Definition(_) => None,
+            };
             self.popover.insert_action_group(GROUP, Some(view.actions()));
             return Some(object_menu(
-                &ObjectKey(object.target()),
+                &ObjectKey(target),
                 object.kind(),
                 view.affordances(),
                 view.holds(),
+                pending,
             ));
         }
         let node = item.downcast_ref::<TreeNode>()?;
@@ -73,7 +80,12 @@ impl TreeInner {
                 self.popover.insert_action_group(GROUP, Some(view.actions()));
                 let schema = node.schema_name();
                 let droppable = schema.as_deref().is_some_and(|schema| view.droppable(schema));
-                schema_menu(schema.as_deref(), droppable, view.affordances(), view.holds())
+                let offer = match schema.as_deref() {
+                    Some(schema) if droppable && view.schema_waits(schema) => SchemaDrop::Waits,
+                    Some(_) if droppable => SchemaDrop::Offered,
+                    _ => SchemaDrop::Refused,
+                };
+                schema_menu(schema.as_deref(), offer, view.affordances(), view.holds())
             }
             NodeKind::Connection => self.connection_menu(node),
             NodeKind::Group => self.group_menu(node),
@@ -134,17 +146,22 @@ impl TreeInner {
             .map(|branch| (branch.view.affordances(), Some(Rc::clone(&branch.client))))
             .unwrap_or_default();
         let client = client.filter(|_| state == InWindow::Open).and_then(|client| client());
-        let lead = session_section(&key, state, affordances, client);
+        let (lead, danger) = session_section(&key, state, affordances, client);
         let saved = match &key {
             SessionKey::Saved(id) => self.saved.get(*id),
             SessionKey::SavedIn { .. } | SessionKey::File(_) => None,
         };
         let Some(saved) = saved else {
-            if lead.n_items() == 0 {
+            if lead.n_items() == 0 && danger.n_items() == 0 {
                 return None;
             }
             let menu = gio::Menu::new();
-            menu.append_section(None, &lead);
+            if lead.n_items() > 0 {
+                menu.append_section(None, &lead);
+            }
+            if danger.n_items() > 0 {
+                menu.append_section(None, &danger);
+            }
             return Some(menu);
         };
         let tags = self.saved.tags();
@@ -158,8 +175,10 @@ impl TreeInner {
             move || list.outline(),
             &tags,
         );
+        let extra_danger = (danger.n_items() > 0).then_some(&danger);
         Some(crate::ui::picker::connection_menu_with(
             &lead,
+            extra_danger,
             saved.id,
             section,
             &self.saved.outline(),

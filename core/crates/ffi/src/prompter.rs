@@ -27,6 +27,11 @@ pub enum PromptPurposeTag {
     DatabasePassword {
         reason: PromptReasonTag,
     },
+    // An encrypted database file's key, which is kept as the connection's password.
+    FileKey {
+        path: String,
+        reason: PromptReasonTag,
+    },
     SshPassword {
         reason: PromptReasonTag,
     },
@@ -141,6 +146,10 @@ impl From<PromptPurpose> for PromptPurposeTag {
     fn from(purpose: PromptPurpose) -> Self {
         match purpose {
             PromptPurpose::DatabasePassword { reason } => Self::DatabasePassword { reason: reason.into() },
+            PromptPurpose::FileKey { path, reason } => Self::FileKey {
+                path: path.display().to_string(),
+                reason: reason.into(),
+            },
             PromptPurpose::SshPassword { reason } => Self::SshPassword { reason: reason.into() },
             PromptPurpose::SshPassphrase { path, reason } => Self::SshPassphrase {
                 path: path.display().to_string(),

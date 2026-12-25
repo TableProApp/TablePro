@@ -20,20 +20,10 @@ internal struct SyncApprovalReviewSheet: View {
     var body: some View {
         let items = SyncApprovalPresentation.items(model.records, lookup: lookup)
 
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Changes Waiting for Your Approval")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Text(SyncApprovalPresentation.intro)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("sync-approvals-intro")
-            }
-            .padding(20)
-
-            Divider()
-
+        DialogScaffold(
+            String(localized: "Changes Waiting for Your Approval"),
+            lead: SyncApprovalPresentation.intro
+        ) {
             List {
                 if !items.isEmpty {
                     Section(String(localized: "Team Library")) {
@@ -41,36 +31,34 @@ internal struct SyncApprovalReviewSheet: View {
                     }
                 }
             }
-            .listStyle(.inset)
+            .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .accessibilityLabel(String(localized: "Changes"))
             .overlay {
                 if items.isEmpty {
                     emptyState
                 }
             }
-
-            Divider()
-
-            DialogFooter {
-                footerStatus
-            } actions: {
-                // Not the default button: Return never approves everything. The records are the ones on screen.
-                let shown = items.map(\.record)
-                Button(String(localized: "Approve All")) {
-                    Task { await model.approveAll(shown) }
-                }
-                .disabled(items.isEmpty || model.isDeciding)
-                .accessibilityHint(Text("Applies every change listed on this Mac"))
-                .accessibilityIdentifier("sync-approvals-approve-all")
-
-                Button(String(localized: "Done")) {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("sync-approvals-done")
+        } auxiliary: {
+            footerStatus
+        } actions: {
+            // Not the default button: Return never approves everything. The records are the ones on screen.
+            let shown = items.map(\.record)
+            Button(String(localized: "Approve All")) {
+                Task { await model.approveAll(shown) }
             }
-            .padding(16)
+            .secondaryActionStyle()
+            .disabled(items.isEmpty || model.isDeciding)
+            .accessibilityHint(Text("Applies every change listed on this Mac"))
+            .accessibilityIdentifier("sync-approvals-approve-all")
+
+            Button(String(localized: "Done")) {
+                dismiss()
+            }
+            .keyboardShortcut(.cancelAction)
+            .secondaryActionStyle()
+            .accessibilityIdentifier("sync-approvals-done")
         }
-        .frame(minWidth: 560, idealWidth: 640, minHeight: 420, idealHeight: 560)
+        .fittedSheet(minWidth: 560, idealWidth: 640, minHeight: 420, idealHeight: 560)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sync-approvals-sheet")
         .task { await model.refresh() }
@@ -117,7 +105,7 @@ internal struct SyncApprovalReviewSheet: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("sync-approvals-read-failed")
         } else if !model.hasRead {
-            ProgressView(String(localized: "Loading…"))
+            ProgressView(String(localized: "Loading changes…"))
                 .controlSize(.small)
                 .accessibilityIdentifier("sync-approvals-loading")
         } else {

@@ -25,7 +25,7 @@ struct SafeModeMenuDelegateTests {
     }
 
     private static func switchItem(in menu: NSMenu) -> NSMenuItem? {
-        menu.items.first { $0.title == SafeModeMenuDelegate.everyStatementTitle }
+        menu.items.first { $0.title == SafeModeLevel.everyStatementTitle }
     }
 
     @Test("The menu lists the picker's four choices, then the every-statement switch")
@@ -35,7 +35,7 @@ struct SafeModeMenuDelegateTests {
         #expect(Self.tileItems(in: menu).map { $0.title } == SafeModeTile.allCases.map { $0.title(proof: Self.touchID) })
         #expect(menu.items.count == SafeModeTile.allCases.count + 2)
         #expect(menu.items[SafeModeTile.allCases.count].isSeparatorItem)
-        #expect(menu.items.last?.title == SafeModeMenuDelegate.everyStatementTitle)
+        #expect(menu.items.last?.title == SafeModeLevel.everyStatementTitle)
     }
 
     @Test("Under a floor the menu offers only the choices the floor allows")

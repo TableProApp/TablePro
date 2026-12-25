@@ -59,6 +59,12 @@ public sealed record DatabaseEngine(
 
     // Whether a connection carries the choice to let its SQL reach files outside the database.
     public bool OffersFileAccess { get; init; }
+
+    // Whether a key, held as the connection's password, opens and makes encrypted files.
+    public bool OpensEncryptedFiles { get; init; }
+
+    // Whether a connect is refused until a database is named.
+    public bool DatabaseRequired { get; init; }
 }
 
 public sealed record SchemaEntry(string Name, bool IsDefault, bool IsSystem);

@@ -14,6 +14,12 @@ extension MainContentCoordinator {
         return TerminalSessions.shared.session(forTab: tab.id)
     }
 
+    // The folder or the shell a local shell's tab is in, for the window's subtitle: it has nothing to do with the
+    // connection's database.
+    var selectedTerminalPlace: String? {
+        selectedTerminalSession?.place
+    }
+
     // The client the menu offers, read with no I/O so a validation can ask: the first one whose plan takes the
     // connection's target, as the core's own offer filters them. Nil when none does or none exists. `database` is the
     // one the client opens, the window's own when nil.
@@ -94,40 +100,86 @@ extension MainContentCoordinator {
             return
         }
         let offered = terminalClientOffer(database: database)
-        guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId) else { return }
+        let request = TerminalOpening.Request.client(database: database, script: script)
+        guard !showsTerminalOpening(for: request) else { return }
+        let tabId = UUID()
+        let opening = terminalOpening(request, title: TerminalOpening.title(for: offered), tabId: tabId)
+        guard let ticket = TerminalSessions.shared.beginLaunch(
+            owner: instanceId, connectionId: connectionId, tabId: tabId, opening: opening
+        ) else { return }
+        tabManager.addTerminalTab(id: tabId, title: offered?.name ?? String(localized: "Terminal"))
         launchTerminalClient(session: session, ticket: ticket, client: offered, database: database, script: script, retry: { [weak self] in
             self?.openTerminalClient(database: requested, script: script)
         }) { [weak self] launch in
             guard let self else { return false }
-            self.addTerminalTab(TerminalTabSession(
-                tabId: UUID(),
+            return self.showTerminal(TerminalTabSession(
+                tabId: tabId,
                 kind: .client(launch.client, connectionId: self.connectionId, database: database, script: script),
                 core: launch.session,
                 wake: launch.wake,
                 trustAnchors: launch.trustAnchors,
                 relayed: launch.relayed
             ))
-            return true
         }
     }
 
     func openSSHShell() {
-        guard isTerminalAvailable,
-              let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId, isSSHShell: true)
-        else { return }
+        guard isTerminalAvailable, !showsTerminalOpening(for: .sshShell) else { return }
+        let tabId = UUID()
+        let opening = terminalOpening(.sshShell, title: TerminalOpening.sshShellTitle, tabId: tabId)
+        guard let ticket = TerminalSessions.shared.beginLaunch(
+            owner: instanceId, connectionId: connectionId, tabId: tabId, isSSHShell: true, opening: opening
+        ) else { return }
+        tabManager.addTerminalTab(id: tabId, title: sshShellServer ?? String(localized: "SSH Shell"))
         launchSSHShell(ticket: ticket, retry: { [weak self] in
             self?.openSSHShell()
         }) { [weak self] launch in
             guard let self else { return false }
-            self.addTerminalTab(TerminalTabSession(
-                tabId: UUID(),
+            return self.showTerminal(TerminalTabSession(
+                tabId: tabId,
                 kind: .sshShell(connectionId: self.connectionId, server: launch.server),
                 core: launch.session,
                 wake: launch.wake,
                 connectionLost: launch.connectionLost
             ))
-            return true
         }
+    }
+
+    // Asking again for a program still starting shows its tab rather than start a second one.
+    private func showsTerminalOpening(for request: TerminalOpening.Request) -> Bool {
+        guard let tabId = TerminalSessions.shared.openingTab(owner: instanceId, for: request),
+              tabManager.tabs.contains(where: { $0.id == tabId })
+        else { return false }
+        tabManager.selectedTabId = tabId
+        return true
+    }
+
+    // The tab a launch opened goes with it when no program came: failed, cancelled, or its connection closed. The user
+    // is back on the tab they asked from, unless they moved on since.
+    func terminalOpening(
+        _ request: TerminalOpening.Request, title: String, tabId: UUID
+    ) -> TerminalOpening {
+        let askedFrom = tabManager.selectedTabId
+        return TerminalOpening(request: request, title: title) { [weak self] in
+            guard let self, !self.isTearingDown, TerminalSessions.shared.session(forTab: tabId) == nil else { return }
+            if self.tabManager.selectedTabId == tabId, let askedFrom,
+               self.tabManager.visibleTabs.contains(where: { $0.id == askedFrom }) {
+                self.tabManager.selectedTabId = askedFrom
+            }
+            self.tabManager.closeTab(id: tabId)
+        }
+    }
+
+    // A Reopen keeps the ended program's output on screen while the next one starts.
+    private func beginReopen(_ session: TerminalTabSession, title: String, isSSHShell: Bool = false) -> UUID? {
+        let opening = TerminalOpening(title: title) { [weak session] in
+            session?.opening = nil
+        }
+        guard let ticket = TerminalSessions.shared.beginLaunch(
+            owner: instanceId, connectionId: connectionId, tabId: session.tabId, isSSHShell: isSSHShell, opening: opening
+        ) else { return nil }
+        session.opening = opening
+        return ticket
     }
 
     // The same program again in the same tab, its checks and Safe Mode included.
@@ -170,8 +222,7 @@ extension MainContentCoordinator {
                 })
                 return
             }
-            guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId, tabId: tabId)
-            else { return }
+            guard let ticket = beginReopen(tabSession, title: TerminalOpening.title(for: client)) else { return }
             launchTerminalClient(
                 session: session, ticket: ticket, client: client, only: client, database: database, script: script,
                 retry: { [weak self] in
@@ -188,9 +239,7 @@ extension MainContentCoordinator {
                 return true
             }
         case .sshShell:
-            guard let ticket = TerminalSessions.shared.beginLaunch(
-                owner: instanceId, connectionId: connectionId, tabId: tabId, isSSHShell: true
-            ) else { return }
+            guard let ticket = beginReopen(tabSession, title: TerminalOpening.sshShellTitle, isSSHShell: true) else { return }
             let connectionId = connectionId
             launchSSHShell(ticket: ticket, retry: { [weak self] in
                 self?.reopenTerminal(tabId: tabId)
@@ -289,13 +338,7 @@ extension MainContentCoordinator {
     }
 
     private func terminalLaunchGeometry() -> (TerminalSize, NSAppearance) {
-        let window = contentWindow
-        let size = TerminalLaunch.size(fitting: window?.contentLayoutRect.size, scale: window?.backingScaleFactor ?? 2)
-        return (size, window?.effectiveAppearance ?? NSApp.effectiveAppearance)
-    }
-
-    func clearSelectedTerminal() {
-        selectedTerminalSession?.core.clear()
+        TerminalLaunch.geometry(in: contentWindow)
     }
 
     // Not a user close: nothing goes to Reopen Closed Tab and the saved tab set is left alone.
@@ -307,13 +350,27 @@ extension MainContentCoordinator {
         }
     }
 
-    private func addTerminalTab(_ session: TerminalTabSession) {
-        TerminalSessions.shared.register(session)
+    // In a new tab, for a program that started with none.
+    func addTerminalTab(_ session: TerminalTabSession) {
         tabManager.addTerminalTab(id: session.tabId, title: session.title)
+        showTerminal(session)
+    }
+
+    // In its tab, which said the program was starting until now. False when that tab is gone.
+    @discardableResult
+    private func showTerminal(_ session: TerminalTabSession) -> Bool {
         let tabId = session.tabId
+        guard tabManager.tabs.contains(where: { $0.id == tabId }) else { return false }
+        TerminalSessions.shared.register(session)
         session.onTitleChange = { [weak self] title in
             self?.tabManager.setTerminalTitle(title, forTab: tabId)
         }
+        session.onPlaceChange = { [weak self] in
+            self?.splitViewController?.applyWindowTitle()
+        }
+        tabManager.setTerminalTitle(session.title, forTab: tabId)
+        tabManager.markTabRenamed(tabId)
+        return true
     }
 
     // Try Again runs what failed: a Reopen retries in its own tab, a new open opens anew.

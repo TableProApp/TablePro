@@ -197,7 +197,7 @@ private struct SymbolPickerCell<Glyph: View>: View {
         Button(action: action) {
             glyph()
                 .symbolRenderingMode(.hierarchical)
-                .font(.system(size: 17))
+                .font(.title2)
                 .foregroundStyle(isHighlighted ? Color(nsColor: .alternateSelectedControlTextColor) : Color.primary)
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())

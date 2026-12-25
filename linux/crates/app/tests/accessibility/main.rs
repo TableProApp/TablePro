@@ -142,7 +142,7 @@ fn setup_guide() -> Result<Vec<Finding>, String> {
     Ok(findings)
 }
 
-// The empty library the guide leaves after Skip, with its Add Connection and Set Up… buttons.
+// The empty library the guide leaves after Skip, with its New Connection and Setup Guide buttons.
 fn empty_library() -> Result<Vec<Finding>, String> {
     let world = World::start_empty("EmptyLibrary", fake_driver(), FakeConnector::new([]))?;
     let window = world.open(WindowLaunch::Picker)?;
@@ -344,7 +344,7 @@ fn open_structure(window: &adw::ApplicationWindow) -> Result<(), String> {
     })
 }
 
-/// The table tab's filter strip, open on its rule editor with one rule.
+/// The table tab's filter strip, open with one rule and its SQL field.
 fn open_filter_strip(window: &adw::ApplicationWindow) -> Result<(), String> {
     let tab = widgets_of(window.upcast_ref(), "TableProBrowseTab")
         .pop()
@@ -355,12 +355,12 @@ fn open_filter_strip(window: &adw::ApplicationWindow) -> Result<(), String> {
     strip
         .activate_action("filter.add-rule", None)
         .map_err(|error| format!("filter.add-rule: {error}"))?;
-    for expander in descendants(&strip)
+    let mode = descendants(&strip)
         .into_iter()
-        .filter_map(|widget| widget.downcast::<gtk4::Expander>().ok())
-    {
-        expander.set_expanded(true);
-    }
+        .filter_map(|widget| widget.downcast::<adw::ToggleGroup>().ok())
+        .find(|group| group.toggle_by_name("typed").is_some())
+        .ok_or("no switch to SQL")?;
+    mode.set_active_name(Some("typed"));
     wait_until("the filter rule", || {
         !widgets_of(&strip, "TableProFilterRuleRow").is_empty()
     })
@@ -388,8 +388,9 @@ fn open_cell_editor(window: &adw::ApplicationWindow) -> Result<(), String> {
     })
 }
 
-/// The dialog for a new connection, on a server engine and then on a
-/// file engine, with every section expanded.
+/// The dialog for a new connection: its engine page, then the form and
+/// the pages it opens, on a server engine and on a file engine, with
+/// every section expanded and each page audited while it is the one shown.
 fn connect_dialog() -> Result<Vec<Finding>, String> {
     let mut drivers = DriverRegistry::new();
     let engines: [Arc<dyn DatabaseDriver>; 2] = [
@@ -411,12 +412,23 @@ fn connect_dialog() -> Result<Vec<Finding>, String> {
     })?;
     let dialog = shown.ok_or("no dialog")?;
 
-    let mut findings = Vec::new();
-    for engine in ["PostgreSQL", "SQLite"] {
-        choose_driver(&dialog, engine)?;
+    let navigation = descendants(dialog.upcast_ref())
+        .into_iter()
+        .find_map(|widget| widget.downcast::<adw::NavigationView>().ok())
+        .ok_or("the dialog has no navigation view")?;
+    let mut findings = audit(&dialog);
+    for (engine, pages) in [
+        ("PostgreSQL", &["form", "network", "safety", "advanced"][..]),
+        ("SQLite", &["form", "safety", "advanced"][..]),
+    ] {
+        navigation.replace_with_tags(&["engine"]);
+        choose_engine(&dialog, engine)?;
         expand_all(dialog.upcast_ref());
-        drain_main_context();
-        merge(&mut findings, audit(&dialog));
+        for &page in pages {
+            navigation.replace_with_tags(&["engine", page]);
+            drain_main_context();
+            merge(&mut findings, audit(&dialog));
+        }
     }
     Ok(findings)
 }
@@ -585,21 +597,19 @@ fn is_named_list_row(widget: &gtk4::Widget, title: &str) -> bool {
         && shows_text(widget, title)
 }
 
-fn choose_driver(dialog: &adw::Dialog, engine: &str) -> Result<(), String> {
+fn choose_engine(dialog: &adw::Dialog, engine: &str) -> Result<(), String> {
     let row = descendants(dialog.upcast_ref())
         .into_iter()
-        .filter_map(|widget| widget.downcast::<adw::ComboRow>().ok())
-        .find(|row| row.title() == "Driver")
-        .ok_or("the dialog has no Driver row")?;
-    let names = row
-        .model()
-        .and_downcast::<gtk4::StringList>()
-        .ok_or("the Driver row lists no names")?;
-    let position = (0..names.n_items())
-        .find(|position| names.string(*position).as_deref() == Some(engine))
-        .ok_or_else(|| format!("the Driver row does not offer {engine}"))?;
-    row.set_selected(position);
-    Ok(())
+        .filter_map(|widget| widget.downcast::<adw::ActionRow>().ok())
+        .find(|row| row.title() == engine)
+        .ok_or_else(|| format!("the dialog does not offer {engine}"))?;
+    ActionRowExt::activate(&row);
+    wait_until("the form", || {
+        descendants(dialog.upcast_ref())
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<adw::NavigationView>().ok())
+            .any(|navigation| navigation.visible_page_tag().as_deref() == Some("form"))
+    })
 }
 
 /// Open every expander row, as a user would to see what it holds.

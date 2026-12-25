@@ -147,6 +147,26 @@ final class CompareSyncSetupRestoreTests: XCTestCase {
         )
     }
 
+    func testDeletingASavedComparisonCanBeUndoneAndRedone() {
+        let session = makeSession()
+        let undoManager = UndoManager()
+        let saved = profile(name: "Nightly")
+        storage.save(saved)
+        storage.save(profile(name: "Weekly"))
+
+        session.deleteProfile(saved, undoManager: undoManager)
+        XCTAssertEqual(session.savedProfiles.map(\.name), ["Weekly"])
+        XCTAssertEqual(undoManager.undoActionName, "Delete Saved Comparison")
+
+        undoManager.undo()
+        XCTAssertEqual(session.savedProfiles.map(\.name), ["Nightly", "Weekly"])
+        XCTAssertEqual(session.savedProfiles.first, saved, "the comparison comes back as it was saved")
+        XCTAssertEqual(undoManager.redoActionName, "Delete Saved Comparison")
+
+        undoManager.redo()
+        XCTAssertEqual(session.savedProfiles.map(\.name), ["Weekly"])
+    }
+
     func testLoadingASavedComparisonSetsBothEndpoints() {
         let session = makeSession()
 
@@ -165,6 +185,7 @@ final class CompareSyncSetupRestoreTests: XCTestCase {
         session.apply(profile(name: "Nightly", target: UUID()))
 
         XCTAssertNil(session.target, "a target that cannot be resolved is not silently left behind")
+        XCTAssertEqual(session.missingEndpointSide, .target, "the notice offers the side that is missing")
         XCTAssertEqual(session.setupErrorMessage, "Nightly names a connection that no longer exists.")
     }
 

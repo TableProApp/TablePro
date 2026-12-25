@@ -408,6 +408,8 @@ fn file_path(error: &DriverError) -> Option<&Path> {
         | DriverError::FileAccessDenied { path }
         | DriverError::FileExists { path }
         | DriverError::NotADatabase { path }
+        | DriverError::FileKeyRequired { path }
+        | DriverError::FileKeyRefused { path }
         | DriverError::FileIo { path, .. }
         | DriverError::FileAccessOff { path: Some(path) } => Some(path),
         _ => None,

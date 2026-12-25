@@ -11,7 +11,7 @@ Export results wrote CSV with the core's defaults, since the FFI's `export_rows`
 
 `export_rows` and `export_table` take an optional `CsvExportOptions` after the format. Its fields and enums mirror the core's `CsvOptions`, with `CsvExportOptions.Default` delegating to the core's defaults. C# callers pass `null` for every other format.
 
-The export dialog shows a CSV Options group only while CSV is the chosen format, with the four switches, four combo boxes and Reset to Defaults as Linux shows them. It starts from `Workbench.Settings` and saves each change to `settings.json`, as Linux saves each to GSettings, so the next export starts as the last ended.
+The export dialog shows a CSV options group only while CSV is the chosen format, with the four on/off options, four combo boxes and Reset to defaults that Linux shows. The four are check boxes, as in Dump and Import, since they apply when Export is pressed. It starts from `Workbench.Settings` and saves each change to `settings.json`, as Linux saves each to GSettings, so the next export starts as the last ended.
 
 The seven options that shape data (`csvDelimiter`, `csvQuote`, `csvLineBreak`, `csvDecimal`, `csvNullToEmpty`, `csvLineBreakToSpace`, `csvHeaderRow`) sync in a new `export` category. `csvSanitizeFormulas` stays on this PC, since an importer reads its prefix as part of the value (core ADR 0091). This amends 0007's consequence that there are no CSV options and 0043's category count.
 

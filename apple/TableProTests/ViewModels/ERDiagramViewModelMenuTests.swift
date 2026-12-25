@@ -92,6 +92,34 @@ struct ERDiagramViewModelMenuTests {
         #expect(viewModel.referenceableTables == ["table_0"])
     }
 
+    @Test("The options menu holds what a right-click on the selected table or key offers, and nothing with none")
+    func optionsFollowTheSelection() async throws {
+        let fixture = ERDiagramLoadFixture(
+            tableCount: 2,
+            columnsPerTable: 2,
+            foreignKeys: ["table_1": [
+                ForeignKeyInfo(name: "fk", column: "column_1", referencedTable: "table_0", referencedColumn: "column_0")
+            ]]
+        )
+        defer { fixture.tearDown() }
+        let viewModel = fixture.viewModel
+        await viewModel.loadDiagram()
+        viewModel.selectNode(nil)
+        #expect(viewModel.selectionMenuSections.isEmpty)
+
+        let first = try #require(viewModel.graph.nodeId(of: "table_0"))
+        let second = try #require(viewModel.graph.nodeId(of: "table_1"))
+        viewModel.selectNode(first)
+        #expect(viewModel.selectionMenuSections == viewModel.menuSections(for: .table("table_0")))
+
+        viewModel.toggleSelection(second)
+        #expect(viewModel.selectionMenuSections.isEmpty, "no command says which of two tables it means")
+
+        let edge = try #require(viewModel.graph.edges.first)
+        viewModel.selectEdge(edge.id)
+        #expect(viewModel.selectionMenuSections == viewModel.menuSections(for: .edge(edge.id)))
+    }
+
     @Test("The canvas offers Refresh, and New Table only where a table can be created")
     func canvasMenu() {
         let sections = viewModel(.postgresql).menuSections(for: .canvas(CGPoint(x: 10, y: 20)))

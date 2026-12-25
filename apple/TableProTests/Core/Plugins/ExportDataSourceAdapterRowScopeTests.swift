@@ -88,6 +88,28 @@ struct ExportDataSourceAdapterRowScopeTests {
         #expect(recorder.sentStatements.first?.contains("ONLY") == false)
     }
 
+    @Test("What a format adds is read after the object's own columns, whole or narrowed, and nothing is added unasked")
+    func addedSelectItemsFollowTheColumns() async throws {
+        let recorder = RowScopeRecordingDriver()
+        let source = adapter(for: .mssql, over: recorder)
+        var whole = PluginExportTable(name: "users", databaseName: "", tableType: "table", schema: nil, kind: .table)
+        for try await _ in source.streamRows(for: whole) {}
+        whole.addedSelectItems = ["1 AS a", "2 AS b"]
+        for try await _ in source.streamRows(for: whole) {}
+        var narrowed = PluginExportTable(
+            name: "users", databaseName: "", tableType: "table", schema: nil, kind: .table,
+            rowScope: PluginExportRowScope(filter: "id > 3", columns: ["id"])
+        )
+        narrowed.addedSelectItems = ["1 AS a"]
+        for try await _ in source.streamRows(for: narrowed) {}
+
+        let sent = recorder.sentStatements
+        #expect(sent.count == 3)
+        #expect(sent.first?.hasPrefix("SELECT * FROM ") == true)
+        #expect(sent.dropFirst().first?.hasPrefix("SELECT *, 1 AS a, 2 AS b FROM ") == true)
+        #expect(sent.last?.contains(", 1 AS a FROM ") == true)
+    }
+
     @Test("A row scope on a SQL engine is sent as one limited statement")
     func sqlEngineAppliesTheScope() async throws {
         let recorder = RowScopeRecordingDriver()

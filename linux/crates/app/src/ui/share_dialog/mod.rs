@@ -91,9 +91,10 @@ impl ShareDialog {
     }
 
     fn build_chrome(&self) -> Chrome {
-        let cancel = gtk::Button::with_label(&gettext("Cancel"));
+        let cancel = gtk::Button::with_mnemonic(&gettext("_Cancel"));
         let create = gtk::Button::builder()
-            .label(gettext("Create Link"))
+            .label(gettext("C_reate Link"))
+            .use_underline(true)
             .css_classes(["suggested-action"])
             .build();
         let header = adw::HeaderBar::new();
@@ -332,7 +333,7 @@ impl ShareDialog {
             chrome.cancel.set_sensitive(!busy);
             match busy {
                 true => chrome.create.set_child(Some(&adw::Spinner::new())),
-                false => chrome.create.set_label(&gettext("Create Link")),
+                false => chrome.create.set_label(&gettext("C_reate Link")),
             }
         }
         if let Some(form) = imp.form.borrow().as_ref() {

@@ -2,7 +2,7 @@
 
 The Windows app is C# on .NET 10 with WinUI 3, on the shared core in `core/`. It runs on Windows 10 1809 and later, on x64 and Arm.
 
-Use the control WinUI already has, the way the Fluent guidance describes it. Only the SQL editor, the data grid and the terminal are our own, because WinUI has nothing that fits (`docs/decisions/0002-sql-editor-control.md`, `0003-data-grid-control.md`, `0048-terminal-tabs.md`).
+Use the control WinUI already has, the way the Fluent guidance describes it. Only the SQL editor, the data grid and the terminal are our own, because WinUI has nothing that fits (`docs/decisions/0002-sql-editor-control.md`, `0003-data-grid-control.md`, `0048-terminal-tabs.md`). How screens are built: `.claude/rules/design-windows.md`.
 
 Drivers, sessions, results and errors belong in the core. This folder only shows them. If the core can't do something you need, add it there, with a Rust test.
 
@@ -50,6 +50,6 @@ These come on top of the list in the root `AGENTS.md`.
 
 - **Tests** use the real core and a real database file. A change in the core gets a Rust test there.
 - **Changelog** fragments go in `windows/changelog.d/`.
-- **Strings** are in `src/TablePro.App/Strings/en-US/Resources.resw`. Read them with `x:Uid` in XAML, `Strings.Get`, `Format` or `Plural` in the app, and `HostStrings` in a control. A count always uses `Plural`.
+- **Strings** are in `src/TablePro.App/Strings/en-US/Resources.resw`. Read them with `x:Uid` in XAML, `Strings.Get`, `Format` or `Plural` in the app, and `HostStrings` in a control. A count always uses `Plural`. How they're worded: `docs/wording.md`.
 - **Style** comes from `.editorconfig`, and a warning fails the build. A comment is one `//` line that says why.
 - **Scope** is `windows`, or `windows-<area>`.

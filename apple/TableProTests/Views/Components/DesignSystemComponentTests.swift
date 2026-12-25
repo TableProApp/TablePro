@@ -122,16 +122,16 @@ struct NoticeBarContentTests {
         #expect(info.accessibilityLabel == "Read only")
     }
 
-    @Test("An empty detail is dropped and at most two actions are kept")
+    @Test("An empty detail is dropped and at most three actions are kept")
     func detailAndActionsAreTrimmed() {
         let content = NoticeBarContent(
             severity: .warning,
             message: "Unsaved",
             detail: "",
-            actions: [PaneAction("One") {}, PaneAction("Two") {}, PaneAction("Three") {}]
+            actions: [PaneAction("One") {}, PaneAction("Two") {}, PaneAction("Three") {}, PaneAction("Four") {}]
         )
         #expect(content.detail == nil)
-        #expect(content.actions.map { $0.title } == ["One", "Two"])
+        #expect(content.actions.map { $0.title } == ["One", "Two", "Three"])
     }
 }
 

@@ -66,18 +66,6 @@ enum FilterControlMetrics {
     }
 }
 
-extension View {
-    // Lets a pop-up fill the width its row reserves; before macOS 26 a menu pop-up already fills it.
-    @ViewBuilder
-    func fillsReservedWidth() -> some View {
-        if #available(macOS 26.0, *) {
-            buttonSizing(.flexible)
-        } else {
-            self
-        }
-    }
-}
-
 extension VerticalAlignment {
     private enum FilterRowLine: AlignmentID {
         static func defaultValue(in context: ViewDimensions) -> CGFloat {

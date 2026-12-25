@@ -1,5 +1,6 @@
 import SwiftUI
 import TableProTheme
+import TableProUIModels
 
 // The window is chrome, so only the preview wears the theme.
 internal struct ThemeEditorView: View {
@@ -36,17 +37,8 @@ internal struct ThemeEditorView: View {
             if field != .name { model.commitName() }
             if field != .author { model.commitAuthor() }
         }
-        .alert(
-            model.alert?.title ?? "",
-            isPresented: Binding(
-                get: { model.alert != nil },
-                set: { if !$0 { model.alert = nil } }
-            ),
-            presenting: model.alert
-        ) { alert in
-            alertButtons(for: alert)
-        } message: { alert in
-            Text(alert.message)
+        .messageAlert($model.alert) { [model] alert in
+            Self.request(for: alert, model: model)
         }
     }
 
@@ -101,7 +93,9 @@ internal struct ThemeEditorView: View {
         } header: {
             Text(section.label)
         } footer: {
-            sectionFooter(section)
+            FormFooter {
+                sectionFooter(section)
+            }
         }
     }
 
@@ -130,16 +124,38 @@ internal struct ThemeEditorView: View {
         )
     }
 
-    @ViewBuilder
-    private func alertButtons(for alert: ThemeEditorModel.Alert) -> some View {
+    // Escape closes the editor of a deleted theme, as Close does; a question that ends with its window closes nothing.
+    // The close waits a turn, since the sheet that asked is still on the window while it answers.
+    internal static func request(for alert: ThemeEditorModel.Alert, model: ThemeEditorModel) -> MessageAlertRequest {
         switch alert {
-        case .changedOnDisk, .saveFailed:
-            Button(String(localized: "OK")) {}
+        case .changedOnDisk:
+            return .acknowledgement(alert.title, message: alert.message)
+        case .saveFailed:
+            return .failure(ErrorPresentation(title: alert.title, message: alert.message))
         case .unreadableOnDisk:
-            Button(String(localized: "Close")) { model.requestClose() }
+            let content = AlertContent(
+                title: alert.title,
+                message: alert.message,
+                kind: .acknowledge(String(localized: "Close"))
+            )
+            return .answered(content) { result in
+                guard !result.withdrawn else { return }
+                Task { model.requestClose() }
+            }
         case .deletedOnDisk:
-            Button(String(localized: "Keep Theme")) { model.keepAsNewTheme() }
-            Button(String(localized: "Close"), role: .cancel) { model.requestClose() }
+            let content = AlertContent(
+                title: alert.title,
+                message: alert.message,
+                kind: .command(String(localized: "Keep Theme"), cancel: String(localized: "Close"))
+            )
+            return .answered(content) { result in
+                guard !result.withdrawn else { return }
+                if result.answer == 0 {
+                    model.keepAsNewTheme()
+                } else {
+                    Task { model.requestClose() }
+                }
+            }
         }
     }
 }
@@ -175,7 +191,7 @@ internal extension ThemeEditorModel.Alert {
         case let .changedOnDisk(name), let .unreadableOnDisk(name):
             return String(format: String(localized: "“%@” Changed on Disk"), name)
         case let .deletedOnDisk(name):
-            return String(format: String(localized: "“%@” Was Deleted"), name)
+            return String(format: String(localized: "“%@” Can't Be Found"), name)
         case let .saveFailed(name, _):
             return String(format: String(localized: "Couldn't Save “%@”"), name)
         }

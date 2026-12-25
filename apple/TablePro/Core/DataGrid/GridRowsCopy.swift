@@ -3,7 +3,7 @@
 //  TablePro
 //
 
-import Foundation
+import AppKit
 import TableProPluginKit
 
 // Everything a row copy needs to build its payloads off the main actor: a value snapshot of the rows, the
@@ -153,23 +153,22 @@ struct GridRangeCopySnapshot: Sendable {
     }
 }
 
-// Writes a grid copy of any size. A long one is built off the main actor, and when that lands it writes the
-// clipboard only if the user has not copied something else meanwhile (the pasteboard's change count has not moved).
-// The HTML and the private payloads ride a lazy pasteboard provider, so they are built only when a paste asks for them.
+// Writes a grid copy of any size. One that is not ready at once empties the clipboard first, so nothing, here or in
+// another app, pastes what was copied before it, and is written only if nothing else was copied meanwhile. The text is
+// not a lazy pasteboard type: AppKit asks for those on the main thread, so a clipboard manager reading every copy would
+// freeze the app until a long one was built. The HTML and the private payloads are lazy, since few pastes read them.
 @MainActor
 enum GridRowsCopy {
+    // The clipboard as this copy emptied it. Every other write moves the change count, so a later copy ends the claim.
+    private struct Claim {
+        let changeCount: Int
+
+        @MainActor var holds: Bool { ClipboardService.shared.changeCount == changeCount }
+    }
+
     private static var lastCopy: Task<Void, Never>?
-    // The clipboard's change count when the copy still being built began, nil once it landed.
-    private static var pendingChangeCount: Int?
-    // Bumped on every copy, so a task whose copy was superseded never writes even if it lands after the newer one.
-    private static var generation = 0
     // Up to here the copy is on the clipboard before the command returns, so a paste right behind it takes these rows.
     static let inlineRowLimit = 2_000
-
-    // Whether the clipboard still holds what was there before the newest copy, so a grid paste would take the wrong rows.
-    static var isPending: Bool {
-        pendingChangeCount != nil && pendingChangeCount == ClipboardService.shared.changeCount
-    }
 
     static func write(_ snapshot: GridCopySnapshot) {
         // Built here, not inline: a ternary between a closure literal and nil trips the type-checker. HTML rides the
@@ -189,46 +188,44 @@ enum GridRowsCopy {
         })
     }
 
-    // Nil content leaves the clipboard as it was.
     static func write<Content: Sendable>(
         rowCount: Int,
         building build: @escaping @Sendable () -> Content?,
         commit: @escaping @MainActor (Content) -> Void
     ) {
-        supersede()
         guard rowCount > inlineRowLimit else {
-            if let content = build() { commit(content) }
+            guard let content = build() else {
+                NSSound.beep()
+                return
+            }
+            lastCopy?.cancel()
+            commit(content)
             return
         }
-        let gen = generation
-        let changeCount = ClipboardService.shared.changeCount
-        pendingChangeCount = changeCount
+        let claim = claimClipboard()
         lastCopy = Task { @MainActor in
             let content = await offMain(build)
-            // Write only the newest copy (gen), and only while the clipboard has not changed since (changeCount).
-            guard gen == generation else { return }
-            pendingChangeCount = nil
-            guard let content, !Task.isCancelled, ClipboardService.shared.changeCount == changeCount else { return }
+            guard claim.holds else { return }
+            guard let content else {
+                NSSound.beep()
+                return
+            }
             commit(content)
         }
     }
 
-    // A copy that has to fetch values first: `retry` runs only while no later copy, here or in another app, came between.
-    static func unlessReplaced(_ retry: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
-        supersede()
-        let gen = generation
-        let changeCount = ClipboardService.shared.changeCount
+    // For a copy that has to fetch values first, called once the fetch begins.
+    static func whenLoaded(_ copy: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
+        let claim = claimClipboard()
         return {
-            guard gen == generation, ClipboardService.shared.changeCount == changeCount else { return }
-            retry()
+            guard claim.holds else { return }
+            copy()
         }
     }
 
-    private static func supersede() {
+    private static func claimClipboard() -> Claim {
         lastCopy?.cancel()
-        lastCopy = nil
-        pendingChangeCount = nil
-        generation &+= 1
+        return Claim(changeCount: ClipboardService.shared.clear())
     }
 
     @concurrent

@@ -140,6 +140,7 @@ extension ConnectionFormViewModel {
     }
 
     func adoptServiceAccountKey(_ text: String) {
+        iam.serviceAccountKeyFileError = nil
         switch iam.method {
         case .googleServiceAccount: iam.secrets.serviceAccountKey = text
         case .googleApplicationDefault: iam.secrets.device.serviceAccountKey = text
@@ -148,10 +149,12 @@ extension ConnectionFormViewModel {
     }
 
     func removeDeviceServiceAccountKey() {
+        iam.serviceAccountKeyFileError = nil
         iam.secrets.device.serviceAccountKey = ""
     }
 
     func importServiceAccountKeyFile(_ result: Result<[URL], any Error>) {
+        iam.serviceAccountKeyFileError = nil
         let url: URL
         switch result {
         case .success(let urls):
@@ -174,10 +177,6 @@ extension ConnectionFormViewModel {
             return
         }
         adoptServiceAccountKey(text)
-    }
-
-    func dismissServiceAccountKeyFileError() {
-        iam.serviceAccountKeyFileError = nil
     }
 
     // MARK: - IAM Identity Center

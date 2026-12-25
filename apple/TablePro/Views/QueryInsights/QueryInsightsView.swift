@@ -7,6 +7,7 @@ struct QueryInsightsView: View {
 
     // `requiresPro` only draws the scrim; activation needs the same answer, and observed, so a sign-in repaints.
     @ObservedObject private var featureAccess = FeatureAccess.shared
+    @State private var selection: QueryInsightsRowID?
 
     private var isUnlocked: Bool {
         featureAccess.isAvailable(.queryInsights)
@@ -24,6 +25,12 @@ struct QueryInsightsView: View {
             }
         ) {
             QueryInsightsFilterControls(viewModel: viewModel)
+            if state == nil, isUnlocked {
+                Button(String(localized: "Open in New Tab")) { loadSelection() }
+                    .disabled(selectedQuery == nil)
+                    .help(String(localized: "Open the selected query in a new tab"))
+                    .accessibilityIdentifier("query-insights-load-in-editor")
+            }
         } content: {
             if isUnlocked {
                 panels
@@ -51,7 +58,7 @@ struct QueryInsightsView: View {
             return .failed(PaneState.Failure(
                 title: String(localized: "History Unavailable"),
                 message: String(localized: "The query history database could not be opened, so there is nothing to summarize."),
-                primary: PaneAction(String(localized: "Retry"), identifier: "query-insights-retry") {
+                primary: PaneAction(String(localized: "Try Again"), identifier: "query-insights-retry") {
                     Task { await viewModel.reload() }
                 }
             ))
@@ -75,80 +82,101 @@ struct QueryInsightsView: View {
     }
 
     private var panels: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                QueryInsightsSummaryBar(totals: viewModel.snapshot.totals)
+        List(selection: $selection) {
+            QueryInsightsSummaryBar(totals: viewModel.snapshot.totals)
+                .listRowSeparator(.hidden)
 
-                QueryInsightsSection(
-                    title: String(localized: "Activity"),
-                    systemImage: "chart.bar.xaxis",
-                    isEmpty: viewModel.snapshot.activity.isEmpty,
-                    emptyMessage: String(localized: "No queries in this range.")
-                ) {
-                    QueryInsightsActivityChart(
-                        buckets: viewModel.snapshot.activity,
-                        granularity: viewModel.snapshot.granularity
-                    )
-                }
-
-                QueryInsightsSection(
-                    title: String(localized: "Most Run"),
-                    systemImage: "arrow.triangle.2.circlepath",
-                    isEmpty: viewModel.snapshot.mostRun.isEmpty,
-                    emptyMessage: String(localized: "No queries in this range.")
-                ) {
-                    QueryInsightsGroupList(
-                        groups: viewModel.snapshot.mostRun,
-                        metric: .callCount,
-                        onCopy: copy,
-                        onLoadInEditor: load
-                    )
-                }
-
-                QueryInsightsSection(
-                    title: String(localized: "Slowest"),
-                    systemImage: "tortoise",
-                    accessory: AnyView(slowestRankingPicker),
-                    isEmpty: viewModel.snapshot.slowest.isEmpty,
-                    emptyMessage: slowestEmptyMessage
-                ) {
-                    QueryInsightsGroupList(
-                        groups: viewModel.snapshot.slowest,
-                        metric: .duration(viewModel.slowestRanking),
-                        onCopy: copy,
-                        onLoadInEditor: load
-                    )
-                }
-
-                QueryInsightsSection(
-                    title: String(localized: "Got Slower"),
-                    systemImage: "chart.line.uptrend.xyaxis",
-                    isEmpty: viewModel.snapshot.regressions.isEmpty,
-                    emptyMessage: regressionEmptyMessage
-                ) {
-                    QueryInsightsRegressionList(
-                        regressions: viewModel.snapshot.regressions,
-                        onCopy: copyText,
-                        onLoadInEditor: loadText
-                    )
-                }
-
-                QueryInsightsSection(
-                    title: String(localized: "Failures"),
-                    systemImage: "exclamationmark.triangle",
-                    isEmpty: viewModel.snapshot.failures.isEmpty,
-                    emptyMessage: String(localized: "No query failed in this range.")
-                ) {
-                    QueryInsightsGroupList(
-                        groups: viewModel.snapshot.failures,
-                        metric: .failures,
-                        onCopy: copy,
-                        onLoadInEditor: load
-                    )
-                }
+            QueryInsightsSection(
+                title: String(localized: "Activity"),
+                systemImage: "chart.bar.xaxis",
+                isEmpty: viewModel.snapshot.activity.isEmpty,
+                emptyMessage: String(localized: "No queries in this range.")
+            ) {
+                QueryInsightsActivityChart(
+                    buckets: viewModel.snapshot.activity,
+                    granularity: viewModel.snapshot.granularity
+                )
+                .listRowSeparator(.hidden)
             }
-            .padding(.vertical, 4)
+
+            QueryInsightsSection(
+                title: String(localized: "Most Run"),
+                systemImage: "arrow.triangle.2.circlepath",
+                isEmpty: viewModel.snapshot.mostRun.isEmpty,
+                emptyMessage: String(localized: "No queries in this range.")
+            ) {
+                QueryInsightsGroupList(
+                    panel: .mostRun,
+                    groups: viewModel.snapshot.mostRun,
+                    metric: .callCount
+                )
+            }
+
+            QueryInsightsSection(
+                title: String(localized: "Slowest"),
+                systemImage: "tortoise",
+                accessory: AnyView(slowestRankingPicker),
+                isEmpty: viewModel.snapshot.slowest.isEmpty,
+                emptyMessage: slowestEmptyMessage
+            ) {
+                QueryInsightsGroupList(
+                    panel: .slowest,
+                    groups: viewModel.snapshot.slowest,
+                    metric: .duration(viewModel.slowestRanking)
+                )
+            }
+
+            QueryInsightsSection(
+                title: String(localized: "Got Slower"),
+                systemImage: "chart.line.uptrend.xyaxis",
+                isEmpty: viewModel.snapshot.regressions.isEmpty,
+                emptyMessage: regressionEmptyMessage
+            ) {
+                QueryInsightsRegressionList(regressions: viewModel.snapshot.regressions)
+            }
+
+            QueryInsightsSection(
+                title: String(localized: "Failures"),
+                systemImage: "exclamationmark.triangle",
+                isEmpty: viewModel.snapshot.failures.isEmpty,
+                emptyMessage: String(localized: "No query failed in this range.")
+            ) {
+                QueryInsightsGroupList(
+                    panel: .failures,
+                    groups: viewModel.snapshot.failures,
+                    metric: .failures
+                )
+            }
         }
+        .listStyle(.inset)
+        .accessibilityLabel(String(localized: "Query Insights"))
+        .contextMenu(forSelectionType: QueryInsightsRowID.self) { rows in
+            if let query = query(for: rows) {
+                Button(String(localized: "Copy Query")) { ClipboardService.shared.writeText(query) }
+                Button(String(localized: "Open in New Tab")) { load(query) }
+            }
+        } primaryAction: { rows in
+            if let query = query(for: rows) {
+                load(query)
+            }
+        }
+        .onCopyCommand {
+            guard let selectedQuery else { return [] }
+            return [NSItemProvider(object: selectedQuery as NSString)]
+        }
+    }
+
+    private var selectedQuery: String? {
+        selection.flatMap { viewModel.snapshot.query(for: $0) }
+    }
+
+    private func query(for rows: Set<QueryInsightsRowID>) -> String? {
+        rows.first.flatMap { viewModel.snapshot.query(for: $0) }
+    }
+
+    private func loadSelection() {
+        guard let selectedQuery else { return }
+        load(selectedQuery)
     }
 
     private var slowestRankingPicker: some View {
@@ -193,26 +221,14 @@ struct QueryInsightsView: View {
         )
     }
 
-    private func copy(_ group: QueryInsightsGroup) {
-        copyText(group.representativeQuery)
-    }
-
-    private func load(_ group: QueryInsightsGroup) {
-        loadText(group.representativeQuery)
-    }
-
-    private func copyText(_ query: String) {
-        ClipboardService.shared.writeText(query)
-    }
-
     /// A shape can be aggregated across several connections, so there is no one connection it came
-    /// from. It loads into the window the user is looking at, which is the one they can run it in.
-    private func loadText(_ query: String) {
+    /// from. It opens in the window the user is looking at, which is the one they can run it in.
+    private func load(_ query: String) {
         coordinator.openQuery(
             query,
             on: coordinator.connectionId,
             databaseName: coordinator.browseDatabaseName,
-            intent: .loadIntoFrontTab
+            intent: .openInNewTab
         )
     }
 }

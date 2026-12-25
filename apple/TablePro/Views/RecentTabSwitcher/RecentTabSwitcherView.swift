@@ -14,7 +14,8 @@ internal struct RecentTabSwitcherView: View {
         QuickSwitcherGlassGroup {
             ChooserList(
                 sections: [ChooserSection(id: "recent", title: nil, items: model.session.candidates)],
-                selection: Binding(get: { model.session.highlighted.id }, set: { _ in })
+                selection: Binding(get: { model.session.highlighted.id }, set: { _ in }),
+                accessibilityLabel: String(localized: "Recent Tabs")
             ) { candidate in
                 HStack {
                     Label(candidate.title, systemImage: candidate.symbolName)

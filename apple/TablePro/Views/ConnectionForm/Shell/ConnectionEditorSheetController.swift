@@ -38,14 +38,15 @@ enum ConnectionEditorSheetSize {
 
 // The connection editor as a sheet on the window that asked for it. A new connection starts at the engine step, or at
 // the URL page for Import from URL, and moves on to the form in the same sheet; Back and the Type row's Change… return
-// to the engine step. The registry keyed by request keeps one editor per connection: two would each save over the
-// other.
+// to the engine step. A profile made or edited from the form is a page too, and Back returns to the form. The registry
+// keyed by request keeps one editor per connection: two would each save over the other.
 @MainActor
 final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegate {
     enum Step: Equatable {
         case engine
         case url
         case form
+        case profile
     }
 
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "ConnectionEditorSheet")
@@ -66,8 +67,10 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
     // Duplicate's copy, opened on the same window once this editor has closed.
     private(set) var followUp: ConnectionFormRequest?
     private(set) var hasEnded = false
-    // New Group from the editor: the editor steps off its window while the group sheet is up, then comes back.
-    private var newGroupSheet: NSWindow?
+    // What the profile page holds and would lose if it went away now.
+    private(set) var hasProfileChanges = false
+    // New Group and Rename Tag: the editor steps off its window while their sheet is up, then comes back.
+    private var asideSheet: NSWindow?
     private var createdGroupId: UUID?
 
     // A new connection with no engine yet: the store is made once an engine or a URL is chosen.
@@ -195,7 +198,7 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
     }
 
     private func attachWhenFree() {
-        guard !hasEnded, newGroupSheet == nil, let host, let window, window.sheetParent == nil, host.attachedSheet == nil
+        guard !hasEnded, asideSheet == nil, let host, let window, window.sheetParent == nil, host.attachedSheet == nil
         else { return }
         // The content's preferred size, not only the window's: AppKit sizes a sheet to it when the sheet begins.
         let hostHeight = host.contentLayoutRect.height
@@ -247,10 +250,10 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
     private func hostWillClose(_ closing: NSWindow) {
         guard !hasEnded else { return }
         removeHostObservers()
-        // A New Group sheet goes with its window; the editor comes back on Welcome without the group.
-        if let groupSheet = newGroupSheet {
-            groupSheet.sheetParent?.endSheet(groupSheet)
-            newGroupSheet = nil
+        // A New Group or Rename Tag sheet goes with its window; the editor comes back on Welcome without the change.
+        if let sheet = asideSheet {
+            sheet.sheetParent?.endSheet(sheet)
+            asideSheet = nil
             createdGroupId = nil
         }
         if let window, window.sheetParent === closing {
@@ -264,12 +267,10 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
         begin(on: welcome)
     }
 
-    // MARK: - New Group
+    // MARK: - New Group and Rename Tag
 
-    // HIG Sheets: close the first sheet before showing the next, then show the first again. The editor keeps its window,
-    // so its draft, pane and scroll come back as they were, with the new group chosen.
     func presentNewGroup() {
-        guard newGroupSheet == nil, let host, let window, window.sheetParent === host, let store else { return }
+        guard canStepAside, let store else { return }
         let connectionId = store.connectionId
         let groups = ConnectionGroupPicker.choices(
             forConnection: connectionId,
@@ -290,27 +291,53 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
             try GroupStorage.shared.addGroup(group)
             self?.createdGroupId = group.id
         }
-        let hosting = NSHostingController(rootView: sheetView)
-        hosting.sizingOptions = .preferredContentSize
-        let sheet = NSWindow(contentViewController: hosting)
-        sheet.styleMask = [.titled]
-        sheet.title = String(localized: "New Group")
-        sheet.isReleasedWhenClosed = false
-        newGroupSheet = sheet
-        host.endSheet(window)
-        host.beginSheet(sheet)
+        stepAside(for: sheetView, title: String(localized: "New Group"))
     }
 
     private func endNewGroup() {
-        guard let sheet = newGroupSheet else { return }
-        if let parent = sheet.sheetParent {
-            parent.endSheet(sheet)
-        }
-        newGroupSheet = nil
+        guard asideSheet != nil else { return }
         if let createdGroupId, let store {
             store.tracking(store.binding(\.appearance.groupId), row: .builtIn(.group)).wrappedValue = createdGroupId
         }
         createdGroupId = nil
+        stepBack()
+    }
+
+    // The renamed tag reaches the editor's tokens as a library change, as a rename in another window does.
+    func presentRenameTag(_ tag: ConnectionTag) {
+        guard canStepAside else { return }
+        let sheetView = TagRenameSheet(name: tag.name, onFinish: { [weak self] in self?.stepBack() }) { name in
+            try TagStorage.shared.updateTag(tag.id) { $0.name = name }
+        }
+        stepAside(for: sheetView, title: String(localized: "Rename Tag"))
+    }
+
+    private var canStepAside: Bool {
+        guard asideSheet == nil, let host, let window else { return false }
+        return window.sheetParent === host
+    }
+
+    // HIG Sheets: close the first sheet before showing the next, then show the first again. The editor keeps its window,
+    // so its draft, pane and scroll come back as they were.
+    private func stepAside(for content: some View, title: String) {
+        guard canStepAside, let host, let window else { return }
+        let hosting = NSHostingController(rootView: content)
+        hosting.sizingOptions = .preferredContentSize
+        let sheet = NSWindow(contentViewController: hosting)
+        sheet.styleMask = [.titled]
+        sheet.title = title
+        sheet.isReleasedWhenClosed = false
+        asideSheet = sheet
+        host.endSheet(window)
+        host.beginSheet(sheet)
+    }
+
+    private func stepBack() {
+        guard let sheet = asideSheet else { return }
+        if let parent = sheet.sheetParent {
+            parent.endSheet(sheet)
+        }
+        asideSheet = nil
         attachWhenFree()
         bringForward()
     }
@@ -351,6 +378,7 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
         store.finishAction = { [weak self] _ in self?.finish() }
         store.openEditorAction = { [weak self] id in self?.replace(with: .edit(connectionId: id)) }
         store.newGroupAction = { [weak self] in self?.presentNewGroup() }
+        store.renameTagAction = { [weak self] in self?.presentRenameTag($0) }
         storeObservation = store.onMainActorChange { [weak self] in
             self?.syncStep()
         }
@@ -396,6 +424,54 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
         container.show(engineStepPage.page, title: engineStepPage.title)
     }
 
+    // New Profile, Edit Profile and Save These as a Profile, as a page of this sheet. The form keeps its draft, pane and
+    // scroll under it.
+    private func showProfileStep(_ page: ConnectionEditorStore.ProfilePage, of store: ConnectionEditorStore) {
+        rememberFormResponder()
+        step = .profile
+        hasProfileChanges = false
+        let host = ProfileEditorPage(
+            goBack: { [weak self] in self?.goBackFromProfile() },
+            onChangesUpdate: { [weak self] in self?.updateProfileChanges($0) }
+        )
+        container.show(Self.hosting(ConnectionProfileStep(page: page, store: store, host: host)), title: page.title)
+    }
+
+    func updateProfileChanges(_ hasChanges: Bool) {
+        guard step == .profile else { return }
+        hasProfileChanges = hasChanges
+    }
+
+    // Back, Escape and Cmd+W leave the profile page. Back doesn't say it drops what was typed, so it asks first.
+    func goBackFromProfile(
+        confirmDiscard: @escaping @MainActor (NSWindow?) async -> Bool = ConnectionEditorSheetController.confirmDiscardingProfile
+    ) {
+        guard step == .profile, window?.attachedSheet == nil else { return }
+        guard hasProfileChanges else {
+            leaveProfileStep()
+            return
+        }
+        Task { [weak self] in
+            guard await confirmDiscard(self?.window) else { return }
+            self?.leaveProfileStep()
+        }
+    }
+
+    private func leaveProfileStep() {
+        guard step == .profile, let store else { return }
+        store.closeProfilePage()
+        syncStep()
+    }
+
+    static func confirmDiscardingProfile(in window: NSWindow?) async -> Bool {
+        await AlertHelper.confirmLoss(
+            title: String(localized: "Discard Changes?"),
+            message: String(localized: "The changes to this profile aren't saved."),
+            confirmButton: String(localized: "Discard Changes"),
+            window: window
+        )
+    }
+
     // The sheet sizes itself; a step fills it.
     private static func hosting(_ view: some View) -> NSViewController {
         let host = NSHostingController(rootView: view)
@@ -409,17 +485,22 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
     private func showForm() {
         guard let form, let store else { return }
         step = .form
+        hasProfileChanges = false
         engineStepPage = nil
         urlStepPage = nil
         container.show(form, title: store.windowTitle)
         restoreFormResponder()
     }
 
-    // The Type row's Change… raises the flag; the step answers it.
+    // The Type row's Change… raises a flag and a profile command names a page; the step answers them.
     private func syncStep() {
         guard let store, !hasEnded else { return }
         if store.isChoosingType, step == .form {
             showEngineStep(preselecting: store.draft.type)
+        } else if let page = store.profilePage, step == .form {
+            showProfileStep(page, of: store)
+        } else if store.profilePage == nil, step == .profile {
+            showForm()
         } else if step == .form, container.title != store.windowTitle {
             container.title = store.windowTitle
         }
@@ -529,11 +610,7 @@ final class ConnectionEditorSheetController: NSWindowController, NSWindowDelegat
 
     // Cmd+W asks what Cancel asks; the sheet ends only through end().
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if let form {
-            form.requestClose()
-        } else {
-            end()
-        }
+        requestClose()
         return false
     }
 

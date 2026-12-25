@@ -541,7 +541,7 @@ mod tests {
     }
 
     // Work > Staging > EU and Work > Prod, an empty Home, Archive > Old, and t1, t2 at the top.
-    // Favourites w2, t1, s1. Both lists are out of order, so the outline has to sort.
+    // Favorites w2, t1, s1. Both lists are out of order, so the outline has to sort.
     fn library() -> Library {
         let work = group("Work", None, 0);
         let staging = group("Staging", Some(&work), 0);

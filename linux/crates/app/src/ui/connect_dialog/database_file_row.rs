@@ -286,6 +286,7 @@ mod tests {
                 suffixes: &["duckdb", "ddb"],
                 mime_types: &[],
                 empty_file_is_database: false,
+                opens_encrypted_files: false,
             },
         };
 

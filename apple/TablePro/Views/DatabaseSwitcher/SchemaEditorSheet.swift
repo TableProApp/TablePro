@@ -67,7 +67,9 @@ struct SchemaEditorSheet: View {
     private var content: some View {
         switch model.loadState {
         case .loading:
-            StatePane(.loading(PaneState.Loading(title: String(localized: "Loading…"))))
+            StatePane(.loading(PaneState.Loading(
+                title: String(format: String(localized: "Loading %@…"), entityName.lowercased())
+            )))
         case .failed(let message):
             StatePane(.failed(PaneState.Failure(
                 title: String(format: String(localized: "Couldn't Load the %@"), entityName),
@@ -239,7 +241,7 @@ struct SchemaEditorSheet: View {
         guard count > 0 else { return nil }
         return count == 1
             ? String(localized: "1 statement")
-            : String(format: String(localized: "%lld statements"), Int64(count))
+            : String.localizedStringWithFormat(String(localized: "%lld statements"), Int64(count))
     }
 
     private var primaryTitle: String {

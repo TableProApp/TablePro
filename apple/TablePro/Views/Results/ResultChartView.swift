@@ -92,7 +92,7 @@ struct ResultChartView: View {
         .task(id: OptionsKey(tabId: tabId, configuration: configuration, columns: columns)) {
             options?.show(configuration: configuration, columns: columns, resolved: resolved)
         }
-        .onChange(of: shownProjection?.loadedRowCount) { _ in options?.show(projection: shownProjection) }
+        .onValueChange(of: shownProjection?.loadedRowCount) { _, _ in options?.show(projection: shownProjection) }
         .onAppear { options?.show(projection: shownProjection) }
     }
 

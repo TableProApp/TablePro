@@ -30,6 +30,11 @@ public struct PluginExportTable: Sendable {
     /// format on the copy it streams, so the host counts none of their values in the file's warnings.
     public var unwrittenColumns: [String] = []
 
+    /// Select-list items a format reads after the object's own columns, each with an alias, for what a value alone does
+    /// not say, such as the type a `sql_variant` holds. Set by the format on the copy it streams. The rows end with them
+    /// only when the stream's header does: a source that reads no SQL, or the driver's own export query, leaves them out.
+    public var addedSelectItems: [String] = []
+
     public init(
         name: String,
         databaseName: String,

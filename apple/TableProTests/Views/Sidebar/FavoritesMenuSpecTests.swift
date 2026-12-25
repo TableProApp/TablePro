@@ -90,6 +90,16 @@ struct FavoritesMenuSpecTests {
         }
     }
 
+    @Test("Actions holds the selected row's commands and the library's, and creating when no row has its own")
+    func actionsFollowTheSelection() {
+        let query = context(clicked: .query(.favorite(favorite())), teamLibraryTeams: [Self.acme])
+        let row = commands(FavoritesMenuSpec.sections(for: query))
+        #expect(commands(FavoritesMenuSpec.actionSections(for: query)) == row + [.publishSavedQueriesToTeam(teamID: Self.acme.id)])
+
+        let nothing = context(clicked: nil)
+        #expect(FavoritesMenuSpec.actionSections(for: nothing) == FavoritesMenuSpec.backgroundSections(nothing))
+    }
+
     /// A menu that updates to nothing still opens as a small empty frame, so every row has to
     /// produce something. A linked subfolder shipped as exactly that empty frame.
     @Test("Every row kind produces a menu with at least one item")

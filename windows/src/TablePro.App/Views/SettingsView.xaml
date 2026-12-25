@@ -6,442 +6,518 @@
     xmlns:local="using:TablePro.App.Views"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
 
-    <ScrollViewer x:Name="Scroller" AutomationProperties.AutomationId="SettingsPage">
-        <!-- Left-aligned up to the width the settings guidance gives, as Windows Settings lays out its pages. -->
-        <Grid Margin="36,24,36,36">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" MaxWidth="1000" />
-            </Grid.ColumnDefinitions>
-        <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
-            <TextBlock
-                x:Uid="SettingsTitle"
-                Margin="0,0,0,12"
-                AutomationProperties.HeadingLevel="Level1"
-                Style="{StaticResource TitleTextBlockStyle}" />
+    <!-- The pages have a list of their own beside them, over them in a narrow window, as Windows Settings has them. -->
+    <NavigationView
+        x:Name="PageList"
+        x:Uid="SettingsPageList"
+        AutomationProperties.AutomationId="SettingsPageList"
+        IsBackButtonVisible="Collapsed"
+        IsPaneToggleButtonVisible="False"
+        IsSettingsVisible="False"
+        IsTitleBarAutoPaddingEnabled="False"
+        OpenPaneLength="280"
+        PaneDisplayMode="Left"
+        SelectionChanged="OnPageSelected">
+        <!-- The window's own NavigationView draws the layer this one sits on. -->
+        <NavigationView.Resources>
+            <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+            <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent" />
+        </NavigationView.Resources>
+        <!-- Each item's Tag is the SettingsPage it opens, and the page's own Tag below. -->
+        <NavigationView.MenuItems>
+            <NavigationViewItem x:Uid="GeneralPage" AutomationProperties.AutomationId="SettingsPage_General" Tag="General">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Uid="AppearancePage" AutomationProperties.AutomationId="SettingsPage_Appearance" Tag="Appearance">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE790;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Uid="NotificationsPage" AutomationProperties.AutomationId="SettingsPage_Notifications" Tag="Notifications">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xEA8F;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Uid="EditorPage" AutomationProperties.AutomationId="SettingsPage_Editor" Tag="Editor">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE943;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Uid="DataPage" AutomationProperties.AutomationId="SettingsPage_Data" Tag="Data">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE8A9;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Uid="AssistantPage" AutomationProperties.AutomationId="SettingsPage_Assistant" Tag="Assistant">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE8BD;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Uid="McpPage" AutomationProperties.AutomationId="SettingsPage_Mcp" Tag="Mcp">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE968;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Uid="SyncPage" AutomationProperties.AutomationId="SettingsPage_Sync" Tag="Sync">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE753;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Uid="AccountPage" AutomationProperties.AutomationId="SettingsPage_Account" Tag="Account">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE77B;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Uid="UpdatesPage" AutomationProperties.AutomationId="SettingsPage_Updates" Tag="Updates">
+                <NavigationViewItem.Icon><FontIcon Glyph="&#xE946;" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+        </NavigationView.MenuItems>
+        <ScrollViewer x:Name="Scroller" AutomationProperties.AutomationId="SettingsPage">
+            <!-- Left-aligned up to the width the settings guidance gives, as Windows Settings lays out its pages. -->
+            <Grid Margin="36,24,36,36">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="1000" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock
+                    x:Name="PageTitle"
+                    Margin="0,0,0,16"
+                    AutomationProperties.AutomationId="SettingsPageTitle"
+                    AutomationProperties.HeadingLevel="Level1"
+                    Style="{StaticResource TitleTextBlockStyle}" />
+                <Grid x:Name="PagesHost" Grid.Row="1">
+                    <StackPanel Tag="General" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed">
+                        <TextBlock x:Uid="StartupHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" Margin="1,0,0,4" />
+                        <toolkit:SettingsCard x:Uid="ReopenCard" x:Name="ReopenCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Refresh" /></toolkit:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="ReopenSwitch" x:Uid="ReopenSwitch" AutomationProperties.AutomationId="ReopenSwitch" Toggled="OnReopenToggled" />
+                        </toolkit:SettingsCard>
 
-            <TextBlock x:Uid="AccountHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" Margin="1,0,0,4" />
-            <InfoBar x:Name="AccountBar" AutomationProperties.AutomationId="AccountBar" IsClosable="False" IsOpen="False" Visibility="Collapsed" />
-            <toolkit:SettingsCard x:Name="AccountCard" AutomationProperties.AutomationId="AccountCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Contact" /></toolkit:SettingsCard.HeaderIcon>
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <ProgressRing x:Name="AccountProgress" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
-                    <Button x:Name="AccountButton" AutomationProperties.AutomationId="AccountButton" Click="OnAccountButton" />
-                </StackPanel>
-            </toolkit:SettingsCard>
-            <!-- The server the account signs in to and the choice of another (docs/decisions/0036-signing-in-to-a-company-server.md). -->
-            <toolkit:SettingsCard x:Uid="CompanyServerCard" x:Name="CompanyServerCard" AutomationProperties.AutomationId="CompanyServerCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE968;" /></toolkit:SettingsCard.HeaderIcon>
-                <Button x:Uid="UseCompanyServerButton" x:Name="UseCompanyServerButton" AutomationProperties.AutomationId="UseCompanyServerButton" Click="OnUseCompanyServer" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="AccountServerCard" x:Name="AccountServerCard" AutomationProperties.AutomationId="AccountServerCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE968;" /></toolkit:SettingsCard.HeaderIcon>
-                <Button x:Uid="UseTableProServerButton" x:Name="UseTableProServerButton" AutomationProperties.AutomationId="UseTableProServerButton" Click="OnUseTableProServer" Visibility="Collapsed" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Name="ServerLicenseCard" AutomationProperties.AutomationId="ServerLicenseCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xEB95;" /></toolkit:SettingsCard.HeaderIcon>
-                <TextBlock x:Name="ServerLicenseStatus" AutomationProperties.AutomationId="ServerLicenseStatus" MaxWidth="320" TextWrapping="Wrap" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsExpander x:Uid="AccountDetails" x:Name="AccountDetails" AutomationProperties.AutomationId="AccountDetails" Visibility="Collapsed">
-                <toolkit:SettingsExpander.HeaderIcon><SymbolIcon Symbol="Refresh" /></toolkit:SettingsExpander.HeaderIcon>
-                <Button x:Uid="AccountRefreshButton" x:Name="AccountRefreshButton" AutomationProperties.AutomationId="AccountRefreshButton" Click="OnAccountRefresh" />
-                <toolkit:SettingsExpander.Items>
-                    <local:ClickableSettingsCard x:Uid="ManageAccountCard" Invoked="OnManageAccount">
-                        <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></local:ClickableSettingsCard.ActionIcon>
-                    </local:ClickableSettingsCard>
-                    <local:ClickableSettingsCard x:Uid="ManageSharedLinksCard" Invoked="OnManageSharedLinks">
-                        <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></local:ClickableSettingsCard.ActionIcon>
-                    </local:ClickableSettingsCard>
-                </toolkit:SettingsExpander.Items>
-            </toolkit:SettingsExpander>
-            <toolkit:SettingsExpander x:Uid="DevicesExpander" x:Name="DevicesExpander" AutomationProperties.AutomationId="DevicesExpander" Visibility="Collapsed" Expanded="OnDevicesExpanded">
-                <toolkit:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE7F4;" /></toolkit:SettingsExpander.HeaderIcon>
-                <ProgressRing x:Name="DevicesProgress" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
-            </toolkit:SettingsExpander>
-            <!-- Only the features this app has, each included or not by the plan (docs/decisions/0023-license-ask-and-paid-feature-gate.md). -->
-            <toolkit:SettingsExpander x:Uid="PlanFeaturesExpander" x:Name="PlanFeaturesExpander" AutomationProperties.AutomationId="PlanFeaturesExpander" IsExpanded="True">
-                <toolkit:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE8D7;" /></toolkit:SettingsExpander.HeaderIcon>
-            </toolkit:SettingsExpander>
-            <StackPanel Orientation="Horizontal" Spacing="4">
-                <HyperlinkButton x:Uid="BuyLicenseLink" x:Name="BuyLicenseLink" AutomationProperties.AutomationId="BuyLicenseLink" Visibility="Collapsed" />
-                <HyperlinkButton x:Uid="LicensingGuideLink" x:Name="LicensingGuideLink" AutomationProperties.AutomationId="LicensingGuideLink" />
-            </StackPanel>
+                        <TextBlock x:Uid="TerminalHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
+                        <toolkit:SettingsCard x:Uid="TerminalCard" x:Name="TerminalCard" AutomationProperties.AutomationId="TerminalCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE756;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="TerminalSwitch" x:Uid="TerminalSwitch" AutomationProperties.AutomationId="TerminalSwitch" Toggled="OnTerminalToggled" />
+                        </toolkit:SettingsCard>
 
-            <!-- Off or TablePro Sync, its status and what it carries (docs/decisions/0029-tablepro-sync.md). -->
-            <TextBlock x:Uid="SyncHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <InfoBar x:Name="SyncBar" AutomationProperties.AutomationId="SyncBar" IsClosable="False" IsOpen="False" Visibility="Collapsed" />
-            <InfoBar x:Name="SyncGateBar" AutomationProperties.AutomationId="SyncGateBar" IsClosable="False" IsOpen="False" Visibility="Collapsed" />
-            <toolkit:SettingsCard x:Uid="SyncProviderCard" x:Name="SyncProviderCard" AutomationProperties.AutomationId="SyncProviderCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE753;" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="SyncProviderBox" x:Uid="SyncProviderBox" AutomationProperties.AutomationId="SyncProviderBox" MinWidth="200" SelectionChanged="OnSyncProviderChanged">
-                    <ComboBoxItem x:Uid="SyncProviderOff" Tag="Off" />
-                    <ComboBoxItem x:Uid="SyncProviderTableProSync" x:Name="SyncProviderTableProSyncItem" Tag="TableProSync" />
-                </ComboBox>
-            </toolkit:SettingsCard>
-            <StackPanel x:Name="SyncPoliciesHost" AutomationProperties.AutomationId="SyncPolicies" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed" />
-            <toolkit:SettingsCard x:Name="SyncStatusCard" AutomationProperties.AutomationId="SyncStatusCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon x:Name="SyncStatusIcon" Glyph="&#xE895;" /></toolkit:SettingsCard.HeaderIcon>
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <ProgressRing x:Name="SyncProgress" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
-                    <Button x:Uid="SyncReviewButton" x:Name="SyncReviewButton" AutomationProperties.AutomationId="SyncReviewButton" Click="OnSyncReview" Visibility="Collapsed" />
-                    <Button x:Uid="SyncResolveButton" x:Name="SyncResolveButton" AutomationProperties.AutomationId="SyncResolveButton" Click="OnSyncResolve" Visibility="Collapsed" />
-                    <Button x:Name="SyncRecoverButton" AutomationProperties.AutomationId="SyncRecoverButton" Click="OnSyncRecover" Visibility="Collapsed" />
-                    <Button x:Name="SyncSetUpKeyButton" AutomationProperties.AutomationId="SyncSetUpKeyButton" Click="OnSyncSetUpKey" Visibility="Collapsed" />
-                    <Button x:Name="SyncApproveButton" AutomationProperties.AutomationId="SyncApproveButton" Click="OnSyncApprove" Visibility="Collapsed" />
-                    <Button x:Uid="SyncNowButton" x:Name="SyncNowButton" AutomationProperties.AutomationId="SyncNowButton" Click="OnSyncNow" />
-                </StackPanel>
-            </toolkit:SettingsCard>
-            <!-- With no status, as with sync off, Team Library values and conflicts that wait get a card of their own. -->
-            <toolkit:SettingsCard x:Name="SyncWaitingCard" AutomationProperties.AutomationId="SyncWaitingCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7BA;" /></toolkit:SettingsCard.HeaderIcon>
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <Button x:Uid="SyncApprovalsReviewButton" x:Name="SyncWaitingReviewButton" AutomationProperties.AutomationId="SyncApprovalsReviewButton" Click="OnSyncReview" />
-                    <Button x:Uid="SyncResolveButton" x:Name="SyncWaitingResolveButton" AutomationProperties.AutomationId="SyncWaitingResolveButton" Click="OnSyncResolve" />
-                </StackPanel>
-            </toolkit:SettingsCard>
-            <local:ClickableSettingsCard x:Uid="SyncKeysCard" x:Name="SyncKeysCard" AutomationProperties.AutomationId="SyncKeysCard" Invoked="OnSyncKeysCard" Visibility="Collapsed">
-                <local:ClickableSettingsCard.HeaderIcon><FontIcon Glyph="&#xE72E;" /></local:ClickableSettingsCard.HeaderIcon>
-            </local:ClickableSettingsCard>
-            <local:ClickableSettingsCard x:Uid="SyncTeamKeysCard" x:Name="SyncTeamKeysCard" AutomationProperties.AutomationId="SyncTeamKeysCard" Invoked="OnSyncTeamKeysCard" Visibility="Collapsed">
-                <local:ClickableSettingsCard.HeaderIcon><FontIcon Glyph="&#xE716;" /></local:ClickableSettingsCard.HeaderIcon>
-            </local:ClickableSettingsCard>
-            <toolkit:SettingsExpander x:Uid="SyncCategoriesExpander" x:Name="SyncCategoriesExpander" AutomationProperties.AutomationId="SyncCategoriesExpander" Visibility="Collapsed">
-                <toolkit:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE71D;" /></toolkit:SettingsExpander.HeaderIcon>
-                <toolkit:SettingsExpander.Items>
-                    <toolkit:SettingsCard x:Uid="SyncConnectionsCard">
-                        <ToggleSwitch x:Name="SyncConnectionsSwitch" x:Uid="SyncConnectionsSwitch" AutomationProperties.AutomationId="SyncConnectionsSwitch" Toggled="OnSyncCategoryToggled" />
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="SyncPasswordsCard" x:Name="SyncPasswordsCard">
-                        <ToggleSwitch x:Name="SyncPasswordsSwitch" x:Uid="SyncPasswordsSwitch" AutomationProperties.AutomationId="SyncPasswordsSwitch" Toggled="OnSyncPasswordsToggled" />
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="SyncGroupsCard">
-                        <ToggleSwitch x:Name="SyncGroupsSwitch" x:Uid="SyncGroupsSwitch" AutomationProperties.AutomationId="SyncGroupsSwitch" Toggled="OnSyncCategoryToggled" />
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="SyncSavedQueriesCard">
-                        <ToggleSwitch x:Name="SyncSavedQueriesSwitch" x:Uid="SyncSavedQueriesSwitch" AutomationProperties.AutomationId="SyncSavedQueriesSwitch" Toggled="OnSyncCategoryToggled" />
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="SyncTableFavoritesCard">
-                        <ToggleSwitch x:Name="SyncTableFavoritesSwitch" x:Uid="SyncTableFavoritesSwitch" AutomationProperties.AutomationId="SyncTableFavoritesSwitch" Toggled="OnSyncCategoryToggled" />
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="SyncDatabaseFavoritesCard">
-                        <ToggleSwitch x:Name="SyncDatabaseFavoritesSwitch" x:Uid="SyncDatabaseFavoritesSwitch" AutomationProperties.AutomationId="SyncDatabaseFavoritesSwitch" Toggled="OnSyncCategoryToggled" />
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="SyncSettingsCard">
-                        <ToggleSwitch x:Name="SyncSettingsSwitch" x:Uid="SyncSettingsSwitch" AutomationProperties.AutomationId="SyncSettingsSwitch" Toggled="OnSyncCategoryToggled" />
-                    </toolkit:SettingsCard>
-                </toolkit:SettingsExpander.Items>
-            </toolkit:SettingsExpander>
+                        <!-- Shown in a build with a PostHog key; without one there is nothing to turn off. -->
+                        <TextBlock x:Uid="PrivacyHeader" x:Name="PrivacyHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" Visibility="Collapsed" />
+                        <toolkit:SettingsCard x:Uid="ShareUsageDataCard" x:Name="ShareUsageDataCard" AutomationProperties.AutomationId="ShareUsageDataCard" Visibility="Collapsed">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE9D9;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="ShareUsageDataSwitch" x:Uid="ShareUsageDataSwitch" AutomationProperties.AutomationId="ShareUsageDataSwitch" Toggled="OnShareUsageDataToggled" />
+                        </toolkit:SettingsCard>
+                        <HyperlinkButton x:Uid="UsageDataLink" x:Name="UsageDataLink" AutomationProperties.AutomationId="UsageDataLink" Visibility="Collapsed" />
+                    </StackPanel>
 
-            <TextBlock x:Uid="AppearanceHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <toolkit:SettingsCard x:Uid="ThemeCard" x:Name="ThemeCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="FontColor" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="ThemeBox" x:Uid="ThemeBox" AutomationProperties.AutomationId="ThemeBox" MinWidth="200" SelectionChanged="OnThemeChanged">
-                    <ComboBoxItem x:Uid="ThemeLight" Tag="Light" />
-                    <ComboBoxItem x:Uid="ThemeDark" Tag="Dark" />
-                    <ComboBoxItem x:Uid="ThemeSystem" Tag="System" />
-                </ComboBox>
-            </toolkit:SettingsCard>
-            <HyperlinkButton x:Uid="WindowsColorSettings" Margin="0,0,0,0" NavigateUri="ms-settings:colors" />
+                    <StackPanel Tag="Appearance" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed">
+                        <toolkit:SettingsCard x:Uid="ThemeCard" x:Name="ThemeCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="FontColor" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="ThemeBox" x:Uid="ThemeBox" AutomationProperties.AutomationId="ThemeBox" MinWidth="200" SelectionChanged="OnThemeChanged">
+                                <ComboBoxItem x:Uid="ThemeLight" Tag="Light" />
+                                <ComboBoxItem x:Uid="ThemeDark" Tag="Dark" />
+                                <ComboBoxItem x:Uid="ThemeSystem" Tag="System" />
+                            </ComboBox>
+                        </toolkit:SettingsCard>
+                        <HyperlinkButton x:Uid="WindowsColorSettings" Margin="0,0,0,0" NavigateUri="ms-settings:colors" />
+                    </StackPanel>
 
-            <TextBlock x:Uid="StartupHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <toolkit:SettingsCard x:Uid="ReopenCard" x:Name="ReopenCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Refresh" /></toolkit:SettingsCard.HeaderIcon>
-                <ToggleSwitch x:Name="ReopenSwitch" x:Uid="ReopenSwitch" AutomationProperties.AutomationId="ReopenSwitch" Toggled="OnReopenToggled" />
-            </toolkit:SettingsCard>
+                    <StackPanel Tag="Notifications" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed">
+                        <toolkit:SettingsCard x:Uid="NotifyCard" x:Name="NotifyCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xEA8F;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="NotifySwitch" x:Uid="NotifySwitch" AutomationProperties.AutomationId="NotifySwitch" Toggled="OnNotifyToggled" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="NotifyAfterCard" x:Name="NotifyAfterCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Clock" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="NotifyAfterBox" x:Uid="NotifyAfterBox" AutomationProperties.AutomationId="NotifyAfterBox" MinWidth="200" SelectionChanged="OnNotifyAfterChanged" />
+                        </toolkit:SettingsCard>
+                        <!-- Windows turns notifications off per app; the toggle above cannot turn them back on. -->
+                        <InfoBar x:Name="NotificationsOffBar" x:Uid="NotificationsOffBar" AutomationProperties.AutomationId="NotificationsOffBar" IsClosable="False" IsOpen="False" Severity="Warning" Visibility="Collapsed">
+                            <InfoBar.ActionButton>
+                                <HyperlinkButton x:Uid="NotificationsOffLink" NavigateUri="ms-settings:notifications" />
+                            </InfoBar.ActionButton>
+                        </InfoBar>
+                    </StackPanel>
 
-            <TextBlock x:Uid="EditorHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <toolkit:SettingsCard x:Uid="FontSizeCard" x:Name="FontSizeCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="FontSize" /></toolkit:SettingsCard.HeaderIcon>
-                <NumberBox
-                    x:Name="FontSizeBox"
-                    x:Uid="FontSizeBox"
-                    AutomationProperties.AutomationId="FontSizeBox"
-                    Maximum="36"
-                    Minimum="8"
-                    SpinButtonPlacementMode="Compact"
-                    ValueChanged="OnFontSizeChanged" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="FontFamilyCard" x:Name="FontFamilyCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Font" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="FontFamilyBox" x:Uid="FontFamilyBox" AutomationProperties.AutomationId="FontFamilyBox" MinWidth="200" SelectionChanged="OnFontFamilyChanged" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="WordWrapCard" x:Name="WordWrapCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE751;" /></toolkit:SettingsCard.HeaderIcon>
-                <ToggleSwitch x:Name="WordWrapSwitch" x:Uid="WordWrapSwitch" AutomationProperties.AutomationId="WordWrapSwitch" Toggled="OnWordWrapToggled" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="StatementCard" x:Name="StatementCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7E6;" /></toolkit:SettingsCard.HeaderIcon>
-                <ToggleSwitch x:Name="StatementSwitch" x:Uid="StatementSwitch" AutomationProperties.AutomationId="StatementSwitch" Toggled="OnStatementToggled" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="FoldingCard" x:Name="FoldingCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE943;" /></toolkit:SettingsCard.HeaderIcon>
-                <ToggleSwitch x:Name="FoldingSwitch" x:Uid="FoldingSwitch" AutomationProperties.AutomationId="FoldingSwitch" Toggled="OnFoldingToggled" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="VimCard" x:Name="VimCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE765;" /></toolkit:SettingsCard.HeaderIcon>
-                <ToggleSwitch x:Name="VimSwitch" x:Uid="VimSwitch" AutomationProperties.AutomationId="VimSwitch" Toggled="OnVimToggled" />
-            </toolkit:SettingsCard>
-            <local:ClickableSettingsCard x:Uid="ShortcutsCard" x:Name="ShortcutsCard" AutomationProperties.AutomationId="ShortcutsCard" Invoked="OnShortcutsCard">
-                <local:ClickableSettingsCard.HeaderIcon><FontIcon Glyph="&#xE765;" /></local:ClickableSettingsCard.HeaderIcon>
-            </local:ClickableSettingsCard>
-            <toolkit:SettingsCard x:Uid="LightSchemeCard" x:Name="LightSchemeCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE706;" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="LightSchemeBox" x:Uid="LightSchemeBox" AutomationProperties.AutomationId="LightSchemeBox" MinWidth="200" SelectionChanged="OnLightSchemeChanged" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="DarkSchemeCard" x:Name="DarkSchemeCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE708;" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="DarkSchemeBox" x:Uid="DarkSchemeBox" AutomationProperties.AutomationId="DarkSchemeBox" MinWidth="200" SelectionChanged="OnDarkSchemeChanged" />
-            </toolkit:SettingsCard>
+                    <StackPanel Tag="Editor" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed">
+                        <toolkit:SettingsCard x:Uid="FontSizeCard" x:Name="FontSizeCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="FontSize" /></toolkit:SettingsCard.HeaderIcon>
+                            <NumberBox
+                                x:Name="FontSizeBox"
+                                x:Uid="FontSizeBox"
+                                AutomationProperties.AutomationId="FontSizeBox"
+                                Maximum="36"
+                                Minimum="8"
+                                SpinButtonPlacementMode="Compact"
+                                ValueChanged="OnFontSizeChanged" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="FontFamilyCard" x:Name="FontFamilyCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Font" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="FontFamilyBox" x:Uid="FontFamilyBox" AutomationProperties.AutomationId="FontFamilyBox" MinWidth="200" SelectionChanged="OnFontFamilyChanged" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="WordWrapCard" x:Name="WordWrapCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE751;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="WordWrapSwitch" x:Uid="WordWrapSwitch" AutomationProperties.AutomationId="WordWrapSwitch" Toggled="OnWordWrapToggled" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="StatementCard" x:Name="StatementCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7E6;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="StatementSwitch" x:Uid="StatementSwitch" AutomationProperties.AutomationId="StatementSwitch" Toggled="OnStatementToggled" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="FoldingCard" x:Name="FoldingCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE943;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="FoldingSwitch" x:Uid="FoldingSwitch" AutomationProperties.AutomationId="FoldingSwitch" Toggled="OnFoldingToggled" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="VimCard" x:Name="VimCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE765;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="VimSwitch" x:Uid="VimSwitch" AutomationProperties.AutomationId="VimSwitch" Toggled="OnVimToggled" />
+                        </toolkit:SettingsCard>
+                        <local:ClickableSettingsCard x:Uid="ShortcutsCard" x:Name="ShortcutsCard" AutomationProperties.AutomationId="ShortcutsCard" Invoked="OnShortcutsCard">
+                            <local:ClickableSettingsCard.HeaderIcon><FontIcon Glyph="&#xE765;" /></local:ClickableSettingsCard.HeaderIcon>
+                        </local:ClickableSettingsCard>
+                        <toolkit:SettingsCard x:Uid="LightSchemeCard" x:Name="LightSchemeCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE706;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="LightSchemeBox" x:Uid="LightSchemeBox" AutomationProperties.AutomationId="LightSchemeBox" MinWidth="200" SelectionChanged="OnLightSchemeChanged" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="DarkSchemeCard" x:Name="DarkSchemeCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE708;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="DarkSchemeBox" x:Uid="DarkSchemeBox" AutomationProperties.AutomationId="DarkSchemeBox" MinWidth="200" SelectionChanged="OnDarkSchemeChanged" />
+                        </toolkit:SettingsCard>
+                    </StackPanel>
 
-            <TextBlock x:Uid="TerminalHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <toolkit:SettingsCard x:Uid="TerminalCard" x:Name="TerminalCard" AutomationProperties.AutomationId="TerminalCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE756;" /></toolkit:SettingsCard.HeaderIcon>
-                <ToggleSwitch x:Name="TerminalSwitch" x:Uid="TerminalSwitch" AutomationProperties.AutomationId="TerminalSwitch" Toggled="OnTerminalToggled" />
-            </toolkit:SettingsCard>
+                    <StackPanel Tag="Data" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed">
+                        <TextBlock x:Uid="GridHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" Margin="1,0,0,4" />
+                        <toolkit:SettingsCard x:Uid="GridFontCard" x:Name="GridFontCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Font" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="GridFontBox" x:Uid="GridFontBox" AutomationProperties.AutomationId="GridFontBox" MinWidth="200" SelectionChanged="OnGridFontChanged" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="GridFontSizeCard" x:Name="GridFontSizeCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="FontSize" /></toolkit:SettingsCard.HeaderIcon>
+                            <NumberBox
+                                x:Name="GridFontSizeBox"
+                                x:Uid="GridFontSizeBox"
+                                AutomationProperties.AutomationId="GridFontSizeBox"
+                                Maximum="36"
+                                Minimum="8"
+                                SpinButtonPlacementMode="Compact"
+                                ValueChanged="OnGridFontSizeChanged" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="GridRowHeightCard" x:Name="GridRowHeightCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Sort" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="GridRowHeightBox" x:Uid="GridRowHeightBox" AutomationProperties.AutomationId="GridRowHeightBox" MinWidth="200" SelectionChanged="OnGridRowHeightChanged">
+                                <ComboBoxItem x:Uid="GridRowHeightCompact" Tag="Compact" />
+                                <ComboBoxItem x:Uid="GridRowHeightNormal" Tag="Normal" />
+                                <ComboBoxItem x:Uid="GridRowHeightComfortable" Tag="Comfortable" />
+                                <ComboBoxItem x:Uid="GridRowHeightSpacious" Tag="Spacious" />
+                            </ComboBox>
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="GridAlternateRowsCard" x:Name="GridAlternateRowsCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="AllApps" /></toolkit:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="GridAlternateRowsSwitch" x:Uid="GridAlternateRowsSwitch" AutomationProperties.AutomationId="GridAlternateRowsSwitch" Toggled="OnGridAlternateRowsToggled" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="GridWrapCard" x:Name="GridWrapCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE751;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="GridWrapSwitch" x:Uid="GridWrapSwitch" AutomationProperties.AutomationId="GridWrapSwitch" Toggled="OnGridWrapToggled" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="GridDateFormatCard" x:Name="GridDateFormatCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Calendar" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="GridDateFormatBox" x:Uid="GridDateFormatBox" AutomationProperties.AutomationId="GridDateFormatBox" MinWidth="200" SelectionChanged="OnGridDateFormatChanged">
+                                <ComboBoxItem x:Uid="GridDateFormatIso" Tag="Iso" />
+                                <ComboBoxItem x:Uid="GridDateFormatIsoDate" Tag="IsoDate" />
+                                <ComboBoxItem x:Uid="GridDateFormatUsLong" Tag="UsLong" />
+                                <ComboBoxItem x:Uid="GridDateFormatUsShort" Tag="UsShort" />
+                                <ComboBoxItem x:Uid="GridDateFormatEuLong" Tag="EuLong" />
+                                <ComboBoxItem x:Uid="GridDateFormatEuShort" Tag="EuShort" />
+                            </ComboBox>
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="NullDisplayCard" x:Name="NullDisplayCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8C4;" /></toolkit:SettingsCard.HeaderIcon>
+                            <TextBox x:Name="NullDisplayBox" x:Uid="NullDisplayBox" AutomationProperties.AutomationId="NullDisplayBox" MinWidth="200" MaxLength="20" TextChanged="OnNullDisplayChanged" />
+                        </toolkit:SettingsCard>
 
-            <TextBlock x:Uid="GridHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <toolkit:SettingsCard x:Uid="GridFontCard" x:Name="GridFontCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Font" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="GridFontBox" x:Uid="GridFontBox" AutomationProperties.AutomationId="GridFontBox" MinWidth="200" SelectionChanged="OnGridFontChanged" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="GridFontSizeCard" x:Name="GridFontSizeCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="FontSize" /></toolkit:SettingsCard.HeaderIcon>
-                <NumberBox
-                    x:Name="GridFontSizeBox"
-                    x:Uid="GridFontSizeBox"
-                    AutomationProperties.AutomationId="GridFontSizeBox"
-                    Maximum="36"
-                    Minimum="8"
-                    SpinButtonPlacementMode="Compact"
-                    ValueChanged="OnGridFontSizeChanged" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="GridRowHeightCard" x:Name="GridRowHeightCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Sort" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="GridRowHeightBox" x:Uid="GridRowHeightBox" AutomationProperties.AutomationId="GridRowHeightBox" MinWidth="200" SelectionChanged="OnGridRowHeightChanged">
-                    <ComboBoxItem x:Uid="GridRowHeightCompact" Tag="Compact" />
-                    <ComboBoxItem x:Uid="GridRowHeightNormal" Tag="Normal" />
-                    <ComboBoxItem x:Uid="GridRowHeightComfortable" Tag="Comfortable" />
-                    <ComboBoxItem x:Uid="GridRowHeightSpacious" Tag="Spacious" />
-                </ComboBox>
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="GridAlternateRowsCard" x:Name="GridAlternateRowsCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="AllApps" /></toolkit:SettingsCard.HeaderIcon>
-                <ToggleSwitch x:Name="GridAlternateRowsSwitch" x:Uid="GridAlternateRowsSwitch" AutomationProperties.AutomationId="GridAlternateRowsSwitch" Toggled="OnGridAlternateRowsToggled" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="GridWrapCard" x:Name="GridWrapCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE751;" /></toolkit:SettingsCard.HeaderIcon>
-                <ToggleSwitch x:Name="GridWrapSwitch" x:Uid="GridWrapSwitch" AutomationProperties.AutomationId="GridWrapSwitch" Toggled="OnGridWrapToggled" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="GridDateFormatCard" x:Name="GridDateFormatCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Calendar" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="GridDateFormatBox" x:Uid="GridDateFormatBox" AutomationProperties.AutomationId="GridDateFormatBox" MinWidth="200" SelectionChanged="OnGridDateFormatChanged">
-                    <ComboBoxItem x:Uid="GridDateFormatIso" Tag="Iso" />
-                    <ComboBoxItem x:Uid="GridDateFormatIsoDate" Tag="IsoDate" />
-                    <ComboBoxItem x:Uid="GridDateFormatUsLong" Tag="UsLong" />
-                    <ComboBoxItem x:Uid="GridDateFormatUsShort" Tag="UsShort" />
-                    <ComboBoxItem x:Uid="GridDateFormatEuLong" Tag="EuLong" />
-                    <ComboBoxItem x:Uid="GridDateFormatEuShort" Tag="EuShort" />
-                </ComboBox>
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="NullDisplayCard" x:Name="NullDisplayCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8C4;" /></toolkit:SettingsCard.HeaderIcon>
-                <TextBox x:Name="NullDisplayBox" x:Uid="NullDisplayBox" AutomationProperties.AutomationId="NullDisplayBox" MinWidth="200" MaxLength="20" TextChanged="OnNullDisplayChanged" />
-            </toolkit:SettingsCard>
+                        <TextBlock x:Uid="QueriesHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
+                        <toolkit:SettingsCard x:Uid="RowLimitCard" x:Name="RowLimitCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="List" /></toolkit:SettingsCard.HeaderIcon>
+                            <NumberBox
+                                x:Name="RowLimitBox"
+                                x:Uid="RowLimitBox"
+                                AutomationProperties.AutomationId="RowLimitBox"
+                                LargeChange="1000"
+                                Maximum="2147483646"
+                                Minimum="1"
+                                SmallChange="100"
+                                SpinButtonPlacementMode="Compact"
+                                ValueChanged="OnRowLimitChanged" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="ResultsKeptCard" x:Name="ResultsKeptCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="ViewAll" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="ResultsKeptBox" x:Uid="ResultsKeptBox" AutomationProperties.AutomationId="ResultsKeptBox" MinWidth="200" SelectionChanged="OnResultsKeptChanged" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="ScriptErrorCard" x:Name="ScriptErrorCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7BA;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="ScriptErrorBox" x:Uid="ScriptErrorBox" AutomationProperties.AutomationId="ScriptErrorBox" MinWidth="200" SelectionChanged="OnScriptErrorChanged">
+                                <ComboBoxItem x:Uid="ScriptErrorEngine" Tag="EngineDefault" />
+                                <ComboBoxItem x:Uid="ScriptErrorStop" Tag="Stop" />
+                                <ComboBoxItem x:Uid="ScriptErrorContinue" Tag="Continue" />
+                            </ComboBox>
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="TimeoutCard" x:Name="TimeoutCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Clock" /></toolkit:SettingsCard.HeaderIcon>
+                            <NumberBox
+                                x:Name="TimeoutBox"
+                                x:Uid="TimeoutBox"
+                                AutomationProperties.AutomationId="TimeoutBox"
+                                Maximum="86400"
+                                Minimum="0"
+                                SpinButtonPlacementMode="Compact"
+                                ValueChanged="OnTimeoutChanged" />
+                        </toolkit:SettingsCard>
 
-            <TextBlock x:Uid="QueriesHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <toolkit:SettingsCard x:Uid="RowLimitCard" x:Name="RowLimitCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="List" /></toolkit:SettingsCard.HeaderIcon>
-                <NumberBox
-                    x:Name="RowLimitBox"
-                    x:Uid="RowLimitBox"
-                    AutomationProperties.AutomationId="RowLimitBox"
-                    LargeChange="1000"
-                    Maximum="2147483646"
-                    Minimum="1"
-                    SmallChange="100"
-                    SpinButtonPlacementMode="Compact"
-                    ValueChanged="OnRowLimitChanged" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="ResultsKeptCard" x:Name="ResultsKeptCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="ViewAll" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="ResultsKeptBox" x:Uid="ResultsKeptBox" AutomationProperties.AutomationId="ResultsKeptBox" MinWidth="200" SelectionChanged="OnResultsKeptChanged" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="ScriptErrorCard" x:Name="ScriptErrorCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7BA;" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="ScriptErrorBox" x:Uid="ScriptErrorBox" AutomationProperties.AutomationId="ScriptErrorBox" MinWidth="200" SelectionChanged="OnScriptErrorChanged">
-                    <ComboBoxItem x:Uid="ScriptErrorEngine" Tag="EngineDefault" />
-                    <ComboBoxItem x:Uid="ScriptErrorStop" Tag="Stop" />
-                    <ComboBoxItem x:Uid="ScriptErrorContinue" Tag="Continue" />
-                </ComboBox>
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="TimeoutCard" x:Name="TimeoutCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Clock" /></toolkit:SettingsCard.HeaderIcon>
-                <NumberBox
-                    x:Name="TimeoutBox"
-                    x:Uid="TimeoutBox"
-                    AutomationProperties.AutomationId="TimeoutBox"
-                    Maximum="86400"
-                    Minimum="0"
-                    SpinButtonPlacementMode="Compact"
-                    ValueChanged="OnTimeoutChanged" />
-            </toolkit:SettingsCard>
+                        <TextBlock x:Uid="PaginationHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
+                        <toolkit:SettingsCard x:Uid="PageSizeCard" x:Name="PageSizeCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8FD;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="PageSizeBox" x:Uid="PageSizeBox" AutomationProperties.AutomationId="PageSizeBox" MinWidth="200" SelectionChanged="OnPageSizeChanged" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="CountThresholdCard" x:Name="CountThresholdCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Calculator" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="CountThresholdBox" x:Uid="CountThresholdBox" AutomationProperties.AutomationId="CountThresholdBox" MinWidth="200" SelectionChanged="OnCountThresholdChanged" />
+                        </toolkit:SettingsCard>
 
-            <TextBlock x:Uid="PaginationHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <toolkit:SettingsCard x:Uid="PageSizeCard" x:Name="PageSizeCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8FD;" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="PageSizeBox" x:Uid="PageSizeBox" AutomationProperties.AutomationId="PageSizeBox" MinWidth="200" SelectionChanged="OnPageSizeChanged" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="CountThresholdCard" x:Name="CountThresholdCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Calculator" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="CountThresholdBox" x:Uid="CountThresholdBox" AutomationProperties.AutomationId="CountThresholdBox" MinWidth="200" SelectionChanged="OnCountThresholdChanged" />
-            </toolkit:SettingsCard>
+                        <TextBlock x:Uid="HistoryHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
+                        <toolkit:SettingsCard x:Uid="HistoryRetentionCard" x:Name="HistoryRetentionCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Clock" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="HistoryRetentionBox" x:Uid="HistoryRetentionBox" AutomationProperties.AutomationId="HistoryRetentionBox" MinWidth="200" SelectionChanged="OnHistoryRetentionChanged" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="HistoryMaxCard" x:Name="HistoryMaxCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="List" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="HistoryMaxBox" x:Uid="HistoryMaxBox" AutomationProperties.AutomationId="HistoryMaxBox" MinWidth="200" SelectionChanged="OnHistoryMaxChanged" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="ClearHistoryCard" x:Name="ClearHistoryCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Delete" /></toolkit:SettingsCard.HeaderIcon>
+                            <Button x:Uid="ClearHistorySettingsButton" x:Name="ClearHistoryButton" AutomationProperties.AutomationId="ClearHistorySettingsButton" Click="OnClearHistory" />
+                        </toolkit:SettingsCard>
+                    </StackPanel>
 
-            <TextBlock x:Uid="HistoryHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <toolkit:SettingsCard x:Uid="HistoryRetentionCard" x:Name="HistoryRetentionCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Clock" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="HistoryRetentionBox" x:Uid="HistoryRetentionBox" AutomationProperties.AutomationId="HistoryRetentionBox" MinWidth="200" SelectionChanged="OnHistoryRetentionChanged" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="HistoryMaxCard" x:Name="HistoryMaxCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="List" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="HistoryMaxBox" x:Uid="HistoryMaxBox" AutomationProperties.AutomationId="HistoryMaxBox" MinWidth="200" SelectionChanged="OnHistoryMaxChanged" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="ClearHistoryCard" x:Name="ClearHistoryCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Delete" /></toolkit:SettingsCard.HeaderIcon>
-                <Button x:Uid="ClearHistorySettingsButton" x:Name="ClearHistoryButton" AutomationProperties.AutomationId="ClearHistorySettingsButton" Click="OnClearHistory" />
-            </toolkit:SettingsCard>
+                    <StackPanel Tag="Assistant" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed">
+                        <toolkit:SettingsCard x:Uid="AiProviderCard" x:Name="AiProviderCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8BD;" /></toolkit:SettingsCard.HeaderIcon>
+                            <!-- Off first, then the providers in the core's order; each item's Tag is its provider. -->
+                            <ComboBox x:Name="AiProviderBox" x:Uid="AiProviderBox" AutomationProperties.AutomationId="AiProviderBox" MinWidth="240" SelectionChanged="OnAiProviderChanged" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="AiAddressCard" x:Name="AiAddressCard" Visibility="Collapsed">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Globe" /></toolkit:SettingsCard.HeaderIcon>
+                            <TextBox x:Name="AiAddressBox" x:Uid="AiAddressBox" AutomationProperties.AutomationId="AiAddressBox" MinWidth="240" TextChanged="OnAiAddressChanged" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="AiKeyCard" x:Name="AiKeyCard" Visibility="Collapsed">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Permissions" /></toolkit:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PasswordBox x:Name="AiKeyBox" x:Uid="AiKeyBox" AutomationProperties.AutomationId="AiKeyBox" MinWidth="200" KeyDown="OnAiKeyKeyDown" PasswordChanged="OnAiKeyTyped" />
+                                <Button x:Uid="AiKeySaveButton" x:Name="AiKeySaveButton" AutomationProperties.AutomationId="AiKeySaveButton" Click="OnAiKeySave" IsEnabled="False" />
+                                <Button x:Uid="AiKeyRemoveButton" x:Name="AiKeyRemoveButton" AutomationProperties.AutomationId="AiKeyRemoveButton" Click="OnAiKeyRemove" Visibility="Collapsed" />
+                            </StackPanel>
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="AiModelCard" x:Name="AiModelCard" Visibility="Collapsed">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="List" /></toolkit:SettingsCard.HeaderIcon>
+                            <!-- Typed or picked; the list is read from the provider each time it opens. -->
+                            <ComboBox
+                                x:Name="AiModelBox"
+                                x:Uid="AiModelBox"
+                                AutomationProperties.AutomationId="AiModelBox"
+                                DropDownOpened="OnAiModelsOpened"
+                                IsEditable="True"
+                                MinWidth="240"
+                                SelectionChanged="OnAiModelPicked"
+                                TextSubmitted="OnAiModelTyped" />
+                        </toolkit:SettingsCard>
+                        <TextBlock
+                            x:Name="AiStatusText"
+                            AutomationProperties.AutomationId="AiStatusText"
+                            AutomationProperties.LiveSetting="Polite"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
 
-            <TextBlock x:Uid="NotificationsHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <toolkit:SettingsCard x:Uid="NotifyCard" x:Name="NotifyCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xEA8F;" /></toolkit:SettingsCard.HeaderIcon>
-                <ToggleSwitch x:Name="NotifySwitch" x:Uid="NotifySwitch" AutomationProperties.AutomationId="NotifySwitch" Toggled="OnNotifyToggled" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="NotifyAfterCard" x:Name="NotifyAfterCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Clock" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="NotifyAfterBox" x:Uid="NotifyAfterBox" AutomationProperties.AutomationId="NotifyAfterBox" MinWidth="200" SelectionChanged="OnNotifyAfterChanged" />
-            </toolkit:SettingsCard>
-            <!-- Windows turns notifications off per app; the toggle above cannot turn them back on. -->
-            <InfoBar x:Name="NotificationsOffBar" x:Uid="NotificationsOffBar" AutomationProperties.AutomationId="NotificationsOffBar" IsClosable="False" IsOpen="False" Severity="Warning" Visibility="Collapsed">
-                <InfoBar.ActionButton>
-                    <HyperlinkButton x:Uid="NotificationsOffLink" NavigateUri="ms-settings:notifications" />
-                </InfoBar.ActionButton>
-            </InfoBar>
+                    <StackPanel Tag="Mcp" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed">
+                        <toolkit:SettingsCard x:Uid="McpServerCard" x:Name="McpServerCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE968;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="McpServerSwitch" x:Uid="McpServerSwitch" AutomationProperties.AutomationId="McpServerSwitch" Toggled="OnMcpServerToggled" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="McpStatusCard" x:Name="McpStatusCard" AutomationProperties.AutomationId="McpStatusCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Globe" /></toolkit:SettingsCard.HeaderIcon>
+                            <Button x:Uid="McpRetryButton" x:Name="McpRetryButton" AutomationProperties.AutomationId="McpRetryButton" Click="OnMcpRetry" Visibility="Collapsed" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="McpPortCard" x:Name="McpPortCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE839;" /></toolkit:SettingsCard.HeaderIcon>
+                            <NumberBox
+                                x:Name="McpPortBox"
+                                x:Uid="McpPortBox"
+                                AutomationProperties.AutomationId="McpPortBox"
+                                Maximum="65535"
+                                Minimum="1024"
+                                SpinButtonPlacementMode="Compact"
+                                ValueChanged="OnMcpPortChanged" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="McpAddressCard" x:Name="McpAddressCard" AutomationProperties.AutomationId="McpAddressCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Link" /></toolkit:SettingsCard.HeaderIcon>
+                            <Button x:Uid="McpCopyAddressButton" AutomationProperties.AutomationId="McpCopyAddressButton" Click="OnCopyMcpAddress" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="McpTokenCard" x:Name="McpTokenCard" AutomationProperties.AutomationId="McpTokenCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Permissions" /></toolkit:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button x:Uid="McpCopyHeaderButton" x:Name="McpCopyHeaderButton" AutomationProperties.AutomationId="McpCopyHeaderButton" Click="OnCopyMcpHeader" />
+                                <Button x:Uid="McpRegenerateButton" x:Name="McpRegenerateButton" AutomationProperties.AutomationId="McpRegenerateButton" Click="OnRegenerateMcpToken" />
+                            </StackPanel>
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsExpander x:Uid="McpClientsExpander" x:Name="McpClientsExpander" AutomationProperties.AutomationId="McpClientsExpander">
+                            <toolkit:SettingsExpander.HeaderIcon><SymbolIcon Symbol="People" /></toolkit:SettingsExpander.HeaderIcon>
+                        </toolkit:SettingsExpander>
+                        <TextBlock
+                            x:Name="McpNoteText"
+                            AutomationProperties.AutomationId="McpNoteText"
+                            AutomationProperties.LiveSetting="Polite"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
 
-            <TextBlock x:Uid="AiHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <toolkit:SettingsCard x:Uid="AiProviderCard" x:Name="AiProviderCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8BD;" /></toolkit:SettingsCard.HeaderIcon>
-                <!-- Off first, then the providers in the core's order; each item's Tag is its provider. -->
-                <ComboBox x:Name="AiProviderBox" x:Uid="AiProviderBox" AutomationProperties.AutomationId="AiProviderBox" MinWidth="240" SelectionChanged="OnAiProviderChanged" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="AiAddressCard" x:Name="AiAddressCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Globe" /></toolkit:SettingsCard.HeaderIcon>
-                <TextBox x:Name="AiAddressBox" x:Uid="AiAddressBox" AutomationProperties.AutomationId="AiAddressBox" MinWidth="240" TextChanged="OnAiAddressChanged" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="AiKeyCard" x:Name="AiKeyCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Permissions" /></toolkit:SettingsCard.HeaderIcon>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <PasswordBox x:Name="AiKeyBox" x:Uid="AiKeyBox" AutomationProperties.AutomationId="AiKeyBox" MinWidth="200" KeyDown="OnAiKeyKeyDown" PasswordChanged="OnAiKeyTyped" />
-                    <Button x:Uid="AiKeySaveButton" x:Name="AiKeySaveButton" AutomationProperties.AutomationId="AiKeySaveButton" Click="OnAiKeySave" IsEnabled="False" />
-                    <Button x:Uid="AiKeyRemoveButton" x:Name="AiKeyRemoveButton" AutomationProperties.AutomationId="AiKeyRemoveButton" Click="OnAiKeyRemove" Visibility="Collapsed" />
-                </StackPanel>
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="AiModelCard" x:Name="AiModelCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="List" /></toolkit:SettingsCard.HeaderIcon>
-                <!-- Typed or picked; the list is read from the provider each time it opens. -->
-                <ComboBox
-                    x:Name="AiModelBox"
-                    x:Uid="AiModelBox"
-                    AutomationProperties.AutomationId="AiModelBox"
-                    DropDownOpened="OnAiModelsOpened"
-                    IsEditable="True"
-                    MinWidth="240"
-                    SelectionChanged="OnAiModelPicked"
-                    TextSubmitted="OnAiModelTyped" />
-            </toolkit:SettingsCard>
-            <TextBlock
-                x:Name="AiStatusText"
-                AutomationProperties.AutomationId="AiStatusText"
-                AutomationProperties.LiveSetting="Polite"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                TextWrapping="Wrap" />
+                    <StackPanel Tag="Sync" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed">
+                        <!-- Off or TablePro Sync, its status and what it carries (docs/decisions/0029-tablepro-sync.md). -->
+                        <InfoBar x:Name="SyncBar" AutomationProperties.AutomationId="SyncBar" IsClosable="False" IsOpen="False" Visibility="Collapsed" />
+                        <InfoBar x:Name="SyncGateBar" AutomationProperties.AutomationId="SyncGateBar" IsClosable="False" IsOpen="False" Visibility="Collapsed" />
+                        <toolkit:SettingsCard x:Uid="SyncProviderCard" x:Name="SyncProviderCard" AutomationProperties.AutomationId="SyncProviderCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE753;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="SyncProviderBox" x:Uid="SyncProviderBox" AutomationProperties.AutomationId="SyncProviderBox" MinWidth="200" SelectionChanged="OnSyncProviderChanged">
+                                <ComboBoxItem x:Uid="SyncProviderOff" Tag="Off" />
+                                <ComboBoxItem x:Uid="SyncProviderTableProSync" x:Name="SyncProviderTableProSyncItem" Tag="TableProSync" />
+                            </ComboBox>
+                        </toolkit:SettingsCard>
+                        <StackPanel x:Name="SyncPoliciesHost" AutomationProperties.AutomationId="SyncPolicies" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed" />
+                        <toolkit:SettingsCard x:Name="SyncStatusCard" AutomationProperties.AutomationId="SyncStatusCard" Visibility="Collapsed">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon x:Name="SyncStatusIcon" Glyph="&#xE895;" /></toolkit:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <ProgressRing x:Name="SyncProgress" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
+                                <Button x:Uid="SyncReviewButton" x:Name="SyncReviewButton" AutomationProperties.AutomationId="SyncReviewButton" Click="OnSyncReview" Visibility="Collapsed" />
+                                <Button x:Uid="SyncResolveButton" x:Name="SyncResolveButton" AutomationProperties.AutomationId="SyncResolveButton" Click="OnSyncResolve" Visibility="Collapsed" />
+                                <Button x:Name="SyncRecoverButton" AutomationProperties.AutomationId="SyncRecoverButton" Click="OnSyncRecover" Visibility="Collapsed" />
+                                <Button x:Name="SyncSetUpKeyButton" AutomationProperties.AutomationId="SyncSetUpKeyButton" Click="OnSyncSetUpKey" Visibility="Collapsed" />
+                                <Button x:Name="SyncApproveButton" AutomationProperties.AutomationId="SyncApproveButton" Click="OnSyncApprove" Visibility="Collapsed" />
+                                <Button x:Uid="SyncNowButton" x:Name="SyncNowButton" AutomationProperties.AutomationId="SyncNowButton" Click="OnSyncNow" />
+                            </StackPanel>
+                        </toolkit:SettingsCard>
+                        <!-- With no status, as with sync off, Team Library values and conflicts that wait get a card of their own. -->
+                        <toolkit:SettingsCard x:Name="SyncWaitingCard" AutomationProperties.AutomationId="SyncWaitingCard" Visibility="Collapsed">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7BA;" /></toolkit:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <Button x:Uid="SyncApprovalsReviewButton" x:Name="SyncWaitingReviewButton" AutomationProperties.AutomationId="SyncApprovalsReviewButton" Click="OnSyncReview" />
+                                <Button x:Uid="SyncResolveButton" x:Name="SyncWaitingResolveButton" AutomationProperties.AutomationId="SyncWaitingResolveButton" Click="OnSyncResolve" />
+                            </StackPanel>
+                        </toolkit:SettingsCard>
+                        <local:ClickableSettingsCard x:Uid="SyncKeysCard" x:Name="SyncKeysCard" AutomationProperties.AutomationId="SyncKeysCard" Invoked="OnSyncKeysCard" Visibility="Collapsed">
+                            <local:ClickableSettingsCard.HeaderIcon><FontIcon Glyph="&#xE72E;" /></local:ClickableSettingsCard.HeaderIcon>
+                        </local:ClickableSettingsCard>
+                        <local:ClickableSettingsCard x:Uid="SyncTeamKeysCard" x:Name="SyncTeamKeysCard" AutomationProperties.AutomationId="SyncTeamKeysCard" Invoked="OnSyncTeamKeysCard" Visibility="Collapsed">
+                            <local:ClickableSettingsCard.HeaderIcon><FontIcon Glyph="&#xE716;" /></local:ClickableSettingsCard.HeaderIcon>
+                        </local:ClickableSettingsCard>
+                        <toolkit:SettingsExpander x:Uid="SyncCategoriesExpander" x:Name="SyncCategoriesExpander" AutomationProperties.AutomationId="SyncCategoriesExpander" Visibility="Collapsed">
+                            <toolkit:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE71D;" /></toolkit:SettingsExpander.HeaderIcon>
+                            <toolkit:SettingsExpander.Items>
+                                <toolkit:SettingsCard x:Uid="SyncConnectionsCard">
+                                    <ToggleSwitch x:Name="SyncConnectionsSwitch" x:Uid="SyncConnectionsSwitch" AutomationProperties.AutomationId="SyncConnectionsSwitch" Toggled="OnSyncCategoryToggled" />
+                                </toolkit:SettingsCard>
+                                <toolkit:SettingsCard x:Uid="SyncPasswordsCard" x:Name="SyncPasswordsCard">
+                                    <ToggleSwitch x:Name="SyncPasswordsSwitch" x:Uid="SyncPasswordsSwitch" AutomationProperties.AutomationId="SyncPasswordsSwitch" Toggled="OnSyncPasswordsToggled" />
+                                </toolkit:SettingsCard>
+                                <toolkit:SettingsCard x:Uid="SyncGroupsCard">
+                                    <ToggleSwitch x:Name="SyncGroupsSwitch" x:Uid="SyncGroupsSwitch" AutomationProperties.AutomationId="SyncGroupsSwitch" Toggled="OnSyncCategoryToggled" />
+                                </toolkit:SettingsCard>
+                                <toolkit:SettingsCard x:Uid="SyncSavedQueriesCard">
+                                    <ToggleSwitch x:Name="SyncSavedQueriesSwitch" x:Uid="SyncSavedQueriesSwitch" AutomationProperties.AutomationId="SyncSavedQueriesSwitch" Toggled="OnSyncCategoryToggled" />
+                                </toolkit:SettingsCard>
+                                <toolkit:SettingsCard x:Uid="SyncTableFavoritesCard">
+                                    <ToggleSwitch x:Name="SyncTableFavoritesSwitch" x:Uid="SyncTableFavoritesSwitch" AutomationProperties.AutomationId="SyncTableFavoritesSwitch" Toggled="OnSyncCategoryToggled" />
+                                </toolkit:SettingsCard>
+                                <toolkit:SettingsCard x:Uid="SyncDatabaseFavoritesCard">
+                                    <ToggleSwitch x:Name="SyncDatabaseFavoritesSwitch" x:Uid="SyncDatabaseFavoritesSwitch" AutomationProperties.AutomationId="SyncDatabaseFavoritesSwitch" Toggled="OnSyncCategoryToggled" />
+                                </toolkit:SettingsCard>
+                                <toolkit:SettingsCard x:Uid="SyncSettingsCard">
+                                    <ToggleSwitch x:Name="SyncSettingsSwitch" x:Uid="SyncSettingsSwitch" AutomationProperties.AutomationId="SyncSettingsSwitch" Toggled="OnSyncCategoryToggled" />
+                                </toolkit:SettingsCard>
+                            </toolkit:SettingsExpander.Items>
+                        </toolkit:SettingsExpander>
+                    </StackPanel>
 
-            <TextBlock x:Uid="McpHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <toolkit:SettingsCard x:Uid="McpServerCard" x:Name="McpServerCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE968;" /></toolkit:SettingsCard.HeaderIcon>
-                <ToggleSwitch x:Name="McpServerSwitch" x:Uid="McpServerSwitch" AutomationProperties.AutomationId="McpServerSwitch" Toggled="OnMcpServerToggled" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="McpStatusCard" x:Name="McpStatusCard" AutomationProperties.AutomationId="McpStatusCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Globe" /></toolkit:SettingsCard.HeaderIcon>
-                <Button x:Uid="McpRetryButton" x:Name="McpRetryButton" AutomationProperties.AutomationId="McpRetryButton" Click="OnMcpRetry" Visibility="Collapsed" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="McpPortCard" x:Name="McpPortCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE839;" /></toolkit:SettingsCard.HeaderIcon>
-                <NumberBox
-                    x:Name="McpPortBox"
-                    x:Uid="McpPortBox"
-                    AutomationProperties.AutomationId="McpPortBox"
-                    Maximum="65535"
-                    Minimum="1024"
-                    SpinButtonPlacementMode="Compact"
-                    ValueChanged="OnMcpPortChanged" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="McpAddressCard" x:Name="McpAddressCard" AutomationProperties.AutomationId="McpAddressCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Link" /></toolkit:SettingsCard.HeaderIcon>
-                <Button x:Uid="McpCopyAddressButton" AutomationProperties.AutomationId="McpCopyAddressButton" Click="OnCopyMcpAddress" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="McpTokenCard" x:Name="McpTokenCard" AutomationProperties.AutomationId="McpTokenCard">
-                <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Permissions" /></toolkit:SettingsCard.HeaderIcon>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Uid="McpCopyHeaderButton" x:Name="McpCopyHeaderButton" AutomationProperties.AutomationId="McpCopyHeaderButton" Click="OnCopyMcpHeader" />
-                    <Button x:Uid="McpRegenerateButton" x:Name="McpRegenerateButton" AutomationProperties.AutomationId="McpRegenerateButton" Click="OnRegenerateMcpToken" />
-                </StackPanel>
-            </toolkit:SettingsCard>
-            <toolkit:SettingsExpander x:Uid="McpClientsExpander" x:Name="McpClientsExpander" AutomationProperties.AutomationId="McpClientsExpander">
-                <toolkit:SettingsExpander.HeaderIcon><SymbolIcon Symbol="People" /></toolkit:SettingsExpander.HeaderIcon>
-            </toolkit:SettingsExpander>
-            <TextBlock
-                x:Name="McpNoteText"
-                AutomationProperties.AutomationId="McpNoteText"
-                AutomationProperties.LiveSetting="Polite"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                TextWrapping="Wrap" />
+                    <StackPanel Tag="Account" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed">
+                        <InfoBar x:Name="AccountBar" AutomationProperties.AutomationId="AccountBar" IsClosable="False" IsOpen="False" Visibility="Collapsed" />
+                        <toolkit:SettingsCard x:Name="AccountCard" AutomationProperties.AutomationId="AccountCard">
+                            <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Contact" /></toolkit:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <ProgressRing x:Name="AccountProgress" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
+                                <Button x:Name="AccountButton" AutomationProperties.AutomationId="AccountButton" Click="OnAccountButton" />
+                            </StackPanel>
+                        </toolkit:SettingsCard>
+                        <!-- The server the account signs in to and the choice of another (docs/decisions/0036-signing-in-to-a-company-server.md). -->
+                        <toolkit:SettingsCard x:Uid="CompanyServerCard" x:Name="CompanyServerCard" AutomationProperties.AutomationId="CompanyServerCard" Visibility="Collapsed">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE968;" /></toolkit:SettingsCard.HeaderIcon>
+                            <Button x:Uid="UseCompanyServerButton" x:Name="UseCompanyServerButton" AutomationProperties.AutomationId="UseCompanyServerButton" Click="OnUseCompanyServer" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="AccountServerCard" x:Name="AccountServerCard" AutomationProperties.AutomationId="AccountServerCard" Visibility="Collapsed">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE968;" /></toolkit:SettingsCard.HeaderIcon>
+                            <Button x:Uid="UseTableProServerButton" x:Name="UseTableProServerButton" AutomationProperties.AutomationId="UseTableProServerButton" Click="OnUseTableProServer" Visibility="Collapsed" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Name="ServerLicenseCard" AutomationProperties.AutomationId="ServerLicenseCard" Visibility="Collapsed">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xEB95;" /></toolkit:SettingsCard.HeaderIcon>
+                            <TextBlock x:Name="ServerLicenseStatus" AutomationProperties.AutomationId="ServerLicenseStatus" MaxWidth="320" TextWrapping="Wrap" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsExpander x:Uid="AccountDetails" x:Name="AccountDetails" AutomationProperties.AutomationId="AccountDetails" Visibility="Collapsed">
+                            <toolkit:SettingsExpander.HeaderIcon><SymbolIcon Symbol="Refresh" /></toolkit:SettingsExpander.HeaderIcon>
+                            <Button x:Uid="AccountRefreshButton" x:Name="AccountRefreshButton" AutomationProperties.AutomationId="AccountRefreshButton" Click="OnAccountRefresh" />
+                            <toolkit:SettingsExpander.Items>
+                                <local:ClickableSettingsCard x:Uid="ManageAccountCard" Invoked="OnManageAccount">
+                                    <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></local:ClickableSettingsCard.ActionIcon>
+                                </local:ClickableSettingsCard>
+                                <local:ClickableSettingsCard x:Uid="ManageSharedLinksCard" Invoked="OnManageSharedLinks">
+                                    <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></local:ClickableSettingsCard.ActionIcon>
+                                </local:ClickableSettingsCard>
+                            </toolkit:SettingsExpander.Items>
+                        </toolkit:SettingsExpander>
+                        <toolkit:SettingsExpander x:Uid="DevicesExpander" x:Name="DevicesExpander" AutomationProperties.AutomationId="DevicesExpander" Visibility="Collapsed" Expanded="OnDevicesExpanded">
+                            <toolkit:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE7F4;" /></toolkit:SettingsExpander.HeaderIcon>
+                            <ProgressRing x:Name="DevicesProgress" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
+                        </toolkit:SettingsExpander>
+                        <!-- Only the features this app has, each included or not by the plan (docs/decisions/0023-license-ask-and-paid-feature-gate.md). -->
+                        <toolkit:SettingsExpander x:Uid="PlanFeaturesExpander" x:Name="PlanFeaturesExpander" AutomationProperties.AutomationId="PlanFeaturesExpander" IsExpanded="True">
+                            <toolkit:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE8D7;" /></toolkit:SettingsExpander.HeaderIcon>
+                        </toolkit:SettingsExpander>
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <HyperlinkButton x:Uid="BuyLicenseLink" x:Name="BuyLicenseLink" AutomationProperties.AutomationId="BuyLicenseLink" Visibility="Collapsed" Click="OnBuyLicense" />
+                            <HyperlinkButton x:Uid="LicensingGuideLink" x:Name="LicensingGuideLink" AutomationProperties.AutomationId="LicensingGuideLink" />
+                        </StackPanel>
+                    </StackPanel>
 
-            <TextBlock x:Uid="UpdatesHeader" x:Name="UpdatesHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <toolkit:SettingsCard x:Name="UpdateCard" AutomationProperties.AutomationId="UpdateCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE895;" /></toolkit:SettingsCard.HeaderIcon>
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <ProgressRing x:Name="UpdateProgress" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
-                    <Button x:Name="UpdateButton" AutomationProperties.AutomationId="UpdateButton" Click="OnUpdateButton" />
-                </StackPanel>
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="UpdateChannelCard" x:Name="UpdateChannelCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7C1;" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="UpdateChannelBox" x:Uid="UpdateChannelBox" AutomationProperties.AutomationId="UpdateChannelBox" MinWidth="200" SelectionChanged="OnUpdateChannelChanged">
-                    <ComboBoxItem x:Uid="UpdateChannelStable" Tag="Stable" />
-                    <ComboBoxItem x:Uid="UpdateChannelBeta" Tag="Beta" />
-                </ComboBox>
-            </toolkit:SettingsCard>
-            <HyperlinkButton x:Uid="WhatsNewLink" x:Name="WhatsNewLink" AutomationProperties.AutomationId="WhatsNewLink" Click="OnWhatsNew" />
+                    <StackPanel Tag="Updates" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed">
+                        <TextBlock x:Uid="UpdatesHeader" x:Name="UpdatesHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" Margin="1,0,0,4" />
+                        <toolkit:SettingsCard x:Name="UpdateCard" AutomationProperties.AutomationId="UpdateCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE895;" /></toolkit:SettingsCard.HeaderIcon>
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <ProgressRing x:Name="UpdateProgress" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
+                                <Button x:Name="UpdateButton" AutomationProperties.AutomationId="UpdateButton" Click="OnUpdateButton" />
+                            </StackPanel>
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard x:Uid="UpdateChannelCard" x:Name="UpdateChannelCard">
+                            <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7C1;" /></toolkit:SettingsCard.HeaderIcon>
+                            <ComboBox x:Name="UpdateChannelBox" x:Uid="UpdateChannelBox" AutomationProperties.AutomationId="UpdateChannelBox" MinWidth="200" SelectionChanged="OnUpdateChannelChanged">
+                                <ComboBoxItem x:Uid="UpdateChannelStable" Tag="Stable" />
+                                <ComboBoxItem x:Uid="UpdateChannelBeta" Tag="Beta" />
+                            </ComboBox>
+                        </toolkit:SettingsCard>
+                        <HyperlinkButton x:Uid="WhatsNewLink" x:Name="WhatsNewLink" AutomationProperties.AutomationId="WhatsNewLink" Click="OnWhatsNew" />
 
-            <TextBlock x:Uid="AboutHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <toolkit:SettingsExpander x:Name="AboutExpander" x:Uid="AboutExpander" AutomationProperties.AutomationId="AboutExpander">
-                <toolkit:SettingsExpander.HeaderIcon>
-                    <ImageIcon Source="ms-appx:///Assets/AppIcon.png" />
-                </toolkit:SettingsExpander.HeaderIcon>
-                <TextBlock x:Name="VersionText" AutomationProperties.AutomationId="VersionText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextSelectionEnabled="True" />
-                <toolkit:SettingsExpander.Items>
-                    <local:ClickableSettingsCard x:Uid="DocumentationCard" Invoked="OnDocumentation">
-                        <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></local:ClickableSettingsCard.ActionIcon>
-                    </local:ClickableSettingsCard>
-                    <local:ClickableSettingsCard x:Uid="ReportIssueCard" Invoked="OnReportIssue">
-                        <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></local:ClickableSettingsCard.ActionIcon>
-                    </local:ClickableSettingsCard>
-                    <local:ClickableSettingsCard x:Uid="DataFolderCard" x:Name="DataFolderCard" Invoked="OnOpenDataFolder">
-                        <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="OpenLocal" /></local:ClickableSettingsCard.ActionIcon>
-                    </local:ClickableSettingsCard>
-                </toolkit:SettingsExpander.Items>
-            </toolkit:SettingsExpander>
-        </StackPanel>
-        </Grid>
-    </ScrollViewer>
+                        <TextBlock x:Uid="AboutHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
+                        <toolkit:SettingsExpander x:Name="AboutExpander" x:Uid="AboutExpander" AutomationProperties.AutomationId="AboutExpander">
+                            <toolkit:SettingsExpander.HeaderIcon>
+                                <ImageIcon Source="ms-appx:///Assets/AppIcon.png" />
+                            </toolkit:SettingsExpander.HeaderIcon>
+                            <TextBlock x:Name="VersionText" AutomationProperties.AutomationId="VersionText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextSelectionEnabled="True" />
+                            <toolkit:SettingsExpander.Items>
+                                <local:ClickableSettingsCard x:Uid="DocumentationCard" Invoked="OnDocumentation">
+                                    <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></local:ClickableSettingsCard.ActionIcon>
+                                </local:ClickableSettingsCard>
+                                <local:ClickableSettingsCard x:Uid="ReportIssueCard" Invoked="OnReportIssue">
+                                    <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></local:ClickableSettingsCard.ActionIcon>
+                                </local:ClickableSettingsCard>
+                                <local:ClickableSettingsCard x:Uid="DataFolderCard" x:Name="DataFolderCard" Invoked="OnOpenDataFolder">
+                                    <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="OpenLocal" /></local:ClickableSettingsCard.ActionIcon>
+                                </local:ClickableSettingsCard>
+                            </toolkit:SettingsExpander.Items>
+                        </toolkit:SettingsExpander>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </ScrollViewer>
+    </NavigationView>
 </UserControl>

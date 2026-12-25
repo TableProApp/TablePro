@@ -35,7 +35,7 @@ struct ServiceAccountKeyPasteSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    CancelButton { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Import", action: importKey)

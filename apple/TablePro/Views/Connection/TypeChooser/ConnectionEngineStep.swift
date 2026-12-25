@@ -323,6 +323,7 @@ private struct ConnectionEngineInstallProgress: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .symbolRenderingMode(.hierarchical)
+                        .iconControlArea()
                 }
                 .buttonStyle(.borderless)
                 .help(String(localized: "Cancel Install"))

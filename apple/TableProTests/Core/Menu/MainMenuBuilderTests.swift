@@ -689,15 +689,139 @@ struct MainMenuValidationTests {
         #expect(enabled(#selector(MainSplitViewController.toggleQueryParameters(_:)), context))
     }
 
-    @Test("Explain With shows only for an engine with several plans")
-    func explainWithShowsForSeveralPlans() {
-        let container = NSMenuItem(title: "Explain With", action: nil, keyEquivalent: "")
-        container.identifier = QueryMenuBuilder.explainVariantsIdentifier
-        let other = NSMenuItem(title: "Format Query", action: nil, keyEquivalent: "")
-        for (count, hidden) in [(0, true), (1, true), (2, false), (3, false)] {
-            MainSplitViewController.showExplainVariants(count, among: [other, container])
-            #expect(container.isHidden == hidden, "\(count) variants")
-            #expect(!other.isHidden)
+    @Test("Explain With is always listed, and says so when there is no plan to offer")
+    func explainWithIsAlwaysListed() throws {
+        let query = try #require(buildMenu().items.first { $0.title == String(localized: "Query") }?.submenu)
+        let explainWith = try #require(query.items.first { $0.identifier == QueryMenuBuilder.explainVariantsIdentifier })
+        #expect(!explainWith.isHidden)
+
+        let menu = NSMenu()
+        ExplainVariantMenuDelegate.fill(menu, with: [])
+        #expect(menu.items.count == 1)
+        #expect(menu.items.first?.isEnabled == false)
+    }
+
+    @Test("Navigate previews and opens the referenced row; Query keeps folding in one submenu")
+    func referenceCommandsAndFoldingHaveTheirMenus() throws {
+        let menu = buildMenu()
+        let navigate = try #require(menu.items.first { $0.title == NavigateMenuBuilder.title }?.submenu)
+        let preview = try #require(navigate.items.first {
+            $0.action == #selector(MainSplitViewController.previewFKReference(_:))
+        })
+        #expect(preview.title == String(localized: "Preview Referenced Row"))
+        // The grid reads Space itself; as a key equivalent it would take Space from every text field.
+        #expect(preview.keyEquivalent.isEmpty)
+        let goTo = try #require(navigate.items.first {
+            $0.action == #selector(MainSplitViewController.goToReferencedRow(_:))
+        })
+        #expect(goTo.title == String(localized: "Go to Referenced Row"))
+
+        let query = try #require(menu.items.first { $0.title == String(localized: "Query") }?.submenu)
+        let folding = try #require(query.items.first { $0.title == String(localized: "Code Folding") }?.submenu)
+        let foldActions: [Selector?] = [
+            #selector(MainSplitViewController.toggleFold(_:)),
+            #selector(MainSplitViewController.foldAll(_:)),
+            #selector(MainSplitViewController.unfoldAll(_:)),
+        ]
+        #expect(folding.items.map { $0.action } == foldActions)
+        #expect(!query.items.contains { foldActions.contains($0.action) && $0.action != nil })
+    }
+
+    @Test("Data > Column holds the column header's commands")
+    func dataColumnSubmenuHoldsTheHeaderCommands() throws {
+        let data = try #require(buildMenu().items.first { $0.title == DataMenuBuilder.title }?.submenu)
+        let column = try #require(data.items.first { $0.title == String(localized: "Column") }?.submenu)
+        let expected: [Selector] = [
+            #selector(DataGridViewController.selectColumnFromMenu(_:)),
+            #selector(DataGridViewController.copyColumnNameFromMenu(_:)),
+            #selector(DataGridViewController.copyColumnValuesFromMenu(_:)),
+            #selector(DataGridViewController.fillColumnFromMenu(_:)),
+            #selector(DataGridViewController.filterWithColumnFromMenu(_:)),
+            #selector(DataGridViewController.filterValuesFromMenu(_:)),
+            #selector(DataGridViewController.clearValueFilterFromMenu(_:)),
+            #selector(DataGridViewController.clearAllValueFiltersFromMenu(_:)),
+            #selector(DataGridViewController.revealMaskedValuesFromMenu(_:)),
+            #selector(DataGridViewController.sizeColumnToFitFromMenu(_:)),
+            #selector(DataGridViewController.sizeAllColumnsToFitFromMenu(_:)),
+            #selector(DataGridViewController.hideColumnFromMenu(_:)),
+            #selector(DataGridViewController.freezeColumnsFromMenu(_:)),
+            #selector(DataGridViewController.unfreezeColumnsFromMenu(_:)),
+        ]
+        #expect(column.items.filter { !$0.isSeparatorItem && $0.submenu == nil }.compactMap { $0.action } == expected)
+        let displayAs = try #require(column.items.first { $0.title == String(localized: "Display As") }?.submenu)
+        #expect(displayAs.delegate is ColumnDisplayFormatMenuDelegate)
+    }
+
+    @Test("Edit > Copy Special ends with the copies a Structure list answers")
+    func copySpecialHoldsTheDefinitionCopies() throws {
+        let edit = try #require(buildMenu().items.first { $0.title == EditMenuBuilder.title }?.submenu)
+        let copySpecial = try #require(edit.items.first { $0.title == String(localized: "Copy Special") }?.submenu)
+        let last = Array(copySpecial.items.suffix(2))
+        #expect(last.map(\.title) == [String(localized: "Copy Name"), String(localized: "Copy Definition")])
+        let expected: [Selector] = [
+            #selector(DefinitionCopyCommandResponding.copyDefinitionNames(_:)),
+            #selector(DefinitionCopyCommandResponding.copyDefinitionStatements(_:)),
+        ]
+        #expect(last.compactMap { $0.action } == expected)
+        for action in expected {
+            let name = NSStringFromSelector(action)
+            #expect(DataGridViewController.instancesRespond(to: action), "\(name) reaches no grid")
+            #expect(!MainSplitViewController.instancesRespond(to: action), "\(name) answered by the window")
+        }
+    }
+
+    @Test("Edit > Copy Special holds a JSON or PHP tree's own copies, spelled as its row menu spells them")
+    func copySpecialHoldsTheTreeCopies() throws {
+        let edit = try #require(buildMenu().items.first { $0.title == EditMenuBuilder.title }?.submenu)
+        let copySpecial = try #require(edit.items.first { $0.title == String(localized: "Copy Special") }?.submenu)
+        let commands: [(title: String, action: Selector)] = [
+            (TreeOutlineMenuCommand.copyKeyPath.title, #selector(TreeCopyCommandResponding.copyTreeKeyPaths(_:))),
+            (TreeOutlineMenuCommand.copyKey.title, #selector(TreeCopyCommandResponding.copyTreeKeys(_:))),
+            (TreeOutlineMenuCommand.copyLink.title, #selector(TreeCopyCommandResponding.copyTreeLink(_:))),
+        ]
+        for command in commands {
+            let item = try #require(copySpecial.items.first { $0.action == command.action })
+            #expect(item.title == command.title)
+            #expect(item.target == nil)
+            #expect(item.keyEquivalent.isEmpty)
+            #expect(TreeOutlineView.instancesRespond(to: command.action))
+            #expect(!DataGridViewController.instancesRespond(to: command.action))
+            #expect(!MainSplitViewController.instancesRespond(to: command.action))
+        }
+    }
+
+    @Test("Undo Delete and Go to Referenced Row in New Tab go to the focused grid")
+    func gridRowCommandsHaveMenuItems() throws {
+        let menu = buildMenu()
+        let data = try #require(menu.items.first { $0.title == DataMenuBuilder.title }?.submenu)
+        let navigate = try #require(menu.items.first { $0.title == NavigateMenuBuilder.title }?.submenu)
+        let undoDelete = try #require(data.items.first { $0.title == String(localized: "Undo Delete") })
+        let newTab = try #require(navigate.items.first {
+            $0.title == String(localized: "Go to Referenced Row in New Tab")
+        })
+
+        #expect(undoDelete.action == #selector(DataGridViewController.undoDeleteFromMenu(_:)))
+        #expect(newTab.action == #selector(DataGridViewController.openForeignKeyInNewTabFromMenu(_:)))
+        for item in [undoDelete, newTab] {
+            #expect(item.target == nil)
+            #expect(item.keyEquivalent.isEmpty)
+        }
+    }
+
+    @Test("View > Expand All and Collapse All go to the focused tree")
+    func viewHoldsTheExpansionCommands() throws {
+        let view = try #require(buildMenu().items.first { $0.title == ViewMenuBuilder.title }?.submenu)
+        let commands: [(title: String, action: Selector)] = [
+            (String(localized: "Expand All"), #selector(OutlineExpansionCommandResponding.expandAllRows(_:))),
+            (String(localized: "Collapse All"), #selector(OutlineExpansionCommandResponding.collapseAllRows(_:))),
+        ]
+        for command in commands {
+            let item = try #require(view.items.first { $0.title == command.title })
+            #expect(item.action == command.action)
+            #expect(item.target == nil)
+            #expect(QueryPlanOutline.instancesRespond(to: command.action))
+            #expect(TreeOutlineView.instancesRespond(to: command.action))
+            #expect(!MainSplitViewController.instancesRespond(to: command.action))
         }
     }
 
@@ -870,7 +994,7 @@ struct MainMenuValidationTests {
         #expect(enabled(#selector(MainSplitViewController.truncateTable(_:)), context))
     }
 
-    @Test("Cancel Query tracks execution, not connection")
+    @Test("Stop tracks execution, not connection")
     func cancelTracksExecution() {
         var context = MenuValidationContext()
         #expect(!enabled(#selector(MainSplitViewController.cancelQuery(_:)), context))
@@ -880,7 +1004,7 @@ struct MainMenuValidationTests {
     }
 
     // A batch whose COMMIT is on the wire is executing yet unstoppable, so Cmd+. must dim.
-    @Test("Cancel Query dims while a batch is committing")
+    @Test("Stop dims while a batch is committing")
     func cancelDimsWhileCommitting() {
         var context = MenuValidationContext()
         context.isQueryExecuting = true
@@ -1224,7 +1348,7 @@ struct MainMenuValidationTests {
         #expect(enabled(#selector(MainSplitViewController.showObjectDDL(_:)), context))
     }
 
-    @Test("Save As and Open in New Query Tab reach code a tab shows, with no connection needed")
+    @Test("Save As and Open in New Tab reach code a tab shows, with no connection needed")
     func shownCodeCommands() {
         var context = MenuValidationContext()
         #expect(!enabled(#selector(MainSplitViewController.saveDocumentAs(_:)), context))
@@ -1487,17 +1611,19 @@ struct DataSetValueMenuTests {
         try #require(data.items.first { $0.title == String(localized: "Set Value") })
     }
 
-    // The row commands come first, Add, Duplicate and Delete, then the value commands.
-    @Test("Set Value sits between Delete Rows and Edit Value, outside the data file section")
+    // The row commands come first, Add, Duplicate, Delete and its undo, then the value commands.
+    @Test("Set Value sits between Undo Delete and Edit Value, outside the data file section")
     func placement() throws {
         let data = try dataMenu()
         let titles = data.items.map(\.title)
         let duplicate = try #require(titles.firstIndex(of: String(localized: "Duplicate Row")))
         let delete = try #require(titles.firstIndex(of: String(localized: "Delete Rows")))
+        let undoDelete = try #require(titles.firstIndex(of: String(localized: "Undo Delete")))
         let setValue = try #require(titles.firstIndex(of: String(localized: "Set Value")))
         let editValue = try #require(titles.firstIndex(of: String(localized: "Edit Value")))
         #expect(duplicate + 1 == delete)
-        #expect(delete + 1 == setValue)
+        #expect(delete + 1 == undoDelete)
+        #expect(undoDelete + 1 == setValue)
         #expect(setValue + 1 == editValue)
 
         let item = data.items[setValue]

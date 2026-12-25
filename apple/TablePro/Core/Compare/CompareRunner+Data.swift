@@ -94,8 +94,11 @@ internal extension CompareRunner {
         let comparedAny = compared.contains { $0.summary != nil }
         guard comparedAny else {
             session.lastAction = .none
-            session.informationalMessage = compared.isEmpty
-                ? String(localized: "Nothing was compared. Tick the tables to compare, then press Compare.")
+            session.notice = compared.isEmpty
+                ? CompareNotice(
+                    title: String(localized: "Nothing Was Compared"),
+                    detail: String(localized: "Tick the tables to compare, then press Compare.")
+                )
                 : nil
             return
         }
@@ -233,6 +236,8 @@ internal extension CompareRunner {
         matching sourceColumns: [PluginColumnInfo],
         in targetColumns: [PluginColumnInfo]
     ) -> [String: PluginColumnInfo] {
+        let sourceColumns = sourceColumns.filter(\.isReadable)
+        let targetColumns = targetColumns.filter(\.isReadable)
         let exact = Dictionary(targetColumns.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         let folded = Dictionary(grouping: targetColumns) { $0.name.lowercased() }
         var matched: [String: PluginColumnInfo] = [:]

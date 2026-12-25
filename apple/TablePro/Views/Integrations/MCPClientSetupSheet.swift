@@ -28,19 +28,15 @@ struct MCPClientSetupSheet: View {
         .task { await service.refresh() }
         // The sheet says "<Client> connected" from the client list, which updates only while a view polls it.
         .task { await manager.refreshClientsWhileShown() }
-        .confirmationDialog(
-            removeTitle,
-            isPresented: removeBinding,
-            titleVisibility: .visible,
-            presenting: removeCandidate
-        ) { row in
-            Button(String(localized: "Remove"), role: .destructive) {
+        .messageAlert($removeCandidate) { row in
+            .command(
+                String(format: String(localized: "Remove TablePro from “%@”?"), row.name),
+                message: removeMessage(for: row),
+                verb: String(localized: "Remove")
+            ) {
                 selection = row.id
                 Task { await service.remove(row.id) }
             }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { row in
-            Text(verbatim: removeMessage(for: row))
         }
     }
 
@@ -50,9 +46,23 @@ struct MCPClientSetupSheet: View {
             NoticeLabel(String(localized: "TablePro is running from a disk image or a temporary location. Move it to the Applications folder first, then open it from there."))
                 .font(.callout)
         }
-        if isServerDown {
-            NoticeLabel(String(localized: "The MCP server is not running, so clients you add cannot connect yet. Turn it on in Settings > AI."))
-                .font(.callout)
+        if let recovery = MCPServerRecovery(state: manager.state) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                NoticeLabel(Self.serverNotice(for: recovery))
+                    .font(.callout)
+                Spacer(minLength: 0)
+                Button(recovery.title) {
+                    recovery.perform()
+                }
+                .accessibilityIdentifier("mcp-client-setup-server-recovery")
+            }
+        }
+    }
+
+    private static func serverNotice(for recovery: MCPServerRecovery) -> String {
+        switch recovery {
+        case .turnOn: String(localized: "The MCP server is off, so clients you add can't connect yet.")
+        case .tryAgain: String(localized: "The MCP server couldn't start, so clients you add can't connect yet.")
         }
     }
 
@@ -95,6 +105,7 @@ struct MCPClientSetupSheet: View {
             }
         }
         .listStyle(.inset(alternatesRowBackgrounds: false))
+        .accessibilityLabel(String(localized: "Clients"))
         .onDeleteCommand {
             if let row = selectedRow, row.removeRoute != nil {
                 removeCandidate = row
@@ -115,9 +126,8 @@ struct MCPClientSetupSheet: View {
 
     @ViewBuilder
     private func contextMenu(for row: MCPClientRow) -> some View {
-        if let action = service.presentation(for: row).action, action != .copy {
+        if let action = service.presentation(for: row).action, action != .copy, !service.isAppOnReadOnlyVolume {
             Button(action.title) { perform(action, on: row) }
-                .disabled(service.isAppOnReadOnlyVolume)
         }
         if let snippet = row.snippet {
             Button(String(localized: "Copy Configuration")) { copy(snippet) }
@@ -125,9 +135,8 @@ struct MCPClientSetupSheet: View {
         if let commandLine = row.commandLine {
             Button(String(localized: "Copy Command")) { copy(commandLine) }
         }
-        if row.configPath != nil {
+        if canReveal(row) {
             Button(String(localized: "Show in Finder")) { reveal(row) }
-                .disabled(!canReveal(row))
         }
         if row.removeRoute != nil {
             Divider()
@@ -225,13 +234,6 @@ struct MCPClientSetupSheet: View {
         selection.flatMap { service.row(id: $0) }
     }
 
-    private var isServerDown: Bool {
-        switch manager.state {
-        case .stopped, .failed: true
-        case .starting, .running: false
-        }
-    }
-
     private func perform(_ action: MCPClientRowAction, on row: MCPClientRow) {
         selection = row.id
         switch action {
@@ -266,11 +268,6 @@ struct MCPClientSetupSheet: View {
         }
     }
 
-    private var removeTitle: String {
-        guard let row = removeCandidate else { return "" }
-        return String(format: String(localized: "Remove TablePro from %@?"), row.name)
-    }
-
     private func removeMessage(for row: MCPClientRow) -> String {
         if row.removeRoute == .file, let file = row.configFileName {
             return String(
@@ -281,17 +278,6 @@ struct MCPClientSetupSheet: View {
             )
         }
         return String(format: String(localized: "%@ stops reaching your databases through TablePro."), row.name)
-    }
-
-    private var removeBinding: Binding<Bool> {
-        Binding(
-            get: { removeCandidate != nil },
-            set: { isPresented in
-                if !isPresented {
-                    removeCandidate = nil
-                }
-            }
-        )
     }
 }
 

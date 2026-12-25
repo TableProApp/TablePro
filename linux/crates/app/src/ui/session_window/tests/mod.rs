@@ -1,3 +1,4 @@
+mod encrypted_file;
 mod notification;
 mod open_file;
 mod other_databases;
@@ -70,6 +71,8 @@ pub(crate) struct Script {
     pub unreadable_list: bool,
     /// The saved connection's engine holds keys, not tables.
     pub keys: bool,
+    /// The saved connection's engine opens encrypted files.
+    pub encrypted: bool,
     /// The size the window opens at, as the settings remember it.
     pub window_size: Option<(i32, i32)>,
     /// Stands in for the file manager.
@@ -159,6 +162,7 @@ impl TestWindow {
             tunnel,
             unreadable_list,
             keys,
+            encrypted,
             window_size,
             revealer,
         } = script;
@@ -186,6 +190,7 @@ impl TestWindow {
         let capabilities = match (keys, network) {
             (true, _) => &FakeDriver::KEY_VALUE_CAPABILITIES,
             (false, true) => &FakeDriver::NETWORK_CAPABILITIES,
+            (false, false) if encrypted => &FakeDriver::ENCRYPTED_FILE_CAPABILITIES,
             (false, false) => &FakeDriver::FILE_CAPABILITIES,
         };
         drivers.register(Arc::new(FakeDriver::connecting(capabilities, connection.clone())));
@@ -524,7 +529,7 @@ fn the_picker_asks_for_support_once_the_account_has_restored_and_until_the_perso
     wait_until(WAIT, || link.is_visible()).expect("the link back after a sign-out");
 
     assert!(!before_restore, "the link showed before the account restored");
-    assert_eq!(link.label().as_deref(), Some("Support TablePro"));
+    assert_eq!(link.label().as_deref(), Some("_Support TablePro"));
     assert_eq!(link.action_name().as_deref(), Some("app.support"));
     assert_eq!(
         link.action_target_value().and_then(|target| target.get::<String>()),
@@ -667,7 +672,7 @@ fn the_header_lock_follows_the_front_connections_level() {
 
     pick_level(&test, "confirm-writes");
     wait_until(WAIT, || {
-        button.tooltip_text().as_deref() == Some("Safe Mode: Confirm Writes")
+        button.tooltip_text().as_deref() == Some("Safe Mode: Ask First")
     })
     .expect("the lock to name the new level");
     assert_eq!(button.icon_name().as_deref(), Some("changes-prevent-symbolic"));
@@ -796,7 +801,7 @@ fn passwords_the_keyring_refused_from_the_dialog_are_said_once_until_a_save_work
         .collect();
     assert_eq!(said.len(), 1, "one save is one report");
     assert_eq!(said[0].timeout(), 0, "the report leaves on its own");
-    assert_eq!(said[0].button_label().as_deref(), Some("Details"));
+    assert_eq!(said[0].button_label().as_deref(), Some("_Details"));
     assert!(shows_text(
         &test.window.shell().expect("the shell").toast_overlay(),
         title

@@ -8,10 +8,9 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use uuid::Uuid;
 
-use tablepro_core::ddl::{BuildDdlError, DdlOperation, DropTableOptions, InboundForeignKey, TableDefinition};
+use tablepro_core::ddl::{BuildDdlError, DdlOperation, InboundForeignKey, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{ObjectScope, TableRef};
-use tablepro_core::{DriverError, SafeModeLevel, WriteKind};
 use tablepro_session::runtime::TaskFailure;
 use tablepro_session::{OperationError, OperationKind, Session};
 
@@ -19,15 +18,10 @@ use crate::runtime::DeliverInput;
 use crate::ui::error_text;
 use crate::ui::structure_tab::{LoadInput, SaveInput, StructureMode, StructureTabInput};
 use crate::ui::workspace::{WorkspaceInput, WorkspaceModel, WorkspaceTab};
+use crate::workspace::{PendingCatalogKind, PendingCatalogOp};
 
 use super::structure_target::StructureTarget;
 use super::tab_spec::{TabSpec, TablePage};
-
-/// The drop the prompt shows is the drop that runs.
-const DROP_OPTIONS: DropTableOptions = DropTableOptions {
-    if_exists: true,
-    cascade: false,
-};
 
 impl WorkspaceModel {
     /// Sidebar right-click → "New Table…" or schema-header "+" button.
@@ -86,9 +80,13 @@ impl WorkspaceModel {
 
     /// Right-click → "Drop Table…", or in-tab destructive button. The
     /// table's definition is read first, so a table other tables point
-    /// at is refused before the user is asked.
+    /// at is refused before the user is asked. A drop that waits for Save
+    /// already is taken back.
     pub(super) fn on_drop_table_prompt(&mut self, schema: Option<String>, table: String) {
         let table = TableRef::new(schema, table);
+        if self.takes_back_table(&table, PendingCatalogKind::Drop) {
+            return;
+        }
         let Some(session) = self.context.active.get() else {
             self.present_drop_prompt(&table);
             return;
@@ -115,7 +113,7 @@ impl WorkspaceModel {
             return;
         }
         self.show_error_alert(
-            &crate::i18n::gettext("Cannot Drop Table"),
+            &crate::i18n::gettext("Could Not Drop Table"),
             &crate::i18n::gettext_f(
                 "Foreign keys on other tables point at {table}: {keys}. Drop those foreign keys first.",
                 &[
@@ -129,17 +127,11 @@ impl WorkspaceModel {
     fn present_drop_prompt(&self, table: &TableRef) {
         let title = crate::i18n::gettext_f("Drop {table}?", &[("table", &display_name(table))]);
         let body = crate::i18n::gettext(
-            "All rows and the table definition will be removed. This can't be undone from inside TablePro.",
+            "All rows and the table definition will be removed when you save. Once saved, this can’t be undone from inside TablePro.",
         );
         let dialog = adw::AlertDialog::new(Some(&title), Some(&body));
-        if let Some((connection, sql)) = self.drop_asked_first(table) {
-            let asks = crate::ui::write_confirmation::asks_before_writes(&connection);
-            dialog.set_body(&format!("{asks}\n{body}"));
-            dialog.set_prefer_wide_layout(true);
-            dialog.set_extra_child(Some(&crate::ui::review_dialog::sql_view(&sql, &dialog)));
-        }
-        dialog.add_response("cancel", &crate::i18n::gettext("Cancel"));
-        dialog.add_response("drop", &crate::i18n::gettext("Drop"));
+        dialog.add_response("cancel", &crate::i18n::gettext("_Cancel"));
+        dialog.add_response("drop", &crate::i18n::gettext("_Drop"));
         dialog.set_response_appearance("drop", adw::ResponseAppearance::Destructive);
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
@@ -156,52 +148,18 @@ impl WorkspaceModel {
         dialog.present(self.dialog_parent().as_ref());
     }
 
-    /// The connection and the DROP it would run, when its Safe Mode asks
-    /// before every write and so shows the statement too.
-    fn drop_asked_first(&self, table: &TableRef) -> Option<(String, String)> {
-        let session = self
-            .context
-            .active
-            .get()
-            .filter(|session| session.safe_mode() == SafeModeLevel::Alert)?;
-        let dialect = session.current_dialect()?;
-        let plan = dialect.ddl()?.plan_drop_table(table, DROP_OPTIONS).ok()?;
-        Some((session.metadata().name.clone(), plan.preview()))
-    }
-
-    /// The table's tabs close only once the DROP lands, so a failed drop
-    /// (a foreign key, privileges) leaves the user's state where it was.
+    /// The drop waits for Save, and the table's tabs close only once it
+    /// lands, so a failed drop (a foreign key, privileges) leaves the
+    /// user's state where it was.
     pub(super) fn on_drop_table_confirmed(&mut self, schema: Option<String>, table: String) {
-        let dropped = TableRef::new(schema, table);
-        let options = DROP_OPTIONS;
-        let answered = dropped.clone();
-        self.start_catalog_change(
-            WriteKind::SchemaChanges,
-            dropped,
-            move |dialect, table| {
-                dialect
-                    .ddl()
-                    .ok_or(BuildDdlError::Unsupported(DdlOperation::DropTable))?
-                    .plan_drop_table(table, options)
-            },
-            move |result| match result {
-                Ok(()) => WorkspaceInput::DropTableSucceeded(answered),
-                // The only guard a drop plan carries is SQLite's count of
-                // the keys pointing at the table, which one added since
-                // the prompt read them fails.
-                Err(OperationError::Driver(DriverError::RowGuardFailed { .. })) => WorkspaceInput::ShowAlert {
-                    title: crate::i18n::gettext("Drop Failed"),
-                    body: crate::i18n::gettext_f(
-                        "A foreign key on another table points at {table}, so it was not dropped. Drop that foreign key first.",
-                        &[("table", &display_name(&answered))],
-                    ),
-                },
-                Err(error) => WorkspaceInput::ShowAlert {
-                    title: crate::i18n::gettext("Drop Failed"),
-                    body: error_text::operation_error_message(&error),
-                },
-            },
-        );
+        if self.writable_catalog().is_none() || !self.may_change_pending() {
+            return;
+        }
+        let table = TableRef::new(schema, table);
+        self.pending_cascades.remove(&table);
+        let title = PendingCatalogOp::Drop { table: table.clone() }.title(false);
+        self.workspace_handle.catalog().stage_drop(table);
+        self.say_waits(&title);
     }
 
     pub(super) fn on_drop_table_succeeded(&mut self, table: TableRef) {
@@ -339,12 +297,12 @@ impl WorkspaceModel {
                     }
                     Ok(None) => crate::i18n::gettext_f("Table {table} has no columns.", &[("table", &table)]),
                     Err(error) => crate::i18n::gettext_f(
-                        "Couldn't build SQL: {error}",
+                        "Couldn’t build SQL: {error}",
                         &[("error", &error_text::build_error_text(&error))],
                     ),
                 },
                 Err(error) => crate::i18n::gettext_f(
-                    "Couldn't read the table: {error}",
+                    "Couldn’t read the table: {error}",
                     &[("error", &error_text::operation_error_message(&error))],
                 ),
             };
@@ -698,7 +656,7 @@ mod tests {
         wait_until(WAIT, || visible_alert(&test.window).is_some()).expect("an alert");
 
         let alert = visible_alert(&test.window).expect("the alert");
-        assert_eq!(alert.heading().as_deref(), Some("Cannot Drop Table"));
+        assert_eq!(alert.heading().as_deref(), Some("Could Not Drop Table"));
         let body = alert.body();
         assert!(body.contains("orders (user_id), audit.log (actor_id)"), "{body}");
         assert!(
@@ -710,7 +668,7 @@ mod tests {
     }
 
     #[gtk4::test]
-    fn a_drop_runs_as_a_save_that_holds_the_process() {
+    fn a_saved_drop_holds_the_process_and_a_waiting_one_does_not() {
         use std::sync::Arc;
 
         use crate::test_support::wait_until;
@@ -734,10 +692,17 @@ mod tests {
         test.workspace()
             .with_model(|model| model.on_drop_table_confirmed(Some("public".to_owned()), "users".to_owned()));
 
-        assert_eq!(handle.ledger().in_flight(), 1, "a close would not wait for the drop");
+        crate::test_support::drain_main_context();
+        assert_eq!(handle.catalog().len(), 1, "the drop does not wait");
+        assert_eq!(handle.ledger().in_flight(), 0, "the drop ran before Save");
+        assert_eq!(test.hold.live(), 0);
+        test.workspace().with_model(|model| model.on_save_pending_catalog());
+
+        wait_until(WAIT, || handle.ledger().in_flight() == 1).expect("a close would wait for the drop");
         assert_eq!(test.hold.live(), 1, "the drop started without holding the process");
         release.cancel();
         wait_until(WAIT, || handle.ledger().in_flight() == 0).expect("the drop to settle");
         assert_eq!(test.hold.live(), 0, "the settled drop still held the process");
+        assert!(handle.catalog().is_empty(), "the drop that landed still waits");
     }
 }

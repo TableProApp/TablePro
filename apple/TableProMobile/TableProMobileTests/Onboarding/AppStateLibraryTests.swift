@@ -604,12 +604,14 @@ struct AppStateLibraryTests {
         secureStore.failNextStore = true
 
         let firstAttempt = await viewModel.save(appState: state, secureStore: secureStore)
+        let firstFailure = viewModel.credentialError
         let addedId = try #require(state.connections.first?.id)
         let secondAttempt = await viewModel.save(appState: state, secureStore: secureStore)
 
         #expect(firstAttempt == nil)
-        #expect(viewModel.credentialError != nil)
+        #expect(firstFailure != nil)
         #expect(secondAttempt == addedId)
+        #expect(viewModel.credentialError == nil)
         #expect(state.connections.count == 1)
         #expect(try secureStore.retrieve(forKey: "com.TablePro.sshpassword.\(addedId.uuidString)") == "secret")
     }

@@ -14,15 +14,26 @@ struct QuickSwitcherPanelControllerTests {
     @Test("present shows the panel")
     func presentShowsPanel() {
         let controller = QuickSwitcherPanelController()
-        controller.present(Text(verbatim: "content"), over: nil)
+        controller.present(Text(verbatim: "content"), over: nil, title: "Panel")
         #expect(controller.isPresented)
+        controller.dismiss()
+    }
+
+    // VoiceOver reads a window's title when it takes focus, and a panel without one is only "window".
+    @Test("The panel carries its title and stays out of the Window menu")
+    func panelIsNamed() throws {
+        let controller = QuickSwitcherPanelController()
+        controller.present(Text(verbatim: "content"), over: nil, title: "Open Quickly")
+        let panel = try #require(controller.presentedWindow)
+        #expect(panel.title == "Open Quickly")
+        #expect(panel.isExcludedFromWindowsMenu)
         controller.dismiss()
     }
 
     @Test("dismiss closes the panel and clears the presented state")
     func dismissHidesPanel() {
         let controller = QuickSwitcherPanelController()
-        controller.present(Text(verbatim: "content"), over: nil)
+        controller.present(Text(verbatim: "content"), over: nil, title: "Panel")
         controller.dismiss()
         #expect(controller.isPresented == false)
     }
@@ -30,8 +41,8 @@ struct QuickSwitcherPanelControllerTests {
     @Test("presenting again replaces the previous panel")
     func presentReplacesPreviousPanel() {
         let controller = QuickSwitcherPanelController()
-        controller.present(Text(verbatim: "first"), over: nil)
-        controller.present(Text(verbatim: "second"), over: nil)
+        controller.present(Text(verbatim: "first"), over: nil, title: "Panel")
+        controller.present(Text(verbatim: "second"), over: nil, title: "Panel")
         #expect(controller.isPresented)
         controller.dismiss()
         #expect(controller.isPresented == false)
@@ -42,7 +53,8 @@ struct QuickSwitcherPanelControllerTests {
         let hostingController = NSHostingController(rootView: Text(verbatim: "content"))
         let panel = QuickSwitcherPanel(
             hostingController: hostingController,
-            surfaceCornerRadius: QuickSwitcherMetrics.cornerRadius
+            surfaceCornerRadius: QuickSwitcherMetrics.cornerRadius,
+            title: "Panel"
         )
         #expect(panel.frame.width > 0)
         #expect(panel.frame.height > 0)
@@ -61,7 +73,8 @@ struct QuickSwitcherPanelControllerTests {
         )
         let panel = QuickSwitcherPanel(
             hostingController: hostingController,
-            surfaceCornerRadius: QuickSwitcherMetrics.cornerRadius
+            surfaceCornerRadius: QuickSwitcherMetrics.cornerRadius,
+            title: "Panel"
         )
         #expect(panel.frame.width >= 600, "the panel keeps its declared width")
         #expect(panel.frame.height > 100, "input row, scope chips and footer all have height")
@@ -72,7 +85,7 @@ struct QuickSwitcherPanelControllerTests {
     @Test("dismiss after the panel already closed is a safe no-op")
     func dismissAfterAlreadyClosedIsNoOp() {
         let controller = QuickSwitcherPanelController()
-        controller.present(Text(verbatim: "content"), over: nil)
+        controller.present(Text(verbatim: "content"), over: nil, title: "Panel")
         controller.dismiss()
         controller.dismiss()
         #expect(controller.isPresented == false)
@@ -83,15 +96,15 @@ struct QuickSwitcherPanelControllerTests {
     @Test("a presented identity answers only for itself and clears on close")
     func presentedIdentityIsTracked() {
         let controller = QuickSwitcherPanelController()
-        controller.present(Text(verbatim: "columns"), over: nil, identity: "column-jump")
+        controller.present(Text(verbatim: "columns"), over: nil, title: "Panel", identity: "column-jump")
         #expect(controller.isPresenting("column-jump"))
         #expect(controller.isPresenting("open-quickly") == false)
 
-        controller.present(Text(verbatim: "objects"), over: nil)
+        controller.present(Text(verbatim: "objects"), over: nil, title: "Panel")
         #expect(controller.isPresented)
         #expect(controller.isPresenting("column-jump") == false)
 
-        controller.present(Text(verbatim: "columns"), over: nil, identity: "column-jump")
+        controller.present(Text(verbatim: "columns"), over: nil, title: "Panel", identity: "column-jump")
         controller.dismiss()
         #expect(controller.isPresenting("column-jump") == false)
     }
@@ -100,7 +113,8 @@ struct QuickSwitcherPanelControllerTests {
     func panelKeyAndMainBehavior() {
         let panel = QuickSwitcherPanel(
             hostingController: NSHostingController(rootView: Text(verbatim: "content")),
-            surfaceCornerRadius: QuickSwitcherMetrics.cornerRadius
+            surfaceCornerRadius: QuickSwitcherMetrics.cornerRadius,
+            title: "Panel"
         )
         #expect(panel.canBecomeKey)
         #expect(panel.canBecomeMain == false)
@@ -111,7 +125,8 @@ struct QuickSwitcherPanelControllerTests {
     func resignKeyClosesPanel() {
         let panel = QuickSwitcherPanel(
             hostingController: NSHostingController(rootView: Text(verbatim: "content")),
-            surfaceCornerRadius: QuickSwitcherMetrics.cornerRadius
+            surfaceCornerRadius: QuickSwitcherMetrics.cornerRadius,
+            title: "Panel"
         )
         panel.makeKeyAndOrderFront(nil)
         #expect(panel.isVisible)
@@ -123,7 +138,8 @@ struct QuickSwitcherPanelControllerTests {
     func escapeClosesPanel() {
         let panel = QuickSwitcherPanel(
             hostingController: NSHostingController(rootView: Text(verbatim: "content")),
-            surfaceCornerRadius: QuickSwitcherMetrics.cornerRadius
+            surfaceCornerRadius: QuickSwitcherMetrics.cornerRadius,
+            title: "Panel"
         )
         panel.makeKeyAndOrderFront(nil)
         #expect(panel.isVisible)
@@ -135,7 +151,8 @@ struct QuickSwitcherPanelControllerTests {
     func panelStyleMask() {
         let panel = QuickSwitcherPanel(
             hostingController: NSHostingController(rootView: Text(verbatim: "content")),
-            surfaceCornerRadius: QuickSwitcherMetrics.cornerRadius
+            surfaceCornerRadius: QuickSwitcherMetrics.cornerRadius,
+            title: "Panel"
         )
         #expect(panel.styleMask.contains(.nonactivatingPanel))
         #expect(panel.styleMask.contains(.borderless))
@@ -151,7 +168,8 @@ struct QuickSwitcherPanelControllerTests {
         let surfaceCornerRadius: CGFloat = 19
         let panel = QuickSwitcherPanel(
             hostingController: NSHostingController(rootView: Text(verbatim: "content")),
-            surfaceCornerRadius: surfaceCornerRadius
+            surfaceCornerRadius: surfaceCornerRadius,
+            title: "Panel"
         )
         let contentView = try #require(panel.contentViewController?.view)
         #expect(panel.hasShadow)
@@ -172,7 +190,7 @@ struct QuickSwitcherPanelControllerTests {
         do {
             let viewModel = QuickSwitcherViewModel(connectionId: UUID())
             released = viewModel
-            controller.present(QuickSwitcherPanelContent(viewModel: viewModel) { _, _ in }, over: nil)
+            controller.present(QuickSwitcherPanelContent(viewModel: viewModel) { _, _ in }, over: nil, title: "Panel")
             let panel = try #require(controller.presentedWindow as? QuickSwitcherPanel)
             try await waitUntil { panel.keyCommandHandler != nil }
         }
@@ -194,6 +212,7 @@ struct QuickSwitcherPanelControllerTests {
             controller.present(
                 QuickSwitcherPanelContent(viewModel: viewModel) { _, _ in },
                 over: nil,
+                title: "Panel",
                 identity: "open-quickly",
                 retainsPanel: true
             )
@@ -207,6 +226,7 @@ struct QuickSwitcherPanelControllerTests {
         controller.present(
             QuickSwitcherPanelContent(viewModel: viewModel) { _, _ in },
             over: nil,
+            title: "Panel",
             identity: "open-quickly",
             retainsPanel: true
         )
@@ -224,7 +244,7 @@ struct QuickSwitcherPanelControllerTests {
         let controller = QuickSwitcherPanelController()
         defer { controller.dismiss() }
         let viewModel = QuickSwitcherViewModel(connectionId: UUID())
-        controller.present(QuickSwitcherPanelContent(viewModel: viewModel) { _, _ in }, over: nil)
+        controller.present(QuickSwitcherPanelContent(viewModel: viewModel) { _, _ in }, over: nil, title: "Panel")
         let panel = try #require(controller.presentedWindow as? QuickSwitcherPanel)
         try await waitUntil { panel.keyCommandHandler != nil }
         let handler = try #require(panel.keyCommandHandler)

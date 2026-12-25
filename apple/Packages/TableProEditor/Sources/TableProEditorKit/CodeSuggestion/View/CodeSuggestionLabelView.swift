@@ -35,7 +35,7 @@ struct CodeSuggestionLabelView: View, Equatable {
 
     private var effectiveSecondaryColor: Color {
         if isSelected {
-            return Color(nsColor: .alternateSelectedControlTextColor).opacity(0.7)
+            return Color(nsColor: .alternateSelectedControlTextColor).opacity(0.9)
         }
         return Color(nsColor: .secondaryLabelColor)
     }

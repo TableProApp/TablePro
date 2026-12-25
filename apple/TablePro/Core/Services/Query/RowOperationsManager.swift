@@ -244,7 +244,7 @@ final class RowOperationsManager {
                 return UndoApplicationResult(clearsSelection: false, delta: .none)
             }
             let delta = tableRows.edit(
-                row: storageRow, column: columnIndex, value: previousValue, isAbsent: absence.wasAbsent
+                row: storageRow, column: columnIndex, value: previousValue, isAbsent: absence.wasAbsent, isRestoring: true
             )
             return UndoApplicationResult(clearsSelection: false, delta: delta)
 

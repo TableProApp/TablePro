@@ -236,6 +236,33 @@ fn the_footer_sums_the_selected_entries() {
     wait_until(WAIT, first_copy).expect("the popover's first Copy button takes the focus");
 }
 
+/// The one Export in sight: the cell menu has none.
+#[gtk4::test]
+fn the_headers_export_offers_the_keys_rows() {
+    let mut script = ConnectionScript::default();
+    script.read_key.always(FakeReply::ok(Some(list_page(0, 2, None))));
+    let (tab, _fake, _runtime) = opened(script);
+    let offers: Rc<RefCell<Vec<ExportOffer>>> = Rc::default();
+    let sink = offers.clone();
+    tab.connect_events(move |event| {
+        if let KeyTabEvent::Export(offer) = event {
+            sink.borrow_mut().push(*offer);
+        }
+    });
+    let _window = crate::test_support::OwnedWindow::presented(gtk::Window::builder().child(tab.widget()).build());
+    let export = crate::test_support::find_by_action_name(tab.widget(), "grid.export")
+        .and_downcast::<gtk::Button>()
+        .expect("the Export button");
+    wait_until(WAIT, || tab.rows() == 2 && export.is_sensitive()).expect("the first window");
+
+    export.emit_clicked();
+    drain_main_context();
+
+    let offers = offers.take();
+    assert_eq!(offers.len(), 1);
+    assert_eq!(offers[0].name, "queue");
+}
+
 /// The header's Row Details toggle reaches the tab's grid.
 #[gtk4::test]
 fn row_details_reaches_the_key_s_grid() {

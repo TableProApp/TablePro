@@ -37,7 +37,7 @@ private struct ConnectionTagsPicker: View {
                 } label: {
                     HStack {
                         Text(verbatim: tag.name)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.primary)
                         Spacer()
                         if isSelected {
                             Image(systemName: "checkmark")

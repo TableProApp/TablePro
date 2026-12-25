@@ -180,7 +180,7 @@ enum MainMenuLink {
 enum AboutPanelCredits {
     static func attributedString() -> NSAttributedString {
         let style: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11),
+            .font: NSFont.preferredFont(forTextStyle: .subheadline),
             .foregroundColor: NSColor.secondaryLabelColor
         ]
         let credits = NSMutableAttributedString()

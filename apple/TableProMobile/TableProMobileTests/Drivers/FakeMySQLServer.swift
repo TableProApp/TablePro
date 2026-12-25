@@ -94,6 +94,12 @@ final class FakeMySQLServer: @unchecked Sendable {
     private static let comQuit: UInt8 = 0x01
     private static let comQuery: UInt8 = 0x03
     private static let sslRequestLength = 32
+    // How long a session waits for the driver's next packet before it hangs up. At 10 s, a loaded CI runner lost the
+    // session between a statement and the one after it.
+    private static let sessionTimeoutSeconds = 30
+    private static let acceptPollMilliseconds: Int32 = 20
+    // Only ends a test whose connection never comes. A loaded CI runner has taken over 5 s to make one.
+    private static let acceptLimit = Duration.seconds(20)
     private static let switchToCleartext: [UInt8] = [0xFE] + Array("mysql_clear_password".utf8) + [0]
     private static let switchToSHA2: [UInt8] = [0xFE] + Array("caching_sha2_password".utf8) + [0]
         + Array("abcdefghijklmnopqrst".utf8) + [0]
@@ -126,6 +132,7 @@ final class FakeMySQLServer: @unchecked Sendable {
     private let fixtures: URL?
     private let kills = KillBoard()
     private let refusedPasswords = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+    private let acceptingStopped = OSAllocatedUnfairLock(initialState: false)
 
     var offersTLS: Bool { fixtures != nil || breaksHandshake }
 
@@ -134,6 +141,12 @@ final class FakeMySQLServer: @unchecked Sendable {
     // Lets a held query on that session answer as completed.
     func release(_ connectionId: UInt32) {
         kills.release(connectionId)
+    }
+
+    // Called once the driver has disconnected: it waits for a kill on its way before its next statement, so by then
+    // every connection it makes has been made.
+    func stopAccepting() {
+        acceptingStopped.withLock { $0 = true }
     }
 
     func refuse(_ password: String) {
@@ -235,15 +248,14 @@ final class FakeMySQLServer: @unchecked Sendable {
     }
 
     // Each session on its own thread, so one can hold a statement while another sends the kill. A session that has
-    // not arrived within `acceptingWithin` milliseconds of the one before it is served as empty.
-    func serveConcurrently(sessions count: Int, acceptingWithin milliseconds: Int32? = nil) async -> [Session] {
+    // not arrived by `stopAccepting()` is served as empty.
+    func serveConcurrently(sessions count: Int) async -> [Session] {
         await withCheckedContinuation { continuation in
             DispatchQueue(label: "com.TablePro.tests.fake-mysql.accept").async {
                 let served = SessionList(count: count)
                 let group = DispatchGroup()
                 for index in 0..<count {
-                    let wait = index == 0 ? ServerChannel.pollMilliseconds : milliseconds ?? ServerChannel.pollMilliseconds
-                    guard let client = self.acceptClient(within: wait) else { break }
+                    guard let client = self.acceptClientUntilStopped() else { break }
                     group.enter()
                     DispatchQueue(label: "com.TablePro.tests.fake-mysql.session.\(index)").async {
                         served.set(self.runSession(on: client, connectionId: UInt32(index + 1)), at: index)
@@ -444,6 +456,16 @@ final class FakeMySQLServer: @unchecked Sendable {
         return payload
     }
 
+    // The flag is read before the poll, so a connection made before `stopAccepting()` is still served.
+    private func acceptClientUntilStopped() -> Int32? {
+        let deadline = ContinuousClock.now + Self.acceptLimit
+        while true {
+            let isLast = acceptingStopped.withLock { $0 } || ContinuousClock.now >= deadline
+            if let client = acceptClient(within: Self.acceptPollMilliseconds) { return client }
+            if isLast { return nil }
+        }
+    }
+
     private func acceptClient(within milliseconds: Int32 = ServerChannel.pollMilliseconds) -> Int32? {
         var pollFD = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
         guard poll(&pollFD, 1, milliseconds) > 0 else { return nil }
@@ -451,7 +473,7 @@ final class FakeMySQLServer: @unchecked Sendable {
         guard client >= 0 else { return nil }
         var noSignal: Int32 = 1
         setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
-        var timeout = timeval(tv_sec: 10, tv_usec: 0)
+        var timeout = timeval(tv_sec: Self.sessionTimeoutSeconds, tv_usec: 0)
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         return client

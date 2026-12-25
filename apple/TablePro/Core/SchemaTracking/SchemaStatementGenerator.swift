@@ -93,7 +93,8 @@ struct SchemaStatementGenerator {
         //    replaces it in one statement and no column changes in the same save)
         // 3. Drop columns
         // 4. Table character set: after the drops a convert trips on, before the columns added under a new default
-        // 5. Modify columns, then add columns
+        // 5. Modify columns, then add columns. `ColumnChangeOrdering` moves one of 3 to 5 whose expression, or whose
+        //    name, another one needs
         // 6. Modify primary key
         // 7. AUTO_INCREMENT counter, after a MODIFY that turns AUTO_INCREMENT on, which resets it
         // 8. Add indexes
@@ -181,8 +182,9 @@ struct SchemaStatementGenerator {
         let keyHandoff = Self.keyDropsBeforeColumnDrops(pkChanges, columnDeletes: columnDeletes)
 
         return constraintDeletes + constraintHandoffs.drops + constraintHandoffs.ordered + fkDeletes
-            + indexDeletes + indexHandoffs.drops + keyHandoff.drops + columnDeletes + characterSetChanges
-            + columnModifies + columnAdds + keyHandoff.adds + autoIncrementChanges + indexHandoffs.ordered + fkAdds
+            + indexDeletes + indexHandoffs.drops + keyHandoff.drops
+            + ColumnChangeOrdering.ordered(columnDeletes + characterSetChanges + columnModifies + columnAdds)
+            + keyHandoff.adds + autoIncrementChanges + indexHandoffs.ordered + fkAdds
             + constraintAdds + commentChanges
     }
 

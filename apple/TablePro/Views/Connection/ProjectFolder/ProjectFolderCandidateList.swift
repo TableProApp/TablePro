@@ -20,6 +20,7 @@ struct ProjectFolderCandidateList: View {
             }
         }
         .listStyle(.bordered(alternatesRowBackgrounds: false))
+        .accessibilityLabel(String(localized: "Connections"))
     }
 }
 

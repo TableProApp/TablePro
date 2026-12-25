@@ -3,6 +3,7 @@
 //! prompts that decide whether they may close. Also which sessions the
 //! windows show, so a launch opens them again.
 
+mod catalog_run;
 mod close_blocker;
 mod close_blocker_dialog;
 mod close_decision;
@@ -24,6 +25,7 @@ mod open_sessions;
 mod open_sessions_load;
 mod open_sessions_record;
 mod open_transaction_dialog;
+mod pending_catalog;
 mod pending_state;
 mod persist_debouncer;
 mod ran_statements;
@@ -69,6 +71,7 @@ mod workspace_store;
 mod write_job;
 mod writes_in_flight;
 
+pub use catalog_run::CatalogRun;
 pub use close_blocker::{CloseBlockPrompt, CloseBlocker};
 pub use close_decision::CloseDecision;
 pub(crate) use close_guard::CloseGuard;
@@ -78,9 +81,9 @@ pub use close_scope::CloseScope;
 pub use close_step::{CloseStep, next_close_step};
 pub use completed_work::CompletedWork;
 pub use diagram_place::DiagramPlace;
-pub(crate) use dialog_response::respond;
+pub(crate) use dialog_response::{WindowWatch, respond};
 #[cfg(test)]
-pub(crate) use dialog_response::{answer, visible_alert};
+pub(crate) use dialog_response::{answer, visible_alert, visible_dialog};
 pub use dirty_kind::DirtyKind;
 pub use dirty_tab::DirtyTab;
 pub use draft_writer::DraftWriter;
@@ -90,6 +93,10 @@ pub use inhibit_reason::InhibitReason;
 pub use open_sessions::OpenSessions;
 pub use open_sessions_load::OpenSessionsLoad;
 pub use open_sessions_record::OpenSessionsRecord;
+pub use pending_catalog::{
+    PendingCatalogChanges, PendingCatalogHandle, PendingCatalogKind, PendingCatalogOp, PendingCatalogOutcome,
+    PendingCatalogStep, PendingContainerDrop,
+};
 pub use pending_state::PendingState;
 pub use persist_debouncer::PersistDebouncer;
 pub(crate) use ran_statements::RanStatements;

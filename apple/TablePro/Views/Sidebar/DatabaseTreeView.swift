@@ -211,7 +211,7 @@ struct DatabaseTreeView: View {
         VStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.title)
-                .foregroundStyle(.orange)
+                .foregroundStyle(NoticeSeverity.warning.tint)
             RevealedTextView(message)
                 .font(.caption)
                 .foregroundStyle(.secondary)

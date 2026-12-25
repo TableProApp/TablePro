@@ -103,6 +103,27 @@ impl WriteConfirmation {
         }
     }
 
+    /// The drops and truncates of the sidebar, once Save sends them, on a
+    /// connection that asks before every write.
+    pub(crate) fn catalog_save(connection: &str, changes: usize, sql: String) -> Self {
+        Self {
+            heading: crate::i18n::ngettext_f(
+                "Save {n} Change?",
+                "Save {n} Changes?",
+                changes,
+                &[("n", &changes.to_string())],
+            ),
+            body: format!(
+                "{}\n{}",
+                asks_before_writes(connection),
+                crate::i18n::gettext("This can’t be undone from inside TablePro.")
+            ),
+            sql,
+            proceed: crate::i18n::gettext("_Save"),
+            destructive: true,
+        }
+    }
+
     /// A CSV import on a connection that asks before every write. A file
     /// can plan thousands of statements, so the first stands for them.
     pub(crate) fn import(connection: &str, table: &str, rows: usize, statements: &[String]) -> Self {
@@ -139,7 +160,7 @@ impl WriteConfirmation {
             heading,
             body: asks_before_writes(connection),
             sql,
-            proceed: crate::i18n::gettext("_Create"),
+            proceed: crate::i18n::gettext("C_reate"),
             destructive: false,
         }
     }
@@ -421,7 +442,7 @@ mod tests {
             "Safe Mode on “Prod” asks before every change to the database."
         );
         assert_eq!(shown_sql(&dialog), "CREATE DATABASE \"shop\";");
-        assert_eq!(dialog.response_label(PROCEED).as_str(), "_Create");
+        assert_eq!(dialog.response_label(PROCEED).as_str(), "C_reate");
         assert_eq!(dialog.default_response().as_deref(), Some(CANCEL));
     }
 

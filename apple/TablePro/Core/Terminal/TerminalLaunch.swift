@@ -22,6 +22,11 @@ enum TerminalLaunch {
         )
     }
 
+    static func geometry(in window: NSWindow?) -> (TerminalSize, NSAppearance) {
+        let size = size(fitting: window?.contentLayoutRect.size, scale: window?.backingScaleFactor ?? 2)
+        return (size, window?.effectiveAppearance ?? NSApp.effectiveAppearance)
+    }
+
     static func request(
         _ command: TerminalCommand,
         size: TerminalSize,

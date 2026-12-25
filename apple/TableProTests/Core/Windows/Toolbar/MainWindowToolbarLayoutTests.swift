@@ -64,21 +64,16 @@ struct MainWindowToolbarInspectorPlacementTests {
         #expect(Array(identifiers[separatorIndex...]) == trailingRun)
     }
 
-    /// The assistant left the default set with the trailing run's second button, and stays one drag
-    /// away in Customize Toolbar for a user who wants a button that goes straight to it.
-    /// The assistant has no toolbar item at all any more, in either list.
-    ///
-    /// One command, one control: the trailing-pane toggle says whether the pane is open and the
-    /// picker in the pane's header says which surface it draws. A second button that did both at
-    /// once was the shape this revamp took the Tables and Favorites control out of the titlebar
-    /// for, and offering it in Customize Toolbar kept it reachable. View > Show Assistant and
-    /// ⌥⌘A are the command, and `TrailingPaneCommandTitleTests` is what pins their behaviour.
-    @Test("No toolbar item opens the assistant or the Server Dashboard", arguments: [".assistant", ".dashboard"])
-    func surfaceHasNoToolbarItem(_ suffix: String) {
-        let identifiers = Set(MainWindowToolbar.allowedItemIdentifiers).union(
-            MainWindowToolbar.defaultItemIdentifiers
-        )
-        #expect(!identifiers.contains { $0.rawValue.hasSuffix(suffix) })
+    // The pane's toggle and its picker already lead to the assistant, so a button of its own is for whoever adds one.
+    @Test("Customize Toolbar offers the assistant, and the default toolbar leaves it out")
+    func assistantIsOfferedButNotDefault() {
+        #expect(MainWindowToolbar.allowedItemIdentifiers.contains(MainWindowToolbar.assistant))
+        #expect(!MainWindowToolbar.defaultItemIdentifiers.contains(MainWindowToolbar.assistant))
+    }
+
+    @Test("No toolbar item opens the Server Dashboard")
+    func dashboardHasNoToolbarItem() {
+        #expect(!MainWindowToolbar.allowedItemIdentifiers.contains { $0.rawValue.hasSuffix(".dashboard") })
     }
 
     /// Ahead of the separator the toggle lands in the content section, which measured wrong in both

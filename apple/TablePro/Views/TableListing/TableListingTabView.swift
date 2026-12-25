@@ -33,10 +33,11 @@ internal struct TableListingTabView: View {
             emptyState(listing)
         case .loaded(let listing):
             VStack(spacing: 0) {
-                rowsGrid
                 if let notice = listing.notice {
-                    noticeBar(notice)
+                    NoticeBar(severity: .info, message: Self.noticeTitle(for: listing), detail: notice)
+                    Divider()
                 }
+                rowsGrid
             }
         }
     }
@@ -63,15 +64,10 @@ internal struct TableListingTabView: View {
         .gridStandInBackground()
     }
 
-    private func noticeBar(_ notice: String) -> some View {
-        Label(notice, systemImage: "info.circle")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(2)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .statusBarChrome()
+    static func noticeTitle(for listing: TableListing) -> String {
+        listing.isIncomplete
+            ? String(localized: "Some Tables Aren't Listed")
+            : String(localized: "Message from the Server")
     }
 
     private var rowsGrid: some View {
@@ -81,6 +77,7 @@ internal struct TableListingTabView: View {
 
     static func gridConfiguration(databaseType: DatabaseType) -> DataGridConfiguration {
         var configuration = DataGridConfiguration()
+        configuration.accessibilityLabel = String(localized: "Tables")
         configuration.traits = DataGridEngineTraits(databaseType: databaseType)
         configuration.showRowNumbers = true
         configuration.supportsValueFilter = false

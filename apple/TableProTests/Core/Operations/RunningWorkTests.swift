@@ -237,6 +237,14 @@ struct RunningWorkTests {
         #expect(prompt.message.contains("stay applied"))
     }
 
+    @Test("Maintenance says what stopping it can cost")
+    func maintenanceNote() throws {
+        let prompt = try #require(RunningWorkPrompt.make(action: .close, work: [work(.maintenance, subject: "VACUUM “orders”")]))
+
+        #expect(prompt.message.contains("Running VACUUM “orders” on Production"))
+        #expect(prompt.message.contains(MaintenanceStopPrompt.warning))
+    }
+
     @Test("An unnamed import or export still reads as a sentence")
     func unnamedSubjects() {
         #expect(RunningWorkPrompt.line(for: work(.dataImport, subject: " ")) == "Importing into Production")
@@ -294,6 +302,41 @@ struct RunningWorkTests {
         #expect(items.map(\.tabId) == [query.id])
         #expect(items.first?.subject == "Query 1")
         #expect(items.first?.connectionIds == [fixture.connection.id])
+    }
+
+    @Test("A terminal counts only while its program is at work, and names what it runs")
+    func onlyWorkingTerminalsCount() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-work-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fixture = CoordinatorFixture()
+        let tab = fixture.addTab(QueryTab(title: "Terminal", query: "", tabType: .terminal))
+        let (core, wake) = try await TerminalSessionsTests.openClient(in: folder)
+        let shell = TerminalTabSession(tabId: tab.id, kind: .shell, core: core, wake: wake)
+        defer { shell.end() }
+
+        let idle = RunningWorkProviders.terminals(in: [fixture.coordinator], session: { _ in shell }, isAtWork: { _ in false })
+        let busy = RunningWorkProviders.terminals(
+            in: [fixture.coordinator, fixture.coordinator], session: { _ in shell }, isAtWork: { _ in true }
+        )
+
+        #expect(idle.isEmpty)
+        #expect(busy.map(\.tabId) == [tab.id])
+        #expect(busy.first?.kind == .terminalProgram)
+        #expect(busy.first?.connectionIds.isEmpty == true, "a local shell outlives a disconnect")
+        #expect(busy.first.map(RunningWorkPrompt.line(for:)) == "Program running in the terminal “Terminal”")
+    }
+
+    @Test("Closing a connection takes the local terminals in its windows; disconnecting leaves them")
+    func closingTakesLocalTerminals() {
+        let connection = UUID()
+        let window = UUID()
+        let shell = work(.terminalProgram, connectionIds: [], windowId: window, tabId: UUID())
+        let elsewhere = work(.terminalProgram, connectionIds: [], windowId: UUID(), tabId: UUID())
+        let client = work(.terminalProgram, connectionIds: [connection], windowId: UUID(), tabId: UUID())
+        let registry = RunningWorkRegistry(providers: [{ [shell, elsewhere, client] }])
+
+        #expect(registry.items(in: .connection(connection)).map(\.id) == [client.id])
+        #expect(registry.items(in: .closingConnection(connection, windowIds: [window])).map(\.id) == [shell.id, client.id])
     }
 
     private func endpoint(connectionId: UUID, name: String) -> DatabaseEndpoint {

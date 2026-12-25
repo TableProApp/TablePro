@@ -17,8 +17,10 @@ struct SafeModeFacetView: View {
                     Text(verbatim: title)
                 }
             } footer: {
-                if let footer = section.footer {
-                    Text(verbatim: footer)
+                FormFooter {
+                    if let footer = section.footer {
+                        Text(verbatim: footer)
+                    }
                 }
             }
         }
@@ -129,6 +131,7 @@ private struct SafeModeMaskingRuleRow: View {
 
                 Button(action: onRemove) {
                     Image(systemName: "minus.circle")
+                        .iconControlArea()
                 }
                 .buttonStyle(.borderless)
                 .help(String(localized: "Remove Rule"))

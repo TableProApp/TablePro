@@ -305,6 +305,27 @@ struct ConnectionWindowChromeTests {
         #expect(!harness.controller.isWorkspaceRailVisible)
     }
 
+    // Hide Connections used to show with one connection open, over a window with no strip in it.
+    @Test("View names the connections item after what is on screen")
+    func connectionsItemFollowsTheScreen() throws {
+        let harness = try Harness()
+        let previous = AppSettingsManager.shared.general.showWorkspaceRail
+        defer {
+            AppSettingsManager.shared.general.showWorkspaceRail = previous
+            harness.tearDown()
+        }
+        let item = Self.item(for: #selector(MainSplitViewController.toggleWorkspaceRail(_:)))
+
+        harness.setRailPreference(true)
+        harness.setHostedWorkspaceCount(1)
+        _ = harness.controller.validateMenuItem(item)
+        #expect(item.title == String(localized: "Show Connections"))
+
+        harness.setHostedWorkspaceCount(2)
+        _ = harness.controller.validateMenuItem(item)
+        #expect(item.title == String(localized: "Hide Connections"))
+    }
+
     @Test("Hiding the connections strip holds while the connection has content behind it")
     func preferenceHoldsWhileTheWindowHasContent() throws {
         let harness = try Harness()

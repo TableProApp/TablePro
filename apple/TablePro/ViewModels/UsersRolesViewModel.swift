@@ -34,6 +34,14 @@ final class UsersRolesViewModel: ObservableObject {
         }
     }
 
+    enum ListState: Equatable {
+        case loading
+        case failed(String)
+        case noMatches
+        case empty
+        case loaded
+    }
+
     enum ActiveSheet: Identifiable {
         case create
         case createRole
@@ -86,7 +94,8 @@ final class UsersRolesViewModel: ObservableObject {
     @Published private(set) var databases: [String] = []
     @Published private(set) var connectedPrincipal: PluginPrincipalRef?
     @Published private(set) var loadError: String?
-    @Published private(set) var grantsError: String?
+    // By account: Copy Privileges reads another account's grants while the checklist shows the selected one's.
+    @Published private var grantsErrors: [PluginPrincipalRef: String] = [:]
 
     @Published var isLoading = false
     @Published private(set) var lastLoadedAt: Date?
@@ -137,6 +146,12 @@ final class UsersRolesViewModel: ObservableObject {
     // MARK: - Derived
 
     var principalRows: [PrincipalRow] {
+        guard !principalFilter.isEmpty else { return allPrincipalRows }
+        return SidebarNameFilter.ranked(allPrincipalRows, query: principalFilter, name: \.displayName)
+    }
+
+    // Whatever the list's filter hides, for a sheet with a filter of its own.
+    var allPrincipalRows: [PrincipalRow] {
         let existing = changeManager.principals.map {
             PrincipalRow(info: $0, stage: changeManager.stage(of: $0.ref))
         }
@@ -153,10 +168,22 @@ final class UsersRolesViewModel: ObservableObject {
                 stage: .created
             )
         }
-        let rows = existing + created
-        guard !principalFilter.isEmpty else { return rows }
+        return existing + created
+    }
 
-        return SidebarNameFilter.ranked(rows, query: principalFilter, name: \.displayName)
+    var listState: ListState {
+        guard hasLoadedSnapshot else { return loadError.map(ListState.failed) ?? .loading }
+        guard principalRows.isEmpty else { return .loaded }
+        return principalFilter.isEmpty ? .empty : .noMatches
+    }
+
+    // The list on screen is still the last one read, so its failure is a notice over it.
+    var refreshError: String? {
+        hasLoadedSnapshot ? loadError : nil
+    }
+
+    func grantsError(for ref: PluginPrincipalRef) -> String? {
+        changeManager.hasLoadedGrants(for: ref) ? nil : grantsErrors[ref]
     }
 
     var selectedPrincipal: PluginPrincipalInfo? {
@@ -177,7 +204,12 @@ final class UsersRolesViewModel: ObservableObject {
     var principalCountText: String {
         let users = changeManager.principals.count { !$0.isRole }
         let roles = changeManager.principals.count { $0.isRole }
-        return String(format: String(localized: "%1$lld users, %2$lld roles"), users, roles)
+        switch (users, roles) {
+        case (1, 1): return String(localized: "1 user, 1 role")
+        case (1, _): return String.localizedStringWithFormat(String(localized: "1 user, %lld roles"), roles)
+        case (_, 1): return String.localizedStringWithFormat(String(localized: "%lld users, 1 role"), users)
+        default: return String.localizedStringWithFormat(String(localized: "%1$lld users, %2$lld roles"), users, roles)
+        }
     }
 
     var singleSelectedScope: PluginPrivilegeScope? {
@@ -279,6 +311,9 @@ final class UsersRolesViewModel: ObservableObject {
             scopeFilter = ""
             scopeSearchTask?.cancel()
         }
+        grantsErrors = [:]
+        // Review Changes reads the list again too, and a refresh that failed before it no longer matters.
+        loadError = nil
         loader = next
         hasLoadedSnapshot = true
         lastLoadedAt = Date()
@@ -309,7 +344,7 @@ final class UsersRolesViewModel: ObservableObject {
 
     func loadGrants(for ref: PluginPrincipalRef) async {
         guard let loader else { return }
-        grantsError = nil
+        grantsErrors[ref] = nil
 
         do {
             if !changeManager.hasLoadedGrants(for: ref) {
@@ -321,7 +356,9 @@ final class UsersRolesViewModel: ObservableObject {
                 applyScopeMode()
             }
         } catch {
-            grantsError = error.localizedDescription
+            // Picking another account cancels this read, and picking this one again starts a new one.
+            guard !Task.isCancelled else { return }
+            grantsErrors[ref] = error.localizedDescription
             Self.logger.error("Failed to load grants: \(error.localizedDescription)")
         }
     }

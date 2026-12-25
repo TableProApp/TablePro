@@ -487,8 +487,8 @@ pub(super) fn failed_state(error: &SessionError, client: Option<&str>) -> Termin
         return TerminalState::NoHostAccess;
     }
     let title = match client {
-        Some(client) => crate::i18n::gettext_f("Cannot Open {client}", &[("client", client)]),
-        None => crate::i18n::gettext("Cannot Start the Shell"),
+        Some(client) => crate::i18n::gettext_f("Could Not Open {client}", &[("client", client)]),
+        None => crate::i18n::gettext("Could Not Start the Shell"),
     };
     let description = match error {
         SessionError::LaunchRefused => crate::i18n::gettext(
@@ -514,7 +514,7 @@ mod tests {
             panic!("a refusal");
         };
 
-        assert_eq!(title, "Cannot Open psql");
+        assert_eq!(title, "Could Not Open psql");
         assert!(description.contains("offline"), "{description}");
     }
 

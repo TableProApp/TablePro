@@ -119,7 +119,11 @@ extension MainContentCommandActions {
     func runMaintenanceOperation(_ operation: PluginMaintenanceOperation) {
         guard coordinator?.admitsSheetCommand() == true, let ref = selectedObjectRef else { return }
         coordinator?.showMaintenanceSheet(
-            operation: operation, tableName: ref.table.name, database: ref.database, schema: ref.qualifyingSchema
+            operation: operation,
+            tableName: ref.table.name,
+            database: ref.database,
+            schema: ref.qualifyingSchema,
+            isTemporary: ref.table.isTemporary
         )
     }
 
@@ -156,17 +160,11 @@ extension MainContentCommandActions {
         coordinator?.createDatabase()
     }
 
-    // Without a clicked row, these commands use the browsed scope. An engine the object copy cannot read gets the
-    // row transfer under the same name.
+    // The sidebar offers no copy out of a database attached beside the opened file.
     var canCopyObjects: Bool {
-        coordinator != nil && isConnected
-    }
-
-    private var copiesObjects: Bool {
-        guard let coordinator else { return false }
-        return ObjectCopyEligibility.supportsCopying(
-            editorLanguage: PluginManager.shared.editorLanguage(for: coordinator.connection.type)
-        )
+        guard let coordinator, isConnected else { return false }
+        let selection = coordinator.windowSidebarState.selectedTables
+        return !selection.contains { $0.isInAttachedDatabase(of: coordinator.connection.type) }
     }
 
     var canDuplicateDatabase: Bool {
@@ -180,13 +178,23 @@ extension MainContentCommandActions {
         )
     }
 
+    // The objects selected in the sidebar, as its own Copy To takes them, or everything browsed when none is.
     func copyObjectsToAnotherDatabase() {
-        guard coordinator?.admitsSheetCommand() == true else { return }
-        guard copiesObjects else {
-            coordinator?.openTableTransferSheet()
+        guard let coordinator, canCopyObjects, coordinator.admitsSheetCommand() else { return }
+        guard let selection = ObjectCopySidebarSelection(
+            coordinator.windowSidebarState.selectedTables,
+            browsedDatabase: coordinator.browseDatabaseName,
+            browsedSchema: coordinator.browseSchemaName
+        ) else {
+            coordinator.openCopyObjects(mode: .copyTo, database: nil, schema: nil, preselection: .wholeScope)
             return
         }
-        coordinator?.openCopyObjects(mode: .copyTo, database: nil, schema: nil, preselection: .wholeScope)
+        coordinator.openCopyObjects(
+            mode: .copyTo,
+            database: selection.database,
+            schema: selection.schema,
+            preselection: .objects(selection.objects)
+        )
     }
 
     func duplicateCurrentDatabase() {

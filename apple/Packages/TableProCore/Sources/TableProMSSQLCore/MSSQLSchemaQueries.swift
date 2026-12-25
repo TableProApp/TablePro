@@ -140,12 +140,8 @@ public enum MSSQLSchemaQueries {
     private static func columnDefinition(_ column: MSSQLColumnRow, databaseCollation: String?) throws -> String {
         let name = SQLQuoting.identifier(column.name, quote: .bracket)
         if column.isComputed {
-            guard let expression = column.computedDefinition.flatMap(MSSQLDefinitionText.expression) else {
-                throw MSSQLDefinitionRefusal.computedColumn(column.name)
-            }
-            // NOT NULL is allowed on a computed column only with PERSISTED.
-            guard column.isPersisted else { return "\(name) AS \(expression)" }
-            return "\(name) AS \(expression) PERSISTED" + (column.isNullable ? "" : " NOT NULL")
+            let computed = MSSQLComputedColumn(expression: column.computedDefinition, isPersisted: column.isPersisted)
+            return try "\(name) \(computed.clause(column: column.name, isNullable: column.isNullable))"
         }
         let type = column.displayType.uppercased()
         guard MSSQLDefinitionText.isColumnType(type) else {

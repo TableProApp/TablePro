@@ -257,4 +257,6 @@ nonisolated struct ConnectionCatalog: Equatable {
     var tables: [TableInfo] = []
     // A table read was refused; the lists reload in full once nothing holds the session.
     var tablesRefused = false
+    // `tables` is empty because its read failed, not because the server has none.
+    var tablesUnread = false
 }

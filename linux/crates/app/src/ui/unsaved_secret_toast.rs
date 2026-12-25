@@ -34,7 +34,7 @@ fn unsaved_secret_toast(report: SecretSaveReport, parent: &impl IsA<gtk4::Widget
     // A 5 s toast runs out while the window is unfocused, and this one is about the next connect.
     toast.set_timeout(0);
     toast.set_priority(adw::ToastPriority::High);
-    toast.set_button_label(Some(&crate::i18n::gettext("Details")));
+    toast.set_button_label(Some(&crate::i18n::gettext("_Details")));
     let parent = parent.as_ref().downgrade();
     toast.connect_button_clicked(move |_| {
         if let Some(parent) = parent.upgrade() {
@@ -74,7 +74,7 @@ mod tests {
         assert_eq!(toast.timeout(), 0);
         assert_eq!(toast.priority(), adw::ToastPriority::High);
         assert_eq!(toast.title().as_deref(), Some(report.title().as_str()));
-        assert_eq!(toast.button_label().as_deref(), Some("Details"));
+        assert_eq!(toast.button_label().as_deref(), Some("_Details"));
         toast.emit_by_name::<()>("button-clicked", &[]);
         drain_main_context();
         let dialog = window

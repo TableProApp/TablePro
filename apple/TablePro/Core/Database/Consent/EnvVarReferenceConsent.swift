@@ -67,6 +67,15 @@ internal final class EnvVarReferenceConsent {
         isFeatureAvailable() && !approvals.isApproved(connection)
     }
 
+    // The question a connect still has to ask, for the sheet that asks everything at once.
+    internal func pending(_ connection: DatabaseConnection) -> EnvVarReferenceQuestion? {
+        requiresApproval(connection) ? Self.question(for: connection) : nil
+    }
+
+    internal func approve(_ connection: DatabaseConnection) {
+        approvals.approve(connection)
+    }
+
     internal func confirm(_ connection: DatabaseConnection) async -> Bool {
         guard requiresApproval(connection) else { return true }
         guard await ask(Self.question(for: connection)) == .approved else { return false }

@@ -65,7 +65,6 @@ internal enum SetupGuideImportPhase {
     case scanning
     case choosing
     case pickingFile(ForeignSourceRow)
-    case notice(KeychainNotice)
     case reading(appName: String)
     // The read's id gives each source's review its own view state.
     case review(ForeignAppRead, id: UUID)
@@ -170,7 +169,7 @@ internal final class SetupGuideModel: ObservableObject {
     internal var isRunningImport: Bool {
         guard step == .import else { return false }
         switch importPhase {
-        case .pickingFile, .notice, .reading, .review: return true
+        case .pickingFile, .reading, .review: return true
         case .scanning, .choosing: return false
         }
     }
@@ -197,7 +196,7 @@ internal final class SetupGuideModel: ObservableObject {
         case .sample: String(localized: "Open Sample")
         case .newConnection: String(localized: "Add Connection")
         case .handOff(.open): String(localized: "Open Connection")
-        case .handOff(.select): String(localized: "Show Connections")
+        case .handOff(.select): String(localized: "Manage Connections")
         case .handOff(.stay), .command: String(localized: "Done")
         }
     }
@@ -376,7 +375,7 @@ internal final class SetupGuideModel: ObservableObject {
             startImport()
         case .scanning, .choosing:
             go(to: .firstConnection)
-        case .pickingFile, .notice, .reading, .review:
+        case .pickingFile, .reading, .review:
             return
         }
     }
@@ -504,15 +503,10 @@ internal final class SetupGuideModel: ObservableObject {
         prepare(row, importer: importer)
     }
 
-    // A cancelled file panel, Keychain notice, read or review moves on to the next source.
+    // A cancelled file panel, read or review moves on to the next source.
     internal func skipCurrentSource() {
         readTask?.cancel()
         nextInQueue()
-    }
-
-    internal func confirmKeychainNotice() {
-        guard case .notice = importPhase else { return }
-        read()
     }
 
     internal func reviewFinished(_ outcome: ImportOutcome) {
@@ -532,12 +526,7 @@ internal final class SetupGuideModel: ObservableObject {
     }
 
     private func prepare(_ row: ForeignSourceRow, importer: any ForeignAppImporter) {
-        let request = request(for: row)
-        pending = PendingRead(row: row, importer: importer, request: request)
-        if let notice = KeychainNotice.needed(for: importer, request: request, inventory: row.inventory) {
-            importPhase = .notice(notice)
-            return
-        }
+        pending = PendingRead(row: row, importer: importer, request: request(for: row))
         read()
     }
 

@@ -45,6 +45,7 @@ struct QueryPlanOutlineView: NSViewRepresentable {
         // items that no longer exist.
         outlineView.autosaveExpandedItems = false
         outlineView.setAccessibilityIdentifier("query-plan-outline")
+        outlineView.setAccessibilityLabel(String(localized: "Plan"))
 
         context.coordinator.configureColumns(on: outlineView)
         outlineView.outlineTableColumn = outlineView.tableColumns.first
@@ -109,6 +110,25 @@ final class QueryPlanOutline: NSOutlineView {
     @objc func copy(_ sender: Any?) {
         guard let node = coordinator?.clickedNode else { return }
         ClipboardService.shared.writeText(QueryPlanNodeSummary.text(for: node))
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(expandAllRows(_:)), #selector(collapseAllRows(_:)):
+            return coordinator?.canExpandRows ?? false
+        default:
+            return super.validateUserInterfaceItem(item)
+        }
+    }
+}
+
+extension QueryPlanOutline: OutlineExpansionCommandResponding {
+    func expandAllRows(_ sender: Any?) {
+        coordinator?.expandAll()
+    }
+
+    func collapseAllRows(_ sender: Any?) {
+        coordinator?.collapseAll()
     }
 }
 

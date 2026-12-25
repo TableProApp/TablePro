@@ -24,11 +24,11 @@ struct InvalidIndexNoteTests {
             Self.index("orders_code_idx"),
             Self.index("orders_code_key", valid: false)
         ]))
-        #expect(note.text.contains("orders_code_key"))
-        #expect(!note.text.contains("orders_code_idx"))
-        #expect(note.text.contains("orders_code_key is invalid"))
-        #expect(note.text.contains("REINDEX"))
-        #expect(note.systemImage == "exclamationmark.triangle")
+        #expect(note.detail.contains("orders_code_key"))
+        #expect(!note.detail.contains("orders_code_idx"))
+        #expect(note.detail.contains("orders_code_key is invalid"))
+        #expect(note.detail.contains("REINDEX"))
+        #expect(note.title == "Invalid Index")
     }
 
     @Test("Several invalid indexes are listed in one note")
@@ -38,8 +38,9 @@ struct InvalidIndexNoteTests {
             Self.index("orders_pkey"),
             Self.index("orders_code_idx_ccnew", valid: false)
         ]))
-        #expect(note.text.contains("orders_email_key"))
-        #expect(note.text.contains("orders_code_idx_ccnew are invalid"))
-        #expect(!note.text.contains("orders_pkey"))
+        #expect(note.detail.contains("orders_email_key"))
+        #expect(note.detail.contains("orders_code_idx_ccnew are invalid"))
+        #expect(!note.detail.contains("orders_pkey"))
+        #expect(note.title == "Invalid Indexes")
     }
 }

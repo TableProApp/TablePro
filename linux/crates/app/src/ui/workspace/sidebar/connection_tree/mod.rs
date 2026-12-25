@@ -134,6 +134,7 @@ struct Branch {
     view: SidebarView,
     client: ClientName,
     observer: RowsObserverId,
+    pending_observer: RowsObserverId,
     state: SessionRowState,
     /// The lone schema the tree opened, so a lone schema opens once, as
     /// it comes: its row says nothing the connection's does not.
@@ -266,18 +267,26 @@ impl ConnectionTree {
                 tree.on_rows_shown(&shown);
             }
         });
+        let tree = Rc::downgrade(inner);
+        let pending_observer = sidebar.connect_pending_changed(move || {
+            if let Some(tree) = tree.upgrade() {
+                tree.refresh_pending_rows();
+            }
+        });
         let replaced = inner.branches.borrow_mut().insert(
             key.clone(),
             Branch {
                 view: sidebar.clone(),
                 client,
                 observer,
+                pending_observer,
                 state: SessionRowState::Ready,
                 lone: None,
             },
         );
         if let Some(replaced) = replaced {
             replaced.view.disconnect_rows_shown(replaced.observer);
+            replaced.view.disconnect_pending_changed(replaced.pending_observer);
         }
         inner.refresh_state(key);
         inner.reinsert(&node);
@@ -294,6 +303,7 @@ impl ConnectionTree {
             return;
         };
         branch.view.disconnect_rows_shown(branch.observer);
+        branch.view.disconnect_pending_changed(branch.pending_observer);
         let node = inner.nodes.borrow().get(key).cloned();
         if let Some(node) = &node {
             node.set_children(None);
@@ -412,6 +422,7 @@ impl ConnectionTree {
         let branches: Vec<Branch> = inner.branches.take().into_values().collect();
         for branch in branches {
             branch.view.disconnect_rows_shown(branch.observer);
+            branch.view.disconnect_pending_changed(branch.pending_observer);
         }
         inner.followed.replace(None);
         inner.named.set_model(None::<&gio::ListModel>);

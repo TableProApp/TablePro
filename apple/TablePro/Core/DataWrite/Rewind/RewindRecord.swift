@@ -66,13 +66,13 @@ struct RewindRecord: Codable, Sendable, Identifiable, Equatable {
         let counts = operations.reduce(into: [RowWriteKind: Int]()) { $0[$1.kind, default: 0] += 1 }
         var parts: [String] = []
         if let updated = counts[.update] {
-            parts.append(String(format: String(localized: "%d edited"), updated))
+            parts.append(String.localizedStringWithFormat(String(localized: "%d edited"), updated))
         }
         if let inserted = counts[.insert] {
-            parts.append(String(format: String(localized: "%d added"), inserted))
+            parts.append(String.localizedStringWithFormat(String(localized: "%d added"), inserted))
         }
         if let deleted = counts[.delete] {
-            parts.append(String(format: String(localized: "%d deleted"), deleted))
+            parts.append(String.localizedStringWithFormat(String(localized: "%d deleted"), deleted))
         }
         return parts.joined(separator: ", ")
     }

@@ -125,8 +125,10 @@ final class SchemaColumnStore {
 
 extension SchemaColumnStore.Entry {
     /// Classified by the same `ColumnTypeClassifier` the result path uses, so a filter typed from
-    /// the schema before any rows load reads a column the way it will once they have.
+    /// the schema before any rows load reads a column the way it will once they have. A column no query can name is left
+    /// out, since a page that hides a column spells out all the others.
     init(fetchedColumns: [ColumnInfo], classifier: ColumnTypeClassifier = ColumnTypeClassifier()) {
+        let fetchedColumns = fetchedColumns.filter(\.isReadable)
         self.init(
             columns: fetchedColumns.map(\.name),
             primaryKeys: fetchedColumns.filter(\.isPrimaryKey).map(\.name),

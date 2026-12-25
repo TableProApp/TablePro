@@ -41,6 +41,7 @@ struct MetricsBarView: View {
                 Image(systemName: metric.icon)
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(metric.label)
@@ -54,7 +55,7 @@ struct MetricsBarView: View {
                         if !metric.unit.isEmpty {
                             Text(metric.unit)
                                 .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }

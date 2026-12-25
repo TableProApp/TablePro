@@ -19,6 +19,7 @@ struct RestoreDatabaseFlow: View {
     @State private var databases: [BackupScopeLoader.Container] = []
     @State private var database: String
     @State private var isLoadingDatabases = true
+    @State private var loadFailure: String?
     @State private var phase: Phase = .form
     @State private var hostWindow: NSWindow?
     @State private var progress: TransferProgress?
@@ -107,26 +108,49 @@ struct RestoreDatabaseFlow: View {
     }
 
     private var form: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let loadFailure {
+                NoticeBar(
+                    severity: .warning,
+                    message: String(localized: "Couldn't Load the Databases"),
+                    detail: loadFailure,
+                    actions: [PaneAction(String(localized: "Try Again"), identifier: "restore-databases-retry") {
+                        isLoadingDatabases = true
+                        Task { await loadDatabases() }
+                    }],
+                    detailIdentifier: "restore-databases-error"
+                )
+            }
+            fields
+        }
+        .frame(minWidth: 440, idealWidth: 480)
+        .fixedSize(horizontal: false, vertical: true)
+        .transferFileDrop(isEnabled: phase == .form, choice: $fileChoice) { urls in
+            adopt(urls)
+        }
+    }
+
+    private var fields: some View {
         Form {
             LabeledContent(String(localized: "Backup File")) {
                 HStack(spacing: 8) {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(sourceURL.lastPathComponent)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .help(sourceURL.path(percentEncoded: false))
-                            if let size = sourceSize {
-                                Text(size)
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
-                            }
+                    VStack(alignment: .leading, spacing: 2) {
+                        PathControl(
+                            path: sourceURL.path(percentEncoded: false),
+                            accessibilityLabel: String(localized: "Backup File"),
+                            accepts: RestoreSourcePanel.acceptsFolder(for: connection.type) ? .filesAndFolders : .files
+                        ) { path in
+                            adopt([URL(fileURLWithPath: path)])
                         }
-                    } icon: {
-                        Image(systemName: "doc.zipper")
-                            .foregroundStyle(.secondary)
+                        .help(sourceURL.path(percentEncoded: false))
+                        .accessibilityIdentifier("restore-source")
+                        if let size = sourceSize {
+                            Text(size)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                    Spacer(minLength: 8)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     Button(String(localized: "Change File…")) {
                         Task { await chooseFile() }
                     }
@@ -142,7 +166,12 @@ struct RestoreDatabaseFlow: View {
             } else {
                 LabeledContent(String(localized: "Restore Into")) {
                     if isLoadingDatabases {
-                        ProgressView().controlSize(.small)
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                                .accessibilityHidden(true)
+                            Text("Loading databases…")
+                                .foregroundStyle(.secondary)
+                        }
                     } else {
                         Text(databases.first?.displayName ?? database)
                     }
@@ -151,11 +180,6 @@ struct RestoreDatabaseFlow: View {
         }
         .formStyle(.grouped)
         .scrollDisabled(true)
-        .frame(minWidth: 440, idealWidth: 480)
-        .fixedSize(horizontal: false, vertical: true)
-        .transferFileDrop(isEnabled: phase == .form, choice: $fileChoice) { urls in
-            adopt(urls)
-        }
     }
 
     private var sourceSize: String? {
@@ -188,12 +212,19 @@ struct RestoreDatabaseFlow: View {
     @MainActor
     private func loadDatabases() async {
         guard isLoadingDatabases else { return }
-        let loaded = await BackupScopeLoader.databases(for: connection)
-        databases = loaded
-        if !loaded.contains(where: { $0.name == database }) {
-            database = loaded.first?.name ?? initialDatabase
+        defer { isLoadingDatabases = false }
+        do {
+            let loaded = try await BackupScopeLoader.databases(for: connection)
+            loadFailure = nil
+            databases = loaded
+            if !loaded.contains(where: { $0.name == database }) {
+                database = loaded.first?.name ?? initialDatabase
+            }
+        } catch {
+            // The database the window is on stays the target, and the notice says the rest are missing.
+            loadFailure = error.localizedDescription
+            if database.isEmpty { database = connection.database }
         }
-        isLoadingDatabases = false
     }
 
     private var serviceState: NativeDumpState { service.state }

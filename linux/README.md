@@ -153,13 +153,13 @@ System dependencies:
 
 ```bash
 # Ubuntu 26.04 and 26.10
-sudo apt install -y build-essential pkgconf meson ninja-build gettext desktop-file-utils appstream libglib2.0-bin libxml2-utils libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev libsqlite3-dev libkrb5-dev liblcms2-dev libseccomp-dev clang libclang-dev openssh-client
+sudo apt install -y build-essential pkgconf meson ninja-build gettext desktop-file-utils appstream libglib2.0-bin libxml2-utils libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev libkrb5-dev liblcms2-dev libseccomp-dev clang libclang-dev openssh-client
 
 # Fedora 44 and 45
-sudo dnf install -y gcc gcc-c++ pkgconf meson ninja-build gettext desktop-file-utils appstream glib2-devel libxml2 gtk4-devel libadwaita-devel gtksourceview5-devel sqlite-devel krb5-devel lcms2-devel libseccomp-devel clang-devel openssh-clients
+sudo dnf install -y gcc gcc-c++ pkgconf meson ninja-build gettext desktop-file-utils appstream glib2-devel libxml2 gtk4-devel libadwaita-devel gtksourceview5-devel krb5-devel lcms2-devel libseccomp-devel clang-devel openssh-clients
 
 # Arch (not covered by CI)
-sudo pacman -S --needed base-devel pkgconf meson ninja gettext desktop-file-utils appstream libxml2 gtk4 libadwaita gtksourceview5 sqlite krb5 lcms2 libseccomp clang openssh
+sudo pacman -S --needed base-devel pkgconf meson ninja gettext desktop-file-utils appstream libxml2 gtk4 libadwaita gtksourceview5 krb5 lcms2 libseccomp clang openssh
 ```
 
 The Ubuntu list is the .deb's build dependencies in `build-aux/debian/control` and the Fedora list the RPM's in `build-aux/rpm/tablepro.spec`, less the ones only their tests need. CI builds both.
@@ -179,11 +179,10 @@ sudo dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon adwaita-icon
 ```
 
 Check the installed versions against the floors in
-[ADR 0015](docs/decisions/0015-gnome-50-platform-floor.md). SQLite needs
-3.46 or later.
+[ADR 0015](docs/decisions/0015-gnome-50-platform-floor.md).
 
 ```bash
-pkg-config --modversion gtk4 libadwaita-1 gtksourceview-5 glib-2.0 sqlite3
+pkg-config --modversion gtk4 libadwaita-1 gtksourceview-5 glib-2.0
 ```
 
 Install Rust with [rustup](https://rustup.rs). `rust-toolchain.toml` pins
@@ -212,15 +211,13 @@ metainfo, the GSettings schema, the icons and the man page. See
 
 Before pushing, run the [fast-job commands](CONTRIBUTING.md#fast-job-commands). [docs/testing.md](docs/testing.md) describes the test suites, including the ones that need Docker.
 
-`libsqlite3-dev` is there because the SQLite driver and the query history
-link the system SQLite through sqlx's `sqlite-unbundled` feature rather
-than compiling a second copy into the binary. `libclang-dev` lets
-`libsqlite3-sys` run bindgen against the installed `sqlite3.h`.
-
 `libseccomp-dev` and `liblcms2-dev` are there for glycin, which decodes
 the picture of a binary value in Row Details in a sandbox
 ([ADR 0029](docs/decisions/0029-images-decode-in-glycin.md)). At run time
 it needs the glycin loaders, which GNOME installs.
+
+SQLite is not in the list: the app compiles its own, SQLCipher, which also
+reads encrypted files ([core ADR 0150](../core/docs/decisions/0150-linux-and-windows-link-sqlcipher.md)).
 
 A C++ compiler is there for DuckDB, which the `duckdb` crate compiles
 from its own sources: `build-essential` brings g++ on Ubuntu, `gcc-c++`
@@ -228,10 +225,9 @@ on Fedora. The first build of it takes several minutes.
 
 `libkrb5-dev` is there for the app's default `kerberos` feature: SQL
 Server Windows integrated auth links MIT Kerberos and runs bindgen against
-its headers. `meson setup _build -Dkerberos=false`, or
-`cargo build -p tablepro --no-default-features`, leaves it out, and the
-connect dialog then hides Windows (Kerberos). clang and libclang stay
-either way, for the SQLite bindings.
+its headers, which needs `libclang-dev`. `meson setup _build -Dkerberos=false`,
+or `cargo build -p tablepro --no-default-features`, leaves it out, and the
+connect dialog then hides Windows (Kerberos).
 
 ## Flatpak
 
@@ -523,7 +519,7 @@ says where the realm, the KDC and the tickets come from there.
 ## SQL Server with strict encryption
 
 A server set to Force Strict Encryption takes only TDS 8.0 logins, which
-start with TLS. Pick **Encryption → Strict** in the connect dialog. It
+start with TLS. Pick **Network → Encryption → Strict** in the connect dialog. It
 needs SQL Server 2022 or later on Windows, or 2025 or later on Linux, and
 checks the server's certificate as Verify full does, so a self-signed
 certificate works once you choose it as the connection's CA certificate.
@@ -545,7 +541,7 @@ Each request bills to your own account with that provider. The key is kept in th
 
 **Suggest While Typing**, off by default, asks for a completion when you pause at the end of a line and shows it dimmed after the cursor: Tab accepts it, Escape or typing on drops it. Each pause sends the text around the cursor.
 
-Each connection's **AI Assistant** setting, under Options in its connect dialog, decides what leaves it:
+Each connection's **AI Assistant** setting, on the Safety page of its connect dialog, decides what leaves it:
 
 | Setting | The assistant |
 |---|---|
@@ -557,9 +553,9 @@ The assistant reads no rows: the structure comes from the catalog, and a stateme
 
 ## MCP server
 
-MCP clients on this computer, such as Claude Code, can use your saved connections through TablePro ([ADR 0022](docs/decisions/0022-ai-assistant-and-mcp-server.md)). The server is off until you turn on **Preferences > MCP > Enable MCP Server**, and runs while TablePro is open. It listens on `127.0.0.1` only, on port 23508 unless you change it there, and answers only programs running as your user: another account on the computer is refused even with the access token.
+MCP clients on this computer, such as Claude Code, can use your saved connections through TablePro ([ADR 0022](docs/decisions/0022-ai-assistant-and-mcp-server.md)). The server is off until you turn on **Preferences > AI > Enable MCP Server**, and runs while TablePro is open. It listens on `127.0.0.1` only, on port 23508 unless you change it there, and answers only programs running as your user: another account on the computer is refused even with the access token.
 
-**Clients** on that page lists the clients TablePro knows, the ones set up or found on this computer first, each with its state, such as Not set up, Set up, or set up with an old access token:
+**MCP Clients** on that page lists the clients TablePro knows, the ones set up or found on this computer first, each with its state, such as Not set up, Set up, or set up with an old access token:
 
 - **Install** and **Update** write TablePro's entry into the client's own configuration file and keep the rest of it, comments included. **Update** changes only what TablePro sets in its entry and keeps your other settings there. The file as it was is kept beside it as `<file>.tablepro-backup`, and a file that holds the token is readable only by you.
 - Claude Code is set up through its own `claude mcp add` command, which TablePro runs without a shell. The Flatpak cannot start it, so there you copy the command instead.
@@ -577,17 +573,17 @@ claude mcp add --scope user --transport http tablepro http://127.0.0.1:23508/mcp
 
 **Regenerate Access Token** on that page, with the server on or off, turns the old token away from the next request. While the server runs, the clients set up with the old token show **Update**.
 
-Each connection's **External Clients** level, under Options in its connect dialog, decides what a client may do there:
+Each connection's **MCP Clients** level, on the Safety page of its connect dialog, decides what a client may do there:
 
 | Level | A client |
 |---|---|
 | Blocked | does not see the connection |
-| Read Only, the default | reads the schema and the data |
+| Read-Only, the default | reads the schema and the data |
 | Read & Write | also writes, each statement after you approve it |
 
-Two settings hide a connection from clients and from the `tablepro` command: **External Clients** on **Blocked**, and **AI Assistant** on **Never**. The other **AI Assistant** choices are for the assistant alone, and a client is not asked about under **Ask Each Time**.
+Two settings hide a connection from clients and from the `tablepro` command: **MCP Clients** on **Blocked**, and **AI Assistant** on **Never**. The other **AI Assistant** choices are for the assistant alone, and a client is not asked about under **Ask Each Time**.
 
-Read Only stops statements that write. A function the connection's login may call that reads files on the server still runs, so give such a connection a login without that privilege.
+Read-Only stops statements that write. A function the connection's login may call that reads files on the server still runs, so give such a connection a login without that privilege.
 
 A client works on a connection open in a TablePro window; its `connect` tool opens one there, and anything the connect needs, such as a password, is asked in that window. A read runs on a read-only connection. A write runs one statement per call, never under Safe Mode Read-Only, and only after you click **Run** in Safe Mode's dialog in the connection's window, whatever the Safe Mode level. What a client runs with `execute_query` goes into the query history as the editor's runs do.
 
@@ -595,7 +591,7 @@ The 11 tools are `list_connections`, `connect`, `list_databases`, `list_schemas`
 
 ## TablePro account
 
-TablePro for Linux is licensed as the macOS app is: the same plans and accounts, and a license covers 3 devices at a time, Mac or Linux. Signing in uses your plan on this computer; everything else works without an account ([ADR 0038](docs/decisions/0038-account-page-and-license-ask.md), [ADR 0042](docs/decisions/0042-account-page-lists-this-platforms-features.md)).
+TablePro for Linux is licensed as the macOS app is: the same plans and accounts, and a license covers 3 devices at a time. Signing in uses your plan on this computer; everything else works without an account ([ADR 0038](docs/decisions/0038-account-page-and-license-ask.md), [ADR 0042](docs/decisions/0042-account-page-lists-this-platforms-features.md)).
 
 **Preferences > Account > Sign In** opens `account.tablepro.app` in your browser, which sends you back to TablePro once you approve. The page lists your plan, your devices with **Remove**, and your teams. A computer that never reaches the internet imports an offline file made for the Machine ID the page shows. What is sent, and when: [Privacy](#privacy).
 

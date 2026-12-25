@@ -1874,6 +1874,13 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         // The source counts the values it hands over, so it is told which of them the INSERTs leave out.
         var streamed = table
         streamed.unwrittenColumns = generatedColumns
+        let chosen = Set(table.rowScope.columns.map(PluginExportSpelling.key))
+        let variantTypes = SQLExportVariantTypes(
+            columns: columnInfo.filter { !$0.isGenerated && (chosen.isEmpty || chosen.contains(PluginExportSpelling.key($0.name))) },
+            databaseTypeId: dataSource.databaseTypeId,
+            quoteIdentifier: dataSource.quoteIdentifier
+        )
+        streamed.addedSelectItems = variantTypes.selectItems
         let stream: AsyncThrowingStream<PluginStreamElement, Error>
         switch run.excludedDescendants[run.node(for: table).identifier] {
         case .none: stream = dataSource.streamRows(for: streamed)
@@ -1897,6 +1904,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                     columnTypeNames: header.columnTypeNames ?? [],
                     excludedColumnNames: generatedColumnNames,
                     databaseTypeId: dataSource.databaseTypeId,
+                    variantTypes: variantTypes,
                     escapeStringLiteral: dataSource.escapeStringLiteral
                 )
                 guard !built.writesNothing else {

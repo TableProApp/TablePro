@@ -62,7 +62,7 @@ extension DataGridViewController {
         case .vector:
             showVectorPopover(for: cell, isEditable: textEditableValue(of: cell) != nil)
         case .set:
-            showSetMenu(for: cell, allowedValues: model.rows.columnEnumValues[cell.column.name] ?? [])
+            showSetPopover(for: cell, allowedValues: model.rows.columnEnumValues[cell.column.name] ?? [])
         case .enumeration:
             showEnumMenu(for: cell, allowedValues: model.rows.columnEnumValues[cell.column.name] ?? [])
         case .json:
@@ -206,28 +206,40 @@ extension DataGridViewController {
         ) { commit($0) }
     }
 
-    func showSetMenu(for cell: DataGridEditCell, allowedValues: [String]) {
-        reveal(row: cell.coord.row, displayColumn: cell.coord.displayColumn)
-        guard let frame = cellFrame(of: cell.coord) else { return }
-        let commit = enteredTextCommit(for: cell)
-        EnumMenuPicker.presentSet(
-            relativeTo: frame.rect,
-            in: frame.pane.tableView,
-            allowedValues: allowedValues,
-            currentCsv: cell.value.asText
-        ) { commit($0) }
-    }
-
     // MARK: - Popovers
+
+    func showSetPopover(for cell: DataGridEditCell, allowedValues: [String]) {
+        let stored = cell.value.asText
+        let heading = editorHeading(for: cell)
+        let session = typedEditSession(for: cell, value: stored)
+        presentTypedPopover(for: cell, edits: true, session: session) { dismiss in
+            SetPopoverContentView(
+                heading: heading,
+                allowedValues: allowedValues,
+                value: stored,
+                onCommit: { text in
+                    session.draft = text
+                    session.commit()
+                },
+                onDismiss: {
+                    session.cancel()
+                    dismiss()
+                },
+                onDraftChange: { session.draft = $0 }
+            )
+        }
+    }
 
     func showCustomValuePopover(for cell: DataGridEditCell) {
         let escape = stringLiteralEscaper()
         let prefix = SQLStringLiteralPrefix.forDatabaseType(editingDatabaseType)
         let current = cell.value.asText ?? ""
+        let heading = PopoverEditorHeading(column: cell.column.name)
         // An empty expression is no value, so it stages nothing.
         let session = typedEditSession(for: cell, value: current, entering: { $0.isEmpty ? nil : .text($0) })
         presentTypedPopover(for: cell, edits: true, session: session) { dismiss in
             CustomValueContentView(
+                heading: heading,
                 initialValue: current,
                 escapeStringLiteral: escape,
                 stringLiteralPrefix: prefix,

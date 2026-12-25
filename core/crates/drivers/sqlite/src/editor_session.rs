@@ -15,6 +15,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::autocommit::is_autocommit;
+use crate::cipher::{Access, CipherVersion};
 use crate::errors::{map_error, map_open_error};
 use crate::interrupt::InterruptFlag;
 use crate::result_stream::{StreamOutcome, run_script};
@@ -39,6 +40,8 @@ struct Shared {
     connection: Arc<tokio::sync::Mutex<Option<SqlxConnection>>>,
     running: AtomicBool,
     lost: AtomicBool,
+    /// The settings an encrypted file was written with.
+    cipher: Option<CipherVersion>,
     /// The running statement's stop, so closing the tab stops it.
     current: Mutex<Option<InterruptFlag>>,
     statement_timeout: Option<Duration>,
@@ -57,6 +60,7 @@ enum Stop {
 impl SqliteEditorSession {
     pub(crate) async fn open(
         options: &SqliteConnectOptions,
+        access: &Access,
         path: &Path,
         session: EditorSessionOptions,
         liveness: &LivenessPolicy,
@@ -67,6 +71,7 @@ impl SqliteEditorSession {
             let mut connection = SqlxConnection::connect_with(options)
                 .await
                 .map_err(|error| map_open_error(error, path))?;
+            access.unlock(&mut connection).await?;
             crate::attach_guard::install(&mut connection).await?;
             Ok::<_, DriverError>(connection)
         };
@@ -89,6 +94,7 @@ impl SqliteEditorSession {
                 connection: Arc::new(tokio::sync::Mutex::new(Some(connection))),
                 running: AtomicBool::new(false),
                 lost: AtomicBool::new(false),
+                cipher: access.version(),
                 current: Mutex::new(None),
                 statement_timeout: session.statement_timeout,
                 lock_timeout,
@@ -178,7 +184,14 @@ impl Shared {
         // Read before each statement, since the select below sees a stop
         // only once the run waits.
         let halt = || stop_due(options, flag, deadline).is_some();
-        let running = run_script(connection, sql.as_str(), Some(options.row_limit), sink, halt);
+        let running = run_script(
+            connection,
+            sql.as_str(),
+            self.cipher,
+            Some(options.row_limit),
+            sink,
+            halt,
+        );
         tokio::pin!(running);
         let stop = tokio::select! {
             outcome = &mut running => {

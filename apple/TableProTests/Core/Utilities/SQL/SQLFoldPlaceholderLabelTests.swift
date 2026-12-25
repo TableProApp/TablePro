@@ -82,6 +82,16 @@ struct SQLFoldPlaceholderLabelTests {
         #expect(label.contains("3"))
     }
 
+    @Test("A fold hiding one line says so in the singular")
+    func labelWithOneHiddenLine() {
+        let provider = SQLLineFoldProvider()
+        #expect(provider.foldPlaceholderLabel(for: FoldPlaceholderSummary(previewText: "", hiddenLineCount: 1)) == "1 line")
+        #expect(
+            provider.foldPlaceholderLabel(for: FoldPlaceholderSummary(previewText: "id INT", hiddenLineCount: 1))
+                == "id INT … 1 line"
+        )
+    }
+
     @Test("A fold hiding no lines shows only its preview")
     func labelWithoutHiddenLines() {
         let provider = SQLLineFoldProvider()

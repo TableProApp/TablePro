@@ -34,7 +34,7 @@ extension ConnectionDraft {
 
         let keepsNetworkValues = oldTraits.connectionMode == .network && newTraits.connectionMode == .network
         keepEndpoint(into: &next, keepsNetworkValues: keepsNetworkValues, newTraits: newTraits, oldTraits: oldTraits)
-        keepCredentials(into: &next, newTraits: newTraits)
+        keepCredentials(into: &next, newTraits: newTraits, oldTraits: oldTraits)
         next.fieldValues.merge(carriedFieldValues(newTraits: newTraits, oldTraits: oldTraits)) { _, carried in carried }
         if let hostList = newTraits.fields.endpointHostList, oldTraits.field(hostList.id) == nil {
             next.fieldValues[hostList.id] = HostListEndpoint.parse(
@@ -80,15 +80,21 @@ extension ConnectionDraft {
         }
     }
 
-    private func keepCredentials(into next: inout ConnectionDraft, newTraits: ConnectionTypeTraits) {
-        next.credentials.passwordSource = credentials.passwordSource
+    private func keepCredentials(
+        into next: inout ConnectionDraft,
+        newTraits: ConnectionTypeTraits,
+        oldTraits: ConnectionTypeTraits
+    ) {
         next.credentials.storedPasswordState = credentials.storedPasswordState
+        // A server's password is no file's key either, and a file's form has no row for the source it comes from.
         guard newTraits.connectionMode != .fileBased else { return }
+        next.credentials.passwordSource = credentials.passwordSource
         next.credentials.mode = credentials.mode
         if newTraits.connectionMode == .network {
             next.credentials.username = credentials.username
         }
-        if !newTraits.hidesBuiltInPassword {
+        // A file's key is no server's password, and a server would be sent it.
+        if !newTraits.hidesBuiltInPassword, !oldTraits.takesFileEncryptionKey {
             next.credentials.password = credentials.password
             next.credentials.promptsForPassword = credentials.promptsForPassword
         }
@@ -153,6 +159,10 @@ extension ConnectionDraft {
         note(
             String(localized: "Ask for the password every time"),
             when: credentials.promptsForPassword && !next.credentials.promptsForPassword
+        )
+        note(
+            String(localized: "Password Source"),
+            when: credentials.passwordSource != nil && next.credentials.passwordSource == nil
         )
         note(String(localized: "Credential Profile"), when: credentials.usesProfile && !next.credentials.usesProfile)
         if let transport, next.transport != transport {

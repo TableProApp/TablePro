@@ -179,7 +179,7 @@ struct StandardTextEditingBindingTests {
 
 struct BareKeyValidationTests {
     // Changed on purpose: nothing dispatches a bare key for Delete or Clear Selection.
-    @Test("Only Preview FK Reference allows a bare key")
+    @Test("Only Preview Referenced Row allows a bare key")
     func onlyPreviewFKReferenceAllowsBareKeys() {
         #expect(ShortcutAction.previewFKReference.allowsBareKey)
         #expect(!ShortcutAction.clearSelection.allowsBareKey)
@@ -495,7 +495,7 @@ struct ShortcutAcceptanceTests {
         #expect(ShortcutAction.addRow.accepts(.special(.escape, option: true)))
     }
 
-    @Test("A bare Space is accepted only for Preview FK Reference")
+    @Test("A bare Space is accepted only for Preview Referenced Row")
     func bareSpaceOnlyForPreview() {
         #expect(ShortcutAction.previewFKReference.accepts(.special(.space)))
         #expect(!ShortcutAction.delete.accepts(.special(.space)))
@@ -509,7 +509,7 @@ struct ShortcutAcceptanceTests {
         }
     }
 
-    @Test("Preview FK Reference explains that Space and function keys also work")
+    @Test("Preview Referenced Row explains that Space and function keys also work")
     func previewRefusalNamesItsExtraKeys() {
         #expect(ShortcutAction.previewFKReference.modifierRefusal == String(localized: "Use ⌘ or ⌃, Space, or a function key."))
         #expect(ShortcutAction.refresh.modifierRefusal == String(localized: "Add ⌘ or ⌃ to this shortcut."))

@@ -12,7 +12,27 @@
         <KeyboardAccelerator Modifiers="Control" Key="V" Invoked="OnPasteInvoked" />
     </UserControl.KeyboardAccelerators>
 
-    <Grid Padding="36,24,36,0">
+    <Grid x:Name="PageRoot" Padding="36,24,36,0">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="PageWidths">
+                <VisualState x:Name="WidePage">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="641" />
+                    </VisualState.StateTriggers>
+                </VisualState>
+                <VisualState x:Name="NarrowPage">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="0" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="PageRoot.Padding" Value="16,16,16,0" />
+                        <Setter Target="SearchHost.(Grid.Row)" Value="1" />
+                        <Setter Target="SearchHost.(Grid.Column)" Value="0" />
+                        <Setter Target="SearchHost.(Grid.ColumnSpan)" Value="2" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -40,6 +60,10 @@
         </StackPanel>
 
         <Grid Grid.Row="1" ColumnSpacing="12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -55,11 +79,15 @@
                 <AppBarButton x:Uid="NewFromUrlButton" x:Name="NewFromUrlButton" AutomationProperties.AutomationId="NewFromUrlButton">
                     <AppBarButton.Icon><FontIcon Glyph="&#xE71B;" /></AppBarButton.Icon>
                     <AppBarButton.Flyout>
-                        <Flyout x:Name="HomeUrlFlyout" Placement="Bottom" Opened="OnHomeUrlFlyoutOpened">
-                            <StackPanel Width="440" Spacing="12">
+                        <Flyout x:Name="HomeUrlFlyout" Placement="Bottom" Opened="OnHomeUrlFlyoutOpened" FlyoutPresenterStyle="{StaticResource FieldFlyoutPresenterStyle}">
+                            <local:FieldGrid RowSpacing="12">
+                                <local:FieldGrid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </local:FieldGrid.RowDefinitions>
                                 <TextBox x:Uid="UrlBox" x:Name="HomeUrlBox" AutomationProperties.AutomationId="HomeUrlBox" KeyDown="OnHomeUrlKeyDown" />
-                                <Button x:Uid="UrlContinueButton" x:Name="HomeUrlContinueButton" AutomationProperties.AutomationId="HomeUrlContinueButton" HorizontalAlignment="Right" Click="OnHomeUrlContinue" Style="{StaticResource AccentButtonStyle}" />
-                            </StackPanel>
+                                <Button x:Uid="UrlContinueButton" x:Name="HomeUrlContinueButton" AutomationProperties.AutomationId="HomeUrlContinueButton" Grid.Row="1" HorizontalAlignment="Right" Click="OnHomeUrlContinue" Style="{StaticResource AccentButtonStyle}" />
+                            </local:FieldGrid>
                         </Flyout>
                     </AppBarButton.Flyout>
                 </AppBarButton>
@@ -94,16 +122,15 @@
                 <AppBarSeparator x:Name="SettingsSeparator" />
                 <AppBarButton x:Uid="SettingsButton" x:Name="SettingsButton" AutomationProperties.AutomationId="SettingsButton" Icon="Setting" Click="OnSettings" />
             </CommandBar>
-            <AutoSuggestBox
-                x:Uid="LibrarySearch"
-                x:Name="LibrarySearch"
-                Grid.Column="1"
-                Width="280"
-                VerticalAlignment="Center"
-                AutomationProperties.AutomationId="LibrarySearch"
-                QueryIcon="Find"
-                QuerySubmitted="OnSearchSubmitted"
-                TextChanged="OnSearchChanged" />
+            <local:FieldGrid x:Name="SearchHost" Grid.Column="1" Beside="280" VerticalAlignment="Center">
+                <AutoSuggestBox
+                    x:Uid="LibrarySearch"
+                    x:Name="LibrarySearch"
+                    AutomationProperties.AutomationId="LibrarySearch"
+                    QueryIcon="Find"
+                    QuerySubmitted="OnSearchSubmitted"
+                    TextChanged="OnSearchChanged" />
+            </local:FieldGrid>
         </Grid>
 
         <InfoBar
@@ -162,68 +189,68 @@
                             Padding="0,4"
                             AllowDrop="{x:Bind AllowDrop}"
                             Background="Transparent"
-                            ColumnSpacing="12"
                             DragEnter="OnRowDragOver"
                             DragLeave="OnRowDragLeave"
                             DragOver="OnRowDragOver"
                             Drop="OnRowDrop">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Viewbox Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                                <ContentPresenter Content="{x:Bind Glyph}" />
-                            </Viewbox>
-                            <TextBlock
-                                Grid.Column="1"
-                                Text="{x:Bind Title}"
-                                VerticalAlignment="Center"
-                                Style="{x:Bind TitleStyle}"
-                                Visibility="{x:Bind TitleVisibility, Mode=OneWay}" />
-                            <TextBox
-                                x:Uid="RenameBox"
-                                Grid.Column="1"
-                                MinWidth="220"
-                                AutomationProperties.AutomationId="RenameBox"
-                                KeyDown="OnRenameKeyDown"
-                                LostFocus="OnRenameLostFocus"
-                                Text="{x:Bind Title}"
-                                Visibility="{x:Bind RenameVisibility, Mode=OneWay}" />
-                            <!-- Not a cloud glyph: Local only means the same whichever service syncs. -->
-                            <FontIcon
-                                x:Uid="LocalOnlyMark"
-                                Grid.Column="2"
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Glyph="&#xE7F8;"
-                                VerticalAlignment="Center"
-                                Visibility="{x:Bind LocalOnlyVisibility}" />
-                            <TextBlock
-                                Grid.Column="3"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="{x:Bind Detail}"
-                                TextTrimming="CharacterEllipsis"
-                                VerticalAlignment="Center" />
-                            <ItemsRepeater Grid.Column="4" VerticalAlignment="Center" ItemsSource="{x:Bind Tags}" Visibility="{x:Bind TagsVisibility}">
-                                <ItemsRepeater.Layout>
-                                    <StackLayout Orientation="Horizontal" Spacing="12" />
-                                </ItemsRepeater.Layout>
-                                <ItemsRepeater.ItemTemplate>
-                                    <DataTemplate x:DataType="local:TagChip">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <Ellipse Width="8" Height="8" VerticalAlignment="Center" Fill="{x:Bind Fill}" />
-                                            <TextBlock
-                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                Style="{StaticResource CaptionTextBlockStyle}"
-                                                Text="{x:Bind Name}"
-                                                VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsRepeater.ItemTemplate>
-                            </ItemsRepeater>
+                            <!-- Its children in the order the panel lays them out in. -->
+                            <local:LibraryRowPanel>
+                                <Viewbox Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
+                                    <ContentPresenter Content="{x:Bind Glyph}" />
+                                </Viewbox>
+                                <TextBlock
+                                    local:CutText.Tip="{x:Bind Title}"
+                                    Text="{x:Bind Title}"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="NoWrap"
+                                    VerticalAlignment="Center"
+                                    Style="{x:Bind TitleStyle}"
+                                    Visibility="{x:Bind TitleVisibility, Mode=OneWay}" />
+                                <TextBox
+                                    x:Uid="RenameBox"
+                                    MinWidth="220"
+                                    MaxWidth="320"
+                                    AutomationProperties.AutomationId="RenameBox"
+                                    KeyDown="OnRenameKeyDown"
+                                    LostFocus="OnRenameLostFocus"
+                                    Text="{x:Bind Title}"
+                                    Visibility="{x:Bind RenameVisibility, Mode=OneWay}" />
+                                <!-- Not a cloud glyph: Local only means the same whichever service syncs. -->
+                                <FontIcon
+                                    x:Uid="LocalOnlyMark"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Glyph="&#xE7F8;"
+                                    VerticalAlignment="Center"
+                                    Visibility="{x:Bind LocalOnlyVisibility}" />
+                                <TextBlock
+                                    local:CutText.Tip="{x:Bind Detail}"
+                                    Margin="12,0,0,0"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{x:Bind Detail}"
+                                    TextTrimming="CharacterEllipsis"
+                                    VerticalAlignment="Center" />
+                                <ItemsRepeater VerticalAlignment="Center" ItemsSource="{x:Bind Tags}" Visibility="{x:Bind TagsVisibility}">
+                                    <ItemsRepeater.Layout>
+                                        <StackLayout Orientation="Horizontal" Spacing="12" />
+                                    </ItemsRepeater.Layout>
+                                    <ItemsRepeater.ItemTemplate>
+                                        <DataTemplate x:DataType="local:TagChip">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <Grid Width="8" Height="8" VerticalAlignment="Center">
+                                                    <Ellipse Fill="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind PlainDotVisibility}" />
+                                                    <Ellipse Fill="{x:Bind Fill}" />
+                                                </Grid>
+                                                <TextBlock
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                                    Text="{x:Bind Name}"
+                                                    VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsRepeater.ItemTemplate>
+                                </ItemsRepeater>
+                            </local:LibraryRowPanel>
                         </Grid>
                     </TreeViewItem>
                 </DataTemplate>

@@ -465,7 +465,7 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
         return selectedNodes().compactMap { $0.containerRef(systemSchemas: systemSchemaNames) }
     }
 
-    private func selectedNodes() -> [DatabaseTreeNode] {
+    internal func selectedNodes() -> [DatabaseTreeNode] {
         guard let outlineView else { return [] }
         return outlineView.selectedRowIndexes.compactMap {
             outlineView.item(atRow: $0) as? DatabaseTreeNode

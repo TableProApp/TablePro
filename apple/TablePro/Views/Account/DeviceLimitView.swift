@@ -32,26 +32,22 @@ internal struct DeviceLimitView: View {
             if let step { step.resolved() } else { dismiss() }
         }
         .modifier(AccountKeysPresentations(model: model.keys, showsSheets: false))
-        .alert(
-            model.pendingRemoval.map { String(format: String(localized: "Remove “%@”?"), $0.name) } ?? "",
-            isPresented: Binding(get: { model.pendingRemoval != nil }, set: { if !$0 { model.pendingRemoval = nil } }),
-            presenting: model.pendingRemoval
-        ) { row in
-            Button(String(localized: "Remove"), role: .destructive) {
+        .messageAlert($model.pendingRemoval) { [model] row in
+            .command(
+                String(format: String(localized: "Remove “%@”?"), row.name),
+                message: String(localized: "TablePro on that device signs out the next time it checks your account, and this Mac takes its place."),
+                verb: String(localized: "Remove")
+            ) {
                 Task { await model.remove(row) }
             }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { _ in
-            Text("TablePro on that device signs out the next time it checks your account, and this Mac takes its place.")
         }
     }
 
     private var deviceList: some View {
-        VStack(spacing: 0) {
-            header
-
-            Divider()
-
+        DialogScaffold(
+            AccountDeviceText.inUseElsewhere(count: model.rows.count),
+            lead: String(localized: "Remove one to use your plan on this Mac. Until then, TablePro works on the Free plan here.")
+        ) {
             Form {
                 Section {
                     ForEach(model.rows) { row in
@@ -75,25 +71,23 @@ internal struct DeviceLimitView: View {
             .formStyle(.grouped)
             // A grouped Form answers any proposal with the whole height, so it alone is capped.
             .frame(height: 260)
-
-            Divider()
-
-            DialogFooter {
-                Button(String(localized: "Manage Devices…")) {
-                    Task { await manageDevices() }
-                }
-            } actions: {
-                if let step {
-                    Button(String(localized: "Back"), action: step.back)
-                        .accessibilityIdentifier("device-limit-back")
-                }
-                Button(String(localized: "Not Now"), action: leave)
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("device-limit-not-now")
+        } auxiliary: {
+            Button(String(localized: "Manage Devices…")) {
+                Task { await manageDevices() }
             }
-            .padding(16)
+            .secondaryActionStyle()
+        } actions: {
+            if let step {
+                Button(String(localized: "Back"), action: step.back)
+                    .secondaryActionStyle()
+                    .accessibilityIdentifier("device-limit-back")
+            }
+            Button(String(localized: "Not Now"), action: leave)
+                .keyboardShortcut(.cancelAction)
+                .secondaryActionStyle()
+                .accessibilityIdentifier("device-limit-not-now")
         }
-        .frame(width: 480)
+        .frame(width: SignInSheet.width)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("device-limit-sheet")
     }
@@ -110,27 +104,6 @@ internal struct DeviceLimitView: View {
             leave()
             WindowOpener.shared.openSettings(SettingsLocation(page: .accountDevices))
         }
-    }
-
-    private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "desktopcomputer")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: AccountDeviceText.inUseElsewhere(count: model.rows.count))
-                    .font(.headline)
-
-                Text("Remove one to use your plan on this Mac. Until then, TablePro works on the Free plan here.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(20)
     }
 }
 

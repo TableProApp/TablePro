@@ -148,29 +148,6 @@ struct CompareCrossSchemaForeignKeyTests {
     }
 }
 
-// A transfer pressed while the schema list was loading took a scope with no schema, and its writes went to whatever
-// schema the destination session was on.
-struct TableTransferDestinationScopeTests {
-    private let connection = DatabaseConnection(name: "Warehouse", database: "app", type: .postgresql)
-
-    @Test
-    func whileTheDestinationLoadsThereIsNoScopeToTransferInto() {
-        #expect(TableTransferSheet.destinationScope(
-            connection: connection, database: "app", schema: "", isResolving: true
-        ) == nil)
-    }
-
-    @Test
-    func aResolvedDestinationNamesItsSchema() {
-        let scope = TableTransferSheet.destinationScope(
-            connection: connection, database: "app", schema: "sales", isResolving: false
-        )
-
-        #expect(scope == DatabaseScope(connectionId: connection.id, database: "app", schema: "sales"))
-        #expect(TableTransferSheet.destinationScope(connection: nil, database: "app", schema: "sales", isResolving: false) == nil)
-    }
-}
-
 // Each side keys every value one way per column: on the wall clock when one side's values all carry an offset and the
 // other's none, and on the instant otherwise. A pairwise rule matched `10:00+07` with `10:00` and `10:00` with `10:00Z`
 // but not `10:00+07` with `10:00Z`, so equal multisets reported differences, and NULL layouts multiplied its indexes.

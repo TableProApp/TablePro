@@ -34,6 +34,12 @@ internal enum ConnectionFailureClassifier {
         return .failed(info(for: error))
     }
 
+    // The pane's headline, and the alert's title where the pane isn't on screen.
+    internal static func alertTitle(connectionName: String?) -> String {
+        guard let connectionName, !connectionName.isEmpty else { return String(localized: "Couldn't Connect") }
+        return String(format: String(localized: "Couldn't Connect to “%@”"), connectionName)
+    }
+
     internal static func endReason(for error: Error, canEditConnection: Bool) -> ConnectionEndReason? {
         switch outcome(for: error, canEditConnection: canEditConnection) {
         case .cancelled, .declined:
@@ -114,6 +120,11 @@ internal enum ConnectionFailureClassifier {
             return messageIndicatesAuthenticationFailure(pluginError.pluginErrorMessage)
         }
         return messageIndicatesAuthenticationFailure(error.localizedDescription)
+    }
+
+    // By the driver's SQLSTATE alone: a file on an SSH server can also fail on the SSH sign-in, which no key answers.
+    internal static func isFileKeyRefusal(_ error: Error) -> Bool {
+        (error as? any PluginDriverError)?.pluginSqlState == invalidAuthorizationSQLState
     }
 
     // SQL Server, Oracle, Redis, Cassandra and Snowflake word a refused login their own way.

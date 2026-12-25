@@ -136,8 +136,8 @@ impl WorkspaceModel {
         self.schema_filter.banner.set_revealed(summary.is_some());
         let label = match (offered, choices.databases) {
             (false, _) => String::new(),
-            (true, true) => gettext("Databases"),
-            (true, false) => gettext("Schemas"),
+            (true, true) => gettext("_Databases"),
+            (true, false) => gettext("Sc_hemas"),
         };
         if let Some(workspace) = self.this.upgrade() {
             workspace.show_schema_filter_label(label);
@@ -288,13 +288,13 @@ pub(super) fn popover(choices: SchemaChoices, input: WorkspaceSender) -> gtk::Po
 }
 
 fn search_over_names(databases: bool) -> (gtk::SearchEntry, gtk::StringFilter) {
-    let searching = if databases {
-        gettext("Search databases")
+    let (name, placeholder) = if databases {
+        (gettext("Search databases"), gettext("Search databases…"))
     } else {
-        gettext("Search schemas")
+        (gettext("Search schemas"), gettext("Search schemas…"))
     };
-    let search = gtk::SearchEntry::builder().placeholder_text(&searching).build();
-    search.update_property(&[gtk::accessible::Property::Label(&searching)]);
+    let search = gtk::SearchEntry::builder().placeholder_text(placeholder).build();
+    search.update_property(&[gtk::accessible::Property::Label(&name)]);
     let filter = gtk::StringFilter::builder()
         .expression(gtk::PropertyExpression::new(
             gtk::StringObject::static_type(),

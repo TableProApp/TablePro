@@ -16,7 +16,6 @@ Build-Depends:
  libkrb5-dev,
  liblcms2-dev,
  libseccomp-dev,
- libsqlite3-dev (>= 3.46),
  libxml2-utils,
  meson (>= 1.7),
  pkgconf,

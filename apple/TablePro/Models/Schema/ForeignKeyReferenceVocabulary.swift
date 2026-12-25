@@ -14,10 +14,11 @@ import Foundation
 /// same session, must stay reachable.
 @MainActor
 enum ForeignKeyReferenceVocabulary {
-    static func options(names: [String], loading: Bool) -> [GridMenuOption] {
+    // `loading` names what is still being read, and is nil once the names are in.
+    static func options(names: [String], loading: String?) -> [GridMenuOption] {
         var options: [GridMenuOption] = []
-        if loading {
-            options.append(.sectionHeader(String(localized: "Loading…")))
+        if let loading {
+            options.append(.sectionHeader(loading))
         }
         options.append(contentsOf: GridMenuOption.values(sorted(names)))
         options.append(.custom(title: String(localized: "Custom…")))

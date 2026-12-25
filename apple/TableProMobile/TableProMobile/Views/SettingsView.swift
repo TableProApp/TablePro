@@ -49,7 +49,7 @@ struct SettingsView: View {
                 Text("Security")
             } footer: {
                 if lockEnabled {
-                    Text("Locks TablePro when reopened after the selected idle time. Cold launches always require authentication.")
+                    Text("Locks TablePro when you return to it after this long. Opening the app always asks.")
                 }
             }
         }

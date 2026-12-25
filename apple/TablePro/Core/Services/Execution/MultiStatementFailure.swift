@@ -275,7 +275,7 @@ internal struct MultiStatementFailureContext: Equatable, Sendable {
     private func appliedStatementsNote() -> String? {
         guard executedCount > 0 else { return nil }
         guard executedCount > 1 else { return String(localized: "The statement before it stays applied.") }
-        return String(format: String(localized: "The %d statements before it stay applied."), executedCount)
+        return String.localizedStringWithFormat(String(localized: "The %d statements before it stay applied."), executedCount)
     }
 }
 

@@ -378,38 +378,25 @@ struct ExportDialog: View {
             Divider()
 
             if isLoading {
-                VStack {
-                    Spacer()
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Loading databases…")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 8)
-                    Spacer()
-                }
+                StatePane(.loading(.init(title: String(localized: "Loading databases…"))))
+                    .frame(minHeight: 300, maxHeight: .infinity)
             } else if let loadFailure, databaseItems.isEmpty {
-                UnavailableStateView {
-                    Label(String(localized: "Couldn't Load Tables"), systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(verbatim: loadFailure)
-                } actions: {
-                    Button(String(localized: "Try Again")) {
-                        retryLoad()
-                    }
-                }
+                StatePane(.failed(.init(
+                    title: String(localized: "Couldn't Load Tables"),
+                    message: loadFailure,
+                    primary: PaneAction(String(localized: "Try Again")) { retryLoad() }
+                )))
                 .frame(minHeight: 300, maxHeight: .infinity)
             } else if databaseItems.isEmpty {
-                VStack(spacing: 8) {
-                    Spacer()
-                    Image(systemName: "tray")
-                        .font(.largeTitle)
-                        .foregroundStyle(.tertiary)
-                    Text("No tables found")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
+                StatePane(.empty(.init(
+                    title: String(localized: "No Tables"),
+                    message: String(localized: """
+                        There is nothing here to export yet, or this user can't see it. Create a table, or check \
+                        the user's privileges, then refresh.
+                        """),
+                    systemImage: "tray",
+                    primary: PaneAction(String(localized: "Refresh")) { retryLoad() }
+                )))
                 .frame(minHeight: 300, maxHeight: .infinity)
             } else {
                 // A failed reload keeps the tree it had and says so above it.
@@ -562,28 +549,23 @@ struct ExportDialog: View {
                         Spacer()
                     }
                 } else {
-                    HStack {
-                        Spacer()
-
-                        Picker(String(localized: "Format"), selection: formatSelection) {
-                            ForEach(availableFormatIds, id: \.self) { formatId in
-                                if let plugin = pluginManager.exportPlugin(forFormat: formatId) {
-                                    Text(type(of: plugin).formatDisplayName).tag(formatId)
-                                }
-                            }
-                            let offered = formatsToOffer
-                            if !offered.isEmpty {
-                                Divider()
-                                ForEach(offered, id: \.formatId) { format in
-                                    Text(String(format: String(localized: "Install %@…"), format.displayName))
-                                        .tag(Self.offerTag(for: format))
-                                }
+                    Picker(String(localized: "Format:"), selection: formatSelection) {
+                        ForEach(availableFormatIds, id: \.self) { formatId in
+                            if let plugin = pluginManager.exportPlugin(forFormat: formatId) {
+                                Text(type(of: plugin).formatDisplayName).tag(formatId)
                             }
                         }
-                        .labelsHidden()
-
-                        Spacer()
+                        let offered = formatsToOffer
+                        if !offered.isEmpty {
+                            Divider()
+                            ForEach(offered, id: \.formatId) { format in
+                                Text(String(format: String(localized: "Install %@…"), format.displayName))
+                                    .tag(Self.offerTag(for: format))
+                            }
+                        }
                     }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("export-format")
 
                     if let plugin = currentPlugin {
                         let description = ExportFormatCatalog.description(for: plugin)

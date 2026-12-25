@@ -57,7 +57,7 @@ struct StructureRowMenuRouteTests {
         let items = titles(adapter.gridRowMenuItems(for: [row(0, in: adapter)], clickedRow: row(0, in: adapter)))
 
         #expect(items.contains(String(localized: "Copy Name")))
-        #expect(items.contains(String(localized: "Copy Definition")))
+        #expect(items.contains(String(localized: "Copy Special")))
         let commands = adapter.model.configuration.commands
         #expect(commands.isDisjoint(with: [.exportResults, .showRowsAsJSON, .clearResults, .copyAsSQL, .filterWithColumn]))
     }
@@ -140,14 +140,65 @@ struct StructureRowMenuRouteTests {
             clickedRow: row(2, in: adapter)
         )
         let up = try #require(items.first { $0.title == String(localized: "Move Column Up") })
-        let down = try #require(items.first { $0.title == String(localized: "Move Column Down") })
-        #expect(up.action != nil)
-        #expect(down.action == nil)
+        #expect(!titles(items).contains(String(localized: "Move Column Down")), "the last column has nowhere to go")
 
         let target = try #require(up.target as? StructureMenuTarget)
         target.runAction()
         #expect(moved?.from == 2)
         #expect(moved?.to == ColumnMove.dropIndex(movingRow: 2, .up))
+    }
+
+    // MARK: - The footer's Actions menu
+
+    @Test("Actions moves the one selected column, dims a move with nowhere to go, and lists nothing for two")
+    func actionsMoveTheSelectedColumn() throws {
+        let manager = StructureChangeManager()
+        manager.loadSchema(
+            tableName: "orders",
+            columns: [
+                ColumnInfo(name: "id", dataType: "INT", isNullable: false, isPrimaryKey: true),
+                ColumnInfo(name: "total", dataType: "INT", isNullable: true, isPrimaryKey: false)
+            ],
+            indexes: [],
+            foreignKeys: [],
+            primaryKey: ["id"]
+        )
+        let editor = makeEditor(manager: manager)
+        let adapter = editor.adapter(for: .columns)
+        var moved: (from: Int, to: Int)?
+        editor.moveColumnHandler = { moved = ($0, $1) }
+        #expect(adapter.hasSelectionCommands)
+        adapter.model.clearSelection()
+        #expect(adapter.selectionCommands().isEmpty)
+
+        adapter.model.selectRows([row(1, in: adapter)])
+        let commands = adapter.selectionCommands()
+        #expect(commands.map { $0.title } == [String(localized: "Move Column Up"), String(localized: "Move Column Down")])
+        #expect(commands.map { $0.isEnabled } == [true, false])
+        try #require(commands.first).perform()
+        #expect(moved?.from == 1)
+        #expect(moved?.to == ColumnMove.dropIndex(movingRow: 1, .up))
+
+        adapter.model.selectRows([row(0, in: adapter), row(1, in: adapter)])
+        #expect(adapter.selectionCommands().isEmpty)
+    }
+
+    @Test("Actions opens the table the selected foreign key references")
+    func actionsOpenTheReferencedTable() {
+        let manager = StructureChangeManager()
+        var foreignKey = EditableForeignKeyDefinition.placeholder()
+        foreignKey.referencedTable = "customers"
+        manager.addForeignKey(foreignKey)
+        manager.addForeignKey(.placeholder())
+        let editor = makeEditor(manager: manager)
+        let adapter = editor.adapter(for: .foreignKeys)
+
+        adapter.model.selectRows([row(0, in: adapter)])
+        #expect(adapter.selectionCommands().map { $0.title } == [String(format: String(localized: "Open %@"), "customers")])
+
+        adapter.model.selectRows([row(1, in: adapter)])
+        #expect(adapter.selectionCommands().isEmpty, "a key that references nothing yet has no table to open")
+        #expect(!editor.adapter(for: .indexes).hasSelectionCommands)
     }
 
     @Test("A deleted row elsewhere in the selection leaves the schema items in place")
@@ -172,8 +223,7 @@ struct StructureRowMenuRouteTests {
 
         let items = titles(adapter.gridRowMenuItems(for: rows, clickedRow: rows[0]))
         #expect(items.contains(String(localized: "Copy Name")))
-        #expect(items.contains(String(localized: "Copy Definition")))
-        #expect(items.contains(String(localized: "Copy As")))
+        #expect(items.contains(String(localized: "Copy Special")))
         #expect(titles(adapter.rowMenuItems(for: rows, clickedRow: rows[2])).contains(String(localized: "Copy Name")))
         #expect(adapter.rowMenuItems(for: rows, clickedRow: rows[1]).isEmpty)
     }

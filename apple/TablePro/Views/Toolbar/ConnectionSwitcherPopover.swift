@@ -122,17 +122,16 @@ struct ConnectionSwitcherPopover: View {
 
     let purpose: ConnectionSwitcherPurpose
 
-    @State private var savedConnections: [DatabaseConnection] = []
-    @State private var groups: [ConnectionGroup] = []
-    @State private var tags: [ConnectionTag] = []
-    @State private var hostedWithoutSession: [DatabaseConnection] = []
-    @State private var statuses: [UUID: ConnectionDisplayStatus] = [:]
+    // Read when the view is made: the panel takes its size before the view appears, so a list loaded later would resize it.
+    @State private var library = ConnectionSwitcherLibrary.current()
     @State private var selectedConnectionId: UUID?
     @State private var searchText = ""
 
-    /// One declaration, read by this view's own frame and by whoever presents it, so the
-    /// surface and its host can never disagree about how big it is.
-    static let contentSize = NSSize(width: 400, height: 460)
+    private var savedConnections: [DatabaseConnection] { library.savedConnections }
+    private var groups: [ConnectionGroup] { library.groups }
+    private var tags: [ConnectionTag] { library.tags }
+    private var hostedWithoutSession: [DatabaseConnection] { library.hostedWithoutSession }
+    private var statuses: [UUID: ConnectionDisplayStatus] { library.statuses }
 
     private var activeSessions: [UUID: ConnectionSession] {
         databaseManager.activeSessions
@@ -224,9 +223,8 @@ struct ConnectionSwitcherPopover: View {
                 manageButton
             }
         }
-        .frame(width: Self.contentSize.width, height: Self.contentSize.height)
+        .frame(width: ConnectionSwitcherSizing.width)
         .onAppear {
-            reload()
             if selectedConnectionId == nil {
                 selectPreferred()
             }
@@ -291,10 +289,13 @@ struct ConnectionSwitcherPopover: View {
 
     @ViewBuilder
     private var content: some View {
-        if orderedIds.isEmpty {
+        let sections = self.sections
+        if sections.allSatisfy({ $0.items.isEmpty }) {
             emptyState
+                .frame(height: ConnectionSwitcherSizing.stateHeight)
         } else {
-            list
+            list(sections)
+                .frame(height: ConnectionSwitcherSizing.listHeight(for: sections))
         }
     }
 
@@ -317,21 +318,22 @@ struct ConnectionSwitcherPopover: View {
 
     /// The search field keeps focus for the whole flow, so the list is a presentation of that
     /// field's selection rather than a second focusable control. See `FieldDrivenList`.
-    private var list: some View {
+    private func list(_ sections: [FieldDrivenListSection<ConnectionSwitcherEntry>]) -> some View {
         FieldDrivenList(
             sections: sections,
             selection: Binding(
                 get: { selectedConnectionId.map { [$0] } ?? [] },
                 set: { selectedConnectionId = $0.first }
             ),
-            rowHeight: 40,
+            accessibilityLabel: String(localized: "Connections"),
+            rowHeight: ConnectionSwitcherSizing.rowHeight,
             onSingleClickAction: { activate(connectionId: $0) },
             onPrimaryAction: { activate(connectionId: $0) },
             row: { entry in
                 connectionRow(entry)
             }
         )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -350,7 +352,7 @@ struct ConnectionSwitcherPopover: View {
     // The library's own command, as a borderless button in the bar under the list rather than a row drawn to look like one.
     private var manageButton: some View {
         HStack {
-            Button(String(localized: "Manage Connections…")) {
+            Button(String(localized: "Manage Connections")) {
                 dismiss()
                 WindowOpener.shared.openWelcome()
             }
@@ -425,21 +427,7 @@ struct ConnectionSwitcherPopover: View {
     // MARK: - Selection
 
     private func reload() {
-        let saved = ConnectionStorage.shared.loadConnections()
-        groups = GroupStorage.shared.loadGroups()
-        savedConnections = ConnectionSwitcherSections.listedSaved(saved, groups: groups, scope: .shared)
-        tags = TagStorage.shared.loadTags()
-
-        let hosted = WindowManager.shared.hostedWorkspaces()
-        hostedWithoutSession = ConnectionSwitcherSections.hostedWithoutSession(
-            workspaces: hosted.map { ($0.connectionId, $0.connection) },
-            sessionIds: Set(databaseManager.activeSessions.keys),
-            saved: saved
-        )
-        let openIds = Set(databaseManager.activeSessions.keys).union(hosted.map(\.connectionId))
-        statuses = openIds.reduce(into: [:]) { result, id in
-            result[id] = ConnectionStatusResolver.status(for: id)
-        }
+        library = .current()
     }
 
     private func settleSelection() {
@@ -483,6 +471,7 @@ struct ConnectionSwitcherPopover: View {
     /// one between windows belongs to the connections strip, which owns that arrangement.
     private func switchTo(connectionId: UUID) {
         let opensNewWindow = NSApp.currentEvent?.modifierFlags.contains(.command) == true
+        let name = sections.flatMap(\.items).first { $0.id == connectionId }?.connection.name
         dismiss()
         Task {
             do {
@@ -498,12 +487,59 @@ struct ConnectionSwitcherPopover: View {
                     guard !WindowManager.shared.hasOpenWindow(for: connectionId) else { return }
                     AlertHelper.showError(
                         error,
-                        title: String(localized: "Couldn't Connect"),
+                        title: ConnectionFailureClassifier.alertTitle(connectionName: name),
                         window: NSApp.keyWindow
                     )
                 }
             }
         }
+    }
+}
+
+// MARK: - Library
+
+// What the switcher lists besides the live sessions, read from the stores and the open windows.
+private struct ConnectionSwitcherLibrary {
+    let savedConnections: [DatabaseConnection]
+    let groups: [ConnectionGroup]
+    let tags: [ConnectionTag]
+    let hostedWithoutSession: [DatabaseConnection]
+    let statuses: [UUID: ConnectionDisplayStatus]
+
+    @MainActor
+    static func current() -> ConnectionSwitcherLibrary {
+        let saved = ConnectionStorage.shared.loadConnections()
+        let groups = GroupStorage.shared.loadGroups()
+        let hosted = WindowManager.shared.hostedWorkspaces()
+        let sessionIds = Set(DatabaseManager.shared.activeSessions.keys)
+        return ConnectionSwitcherLibrary(
+            savedConnections: ConnectionSwitcherSections.listedSaved(saved, groups: groups, scope: .shared),
+            groups: groups,
+            tags: TagStorage.shared.loadTags(),
+            hostedWithoutSession: ConnectionSwitcherSections.hostedWithoutSession(
+                workspaces: hosted.map { ($0.connectionId, $0.connection) },
+                sessionIds: sessionIds,
+                saved: saved
+            ),
+            statuses: sessionIds.union(hosted.map(\.connectionId)).reduce(into: [:]) { result, id in
+                result[id] = ConnectionStatusResolver.status(for: id)
+            }
+        )
+    }
+}
+
+// MARK: - Sizing
+
+// As tall as its rows, up to a cap where the list starts to scroll, like the database switcher (HIG Popovers).
+internal enum ConnectionSwitcherSizing {
+    static let width: CGFloat = 400
+    static let rowHeight: CGFloat = 40
+    static let stateHeight: CGFloat = 220
+    // With the search field above and the button below, the whole chooser stays within 460 points.
+    static let maximumListHeight: CGFloat = 380
+
+    static func listHeight<Item: Identifiable>(for sections: [FieldDrivenListSection<Item>]) -> CGFloat {
+        min(FieldDrivenListSizing.contentHeight(of: sections, rowHeight: rowHeight), maximumListHeight)
     }
 }
 

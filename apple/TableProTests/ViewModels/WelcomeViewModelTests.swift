@@ -973,7 +973,7 @@ final class WelcomeViewModelTests {
         viewModel.setUp()
 
         guard case .importFromApp = viewModel.activeSheet else {
-            Issue.record("Expected the Import from Other App sheet")
+            Issue.record("Expected the Import from Another App sheet")
             return
         }
     }

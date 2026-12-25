@@ -9,6 +9,8 @@ import Foundation
 internal enum RunningWorkProviders {
     internal static let live: [@MainActor () -> [RunningWork]] = [
         { queries(in: WindowManager.shared.hostedCoordinators()) },
+        { terminals(in: WindowManager.shared.hostedCoordinators()) },
+        { WindowManager.shared.hostedWorkspaces().compactMap(\.serverShell.runningWork) },
         { agentReplies(in: AgentSessionRegistry.shared.sessions) },
         { CompareSyncRunRegistry.shared.runningWork() }
     ]
@@ -29,6 +31,33 @@ internal enum RunningWorkProviders {
                     windowId: coordinator.windowId,
                     tabId: tabId,
                     cancel: { [weak coordinator] in coordinator?.stopExecution(for: tabId) }
+                ))
+            }
+        }
+        return items
+    }
+
+    // A shell waiting at its prompt or a client waiting for a statement loses nothing, so only a program at work counts.
+    internal static func terminals(
+        in coordinators: [MainContentCoordinator],
+        session: (UUID) -> TerminalTabSession? = { TerminalSessions.shared.session(forTab: $0) },
+        isAtWork: (TerminalTabSession) -> Bool = { $0.isAtWork }
+    ) -> [RunningWork] {
+        var seen: Set<UUID> = []
+        var items: [RunningWork] = []
+        for coordinator in coordinators {
+            for tab in coordinator.tabManager.tabs where tab.tabType == .terminal && seen.insert(tab.id).inserted {
+                guard let terminal = session(tab.id), isAtWork(terminal) else { continue }
+                var kind = RunningWorkKind.terminalProgram
+                if case .sshShell = terminal.kind { kind = .sshShell }
+                items.append(RunningWork(
+                    kind: kind,
+                    subject: terminal.title,
+                    connectionName: terminal.kind.connectionId == nil ? "" : coordinator.connection.name,
+                    connectionIds: Set([terminal.kind.connectionId].compactMap { $0 }),
+                    windowId: coordinator.windowId,
+                    tabId: tab.id,
+                    cancel: { [weak terminal] in terminal?.close() }
                 ))
             }
         }

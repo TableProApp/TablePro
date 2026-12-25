@@ -94,7 +94,7 @@ struct AccountSection: View {
         NavigationLink(String(localized: "Devices")) {
             AccountDevicesPage(account: account)
         }
-        Button(String(localized: "Sign Out"), role: .destructive) {
+        Button(String(localized: "Sign Out…"), role: .destructive) {
             confirmsSignOut = true
         }
         .disabled(account.isBusy)

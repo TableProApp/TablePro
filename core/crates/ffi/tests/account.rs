@@ -511,6 +511,7 @@ mod shares {
             driver_id: None,
             read_only: false,
             create: true,
+            key: None,
         };
         let session = core.open_file(file, None).await.unwrap();
         (core, session)

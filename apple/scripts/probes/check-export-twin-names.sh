@@ -38,7 +38,7 @@ case "$ENGINE" in
     sqlite)
         FOLDER=SQLiteDriverPlugin CLASS=SQLitePlugin TYPE_ID=SQLite
         PRODUCTS="CSQLite TableProSQLiteCore TableProSQLQuoting TableProSQLVocabulary TableProWireIO"
-        LINK="$ROOT/Libs/libsqlite3_vendored.a"
+        LINK="$ROOT/Libs/libsqlite3_vendored.a -framework Security"
         command -v sqlite3 > /dev/null || { echo "FAIL: sqlite3 not found" >&2; exit 2; }
         ;;
     duckdb)
@@ -106,7 +106,7 @@ ln -s "$PROBES/export-twin-names-probe.swift" "$SOURCES/probe_Probe.swift"
 printf 'typealias EnginePlugin = %s\n' "$CLASS" > "$SOURCES/probe_Engine.swift"
 
 dependencies=""
-for product in TableProPluginKit TableProGzip TableProSQLGrammar TableProProcess $PRODUCTS; do
+for product in TableProPluginKit TableProGzip TableProMSSQLCore TableProSQLGrammar TableProProcess $PRODUCTS; do
     dependencies="$dependencies .product(name: \"$product\", package: \"TableProCore\"),"
 done
 system_target=""

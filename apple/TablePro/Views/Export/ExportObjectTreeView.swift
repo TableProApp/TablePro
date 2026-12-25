@@ -410,7 +410,7 @@ internal final class ExportObjectTreeCoordinator: NSObject, NSOutlineViewDataSou
                 HStack(spacing: 6) {
                     ProgressView()
                         .controlSize(.small)
-                    Text("Loading…")
+                    Text("Loading objects…")
                         .foregroundStyle(.secondary)
                 }
                 .padding(.leading, 4)

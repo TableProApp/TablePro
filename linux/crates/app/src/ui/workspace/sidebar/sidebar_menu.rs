@@ -7,6 +7,7 @@ use super::object_key::ObjectKey;
 use super::object_target::ObjectTarget;
 use super::sidebar_affordances::SidebarAffordances;
 use super::sidebar_view::Holds;
+use crate::workspace::PendingCatalogKind;
 
 pub(super) const OPEN_IN_NEW_TAB: &str = "open-in-new-tab";
 pub(super) const EDIT_STRUCTURE: &str = "edit-structure";
@@ -14,6 +15,7 @@ pub(super) const SHOW_CREATE_TABLE: &str = "show-create-table";
 pub(super) const IMPORT_CSV: &str = "import-csv";
 pub(super) const TRUNCATE_TABLE: &str = "truncate-table";
 pub(super) const DROP_TABLE: &str = "drop-table";
+pub(super) const CANCEL_CATALOG_CHANGE: &str = "cancel-catalog-change";
 pub(super) const NEW_TABLE: &str = "new-table";
 pub(super) const NEW_SCHEMA: &str = "new-schema";
 /// A schema's drop, whose target is the schema's name and never none.
@@ -38,6 +40,7 @@ pub(crate) fn object_menu(
     kind: ObjectKind,
     affordances: SidebarAffordances,
     holds: Holds,
+    pending: Option<PendingCatalogKind>,
 ) -> gio::Menu {
     let menu = gio::Menu::new();
     let open = gio::Menu::new();
@@ -76,7 +79,14 @@ pub(crate) fn object_menu(
     data.append_item(&item(&crate::i18n::gettext("_Import CSV…"), IMPORT_CSV, key));
     menu.append_section(None, &data);
     let danger = gio::Menu::new();
-    if affordances.catalog.truncate_table {
+    // C and D are taken by Show CREATE TABLE and Show ER Diagram / Delete All Documents.
+    if pending == Some(PendingCatalogKind::Truncate) {
+        let label = match holds {
+            Holds::Collections => crate::i18n::gettext("Ca_ncel Delete All Documents"),
+            Holds::Tables | Holds::Keys => crate::i18n::gettext("Ca_ncel Truncate"),
+        };
+        danger.append_item(&item(&label, CANCEL_CATALOG_CHANGE, key));
+    } else if affordances.catalog.truncate_table {
         // A collection is emptied by deleting its documents, which is
         // what the dialog asks before.
         let label = match holds {
@@ -85,7 +95,9 @@ pub(crate) fn object_menu(
         };
         danger.append_item(&item(&label, TRUNCATE_TABLE, key));
     }
-    if affordances.can_edit_structure {
+    if pending == Some(PendingCatalogKind::Drop) {
+        danger.append_item(&item(&crate::i18n::gettext("Ca_ncel Drop"), CANCEL_CATALOG_CHANGE, key));
+    } else if affordances.can_edit_structure {
         danger.append_item(&item(&crate::i18n::gettext("Drop _Table…"), DROP_TABLE, key));
     }
     if danger.n_items() > 0 {
@@ -94,17 +106,27 @@ pub(crate) fn object_menu(
     menu
 }
 
+/// Whether a schema's menu drops it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SchemaDrop {
+    Offered,
+    /// The drop waits for Save, and the same command takes it back.
+    Waits,
+    Refused,
+}
+
 /// A schema's menu: New Table where the connection creates tables, New
 /// Schema where it creates schemas, the schema's diagram where it holds
 /// tables in SQL, and the schema's drop, or its database's, when the list
-/// offers to drop it. ClickHouse creates no table: one there needs an
-/// engine and a sorting key the structure tab has no place for. Keys
-/// have none of them. New Table and the diagram carry the schema, or
-/// nothing for the objects an engine lists with none; a drop carries the
-/// schema's name and is never offered without one.
+/// offers to drop it, which reads Cancel Drop while it waits for Save.
+/// ClickHouse creates no table: one there needs an engine and a sorting
+/// key the structure tab has no place for. Keys have none of them. New
+/// Table and the diagram carry the schema, or nothing for the objects an
+/// engine lists with none; a drop carries the schema's name and is never
+/// offered without one.
 pub(crate) fn schema_menu(
     schema: Option<&str>,
-    droppable: bool,
+    offer: SchemaDrop,
     affordances: SidebarAffordances,
     holds: Holds,
 ) -> Option<gio::Menu> {
@@ -133,9 +155,15 @@ pub(crate) fn schema_menu(
         show.append_item(&item);
     }
     append_filled(&menu, &show);
-    if let (Some(schema), true, Some(action)) = (schema, droppable, schema_drop(affordances)) {
+    if let Some(schema) = schema.filter(|_| offer != SchemaDrop::Refused)
+        && let Some(action) = schema_drop(affordances)
+    {
         let danger = gio::Menu::new();
-        let item = gio::MenuItem::new(Some(&drop_label(action, affordances.catalog.database_noun)), None);
+        let label = match offer {
+            SchemaDrop::Waits => crate::i18n::gettext("_Cancel Drop"),
+            SchemaDrop::Offered | SchemaDrop::Refused => drop_label(action, affordances.catalog.database_noun),
+        };
+        let item = gio::MenuItem::new(Some(&label), None);
         item.set_action_and_target_value(Some(&format!("{GROUP}.{action}")), Some(&schema.to_variant()));
         danger.append_item(&item);
         menu.append_section(None, &danger);
@@ -187,6 +215,7 @@ pub(super) fn offers(action: &str, kind: ObjectKind, affordances: SidebarAfforda
         TRUNCATE_TABLE => table && !affordances.read_only && affordances.catalog.truncate_table,
         // Dropping is planned by the DDL dialect, as structure changes are.
         DROP_TABLE => table && !affordances.read_only && affordances.can_edit_structure,
+        CANCEL_CATALOG_CHANGE => table && !affordances.read_only,
         _ => false,
     }
 }
@@ -289,7 +318,7 @@ mod tests {
     fn every_item_carries_the_object_key() {
         let key = orders();
 
-        let menu = object_menu(&key, ObjectKind::Table, everything(), Holds::Tables);
+        let menu = object_menu(&key, ObjectKind::Table, everything(), Holds::Tables, None);
 
         let found = items(menu.upcast_ref());
         assert_eq!(found.len(), 7);
@@ -303,17 +332,38 @@ mod tests {
     fn every_item_has_an_access_key_of_its_own() {
         let key = orders();
 
-        assert_access_keys(&object_menu(&key, ObjectKind::Table, all(), Holds::Tables));
-        assert_access_keys(&object_menu(&key, ObjectKind::Table, everything(), Holds::Tables));
+        assert_access_keys(&object_menu(&key, ObjectKind::Table, all(), Holds::Tables, None));
+        assert_access_keys(&object_menu(&key, ObjectKind::Table, everything(), Holds::Tables, None));
+        assert_access_keys(&object_menu(
+            &key,
+            ObjectKind::Table,
+            everything(),
+            Holds::Tables,
+            Some(PendingCatalogKind::Truncate),
+        ));
+        assert_access_keys(&object_menu(
+            &key,
+            ObjectKind::Table,
+            everything(),
+            Holds::Tables,
+            Some(PendingCatalogKind::Drop),
+        ));
         let mongo = SidebarAffordances::of(false, Some(&tablepro_driver_mongodb::MongoDialect), Some("shop"));
-        assert_access_keys(&object_menu(&key, ObjectKind::Table, mongo, Holds::Collections));
-        assert_access_keys(&schema_menu(Some("sales"), false, all(), Holds::Tables).expect("a menu"));
+        assert_access_keys(&object_menu(&key, ObjectKind::Table, mongo, Holds::Collections, None));
+        assert_access_keys(&object_menu(
+            &key,
+            ObjectKind::Table,
+            mongo,
+            Holds::Collections,
+            Some(PendingCatalogKind::Truncate),
+        ));
+        assert_access_keys(&schema_menu(Some("sales"), SchemaDrop::Refused, all(), Holds::Tables).expect("a menu"));
         for affordances in [
             everything(),
             databases(DatabaseNoun::Database),
             databases(DatabaseNoun::Keyspace),
         ] {
-            let menu = schema_menu(Some("sales"), true, affordances, Holds::Tables).expect("a menu");
+            let menu = schema_menu(Some("sales"), SchemaDrop::Offered, affordances, Holds::Tables).expect("a menu");
             assert_access_keys(&menu);
         }
     }
@@ -326,7 +376,7 @@ mod tests {
             "orders",
         )));
 
-        let menu = object_menu(&key, ObjectKind::Trigger, everything(), Holds::Tables);
+        let menu = object_menu(&key, ObjectKind::Trigger, everything(), Holds::Tables, None);
 
         let found = items(menu.upcast_ref());
         assert_eq!(found.len(), 1);
@@ -358,7 +408,7 @@ mod tests {
         };
 
         assert_eq!(
-            actions(&object_menu(&key, ObjectKind::Table, read_only, Holds::Tables)),
+            actions(&object_menu(&key, ObjectKind::Table, read_only, Holds::Tables, None)),
             [
                 "sidebar.open-in-new-tab",
                 "sidebar.show-diagram",
@@ -378,11 +428,11 @@ mod tests {
         };
 
         assert!(
-            !actions(&object_menu(&key, ObjectKind::Table, without, Holds::Tables))
+            !actions(&object_menu(&key, ObjectKind::Table, without, Holds::Tables, None))
                 .contains(&"sidebar.edit-structure".to_owned())
         );
         assert!(
-            actions(&object_menu(&key, ObjectKind::Table, all(), Holds::Tables))
+            actions(&object_menu(&key, ObjectKind::Table, all(), Holds::Tables, None))
                 .contains(&"sidebar.drop-table".to_owned())
         );
     }
@@ -393,7 +443,7 @@ mod tests {
         let kind = ObjectKind::Key(tablepro_core::meta::KeyKind::Hash);
 
         assert_eq!(
-            actions(&object_menu(&key, kind, everything(), Holds::Keys)),
+            actions(&object_menu(&key, kind, everything(), Holds::Keys, None)),
             ["sidebar.open-in-new-tab"]
         );
         for action in [
@@ -414,7 +464,13 @@ mod tests {
         let documents = SidebarAffordances::default();
 
         assert_eq!(
-            actions(&object_menu(&key, ObjectKind::Table, documents, Holds::Collections)),
+            actions(&object_menu(
+                &key,
+                ObjectKind::Table,
+                documents,
+                Holds::Collections,
+                None
+            )),
             ["sidebar.open-in-new-tab", "sidebar.import-csv"]
         );
         assert!(!offers(DROP_TABLE, ObjectKind::Table, documents));
@@ -423,9 +479,9 @@ mod tests {
 
     #[test]
     fn a_table_or_a_collection_is_emptied_beside_its_drop() {
-        let table = object_menu(&orders(), ObjectKind::Table, everything(), Holds::Tables);
+        let table = object_menu(&orders(), ObjectKind::Table, everything(), Holds::Tables, None);
         let mongo = SidebarAffordances::of(false, Some(&tablepro_driver_mongodb::MongoDialect), Some("shop"));
-        let collection = object_menu(&orders(), ObjectKind::Table, mongo, Holds::Collections);
+        let collection = object_menu(&orders(), ObjectKind::Table, mongo, Holds::Collections, None);
 
         let offered = actions(&table);
         assert_eq!(
@@ -447,7 +503,7 @@ mod tests {
 
     #[test]
     fn a_view_or_an_engine_that_cannot_empty_a_table_offers_no_truncate() {
-        let view = object_menu(&orders(), ObjectKind::View, everything(), Holds::Tables);
+        let view = object_menu(&orders(), ObjectKind::View, everything(), Holds::Tables, None);
         let without = SidebarAffordances {
             catalog: CatalogCapabilities {
                 truncate_table: false,
@@ -459,7 +515,7 @@ mod tests {
         assert!(!actions(&view).contains(&"sidebar.truncate-table".to_owned()));
         assert!(!offers(TRUNCATE_TABLE, ObjectKind::View, everything()));
         assert!(
-            !actions(&object_menu(&orders(), ObjectKind::Table, without, Holds::Tables))
+            !actions(&object_menu(&orders(), ObjectKind::Table, without, Holds::Tables, None))
                 .contains(&"sidebar.truncate-table".to_owned())
         );
         assert!(!offers(TRUNCATE_TABLE, ObjectKind::Table, without));
@@ -467,7 +523,7 @@ mod tests {
 
     #[test]
     fn a_schema_menu_offers_new_table_and_its_diagram_with_the_schema() {
-        let menu = schema_menu(Some("sales"), false, all(), Holds::Tables).expect("a menu");
+        let menu = schema_menu(Some("sales"), SchemaDrop::Refused, all(), Holds::Tables).expect("a menu");
 
         let found = items(menu.upcast_ref());
         let actions: Vec<&str> = found.iter().map(|(action, _)| action.as_str()).collect();
@@ -483,7 +539,7 @@ mod tests {
 
     #[test]
     fn a_droppable_schema_offers_a_new_schema_and_its_drop_by_name() {
-        let menu = schema_menu(Some("sales"), true, everything(), Holds::Tables).expect("a menu");
+        let menu = schema_menu(Some("sales"), SchemaDrop::Offered, everything(), Holds::Tables).expect("a menu");
 
         let found = items(menu.upcast_ref());
         let actions: Vec<&str> = found.iter().map(|(action, _)| action.as_str()).collect();
@@ -516,7 +572,7 @@ mod tests {
             (DatabaseNoun::Database, "Drop Data_base…"),
             (DatabaseNoun::Keyspace, "Drop _Keyspace…"),
         ] {
-            let menu = schema_menu(Some("shop"), true, databases(noun), Holds::Tables).expect("a menu");
+            let menu = schema_menu(Some("shop"), SchemaDrop::Offered, databases(noun), Holds::Tables).expect("a menu");
 
             let found = items(menu.upcast_ref());
             let actions: Vec<&str> = found.iter().map(|(action, _)| action.as_str()).collect();
@@ -549,14 +605,29 @@ mod tests {
         };
 
         for offered in [
-            actions(schema_menu(Some("public"), false, everything(), Holds::Tables)),
-            actions(schema_menu(None, true, everything(), Holds::Tables)),
-            actions(schema_menu(Some("sales"), true, read_only, Holds::Tables)),
+            actions(schema_menu(
+                Some("public"),
+                SchemaDrop::Refused,
+                everything(),
+                Holds::Tables,
+            )),
+            actions(schema_menu(None, SchemaDrop::Offered, everything(), Holds::Tables)),
+            actions(schema_menu(
+                Some("sales"),
+                SchemaDrop::Offered,
+                read_only,
+                Holds::Tables,
+            )),
         ] {
             assert!(!offered.contains(&"sidebar.drop-schema".to_owned()), "{offered:?}");
         }
         assert_eq!(
-            actions(schema_menu(Some("sales"), true, read_only, Holds::Tables)),
+            actions(schema_menu(
+                Some("sales"),
+                SchemaDrop::Offered,
+                read_only,
+                Holds::Tables
+            )),
             ["sidebar.show-schema-diagram"]
         );
         assert_eq!(schema_drop(read_only), None);
@@ -579,12 +650,12 @@ mod tests {
 
         let actions = |menu: Option<gio::Menu>| menu.map(|menu| actions(&menu)).unwrap_or_default();
         assert_eq!(
-            actions(schema_menu(None, false, read_only, Holds::Tables)),
+            actions(schema_menu(None, SchemaDrop::Refused, read_only, Holds::Tables)),
             ["sidebar.show-schema-diagram"]
         );
-        assert!(schema_menu(Some("shop"), true, documents, Holds::Collections).is_none());
+        assert!(schema_menu(Some("shop"), SchemaDrop::Offered, documents, Holds::Collections).is_none());
         assert!(
-            schema_menu(None, false, everything(), Holds::Keys).is_none(),
+            schema_menu(None, SchemaDrop::Refused, everything(), Holds::Keys).is_none(),
             "keys have no diagram"
         );
     }
@@ -593,7 +664,7 @@ mod tests {
     fn a_view_offers_no_structure_change() {
         let key = ObjectKey::rows(TableRef::unqualified("active_users"));
 
-        let offered = actions(&object_menu(&key, ObjectKind::View, all(), Holds::Tables));
+        let offered = actions(&object_menu(&key, ObjectKind::View, all(), Holds::Tables, None));
 
         assert_eq!(
             offered,
@@ -607,5 +678,48 @@ mod tests {
             assert!(!offers(action, ObjectKind::View, all()), "{action}");
             assert!(offers(action, ObjectKind::PartitionedTable, all()), "{action}");
         }
+    }
+
+    #[test]
+    fn a_schema_whose_drop_waits_offers_to_cancel_it() {
+        for (affordances, action) in [
+            (everything(), "sidebar.drop-schema"),
+            (databases(DatabaseNoun::Keyspace), "sidebar.drop-database"),
+        ] {
+            let menu = schema_menu(Some("sales"), SchemaDrop::Waits, affordances, Holds::Tables).expect("a menu");
+
+            assert!(labels(menu.upcast_ref()).contains(&"_Cancel Drop".to_owned()));
+            assert!(actions(&menu).contains(&action.to_owned()));
+            assert_access_keys(&menu);
+        }
+    }
+
+    #[test]
+    fn a_pending_table_offers_cancel_with_unique_access_keys() {
+        let key = orders();
+        let truncate = object_menu(
+            &key,
+            ObjectKind::Table,
+            everything(),
+            Holds::Tables,
+            Some(PendingCatalogKind::Truncate),
+        );
+        let drop = object_menu(
+            &key,
+            ObjectKind::Table,
+            everything(),
+            Holds::Tables,
+            Some(PendingCatalogKind::Drop),
+        );
+
+        assert!(labels(truncate.upcast_ref()).contains(&"Ca_ncel Truncate".to_owned()));
+        assert!(actions(&truncate).contains(&"sidebar.cancel-catalog-change".to_owned()));
+        assert!(!actions(&truncate).contains(&"sidebar.truncate-table".to_owned()));
+        assert!(actions(&truncate).contains(&"sidebar.drop-table".to_owned()));
+
+        assert!(labels(drop.upcast_ref()).contains(&"Ca_ncel Drop".to_owned()));
+        assert!(actions(&drop).contains(&"sidebar.cancel-catalog-change".to_owned()));
+        assert!(!actions(&drop).contains(&"sidebar.drop-table".to_owned()));
+        assert!(actions(&drop).contains(&"sidebar.truncate-table".to_owned()));
     }
 }

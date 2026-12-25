@@ -32,27 +32,48 @@ pub(crate) async fn respond(dialog: &adw::AlertDialog, parent: &gtk::Widget) -> 
         let (on_closed, fallback) = (on_closed.clone(), closed_fallback.clone());
         glib::idle_add_local_once(move || on_closed(fallback));
     });
-    // A window destroyed with the alert open takes it down with neither `response` nor `closed`.
-    // `gtk_window_destroy` unrealizes it at once; its `destroy` waits for the last reference, which
-    // the caller awaiting this holds.
-    let window = parent.root().map(|root| root.upcast::<gtk::Widget>());
-    let gone = Rc::new(Cell::new(false));
-    let on_gone = window.as_ref().map(|window| {
-        let (reply, fallback, gone) = (reply.clone(), fallback.clone(), gone.clone());
-        window.connect_unrealize(move |_| {
-            gone.set(true);
-            reply(fallback.clone());
-        })
-    });
-    let window = window.map(|window| window.downgrade());
+    let (on_gone, gone_fallback) = (reply, fallback.clone());
+    let _watch = WindowWatch::new(parent, move || on_gone(gone_fallback.clone()));
     dialog.present(Some(parent));
-    let answered = receiver.await.unwrap_or(fallback);
-    if !gone.get()
-        && let (Some(window), Some(handler)) = (window.and_then(|window| window.upgrade()), on_gone)
-    {
-        window.disconnect(handler);
+    receiver.await.unwrap_or(fallback)
+}
+
+/// Calls back when `parent`'s window is destroyed while a dialog on it
+/// still waits for an answer, until it is dropped.
+///
+/// The window takes its dialogs down with neither `response` nor
+/// `closed`. `gtk_window_destroy` unrealizes it at once; its `destroy`
+/// waits for the last reference, which the caller awaiting an answer
+/// holds.
+pub(crate) struct WindowWatch {
+    window: Option<(glib::WeakRef<gtk::Widget>, glib::SignalHandlerId)>,
+    gone: Rc<Cell<bool>>,
+}
+
+impl WindowWatch {
+    pub(crate) fn new(parent: &gtk::Widget, on_gone: impl Fn() + 'static) -> Self {
+        let gone = Rc::new(Cell::new(false));
+        let window = parent.root().map(|root| root.upcast::<gtk::Widget>()).map(|window| {
+            let went = gone.clone();
+            let handler = window.connect_unrealize(move |_| {
+                went.set(true);
+                on_gone();
+            });
+            (window.downgrade(), handler)
+        });
+        Self { window, gone }
     }
-    answered
+}
+
+impl Drop for WindowWatch {
+    fn drop(&mut self) {
+        if let Some((window, handler)) = self.window.take()
+            && !self.gone.get()
+            && let Some(window) = window.upgrade()
+        {
+            window.disconnect(handler);
+        }
+    }
 }
 
 /// Answer the alert `window` shows with `response` by clicking its
@@ -66,12 +87,17 @@ pub(crate) fn answer(window: &impl AsRef<gtk::Widget>, response: &str) -> bool {
 /// `AdwApplicationWindow`, the two that host dialogs.
 #[cfg(test)]
 pub(crate) fn visible_alert(window: &impl AsRef<gtk::Widget>) -> Option<adw::AlertDialog> {
+    visible_dialog(window).and_downcast::<adw::AlertDialog>()
+}
+
+/// The dialog in front on `window`, an alert or not.
+#[cfg(test)]
+pub(crate) fn visible_dialog(window: &impl AsRef<gtk::Widget>) -> Option<adw::Dialog> {
     let widget = window.as_ref();
-    let dialog = match widget.downcast_ref::<adw::ApplicationWindow>() {
+    match widget.downcast_ref::<adw::ApplicationWindow>() {
         Some(window) => window.visible_dialog(),
         None => widget.downcast_ref::<adw::Window>()?.visible_dialog(),
-    };
-    dialog.and_downcast::<adw::AlertDialog>()
+    }
 }
 
 #[cfg(test)]

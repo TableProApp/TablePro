@@ -253,6 +253,9 @@ public sealed partial class TableTabView
         Results.GridView.Focus(FocusState.Programmatic);
     }
 
+    IReadOnlyList<WindowPane> ITabContent.MorePanes =>
+        !_showsStructure && DetailsHost.Visibility == Visibility.Visible ? [new WindowPane(DetailsHost)] : [];
+
     // The workspace's Show structure opens a table here. A tab not shown yet takes it as it loads, since its view bar
     // starts on Data when it does.
     public void ShowStructure()
@@ -425,14 +428,18 @@ public sealed partial class TableTabView
         grid.ScrollIntoView(row, column);
     }
 
-    Task<bool> ITableTabView.ConfirmDiscardForReloadAsync(ReloadReason reason) =>
-        RowEditDialogs.ConfirmReloadAsync(Owner, Strings.Get(reason switch
-        {
-            ReloadReason.Refresh => "ReloadDiscardRefresh",
-            ReloadReason.Sort => "ReloadDiscardSort",
-            ReloadReason.Filter => "ReloadDiscardFilter",
-            _ => "ReloadDiscardPage",
-        }));
+    Task<SaveBeforeClose> ITableTabView.AskSaveBeforeReloadAsync(ReloadReason reason, string table, bool offerSave) =>
+        RowEditDialogs.AskSaveBeforeReloadAsync(
+            Owner,
+            table,
+            Strings.Get(reason switch
+            {
+                ReloadReason.Refresh => "SaveBeforeRefresh",
+                ReloadReason.Sort => "SaveBeforeSort",
+                ReloadReason.Filter => "SaveBeforeFilter",
+                _ => "SaveBeforePage",
+            }),
+            offerSave);
 
     Task<bool> IRowEditView.ConfirmDiscardAsync() => RowEditDialogs.ConfirmDiscardAsync(Owner);
 
@@ -460,6 +467,24 @@ public sealed partial class TableTabView
 
     // Only the structure view asks for a read, so there is one to say it in.
     void ITableTabView.ShowStructureFailed(CoreError failure) => _structure?.ShowFailure(failure);
+
+    // A filter applied this time shows in the bar, as one from a cell's menu does.
+    void ITableTabView.OfferReadAgain(Func<Task> readAgain) => Results.OfferTryAgain(async () =>
+    {
+        var before = _model.Filter;
+        await readAgain().ConfigureAwait(true);
+        if (ReferenceEquals(_model.Filter, before))
+        {
+            return;
+        }
+
+        if (_model.Filter is not null)
+        {
+            ShowFilter(true, focus: false);
+        }
+
+        _filters?.ShowApplied();
+    });
 
     void ITableTabView.ShowTableInfoFailed(CoreError failure) => Results.ShowNotice(Strings.Error(failure));
 
@@ -559,6 +584,7 @@ public sealed partial class TableTabView
         var filters = new FilterBar(_model);
         filters.SetBusy(_model.IsRunning || _model.IsSaving);
         FilterHost.Child = filters;
+        filters.FitHeight(DataArea.ActualHeight);
         return filters;
     }
 
@@ -712,7 +738,7 @@ public sealed partial class TableTabView
         if (_model.StartEdit(e.Row, source, out var text) is { } refusal)
         {
             e.Cancel = true;
-            ShowRefusal(refusal);
+            ShowCellRefusal(refusal);
             return;
         }
 
@@ -740,7 +766,7 @@ public sealed partial class TableTabView
 
         CellEditorFlyouts.Open(
             editor,
-            new CellEditRequest(grid, info, text, IsCurrent, value => ShowRefusal(_model.CommitEdit(row, column, value))));
+            new CellEditRequest(grid, info, text, IsCurrent, value => ShowCellRefusal(_model.CommitEdit(row, column, value))));
     }
 
     // A refusal keeps the editor open with the reason on it; on a focus loss the editor closes, so the status says it too.
@@ -760,6 +786,16 @@ public sealed partial class TableTabView
         if (refusal is not null && RefusalText(refusal) is { } text)
         {
             StatusText.Text = text;
+        }
+    }
+
+    // Said at the cell too, since the status is far from it.
+    private void ShowCellRefusal(EditRefusal? refusal)
+    {
+        ShowRefusal(refusal);
+        if (refusal is not null && RefusalText(refusal) is { } text)
+        {
+            Results.GridView.ShowRefusal(text);
         }
     }
 
@@ -1015,7 +1051,7 @@ public sealed partial class TableTabView
     }
 
     private MenuFlyoutItem ValueItem(string text, int row, int column, CellValueKind kind) =>
-        MenuItem(text, _model.CanSetValue(row, column, kind), () => ShowRefusal(_model.SetValue(row, column, kind)));
+        MenuItem(text, _model.CanSetValue(row, column, kind), () => ShowCellRefusal(_model.SetValue(row, column, kind)));
 
     private static MenuFlyoutItem MenuItem(string text, bool enabled, Action invoke)
     {
@@ -1169,15 +1205,40 @@ public sealed partial class TableTabView
             var details = _details ??= CreateDetails();
             DetailsHost.Visibility = Visibility.Visible;
             details.Visibility = Visibility.Visible;
+            PlaceDetails();
             details.Show();
         }
         else if (_details is { } details)
         {
             DetailsHost.Visibility = Visibility.Collapsed;
             details.Visibility = Visibility.Collapsed;
+            PlaceDetails();
         }
 
         DetailsButton.IsChecked = show;
+    }
+
+    private void OnDataAreaSizeChanged(object sender, SizeChangedEventArgs e) 
+    {
+        _filters?.FitHeight(DataArea.ActualHeight);
+        PlaceDetails();
+    }
+
+    // Moved within its grid and never out of the tree, so a field keeps the focus and the text typed in it.
+    private void PlaceDetails()
+    {
+        if (_details is not { } details)
+        {
+            return;
+        }
+
+        var beside = AdaptiveLayout.DetailsBeside(DataArea.ActualWidth);
+        var below = !beside && DetailsHost.Visibility == Visibility.Visible;
+        DetailsRow.Height = new GridLength(below ? 1 : 0, GridUnitType.Star);
+        Microsoft.UI.Xaml.Controls.Grid.SetRow(DetailsHost, beside ? 3 : 4);
+        Microsoft.UI.Xaml.Controls.Grid.SetColumn(DetailsHost, beside ? 1 : 0);
+        Microsoft.UI.Xaml.Controls.Grid.SetColumnSpan(DetailsHost, beside ? 1 : 2);
+        details.Place(beside);
     }
 
     private DetailsPane CreateDetails()

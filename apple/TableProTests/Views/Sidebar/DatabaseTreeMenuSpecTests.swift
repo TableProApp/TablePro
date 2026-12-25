@@ -1139,6 +1139,36 @@ struct DatabaseTreeMenuSpecTests {
         }
     }
 
+    // MARK: - The sidebar's Actions menu
+
+    @Test("Actions starts with everything the selected row's own menu offers")
+    func actionsRepeatTheRowMenu() {
+        let ref = DatabaseTreeTableRef(
+            database: "app",
+            schema: "public",
+            table: TableInfo(name: "orders", type: .table, rowCount: nil, schema: "public")
+        )
+        let selected = context(clicked: .table(ref), selectedTables: [ref])
+        let row = commands(DatabaseTreeMenuSpec.sections(for: selected))
+        let actions = commands(DatabaseTreeMenuSpec.actionSections(for: selected, headers: [.table]))
+
+        #expect(!row.isEmpty)
+        #expect(Array(actions.prefix(row.count)) == row)
+        #expect(Array(actions.dropFirst(row.count)) == [.showAllTablesMetadata])
+    }
+
+    @Test("With no row selected Actions holds only what the section headers offer, since a header can't be selected")
+    func actionsHoldTheHeadersCommands() {
+        let support = DatabaseObjectToolEligibility.Support(creatableTypeKinds: [.enumeration])
+        let flat = DatabaseTreeMenuSpec.actionSections(
+            for: context(clicked: nil, objectToolSupport: support), headers: [.table, .type]
+        )
+        #expect(commands(flat) == [.showAllTablesMetadata, .newUserType(database: nil, schema: nil)])
+
+        let noHeaders = DatabaseTreeMenuSpec.actionSections(for: context(clicked: nil, objectToolSupport: support), headers: [])
+        #expect(commands(noHeaders).isEmpty)
+    }
+
     @Test("The Types sections offer only Refresh where the driver cannot create a type")
     func typesSectionsWithoutCreation() {
         let flat = commands(DatabaseTreeMenuSpec.sections(for: context(clicked: .objectKindSection(.type))))

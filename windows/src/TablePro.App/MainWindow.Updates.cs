@@ -31,6 +31,11 @@ public sealed partial class MainWindow
         }
 
         NoteLaunch();
+        if (AppStorage.IsFromStore)
+        {
+            return;
+        }
+
         _ = _workbench.Updates.CheckAsync(_workbench.Settings.UpdateChannel);
         var timer = DispatcherQueue.CreateTimer();
         timer.Interval = CheckEvery;
@@ -95,6 +100,7 @@ public sealed partial class MainWindow
                 Title = Strings.Get("UpdateInstallFailedTitle"),
                 Content = new TextBlock { Text = failed.Reason, TextWrapping = TextWrapping.Wrap },
                 CloseButtonText = Strings.Get("UpdateRestartButton"),
+                DefaultButton = ContentDialogButton.Close,
             };
             await WindowDialogs.ShowAsync(dialog, Root);
         }

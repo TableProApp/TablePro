@@ -107,6 +107,7 @@ async fn release_secrets(
     scope: ScopeName,
     kind: Kind,
     landing: Option<&dyn RecordAdapter>,
+    passwords: bool,
     changes: Vec<(PulledRecord, LocalChange)>,
 ) -> (Vec<(PulledRecord, LocalChange)>, Vec<PulledRecord>) {
     let Some(secrets) = landing else {
@@ -115,9 +116,14 @@ async fn release_secrets(
     let mut kept = Vec::with_capacity(changes.len());
     let mut released = Vec::new();
     for (record, change) in changes {
-        if let LocalChange::Put { record_id, fields } = &change
-            && let Err(error) = secrets.parent_landing(scope, kind, record_id, fields).await
-        {
+        let asked = match &change {
+            LocalChange::Put { record_id, fields } if passwords => {
+                secrets.parent_landing(scope, kind, record_id, fields).await
+            }
+            LocalChange::Put { record_id, fields } => secrets.parent_retyping(scope, kind, record_id, fields).await,
+            LocalChange::Delete { .. } => Ok(()),
+        };
+        if let Err(error) = asked {
             tracing::debug!(
                 code = error.code(),
                 "a record waits until its old secrets leave the store"
@@ -177,9 +183,7 @@ impl ServiceSync {
             .cloned();
         for (index, changes) in grouped {
             if let Some(adapter) = adapters.get(index) {
-                let landing = secrets
-                    .as_deref()
-                    .filter(|_| pull.passwords && adapter.kind() != Kind::SecretEnvelope);
+                let landing = secrets.as_deref().filter(|_| adapter.kind() != Kind::SecretEnvelope);
                 let _held = match landing {
                     Some(secrets) => secrets.landing_hold().await,
                     None => None,
@@ -191,7 +195,8 @@ impl ServiceSync {
                         LocalChange::Delete { .. } => None,
                     })
                     .collect();
-                let (changes, released) = release_secrets(scope, adapter.kind(), landing, changes).await;
+                let (changes, released) =
+                    release_secrets(scope, adapter.kind(), landing, pull.passwords, changes).await;
                 let applied = apply_keeping(adapter.as_ref(), scope, changes, || self.check_stop()).await;
                 secrets_landed(scope, adapter.kind(), landing, &puts).await;
                 let applied = applied?;

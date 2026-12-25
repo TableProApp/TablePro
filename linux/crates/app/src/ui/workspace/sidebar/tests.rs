@@ -22,7 +22,7 @@ use super::connection_tree::{Pane, TreeInner, Which};
 use super::object_key::ObjectKey;
 use super::object_target::ObjectTarget;
 use super::sidebar_event::SidebarEvent;
-use super::sidebar_menu::{object_menu, schema_menu};
+use super::sidebar_menu::{SchemaDrop, object_menu, schema_menu};
 use super::sidebar_object::SidebarObject;
 use super::sidebar_view::Holds;
 use super::tree_node::TreeNode;
@@ -954,6 +954,27 @@ fn a_connection_shows_its_colour() {
     blue.color = Some(ConnectionColor::Blue);
     shown.write(&blue);
     assert!(icon.has_css_class("tp-tag-blue") && !icon.has_css_class("tp-tag-red"));
+}
+
+#[gtk4::test]
+fn high_contrast_moves_a_connections_color_to_a_dot() {
+    let mut red = connection("Production", None);
+    red.color = Some(ConnectionColor::Red);
+    let shown = Shown::new(&[red, connection("Staging", None)]);
+
+    let production = shown.row_widget("Production");
+    production.show_color("tp-tag-red", false);
+    assert!(!production.status().dot.is_visible());
+    production.show_color("tp-tag-red", true);
+    assert!(production.status().dot.is_visible());
+    assert!(production.status().dot.has_css_class("tp-tag-red"));
+
+    let staging = shown.row_widget("Staging");
+    staging.show_color("", true);
+    assert!(
+        !staging.status().dot.is_visible(),
+        "a connection with no color shows a dot"
+    );
 }
 
 #[gtk4::test]
@@ -2037,7 +2058,7 @@ fn the_connection_menu_holds_the_pickers_items() {
     for (action, target) in closed.iter().filter(|(action, _)| action.starts_with("picker.")) {
         let named = if action == "picker.set-favourite" {
             let favourite = target.as_ref().and_then(|target| target.get::<(String, bool)>());
-            assert_eq!(favourite, Some((id.clone(), true)), "Add to Favourites");
+            assert_eq!(favourite, Some((id.clone(), true)), "Add to Favorites");
             favourite.map(|(named, _)| named)
         } else {
             target.as_ref().and_then(|target| target.get::<String>())
@@ -2733,6 +2754,43 @@ fn a_collection_is_emptied_by_deleting_its_documents() {
     );
 }
 
+#[gtk4::test]
+fn a_table_and_a_schema_that_wait_for_save_are_marked_until_they_are_taken_back() {
+    let saved = connection("Shop", None);
+    let shown = Shown::new(std::slice::from_ref(&saved));
+    let (view, _) = session_of(
+        &[object("public", "orders")],
+        &["public", "sales"],
+        catalog_affordance(),
+    );
+    let catalog = crate::workspace::PendingCatalogHandle::new();
+    view.set_catalog(catalog.clone());
+    shown.open(&saved, &view);
+    shown.row("public").set_expanded(true);
+    let marked = |name: &str| shown.row_widget(name).imp().name.has_css_class("tp-pending-drop");
+    let offered = |name: &str| {
+        shown.menu(name);
+        let labels = shown.popover().menu_model().map(|menu| menu_labels(&menu));
+        shown.popover().popdown();
+        labels.unwrap_or_default()
+    };
+
+    catalog.stage_drop(table("orders"));
+    catalog.stage_container(crate::workspace::PendingContainerDrop::Schema {
+        schema: "sales".to_owned(),
+        options: tablepro_core::ddl::DropSchemaOptions::default(),
+    });
+    view.notify_pending_changed();
+    assert!(marked("orders") && marked("sales"));
+    assert!(!marked("public"));
+    assert!(offered("orders").contains(&"Ca_ncel Drop".to_owned()));
+    assert!(offered("sales").contains(&"_Cancel Drop".to_owned()));
+
+    catalog.clear();
+    view.notify_pending_changed();
+    assert!(!marked("orders") && !marked("sales"));
+}
+
 /// The menus and the actions they name are kept apart by hand, so every
 /// item a menu can offer must name an action the view installed, with
 /// the target that action takes.
@@ -2753,9 +2811,34 @@ fn every_item_a_sidebar_menu_offers_names_an_action_of_the_view() {
         ObjectKind::Table,
         catalog_affordance(),
         Holds::Tables,
+        None,
     )];
-    menus.extend(schema_menu(Some("sales"), true, catalog_affordance(), Holds::Tables));
-    menus.extend(schema_menu(Some("sales"), true, databases, Holds::Tables));
+    menus.push(object_menu(
+        &key,
+        ObjectKind::Table,
+        catalog_affordance(),
+        Holds::Tables,
+        Some(crate::workspace::PendingCatalogKind::Truncate),
+    ));
+    menus.push(object_menu(
+        &key,
+        ObjectKind::Table,
+        catalog_affordance(),
+        Holds::Tables,
+        Some(crate::workspace::PendingCatalogKind::Drop),
+    ));
+    menus.extend(schema_menu(
+        Some("sales"),
+        SchemaDrop::Offered,
+        catalog_affordance(),
+        Holds::Tables,
+    ));
+    menus.extend(schema_menu(
+        Some("sales"),
+        SchemaDrop::Offered,
+        databases,
+        Holds::Tables,
+    ));
 
     for menu in menus {
         for (action, target) in menu_items(menu.upcast_ref()) {
@@ -2866,6 +2949,21 @@ fn a_connections_row_makes_and_drops_databases_and_a_databases_row_drops_its_own
             ("win.new-database-in".to_owned(), target(&sibling)),
             ("win.drop-database-in".to_owned(), target(&sibling)),
         ]
+    );
+    shown.menu("Alpha");
+    let last_section = popover
+        .menu_model()
+        .and_then(|menu| menu.item_link(menu.n_items() - 1, gio::MENU_LINK_SECTION))
+        .map(|section| {
+            menu_items(&section)
+                .into_iter()
+                .map(|(action, _)| action)
+                .collect::<Vec<_>>()
+        });
+    popover.popdown();
+    assert_eq!(
+        last_section,
+        Some(vec!["win.drop-database-in".to_owned(), "picker.delete".to_owned()])
     );
     view.set_affordances(SidebarAffordances {
         read_only: true,

@@ -26,8 +26,8 @@ extension QueryTab {
         others.contains { $0.id != id && $0.tabType == .query && $0.title == title }
     }
 
-    // A linked file takes over only a tab holding nothing of the user's, a name included.
-    var canAdoptLinkedFile: Bool {
+    // Holds nothing of the user's, a name included, so a linked file or an opened query may take it over.
+    var isBlankQueryTab: Bool {
         tabType == .query
             && content.sourceFileURL == nil
             && !isNamedByUser

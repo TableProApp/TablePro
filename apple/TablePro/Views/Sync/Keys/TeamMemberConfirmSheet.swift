@@ -80,10 +80,14 @@ internal struct TeamMemberConfirmSheet: View {
             .disabled(!canConfirm)
         }
         .task { await loadWords() }
-        .alert(String(format: String(localized: "Don't Confirm %@"), member.displayName), isPresented: $showsMismatch) {
-            Button(String(localized: "Close")) { dismiss() }
-        } message: {
-            Text("The keys this Mac has for them aren't the keys they hold, so someone may be standing in for them. Tell the person who runs your TablePro server.")
+        .messageAlert(isPresented: $showsMismatch) {
+            let content = AlertContent(
+                title: String(format: String(localized: "Don't Confirm “%@”"), member.displayName),
+                // swiftlint:disable:next line_length
+                message: String(localized: "The keys this Mac has for them aren't the keys they hold, so someone may be standing in for them. Tell the person who runs your TablePro server."),
+                kind: .acknowledge(String(localized: "Close"))
+            )
+            return .answered(content) { _ in dismiss() }
         }
     }
 

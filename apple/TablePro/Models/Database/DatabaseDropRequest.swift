@@ -43,14 +43,14 @@ struct DatabaseDropRequest: Identifiable, Equatable {
         guard targets.count != 1 else {
             return String(
                 format: String(localized: "Drop %1$@ “%2$@”?"),
-                entityName.lowercased(),
+                entityName,
                 targets[0].name
             )
         }
         return String(
             format: String(localized: "Drop %1$lld %2$@?"),
             targets.count,
-            entityNamePlural.lowercased()
+            entityNamePlural
         )
     }
 

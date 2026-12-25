@@ -10,7 +10,7 @@ struct ClaudeAgentDisclosureSection: View {
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {
                     Image(systemName: note.severity.symbolName)
-                        .foregroundStyle(note.severity == .caution ? Color.orange : Color.secondary)
+                        .foregroundStyle(note.severity == .caution ? NoticeSeverity.warning.tint : NoticeSeverity.info.tint)
                         .accessibilityHidden(true)
                 }
                 .accessibilityElement(children: .combine)

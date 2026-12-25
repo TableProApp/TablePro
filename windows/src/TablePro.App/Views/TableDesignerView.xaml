@@ -116,7 +116,9 @@
                     Margin="24"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap" />
                 <StackPanel Grid.Row="1" Margin="12,4,12,8" Orientation="Horizontal" Spacing="8">
                     <Button x:Name="AddIndexButton" AutomationProperties.AutomationId="DesignAddIndex" Click="OnAddIndex">
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -143,7 +145,9 @@
                     Margin="24"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap" />
                 <StackPanel Grid.Row="1" Margin="12,4,12,8" Orientation="Horizontal" Spacing="8">
                     <Button x:Name="AddForeignKeyButton" AutomationProperties.AutomationId="DesignAddForeignKey" Click="OnAddForeignKey">
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -217,7 +221,8 @@
                 VerticalAlignment="Center"
                 AutomationProperties.AutomationId="DesignPending"
                 AutomationProperties.LiveSetting="Polite"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap" />
             <ProgressRing
                 x:Name="SavingRing"
                 x:Uid="DesignSavingRing"
@@ -227,27 +232,27 @@
                 IsActive="False"
                 Visibility="Collapsed" />
             <Button
+                x:Name="SaveButton"
+                x:Uid="DesignSaveButton"
+                Grid.Column="2"
+                AutomationProperties.AutomationId="DesignSave"
+                Click="OnSave"
+                IsEnabled="False"
+                Style="{StaticResource AccentButtonStyle}" />
+            <Button
                 x:Name="PreviewButton"
                 x:Uid="DesignPreviewButton"
-                Grid.Column="2"
+                Grid.Column="3"
                 AutomationProperties.AutomationId="DesignPreview"
                 Click="OnPreview"
                 IsEnabled="False" />
             <Button
                 x:Name="DiscardButton"
                 x:Uid="DesignDiscardButton"
-                Grid.Column="3"
+                Grid.Column="4"
                 AutomationProperties.AutomationId="DesignDiscard"
                 Click="OnDiscard"
                 IsEnabled="False" />
-            <Button
-                x:Name="SaveButton"
-                x:Uid="DesignSaveButton"
-                Grid.Column="4"
-                AutomationProperties.AutomationId="DesignSave"
-                Click="OnSave"
-                IsEnabled="False"
-                Style="{StaticResource AccentButtonStyle}" />
         </Grid>
     </Grid>
 </UserControl>

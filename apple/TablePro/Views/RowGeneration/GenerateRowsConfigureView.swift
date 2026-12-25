@@ -11,8 +11,7 @@ internal struct GenerateRowsConfigureView: View {
     internal var body: some View {
         VStack(spacing: 0) {
             runSettings
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
+                .padding(.bottom, 12)
             Divider()
             HStack(spacing: 0) {
                 GenerateRowsColumnList(session: session)
@@ -23,15 +22,18 @@ internal struct GenerateRowsConfigureView: View {
                         .id(column.name)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    Text(String(localized: "Select a column"))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    StatePane(.unavailable(PaneState.Unavailable(
+                        title: String(localized: "No Column Selected"),
+                        message: String(localized: "Select a column to choose how its values are made."),
+                        systemImage: "tablecells"
+                    )))
                 }
             }
             .frame(maxHeight: .infinity)
             Divider()
             GenerateRowsPreviewView(session: session)
-                .frame(minHeight: 120, idealHeight: 170)
+                .frame(minHeight: 120, idealHeight: GenerateRowsPreviewView.fittingHeight)
+                .frame(maxHeight: GenerateRowsPreviewView.fittingHeight)
         }
     }
 
@@ -67,7 +69,8 @@ internal struct GenerateRowsConfigureView: View {
             Text(String(localized: "The same seed and settings give the same rows."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
     }
@@ -102,6 +105,7 @@ internal struct GenerateRowsColumnList: View {
             }
         }
         .listStyle(.inset)
+        .accessibilityLabel(String(localized: "Columns"))
         .accessibilityIdentifier("generate-rows-columns")
     }
 }

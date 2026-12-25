@@ -34,6 +34,7 @@ Errors are typed enums, built with `thiserror` wherever they cross a crate bound
 | `RolledBack`, `RowGuardFailed`, `CommitOutcomeUnknown`, `PartiallyApplied` | What a failed save left in the database ([adding-drivers.md](adding-drivers.md#5-writes-and-the-writeledger)). |
 | `GuardUnsupported` | The engine reports no row count, so a guarded write cannot run. |
 | `FileNotFound`, `FileAccessDenied`, `NotADatabase`, `FileIo` | A file engine's file. |
+| `FileKeyRequired`, `FileKeyRefused` | A file engine's file does not read without a key, or not with the one given. It is encrypted or damaged, which look the same, so the app's text names both, asks for the key and connects again. |
 | `FileExists` | A new database file was asked for where a file already is, which is kept as it is. |
 | `Busy(BusyReason)` | Something was busy: `NoFreeConnection` (the server has no room for another connection, or the pool had no free slot in time) or `FileLocked` (another connection held the database file's lock past the lock timeout). |
 | `EditorSessionBusy` | The tab's session is already running a statement. |
@@ -67,7 +68,7 @@ Rules:
 | `Timeout` | `Timeout`, `TransportError::Timeout` | One sentence per `TimeoutPhase`. |
 | `ConnectionLost` | `ConnectionLost` | Says the connection closed. The session reconnects on a backoff. |
 | `WriteOutcome` | `RolledBack`, `RowGuardFailed`, `CommitOutcomeUnknown`, `PartiallyApplied` | Says what is in the database now. Only `RolledBack` and `RowGuardFailed` may say nothing changed. |
-| `File` | the four file variants | Names the path. A connect that failed on the file is not retried. |
+| `File` | every variant about a database file: `FileNotFound`, `FileAccessDenied`, `FileExists`, `NotADatabase`, `FileKeyRequired`, `FileKeyRefused`, `FileIo` | Names the path, and asks for the key where one is missing or wrong. A connect that failed on the file is not retried. |
 | `Busy` | `Busy`, `EditorSessionBusy` | Says to try again shortly, that another program or tab holds the file's lock, or to wait for the tab's statement. |
 | `Internal` | `GuardUnsupported`, `Decode`, `Protocol`, `CatalogTooLarge`; `SshFailure::Protocol` and `SshFailure::Internal` | Says what the driver could not do: check a save, read a value, read the reply, read a catalog past its budget. |
 
@@ -125,7 +126,7 @@ Drivers classify a handshake failure with `tablepro_net::tls::classify`, which w
 | `CaFileInvalid`, `ClientIdentityInvalid` | A file the user chose cannot be used. | The message names the file. |
 | `Other` | Anything else. | The rustls message. |
 
-The buttons are `TlsRemedy` in `linux/crates/app/src/ui/error_text/tls_remedy.rs`: the toast button when the connect dialog's Test fails, and the Edit button on the window's connect failed page. Which certificates each engine trusts, and how to choose a CA file under Flatpak, is in [ARCHITECTURE.md](../../linux/ARCHITECTURE.md#trust).
+The buttons are `TlsRemedy` in `linux/crates/app/src/ui/error_text/tls_remedy.rs`: the button under the message when the connect dialog's Test fails, and the Edit button on the window's connect failed page. Which certificates each engine trusts, and how to choose a CA file under Flatpak, is in [ARCHITECTURE.md](../../linux/ARCHITECTURE.md#trust).
 
 ## Mapping errors in a driver
 

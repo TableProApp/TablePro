@@ -81,13 +81,13 @@ extension ResultMapDiagnostics {
             parts.append(String(format: String(localized: "Drawing %d shapes."), drawnShapes))
         }
         if otherSRIDRows > 0 {
-            parts.append(String(
-                format: String(localized: "%d rows in other coordinate systems are not drawn."),
+            parts.append(String.localizedStringWithFormat(
+                String(localized: "%d rows in other coordinate systems are not drawn."),
                 otherSRIDRows
             ))
         }
         if let cappedRows {
-            parts.append(String(format: String(localized: "%d rows are past the drawing limit."), cappedRows))
+            parts.append(String.localizedStringWithFormat(String(localized: "%d rows are past the drawing limit."), cappedRows))
         }
         if droppedParts == 1 {
             parts.append(String(localized: "1 part of a multi-part geometry cannot be drawn and is left out."))
@@ -98,14 +98,14 @@ extension ResultMapDiagnostics {
             ))
         }
         for (keyword, count) in unsupportedTypes.sorted(by: { $0.key < $1.key }) {
-            parts.append(String(
-                format: String(localized: "%1$d rows use %2$@, which cannot be drawn."),
+            parts.append(String.localizedStringWithFormat(
+                String(localized: "%1$d rows use %2$@, which cannot be drawn."),
                 count,
                 keyword
             ))
         }
         if unreadableRows > 0 {
-            parts.append(String(format: String(localized: "%d rows could not be read."), unreadableRows))
+            parts.append(String.localizedStringWithFormat(String(localized: "%d rows could not be read."), unreadableRows))
         }
         return parts.joined(separator: " ")
     }
@@ -126,8 +126,8 @@ extension ResultMapDiagnostics {
                 )
             }
             if unreadableRows > 0 {
-                return String(
-                    format: String(localized: """
+                return String.localizedStringWithFormat(
+                    String(localized: """
                     %d values in this column are not in a format the map can read. The grid still \
                     shows them as the database returned them.
                     """),

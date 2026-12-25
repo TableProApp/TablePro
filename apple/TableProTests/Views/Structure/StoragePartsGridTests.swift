@@ -6,6 +6,7 @@
 import Foundation
 @testable import TablePro
 import TableProPluginKit
+import TableProUIModels
 import Testing
 
 @MainActor
@@ -32,6 +33,18 @@ struct StoragePartsGridTests {
         #expect(row.values[3] == ByteSizeFormatting.string(bytes: UInt64(5_242_880)))
         #expect(row.values[4] == "2026-01-05 10:00:00")
         #expect(row.values[5] == "YES")
+    }
+
+    @Test("Active is the system checkbox, over the text a copied row still takes")
+    func activeIsACheckbox() {
+        let inactive = PluginStoragePart(
+            partition: "", partitionId: "", name: "p", rows: 0, bytesOnDisk: 0, modificationTime: "", isActive: false
+        )
+        let active = StoragePartsView.activeColumn
+
+        #expect(StoragePartsView.gridRow(for: part).checks == [active: true])
+        #expect(StoragePartsView.gridRow(for: inactive).checks == [active: false])
+        #expect(StoragePartsView.gridRow(for: part).values[active] == "YES")
     }
 
     @Test("An inactive part reads NO")
@@ -112,12 +125,12 @@ struct StoragePartsGridTests {
 
         pane.actionEnded(.refused("Safe Mode is read-only"), title: "Couldn't Drop Partition")
         #expect(pane.display == .parts)
-        #expect(pane.alert == StoragePartsAlert(title: "Couldn't Drop Partition", message: "Safe Mode is read-only"))
+        #expect(pane.failure == ErrorPresentation(title: "Couldn't Drop Partition", message: "Safe Mode is read-only"))
 
-        pane.alert = nil
+        pane.failure = nil
         pane.actionEnded(.failed("Wrong partition value"), title: "Couldn't Detach Partition")
         #expect(pane.display == .parts)
-        #expect(pane.alert == StoragePartsAlert(title: "Couldn't Detach Partition", message: "Wrong partition value"))
+        #expect(pane.failure == ErrorPresentation(title: "Couldn't Detach Partition", message: "Wrong partition value"))
     }
 
     @Test("A Cancel at the gate's confirmation shows nothing")
@@ -130,7 +143,7 @@ struct StoragePartsGridTests {
             title: "Couldn't Drop Partition"
         )
 
-        #expect(pane.alert == nil)
+        #expect(pane.failure == nil)
         #expect(pane.display == .parts)
     }
 
@@ -141,7 +154,7 @@ struct StoragePartsGridTests {
 
         pane.failLoad("Connection refused")
         #expect(pane.display == .loadFailed("Connection refused"))
-        #expect(pane.alert == nil)
+        #expect(pane.failure == nil)
 
         pane.beginLoad()
         #expect(pane.display == .loading)
@@ -153,6 +166,45 @@ struct StoragePartsGridTests {
         #expect(pane.display == .parts)
         pane.failLoad("Timeout exceeded")
         #expect(pane.display == .parts)
-        #expect(pane.alert?.message == "Timeout exceeded")
+        #expect(pane.loadError == "Timeout exceeded")
+        #expect(pane.failure == nil)
+
+        pane.beginLoad()
+        #expect(pane.loadError == nil)
+    }
+
+    @Test("Every question, failure and progress line names what it is about")
+    func wordingNamesThePartition() {
+        #expect(StoragePartsWording.dropQuestion("202612") == "Drop Partition “202612”?")
+        #expect(StoragePartsWording.detachQuestion("202612") == "Detach Partition “202612”?")
+        #expect(StoragePartsWording.dropFailed("202612") == "Couldn't Drop Partition “202612”")
+        #expect(StoragePartsWording.detachFailed("202612") == "Couldn't Detach Partition “202612”")
+        #expect(StoragePartsWording.optimizeFailed("orders") == "Couldn't Optimize “orders”")
+        #expect(StoragePartsWording.optimizing("orders") == "Optimizing “orders”")
+        #expect(StoragePartsWording.dropping("202612") == "Dropping partition “202612”")
+        #expect(StoragePartsWording.detaching("202612") == "Detaching partition “202612”")
+    }
+
+    @Test("One command runs at a time, and only a running statement shows progress")
+    func commandProgress() {
+        var pane = StoragePartsPaneState()
+        pane.finishLoad([part])
+
+        let started = pane.beginCommand()
+        let startedAgain = pane.beginCommand()
+        #expect(started)
+        #expect(!startedAgain)
+        #expect(pane.isCommandInFlight)
+        #expect(pane.job == nil)
+
+        pane.beginJob("Optimizing “orders”")
+        #expect(pane.job?.title == "Optimizing “orders”")
+        #expect(pane.display == .parts)
+
+        pane.endCommand()
+        #expect(pane.job == nil)
+        #expect(!pane.isCommandInFlight)
+        let startedNext = pane.beginCommand()
+        #expect(startedNext)
     }
 }

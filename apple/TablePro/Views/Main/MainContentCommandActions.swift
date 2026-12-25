@@ -460,7 +460,7 @@ final class MainContentCommandActions: ObservableObject {
             return canPasteSchemaRows
         case .dataGrid:
             return tab.tabType == .table && currentTabAllows(.insert) && isCurrentTabSchemaResolved
-                && ClipboardService.shared.hasText && !GridRowsCopy.isPending
+                && ClipboardService.shared.hasText
         case .none:
             return false
         }
@@ -568,7 +568,7 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.tabManager.selectedTab?.hasQueryText ?? false
     }
 
-    // Mirrors the toolbar Preview SQL button so Cmd+Shift+P never opens an empty preview popover.
+    // What Review Changes can show, so Cmd+Shift+P never opens an empty review.
     var hasDataPendingChanges: Bool {
         coordinator?.toolbarState.hasDataPendingChanges ?? false
     }
@@ -1259,6 +1259,23 @@ final class MainContentCommandActions: ObservableObject {
             hasPendingTableOps: hasPendingTableOps,
             onDiscard: { [weak self] in self?.clearPendingTableOps() }
         )
+    }
+
+    func retryTableLoad() {
+        guard let coordinator, !coordinator.reselectRefusedRedisDatabase() else { return }
+        coordinator.reloadActiveTableData(
+            hasPendingTableOps: hasPendingTableOps,
+            onDiscard: { [weak self] in self?.clearPendingTableOps() }
+        )
+    }
+
+    // The bar shows only over Data and JSON.
+    func editTableFilter() {
+        guard let coordinator, let tab = coordinator.tabManager.selectedTab else { return }
+        if !tab.display.resultsViewMode.showsRowFilters {
+            setResultsViewMode(.data)
+        }
+        coordinator.showFilterPanel()
     }
 
     // Nil off a table tab, which the Database menu's Auto Refresh items dim for.

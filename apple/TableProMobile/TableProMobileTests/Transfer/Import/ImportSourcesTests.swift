@@ -1,4 +1,5 @@
 import Foundation
+import os
 import TableProGzip
 @testable import TableProMobile
 import TableProModels
@@ -87,6 +88,56 @@ struct ImportSourcesTests {
         await #expect(throws: CancellationError.self) {
             _ = try await source.statements()
         }
+        #expect(TransferTestFolders.contents(of: folder).map(\.lastPathComponent) == ["dump.sql.gz"])
+        TransferFiles.remove(folder)
+    }
+
+    @Test("A stop before the dump is read never starts the expansion")
+    func stopBeforeReadingStartsNoExpansion() async throws {
+        let folder = try TransferTestFolders.make("sql-gz-no-start")
+        let expansions = OSAllocatedUnfairLock(initialState: 0)
+        let source = MobileSQLFileImportSource(
+            url: try gzipped(in: folder),
+            encoding: .utf8,
+            family: .other,
+            grammar: { SQLImportFile.grammar(for: .sqlite, session: nil) },
+            expand: { _, destination in
+                expansions.withLock { $0 += 1 }
+                try Data(Self.script.utf8).write(to: destination)
+            }
+        )
+        source.stop()
+
+        await #expect(throws: CancellationError.self) {
+            _ = try await source.statements()
+        }
+        #expect(expansions.withLock { $0 } == 0)
+        #expect(TransferTestFolders.contents(of: folder).map(\.lastPathComponent) == ["dump.sql.gz"])
+        TransferFiles.remove(folder)
+    }
+
+    @Test("A stop that lands as the expansion finishes still ends the read and removes the expansion")
+    func stopAsTheExpansionFinishesEndsTheRead() async throws {
+        let folder = try TransferTestFolders.make("sql-gz-late-stop")
+        let gate = TestGate()
+        let source = MobileSQLFileImportSource(
+            url: try gzipped(in: folder),
+            encoding: .utf8,
+            family: .other,
+            grammar: { SQLImportFile.grammar(for: .sqlite, session: nil) },
+            expand: { _, destination in
+                try Data(Self.script.utf8).write(to: destination)
+                await gate.enter()
+            }
+        )
+
+        let reading = Task { _ = try await source.statements() }
+        await gate.waitUntilEntered()
+        source.stop()
+        await gate.open()
+
+        let ended = try #require(await BoundedCall.result(within: .seconds(5)) { await reading.result })
+        #expect(throws: CancellationError.self) { try ended.get() }
         #expect(TransferTestFolders.contents(of: folder).map(\.lastPathComponent) == ["dump.sql.gz"])
         TransferFiles.remove(folder)
     }

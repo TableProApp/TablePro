@@ -31,7 +31,7 @@ struct QueryInsightsSummaryBar: View {
                     totals.totalCount.formatted()
                 ),
                 systemImage: "exclamationmark.triangle",
-                tint: totals.failedCount > 0 ? .orange : .secondary
+                tint: totals.failedCount > 0 ? NoticeSeverity.warning.tint : .secondary
             )
             metric(
                 label: String(localized: "Average"),
@@ -51,8 +51,7 @@ struct QueryInsightsSummaryBar: View {
                 tint: .secondary
             )
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 8)
     }
 
     private static var averageSymbol: String {
@@ -88,7 +87,7 @@ struct QueryInsightsSummaryBar: View {
 
                 Text(detail)
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

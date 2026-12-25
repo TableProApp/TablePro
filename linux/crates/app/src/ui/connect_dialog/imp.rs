@@ -7,24 +7,47 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;
 use libadwaita::subclass::prelude::*;
+use secrecy::SecretString;
 use tablepro_core::{AuthMode, TlsConfig};
 use tablepro_session::ConnectAttempts;
 
 use super::connect_dialog_mode::ConnectDialogMode;
 use super::connect_submission::ConnectSubmission;
 use super::database_file_row::DatabaseFileRow;
+use super::login_secret::LoginSecret;
 use super::pem_validation::PemValidation;
 use super::tls_section::TlsSection;
 use super::{DialogServices, DriverEntry};
+use crate::ui::error_text::TlsRemedy;
 use crate::ui::ssh_section::SshSection;
 
 #[derive(Default, gtk4::CompositeTemplate)]
 #[template(resource = "/app/tablepro/TablePro/ui/connect-dialog.ui")]
 pub struct ConnectDialog {
     #[template_child]
-    pub test_button: TemplateChild<gtk4::Button>,
+    pub navigation: TemplateChild<adw::NavigationView>,
+    #[template_child]
+    pub engine_group: TemplateChild<adw::PreferencesGroup>,
+    #[template_child]
+    pub form_page: TemplateChild<adw::NavigationPage>,
+    #[template_child]
+    pub cancel_button: TemplateChild<gtk4::Button>,
+    #[template_child]
+    pub engine_cancel_button: TemplateChild<gtk4::Button>,
     #[template_child]
     pub connect_button: TemplateChild<gtk4::Button>,
+    #[template_child]
+    pub network_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub safety_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub advanced_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub test_result_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub test_fix_row: TemplateChild<adw::ButtonRow>,
+    #[template_child]
+    pub test_row: TemplateChild<adw::ButtonRow>,
     #[template_child]
     pub toast_overlay: TemplateChild<adw::ToastOverlay>,
     #[template_child]
@@ -43,6 +66,8 @@ pub struct ConnectDialog {
     pub host_row: TemplateChild<adw::EntryRow>,
     #[template_child]
     pub seed_list_row: TemplateChild<adw::SwitchRow>,
+    #[template_child]
+    pub hosts_group: TemplateChild<adw::PreferencesGroup>,
     #[template_child]
     pub more_hosts_row: TemplateChild<adw::EntryRow>,
     #[template_child]
@@ -68,6 +93,8 @@ pub struct ConnectDialog {
     #[template_child]
     pub remember_row: TemplateChild<adw::SwitchRow>,
     #[template_child]
+    pub binding_group: TemplateChild<adw::PreferencesGroup>,
+    #[template_child]
     pub binding_row: TemplateChild<adw::SwitchRow>,
     #[template_child]
     pub file_access_row: TemplateChild<adw::SwitchRow>,
@@ -92,6 +119,10 @@ pub struct ConnectDialog {
     #[template_child]
     pub query_timeout_seconds_row: TemplateChild<adw::SpinRow>,
     #[template_child]
+    pub color_row: TemplateChild<adw::ComboRow>,
+    #[template_child]
+    pub group_row: TemplateChild<adw::ComboRow>,
+    #[template_child]
     pub icon_row: TemplateChild<adw::ComboRow>,
     #[template_child]
     pub tags_row: TemplateChild<adw::ExpanderRow>,
@@ -111,6 +142,10 @@ pub struct ConnectDialog {
     pub shown_socket: Cell<Option<tablepro_core::LocalSocket>>,
     // The file the access switch is for, which another choice of file turns off.
     pub access_file: RefCell<Option<std::path::PathBuf>>,
+    /// What the password row holds: a server's password, or a file's key.
+    pub shown_secret: Cell<Option<LoginSecret>>,
+    // What was typed in the password row as the other one of the two, to give back when the engine changes back.
+    pub other_password: RefCell<SecretString>,
     /// Set while the code writes rows, so its writes are not taken for
     /// the user's.
     pub updating: Cell<bool>,
@@ -132,6 +167,13 @@ pub struct ConnectDialog {
     /// cancels it, and its late answer is dropped.
     pub tests: ConnectAttempts,
     pub testing: Cell<bool>,
+    /// The setting that fixes the failed Test the form shows.
+    pub test_remedy: Cell<Option<TlsRemedy>>,
+    /// The groups the Group row offers, after its None.
+    pub groups: RefCell<Vec<uuid::Uuid>>,
+    /// A group the list cannot name yet, as one a sync has still to
+    /// bring, kept until the user picks another.
+    pub unlisted_group: Cell<Option<uuid::Uuid>>,
     /// Each tag the Tags row offers, with its check button.
     pub tag_checks: RefCell<Vec<(tablepro_storage::ConnectionTag, gtk4::CheckButton)>>,
     /// The Tags row's last row, which makes a tag.

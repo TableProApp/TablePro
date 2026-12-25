@@ -104,7 +104,7 @@ internal final class RoutineDebugController: ObservableObject {
     private var stopDeadline: RoutineDebugStopDeadline?
     // The one `stop()` call a session gets, shared by everything that ends its target.
     private var targetStop: Task<PluginDebugStopOutcome, Never>?
-    // The plugin could not confirm its target ended, or did not answer by the deadline: the status says so.
+    // The plugin could not confirm its target ended, or did not answer by the deadline: the notice says so.
     private(set) var unconfirmedStop: String?
     private var outputTask: Task<Void, Never>?
     private var pauseGeneration = 0
@@ -428,10 +428,23 @@ internal final class RoutineDebugController: ObservableObject {
             return String(format: String(localized: "Paused at line %d in %@"), location.line, location.unit.displayName)
         case .finished:
             return String(localized: "Finished")
+        case .failed:
+            return String(localized: "Failed")
+        case .stopped:
+            return String(localized: "Stopped")
+        }
+    }
+
+    // Why the run failed, or what the plugin said of a stop: too long for the status line, so a notice shows it whole.
+    var outcomeMessage: String? {
+        guard !isStopping || hasEnded else { return nil }
+        switch state {
         case .failed(let message):
             return message
         case .stopped(let message):
-            return message ?? String(localized: "Stopped")
+            return message
+        case .preparing, .starting, .running, .paused, .finished:
+            return nil
         }
     }
 
@@ -594,7 +607,7 @@ internal final class RoutineDebugController: ObservableObject {
             return
         }
         // A stop in flight owns the ending; a pause that raced it is the plugin's to abort. The waiting step's own words
-        // (rolled back, say) become the status when the stop itself was confirmed.
+        // (rolled back, say) become the notice when the stop itself was confirmed.
         guard !isStopping else {
             switch outcome {
             case .failed(let message, let detail):

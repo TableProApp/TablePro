@@ -78,6 +78,7 @@ internal struct TrustedLinksPage: View {
                     .tag(entry.key)
                 }
             }
+            .accessibilityLabel(String(localized: "Trusted Links"))
             .onDeleteCommand {
                 guard let selection else { return }
                 model.forget(selection)

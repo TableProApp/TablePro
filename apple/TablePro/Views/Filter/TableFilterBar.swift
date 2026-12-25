@@ -41,10 +41,10 @@ internal struct TableFilterBar: View {
         .onAppear {
             refreshRawSQLCompletionProvider()
         }
-        .onChange(of: columns) { _ in
+        .onValueChange(of: columns) { _, _ in
             refreshRawSQLCompletionProvider()
         }
-        .onChange(of: suggestionSource) { _ in
+        .onValueChange(of: suggestionSource) { _, _ in
             refreshRawSQLCompletionProvider()
         }
         .task(id: suggestionSource) {
@@ -86,7 +86,8 @@ internal struct TableFilterBar: View {
             offersMatchAny: PluginManager.shared.supportsMatchAnyFilters(for: databaseType),
             sqlPreview: coordinator.filterCoordinator,
             presetStore: FilterPresetStorage.shared,
-            pattern: descriptor.map { FilterBarPattern(descriptor: $0, search: coordinator.filterCoordinator) }
+            pattern: descriptor.map { FilterBarPattern(descriptor: $0, search: coordinator.filterCoordinator) },
+            focusRequests: coordinator.filterFocusRequests
         )
     }
 

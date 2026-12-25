@@ -114,7 +114,10 @@ struct MSSQLStatementGenerator {
             throw PluginRowWriteRefusal(rowIndex: change.rowIndex, reason: Self.serverOwnedReason(owned.columnName))
         }
 
+        guard let match = try rowMatch(originalRow: originalRow, rowIndex: change.rowIndex) else { return nil }
         let expressionColumns = change.expressionColumns ?? []
+        var variantEdits: [MSSQLVariantEdit] = []
+        var variantParameters: [PluginCellValue] = []
         var parameters: [PluginCellValue] = []
         let assignments = try change.cellChanges.map { cellChange -> String in
             let column = Self.quote(cellChange.columnName)
@@ -125,17 +128,21 @@ struct MSSQLStatementGenerator {
             ) {
                 return "\(column) = \(sql)"
             }
-            parameters.append(cellChange.newValue)
             let value = try placeholder(for: cellChange.columnName, value: cellChange.newValue, rowIndex: change.rowIndex)
+            if let edit = variantEdit(of: cellChange.columnName, to: cellChange.newValue, match: match.sql, position: variantEdits.count + 1) {
+                variantEdits.append(edit)
+                variantParameters += [cellChange.newValue] + match.parameters
+                return "\(column) = \(edit.variable)"
+            }
+            parameters.append(cellChange.newValue)
             return "\(column) = \(value)"
         }
 
-        guard let match = try rowMatch(originalRow: originalRow, rowIndex: change.rowIndex) else { return nil }
-        parameters.append(contentsOf: match.parameters)
+        parameters = variantParameters + parameters + match.parameters
         let setList = assignments.joined(separator: ", ")
         let sql = primaryKeyColumns.isEmpty
             ? MSSQLSingleRowWrite.update(table: qualifiedTable, assignments: setList, match: match.sql, columns: columns)
-            : "UPDATE \(qualifiedTable) SET \(setList) WHERE \(match.sql)"
+            : MSSQLVariantEdit.batch(variantEdits, update: "UPDATE \(qualifiedTable) SET \(setList) WHERE \(match.sql)")
         return (statement: countReported(sql, parameters: parameters), parameters: parameters)
     }
 
@@ -180,6 +187,26 @@ struct MSSQLStatementGenerator {
             throw PluginRowWriteRefusal(rowIndex: rowIndex, reason: Self.variantTooLongReason(column))
         }
         return placeholder
+    }
+
+    // Nil for a value the row's own type has no say in: a NULL, another column type, or a table with no key, where a row
+    // holding a sql_variant is refused.
+    private func variantEdit(of column: String, to value: PluginCellValue, match: String, position: Int) -> MSSQLVariantEdit? {
+        guard !primaryKeyColumns.isEmpty, let typeName = typeName(of: column),
+              MSSQLVariantValue.isVariant(typeName: typeName) else { return nil }
+        let quoted = Self.quote(column)
+        switch value {
+        case .null:
+            return nil
+        case .text(let text):
+            return MSSQLVariantEdit(
+                text: text, value: "?", column: quoted, table: qualifiedTable, match: match, position: position
+            )
+        case .bytes(let data):
+            return MSSQLVariantEdit(
+                byteCount: data.count, value: "?", column: quoted, table: qualifiedTable, match: match, position: position
+            )
+        }
     }
 
     // The app holds every update and delete to the row it matched, and under `SET NOCOUNT ON` the server reports no

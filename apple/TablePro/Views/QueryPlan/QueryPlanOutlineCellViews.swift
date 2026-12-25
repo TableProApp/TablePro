@@ -18,7 +18,7 @@ struct QueryPlanOperationCellView: View {
             // operation text keeps one left edge down the column. A plan can report a cost for
             // some nodes and not others: MySQL prices a "never executed" branch at nothing.
             Image(systemName: node.severity?.symbolName ?? QueryPlanSeverity.low.symbolName)
-                .font(.system(size: 8))
+                .font(.caption)
                 .foregroundStyle(tint)
                 .opacity(node.severity == nil ? 0 : 1)
                 .accessibilityHidden(true)
@@ -43,7 +43,7 @@ struct QueryPlanOperationCellView: View {
                 if let index = node.properties["Index Name"] {
                     Text("using \(index)")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             } else if let index = node.properties["Index Name"] {
@@ -93,7 +93,7 @@ struct QueryPlanWarningBadge: View {
 
     var body: some View {
         Image(systemName: Self.symbolName)
-            .foregroundStyle(.orange)
+            .foregroundStyle(NoticeSeverity.warning.tint)
             .font(.caption)
             .help(QueryPlanLabels.warningCount(count))
             .accessibilityLabel(QueryPlanLabels.warningCount(count))

@@ -190,7 +190,9 @@ nonisolated final class IOSDriverFactory: DriverFactory {
             )
         case .sqlite:
             return SQLiteBackedDriver(
-                source: try sqliteSource(for: connection), busyTimeoutSeconds: connection.queryTimeoutSeconds
+                source: try sqliteSource(for: connection),
+                busyTimeoutSeconds: connection.queryTimeoutSeconds,
+                encryptionKey: password ?? ""
             )
         case .duckdb:
             // Before the file is resolved: the driver here opens any file in Local mode, whatever mode the record names.
@@ -376,7 +378,7 @@ nonisolated final class IOSDriverFactory: DriverFactory {
         switch mode {
         case .disable: String(localized: "Disabled")
         case .preferred: String(localized: "Preferred")
-        case .require: String(localized: "Required")
+        case .require: String(localized: "sslMode.required", defaultValue: "Required", comment: "An SSL or encryption mode")
         case .verifyCa: String(localized: "Verify CA")
         case .verifyFull: String(localized: "Verify Identity")
         }

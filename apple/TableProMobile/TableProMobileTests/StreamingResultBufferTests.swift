@@ -53,6 +53,38 @@ struct StreamingResultBufferTests {
         #expect(kept == long)
     }
 
+    @Test("Reading the same rows again keeps the old ones until the first new one is shown")
+    func replacingKeepsRowsUntilNewOnesArrive() {
+        let buffer = StreamingResultBuffer(capacity: 100)
+        buffer.apply(.columns([ColumnInfo(name: "id", typeName: "INT", ordinalPosition: 0)]))
+        buffer.apply(.row(Row(cells: [.text("1")])))
+        buffer.flush()
+        let clears = buffer.window.clears
+
+        buffer.beginReplacing()
+        buffer.apply(.columns([ColumnInfo(name: "key", typeName: "INT", ordinalPosition: 0)]))
+        #expect(buffer.window.shownValues.map { $0.first ?? nil } == ["1"])
+        #expect(buffer.columns.map(\.name) == ["id"])
+
+        buffer.apply(.row(Row(cells: [.text("2")])))
+        buffer.flush()
+        #expect(buffer.window.shownValues.map { $0.first ?? nil } == ["2"])
+        #expect(buffer.columns.map(\.name) == ["key"])
+        #expect(buffer.window.clears == clears + 1)
+    }
+
+    @Test("Reading the same rows again and finding none leaves none on screen")
+    func replacingWithNothingClears() {
+        let buffer = StreamingResultBuffer(capacity: 100)
+        buffer.apply(.row(Row(cells: [.text("1")])))
+        buffer.flush()
+
+        buffer.beginReplacing()
+        buffer.finishReplacing()
+
+        #expect(buffer.isEmpty)
+    }
+
     @Test("reset clears all state")
     func resetClears() {
         let buffer = StreamingResultBuffer(capacity: 100)

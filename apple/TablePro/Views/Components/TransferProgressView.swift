@@ -6,15 +6,10 @@
 import SwiftUI
 
 internal struct TransferProgressView: View {
-    internal static let sheetWidth: CGFloat = 420
-
     internal let progress: TransferProgress
 
     internal var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(progress.title)
-                .font(.headline)
-
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(progress.itemText)
                     .lineLimit(1)
@@ -68,16 +63,27 @@ internal struct TransferStopButton: View {
             isConfirming = true
         }
         .keyboardShortcut(.cancelAction)
+        .secondaryActionStyle()
         .disabled(stopping)
-        .alert(policy.confirmationTitle, isPresented: $isConfirming) {
-            Button(String(localized: "Continue"), role: .cancel) {}
-            Button(policy.confirmButton, role: .destructive) {
+        .messageAlert(isPresented: $isConfirming) {
+            Self.request(for: policy) {
                 hasConfirmed = true
                 onStop()
             }
-        } message: {
-            Text(policy.consequence)
         }
+    }
+
+    internal static func request(
+        for policy: TransferStopPolicy,
+        onConfirm: @escaping @MainActor () -> Void
+    ) -> MessageAlertRequest {
+        .command(
+            policy.confirmationTitle,
+            message: policy.consequence,
+            verb: policy.confirmButton,
+            cancel: policy.dismissButton,
+            onConfirm: onConfirm
+        )
     }
 
     private var stopping: Bool {
@@ -96,17 +102,20 @@ internal struct TransferProgressSheet<StopControl: View>: View {
     }
 
     internal var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        DialogScaffold(progress.title) {
             TransferProgressView(progress: progress)
-            HStack {
-                Spacer()
-                stopControl
-            }
+        } actions: {
+            stopControl
         }
-        .controlSize(.regular)
-        .padding(20)
-        .frame(width: TransferProgressView.sheetWidth)
+        .transferOutcomeSheet()
         .interactiveDismissDisabled()
+    }
+}
+
+internal extension View {
+    // The progress and the result take the place of a wider form in the same sheet: narrow enough to read, tall as it needs.
+    func transferOutcomeSheet() -> some View {
+        frame(minWidth: 420, idealWidth: 460)
     }
 }
 

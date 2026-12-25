@@ -24,6 +24,7 @@ struct ConnectionFormView: View {
     @State private var reconnectingConnectionName: String?
     // Held by the form, so going back to the picker shows the list it already fetched.
     @State private var cloudflareD1Databases = CloudflareD1DatabaseList()
+    @State private var failedSaves = 0
 
     var onSaved: (UUID) -> Void
 
@@ -35,6 +36,12 @@ struct ConnectionFormView: View {
         case pkcs12
         case serviceAccountKey
         var id: Int { hashValue }
+    }
+
+    // The rows whose section footer says why a save failed, to scroll to from further down the form.
+    private enum FormAnchor: Hashable {
+        case connection
+        case databaseFile
     }
 
     init(editing connection: DatabaseConnection? = nil, onSaved: @escaping (UUID) -> Void) {
@@ -52,41 +59,6 @@ struct ConnectionFormView: View {
     private func present(_ picker: ActiveFilePicker) {
         pendingFilePicker = picker
         activeFilePicker = picker
-    }
-
-    private var showCertificateError: Binding<Bool> {
-        Binding(
-            get: { viewModel.certificateError != nil },
-            set: { if !$0 { viewModel.dismissCertificateError() } }
-        )
-    }
-
-    private var showCredentialError: Binding<Bool> {
-        Binding(
-            get: { viewModel.credentialError != nil },
-            set: { if !$0 { viewModel.dismissCredentialError() } }
-        )
-    }
-
-    private var showFileError: Binding<Bool> {
-        Binding(
-            get: { viewModel.fileError != nil },
-            set: { if !$0 { viewModel.dismissFileError() } }
-        )
-    }
-
-    private var showSSHKeyFileError: Binding<Bool> {
-        Binding(
-            get: { viewModel.sshKeyFileError != nil },
-            set: { if !$0 { viewModel.dismissSSHKeyFileError() } }
-        )
-    }
-
-    private var showServiceAccountKeyFileError: Binding<Bool> {
-        Binding(
-            get: { viewModel.iam.serviceAccountKeyFileError != nil },
-            set: { if !$0 { viewModel.dismissServiceAccountKeyFileError() } }
-        )
     }
 
     // A new connection starts on the engine step and pushes the form, so the form page shows Back and Save and Cancel
@@ -169,11 +141,6 @@ struct ConnectionFormView: View {
         } message: {
             Text("Enter the password used when the certificate file was exported.")
         }
-        .alert("Certificate", isPresented: showCertificateError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(viewModel.certificateError ?? "")
-        }
         .alert("New Database", isPresented: $showNewDatabaseAlert) {
             TextField("Database name", text: $viewModel.newDatabaseName)
             Button("Create") { viewModel.createNewDatabase() }
@@ -181,31 +148,16 @@ struct ConnectionFormView: View {
         } message: {
             Text("Enter a name for the new database file.")
         }
-        .alert("Keychain Warning", isPresented: showCredentialError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(viewModel.credentialError ?? String(localized: "Failed to save credentials."))
-        }
-        .alert("Database File", isPresented: showFileError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(viewModel.fileError ?? "")
-        }
-        .alert("Private Key", isPresented: showSSHKeyFileError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(viewModel.sshKeyFileError ?? "")
-        }
-        .alert("Service Account Key", isPresented: showServiceAccountKeyFileError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(viewModel.iam.serviceAccountKeyFileError ?? "")
-        }
         .libraryWriteFailureAlert(
             viewModel.saveFailure,
             onDismiss: viewModel.dismissSaveFailure,
             closeForm: { dismiss() }
         )
+        // A failure stands in a footer, which VoiceOver does not read on its own as it read an alert.
+        .onChange(of: viewModel.sectionFailures) { old, new in
+            guard let failure = new.first(where: { !old.contains($0) }) else { return }
+            AccessibilityNotification.Announcement(failure).post()
+        }
         .sensoryFeedback(.success, trigger: hapticSuccess)
         .sensoryFeedback(.error, trigger: hapticError)
         // On the stack, not the form: pushing a page would count as the form leaving.
@@ -213,6 +165,21 @@ struct ConnectionFormView: View {
     }
 
     private func formPage(viewModel: ConnectionFormViewModel) -> some View {
+        ScrollViewReader { proxy in
+            form(viewModel: viewModel)
+                .onChange(of: failedSaves) {
+                    guard let anchor = failedSaveAnchor else { return }
+                    withAnimation { proxy.scrollTo(anchor, anchor: .center) }
+                }
+        }
+    }
+
+    private var failedSaveAnchor: FormAnchor? {
+        if viewModel.credentialError != nil { return .connection }
+        return viewModel.fileError == nil ? nil : .databaseFile
+    }
+
+    private func form(viewModel: ConnectionFormViewModel) -> some View {
         Form {
             connectionSection(viewModel: viewModel)
 
@@ -236,12 +203,15 @@ struct ConnectionFormView: View {
 
             pagesSection(viewModel: viewModel)
             organizationSection(viewModel: viewModel)
-
-            if !MacOnlyConnection.isMacOnly(type: viewModel.type), viewModel.duckDBConnectionTypeRefusal == nil {
-                testSection
-            }
         }
         .scrollDismissesKeyboard(.interactively)
+        .bottomSafeAreaBar {
+            if !MacOnlyConnection.isMacOnly(type: viewModel.type), viewModel.duckDBConnectionTypeRefusal == nil {
+                ConnectionTestBar(viewModel: viewModel) {
+                    Task { await handleTest() }
+                }
+            }
+        }
         .navigationTitle(formTitle(viewModel: viewModel))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -347,9 +317,9 @@ struct ConnectionFormView: View {
     @ViewBuilder
     private func connectionSection(viewModel: ConnectionFormViewModel) -> some View {
         @Bindable var viewModel = viewModel
-        Section("Connection") {
-            TextField("Name", text: $viewModel.name)
-                .textInputAutocapitalization(.never)
+        Section {
+            LabeledFormField("Name", text: $viewModel.name, prompt: Text("Optional"), input: .name)
+                .id(FormAnchor.connection)
 
             // A new connection chose its engine on the step before; Back returns there.
             if viewModel.isEditing, DatabaseType.mobileSupportedTypes.contains(viewModel.type) {
@@ -370,6 +340,11 @@ struct ConnectionFormView: View {
             } else if viewModel.isEditing {
                 LabeledContent("Database Type", value: viewModel.type.mobileDisplayName)
             }
+        } header: {
+            Text("Connection")
+        } footer: {
+            // Secrets sit on several pages, and every type of connection has this section.
+            FormSectionFooter(failure: viewModel.credentialError)
         }
     }
 
@@ -404,7 +379,7 @@ struct ConnectionFormView: View {
 
     @ViewBuilder
     private func sqliteSection(viewModel: ConnectionFormViewModel) -> some View {
-        Section("Database File") {
+        Section {
             if let url = viewModel.selectedFileURL {
                 selectedFileRow(url, viewModel: viewModel)
             }
@@ -413,14 +388,25 @@ struct ConnectionFormView: View {
                 pendingFilePicker = .sqliteDatabase
                 activeFilePicker = .sqliteDatabase
             } label: {
-                Label("Open Database File", systemImage: "folder")
+                Label("Open Database File…", systemImage: "folder")
             }
 
             Button {
                 showNewDatabaseAlert = true
             } label: {
-                Label("Create New Database", systemImage: "plus.circle")
+                Label("Create New Database…", systemImage: "plus.circle")
             }
+            .id(FormAnchor.databaseFile)
+        } header: {
+            Text("Database File")
+        } footer: {
+            FormSectionFooter(failure: viewModel.fileError)
+        }
+        Section {
+            // The key is the connection's password, so the Keychain and iCloud keep it under the Mac's item.
+            LabeledFormField("Encryption Key", text: $viewModel.password, prompt: Text("Optional"), input: .secret)
+        } footer: {
+            Text("Only for a file encrypted with SQLCipher. A new database is encrypted with the key you enter.")
         }
     }
 
@@ -447,7 +433,7 @@ struct ConnectionFormView: View {
         }
 
         if !viewModel.duckDBInMemory {
-            Section("Database File") {
+            Section {
                 if let url = viewModel.selectedFileURL {
                     selectedFileRow(url, viewModel: viewModel)
                 }
@@ -456,14 +442,19 @@ struct ConnectionFormView: View {
                     pendingFilePicker = .duckdbDatabase
                     activeFilePicker = .duckdbDatabase
                 } label: {
-                    Label("Open Database File", systemImage: "folder")
+                    Label("Open Database File…", systemImage: "folder")
                 }
 
                 Button {
                     showNewDatabaseAlert = true
                 } label: {
-                    Label("Create New Database", systemImage: "plus.circle")
+                    Label("Create New Database…", systemImage: "plus.circle")
                 }
+                .id(FormAnchor.databaseFile)
+            } header: {
+                Text("Database File")
+            } footer: {
+                FormSectionFooter(failure: viewModel.fileError)
             }
 
             Section {
@@ -492,12 +483,18 @@ struct ConnectionFormView: View {
                 viewModel.clearSelectedFile()
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text("Remove File"))
         }
     }
 
     // MARK: - Server Section
+
+    private static let hostPrompt = Text(verbatim: "db.example.com")
 
     @ViewBuilder
     private func oracleSection(viewModel: ConnectionFormViewModel) -> some View {
@@ -510,15 +507,19 @@ struct ConnectionFormView: View {
             .pickerStyle(.segmented)
 
             if viewModel.oracleConnectionType == .service {
-                TextField("Service Name", text: $viewModel.oracleServiceName, prompt: Text(verbatim: "ORCL"))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.asciiCapable)
+                LabeledFormField(
+                    "Service Name",
+                    text: $viewModel.oracleServiceName,
+                    prompt: Text(verbatim: "ORCL"),
+                    input: .identifier(.asciiCapable)
+                )
             } else {
-                TextField("SID", text: $viewModel.oracleSID, prompt: Text(verbatim: "XE"))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.asciiCapable)
+                LabeledFormField(
+                    "SID",
+                    text: $viewModel.oracleSID,
+                    prompt: Text(verbatim: "XE"),
+                    input: .identifier(.asciiCapable)
+                )
             }
 
             Picker(String(localized: "Role"), selection: $viewModel.oracleRole) {
@@ -534,7 +535,7 @@ struct ConnectionFormView: View {
                 Text(String(localized: "Accepted")).tag(OracleConnectionOptions.NetworkEncryption.accepted)
                 Text(String(localized: "Rejected")).tag(OracleConnectionOptions.NetworkEncryption.rejected)
                 Text(String(localized: "Requested")).tag(OracleConnectionOptions.NetworkEncryption.requested)
-                Text(String(localized: "Required")).tag(OracleConnectionOptions.NetworkEncryption.required)
+                Text(SSLModeChoice.require.title).tag(OracleConnectionOptions.NetworkEncryption.required)
             }
         }
     }
@@ -542,10 +543,12 @@ struct ConnectionFormView: View {
     private func mongoSection(viewModel: ConnectionFormViewModel) -> some View {
         @Bindable var viewModel = viewModel
         return Section("MongoDB") {
-            TextField("Auth Database", text: $viewModel.mongoAuthSource)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.asciiCapable)
+            LabeledFormField(
+                "Auth Database",
+                text: $viewModel.mongoAuthSource,
+                prompt: Text(verbatim: "admin"),
+                input: .identifier(.asciiCapable)
+            )
             Picker("Auth Mechanism", selection: $viewModel.mongoAuthMechanism) {
                 Text("Default").tag("")
                 Text(verbatim: "SCRAM-SHA-1").tag("SCRAM-SHA-1")
@@ -553,10 +556,12 @@ struct ConnectionFormView: View {
                 Text(verbatim: "X.509").tag("MONGODB-X509")
                 Text("AWS IAM").tag("MONGODB-AWS")
             }
-            TextField("Replica Set", text: $viewModel.mongoReplicaSet)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.asciiCapable)
+            LabeledFormField(
+                "Replica Set",
+                text: $viewModel.mongoReplicaSet,
+                prompt: Text("Optional"),
+                input: .identifier(.asciiCapable)
+            )
             Toggle("Use SRV Record", isOn: $viewModel.mongoUsesSRV)
         }
     }
@@ -566,23 +571,29 @@ struct ConnectionFormView: View {
         @Bindable var viewModel = viewModel
         Section {
             if viewModel.type == .mongodb {
-                TextField("Hosts", text: $viewModel.mongoHosts)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
+                LabeledFormField(
+                    "Hosts",
+                    text: $viewModel.mongoHosts,
+                    prompt: Self.hostPrompt,
+                    input: .identifier(.URL)
+                )
             } else {
-                TextField("Host", text: $viewModel.host)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.URL)
-                TextField("Port", text: $viewModel.port)
-                    .keyboardType(.numberPad)
+                LabeledFormField("Host", text: $viewModel.host, prompt: Self.hostPrompt, input: .identifier(.URL))
+                LabeledFormField(
+                    "Port",
+                    text: $viewModel.port,
+                    prompt: Text(verbatim: viewModel.type.defaultPort),
+                    input: .number
+                )
             }
-            TextField("Username", text: $viewModel.username)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.asciiCapable)
+            LabeledFormField(
+                "Username",
+                text: $viewModel.username,
+                prompt: Text("Optional"),
+                input: .identifier(.asciiCapable)
+            )
             if !viewModel.signsInWithIAM {
-                SecureField("Password", text: $viewModel.password)
+                LabeledFormField("Password", text: $viewModel.password, prompt: Text("Optional"), input: .secret)
             }
         } header: {
             Text("Server")
@@ -605,8 +616,7 @@ struct ConnectionFormView: View {
             )
         }
         Section("Database") {
-            TextField("Database Name", text: $viewModel.database)
-                .textInputAutocapitalization(.never)
+            LabeledFormField("Database Name", text: $viewModel.database, prompt: Text("Optional"))
         }
     }
 
@@ -616,12 +626,14 @@ struct ConnectionFormView: View {
     private func cloudflareD1Sections(viewModel: ConnectionFormViewModel) -> some View {
         @Bindable var viewModel = viewModel
         Section {
-            TextField(ConnectionFormViewModel.cloudflareAccountIdLabel, text: $viewModel.cloudflareAccountId)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.asciiCapable)
+            LabeledFormField(
+                verbatim: ConnectionFormViewModel.cloudflareAccountIdLabel,
+                text: $viewModel.cloudflareAccountId,
+                prompt: Text("Required"),
+                input: .identifier(.asciiCapable)
+            )
             // The token is the connection's password, so the Keychain and iCloud keep it under the Mac's item.
-            SecureField("API Token", text: $viewModel.password)
+            LabeledFormField("API Token", text: $viewModel.password, prompt: Text("Required"), input: .secret)
         } header: {
             Text("Authentication")
         } footer: {
@@ -666,13 +678,14 @@ struct ConnectionFormView: View {
         if viewModel.sshEnabled {
             Section {
                 Group {
-                    TextField("SSH Host", text: $viewModel.sshHost)
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.URL)
-                    TextField("SSH Port", text: $viewModel.sshPort, prompt: Text(verbatim: "22"))
-                        .keyboardType(.numberPad)
-                    TextField("SSH Username", text: $viewModel.sshUsername)
-                        .textInputAutocapitalization(.never)
+                    LabeledFormField(
+                        "SSH Host",
+                        text: $viewModel.sshHost,
+                        prompt: Text(verbatim: "bastion.example.com"),
+                        input: .identifier(.URL)
+                    )
+                    LabeledFormField("SSH Port", text: $viewModel.sshPort, prompt: Text(verbatim: "22"), input: .number)
+                    LabeledFormField("SSH Username", text: $viewModel.sshUsername, prompt: Text("Required"))
 
                     Picker("Auth Method", selection: $viewModel.sshAuthMethod) {
                         Text("Password").tag(SSHConfiguration.SSHAuthMethod.password)
@@ -697,14 +710,14 @@ struct ConnectionFormView: View {
                         Text("Signs in with the SSH profile's password from iCloud Keychain.")
                             .foregroundStyle(.secondary)
                     } else {
-                        SecureField("Password", text: $viewModel.sshPassword)
+                        LabeledFormField("Password", text: $viewModel.sshPassword, prompt: Text("Required"), input: .secret)
                     }
                 }
             } else if viewModel.sshAuthMethod == .privateKey {
                 privateKeySection(viewModel: viewModel)
             } else if viewModel.sshAuthMethod == .keyboardInteractive {
                 Section {
-                    SecureField("Password (optional)", text: $viewModel.sshPassword)
+                    LabeledFormField("Password", text: $viewModel.sshPassword, prompt: Text("Optional"), input: .secret)
                 } header: {
                     Text("SSH Password")
                 } footer: {
@@ -734,7 +747,7 @@ struct ConnectionFormView: View {
                 }
             }
             if viewModel.totpMode == .autoGenerate {
-                SecureField("TOTP Secret", text: $viewModel.totpSecret)
+                LabeledFormField("TOTP Secret", text: $viewModel.totpSecret, prompt: Text("Required"), input: .secret)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                 Picker("Algorithm", selection: $viewModel.totpAlgorithm) {
@@ -765,7 +778,7 @@ struct ConnectionFormView: View {
     @ViewBuilder
     private func privateKeySection(viewModel: ConnectionFormViewModel) -> some View {
         @Bindable var viewModel = viewModel
-        Section("Private Key") {
+        Section {
             Picker("Input Method", selection: $viewModel.sshKeyInputMode) {
                 ForEach(ConnectionFormViewModel.KeyInputMode.allCases, id: \.self) { mode in
                     Text(mode.displayName).tag(mode)
@@ -780,7 +793,7 @@ struct ConnectionFormView: View {
                 } label: {
                     HStack {
                         if viewModel.sshKeyPath.isEmpty {
-                            Text("Select Private Key")
+                            Text("Select Private Key…")
                         } else {
                             Text(verbatim: URL(fileURLWithPath: viewModel.sshKeyPath).lastPathComponent)
                         }
@@ -806,61 +819,13 @@ struct ConnectionFormView: View {
                     }
             }
 
-            SecureField("Passphrase (optional)", text: $viewModel.sshKeyPassphrase)
-        }
-    }
-
-    // MARK: - Test Section
-
-    private var testSection: some View {
-        Section {
-            Button {
-                Task { await handleTest() }
-            } label: {
-                HStack {
-                    if viewModel.isTesting {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("Testing...")
-                    } else {
-                        Label("Test Connection", systemImage: "antenna.radiowaves.left.and.right")
-                    }
-                }
-            }
-            .disabled(viewModel.isTesting || !viewModel.canSave)
-
-            if let testResult = viewModel.testResult {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Image(systemName: testResult.success ? "checkmark.circle.fill" : "xmark.circle.fill")
-                            .foregroundStyle(testResult.success ? .green : .red)
-                        Text(verbatim: testResult.message)
-                            .font(.footnote)
-                            .foregroundStyle(testResult.success ? .green : .red)
-                    }
-                    if let serverVersion = testResult.serverVersion {
-                        Text(String(format: String(localized: "Server version %@"), serverVersion))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.leading, 28)
-                    }
-                    if let recovery = testResult.recovery {
-                        Text(verbatim: recovery)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.leading, 28)
-                    }
-                    if let suggested = testResult.suggestedOracleMode {
-                        Button(suggested == .sid
-                            ? String(localized: "Use SID Instead")
-                            : String(localized: "Use Service Name Instead")) {
-                            viewModel.oracleConnectionType = suggested
-                            Task { await handleTest() }
-                        }
-                        .font(.caption)
-                        .padding(.leading, 28)
-                    }
-                }
+            LabeledFormField("Passphrase", text: $viewModel.sshKeyPassphrase, prompt: Text("Optional"), input: .secret)
+        } header: {
+            Text("Private Key")
+        } footer: {
+            // A failed file pick says nothing about a key pasted after it.
+            if viewModel.sshKeyInputMode == .file {
+                FormSectionFooter(failure: viewModel.sshKeyFileError)
             }
         }
     }
@@ -895,6 +860,7 @@ struct ConnectionFormView: View {
     private func save() {
         Task {
             guard let savedId = await viewModel.save(appState: appState, secureStore: appState.secureStore) else {
+                failedSaves += 1
                 return
             }
             onSaved(savedId)

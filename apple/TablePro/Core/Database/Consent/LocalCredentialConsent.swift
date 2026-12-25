@@ -19,6 +19,13 @@ internal struct LocalCredentialQuestion: Equatable, Sendable {
     var signsIn = true
 }
 
+// The question with what an approval of it records: the uses it names, and the SSH chain they were read from.
+internal struct PendingLocalCredential: Equatable, Sendable {
+    let question: LocalCredentialQuestion
+    let uses: Set<SharedRowLocalUse>
+    let chain: ResolvedSSHChain?
+}
+
 internal enum LocalCredentialConsentError: Error, Equatable, Sendable {
     case declined
     case unanswered
@@ -83,6 +90,21 @@ internal final class LocalCredentialConsent {
         let known = connection.sharedRowLocalUses(sshUses: [])
         guard connection.opensSharedSSHTunnel else { return !isApproved(connection, uses: known) }
         return !isApproved(connection, uses: known) || !approvals.hasApproved(connection, itemPrefix: "ssh.")
+    }
+
+    // The question a connect still has to ask, for the sheet that asks everything at once.
+    internal func pending(_ connection: DatabaseConnection) async -> PendingLocalCredential? {
+        let resolved = await sharedRowUses(of: connection)
+        guard !isApproved(connection, uses: resolved.uses) else { return nil }
+        return PendingLocalCredential(
+            question: Self.question(for: connection, uses: resolved.uses),
+            uses: Set(resolved.uses),
+            chain: resolved.chain
+        )
+    }
+
+    internal func approve(_ pending: PendingLocalCredential, for connection: DatabaseConnection) {
+        approvals.approve(connection, extra: Self.items(Array(pending.uses)))
     }
 
     internal func confirm(_ connection: DatabaseConnection) async -> Bool {

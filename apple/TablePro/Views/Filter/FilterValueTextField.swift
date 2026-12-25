@@ -1037,6 +1037,7 @@ struct FilterValueTextField: NSViewRepresentable {
                                 .accessibilityAddTraits(
                                     state.selectedIndex == index ? [.isButton, .isSelected] : .isButton
                                 )
+                                .accessibilityAction { onSelect(item) }
                         }
                     }
                     .padding(4)

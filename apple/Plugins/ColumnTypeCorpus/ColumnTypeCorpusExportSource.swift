@@ -25,17 +25,26 @@ final class ColumnTypeCorpusExportSource: PluginExportDataSource, @unchecked Sen
         self.supportsCascadeDrop = supportsCascadeDrop
     }
 
-    static func readQuery(table: String, driver: any PluginDatabaseDriver) -> (sql: String, context: PluginStatementContext) {
+    static func readQuery(
+        table: String,
+        adding items: [String] = [],
+        driver: any PluginDatabaseDriver
+    ) -> (sql: String, context: PluginStatementContext) {
         var context = PluginStatementContext()
         context.readOnly = true
         if let custom = driver.defaultExportQuery(table: table, schema: nil) {
             return (custom, context)
         }
-        return ("SELECT * FROM \(driver.quoteIdentifier(table))", context)
+        return ("SELECT \((["*"] + items).joined(separator: ", ")) FROM \(driver.quoteIdentifier(table))", context)
     }
 
     func streamRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
         let read = Self.readQuery(table: table, driver: driver)
+        return driver.streamRows(query: read.sql, context: read.context)
+    }
+
+    func streamRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        let read = Self.readQuery(table: object.name, adding: object.addedSelectItems, driver: driver)
         return driver.streamRows(query: read.sql, context: read.context)
     }
 

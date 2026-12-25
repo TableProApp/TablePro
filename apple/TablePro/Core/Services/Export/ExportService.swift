@@ -501,8 +501,8 @@ final class ExportService: ObservableObject {
     ) -> String? {
         let engineCut = pagination.maximumRows.flatMap { exportedRows >= $0 ? $0 : nil }
         guard let maximum = engineCut ?? driverCut else { return nil }
-        return String(
-            format: String(localized: "Only the first %lld rows were exported, the most this database returns from one query."),
+        return String.localizedStringWithFormat(
+            String(localized: "Only the first %lld rows were exported, the most this database returns from one query."),
             maximum
         )
     }

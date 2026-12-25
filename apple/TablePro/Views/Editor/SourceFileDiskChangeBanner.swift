@@ -24,12 +24,12 @@ internal struct SourceFileDiskChangeBanner: View {
         .accessibilityIdentifier("source-file-disk-change-banner")
     }
 
-    private var message: String {
+    internal var message: String {
         switch change {
         case .modified:
             return String(format: String(localized: "“%@” Changed on Disk"), fileName)
         case .missing:
-            return String(format: String(localized: "“%@” Was Deleted"), fileName)
+            return String(format: String(localized: "“%@” Can't Be Found"), fileName)
         }
     }
 
@@ -38,7 +38,7 @@ internal struct SourceFileDiskChangeBanner: View {
         case .modified:
             return String(localized: "Your edits are kept until you reload.")
         case .missing:
-            return String(localized: "Save a copy to keep your edits.")
+            return String(localized: "It may have been moved or deleted. Save a copy to keep your edits.")
         }
     }
 

@@ -37,7 +37,7 @@ internal enum TabRouterError: Error, LocalizedError {
         case .unsupportedIntent(let detail):
             return String(format: String(localized: "Unsupported intent: %@"), detail)
         case .filterTooLong(let length, let limit):
-            return String(format: String(localized: "SQL is too long: %d characters (limit %d)"), length, limit)
+            return String.localizedStringWithFormat(String(localized: "SQL is too long: %d characters (limit %d)"), length, limit)
         case .connectFailedInWindow(_, let underlying):
             return underlying.localizedDescription
         }
@@ -63,7 +63,7 @@ internal final class TabRouter {
 
         case .openTable(let id, let database, let schema, let table, let isView, let objectType):
             try await openTable(
-                connectionId: id, transientConnection: nil,
+                connectionId: id,
                 database: database, schema: schema, table: table, isView: isView, objectType: objectType
             )
 
@@ -195,15 +195,16 @@ internal final class TabRouter {
     // MARK: - Table
 
     private func openTable(
-        connectionId: UUID, transientConnection: DatabaseConnection? = nil,
+        connectionId: UUID, approvedConnection: DatabaseConnection? = nil,
         database: String?, schema: String?, table: String, isView: Bool,
         objectType: TableInfo.TableType? = nil,
         initialFilterState: TabFilterState? = nil,
         passwordOverride: String? = nil, sshPasswordOverride: String? = nil
     ) async throws {
         let connection: DatabaseConnection
-        if let transientConnection {
-            connection = transientConnection
+        // The one the alert named: read again from the library, it could have moved to another server meanwhile.
+        if let approvedConnection {
+            connection = approvedConnection
         } else if let stored = ConnectionStorage.shared.loadConnections().first(where: { $0.id == connectionId }) {
             connection = stored
         } else {
@@ -234,13 +235,33 @@ internal final class TabRouter {
         AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
         WindowOpener.shared.closeWelcome()
 
-        try await DatabaseManager.shared.ensureConnected(
-            connection,
-            passwordOverride: passwordOverride,
-            sshPasswordOverride: sshPasswordOverride
+        try await connectWithLinkCredentials(
+            connection, password: passwordOverride, sshPassword: sshPasswordOverride
         )
 
         await applyContainerSwitch(connectionId: connectionId, database: database, schema: schema)
+    }
+
+    // Held by the workspace the window just opened, for the connects its pane starts after this one. A refused password
+    // is not kept.
+    internal func connectWithLinkCredentials(
+        _ connection: DatabaseConnection, password: String?, sshPassword: String?
+    ) async throws {
+        let workspace = (WindowManager.shared.window(for: connection.id)?.contentViewController as? MainSplitViewController)?
+            .workspaces.workspace(for: connection.id)
+        if let credentials = LinkCredentials(password: password, sshPassword: sshPassword, for: connection) {
+            workspace?.linkCredentials = credentials
+        }
+        do {
+            try await DatabaseManager.shared.ensureConnected(
+                connection, passwordOverride: password, sshPasswordOverride: sshPassword
+            )
+        } catch {
+            if ConnectionFailureClassifier.isAuthenticationFailure(error) {
+                workspace?.linkCredentials = nil
+            }
+            throw error
+        }
     }
 
     private func focusExistingTableTab(
@@ -312,7 +333,9 @@ internal final class TabRouter {
         }
 
         let connections = ConnectionStorage.shared.loadConnections()
-        let matched = connections.first { DatabaseURLConnectionMatch.matches(saved: $0, parsed: parsed) }
+        let matched = connections.first {
+            DatabaseURLConnectionMatch.matches(saved: $0, parsed: parsed) && !DatabaseManager.shared.dialsAnotherServer(than: $0)
+        }
 
         let connection: DatabaseConnection
         let isTransient: Bool
@@ -343,10 +366,8 @@ internal final class TabRouter {
             AppActivationPolicyController.shared.activate(ignoringOtherApps: true)
             WindowOpener.shared.closeWelcome()
             try await failuresShownInWindow(of: connection.id) {
-                try await DatabaseManager.shared.ensureConnected(
-                    connection,
-                    passwordOverride: passwordOverride,
-                    sshPasswordOverride: sshPasswordOverride
+                try await connectWithLinkCredentials(
+                    connection, password: passwordOverride, sshPassword: sshPasswordOverride
                 )
             }
         }
@@ -360,7 +381,7 @@ internal final class TabRouter {
         try await failuresShownInWindow(of: connection.id) {
             try await openTable(
                 connectionId: connection.id,
-                transientConnection: isTransient ? connection : nil,
+                approvedConnection: connection,
                 database: Self.linkedTableDatabase(
                     parsed, openedDatabase: DatabaseManager.shared.session(for: connection.id)?.openedDatabase
                 ),

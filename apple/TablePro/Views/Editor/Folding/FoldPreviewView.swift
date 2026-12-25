@@ -41,7 +41,9 @@ struct FoldPreviewView: View {
             if layout.hiddenLineCount > 0 {
                 Divider()
 
-                Text(String(format: String(localized: "%d more lines"), layout.hiddenLineCount))
+                Text(layout.hiddenLineCount == 1
+                    ? String(localized: "1 more line")
+                    : String(format: String(localized: "%d more lines"), layout.hiddenLineCount))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 10)

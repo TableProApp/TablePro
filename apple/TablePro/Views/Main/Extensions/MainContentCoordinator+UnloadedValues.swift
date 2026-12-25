@@ -58,6 +58,15 @@ extension MainContentCoordinator {
         columns: IndexSet? = nil,
         retry: @escaping @MainActor () -> Void
     ) -> Bool {
+        unloadedValuesAreLoaded(rowIDs: rowIDs, columns: columns, whenLoading: { retry })
+    }
+
+    // `whenLoading` gives the retry, and is asked only once a load begins.
+    func unloadedValuesAreLoaded(
+        rowIDs: [RowID],
+        columns: IndexSet? = nil,
+        whenLoading: () -> @MainActor () -> Void
+    ) -> Bool {
         guard let tab = tabManager.selectedTab else { return true }
         let rows = tabSessionRegistry.tableRows(for: tab.id)
         let ids = rowIDs.filter { id in
@@ -67,6 +76,7 @@ extension MainContentCoordinator {
         let tabId = tab.id
         // Row ids are positional per page, so a new buffer makes the same ids name other rows.
         let epoch = tabSessionRegistry.session(for: tabId)?.bufferEpoch
+        let retry = whenLoading()
         Task { @MainActor [weak self] in
             guard let self else { return }
             let loaded = await self.loadUnloadedValues(tabId: tabId, rowIDs: ids, columns: columns)

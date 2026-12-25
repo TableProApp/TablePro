@@ -34,6 +34,7 @@ struct DataBrowserViewModelTests {
 
         #expect(vm.loadError != nil)
         #expect(vm.isLoading == false)
+        #expect(vm.settledPage == nil, "a page that failed says nothing about where an open row went")
     }
 
     @Test("load with session populates columns and rows")
@@ -86,6 +87,71 @@ struct DataBrowserViewModelTests {
         #expect(log.callsInside == driver.fetchColumnsCalls + driver.executedQueries.count)
         #expect(log.callsInside > 0)
         #expect(vm.window.shownValues.count == 1)
+    }
+
+    @Test("Coming back to a loaded page reads it again with its rows still on screen")
+    func returnKeepsRowsOnScreen() async {
+        let driver = MockDatabaseDriver()
+        driver.scriptedColumns = makeColumns()
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: makeColumns(), rows: [["1", "Alice"]], rowsAffected: 0, executionTime: 0)),
+            .success(QueryResult(columns: makeColumns(), rows: [["1", "Alicia"]], rowsAffected: 0, executionTime: 0))
+        ]
+        let vm = DataBrowserViewModel()
+        var showedSpinner: [Bool] = []
+        vm.attach(
+            session: makeSession(driver: driver), table: TableInfo(name: "users"), databaseType: .mysql,
+            host: "localhost", trackRead: { read in
+                showedSpinner.append(vm.isLoading)
+                await read()
+            }
+        )
+
+        await vm.load(isInitial: true)
+        await vm.load(isInitial: true, keepsRows: true)
+
+        #expect(showedSpinner == [true, false])
+        #expect(vm.window.shownValues.first?.last == "Alicia")
+    }
+
+    @Test("An open row is found on the next page by its key, whatever its other values are now")
+    func openRowIsFoundByItsKey() async {
+        let vm = await loadedUsers(rows: [["2", "Bob"], ["1", "Alicia"]], columnDetails: makeColumns())
+        let row = openRow(["1", "Alice"], columnDetails: makeColumns())
+
+        #expect(vm.settledPage == vm.window.clears)
+        #expect(vm.index(ofRowIn: row) == 1)
+        #expect(vm.index(ofRowIn: openRow(["3", "Alice"], columnDetails: makeColumns())) == nil)
+        #expect(vm.index(ofRowIn: openRow(["1", "Alice"], columnDetails: makeColumns(), schema: "archive")) == nil)
+    }
+
+    @Test("An open row of a table without a key is found by its values")
+    func openRowWithoutKeyIsFoundByItsValues() async {
+        let columns = [ColumnInfo(name: "id", typeName: "INT"), ColumnInfo(name: "name", typeName: "VARCHAR(64)")]
+        let vm = await loadedUsers(rows: [["2", "Bob"], ["1", "Alice"]], columnDetails: columns)
+
+        #expect(vm.index(ofRowIn: openRow(["1", "Alice"], columnDetails: columns)) == 1)
+        #expect(vm.index(ofRowIn: openRow(["1", "Alicia"], columnDetails: columns)) == nil)
+    }
+
+    private func loadedUsers(rows: [[String?]], columnDetails: [ColumnInfo]) async -> DataBrowserViewModel {
+        let driver = MockDatabaseDriver()
+        driver.scriptedColumns = columnDetails
+        driver.scriptedExecuteResults = [
+            .success(QueryResult(columns: columnDetails, rows: rows, rowsAffected: 0, executionTime: 0)),
+            .success(QueryResult(columns: [], rows: [["\(rows.count)"]], rowsAffected: 0, executionTime: 0))
+        ]
+        let vm = DataBrowserViewModel()
+        vm.attach(session: makeSession(driver: driver), table: TableInfo(name: "users"), databaseType: .mysql, host: "localhost")
+        await vm.load(isInitial: true)
+        return vm
+    }
+
+    private func openRow(_ values: [String], columnDetails: [ColumnInfo], schema: String? = nil) -> RowDetailViewModel {
+        RowDetailViewModel(
+            columns: columnDetails, rows: [Row(cells: values.map { .text($0) })], initialIndex: 0,
+            table: TableInfo(name: "users"), columnDetails: columnDetails, databaseType: .mysql, schema: schema
+        )
     }
 
     @Test("A page load an import refused says so, reads nothing, and is marked to load again once the import ends")
@@ -195,12 +261,12 @@ struct DataBrowserViewModelTests {
 
     @Test("The page range reads in the app's language")
     func pageRangeLabelIsLocalized() throws {
-        #expect(DataBrowserViewModel.pageRangeLabel(start: 1, end: 100, total: 3_503) == "1-100 of 3503")
+        #expect(DataBrowserViewModel.pageRangeLabel(start: 1, end: 100, total: 3_503) == "1-100 of \(3_503.formatted())")
 
         let path = try #require(Bundle.main.path(forResource: "vi", ofType: "lproj"))
         let vietnamese = try #require(Bundle(path: path))
         let label = DataBrowserViewModel.pageRangeLabel(start: 1, end: 100, total: 3_503, bundle: vietnamese)
-        #expect(label == "1-100 trên 3503")
+        #expect(label == "1-100 trên \(3_503.formatted())")
     }
 
     @Test("A row locator holds only the key columns of the row")
@@ -978,6 +1044,35 @@ struct DataBrowserViewModelTests {
         #expect(vm.showsPaginationBar)
     }
 
+    @Test("A table with no rows on screen says whether a search, a filter, both or nothing hides them")
+    func emptyRowsSayWhy() async {
+        let driver = MockDatabaseDriver()
+        driver.scriptedColumns = makeColumns()
+        let vm = DataBrowserViewModel()
+        vm.attach(session: makeSession(driver: driver), table: TableInfo(name: "users"), databaseType: .mysql, host: "localhost")
+        await vm.load(isInitial: true)
+        #expect(vm.emptyRowsState == .emptyTable)
+
+        var unused = TableFilter(columnName: "name", value: "nobody")
+        unused.isEnabled = false
+        vm.filters = [unused]
+        await vm.applyFilters()
+        #expect(vm.emptyRowsState == .emptyTable)
+
+        vm.filters = [TableFilter(columnName: "name", value: "nobody")]
+        await vm.applyFilters()
+        #expect(vm.emptyRowsState == .noFilterMatch)
+
+        await vm.applySearch("ada")
+        #expect(vm.emptyRowsState == .noFilterOrSearchMatch("ada"))
+
+        await vm.clearFilters()
+        #expect(vm.emptyRowsState == .noSearchMatch("ada"))
+
+        await vm.clearSearch()
+        #expect(vm.emptyRowsState == .emptyTable)
+    }
+
     @Test("Page steps are offered only where a page exists")
     func pageStepsFollowPosition() async {
         let driver = MockDatabaseDriver()
@@ -1256,12 +1351,14 @@ struct DataBrowserViewModelTests {
         driver.scriptedExecuteResults = [.success(numberedPage(from: 501, count: 500))]
         await vm.goToNextPage()
         #expect(vm.paginationLabel == DataBrowserViewModel.pageRangeLabel(start: 501, end: 1_000, total: 3_503))
+        #expect(vm.firstRowNumber == 501)
 
         await vm.handlePressure(.warning)
 
         #expect(vm.window.shownValues.count == 100)
         #expect(vm.window.shownValues.first?.first == "901")
         #expect(vm.paginationLabel == DataBrowserViewModel.pageRangeLabel(start: 901, end: 1_000, total: 3_503))
+        #expect(vm.firstRowNumber == 901)
     }
 
     @Test("A memory notice from a trimmed page does not cover the result of a later load")

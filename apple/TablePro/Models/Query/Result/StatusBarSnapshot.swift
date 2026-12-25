@@ -12,6 +12,9 @@ struct StatusBarSnapshot: Equatable {
     let hasColumns: Bool
     /// Rows held in the loaded page buffer.
     let rowCount: Int
+    /// Rows of the page that came from the server. Kept apart from `rowCount` because a row waiting for Save is in no
+    /// total: counting it gave "1-11 of 10 rows".
+    let fetchedRowCount: Int
     /// Rows the grid is actually showing, which a per-column value filter narrows without re-querying.
     ///
     /// Kept apart from `rowCount` because selection indices are display positions: counting a
@@ -25,6 +28,8 @@ struct StatusBarSnapshot: Equatable {
     /// A query plan is a result set, so it is chosen and pinned from the bar like any other, but it
     /// has no rows and no pages. Without this the bar reports "No rows" under every plan.
     let isQueryPlan: Bool
+    /// No row of the tab is on screen: the table was not loaded, or the plan keeps the view locked.
+    let isContentWithheld: Bool
 
     init(
         tabId: UUID?,
@@ -32,10 +37,12 @@ struct StatusBarSnapshot: Equatable {
         hasRows: Bool,
         hasColumns: Bool,
         rowCount: Int,
+        fetchedRowCount: Int? = nil,
         displayRowCount: Int? = nil,
         isValueFiltered: Bool = false,
         hasTableName: Bool,
         isQueryPlan: Bool = false,
+        isContentWithheld: Bool = false,
         pagination: PaginationState,
         statusMessage: String?,
         paginationCapability: PaginationCapability = .offset
@@ -45,10 +52,12 @@ struct StatusBarSnapshot: Equatable {
         self.hasRows = hasRows
         self.hasColumns = hasColumns
         self.rowCount = rowCount
+        self.fetchedRowCount = fetchedRowCount ?? rowCount
         self.displayRowCount = displayRowCount ?? rowCount
         self.isValueFiltered = isValueFiltered
         self.hasTableName = hasTableName
         self.isQueryPlan = isQueryPlan
+        self.isContentWithheld = isContentWithheld
         self.pagination = pagination
         self.statusMessage = statusMessage
         self.paginationCapability = paginationCapability
@@ -65,6 +74,7 @@ struct StatusBarSnapshot: Equatable {
         displayRowCount: Int? = nil,
         isFetching: Bool = false,
         isQueryPlan: Bool = false,
+        isContentWithheld: Bool = false,
         paginationCapability: PaginationCapability = .offset,
         activeResultStatusMessage: String? = nil
     ) {
@@ -78,10 +88,12 @@ struct StatusBarSnapshot: Equatable {
             hasRows: !(tableRows?.rows.isEmpty ?? true),
             hasColumns: !(tableRows?.columns.isEmpty ?? true),
             rowCount: loaded,
+            fetchedRowCount: tableRows?.fetchedRowCount,
             displayRowCount: displayed,
             isValueFiltered: displayed != loaded,
             hasTableName: tab?.tableContext.tableName != nil,
             isQueryPlan: isQueryPlan,
+            isContentWithheld: isContentWithheld,
             pagination: pagination,
             // A run of several statements leaves each one's message on its own result, not on the tab.
             statusMessage: activeResultStatusMessage ?? tab?.execution.statusMessage,

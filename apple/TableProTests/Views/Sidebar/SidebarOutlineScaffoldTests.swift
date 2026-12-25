@@ -566,7 +566,7 @@ struct SidebarHostingCellViewTests {
         cell.update(rootView: Text("second"))
 
         #expect(cell.hostedView === hosted)
-        #expect(cell.subviews.filter { $0 is NSHostingView<Text> }.count == 1)
+        #expect(cell.subviews.filter { $0 is NSHostingView<SelectionAwareRow<Text>> }.count == 1)
     }
 
     @Test("Both lists inset their content by the same amount")

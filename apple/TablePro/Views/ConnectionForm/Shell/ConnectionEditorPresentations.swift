@@ -7,24 +7,12 @@ import SwiftUI
 import TableProUIModels
 
 // Every sheet and alert the form raises over the editor sheet, each bound to the store state that asks for it. The
-// engine step is the editor sheet's own, not one of these.
+// engine step and a profile are pages of the editor sheet, not one of these.
 struct ConnectionEditorPresentations: ViewModifier {
     @ObservedObject var store: ConnectionEditorStore
 
     func body(content: Content) -> some View {
         content
-            // A move that came while the sheet was open is checked once it closes, saved or not.
-            .sheet(item: $store.sshProfileSheet, onDismiss: { store.clearSecretsReadingAsMissing() }) { sheet in
-                sshProfileEditor(sheet)
-            }
-            .sheet(item: $store.credentialProfileToSave) { profile in
-                CredentialProfileEditorSheet(
-                    existingProfile: profile,
-                    initialPassword: store.draft.credentials.password,
-                    initialDatabaseType: store.draft.type,
-                    onSave: { store.didSaveCredentialProfile($0) }
-                )
-            }
             .sheet(item: $store.pluginDiagnostic) { item in
                 PluginDiagnosticSheet(item: item) {
                     store.pluginDiagnostic = nil
@@ -35,24 +23,11 @@ struct ConnectionEditorPresentations: ViewModifier {
                 store.exportRequest = nil
                 Task { await ConnectionExportFlow.run(request.connections, in: store.window) }
             }
-            .alert(
-                retypeTitle,
-                isPresented: Binding(
-                    // The buttons answer it; SwiftUI may clear the binding before it runs a button's action.
-                    get: { store.pendingRetype != nil },
-                    set: { _ in }
-                ),
-                presenting: store.pendingRetype
-            ) { _ in
-                Button(String(localized: "Change Type")) {
-                    store.confirmPendingRetype()
-                }
-                Button(String(localized: "Cancel"), role: .cancel) {
-                    store.cancelPendingRetype()
-                }
-            } message: { proposal in
-                Text(proposal.dropped.formatted(.list(type: .and)))
-            }
+            .messageAlert(Binding(
+                get: { store.pendingRetype.map(retypeQuestion) },
+                // The answer clears it, Cancel too: either one also settles the draft.
+                set: { _ in }
+            ))
             .errorAlert(Binding(
                 get: {
                     guard Self.alertsSaveError(store.saveError), let error = store.saveError else { return nil }
@@ -94,30 +69,18 @@ struct ConnectionEditorPresentations: ViewModifier {
         }
     }
 
-    private var retypeTitle: String {
-        guard let proposal = store.pendingRetype else { return "" }
-        return String(format: String(localized: "Changing to %@ removes:"), proposal.to.displayName)
-    }
-
-    @ViewBuilder
-    private func sshProfileEditor(_ sheet: ConnectionEditorStore.SSHProfileSheet) -> some View {
-        switch sheet {
-        case .create:
-            SSHProfileEditorView(existingProfile: nil, onSave: { store.didSaveSSHProfile($0) })
-        case .edit(let profile):
-            SSHProfileEditorView(
-                existingProfile: profile,
-                onSave: { store.didSaveSSHProfile($0) },
-                onDelete: { store.didDeleteSSHProfile() }
-            )
-        case .saveCurrent(let profile):
-            SSHProfileEditorView(
-                existingProfile: profile,
-                initialPassword: store.draft.ssh.password,
-                initialKeyPassphrase: store.draft.ssh.keyPassphrase,
-                initialTOTPSecret: store.draft.ssh.totpSecret,
-                onSave: { store.didSaveSSHProfile($0) }
-            )
+    private func retypeQuestion(_ proposal: RetypeProposal) -> MessageAlertRequest {
+        let content = AlertContent(
+            title: String(format: String(localized: "Change to %@?"), proposal.to.displayName),
+            message: String(format: String(localized: "This removes: %@."), proposal.dropped.formatted(.list(type: .and))),
+            kind: .command(String(localized: "Change Type"))
+        )
+        return .answered(content) { [store] result in
+            if result.answer == 0 {
+                store.confirmPendingRetype()
+            } else {
+                store.cancelPendingRetype()
+            }
         }
     }
 }

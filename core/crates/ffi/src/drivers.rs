@@ -48,6 +48,8 @@ pub struct DriverInfo {
     pub supports_client_identity: bool,
     // Whether a connection carries the choice to let its SQL reach files outside the database.
     pub offers_file_access: bool,
+    // Whether a connect is refused until a database is named.
+    pub database_required: bool,
 }
 
 /// Where the certificate can be checked against a name other than the host.
@@ -97,6 +99,8 @@ pub enum EndpointInfo {
     /// gets first.
     File {
         suffixes: Vec<String>,
+        /// Whether a connection's password is the key of an encrypted file.
+        opens_encrypted_files: bool,
     },
 }
 
@@ -127,12 +131,14 @@ impl DriverInfo {
             supports_integrated_auth: capabilities.supports(AuthMode::Kerberos),
             supports_client_identity: capabilities.tls.is_some_and(|tls| tls.client_identity),
             offers_file_access: offers_file_access(driver.id()),
+            database_required: capabilities.database_required,
             endpoint: match &capabilities.endpoint {
                 EndpointKind::Network { default_port } => EndpointInfo::Network {
                     default_port: *default_port,
                 },
                 EndpointKind::File(format) => EndpointInfo::File {
                     suffixes: format.suffixes.iter().map(|suffix| (*suffix).to_owned()).collect(),
+                    opens_encrypted_files: format.opens_encrypted_files,
                 },
             },
         }
@@ -199,6 +205,18 @@ mod tests {
     }
 
     #[test]
+    fn only_mysql_needs_a_database_named_before_it_connects() {
+        let needing: Vec<String> = registry()
+            .iter()
+            .map(|driver| DriverInfo::of(driver.as_ref()))
+            .filter(|info| info.database_required)
+            .map(|info| info.id)
+            .collect();
+
+        assert_eq!(needing, ["mysql"]);
+    }
+
+    #[test]
     fn the_form_gets_each_drivers_tls_and_login_capabilities() {
         for driver in registry().iter() {
             let info = DriverInfo::of(driver.as_ref());
@@ -216,6 +234,19 @@ mod tests {
                 .supported_tls_modes
                 .is_empty()
         );
+    }
+
+    // A pull reads the record's type, and a save the driver, to tell when a password would become a file's key.
+    #[test]
+    fn the_wire_and_the_drivers_agree_on_which_engines_open_a_file() {
+        for driver in registry().iter() {
+            let wire = tablepro_records::schema::wire_type(driver.id());
+            assert_eq!(
+                tablepro_records::schema::opens_a_file(wire),
+                driver.capabilities().is_file_based(),
+                "{wire}"
+            );
+        }
     }
 
     #[test]
@@ -280,6 +311,8 @@ mod tests {
         let sqlite = DriverInfo::of(&tablepro_driver_sqlite::SqliteDriver);
 
         assert_eq!(sqlite.display_name, "SQLite");
-        assert!(matches!(&sqlite.endpoint, EndpointInfo::File { suffixes } if suffixes.iter().any(|s| s == "sqlite")));
+        assert!(
+            matches!(&sqlite.endpoint, EndpointInfo::File { suffixes, .. } if suffixes.iter().any(|s| s == "sqlite"))
+        );
     }
 }

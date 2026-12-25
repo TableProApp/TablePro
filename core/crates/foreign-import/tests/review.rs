@@ -72,6 +72,7 @@ const fn file(suffix: &'static [&'static str]) -> DriverCapabilities {
             suffixes: suffix,
             mime_types: &[],
             empty_file_is_database: true,
+            opens_encrypted_files: false,
         }),
         auth_modes: &[],
         tls: None,

@@ -610,7 +610,7 @@ struct PrincipalSaveRecoveryTests {
             #expect(viewModel.actionError == moved)
 
             await viewModel.loadGrants(for: owner)
-            #expect(viewModel.grantsError == moved)
+            #expect(viewModel.grantsError(for: owner) == moved)
             #expect(!viewModel.changeManager.hasLoadedGrants(for: owner))
         }
     }

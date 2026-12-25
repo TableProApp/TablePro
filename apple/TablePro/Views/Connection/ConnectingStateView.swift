@@ -45,7 +45,8 @@ internal struct ConnectingStateView: View {
     private var card: some View {
         VStack(spacing: 18) {
             ConnectionTypeIcon(type: connection.type, iconName: connection.iconName, pulses: true)
-                .font(.system(size: 40))
+                .font(.largeTitle)
+                .imageScale(.large)
                 .foregroundStyle(.secondary)
                 .frame(height: 44)
 
@@ -93,7 +94,7 @@ internal struct ConnectingStateView: View {
             if observer.isTakingLonger {
                 Text(String(localized: "This is taking longer than usual."))
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: 420)

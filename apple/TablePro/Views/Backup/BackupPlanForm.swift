@@ -14,6 +14,9 @@ internal struct BackupPlanForm: View {
     internal let formats: [NativeDumpDescriptor.ArchiveFormat]
     @Binding internal var formatId: String
     @Binding internal var directory: URL
+    // The database the window is on, the one that can still be backed up when the list cannot be read.
+    internal let currentDatabase: String?
+    internal let onReload: () -> Void
 
     @State private var hostWindow: NSWindow?
 
@@ -41,9 +44,20 @@ internal struct BackupPlanForm: View {
     @ViewBuilder
     private var scopeSection: some View {
         if model.isLoadingDatabases {
-            ProgressView()
-                .controlSize(.small)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            StatePane(.loading(.init(title: String(localized: "Loading databases…"))))
+        } else if let failure = model.loadFailure {
+            StatePane(.failed(.init(
+                title: String(localized: "Couldn't Load the Databases"),
+                message: failure,
+                primary: PaneAction(String(localized: "Try Again"), identifier: "backup-databases-retry") { onReload() },
+                secondary: currentDatabase.map { database in
+                    [PaneAction(
+                        String(format: String(localized: "Use Only \u{201C}%@\u{201D}"), database),
+                        identifier: "backup-databases-use-current"
+                    ) { model.useOnly(database: database) }]
+                } ?? [],
+                messageIdentifier: "backup-databases-error"
+            )))
         } else {
             BackupScopeTreeView(model: model) { database in
                 Task { await model.loadObjects(for: database) }
@@ -60,29 +74,34 @@ internal struct BackupPlanForm: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if formats.count > 1 {
-                Picker(selection: $formatId) {
-                    ForEach(formats) { option in
-                        Text(option.contentDescription).tag(option.id)
+            Form {
+                if formats.count > 1 {
+                    Picker(String(localized: "Format:"), selection: $formatId) {
+                        ForEach(formats) { option in
+                            Text(option.contentDescription).tag(option.id)
+                        }
                     }
-                } label: {
-                    Text("Format")
+                    .pickerStyle(.menu)
                 }
-                .pickerStyle(.menu)
-                .fixedSize()
-            }
-            HStack(spacing: 8) {
-                Text("Save to")
-                Text(directory.path(percentEncoded: false))
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                    .foregroundStyle(.secondary)
-                    .help(directory.path(percentEncoded: false))
-                Spacer()
-                Button(String(localized: "Choose\u{2026}")) {
-                    Task { await chooseDirectory() }
+                LabeledContent(String(localized: "Save to:")) {
+                    HStack(spacing: 8) {
+                        PathControl(
+                            path: directory.path(percentEncoded: false),
+                            accessibilityLabel: String(localized: "Save to"),
+                            accepts: .folders
+                        ) { path in
+                            directory = URL(fileURLWithPath: path, isDirectory: true)
+                        }
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                        .help(directory.path(percentEncoded: false))
+                        .accessibilityIdentifier("backup-directory")
+                        Button(String(localized: "Choose\u{2026}")) {
+                            Task { await chooseDirectory() }
+                        }
+                    }
                 }
             }
+            .formStyle(.columns)
         }
     }
 

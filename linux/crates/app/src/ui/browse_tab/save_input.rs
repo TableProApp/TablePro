@@ -6,6 +6,8 @@ use crate::services::change_tracker::StatementSource;
 #[derive(Debug)]
 pub(crate) enum SaveInput {
     CommitSave,
+    /// Save, then read the columns and the rows again, as a refresh does.
+    SaveAndRefresh,
     /// The window started saving the tab's changes.
     SaveStarted,
     StopSaving,

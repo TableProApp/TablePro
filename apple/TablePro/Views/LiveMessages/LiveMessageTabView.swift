@@ -153,7 +153,7 @@ internal struct LiveMessageTabView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            Text(String(format: String(localized: "%d messages"), controller.shown.count))
+            Text(ItemCountPhrase.messages(controller.shown.count))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -221,6 +221,7 @@ internal struct LiveMessageTabView: View {
                 textColumn(.pattern)
                 textColumn(.payload)
             }
+            .accessibilityLabel(String(localized: "Live Messages"))
             .onCopyCommand { copyProviders() }
         case .topics:
             Table(rows, selection: selection) {
@@ -231,6 +232,7 @@ internal struct LiveMessageTabView: View {
                 textColumn(.key)
                 textColumn(.payload)
             }
+            .accessibilityLabel(String(localized: "Live Messages"))
             .onCopyCommand { copyProviders() }
         case .notifications:
             channelTable
@@ -245,6 +247,7 @@ internal struct LiveMessageTabView: View {
             textColumn(.channel)
             textColumn(.payload)
         }
+        .accessibilityLabel(String(localized: "Live Messages"))
         .onCopyCommand { copyProviders() }
     }
 

@@ -72,3 +72,32 @@ struct ActivityLogFilterTests {
         #expect(shown == ActivityLogEmptyState.none)
     }
 }
+
+@MainActor
+struct ActivityLogCopyTests {
+    @Test("Copy and Copy Details write the same lines, and leave out what the entry does not have")
+    func detailsText() {
+        let id = UUID()
+        let full = IntegrationsActivityLogPane.detailsText(
+            for: AuditEntry(
+                category: .query,
+                connectionId: id,
+                action: "execute_query",
+                outcome: "success",
+                details: "SELECT 1",
+                clientName: "Cursor"
+            ),
+            connectionName: { $0 == id ? "Shop" : nil }
+        )
+        #expect(full.contains(String(format: String(localized: "Action: %@"), "execute_query")))
+        #expect(full.contains(String(format: String(localized: "Client: %@"), "Cursor")))
+        #expect(full.contains(String(format: String(localized: "Connection: %@"), "Shop")))
+        #expect(full.contains(String(format: String(localized: "Details: %@"), "SELECT 1")))
+
+        let bare = IntegrationsActivityLogPane.detailsText(
+            for: AuditEntry(category: .query, action: "list_tables", outcome: "success"),
+            connectionName: { _ in nil }
+        )
+        #expect(bare.components(separatedBy: "\n").count == 4)
+    }
+}

@@ -34,6 +34,13 @@ internal enum ObjectCopyStep: Hashable {
     case finished
 }
 
+// What the sheet offers to copy. The table transfer runs the last one: it writes rows between any two engines, into
+// tables that exist.
+internal enum ObjectCopyChoice: Hashable, Sendable {
+    case objects(ObjectCopyContent)
+    case rowsIntoExistingTables
+}
+
 // Whether the destination's create-database options have arrived. A failure is kept as a failure:
 // the request that follows needs the values, so "not loaded yet" and "cannot be loaded" are both
 // reasons to hold Continue rather than to send an empty request.
@@ -67,6 +74,7 @@ internal final class ObjectCopySession: ObservableObject {
     @Published internal var createDatabaseForm: CreateDatabaseFormSpec?
     @Published internal var createDatabaseFormState: ObjectCopyFormState = .loading
     @Published internal var content: ObjectCopyContent = .structureAndData
+    @Published internal private(set) var copiesRowsOnly: Bool
     @Published internal var existingPolicy: ObjectCopyExistingPolicy = .skip
     @Published internal var emptiesExistingTables = false
     // Source column to target column per table the copy adds rows to, set from the review step.
@@ -111,12 +119,19 @@ internal final class ObjectCopySession: ObservableObject {
         self.source = source
         self.sourceConnection = sourceConnection
         self.preselection = preselection
+        let speaksSQL = mode == .duplicateDatabase || ObjectCopyEligibility.supportsCopying(
+            editorLanguage: PluginManager.shared.editorLanguage(for: source.databaseType)
+        )
+        copiesObjects = speaksSQL
+        copiesRowsOnly = !speaksSQL
         if mode == .duplicateDatabase {
             self.newDatabaseName = Self.suggestedCopyName(for: source.databaseLabel)
         }
     }
 
     private let preselection: ObjectCopyPreselection
+    // Whether the source speaks the SQL a copy of objects writes.
+    internal let copiesObjects: Bool
 
     // MARK: - Naming
 
@@ -132,6 +147,26 @@ internal final class ObjectCopySession: ObservableObject {
         switch mode {
         case .copyTo: return String(localized: "Copy To")
         case .duplicateDatabase: return String(localized: "Duplicate Database")
+        }
+    }
+
+    internal var choices: [ObjectCopyChoice] {
+        let objects = copiesObjects ? ObjectCopyContent.allCases.map { ObjectCopyChoice.objects($0) } : []
+        return mode == .copyTo ? objects + [.rowsIntoExistingTables] : objects
+    }
+
+    internal var choice: ObjectCopyChoice {
+        get { copiesRowsOnly ? .rowsIntoExistingTables : .objects(content) }
+        set {
+            guard choices.contains(newValue) else { return }
+            errorMessage = nil
+            switch newValue {
+            case .objects(let content):
+                copiesRowsOnly = false
+                self.content = content
+            case .rowsIntoExistingTables:
+                copiesRowsOnly = true
+            }
         }
     }
 
@@ -330,6 +365,7 @@ internal final class ObjectCopySession: ObservableObject {
     // MARK: - Catalog
 
     internal func loadObjects(catalog: ObjectCopyCatalog = ObjectCopyCatalog()) async {
+        guard copiesObjects else { return }
         isLoadingObjects = true
         catalogError = nil
         defer { isLoadingObjects = false }
@@ -449,23 +485,21 @@ internal final class ObjectCopySession: ObservableObject {
         )
     }
 
-    // The row copy writes into existing tables between any two engines, so a pair the object copy refuses gets it instead.
-    internal var rowCopyRoute: ObjectCopyRowRoute? {
-        guard mode == .copyTo, let target,
+    // The transfer writes between any two engines, so a pair the object copy refuses is pointed at it.
+    internal var suggestsRowsOnly: Bool {
+        guard mode == .copyTo, !copiesRowsOnly, let target,
               ObjectCopyEligibility.targetRefusal(target) == nil,
-              ObjectCopyEligibility.sameObjectRefusal(source: source, target: target) == nil,
-              engineRefusal(to: target) != nil else { return nil }
-        let tables = selectedObjects.filter(\.kind.carriesRows)
-        guard !tables.isEmpty else { return nil }
-        // By bytes: a server keeps apart two spellings of a schema String equates.
-        let schemas = Set(tables.map { ($0.schema ?? source.scope.schema).map { CatalogName($0) } })
-        guard schemas.count == 1 else { return .spansSchemas }
-        return .available(TableTransferLaunch(
-            tables: Set(tables.map { CatalogName($0.name) }),
-            schema: schemas.first.flatMap { $0?.text },
-            sourceDatabase: source.scope.database,
-            destination: target.scope
-        ))
+              ObjectCopyEligibility.sameObjectRefusal(source: source, target: target) == nil else { return false }
+        return engineRefusal(to: target) != nil
+    }
+
+    // Nil until rows only is chosen. The tables ticked for the object copy stay ticked, and before its list has loaded,
+    // or for an engine it cannot list, the ones the sheet was opened on do.
+    internal var tableTransfer: TableTransferInput? {
+        guard copiesRowsOnly else { return nil }
+        var seed = selectedObjects
+        if availableObjects.isEmpty, case .objects(let objects) = preselection { seed = objects }
+        return TableTransferInput(seed: seed.filter(\.kind.carriesRows), target: target)
     }
 
     // MARK: - Review

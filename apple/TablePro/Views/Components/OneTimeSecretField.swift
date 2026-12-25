@@ -27,6 +27,7 @@ struct OneTimeSecretField: View {
                 isRevealed.toggle()
             } label: {
                 Image(systemName: isRevealed ? "eye.slash" : "eye")
+                    .iconControlArea()
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(isRevealed ? labels.hide : labels.reveal)

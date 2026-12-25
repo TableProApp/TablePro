@@ -63,15 +63,6 @@ extension MainWindowToolbar {
             )
             group.isNavigational = true
             return group
-        case Self.previewSQL:
-            return menuOnlyItem(
-                id: itemIdentifier,
-                label: String(localized: "Preview"),
-                symbol: "eye",
-                action: #selector(performPreviewSQL(_:)),
-                shortcut: .previewSQL,
-                description: previewDescription
-            )
         case Self.results:
             let item = menuOnlyItem(
                 id: itemIdentifier,
@@ -91,6 +82,21 @@ extension MainWindowToolbar {
                 show: String(localized: "Show the results"),
                 hide: String(localized: "Hide the results")
             ) { [weak self] in self?.coordinator?.commandActions?.isResultsVisible == true }
+            return item
+        case Self.assistant:
+            let item = menuOnlyItem(
+                id: itemIdentifier,
+                label: String(localized: "Assistant"),
+                symbol: "sparkles",
+                action: #selector(performToggleAssistant(_:)),
+                shortcut: .toggleAssistant,
+                description: String(localized: "Show the assistant")
+            )
+            (item as? StatefulToolbarItem)?.toolTipProvider = showHideToolTip(
+                shortcut: .toggleAssistant,
+                show: String(localized: "Show the assistant"),
+                hide: String(localized: "Hide the assistant")
+            ) { [weak self] in self?.host?.isAssistantVisible == true }
             return item
         case Self.filter:
             let item = menuOnlyItem(

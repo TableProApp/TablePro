@@ -85,6 +85,7 @@ extension MainSplitViewController {
 
     // Declared for the menu item; the focused data grid implements the same selector closer to the first responder.
     @objc func previewFKReference(_ sender: Any?) {}
+    @objc func goToReferencedRow(_ sender: Any?) {}
 
     @objc func openValueEditor(_ sender: Any?) {}
 

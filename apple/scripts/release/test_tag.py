@@ -15,11 +15,10 @@ echo "gh $*" >> "$STUB_STATE/calls"
 case "$1 $2" in
     "run list")
         case "$*" in
-            *--workflow\ ci.yml*) echo "${CI_RUN:-}" ;;
             *--workflow\ release.yml*) echo "${RELEASE_RUN:-}" ;;
         esac
         ;;
-    "run watch") [ "$3" != "${RED_RUN:-}" ] ;;
+    "run watch") ;;
     *) echo "stub gh: unexpected $*" >&2; exit 99 ;;
 esac
 """,
@@ -74,7 +73,6 @@ class TagTests(unittest.TestCase):
             "GIT_AUTHOR_EMAIL": "fixture@example.com",
             "GIT_COMMITTER_NAME": "Fixture",
             "GIT_COMMITTER_EMAIL": "fixture@example.com",
-            "CI_RUN": "11",
             "RELEASE_RUN": "22",
         }
         self.git("init", "--quiet", "--bare", str(self.origin), cwd=root)
@@ -106,13 +104,10 @@ class TagTests(unittest.TestCase):
     def pushed_tags(self):
         return self.git("--git-dir", str(self.origin), "tag", "--list")
 
-    def test_a_green_run_and_check_push_a_signed_tag_and_watch_its_release(self):
+    def test_a_passed_check_pushes_a_signed_tag_and_watch_its_release(self):
         result = self.tag()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), [
-            f"gh run list --workflow ci.yml --branch release/0.82 --event push --commit {self.sha} --limit 1 "
-            "--json databaseId --jq .[0].databaseId // empty",
-            "gh run watch 11 --exit-status --interval 30",
             "check v0.82.1",
             "gh run list --workflow release.yml --branch v0.82.1 --event push --limit 1 "
             "--json databaseId --jq .[0].databaseId // empty",
@@ -122,14 +117,6 @@ class TagTests(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "v0.82.1^{commit}"), self.sha)
         self.assertIn("-----BEGIN PGP SIGNATURE-----", self.git("cat-file", "tag", "v0.82.1"))
 
-    def test_a_red_ci_run_tags_nothing(self):
-        result = self.tag(RED_RUN="11")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn(f"the CI push run on {self.sha} did not pass", result.stderr)
-        self.assertNotIn("check v0.82.1", self.calls())
-        self.assertEqual(self.local_tags(), "")
-        self.assertEqual(self.pushed_tags(), "")
-
     def test_a_failed_check_deletes_the_tag_and_pushes_nothing(self):
         result = self.tag(CHECK_EXIT="1")
         self.assertEqual(result.returncode, 1)
@@ -138,12 +125,12 @@ class TagTests(unittest.TestCase):
         self.assertEqual(self.local_tags(), "")
         self.assertEqual(self.pushed_tags(), "")
 
-    def test_a_missing_ci_run_is_waited_for_then_refused(self):
-        result = self.tag(CI_RUN="")
+    def test_a_release_run_that_never_starts_is_waited_for_then_reported(self):
+        result = self.tag(RELEASE_RUN="")
         self.assertEqual(result.returncode, 1)
-        self.assertIn(f"no CI push run on release/0.82 at {self.sha}", result.stderr)
+        self.assertIn("its Release run has not started", result.stderr)
         self.assertEqual(self.calls().count("sleep 10"), 6)
-        self.assertEqual(self.local_tags(), "")
+        self.assertEqual(self.pushed_tags(), "v0.82.1")
 
     def test_a_missing_argument_prints_the_usage(self):
         result = subprocess.run(["bash", str(SCRIPT), "v0.82.1"], cwd=self.repo, env=self.env,

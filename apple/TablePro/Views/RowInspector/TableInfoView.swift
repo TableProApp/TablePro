@@ -42,10 +42,13 @@ internal struct TableInfoSections: View {
                 }
             }
 
-            section(String(localized: "Size")) {
-                row(String(localized: "Data"), TableMetadata.formatSize(metadata.dataSize))
-                row(String(localized: "Indexes"), TableMetadata.formatSize(metadata.indexSize))
-                row(String(localized: "Total"), TableMetadata.formatSize(metadata.totalSize))
+            let sizes = metadata.reportedSizes
+            if !sizes.isEmpty {
+                section(String(localized: "Size")) {
+                    ForEach(sizes, id: \.label) { size in
+                        row(size.label, size.value)
+                    }
+                }
             }
 
             if metadata.rowCount != nil || metadata.avgRowLength != nil {

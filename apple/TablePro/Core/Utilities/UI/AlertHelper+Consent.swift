@@ -39,6 +39,29 @@ extension AlertHelper {
         return result(of: alert, kind: kind, response: response).answer == 0 ? .approved : .declined
     }
 
+    // Everything one connect asks for, with one answer. Only Allow and Connect approves: Escape, closing the sheet and
+    // running out of time approve nothing. Each item gets the time its own alert would, so four are not read in one's.
+    static func runConnectConsent(_ request: ConnectConsentRequest) async -> ConsentAnswer {
+        let gate = ModalDecisionGate<ConsentAnswer>(cancellationOutcome: .success(.declined))
+        let limit = consentAnswerWindow * Double(request.kinds.count)
+        let withdrawal = Task {
+            try? await Task.sleep(for: .seconds(limit))
+            guard !Task.isCancelled else { return }
+            gate.deliver(.success(.unanswered))
+        }
+        defer { withdrawal.cancel() }
+        let answer = try? await runHostedDecision(
+            title: ConnectConsentPrompt.title(for: request),
+            fittingWidth: ConnectConsentSheet.width,
+            gate: gate,
+            window: nil,
+            rootView: ConnectConsentSheet(request: request) { allowed in
+                gate.deliver(.success(allowed ? .approved : .declined))
+            }
+        )
+        return answer ?? .declined
+    }
+
     // `informativeText` neither scrolls nor reveals invisible characters, so line breaks or a bidi override could hide
     // part of the code being approved.
     static func codeAccessory(_ sections: [ConsentCode], for alert: NSAlert) -> NSView {
@@ -81,7 +104,8 @@ extension AlertHelper {
         return await response(to: alert, in: window)
     }
 
-    private static func withdraw(_ alert: NSAlert) {
+    // Ends an alert whose question no longer stands. Its completion still runs, with a response no button gives.
+    static func withdraw(_ alert: NSAlert) {
         if let parent = alert.window.sheetParent {
             parent.endSheet(alert.window, returnCode: .abort)
             return

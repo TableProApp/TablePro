@@ -71,6 +71,7 @@ internal struct FavoritesOutlineView<Row: View>: NSViewRepresentable {
         outlineView.dataSource = context.coordinator
         outlineView.delegate = context.coordinator
         outlineView.target = context.coordinator
+        outlineView.setAccessibilityLabel(String(localized: "Saved Queries"))
         outlineView.doubleAction = #selector(FavoritesOutlineCoordinator<Row>.handleDoubleClick)
         outlineView.favoritesCoordinator = context.coordinator
 
@@ -141,4 +142,6 @@ internal protocol FavoritesOutlineKeyHandling: AnyObject {
     func performPrimaryAction()
     func performDelete()
     func performMenuCommand(_ command: FavoritesMenuCommand)
+    // The selected row's commands, for the sidebar's Actions button.
+    func fillActionsMenu(_ menu: NSMenu)
 }

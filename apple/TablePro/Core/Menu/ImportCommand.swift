@@ -17,7 +17,7 @@ enum ImportCommand: Int, CaseIterable, Sendable {
         switch self {
         case .connectionsFile: String(localized: "Import Connections…")
         case .url: String(localized: "Import from URL…")
-        case .otherApp: String(localized: "Import from Other App…")
+        case .otherApp: String(localized: "Import from Another App…")
         case .aws: String(localized: "Import from AWS…")
         case .projectFolder: String(localized: "Open Project Folder…")
         }

@@ -91,7 +91,7 @@ mod tests {
         );
         assert_eq!(
             resolve_window_title(Some(&tab("orders")), "Shop", "PostgreSQL", SafeModeLevel::Alert).subtitle,
-            "Shop · Confirm Writes"
+            "Shop · Ask First"
         );
     }
 }

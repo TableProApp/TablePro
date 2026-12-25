@@ -73,13 +73,26 @@ struct DocumentEditorPresentation: Equatable {
         phase == .saving
     }
 
-    /// Why there is no editor, in place of one.
-    var message: String? {
+    /// Why there is no editor, in place of one. A document that is gone has nothing to try again.
+    func paneState(tryAgain: @escaping @MainActor () -> Void) -> PaneState? {
         switch phase {
         case .loadFailed(let reason):
-            return reason
+            return .failed(PaneState.Failure(
+                title: String(localized: "Couldn't Read the Document"),
+                message: reason,
+                primary: PaneAction(
+                    String(localized: "Try Again"),
+                    identifier: "document-editor-retry",
+                    perform: tryAgain
+                ),
+                messageIdentifier: "document-editor-message"
+            ))
         case .missing:
-            return String(localized: "This document no longer exists. It was deleted after the grid loaded.")
+            return .failed(PaneState.Failure(
+                title: String(localized: "Document Not Found"),
+                message: String(localized: "This document no longer exists. It was deleted after the grid loaded."),
+                messageIdentifier: "document-editor-message"
+            ))
         case .loading, .editing, .saving:
             return nil
         }

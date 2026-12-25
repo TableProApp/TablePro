@@ -95,31 +95,11 @@ struct MainContentView: View {
             }, content: { sheet in
                 sheetContent(for: sheet)
             })
-            .confirmationDialog(
-                coordinator.containerDropRequest?.title ?? "",
-                isPresented: dropConfirmationBinding,
-                titleVisibility: .visible,
-                presenting: coordinator.containerDropRequest
-            ) { request in
-                Button(request.confirmButtonTitle, role: .destructive) {
+            .messageAlert($coordinator.containerDropRequest) { [coordinator] request in
+                .command(request.title, message: request.message, verb: request.confirmButtonTitle, id: request.id) {
                     coordinator.stageContainerDrop(request)
-                    coordinator.containerDropRequest = nil
                 }
-                Button(String(localized: "Cancel"), role: .cancel) {
-                    coordinator.containerDropRequest = nil
-                }
-            } message: { request in
-                Text(request.message)
             }
-    }
-
-    private var dropConfirmationBinding: Binding<Bool> {
-        Binding(
-            get: { coordinator.containerDropRequest != nil },
-            set: { newValue in
-                if !newValue { coordinator.containerDropRequest = nil }
-            }
-        )
     }
 
     // MARK: - Sheet Content
@@ -144,31 +124,8 @@ struct MainContentView: View {
 
     // Its own function: sheetContent(for:) switches over every sheet and is already at the function length limit.
     @ViewBuilder
-    func transferSheet(launch: TableTransferLaunch, dismiss: Binding<Bool>) -> some View {
-        TableTransferSheet(
-            isPresented: dismiss,
-            sourceConnection: transferSource(launch),
-            launch: launch,
-            sheetWork: coordinator.sheetWork
-        )
-    }
-
-    // The object copy may have read another database than the one this window browses.
-    private func transferSource(_ launch: TableTransferLaunch) -> DatabaseConnection {
-        var source = connectionWithCurrentDatabase
-        if let database = launch.sourceDatabase, !database.isEmpty { source.database = database }
-        return source
-    }
-
-    // Copy Rows Instead closes this sheet first: one sheet at a time.
-    @ViewBuilder
     func copyObjectsSheet(launch: ObjectCopyLaunchRequest) -> some View {
-        CopyObjectsSheet(launch: launch, connection: connection) { transfer in
-            coordinator.afterSheetDismissal = { [weak coordinator] in
-                coordinator?.openTableTransferSheet(transfer)
-            }
-            coordinator.activeSheet = nil
-        }
+        CopyObjectsSheet(launch: launch, connection: connection, sheetWork: coordinator.sheetWork)
     }
 
     // Live: each edit reaches the grid behind the sheet. A rule left without a value is dropped when the sheet closes.
@@ -271,31 +228,11 @@ struct MainContentView: View {
             sheet.content
                 .onDisappear { sheet.dismissed() }
         case .exportDialog, .exportQueryResults, .exportDataSource, .importDialog, .rowImport, .rowImportBatch,
-             .transferTables, .backupDatabase, .restoreDatabase:
+             .backupDatabase, .restoreDatabase:
             transferSheetContent(for: sheet, dismiss: dismissBinding)
-        case .maintenance(let operation, let tableName, let database, let schema):
-            MaintenanceSheet(
-                operation: operation,
-                tableName: tableName,
-                databaseName: database ?? coordinator.browseDatabaseName,
-                databaseType: connection.type,
-                preview: { options in
-                    coordinator.maintenancePreview(
-                        operation: operation,
-                        tableName: tableName,
-                        schema: schema,
-                        options: options
-                    )
-                },
-                perform: { options in
-                    await coordinator.runMaintenance(
-                        operation: operation,
-                        tableName: tableName,
-                        options: options,
-                        database: database,
-                        schema: schema
-                    )
-                }
+        case .maintenance(let operation, let tableName, let database, let schema, let isTemporary):
+            maintenanceSheet(
+                operation, tableName: tableName, database: database, schema: schema, isTemporary: isTemporary
             )
         case .sqlPreview:
             sqlPreviewSheet(dismiss: dismissBinding)
@@ -334,14 +271,59 @@ struct MainContentView: View {
         }
     }
 
-    // A structure session's preview offers its Save; a grid preview only shows what Save would write.
-    private func sqlPreviewSheet(dismiss: Binding<Bool>) -> SQLReviewSheet {
-        SQLReviewSheet(
-            isPresented: dismiss,
-            statements: coordinator.toolbarState.previewStatements,
-            databaseType: coordinator.toolbarState.databaseType,
-            primaryAction: sqlPreviewPrimaryAction
+    private func maintenanceSheet(
+        _ operation: PluginMaintenanceOperation,
+        tableName: String?,
+        database: String?,
+        schema: String?,
+        isTemporary: Bool
+    ) -> some View {
+        MaintenanceSheet(
+            operation: operation,
+            tableName: tableName,
+            databaseName: database ?? coordinator.browseDatabaseName,
+            databaseType: connection.type,
+            preview: { options in
+                coordinator.maintenancePreview(
+                    operation: operation,
+                    tableName: tableName,
+                    schema: schema,
+                    options: options
+                )
+            },
+            perform: { options in
+                await coordinator.runMaintenance(
+                    operation: operation,
+                    tableName: tableName,
+                    options: options,
+                    database: database,
+                    schema: schema,
+                    isTemporary: isTemporary
+                )
+            },
+            beginJob: { run, stop in
+                SheetJob(
+                    .maintenance,
+                    subject: run.title,
+                    connectionName: connection.name,
+                    connectionIds: [connection.id],
+                    scope: coordinator.sheetWork,
+                    stop: stop
+                )
+            },
+            continueInBackground: { run in
+                MaintenanceRuns.shared.continueInBackground(
+                    run,
+                    connectionId: connection.id,
+                    connectionName: connection.name,
+                    databaseName: database ?? coordinator.browseDatabaseName
+                )
+            }
         )
+    }
+
+    private func sqlPreviewSheet(dismiss: Binding<Bool>) -> SQLReviewSheet {
+        .changeReview(isPresented: dismiss, state: coordinator.toolbarState, save: sqlPreviewPrimaryAction)
     }
 
     // The sheet saves what it shows: the staged structure, or else the grid's edits and the sidebar's table operations.

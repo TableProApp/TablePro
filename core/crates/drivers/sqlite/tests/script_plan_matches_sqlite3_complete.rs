@@ -2,6 +2,8 @@ use std::ffi::CString;
 
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
+// Links the SQLite the case calls.
+use tablepro_driver_sqlite as _;
 
 const CORPUS: &[&str] = &[
     "SELECT 1; SELECT 'a;b'; -- trailing\nSELECT \"c;d\" /* ; */;",

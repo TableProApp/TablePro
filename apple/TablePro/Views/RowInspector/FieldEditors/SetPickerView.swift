@@ -50,9 +50,10 @@ internal struct SetPickerView: View {
         .disabled(context.isReadOnly)
         .popover(isPresented: $isSetPopoverPresented) {
             SetPopoverContentView(
+                heading: PopoverEditorHeading(column: context.columnName, detail: context.columnType.serverName),
                 allowedValues: values,
-                initialSelections: Self.selections(from: context.valueState.editableText, allowed: values),
-                onCommit: { context.value.wrappedValue = $0 ?? "" },
+                value: context.valueState.editableText,
+                onCommit: { context.value.wrappedValue = $0 },
                 onDismiss: { isSetPopoverPresented = false }
             )
         }
@@ -64,12 +65,5 @@ internal struct SetPickerView: View {
         if let placeholder = context.valueState.placeholder { return placeholder }
         let text = context.valueState.editableText
         return text.isEmpty ? String(localized: "No selection") : text
-    }
-
-    private static func selections(from value: String, allowed: [String]) -> [String: Bool] {
-        let selected = Set(value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
-        return allowed.reduce(into: [:]) { result, candidate in
-            result[candidate] = selected.contains(candidate)
-        }
     }
 }

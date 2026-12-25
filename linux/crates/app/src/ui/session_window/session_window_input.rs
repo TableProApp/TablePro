@@ -4,7 +4,6 @@ use libadwaita as adw;
 use tablepro_core::SafeModeLevel;
 use tablepro_core::connection_url::ConnectionUrl;
 use tablepro_core::credentials::SecretKind;
-use tablepro_core::ddl::DropDatabaseOptions;
 use tablepro_session::SessionKey;
 use tablepro_storage::{
     ConnectionColor, ConnectionGroupName, ConnectionProjectName, ConnectionTag, ConnectionTagName, SavedConnection,
@@ -21,7 +20,7 @@ use super::session_window_command::SessionWindowCommand;
 use crate::services::connection_deletion::DeletionOptions;
 use crate::ui::connect_dialog::ConnectSubmission;
 use crate::ui::workspace::DatabaseDrop;
-use crate::workspace::{CloseReason, CompletedWork};
+use crate::workspace::{CatalogRun, CloseReason, CompletedWork, PendingContainerDrop};
 
 #[derive(Debug)]
 pub(crate) enum SessionWindowInput {
@@ -53,12 +52,12 @@ pub(crate) enum SessionWindowInput {
     /// The connect dialog's Connect: connect, then save the entry.
     ConnectFromDialog(Box<ConnectSubmission>),
     DialogClosed,
-    /// The connecting page's Cancel, which stops every connect, or the
+    /// The connecting page's Stop, which stops every connect, or the
     /// failed page's Choose Connection.
     CancelConnect,
     /// Stop the connect running for the key.
     StopConnecting(SessionKey),
-    /// The failed page's Retry: connect again from where the failed
+    /// The failed page's Try Again: connect again from where the failed
     /// connect came from, reading the keyring again.
     RetryConnect,
     /// The failed page's Enter Password: connect again, asking for this
@@ -78,6 +77,9 @@ pub(crate) enum SessionWindowInput {
     ForgetConnectFailure(SessionKey),
     /// Open the connect dialog on a saved connection to change it.
     EditSavedConnection(Uuid),
+    /// The assistant is off for the session's connection: open the
+    /// connect dialog at the setting that says so.
+    EditAssistantSetting(SessionKey),
     /// The connect dialog saved its changes to a saved connection.
     ConnectionSaved(Uuid),
     /// Close the session in front through its prompts.
@@ -101,7 +103,9 @@ pub(crate) enum SessionWindowInput {
     /// to no other (0034).
     ReleaseDatabase {
         target: DatabaseDrop,
-        options: DropDatabaseOptions,
+        container: PendingContainerDrop,
+        /// The save that runs the drop, which ends when it is let go of.
+        run: Box<CatalogRun>,
     },
     /// The drop the window let go of a database for ran or failed, so the
     /// database may open again.
@@ -153,7 +157,7 @@ pub(crate) enum SessionWindowInput {
     ReopenApproved(Uuid),
     /// Close the current tab, or the window when it shows no tab.
     CloseCurrent,
-    /// The health banner's Retry: ask the session to reconnect now.
+    /// The health banner's Try Again: ask the session to reconnect now.
     Reconnect,
     /// A statement failed because the connection in front keeps SQL from files outside its database: ask to allow
     /// it, save that and connect again.
@@ -193,7 +197,7 @@ pub(crate) enum SessionWindowInput {
     LoadConnections,
     ResetConnectionList,
     /// The keyring kept a deleted connection's secrets, so the entry
-    /// was kept too. The toast's Retry runs the same delete again.
+    /// was kept too. The toast's Try Again runs the same delete again.
     SecretDeleteFailed(Uuid, DeletionOptions),
     /// Ask whether to delete a saved connection.
     DeleteConnection(Uuid),

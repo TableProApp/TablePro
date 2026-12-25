@@ -44,6 +44,24 @@ internal extension StructureDiffEngine {
         return changes
     }
 
+    // Two formulas are alike only when both were read, and a read-only login on SQL Server reads none.
+    func unreadExpressionNotes(source: TableStructureSnapshot, target: TableStructureSnapshot) -> [String] {
+        let targetByKey = Dictionary(
+            target.columns.map { (options.matchKey($0.name), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return source.columns.compactMap { column in
+            guard let existing = targetByKey[options.matchKey(column.name)],
+                  column.isComputed, existing.isComputed,
+                  column.hasUnreadExpression || existing.hasUnreadExpression
+            else { return nil }
+            return String(
+                format: String(localized: "The expression of computed column %@ could not be read, so it was not compared."),
+                column.name
+            )
+        }
+    }
+
     func primaryKeyChanges(
         source: TableStructureSnapshot,
         target: TableStructureSnapshot
@@ -196,7 +214,8 @@ private extension StructureDiffEngine {
             options.normalizedText(comparableDefault(column)) ?? "",
             options.normalizedText(column.onUpdate) ?? "",
             options.normalizedText(strippedExtra(column.extra)) ?? "",
-            options.normalizedText(column.generationExpression) ?? "",
+            column.hasUnreadExpression || other.hasUnreadExpression
+                ? "" : options.normalizedText(column.generationExpression) ?? "",
             column.generationKind?.rawValue ?? ""
         ]
         if !options.ignoreCollationAndCharset {

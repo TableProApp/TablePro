@@ -92,9 +92,12 @@ extension MainSplitViewController: TrailingPaneProxy {
         defer { syncInspectorVisibility() }
         guard let selected else {
             inspectorPaneHost.show(nil)
+            trailingPaneBar.show(nil)
             return
         }
-        inspectorPaneHost.show(selected.panes.trailingPane(for: resolvedTrailingSurface(for: selected)))
+        let surface = resolvedTrailingSurface(for: selected)
+        inspectorPaneHost.show(selected.panes.trailingPane(for: surface))
+        trailingPaneBar.show(selected.panes.trailingHeader(for: surface))
     }
 
     private func reveal(_ surface: TrailingPaneSurface) {

@@ -39,27 +39,30 @@ public sealed partial class MainWindow
         ShowForm(connection);
     }
 
-    public void Connect(SavedConnection connection)
+    public void Connect(SavedConnection connection) => Connect(connection, typed: null);
+
+    // Typed: what the form that saved the connection held.
+    private void Connect(SavedConnection connection, ConnectionSecrets? typed)
     {
         ArgumentNullException.ThrowIfNull(connection);
         if (!IsPrimary)
         {
             _primary.Activate();
-            _primary.Connect(connection);
+            _primary.Connect(connection, typed);
             return;
         }
 
-        ConnectSaved(connection);
+        ConnectSaved(connection, typed);
     }
 
-    private OpenConnection ConnectSaved(SavedConnection connection)
+    private OpenConnection ConnectSaved(SavedConnection connection, ConnectionSecrets? typed = null)
     {
         var open = Open(new SessionConnection
         {
             ConnectionId = connection.Id,
             Name = connection.Name,
             EngineId = connection.EngineId,
-        });
+        }, typed);
         open.Mark(connection.EngineId, connection.Color);
         open.SetAiPolicy(connection.AiPolicy ?? AiPolicy.Ask);
         // The tags come from the library's snapshot, which names each one.
@@ -127,13 +130,18 @@ public sealed partial class MainWindow
     }
 
     // The person opened it, so its connect may ask before a team row uses this computer's credentials.
-    private OpenConnection Open(SessionConnection origin)
+    private OpenConnection Open(SessionConnection origin, ConnectionSecrets? typed = null)
     {
         var open = _open.FirstOrDefault(item => item.IsSame(origin));
         if (open is null)
         {
             open = Add(origin);
             open.ConnectWhenShownByPerson();
+        }
+
+        if (typed is not null)
+        {
+            open.ConnectNextWith(typed);
         }
 
         Select(open);
@@ -326,9 +334,14 @@ public sealed partial class MainWindow
         ShowName(open);
         TitleBarTabs.Visibility = Visibility.Visible;
         TitleBarPlain.Visibility = Visibility.Collapsed;
-        TitleBarConnectionName.Text = open.Title;
         open.View.UpdateTearOut();
         open.View.RestoreSelectedTab();
+        // With no tab of its own to select, the tab of the connection left would look chosen and not answer a click.
+        if (TitleBarTabs.SelectedItem is TabViewItem other && !ReferenceEquals(TabManager.HolderOf(other), open.View))
+        {
+            TitleBarTabs.SelectedItem = null;
+        }
+
         if (open.State == ConnectionState.NotConnected)
         {
             _ = open.ConnectAsync();

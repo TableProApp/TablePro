@@ -16,7 +16,7 @@ impl ResultLimitBanner {
         // The title holds the locale's digit grouping, which is not
         // markup.
         banner.set_use_markup(false);
-        banner.set_button_label(Some(&gettext("Export All…")));
+        banner.set_button_label(Some(&gettext("_Export All…")));
         match summary.limit_title() {
             Some(title) => {
                 banner.set_title(&title);

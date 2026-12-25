@@ -35,5 +35,6 @@ internal struct ImportPreviewList: View {
             }
         }
         .listStyle(.inset)
+        .accessibilityLabel(String(localized: "Connections"))
     }
 }

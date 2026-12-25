@@ -13,7 +13,7 @@ import SwiftUI
 
 internal struct CompareResultsView: View {
     @ObservedObject internal var session: CompareSyncSession
-    internal let onCompare: () -> Void
+    internal let actions: CompareResultsActions
 
     @State private var sortOrder = [KeyPathComparator(\CompareResultRow.objectName)]
 
@@ -21,7 +21,7 @@ internal struct CompareResultsView: View {
 
     internal var body: some View {
         VStack(spacing: 0) {
-            CompareMessageBanner(session: session)
+            CompareMessageBanner(session: session, actions: actions)
             filterBar
             Divider()
             content
@@ -120,6 +120,7 @@ internal struct CompareResultsView: View {
                     }
                 }
             }
+            .accessibilityLabel(String(localized: "Objects"))
             .contextMenu(forSelectionType: CompareResultRow.ID.self) { selection in
                 inclusionCommands(for: selection, groups: selectableGroups)
             }
@@ -136,6 +137,7 @@ internal struct CompareResultsView: View {
                     SwiftUI.TableRow(row)
                 }
             }
+            .accessibilityLabel(String(localized: "Objects"))
             .contextMenu(forSelectionType: CompareResultRow.ID.self) { selection in
                 inclusionCommands(for: selection, groups: selectableGroups)
             }
@@ -178,14 +180,14 @@ internal struct CompareResultsView: View {
     @ViewBuilder
     private func inclusionCommands(for selection: Set<String>, groups: [CompareResultGroup]) -> some View {
         let ids = CompareResultGrouping.objectIds(in: selection, groups: groups)
-        Button("Include") {
-            session.setIncluded(true, forIds: ids)
+        if !ids.isEmpty {
+            Button("Include") {
+                session.setIncluded(true, forIds: ids)
+            }
+            Button("Exclude") {
+                session.setIncluded(false, forIds: ids)
+            }
         }
-        .disabled(ids.isEmpty)
-        Button("Exclude") {
-            session.setIncluded(false, forIds: ids)
-        }
-        .disabled(ids.isEmpty)
     }
 
     // MARK: - Cells
@@ -224,8 +226,8 @@ internal struct CompareResultsView: View {
                     .lineLimit(1)
             } icon: {
                 Image(systemName: symbolName(for: result))
+                    .selectionAwareTint(tint(for: result))
             }
-            .selectionAwareTint(tint(for: result))
         }
     }
 
@@ -281,7 +283,7 @@ internal struct CompareResultsView: View {
         } description: {
             Text(noReportDescription)
         } actions: {
-            Button("Compare", action: onCompare)
+            Button("Compare", action: actions.compare)
                 .disabled(!session.canCompare)
                 .accessibilityIdentifier("compare.results.compare")
         }
@@ -306,7 +308,10 @@ internal struct CompareResultsView: View {
             UnavailableStateView {
                 Label("Nothing to Show", systemImage: "line.3.horizontal.decrease.circle")
             } description: {
-                Text("The object types taking part in the comparison are set in Options.")
+                Text("The object types taking part in the comparison are set in Comparison Options.")
+            } actions: {
+                Button("Comparison Options…", action: actions.showOptions)
+                    .accessibilityIdentifier("compare.results.options")
             }
         }
     }

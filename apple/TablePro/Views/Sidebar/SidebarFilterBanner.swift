@@ -50,8 +50,8 @@ struct SidebarSchemaFilterBanner: View {
     var body: some View {
         if let summary {
             SidebarFilterBanner(
-                label: String(
-                    format: String(localized: "Showing %1$lld of %2$lld schemas"),
+                label: String.localizedStringWithFormat(
+                    String(localized: "Showing %1$lld of %2$lld schemas"),
                     summary.shown,
                     summary.total
                 ),

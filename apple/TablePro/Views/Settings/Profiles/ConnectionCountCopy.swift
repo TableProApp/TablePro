@@ -54,8 +54,8 @@ enum ConnectionCountCopy {
     static func usage(_ count: Int) -> String {
         switch count {
         case 0: String(localized: "Not used")
-        case 1: String(format: String(localized: "%lld connection"), Int64(count))
-        default: String(format: String(localized: "%lld connections"), Int64(count))
+        case 1: String.localizedStringWithFormat(String(localized: "%lld connection"), Int64(count))
+        default: String.localizedStringWithFormat(String(localized: "%lld connections"), Int64(count))
         }
     }
 
@@ -66,15 +66,15 @@ enum ConnectionCountCopy {
         case (.credential, 1):
             String(localized: "1 connection uses this profile. It keeps these credentials as its own.")
         case (.credential, _):
-            String(
-                format: String(localized: "%lld connections use this profile. They keep these credentials as their own."),
+            String.localizedStringWithFormat(
+                String(localized: "%lld connections use this profile. They keep these credentials as their own."),
                 Int64(dependentCount)
             )
         case (.ssh, 1):
             String(localized: "1 connection uses this profile. It keeps this configuration as its own SSH tunnel.")
         case (.ssh, _):
-            String(
-                format: String(localized: "%lld connections use this profile. They keep this configuration as their own SSH tunnel."),
+            String.localizedStringWithFormat(
+                String(localized: "%lld connections use this profile. They keep this configuration as their own SSH tunnel."),
                 Int64(dependentCount)
             )
         }
@@ -114,18 +114,10 @@ extension View {
         _ pending: Binding<PendingProfileDeletion?>,
         onDelete: @escaping (PendingProfileDeletion) -> Void
     ) -> some View {
-        alert(
-            pending.wrappedValue?.title ?? "",
-            isPresented: Binding(
-                get: { pending.wrappedValue != nil },
-                set: { if !$0 { pending.wrappedValue = nil } }
-            ),
-            presenting: pending.wrappedValue
-        ) { item in
-            Button(String(localized: "Delete"), role: .destructive) { onDelete(item) }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { item in
-            Text(verbatim: item.message)
+        messageAlert(pending) { item in
+            .command(item.title, message: item.message, verb: String(localized: "Delete")) {
+                onDelete(item)
+            }
         }
     }
 }

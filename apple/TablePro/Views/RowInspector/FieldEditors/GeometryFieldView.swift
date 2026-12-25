@@ -96,7 +96,7 @@ internal struct GeometryFieldView: View {
                 Button(String(localized: "Fit to Geometry"), systemImage: "viewfinder") {
                     fitRequests &+= 1
                 }
-                .labelStyle(.iconOnly)
+                .labelStyle(.iconControl)
                 .buttonStyle(.borderless)
                 .disabled(!Self.isDrawable(preview))
                 .help(String(localized: "Fit to Geometry"))

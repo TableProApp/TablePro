@@ -341,7 +341,7 @@ fn delete_is_off_for_rows_without_a_key_and_the_toolbar_says_why() {
     );
     assert_eq!(
         imp.delete_button.tooltip_text().as_deref(),
-        Some("Rows without a primary key or unique key can't be deleted here")
+        Some("Rows without a primary key or unique key can’t be deleted here")
     );
     harness.select(0..2);
     assert_eq!(imp.selection_label.label(), "2 selected");
