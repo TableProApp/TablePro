@@ -79,6 +79,7 @@ mod row_limit;
 mod run_options;
 mod safe_mode_level;
 pub mod save;
+pub mod schema_diff;
 pub mod script_run;
 pub mod secret_scan;
 mod server_diagnostics;
