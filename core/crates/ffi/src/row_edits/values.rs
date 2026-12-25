@@ -1,12 +1,13 @@
 use tablepro_core::Value;
 use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnKind, ResultColumn};
-use tablepro_core::dialect::SqlDialect;
+use tablepro_core::dialect::{BindTarget, SqlDialect};
 use tablepro_core::edit::{CellInput, EditContext, parse_edit_text, read_only_reason, value_for_column};
 use tablepro_core::export::value_to_text;
 use tablepro_core::value::{UndecodableReason, UndecodedValue};
 
-use super::{PendingCell, PendingKind};
+use super::{CellEdit, PendingCell, PendingKind};
 use crate::error::CoreError;
+use crate::export::array_value;
 use crate::results::{ResultSet, ValueKind};
 
 pub(super) fn pending_cell(input: &CellInput, column: Option<&ColumnInfo>) -> PendingCell {
@@ -49,6 +50,7 @@ pub(super) fn exact_float(text: &str) -> Option<f64> {
 // The values a copy takes, as Duplicate copies them: every column but the key and what the server fills, each from its
 // pending edit where `edited` says the column has one.
 pub(super) fn copies_exactly(
+    dialect: Option<&dyn SqlDialect>,
     read: &[ResultColumn],
     columns: &[ColumnInfo],
     rows: &ResultSet,
@@ -58,15 +60,17 @@ pub(super) fn copies_exactly(
     columns
         .iter()
         .enumerate()
-        .filter(|(_, column)| !column.primary_key && editable_in_new_row(column))
-        .all(|(index, _)| edited(index) || copied_value(read, columns, rows, row, index).is_some())
+        .filter(|(_, column)| !column.primary_key && !filled_by_server(column))
+        .all(|(index, _)| edited(index) || copied_value(dialect, read, columns, rows, row, index).is_some())
 }
 
 // The value a copy of `row` writes in column `index`, or None where none names the stored value exactly. A key matches
 // only what `stored_value` reads, but a copy also takes the text of a float or JSON value read typed, as typing it
 // would, where the column is of that type; server text a key could not match, a value of another type than its
-// column's (a document store's sampled schema), and a value the driver could not decode, copy as nothing.
+// column's (a document store's sampled schema), and a value the driver could not decode, copy as nothing. An array, or
+// a value only its server's type names, copies as the driver read it where the save can bind that.
 pub(super) fn copied_value(
+    dialect: Option<&dyn SqlDialect>,
     read: &[ResultColumn],
     columns: &[ColumnInfo],
     rows: &ResultSet,
@@ -81,6 +85,11 @@ pub(super) fn copied_value(
     let kind = rows.cell_kind(row, index)??;
     if kind == ValueKind::Undecodable {
         return None;
+    }
+    if matches!(kind, ValueKind::Array | ValueKind::Other) {
+        return rows
+            .driver_value(row, index)
+            .filter(|value| binds(dialect, value, column));
     }
     // A document store's JSON column has no declared type, and its text is extended JSON, where a document holding
     // only `$numberLong` would save as a number: only a JSON type the server declared copies by its text.
@@ -107,6 +116,36 @@ pub(super) fn copied_value(
     }
 }
 
+fn binds(dialect: Option<&dyn SqlDialect>, value: &Value, column: &ColumnInfo) -> bool {
+    dialect.is_some_and(|dialect| {
+        dialect
+            .placeholder(0, value.clone(), BindTarget::Column(column))
+            .is_ok()
+    })
+}
+
+// A copied cell of a kind with no editor, such as an array or a blob, from the text the overlay gave for it: a relaunch
+// puts a new row back cell by cell. Only text that names the value exactly comes back, and only one the save can bind.
+pub(super) fn copied_back(dialect: Option<&dyn SqlDialect>, column: &ColumnInfo, edit: &CellEdit) -> Option<CellInput> {
+    if filled_by_server(column) || read_only_reason(&column.column_type.kind).is_none() {
+        return None;
+    }
+    let text = match edit {
+        CellEdit::Null if column.nullable => return Some(CellInput::Value(Value::Null)),
+        CellEdit::Default => return Some(CellInput::Default),
+        CellEdit::Text { text } => text,
+        CellEdit::Null | CellEdit::Float { .. } => return None,
+    };
+    let value = match column.column_type.kind {
+        ColumnKind::Array { .. } => array_value(text, &column.column_type)?,
+        ColumnKind::Bytes { .. } => Value::Bytes(tablepro_core::hex::decode(text.strip_prefix("0x")?)?),
+        // The text of a variant does not say which type it held.
+        ColumnKind::Variant => return None,
+        _ => Value::Text(text.clone()),
+    };
+    (value_to_text(&value).as_ref() == Some(text) && binds(dialect, &value, column)).then_some(CellInput::Value(value))
+}
+
 // Whether a float parsed from its text is the double it was read as, bit for bit: text names no NaN's sign or
 // payload, and a width the column no longer has can round.
 fn same_double(parsed: &Value, read: &Value) -> bool {
@@ -124,13 +163,14 @@ fn same_double(parsed: &Value, read: &Value) -> bool {
 // over it is an edit: its exact copy where one names it, so typing it back drops the edit, the double it was read as
 // for a float, and otherwise a value equal to no edit, as its text may spell another type's (a document's `{}`).
 pub(super) fn unread_original(
+    dialect: Option<&dyn SqlDialect>,
     read: &[ResultColumn],
     columns: &[ColumnInfo],
     rows: &ResultSet,
     row: u64,
     index: usize,
 ) -> Value {
-    if let Some(value) = copied_value(read, columns, rows, row, index) {
+    if let Some(value) = copied_value(dialect, read, columns, rows, row, index) {
         return value;
     }
     match rows.cell_kind(row, index).flatten() {
@@ -170,7 +210,12 @@ pub(super) fn editable(column: &ColumnInfo) -> bool {
 }
 
 pub(super) fn editable_in_new_row(column: &ColumnInfo) -> bool {
-    !column.is_generated && !column.is_auto_increment && read_only_reason(&column.column_type.kind).is_none()
+    !filled_by_server(column) && read_only_reason(&column.column_type.kind).is_none()
+}
+
+// A copy leaves these to the server. A kind with no editor, such as an array or binary, still copies.
+pub(super) fn filled_by_server(column: &ColumnInfo) -> bool {
+    column.is_generated || column.is_auto_increment
 }
 
 // SQLite and a ClickHouse mutation have no `SET c = DEFAULT`, so only a dialect that parses it offers one.
@@ -291,8 +336,8 @@ mod tests {
         ]);
         let rows = ResultSet::new(0, store);
 
-        assert!(!copies_exactly(&read, &columns, &rows, 0, |_| false));
-        assert!(copies_exactly(&read, &columns, &rows, 1, |_| false));
+        assert!(!copies_exactly(None, &read, &columns, &rows, 0, |_| false));
+        assert!(copies_exactly(None, &read, &columns, &rows, 1, |_| false));
     }
 
     #[test]
@@ -321,12 +366,15 @@ mod tests {
         ]);
         let rows = ResultSet::new(0, store);
 
-        assert_eq!(copied_value(&read, &columns, &rows, 0, 0), Some(Value::Float64(0.1)));
-        assert!(copies_exactly(&read, &columns, &rows, 0, |_| false));
-        assert_eq!(copied_value(&read, &columns, &rows, 1, 1), None);
-        assert!(!copies_exactly(&read, &columns, &rows, 1, |_| false));
+        assert_eq!(
+            copied_value(None, &read, &columns, &rows, 0, 0),
+            Some(Value::Float64(0.1))
+        );
+        assert!(copies_exactly(None, &read, &columns, &rows, 0, |_| false));
+        assert_eq!(copied_value(None, &read, &columns, &rows, 1, 1), None);
+        assert!(!copies_exactly(None, &read, &columns, &rows, 1, |_| false));
         assert!(
-            copies_exactly(&read, &columns, &rows, 1, |index| index == 1),
+            copies_exactly(None, &read, &columns, &rows, 1, |index| index == 1),
             "a pending edit is copied in its place"
         );
     }
@@ -349,8 +397,8 @@ mod tests {
         store.append_rows(vec![vec![Value::Float64(1.5)]]);
         let rows = ResultSet::new(0, store);
 
-        assert_eq!(copied_value(&read, &columns, &rows, 0, 0), None);
-        assert!(!copies_exactly(&read, &columns, &rows, 0, |_| false));
+        assert_eq!(copied_value(None, &read, &columns, &rows, 0, 0), None);
+        assert!(!copies_exactly(None, &read, &columns, &rows, 0, |_| false));
     }
 
     // PostgreSQL and MySQL mark a JSON column as stored at the width of each value.
@@ -373,10 +421,10 @@ mod tests {
         store.append_rows(vec![vec![Value::Json(json)]]);
         let rows = ResultSet::new(0, store);
 
-        assert!(copied_value(&read, &columns, &rows, 0, 0).is_some());
-        assert!(copies_exactly(&read, &columns, &rows, 0, |_| false));
+        assert!(copied_value(None, &read, &columns, &rows, 0, 0).is_some());
+        assert!(copies_exactly(None, &read, &columns, &rows, 0, |_| false));
         assert_eq!(
-            copied_value(&read, &[undeclared], &rows, 0, 0),
+            copied_value(None, &read, &[undeclared], &rows, 0, 0),
             None,
             "a document store's JSON has no declared type, and its text can name another type"
         );
@@ -393,7 +441,7 @@ mod tests {
         store.append_rows(vec![vec![Value::Float64(-f64::NAN)]]);
         let rows = ResultSet::new(0, store);
 
-        assert_eq!(copied_value(&read, &columns, &rows, 0, 0), None);
-        assert!(!copies_exactly(&read, &columns, &rows, 0, |_| false));
+        assert_eq!(copied_value(None, &read, &columns, &rows, 0, 0), None);
+        assert!(!copies_exactly(None, &read, &columns, &rows, 0, |_| false));
     }
 }

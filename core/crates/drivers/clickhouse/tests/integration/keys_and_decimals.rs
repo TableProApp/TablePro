@@ -237,3 +237,46 @@ async fn map_and_tuple_keep_server_key_order() {
     }
     connection.close().await.expect("a close");
 }
+
+/// Duplicate Rows inserts the values the grid read.
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_copied_row_keeps_its_arrays() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let name = unique("lists");
+    let qualified = quoted(&name);
+    setup(
+        connection.as_ref(),
+        &[
+            &format!(
+                "CREATE TABLE {qualified} (id Int32, t Array(Nullable(String)), n Array(Array(Int32))) \
+                 ENGINE = MergeTree ORDER BY id"
+            ),
+            &format!("INSERT INTO {qualified} VALUES (1, ['a,b', 'it''s', 'back\\\\slash', NULL], [[1, 2], [3]])"),
+        ],
+    )
+    .await;
+    let read = rows(connection.as_ref(), &format!("SELECT t, n FROM {qualified}")).await;
+    assert!(matches!(read[0][0], Value::Array(_)), "{:?}", read[0][0]);
+
+    let cells = std::iter::once(Value::Int(2)).chain(read[0].iter().cloned());
+    let changes = ChangeSet {
+        changes: vec![RowChange::Insert {
+            cells: cells.map(CellInput::Value).collect(),
+        }],
+    };
+    let batch = planned(connection.as_ref(), &table(&name), &changes).await;
+    connection
+        .write_batch(&batch, within(CALL))
+        .await
+        .expect("the planned insert");
+
+    let copied = rows(
+        connection.as_ref(),
+        &format!("SELECT t, n FROM {qualified} WHERE id = 2"),
+    )
+    .await;
+    assert_eq!(copied, read);
+    connection.close().await.expect("a close");
+}

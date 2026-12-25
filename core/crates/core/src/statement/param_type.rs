@@ -34,7 +34,8 @@ pub enum ParamType {
     Interval,
     /// A type only the server names, bound as text and cast on the way
     /// in. Enums, ranges, composites and geometry arrive here, as text
-    /// the user typed or as the server's own text read back.
+    /// the user typed or as the server's own text read back. An array
+    /// does too: the driver writes the text its server reads one from.
     ServerText(SqlTypeExpr),
 }
 
@@ -60,7 +61,7 @@ impl ParamType {
                     Value::Decimal(_) | Value::Int32(_) | Value::Int(_) | Value::UInt(_) | Value::WideInt(_)
                 )
                 | (Self::Text | Self::FixedText | Self::ServerText(_), Value::Text(_))
-                | (Self::ServerText(_), Value::Other(_))
+                | (Self::ServerText(_), Value::Other(_) | Value::Array(_))
                 | (Self::Bytes, Value::Bytes(_))
                 | (Self::Bits, Value::Bits(_))
                 | (Self::Uuid, Value::Uuid(_))
@@ -176,6 +177,15 @@ mod tests {
             !ParamType::Text.accepts(&read_back),
             "only a server type parses the server's own text"
         );
+    }
+
+    #[test]
+    fn only_a_server_type_takes_an_array() {
+        let tags = Value::Array(vec![Value::Text("x".to_owned())]);
+
+        assert!(ParamType::ServerText(SqlTypeExpr::from_catalog_text("Array(String)")).accepts(&tags));
+        assert!(!ParamType::Text.accepts(&tags));
+        assert!(!ParamType::Json.accepts(&tags));
     }
 
     #[test]

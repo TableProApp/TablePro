@@ -1,5 +1,5 @@
 use crate::dialect::BindError;
-use crate::value::Value;
+use crate::value::{UndecodedValue, Value};
 
 use super::ParamType;
 
@@ -15,7 +15,7 @@ pub struct BoundParam {
 
 impl BoundParam {
     pub fn new(value: Value, param_type: ParamType) -> Result<Self, BindError> {
-        if let Value::Undecodable(undecodable) = &value {
+        if let Some(undecodable) = unread(&value) {
             return Err(BindError::Undecodable {
                 reason: format!("{:?} is not decodable here", undecodable.reason),
             });
@@ -38,9 +38,19 @@ impl BoundParam {
     }
 }
 
+/// The value the driver could not read, at any depth of an array.
+fn unread(value: &Value) -> Option<&UndecodedValue> {
+    match value {
+        Value::Undecodable(undecoded) => Some(undecoded),
+        Value::Array(elements) => elements.iter().find_map(unread),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use crate::value::{UndecodableReason, UndecodedValue};
+    use crate::column::SqlTypeExpr;
+    use crate::value::UndecodableReason;
 
     use super::*;
 
@@ -60,7 +70,12 @@ mod tests {
             type_name: "geography".to_owned(),
             reason: UndecodableReason::UnsupportedType,
         }));
-        let refused = BoundParam::new(undecodable, ParamType::Text).expect_err("an undecodable value");
+        let refused = BoundParam::new(undecodable.clone(), ParamType::Text).expect_err("an undecodable value");
+        assert!(matches!(refused, BindError::Undecodable { .. }), "{refused:?}");
+
+        let nested = Value::Array(vec![Value::Null, Value::Array(vec![undecodable])]);
+        let server_type = ParamType::ServerText(SqlTypeExpr::from_catalog_text("geography[]"));
+        let refused = BoundParam::new(nested, server_type).expect_err("an undecodable element");
         assert!(matches!(refused, BindError::Undecodable { .. }), "{refused:?}");
     }
 

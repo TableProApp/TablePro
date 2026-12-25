@@ -33,8 +33,8 @@ pub use paste::{PasteRead, PasteSource, PastedRows, paste_byte_limit};
 use save::planned;
 pub(crate) use save::{resolve_commit, save_gate};
 use values::{
-    copied_value, copies_exactly, editable, editable_in_new_row, exact_float, keeps_float_storage, key_value,
-    not_copyable, pending_cell, takes_default, unread_original, unwritable,
+    copied_back, copied_value, copies_exactly, editable, editable_in_new_row, exact_float, filled_by_server,
+    keeps_float_storage, key_value, not_copyable, pending_cell, takes_default, unread_original, unwritable,
 };
 
 // Tells one editor's pasted rows from another's.
@@ -529,12 +529,13 @@ impl TableEditor {
         row: Option<u64>,
         key: &RowKey,
     ) -> Result<Vec<CellInput>, CoreError> {
+        let dialect = self.session.current_dialect();
         let tracker = self.tracker();
         self.columns
             .iter()
             .enumerate()
             .map(|(index, column)| {
-                if column.primary_key || !editable_in_new_row(column) {
+                if column.primary_key || filled_by_server(column) {
                     return Ok(new_draft_cell(column));
                 }
                 if let Some(input) = tracker.pending_input(key, index) {
@@ -543,7 +544,7 @@ impl TableEditor {
                 let Some(row) = row else {
                     return Ok(new_draft_cell(column));
                 };
-                copied_value(read, &self.columns, rows, row, index)
+                copied_value(dialect.as_deref(), read, &self.columns, rows, row, index)
                     .map(CellInput::Value)
                     .ok_or_else(|| not_copyable(&column.name, row))
             })
@@ -667,8 +668,9 @@ impl TableEditor {
         let read = rows.result_columns();
         // A row whose key cannot be read holds no edit, and `duplicate_rows` refuses it for its key.
         let key = self.row_key(&rows, &read, row).ok();
+        let dialect = self.session.current_dialect();
         let tracker = self.tracker();
-        copies_exactly(&read, &self.columns, &rows, row, |index| {
+        copies_exactly(dialect.as_deref(), &read, &self.columns, &rows, row, |index| {
             key.as_ref()
                 .is_some_and(|key| tracker.pending_input(key, index).is_some())
         })
@@ -843,13 +845,17 @@ impl TableEditor {
             TrackerEdit::Cell {
                 row_key,
                 col: index,
-                original: original.unwrap_or_else(|| unread_original(&read, &self.columns, &rows, row, index)),
+                original: original
+                    .unwrap_or_else(|| unread_original(dialect.as_deref(), &read, &self.columns, &rows, row, index)),
                 value,
             }
         } else {
             let draft_id = draft_at(&draft_ids(&self.tracker()), row - data_rows)
                 .ok_or_else(|| CoreError::failed("edit.out_of_range", format!("no new row at {row}")))?;
-            let input = self.check_cell(dialect.as_deref(), info, &edit, true, None)?;
+            let input = match copied_back(dialect.as_deref(), info, &edit) {
+                Some(input) => input,
+                None => self.check_cell(dialect.as_deref(), info, &edit, true, None)?,
+            };
             TrackerEdit::DraftCell {
                 draft_id,
                 col: index,

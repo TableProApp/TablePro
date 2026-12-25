@@ -161,6 +161,29 @@ public sealed class TabRecoveryTests
         Assert.Null(tab.Snapshot().Edits);
     }
 
+    // A copied row holds an array no one can type, so the core decides about it; a row the server has stays locked there.
+    [Fact]
+    public async Task ACopiedRowComesBackWithTheCellsNoOneCanType()
+    {
+        Editor.Columns =
+        [
+            .. Editor.Columns,
+            Editor.Columns[1] with { Name = "Tags", Editable = false, EditableInNewRow = false },
+        ];
+        var tags = new Dictionary<string, SavedCell> { ["Tags"] = new SavedCell { Kind = "Text", Text = "[\"a\"]" } };
+        var tab = Restored(new SavedEdits
+        {
+            Rows = [new SavedRowEdit { Cells = tags }, new SavedRowEdit { Key = Key("r1c0"), Cells = tags }],
+        });
+
+        await tab.ShowAsync();
+
+        Assert.Equal(new CellEdit.Text("[\"a\"]"), tab.Edits!.GetCell(3, 2));
+        Assert.Null(tab.Edits.GetCell(1, 2));
+        Assert.Equal([(1, 1, false)], _view.Recovered);
+        Assert.IsType<EditRefusal.CellLocked>(tab.CommitEdit(3, 2, "[]"));
+    }
+
     [Fact]
     public async Task DiscardDropsOnlyTheWaitingChanges()
     {

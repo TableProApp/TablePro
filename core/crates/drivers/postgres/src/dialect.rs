@@ -22,12 +22,16 @@ use tablepro_core::sql_syntax::{
 use tablepro_core::statement::{BoundParam, ParamType};
 use tablepro_core::value::{Temporal, Value};
 
+use crate::codec::{array_text, high_char};
 use crate::dump::PgDump;
 
 /// The type a bit string is cast to. A cast to the column's own `bit`
 /// would silently truncate to one bit, while `varbit` keeps every bit and
 /// leaves the length check to the column's assignment cast.
 const BIT_CAST: &str = "varbit";
+
+/// `"char"` as the catalogue read names a cast to it.
+const ONE_BYTE_CHAR: &str = "pg_catalog.\"char\"";
 
 /// How PostgreSQL spells the SQL the app generates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,10 +92,19 @@ impl SqlDialect for PgDialect {
 
     fn placeholder(&self, ordinal: usize, value: Value, target: BindTarget<'_>) -> Result<Placeholder, BindError> {
         let marker = format!("${}", ordinal + 1);
-        let binding = match target {
-            BindTarget::Pattern => Binding::plain(ParamType::Text),
-            BindTarget::EngineRowId(part) => row_id_binding(part, &value)?,
-            BindTarget::Column(column) => column_binding(column, &value)?,
+        let (value, binding) = match target {
+            BindTarget::Pattern => (value, Binding::plain(ParamType::Text)),
+            BindTarget::EngineRowId(part) => {
+                let binding = row_id_binding(part, &value)?;
+                (value, binding)
+            }
+            BindTarget::Column(column) => match one_byte_number(&value, &column.column_type) {
+                Some((number, cast)) => (Value::Int(number.into()), Binding::cast(ParamType::Int32, cast)),
+                None => {
+                    let binding = column_binding(column, &value)?;
+                    (server_input(value, &column.column_type.kind)?, binding)
+                }
+            },
         };
         let param = BoundParam::new(value, binding.param_type)?;
         let sql = match binding.cast {
@@ -101,8 +114,11 @@ impl SqlDialect for PgDialect {
         Ok(Placeholder::bound(sql, param))
     }
 
-    fn literal(&self, value: &Value, _column: &ColumnType) -> Result<String, LiteralError> {
-        literal(value)
+    fn literal(&self, value: &Value, column: &ColumnType) -> Result<String, LiteralError> {
+        match one_byte_number(value, column) {
+            Some((number, cast)) => Ok(format!("({number})::{cast}")),
+            None => literal(value),
+        }
     }
 
     fn escape_like_text(&self, text: &str) -> String {
@@ -212,11 +228,12 @@ impl SqlDialect for PgDialect {
         }
     }
 
-    /// json, jsonb, xml and enums have no LIKE: `jsonb ~~ text` does not
-    /// exist.
+    /// json, jsonb, xml, enums and the types with no kind of their own,
+    /// such as hstore, tsvector and ranges, have no LIKE: `jsonb ~~ text`
+    /// does not exist.
     fn text_operand(&self, column: &ColumnInfo) -> Option<String> {
         match column.column_type.kind {
-            ColumnKind::Json { .. } | ColumnKind::Enum { .. } | ColumnKind::Xml => {
+            ColumnKind::Json { .. } | ColumnKind::Enum { .. } | ColumnKind::Xml | ColumnKind::Other => {
                 Some(format!("{}::text", self.quote_identifier(&column.name)))
             }
             _ => None,
@@ -307,6 +324,11 @@ fn column_binding(column: &ColumnInfo, value: &Value) -> Result<Binding, BindErr
         ColumnKind::Text {
             length: TextLength::Fixed(_),
         } => Binding::plain(ParamType::FixedText),
+        // citext: a parameter typed as text would compare as text, case
+        // and all.
+        ColumnKind::Text { .. } if column_type.read_form == ReadForm::ServerText => {
+            Binding::server_text(catalog_cast()?)
+        }
         ColumnKind::Text { .. } => Binding::plain(ParamType::Text),
         ColumnKind::Bytes { .. } => Binding::plain(ParamType::Bytes),
         // A date or timestamp past chrono's last year is the server's own
@@ -339,6 +361,31 @@ fn column_binding(column: &ColumnInfo, value: &Value) -> Result<Binding, BindErr
         | ColumnKind::Array { .. }
         | ColumnKind::Other => Binding::server_text(catalog_cast()?),
     })
+}
+
+/// An array goes as the text the server casts to the column's own type.
+fn server_input(value: Value, kind: &ColumnKind) -> Result<Value, BindError> {
+    match value {
+        Value::Array(elements) if matches!(kind, ColumnKind::Array { .. }) => array_text(&elements)
+            .map(Value::Text)
+            .map_err(|reason| BindError::Undecodable {
+                reason: format!("{reason:?}"),
+            }),
+        value => Ok(value),
+    }
+}
+
+/// The number, and the cast to `"char"`, for a one-byte value whose own
+/// text PostgreSQL 14 and older would read as a backslash.
+fn one_byte_number(value: &Value, column: &ColumnType) -> Option<(i8, SqlTypeExpr)> {
+    let Value::Text(text) = value else {
+        return None;
+    };
+    let cast = &column.catalog.as_ref()?.cast_target;
+    (cast.as_sql() == ONE_BYTE_CHAR)
+        .then(|| high_char(text))
+        .flatten()
+        .map(|number| (number, cast.clone()))
 }
 
 fn integer_param_type(kind: IntegerKind) -> ParamType {
@@ -387,7 +434,9 @@ fn literal(value: &Value) -> Result<String, LiteralError> {
         // reads, and ARRAY[...] would type text elements as text[],
         // which an int[] column refuses. A quoted array literal takes
         // the column's own type.
-        Value::Array(elements) => quoted(&array_literal(elements)?),
+        Value::Array(elements) => quoted(&array_text(elements).map_err(|reason| LiteralError::Undecodable {
+            reason: format!("{reason:?}"),
+        })?),
         other => match value_to_text(other) {
             Some(text) => quoted(&text),
             None => {
@@ -397,40 +446,6 @@ fn literal(value: &Value) -> Result<String, LiteralError> {
             }
         },
     })
-}
-
-/// PostgreSQL's array input: `{...}` with each element in double
-/// quotes, so a comma, a brace, a space or the text `NULL` stays the
-/// element's own, and an unquoted NULL for a missing one. A nested array
-/// is a dimension.
-fn array_literal(elements: &[Value]) -> Result<String, LiteralError> {
-    let mut parts = Vec::with_capacity(elements.len());
-    for element in elements {
-        parts.push(match element {
-            Value::Null => "NULL".to_owned(),
-            Value::Array(inner) => array_literal(inner)?,
-            Value::Undecodable(undecodable) => {
-                return Err(LiteralError::Undecodable {
-                    reason: format!("{:?}", undecodable.reason),
-                });
-            }
-            // bytea's own input, where the export text would be 0x...
-            Value::Bytes(bytes) => array_element(&format!("\\x{}", tablepro_core::hex::encode_lower(bytes))),
-            other => match value_to_text(other) {
-                Some(text) => array_element(&text),
-                None => {
-                    return Err(LiteralError::Unrepresentable {
-                        found: other.variant_name(),
-                    });
-                }
-            },
-        });
-    }
-    Ok(format!("{{{}}}", parts.join(",")))
-}
-
-fn array_element(text: &str) -> String {
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// A string literal that reads the same whatever
@@ -682,7 +697,7 @@ mod tests {
     fn an_array_is_an_array_literal_postgres_reads() {
         assert_eq!(
             literal(&Value::Array(vec![Value::Int(1), Value::Int(2), Value::Null])),
-            Ok("'{\"1\",\"2\",NULL}'".to_owned())
+            Ok("'{1,2,NULL}'".to_owned())
         );
         assert_eq!(
             literal(&Value::Array(vec![
@@ -691,19 +706,105 @@ mod tests {
                 Value::Text("say \"hi\"".to_owned()),
                 Value::Text("it's".to_owned()),
             ])),
-            Ok("E'{\"a,b\",\"NULL\",\"say \\\\\"hi\\\\\"\",\"it''s\"}'".to_owned())
+            Ok("E'{\"a,b\",\"NULL\",\"say \\\\\"hi\\\\\"\",it''s}'".to_owned())
         );
         assert_eq!(
             literal(&Value::Array(vec![
                 Value::Array(vec![Value::Int(1), Value::Int(2)]),
                 Value::Array(vec![Value::Int(3), Value::Int(4)]),
             ])),
-            Ok("'{{\"1\",\"2\"},{\"3\",\"4\"}}'".to_owned())
+            Ok("'{{1,2},{3,4}}'".to_owned())
         );
         assert_eq!(literal(&Value::Array(Vec::new())), Ok("'{}'".to_owned()));
         assert_eq!(
             literal(&Value::Array(vec![Value::Bytes(vec![0xab])])),
             Ok("E'{\"\\\\\\\\xab\"}'".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_array_binds_as_text_cast_to_its_column() {
+        let tags = column(
+            ColumnKind::Array {
+                element: Box::new(ColumnKind::Text {
+                    length: TextLength::Unbounded,
+                }),
+            },
+            Some("text[]"),
+        );
+        let bound = |elements: Vec<Value>| {
+            let placeholder = bind(0, Value::Array(elements), &tags).expect("an array");
+            assert_eq!(placeholder.sql, "$1::text[]");
+            placeholder.param.map(|param| param.value().clone())
+        };
+
+        assert_eq!(bound(Vec::new()), Some(Value::Text("{}".to_owned())));
+        assert_eq!(
+            bound(vec![Value::Text("a,b".to_owned()), Value::Null]),
+            Some(Value::Text("{\"a,b\",NULL}".to_owned()))
+        );
+        let unread = Value::Undecodable(Box::new(tablepro_core::value::UndecodedValue {
+            type_name: "text".to_owned(),
+            reason: tablepro_core::value::UndecodableReason::InvalidEncoding,
+        }));
+        assert!(matches!(
+            bind(0, Value::Array(vec![unread]), &tags),
+            Err(BindError::Undecodable { .. })
+        ));
+    }
+
+    #[test]
+    fn a_one_byte_char_above_ascii_goes_as_the_number_it_casts_from() {
+        let mut kind = column(
+            ColumnKind::Text {
+                length: TextLength::Fixed(1),
+            },
+            Some("\"char\""),
+        );
+        kind.column_type.catalog = Some(CatalogType {
+            declaration: SqlTypeExpr::from_catalog_text("\"char\""),
+            cast_target: SqlTypeExpr::from_catalog_text(ONE_BYTE_CHAR),
+        });
+        let text = |text: &str| Value::Text(text.to_owned());
+        let literal = |value: &str| dialect().literal(&text(value), &kind.column_type);
+
+        assert_eq!(literal(""), Ok("''".to_owned()));
+        assert_eq!(literal("r"), Ok("'r'".to_owned()));
+        assert_eq!(literal("\\351"), Ok("(-23)::pg_catalog.\"char\"".to_owned()));
+        assert_eq!(bind(0, text("r"), &kind).map(|p| p.sql), Ok("$1".to_owned()));
+        let high = bind(0, text("\\351"), &kind).expect("a byte");
+        assert_eq!(high.sql, "$1::pg_catalog.\"char\"");
+        assert_eq!(high.param.map(|param| param.value().clone()), Some(Value::Int(-23)));
+
+        let plain = column(
+            ColumnKind::Text {
+                length: TextLength::Unbounded,
+            },
+            Some("text"),
+        );
+        assert_eq!(
+            dialect().literal(&text("\\351"), &plain.column_type),
+            Ok("E'\\\\351'".to_owned()),
+            "text that looks like a byte is still text"
+        );
+    }
+
+    #[test]
+    fn a_type_with_no_like_is_searched_as_text_and_citext_as_itself() {
+        let range = column(ColumnKind::Other, Some("int4range"));
+        let mut citext = column(
+            ColumnKind::Text {
+                length: TextLength::Unbounded,
+            },
+            Some("citext"),
+        );
+        citext.column_type.read_form = ReadForm::ServerText;
+
+        assert_eq!(dialect().text_operand(&range), Some("\"c\"::text".to_owned()));
+        assert_eq!(dialect().text_operand(&citext), None);
+        assert_eq!(
+            bind(0, Value::Text("Red".to_owned()), &citext).map(|p| p.sql),
+            Ok("$1::citext".to_owned())
         );
     }
 

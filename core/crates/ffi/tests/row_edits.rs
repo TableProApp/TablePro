@@ -508,6 +508,49 @@ async fn page_of_sorted(session: &DatabaseSession) -> Arc<ResultSet> {
         .unwrap()
 }
 
+// The grid has no editor for a blob, but a copy of its row holds it, and so does that copy after a relaunch.
+#[tokio::test]
+async fn a_copied_row_keeps_its_blob_and_so_does_one_put_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("people.sqlite");
+    let core = core(dir.path());
+    seeded(&core, &path).await;
+    let session = core.open_file(file(&path, false), None).await.unwrap();
+    for sql in [
+        "CREATE TABLE files (id INTEGER PRIMARY KEY, name TEXT, body BLOB)",
+        "INSERT INTO files VALUES (1, 'logo', x'0aff'), (2, 'none', NULL)",
+    ] {
+        run(&session, sql).await;
+    }
+    let files = TableName {
+        schema: None,
+        name: "files".to_owned(),
+    };
+    let editor = session.table_editor(files.clone(), false, None).await.unwrap();
+    let shown = page_of(&session, files.clone()).await;
+
+    assert!(editor.copies_exactly(shown.clone(), 0));
+    editor.duplicate_rows(shown.clone(), vec![0, 1]).unwrap();
+    let copied = editor.overlay(shown.clone());
+    let body = copied
+        .drafts
+        .iter()
+        .map(|row| row.cells[2].text.clone())
+        .collect::<Vec<_>>();
+    editor.insert_row().unwrap();
+    set(&editor, &shown, 4, 2, text("0x0aff"));
+    let typed = editor.set_cell(shown.clone(), 4, 2, text("not a blob")).unwrap_err();
+    let outcome = editor.save(shown, false, None).await.unwrap();
+    let stored = run(&session, "SELECT hex(body) FROM files ORDER BY id").await.unwrap();
+    let stored = values(&stored);
+    session.close().await.unwrap();
+
+    assert_eq!(body[0], "0x0aff");
+    assert_eq!(typed.code(), "edit.not_editable");
+    assert_eq!(outcome, RowSaveOutcome::Saved { rows: Some(3) });
+    assert_eq!(stored, ["0AFF", "", "0AFF", "", "0AFF"]);
+}
+
 #[tokio::test]
 async fn a_new_row_leaves_a_blob_null_and_a_refresh_reads_the_columns_again() {
     let dir = tempfile::tempdir().unwrap();
