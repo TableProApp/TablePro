@@ -155,6 +155,18 @@ public final class SQLiteAuthorizerPolicy: @unchecked Sendable {
         "data_version",
     ]
 
+    // `rekey` locks out everyone who holds the old key, `cipher_log` and `cipher_profile` write a file, and the
+    // `cipher_default_` ones change every connection in the process.
+    private static let keyPragmas: Set<String> = [
+        "key", "hexkey", "textkey", "rekey", "hexrekey", "textrekey", "rekey_cipher", "rekey_kdf_iter",
+        "cipher", "kdf_iter", "fast_kdf_iter",
+    ]
+
+    private static func isCipherPragma(_ name: String) -> Bool {
+        let name = name.lowercased()
+        return keyPragmas.contains(name) || name.hasPrefix("cipher_")
+    }
+
     static func decision(
         action: Int32,
         first: String?,
@@ -165,6 +177,8 @@ public final class SQLiteAuthorizerPolicy: @unchecked Sendable {
         let function = action == SQLITE_FUNCTION ? second?.lowercased() : nil
         if let function, alwaysDenied.contains(function) { return SQLITE_DENY }
         guard scope != .unrestricted else { return SQLITE_OK }
+        // It fills an attached database from inside a SELECT, which SQLite still counts as a read (measured on 3.55.0).
+        if function == "sqlcipher_export" { return SQLITE_DENY }
         let isExtensionFunction = function.map { extensions.functions?.contains($0) ?? true } ?? false
         switch action {
         // An extension's eponymous virtual table, such as fileio's `fsdir`, runs its code with no function call;
@@ -189,7 +203,9 @@ public final class SQLiteAuthorizerPolicy: @unchecked Sendable {
             case SQLITE_FUNCTION:
                 return isExtensionFunction ? SQLITE_DENY : SQLITE_OK
             case SQLITE_PRAGMA:
-                return first?.lowercased() == "writable_schema" ? SQLITE_DENY : SQLITE_OK
+                return first.map { $0.lowercased() == "writable_schema" || isCipherPragma($0) } == true
+                    ? SQLITE_DENY
+                    : SQLITE_OK
             default:
                 return SQLITE_OK
             }

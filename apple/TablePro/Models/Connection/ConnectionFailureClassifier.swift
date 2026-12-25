@@ -122,6 +122,11 @@ internal enum ConnectionFailureClassifier {
         return messageIndicatesAuthenticationFailure(error.localizedDescription)
     }
 
+    // By the driver's SQLSTATE alone: a file on an SSH server can also fail on the SSH sign-in, which no key answers.
+    internal static func isFileKeyRefusal(_ error: Error) -> Bool {
+        (error as? any PluginDriverError)?.pluginSqlState == invalidAuthorizationSQLState
+    }
+
     // SQL Server, Oracle, Redis, Cassandra and Snowflake word a refused login their own way.
     private static let refusedLoginPhrases = [
         "access denied", "authentication failed", "invalid credentials", "login failed for user", "ora-01017",

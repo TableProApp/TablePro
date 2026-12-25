@@ -584,6 +584,11 @@ extension PluginManager {
     }
 
     /// Whether this type can run its statements on an SSH server against a live database file.
+    func takesFileEncryptionKey(for databaseType: DatabaseType) -> Bool {
+        PluginMetadataRegistry.shared.snapshot(for: databaseType)?
+            .capabilities.takesFileEncryptionKey ?? false
+    }
+
     func supportsRemoteDatabaseSession(for databaseType: DatabaseType) -> Bool {
         PluginMetadataRegistry.shared.snapshot(for: databaseType)?
             .capabilities.supportsRemoteDatabaseSession ?? false

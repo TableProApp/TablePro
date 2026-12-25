@@ -28165,26 +28165,6 @@
             "value" : "%#@rows@ de %#@files@ en %3$@ secondes."
           },
           "substitutions" : {
-            "rows" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg ligne"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg lignes"
-                    }
-                  }
-                }
-              }
-            },
             "files" : {
               "argNum" : 2,
               "formatSpecifier" : "lld",
@@ -28200,6 +28180,26 @@
                     "stringUnit" : {
                       "state" : "translated",
                       "value" : "%arg fichiers"
+                    }
+                  }
+                }
+              }
+            },
+            "rows" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg ligne"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg lignes"
                     }
                   }
                 }
@@ -73347,6 +73347,10 @@
           }
         }
       }
+    },
+    "Another encrypted file is being copied. Try again when that finishes." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Another file is there" : {
       "localizations" : {
@@ -185254,6 +185258,12 @@
         }
       }
     },
+    "Encryption" : {
+
+    },
+    "Encryption Key" : {
+
+    },
     "Encrypts the connection and checks that a trusted certificate authority signed the server certificate." : {
       "localizations" : {
         "fr" : {
@@ -188527,6 +188537,9 @@
           }
         }
       }
+    },
+    "Enter the Encryption Key for “%@”" : {
+
     },
     "Enter the entry point the extension's documentation names." : {
       "extractionState" : "manual",
@@ -245074,26 +245087,6 @@
             "value" : "Conserve sur ce Mac jusqu’à %#@versions@ datant de %#@days@ au plus."
           },
           "substitutions" : {
-            "versions" : {
-              "argNum" : 1,
-              "formatSpecifier" : "d",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg version"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg versions"
-                    }
-                  }
-                }
-              }
-            },
             "days" : {
               "argNum" : 2,
               "formatSpecifier" : "d",
@@ -245109,6 +245102,26 @@
                     "stringUnit" : {
                       "state" : "translated",
                       "value" : "%arg jours"
+                    }
+                  }
+                }
+              }
+            },
+            "versions" : {
+              "argNum" : 1,
+              "formatSpecifier" : "d",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg version"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg versions"
                     }
                   }
                 }
@@ -306446,6 +306459,9 @@
           }
         }
       }
+    },
+    "Only for a file encrypted with SQLCipher. Enter its passphrase, or a raw key as x'…'." : {
+
     },
     "Only in Source" : {
       "localizations" : {
@@ -453255,6 +453271,14 @@
         }
       }
     },
+    "The encryption key does not open this file. Check the key, and that the file uses SQLCipher’s default settings." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The encryption key was not used. An encrypted file opens only on this Mac, or as a read-only copy." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The endpoint answered with a redirect, which DynamoDB never sends. Check the Custom Endpoint." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -467091,26 +467115,6 @@
             "value" : "La ligne contient %#@found@ alors que %#@expected@. Un champ qui contient le délimiteur doit être placé entre guillemets."
           },
           "substitutions" : {
-            "found" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg champ"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg champs"
-                    }
-                  }
-                }
-              }
-            },
             "expected" : {
               "argNum" : 2,
               "formatSpecifier" : "lld",
@@ -467126,6 +467130,26 @@
                     "stringUnit" : {
                       "state" : "translated",
                       "value" : "%arg sont attendus"
+                    }
+                  }
+                }
+              }
+            },
+            "found" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg champ"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg champs"
                     }
                   }
                 }
@@ -497085,6 +497109,14 @@
         }
       }
     },
+    "This file is encrypted, or it is not a SQLite database." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "This file is encrypted, or it is not a SQLite database. If it is encrypted with SQLCipher, enter its encryption key." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "This file is not a library." : {
       "localizations" : {
         "fr" : {
@@ -497330,6 +497362,10 @@
           }
         }
       }
+    },
+    "This file is not encrypted, so its encryption key was not used." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This file is not in a Git repository." : {
       "localizations" : {
