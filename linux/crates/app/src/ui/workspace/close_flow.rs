@@ -29,6 +29,7 @@ fn take_editor_sessions(tabs: &WorkspaceTabs) -> Vec<Arc<dyn EditorSession>> {
             | WorkspaceTab::Table(_)
             | WorkspaceTab::Key(_)
             | WorkspaceTab::Diagram(_)
+            | WorkspaceTab::Processes(_)
             | WorkspaceTab::Terminal(_) => None,
         })
         .collect()
@@ -97,6 +98,7 @@ impl WorkspaceModel {
                 | WorkspaceTab::Structure(_)
                 | WorkspaceTab::Key(_)
                 | WorkspaceTab::Diagram(_)
+                | WorkspaceTab::Processes(_)
                 | WorkspaceTab::Terminal(_) => None,
             })
             .collect()

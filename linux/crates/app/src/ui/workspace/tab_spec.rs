@@ -42,6 +42,8 @@ pub(crate) enum TabSpec {
     Key {
         key: String,
     },
+    /// The session's Server Processes view.
+    Processes,
     #[cfg_attr(
         not(feature = "terminal"),
         expect(dead_code, reason = "a build without the terminal never opens one")

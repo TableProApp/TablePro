@@ -119,6 +119,13 @@
     </section>
     <section>
       <item>
+        <attribute name="label" translatable="yes">Server _Processes</attribute>
+        <attribute name="action">win.server-processes</attribute>
+        <attribute name="hidden-when">action-disabled</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
         <attribute name="label" translatable="yes">New _Terminal Tab</attribute>
         <attribute name="action">win.new-terminal</attribute>
         <attribute name="hidden-when">action-missing</attribute>

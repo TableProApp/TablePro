@@ -539,6 +539,8 @@ crates/app/src/ui/preferences_dialog/history_group.rs
 crates/app/src/ui/preferences_dialog/imp.rs
 crates/app/src/ui/preferences_dialog/mcp_group.rs
 crates/app/src/ui/preferences_dialog/mod.rs
+crates/app/src/ui/processes_tab/mod.rs
+crates/app/src/ui/processes_tab/view.rs
 crates/app/src/ui/projects/manage_projects_dialog.rs
 crates/app/src/ui/projects/mod.rs
 crates/app/src/ui/projects/project_menu.rs
@@ -718,6 +720,7 @@ crates/app/src/ui/workspace/import.rs
 crates/app/src/ui/workspace/import_ledger.rs
 crates/app/src/ui/workspace/mod.rs
 crates/app/src/ui/workspace/pending_catalog_bar.rs
+crates/app/src/ui/workspace/processes.rs
 crates/app/src/ui/workspace/recent_tabs.rs
 crates/app/src/ui/workspace/references.rs
 crates/app/src/ui/workspace/saves.rs

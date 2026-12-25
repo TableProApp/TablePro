@@ -277,6 +277,7 @@ impl WorkspaceModel {
             WorkspaceInput::TabDirtyChanged => self.refresh_unsaved(),
             WorkspaceInput::NewTableTab { schema } => self.on_new_table_tab(schema),
             WorkspaceInput::ShowDiagram { schema } => self.show_diagram(schema, Vec::new()),
+            WorkspaceInput::ShowProcesses => self.on_show_processes(),
             WorkspaceInput::ShowDefinition(object) => self.on_show_definition(object),
             WorkspaceInput::DefinitionLoaded(loaded) => self.on_definition_loaded(loaded),
             WorkspaceInput::EditStructureTab { schema, table } => self.on_edit_structure_tab(schema, table),
@@ -305,7 +306,10 @@ impl WorkspaceModel {
             WorkspaceInput::Editor(input) => self.on_editor_input(input),
             WorkspaceInput::WorkspaceLoaded(loaded) => self.on_workspace_loaded(loaded),
             WorkspaceInput::ResetWorkspaceLayout => self.on_reset_workspace_layout(),
-            WorkspaceInput::SafeModeChanged => self.refresh_title(),
+            WorkspaceInput::SafeModeChanged => {
+                self.refresh_title();
+                self.refresh_processes_commands();
+            }
             WorkspaceInput::SharesBar => self.on_shares_bar(),
             WorkspaceInput::SavedConnectionsChanged => self.on_saved_connections_changed(),
             WorkspaceInput::WorkspaceLayoutReset(outcome) => self.on_workspace_layout_reset(outcome),

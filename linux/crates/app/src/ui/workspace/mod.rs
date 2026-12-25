@@ -20,6 +20,7 @@ mod imp;
 mod import;
 mod import_ledger;
 mod pending_catalog_bar;
+mod processes;
 mod recent_tabs;
 mod references;
 mod saves;
@@ -95,7 +96,8 @@ use self::workspace_tab::CLOSED_TABS_CAPACITY;
 #[cfg(feature = "terminal")]
 pub use self::workspace_tab::TerminalTabSlot;
 pub use self::workspace_tab::{
-    ClosedTabDescriptor, DiagramTabSlot, EditorTabSlot, KeyTabSlot, StructureTabSlot, TableTabSlot, WorkspaceTab,
+    ClosedTabDescriptor, DiagramTabSlot, EditorTabSlot, KeyTabSlot, ProcessesTabSlot, StructureTabSlot, TableTabSlot,
+    WorkspaceTab,
 };
 pub(crate) use self::workspace_tab_view::page_position;
 use super::export::{ExportLedger, ExportLedgerInit, ExportReporter};

@@ -15,6 +15,7 @@ pub mod fakes;
 pub mod health;
 pub mod link;
 pub mod operation;
+pub mod processes;
 pub mod registry;
 pub mod runtime;
 pub mod session;

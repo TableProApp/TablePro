@@ -17,6 +17,8 @@ pub(crate) enum TabIdentity {
     Diagram(Option<String>),
     /// A key-value engine's key, by the name the sidebar lists it as.
     Key(String),
+    /// The session's Server Processes view.
+    Processes,
     // The title the program set, or empty before it set one, and the SSH server a shell runs on.
     Terminal {
         title: String,

@@ -136,6 +136,7 @@ impl TabFactory {
                 },
             )?,
             TabSpec::Key { key } => self.key(id, key, first_load)?,
+            TabSpec::Processes => self.processes(id)?,
             TabSpec::Terminal { open } => self.terminal(id, open)?,
         };
         Some(self.insert(id, slot))
@@ -392,6 +393,23 @@ impl TabFactory {
             KeyTabEvent::Export(offer) => input.deliver(WorkspaceInput::ExportResults { tab: id, offer }),
         });
         Some(WorkspaceTab::Key(KeyTabSlot { page, tab }))
+    }
+
+    fn processes(&self, id: Uuid) -> Option<WorkspaceTab> {
+        let parts = &self.parts;
+        let session = parts.context.active.get()?;
+        let tab = crate::ui::processes_tab::ProcessesTab::new(crate::ui::processes_tab::ProcessesTabInit {
+            session,
+            connection_name: parts.label.name(),
+            tasks: parts.context.tasks.clone(),
+        });
+        let page = self.append(tab.widget(), id, None);
+        tab.set_selected(page.is_selected());
+        let selected_tab = tab.clone();
+        page.connect_selected_notify(move |page| {
+            selected_tab.set_selected(page.is_selected());
+        });
+        Some(WorkspaceTab::Processes(super::ProcessesTabSlot { page, tab }))
     }
 
     #[cfg(feature = "terminal")]

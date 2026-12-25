@@ -178,6 +178,8 @@ pub(crate) enum WorkspaceInput {
     ShowDiagram {
         schema: Option<String>,
     },
+    /// The session's Server Processes tab, focusing the existing one if open.
+    ShowProcesses,
     ShowDefinition(tablepro_core::meta::ObjectInfo),
     DefinitionLoaded(definitions::DefinitionLoaded),
     EditStructureTab {

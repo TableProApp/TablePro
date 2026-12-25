@@ -223,7 +223,7 @@ fn tab_record(tab: &WorkspaceTab) -> Option<TabRecord> {
         WorkspaceTab::Key(slot) => Some(TabRecord::Key {
             key: slot.tab.key().to_owned(),
         }),
-        WorkspaceTab::Terminal(_) => None,
+        WorkspaceTab::Processes(_) | WorkspaceTab::Terminal(_) => None,
     }
 }
 

@@ -174,6 +174,10 @@ pub(crate) fn resolve_tab_title(identity: &TabIdentity, naming: TableNaming) -> 
             label: key.clone(),
             tooltip: None,
         },
+        TabIdentity::Processes => TabTitle {
+            label: crate::i18n::gettext("Server Processes"),
+            tooltip: None,
+        },
         TabIdentity::Terminal { title, open, server } => terminal_title(title, open, server.as_deref()),
         TabIdentity::Structure(StructureTarget::Existing(table)) => {
             let structure = |name: &str| crate::i18n::gettext_f("{table} · Structure", &[("table", name)]);
