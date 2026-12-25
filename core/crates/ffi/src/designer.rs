@@ -741,6 +741,15 @@ impl TableDesigner {
                 .map(|index| restored_index(index_info(index), original))
                 .collect(),
             foreign_keys: input.foreign_keys.into_iter().map(foreign_key_info).collect(),
+            key_order: original
+                .map(|definition| {
+                    definition
+                        .primary_key_columns()
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
             options: input.options.map(|options| DraftTableOptions {
                 character_set: options.character_set,
                 collation: options.collation,

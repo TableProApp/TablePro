@@ -3,7 +3,8 @@ use super::maintenance::{MaintenanceInfo, MaintenanceOptions, MaintenanceTarget}
 use super::{
     BuildDdlError, CatalogCapabilities, CatalogOption, ColumnCapabilities, ColumnDefinition, DatabaseDraft,
     DdlCapabilities, DdlOperation, DdlPlan, DropDatabaseOptions, DropSchemaOptions, DropTableOptions, DroppableObject,
-    Permission, ReferentialAction, SchemaDraft, TableChanges, TableDefinition, TableDraft, TruncateTableOptions,
+    IndexStatement, Permission, ReferentialAction, SchemaDraft, TableChanges, TableDefinition, TableDraft,
+    TruncateTableOptions,
 };
 use crate::dialect::SqlDialect;
 use crate::meta::{IndexInfo, TableRef};
@@ -197,6 +198,14 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
     /// server's own text where the engine keeps one, otherwise written
     /// from the definition.
     fn create_table_script(&self, definition: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
+        self.plan_copy_table(definition)
+    }
+
+    /// Create `definition.table` with the columns, keys and indexes the
+    /// definition has, which may have been read from another table. Each
+    /// index's own statement already names the new table
+    /// (`restated_index`).
+    fn plan_copy_table(&self, definition: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
         let mut draft = TableDraft::from_definition(definition);
         // Keys alone lose an index's method, operator classes and storage.
         let (stated, written): (Vec<IndexInfo>, Vec<IndexInfo>) =
@@ -206,6 +215,27 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
         let stated = DdlPlan::from_sql(stated.into_iter().filter_map(|index| index.definition));
         plan.statements.extend(stated.statements);
         Ok(plan)
+    }
+
+    /// An index of another table as `table` would have it, its statement
+    /// included. `None` where the statement cannot be read: written from
+    /// its keys, the index would be a different one.
+    fn restated_index(&self, table: &TableRef, index: &IndexInfo) -> Option<IndexInfo> {
+        let dialect = self.sql_dialect();
+        let definition = match &index.definition {
+            Some(sql) => Some(IndexStatement::read(sql, dialect.grammar())?.on_table(&dialect.qualify(table))),
+            None => None,
+        };
+        Some(IndexInfo {
+            definition,
+            ..index.clone()
+        })
+    }
+
+    /// Whether CREATE TABLE takes a foreign key to a table that is not
+    /// there yet. Elsewhere the referenced table comes first.
+    fn declares_missing_parents(&self) -> bool {
+        false
     }
 
     /// The maintenance operations the engine offers, in the order the

@@ -152,7 +152,7 @@ impl DdlDialect for MssqlDialect {
         ))
     }
 
-    fn create_table_script(&self, definition: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
+    fn plan_copy_table(&self, definition: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
         let script = self.table_script(definition, &CreateTableFacts::default())?;
         Ok(DdlPlan::from_sql(script.into_statements()))
     }
@@ -175,10 +175,13 @@ impl DdlDialect for MssqlDialect {
             statements.push(alter(format!("DROP CONSTRAINT {}", self.quote_identifier(&key.name))));
         }
         for index in &changes.dropped_indexes {
-            statements.push(format!(
-                "DROP INDEX {} ON {qualified}",
-                self.quote_identifier(&index.name)
-            ));
+            let name = self.quote_identifier(&index.name);
+            // The index of a UNIQUE constraint has no statement of its own,
+            // and goes only with the constraint (error 3723).
+            statements.push(match index.definition {
+                Some(_) => format!("DROP INDEX {name} ON {qualified}"),
+                None => alter(format!("DROP CONSTRAINT {name}")),
+            });
         }
         let old_key = changes.dropped_primary_key_name()?;
         if let Some(name) = old_key {
@@ -288,7 +291,7 @@ pub(crate) struct CreateTableFacts {
 }
 
 /// The primary key as its constraint and index have it. The model keeps
-/// the key's columns in column order and no name.
+/// no direction and no name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct KeyClause {
     pub(crate) name: String,
@@ -1127,6 +1130,39 @@ mod tests {
                 .all(|sql| !sql.contains("DECLARE") && !sql.contains("EXEC("))
         );
         assert_eq!(sql(added), ["ALTER TABLE [dbo].[orders] ADD DEFAULT (N'x') FOR [note]"]);
+    }
+
+    #[test]
+    fn an_index_drops_by_its_name_and_a_unique_constraint_as_one() {
+        let index = |name: &str, definition: Option<&str>| IndexInfo {
+            name: name.to_owned(),
+            keys: vec![tablepro_core::meta::IndexKey::Column {
+                name: "note".to_owned(),
+                descending: false,
+            }],
+            unique: true,
+            primary: false,
+            predicate: None,
+            definition: definition.map(str::to_owned),
+        };
+        let mut original = orders();
+        original.indexes = vec![
+            index(
+                "IX_note",
+                Some("CREATE UNIQUE NONCLUSTERED INDEX [IX_note] ON [dbo].[orders] ([note])"),
+            ),
+            index("UQ_note", None),
+        ];
+
+        let plan = alter(&original, |draft| draft.indexes.clear());
+
+        assert_eq!(
+            sql(plan),
+            [
+                "DROP INDEX [IX_note] ON [dbo].[orders]",
+                "ALTER TABLE [dbo].[orders] DROP CONSTRAINT [UQ_note]",
+            ]
+        );
     }
 
     #[test]

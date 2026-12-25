@@ -97,6 +97,7 @@ mod ssh_destination_part;
 mod ssh_destination_problem;
 mod ssh_failure;
 mod ssh_runtime_dir_problem;
+mod stable_topological;
 pub mod statement;
 mod stop_request;
 mod stream_summary;

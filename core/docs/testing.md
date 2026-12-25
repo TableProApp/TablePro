@@ -117,6 +117,7 @@ Every case but the last plans through `connection.dialect().ddl()` and runs the 
 - `create_table_script_recreates_the_table` drops a table and runs its `create_table_script`, which has to bring back the same column definitions and index keys.
 - `structure_changes_keep_rows_and_indexes` fills an indexed table, then changes a default and a nullability. The rows and the index have to come through, which on SQLite means through the table rebuild.
 - `index_statement_recreates_the_index` drops an index and runs the CREATE INDEX statement it was read with, which has to make the same index again.
+- `a_schema_sync_undoes_drift` reads a schema, changes it, and runs the plan that `plan_schema_sync` makes to change it back. A second comparison has to find nothing.
 - `truncate_empties_the_table_and_keeps_it` fills a table and truncates it with no options: no rows are left and the columns stay.
 - `created_schema_is_listed_until_dropped` and `created_database_is_listed_until_dropped` create a schema or database, which `list_schemas` or `list_databases` has to list, then drop it, after which it is gone. A keyspace gets SimpleStrategy with a factor of 1 and, on ScyllaDB, tablets off. An engine that needs a first collection (MongoDB) is left to its own tests.
 - Each of these three runs only what `ddl::catalog_capabilities` offers. What it leaves out has to be refused by its plan.

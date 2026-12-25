@@ -23,7 +23,7 @@ mod database_draft;
 mod ddl_capabilities;
 mod ddl_dialect;
 mod ddl_operation;
-mod ddl_plan;
+pub(crate) mod ddl_plan;
 mod ddl_precondition;
 pub mod ddl_sql;
 mod default_text;
@@ -39,6 +39,7 @@ mod generated_column;
 mod identity_seed;
 mod identity_style;
 mod inbound_foreign_key;
+mod index_statement;
 mod maintenance;
 mod order_renames;
 mod outbound_foreign_key;
@@ -109,6 +110,7 @@ pub use generated_column::{GeneratedColumn, GeneratedStorage};
 pub use identity_seed::IdentitySeed;
 pub use identity_style::IdentityStyle;
 pub use inbound_foreign_key::InboundForeignKey;
+pub use index_statement::IndexStatement;
 pub use maintenance::{
     MaintenanceInfo, MaintenanceKind, MaintenanceOption, MaintenanceOptions, MaintenanceScope, MaintenanceTarget,
     checked_options, plan_maintenance, target_table, toggle,

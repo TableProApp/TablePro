@@ -27,6 +27,7 @@ mod paging;
 mod pgbouncer;
 mod read_only;
 mod round_trip;
+mod schema_sync;
 mod slow_route;
 mod stream_bound;
 mod support;

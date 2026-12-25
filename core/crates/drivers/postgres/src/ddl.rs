@@ -149,8 +149,18 @@ impl DdlDialect for PgDialect {
         // A column drop takes its indexes with it, so the explicit drops
         // go first.
         for index in &changes.dropped_indexes {
-            let index = TableRef::new(table.schema.clone(), index.name.clone());
-            statements.push(format!("DROP INDEX {}", self.qualify(&index)));
+            // The index of a UNIQUE or EXCLUDE constraint has no statement
+            // of its own, and goes only with the constraint.
+            statements.push(match index.definition {
+                Some(_) => {
+                    let index = TableRef::new(table.schema.clone(), index.name.clone());
+                    format!("DROP INDEX {}", self.qualify(&index))
+                }
+                None => format!(
+                    "ALTER TABLE {qualified} DROP CONSTRAINT {}",
+                    self.quote_identifier(&index.name)
+                ),
+            });
         }
 
         let mut drops = Vec::new();
@@ -1176,7 +1186,7 @@ mod tests {
             unique: false,
             primary: false,
             predicate: None,
-            definition: None,
+            definition: Some("CREATE INDEX by_email ON app.users USING btree (email)".to_owned()),
         }];
 
         let plan = alter(&original, |draft| {
@@ -1204,6 +1214,29 @@ mod tests {
                 "CREATE INDEX \"by_lower_nickname\" ON \"app\".\"users\" ((lower(nickname))) WHERE nickname IS NOT \
                  NULL",
             ]
+        );
+    }
+
+    #[test]
+    fn the_index_of_a_unique_constraint_goes_with_the_constraint() {
+        let mut original = users();
+        original.indexes = vec![IndexInfo {
+            name: "users_email_key".to_owned(),
+            keys: vec![IndexKey::Column {
+                name: "email".to_owned(),
+                descending: false,
+            }],
+            unique: true,
+            primary: false,
+            predicate: None,
+            definition: None,
+        }];
+
+        let plan = alter(&original, |draft| draft.indexes.clear());
+
+        assert_eq!(
+            sql(plan),
+            ["ALTER TABLE \"app\".\"users\" DROP CONSTRAINT \"users_email_key\""]
         );
     }
 

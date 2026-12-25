@@ -962,6 +962,25 @@ fn a_swap_steps_aside_through_a_temporary_name() {
     );
 }
 
+/// `ALTER TABLE ... ADD COLUMN` refuses a stored generated column.
+#[test]
+fn a_stored_generated_column_is_added_by_a_rebuild() {
+    let table = table("t", vec![rowid_alias("id")], "CREATE TABLE t (id INTEGER PRIMARY KEY)");
+    let added = |storage: catalog::GeneratedStorage| {
+        let mut definition = column("double", "INTEGER", false);
+        definition.attributes.generated = Some(GeneratedColumn {
+            expression: SqlExpression::from_catalog_text("id * 2"),
+            storage,
+        });
+        let mut changes = catalog::TableChanges::default();
+        changes.added_columns = vec![DraftColumn::from_definition(definition)];
+        dialect().plan_alter_table(&table, &changes).expect("the change plans")
+    };
+
+    assert!(added(catalog::GeneratedStorage::Stored).rebuild.is_some());
+    assert!(added(catalog::GeneratedStorage::Virtual).rebuild.is_none());
+}
+
 #[test]
 fn an_indexed_column_drop_drops_the_index_first() {
     let mut table = users();
