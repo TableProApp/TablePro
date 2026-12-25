@@ -388,6 +388,34 @@ struct ConnectionFormViewModelChangesTests {
         #expect(try store.retrieve(forKey: "com.TablePro.sshkeydata.\(suffix)") == "-----BEGIN RSA PRIVATE KEY-----")
     }
 
+    // A server would be sent the file's key, and a new file would be encrypted with the server's password.
+    @Test("Changing between a server and a SQLite file leaves the stored password behind")
+    func passwordStaysWithItsType() async throws {
+        let connection = postgres()
+        let account = "com.TablePro.password.\(connection.id.uuidString)"
+        let store = seededStore(for: connection)
+        let viewModel = form(editing: connection)
+        await viewModel.loadStoredCredentials(secureStore: store)
+        viewModel.type = .mysql
+        #expect(viewModel.password == "stored")
+
+        viewModel.type = .sqlite
+        viewModel.type = .postgresql
+        #expect(viewModel.password == "stored")
+        viewModel.type = .sqlite
+        #expect(viewModel.password.isEmpty)
+        #expect(viewModel.secretWrites == ConnectionFormSecretWrites(deletesPassword: true))
+        #expect(viewModel.reconnectsAfterSave)
+        viewModel.password = "file key"
+        #expect(viewModel.secretWrites == ConnectionFormSecretWrites(password: "file key"))
+        viewModel.password = ""
+        viewModel.database = "/notes.db"
+        let appState = fixture.makeState(syncEnabled: false, secureStore: store)
+        #expect(appState.addConnection(connection))
+        _ = try #require(await viewModel.save(appState: appState, secureStore: store))
+        #expect(try store.retrieve(forKey: account) == nil)
+    }
+
     @Test("A changed password is written, and one typed back to the stored value is not")
     func passwordWriteFollowsTheLoadedValue() async {
         let connection = postgres()
