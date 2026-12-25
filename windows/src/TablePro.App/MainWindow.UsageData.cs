@@ -58,7 +58,7 @@ public sealed partial class MainWindow
     {
         UsageDataBar.IsOpen = false;
         ShowSettings();
-        _primary.Settings().ShowCard(SettingsPage.General, "ShareUsageDataCard");
+        _primary.Settings().GoToUsageData();
     }
 
     // Until it is closed it comes back at the next launch.
