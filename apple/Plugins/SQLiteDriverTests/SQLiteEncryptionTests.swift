@@ -207,6 +207,58 @@ struct SQLiteEncryptionTests {
         for version in 1...4 { #expect(try await body(driver, "v\(version).notes") == "v\(version).db") }
     }
 
+    @Test("An attached file that another program holds, or that is no database, is named with its own reason")
+    func attachFailuresKeepTheirReason() async throws {
+        try await makeDatabase("app.db", key: "secret")
+        try await makeDatabase("busy.db", key: "secret")
+        try Data("not a database, only some text that is long enough".utf8).write(to: URL(fileURLWithPath: path("text.db")))
+        var holder: OpaquePointer?
+        #expect(sqlite3_open(path("busy.db"), &holder) == SQLITE_OK)
+        defer { sqlite3_close(holder) }
+        for statement in ["PRAGMA key = 'secret'", "BEGIN EXCLUSIVE"] {
+            #expect(sqlite3_exec(holder, statement, nil, nil, nil) == SQLITE_OK)
+        }
+
+        let driver = try await connect("app.db", key: "secret", attaching: [
+            AttachedDatabase(name: "busy", path: path("busy.db")),
+            AttachedDatabase(name: "text", path: path("text.db"))
+        ])
+        defer { driver.disconnect() }
+        let warning = try #require(driver.connectionWarning)
+        #expect(warning.contains("database is locked"))
+        #expect(warning.contains("does not open this file"))
+        #expect(try await body(driver) == "app.db")
+    }
+
+    @Test("Work that needs another version waits for its turn, and gives up rather than wait for good")
+    func versionsTakeTurns() throws {
+        let versions = SQLiteCipherDefault(waitLimit: 0.05)
+        try versions.holding(3) {
+            #expect(defaultIterations() == "64000")
+            try versions.holding(3) { #expect(defaultIterations() == "64000") }
+            #expect(throws: SQLitePluginError.self) {
+                try versions.holding(4) { Issue.record("Version 4 ran while version 3 was held") }
+            }
+        }
+        #expect(defaultIterations() == "256000")
+        let standard = try versions.holding(4) { defaultIterations() }
+        #expect(standard == "256000")
+    }
+
+    // The version itself has no PRAGMA that reads it back; each one has its own count.
+    private func defaultIterations() -> String? {
+        var db: OpaquePointer?
+        var statement: OpaquePointer?
+        defer {
+            sqlite3_finalize(statement)
+            sqlite3_close(db)
+        }
+        guard sqlite3_open(":memory:", &db) == SQLITE_OK,
+              sqlite3_prepare_v2(db, "PRAGMA cipher_default_kdf_iter", -1, &statement, nil) == SQLITE_OK,
+              sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return sqlite3_column_text(statement, 0).map { String(cString: $0) }
+    }
+
     // With SQLCipher's own defaults, a file made from version 1 to 3 this way opens with no passphrase at all.
     @Test("A file made from an encrypted one opens with the same key", arguments: 1...4)
     func copiesKeepTheKey(version: Int) async throws {

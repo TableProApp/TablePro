@@ -463,15 +463,17 @@ actor SQLiteLocalBackend: SQLiteExecutionBackend {
 
     func attachEncrypted(_ path: String, as name: String) throws {
         guard let db, let cipherVersion else { throw SQLitePluginError.notConnected }
+        defer { installBusyHandler() }
         try SQLiteEncryption.attach(path, as: name, key: encryptionKey, version: cipherVersion, on: db)
     }
 
-    // The file VACUUM INTO writes has to open with this file's key.
+    // The file VACUUM INTO writes has to open with this file's key. A plain VACUUM keeps this file's settings by itself.
     private func withCopySettings<T>(for query: String, _ body: () throws -> T) throws -> T {
-        guard let db, let cipherVersion,
-              SQLStatementRowLimit.leadingKeyword(query, grammar: .ansi) == "VACUUM"
+        guard let cipherVersion,
+              SQLStatementRowLimit.leadingKeyword(query, grammar: .ansi) == "VACUUM",
+              query.range(of: "INTO", options: .caseInsensitive) != nil
         else { return try body() }
-        return try SQLiteEncryption.withDefaultVersion(cipherVersion, on: db, body)
+        return try SQLiteCipherDefault.shared.holding(cipherVersion, body)
     }
 
     private func loadExtensions(_ extensions: [LoadableExtension], into db: OpaquePointer) throws {

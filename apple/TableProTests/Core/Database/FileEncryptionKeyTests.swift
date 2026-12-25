@@ -86,7 +86,11 @@ struct FileEncryptionKeyTests {
     func retypeDropsThePassword() {
         var draft = ConnectionDraft.new(type: .mysql, traits: traits(.mysql))
         draft.credentials.password = "server"
-        #expect(draft.retyped(to: traits(.sqlite), from: traits(.mysql)).result.credentials.password.isEmpty)
+        draft.credentials.passwordSource = .env(variable: "DB_PASSWORD")
+        let retyped = draft.retyped(to: traits(.sqlite), from: traits(.mysql))
+        #expect(retyped.result.credentials.password.isEmpty)
+        #expect(retyped.result.credentials.passwordSource == nil)
+        #expect(retyped.dropped.contains("Password Source"))
     }
 
     @Test("Changing a SQLite connection to a server does not send the file's key there")

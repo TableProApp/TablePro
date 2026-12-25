@@ -85,9 +85,10 @@ extension ConnectionDraft {
         newTraits: ConnectionTypeTraits,
         oldTraits: ConnectionTypeTraits
     ) {
-        next.credentials.passwordSource = credentials.passwordSource
         next.credentials.storedPasswordState = credentials.storedPasswordState
+        // A server's password is no file's key either, and a file's form has no row for the source it comes from.
         guard newTraits.connectionMode != .fileBased else { return }
+        next.credentials.passwordSource = credentials.passwordSource
         next.credentials.mode = credentials.mode
         if newTraits.connectionMode == .network {
             next.credentials.username = credentials.username
@@ -158,6 +159,10 @@ extension ConnectionDraft {
         note(
             String(localized: "Ask for the password every time"),
             when: credentials.promptsForPassword && !next.credentials.promptsForPassword
+        )
+        note(
+            String(localized: "Password Source"),
+            when: credentials.passwordSource != nil && next.credentials.passwordSource == nil
         )
         note(String(localized: "Credential Profile"), when: credentials.usesProfile && !next.credentials.usesProfile)
         if let transport, next.transport != transport {
