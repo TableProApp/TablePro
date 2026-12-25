@@ -1,8 +1,11 @@
 import Foundation
+import os
 import TableProModels
+import TableProPluginKit
 import TableProSSHTransport
 
 public final class ConnectionManager: @unchecked Sendable {
+    private static let logger = Logger(subsystem: "com.TablePro", category: "ConnectionManager")
     public static let defaultTeardownWaitLimit: Duration = .seconds(5)
 
     private let driverFactory: DriverFactory
@@ -102,15 +105,30 @@ public final class ConnectionManager: @unchecked Sendable {
             }
 
             let preTunnelHost = tunnelId == nil ? nil : connection.host
-            let driver = try driverFactory.createDriver(
-                for: effectiveConnection,
-                password: password,
-                preTunnelHost: preTunnelHost,
-                refreshPassword: Self.passwordRefresh(
-                    for: connection, stored: stored, factory: driverFactory, secureStore: secureStore
+            var fileKey: String?
+            var opened: (any DatabaseDriver)?
+            while opened == nil {
+                let candidate = try driverFactory.createDriver(
+                    for: effectiveConnection,
+                    password: fileKey ?? password,
+                    preTunnelHost: preTunnelHost,
+                    refreshPassword: Self.passwordRefresh(
+                        for: connection, stored: stored, factory: driverFactory, secureStore: secureStore
+                    )
                 )
-            )
-            try await driver.connect()
+                do {
+                    try await candidate.connect()
+                    opened = candidate
+                } catch where Self.refusesFileKey(error, of: connection) {
+                    guard let key = await prompter?.encryptionKey(
+                        forFile: (connection.database as NSString).lastPathComponent,
+                        reason: error.localizedDescription
+                    ) else { throw error }
+                    guard isCurrentAttempt(generation, for: connection.id) else { throw CancellationError() }
+                    fileKey = key
+                }
+            }
+            guard let driver = opened else { throw ConnectionError.notConnected }
 
             let session = ConnectionSession(
                 connectionId: connection.id,
@@ -127,12 +145,28 @@ public final class ConnectionManager: @unchecked Sendable {
                 try? await driver.disconnect()
                 throw CancellationError()
             }
+            // Only a key that opened the file is kept, so a wrong one never replaces what was saved.
+            if let fileKey { keepFileKey(fileKey, for: connection.id) }
             return session
         } catch {
             if let tunnelId, let provider = sshProvider {
                 try? await provider.closeTunnel(id: tunnelId)
             }
             throw error
+        }
+    }
+
+    // The file driver refuses a missing key and a wrong one with this SQLSTATE.
+    private static func refusesFileKey(_ error: any Error, of connection: DatabaseConnection) -> Bool {
+        connection.type == .sqlite && (error as? any PluginDriverError)?.pluginSqlState == "28000"
+    }
+
+    // The file is open, so a key that cannot be saved is only asked for again the next time.
+    private func keepFileKey(_ key: String, for connectionId: UUID) {
+        do {
+            try storePassword(key, for: connectionId)
+        } catch {
+            Self.logger.error("The encryption key was not saved: \(error.localizedDescription, privacy: .private)")
         }
     }
 

@@ -277,6 +277,8 @@ targetTemplates:
           - $(inherited)
           - -force_load
           - $(SRCROOT)/Libs/libsqlite3_vendored.a
+          - -framework
+          - Security
 
   # An export spills what its reader has not taken yet, as SQLite's does.
   ClickHouseLinkage:
@@ -1227,6 +1229,8 @@ targets:
           - $(inherited)
           - -force_load
           - $(SRCROOT)/Libs/libsqlite3_vendored.a
+          - -framework
+          - Security
 
   MSSQLDriver:
     templates: [DriverPlugin]
