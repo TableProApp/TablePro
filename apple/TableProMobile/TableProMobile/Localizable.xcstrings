@@ -8819,6 +8819,9 @@
         }
       }
     },
+    "Another encrypted file is being copied. Try again when that finishes." : {
+
+    },
     "Another row holds the same value in every column, so this row cannot be changed on its own. Change these rows with a query." : {
       "localizations" : {
         "ko" : {
