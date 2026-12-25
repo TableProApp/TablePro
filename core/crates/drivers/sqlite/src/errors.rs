@@ -14,7 +14,6 @@ pub(crate) const SQLITE_BUSY: i32 = 5;
 pub(crate) const SQLITE_READONLY: i32 = 8;
 pub(crate) const SQLITE_INTERRUPT: i32 = 9;
 pub(crate) const SQLITE_IOERR: i32 = 10;
-pub(crate) const SQLITE_FULL: i32 = 13;
 pub(crate) const SQLITE_CANTOPEN: i32 = 14;
 pub(crate) const SQLITE_CONSTRAINT: i32 = 19;
 pub(crate) const SQLITE_NOTADB: i32 = 26;
@@ -117,9 +116,13 @@ fn primary_code(sqlite: &SqliteError) -> i32 {
 /// The primary SQLite code behind an error, where it is a server error
 /// that kept its code.
 pub(crate) fn primary_of(error: &DriverError) -> Option<i32> {
+    extended_of(error).map(|extended| extended & 0xff)
+}
+
+pub(crate) fn extended_of(error: &DriverError) -> Option<i32> {
     match error {
         DriverError::Server(diagnostics) => match diagnostics.code {
-            Some(ServerCode::Sqlite { primary, .. }) => Some(primary),
+            Some(ServerCode::Sqlite { extended, .. }) => Some(extended),
             _ => None,
         },
         _ => None,

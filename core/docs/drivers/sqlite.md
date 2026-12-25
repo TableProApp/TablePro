@@ -69,10 +69,14 @@ The health probe runs `SELECT 1` on the workspace connection when it is free. Wh
 
 1. An empty file is made beside the destination with mode 0600, so nobody else can read the copy while it is written. Apple's SQLite refuses a file that is there, so on macOS SQLite makes it and the mode is set afterwards.
 2. `VACUUM INTO` fills it, with `CipherDefault` held at the file's own version, so the copy of an encrypted file opens with the same key ([Encrypted files](#encrypted-files)). `synchronous` is off for this connection.
-3. The copy is flushed in a step of its own, since nothing interrupts a flush: a stop during it answers within the cancel grace, and the copy is removed when the flush ends.
+3. The copy is flushed in a step of its own, since nothing interrupts a flush: a stop during it answers within the cancel grace.
 4. It is renamed over the destination, and the sidecars an older database left there are removed. The rename is the point of success. A destination that is a symbolic link stays one, and the file it points to is replaced.
 
-Until the rename, the destination is as it was. The database itself, a file SQLite keeps beside it and any file this app has open are refused as `FileIo` with `ResourceBusy`, at the start and again before the rename.
+Until the rename, the destination is as it was. A copy that is given up is removed before the call answers, even while a slow disk still holds its file open, because the app may quit right after. Windows removes it only once SQLite has closed it.
+
+A disk that refuses a write is a `FileIo` that names the destination, never SQLite's own "disk I/O error", which reads as if the database were damaged. The source is open read-only, so `SQLITE_FULL`, `SQLITE_IOERR_WRITE`, `SQLITE_IOERR_FSYNC` and `SQLITE_IOERR_TRUNCATE` can only be about the copy, and `sqlite3_system_errno` tells a file that is too large and a used-up quota apart.
+
+The database itself, a file SQLite keeps beside it and any file this app has open are refused as `FileIo` with `ResourceBusy`, at the start and again before the rename.
 
 ## Stops and timeouts
 

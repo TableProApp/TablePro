@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use sqlx::AssertSqlSafe;
 use sqlx::Executor as _;
-use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection as SqlxConnection};
+use sqlx::sqlite::{LockedSqliteHandle, SqliteConnectOptions, SqliteConnection as SqlxConnection};
 use tablepro_core::{
     CallOptions, DriverError, FileIdentity, LossPhase, OwnedCalls, StopReason, StopRequest, deadline_elapsed,
 };
@@ -22,7 +22,7 @@ use crate::cipher::{self, Access};
 use crate::cipher_default::CipherDefault;
 use crate::connection::{StandaloneUse, open_standalone, stopped_before_running};
 use crate::create_file::{beside, file_error, private_file, remove_sidecars, rename_error, sidecars, target};
-use crate::errors::{SQLITE_FULL, map_error, primary_of};
+use crate::errors::{extended_of, map_error};
 use crate::interrupt::{InterruptFlag, SqliteStop};
 use crate::sqlite_standalone::SqliteStandalone;
 
@@ -47,24 +47,36 @@ pub(crate) async fn back_up(
     let (path, chosen) = (source.path.clone(), chosen.to_path_buf());
     let target = blocking(move || BackupTarget::prepare(&path, &chosen)).await?;
     copy(calls, source, &target, &options).await?;
-    // Apart from the copy, since nothing interrupts a flush: a stop waits for a slow disk no longer than the grace, and
-    // the flush then ends on its own.
-    let settled = Settled::default();
-    let abandon = settled.clone();
+    put_in_place(calls, target, &options).await
+}
+
+/// Apart from the copy, since nothing interrupts a flush: a stop waits for
+/// a slow disk no longer than the grace, and the flush then ends on its
+/// own.
+async fn put_in_place(calls: &OwnedCalls, target: BackupTarget, options: &CallOptions) -> Result<(), DriverError> {
+    let giving_up = GiveUp {
+        settled: Settled::default(),
+        partial: target.partial.clone(),
+    };
+    let settled = giving_up.settled.clone();
     let mut finishing = calls.spawn_owned(blocking(move || target.finish(&settled)));
-    let _abandoned_with_the_caller = AbandonOnDrop(abandon.clone());
     let stopped = tokio::select! {
         biased;
         finished = &mut finishing => return joined(finished),
         () = options.cancel().cancelled() => StopReason::Cancelled,
         () = deadline_elapsed(options.deadline()) => StopReason::DeadlineElapsed,
     };
-    if !abandon.take() {
+    if !giving_up.settled.take() {
         // The new file is being put in place, which takes no time.
         return joined(finishing.await);
     }
-    let _ = tokio::time::timeout(calls.cancel_grace(), finishing).await;
+    // Before the call answers, since the app may quit then and end the flush with it.
+    let _ = tokio::time::timeout(calls.cancel_grace(), remove(giving_up.partial.clone())).await;
     Err(stopped_before_running(Some(stopped)))
+}
+
+async fn remove(partial: Arc<Partial>) {
+    let _ = tokio::task::spawn_blocking(move || partial.remove()).await;
 }
 
 async fn blocking<T: Send + 'static>(
@@ -84,6 +96,7 @@ async fn copy(
     options: &CallOptions,
 ) -> Result<(), DriverError> {
     let sql = vacuum_into(&target.partial.0, &target.chosen)?;
+    let chosen = target.chosen.clone();
     let BackupSource {
         path,
         options: open,
@@ -93,7 +106,13 @@ async fn copy(
     let version = access.version();
     let (standalone, close) = SqliteStandalone::opening(open_standalone(open, access, path, StandaloneUse::Backup));
     let partial = target.partial.clone();
+    let whole = Arc::new(AtomicBool::new(false));
+    let copied_whole = whole.clone();
     let close = async move {
+        // A disk that holds up a write holds up the close too, and the app may quit meanwhile.
+        if cfg!(unix) && !whole.load(Ordering::SeqCst) {
+            remove(partial.clone()).await;
+        }
         close.await;
         // Windows removes no file SQLite still has open.
         drop(partial);
@@ -108,20 +127,18 @@ async fn copy(
         };
         let result = match opened {
             Ok(mut connection) => match flag.install(&mut connection, lock_timeout).await {
-                Ok(()) => vacuum(&mut connection, sql, version, &request).await,
+                Ok(()) => vacuum(&mut connection, sql, version, &chosen, &request).await,
                 Err(error) => Err(error),
             },
             Err(error) => Err(error),
         };
+        copied_whole.store(result.is_ok(), Ordering::SeqCst);
         (held, result)
     };
     let copied = calls
         .run_read_then_close(options.clone(), standalone, stop, work, close)
         .await;
     match copied {
-        Err(error) if primary_of(&error) == Some(SQLITE_FULL) => {
-            Err(file_error(ErrorKind::StorageFull, &target.chosen))
-        }
         // A write held up by the disk past the grace. Only the backup's own connection went with it.
         Err(DriverError::ConnectionLost {
             during: LossPhase::Statement,
@@ -134,6 +151,7 @@ async fn vacuum(
     connection: &mut SqlxConnection,
     sql: String,
     version: Option<cipher::CipherVersion>,
+    chosen: &Path,
     request: &StopRequest,
 ) -> Result<(), DriverError> {
     // The copy takes this from the connection, and `finish` flushes it, where a stop does not have to wait for the disk.
@@ -151,11 +169,40 @@ async fn vacuum(
     if halt() {
         return Err(stopped_before_running(request.reason()));
     }
-    connection
-        .execute(AssertSqlSafe(sql))
-        .await
-        .map(|_| ())
-        .map_err(map_error)
+    let Err(error) = connection.execute(AssertSqlSafe(sql)).await.map_err(map_error) else {
+        return Ok(());
+    };
+    let system = match connection.lock_handle().await {
+        Ok(mut handle) => system_error(&mut handle),
+        Err(_) => ErrorKind::Other,
+    };
+    Err(refused_write(&error, system).map_or(error, |kind| file_error(kind, chosen)))
+}
+
+/// Why the disk refused the copy, or `None` when `error` is about
+/// something else. The database is open read-only, so a write that failed
+/// was one to the copy. SQLite tells only a full disk apart; the rest is
+/// `system`, the error number it kept.
+fn refused_write(error: &DriverError, system: ErrorKind) -> Option<ErrorKind> {
+    match extended_of(error)? {
+        libsqlite3_sys::SQLITE_FULL => Some(ErrorKind::StorageFull),
+        libsqlite3_sys::SQLITE_IOERR_WRITE
+        | libsqlite3_sys::SQLITE_IOERR_FSYNC
+        | libsqlite3_sys::SQLITE_IOERR_TRUNCATE => Some(match system {
+            ErrorKind::FileTooLarge | ErrorKind::QuotaExceeded => system,
+            _ => ErrorKind::Other,
+        }),
+        _ => None,
+    }
+}
+
+fn system_error(handle: &mut LockedSqliteHandle<'_>) -> ErrorKind {
+    let raw = handle.as_raw_handle();
+    // SAFETY: the lock guard is held for the whole call, so the connection
+    // is open and sqlx's worker thread makes no call on it meanwhile. The
+    // function only reads a number the connection kept.
+    let number = unsafe { libsqlite3_sys::sqlite3_system_errno(raw.as_ptr()) };
+    std::io::Error::from_raw_os_error(number).kind()
 }
 
 /// The path is a literal rather than a bound value because the check in
@@ -178,11 +225,17 @@ impl Settled {
     }
 }
 
-struct AbandonOnDrop(Settled);
+/// Gives the copy up when its caller goes away.
+struct GiveUp {
+    settled: Settled,
+    partial: Arc<Partial>,
+}
 
-impl Drop for AbandonOnDrop {
+impl Drop for GiveUp {
     fn drop(&mut self) {
-        self.0.take();
+        if self.settled.take() {
+            self.partial.remove();
+        }
     }
 }
 
@@ -212,10 +265,10 @@ impl Partial {
         }
         file.sync_all()
     }
-}
 
-impl Drop for Partial {
-    fn drop(&mut self) {
+    /// Also run while the file is still being flushed or, on Unix, written:
+    /// its name goes at once, and its space when the last handle closes.
+    fn remove(&self) {
         for path in sidecars(&self.0).chain([self.0.clone()]) {
             match std::fs::remove_file(&path) {
                 Err(error) if error.kind() != ErrorKind::NotFound => {
@@ -224,6 +277,12 @@ impl Drop for Partial {
                 _ => {}
             }
         }
+    }
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        self.remove();
     }
 }
 
@@ -309,7 +368,11 @@ fn is_beside(source: &Path, path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
+
+    use tablepro_core::{ServerCode, ServerDiagnostics};
     use tempfile::TempDir;
+    use tokio_util::sync::CancellationToken;
 
     use super::*;
 
@@ -349,12 +412,97 @@ mod tests {
     fn a_copy_the_caller_gave_up_on_replaces_nothing_and_is_removed() {
         let (directory, destination, target) = replacing();
         let settled = Settled::default();
-        drop(AbandonOnDrop(settled.clone()));
+        assert!(settled.take());
 
         assert_eq!(target.finish(&settled), Err(DriverError::Cancelled));
 
         assert_eq!(std::fs::read(&destination).unwrap(), b"last week");
         assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
+    }
+
+    // The app quits once a stopped backup has answered, and nothing removes the file after that.
+    #[tokio::test]
+    async fn a_copy_given_up_during_the_last_step_is_gone_before_that_step_ends() {
+        let calls = OwnedCalls::new(Duration::from_secs(5));
+        let held_up = tablepro_core::opening_file().await;
+
+        let (directory, destination, target) = replacing();
+        let options = CallOptions::new(None, CancellationToken::new());
+        options.cancel().cancel();
+        let answer = put_in_place(&calls, target, &options).await;
+        assert_eq!(answer, Err(DriverError::Cancelled));
+        assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
+        assert_eq!(std::fs::read(&destination).unwrap(), b"last week");
+
+        let (directory, destination, target) = replacing();
+        let options = CallOptions::new(None, CancellationToken::new());
+        let dropped = tokio::time::timeout(Duration::from_millis(50), put_in_place(&calls, target, &options)).await;
+        assert!(dropped.is_err(), "the last step was not held up");
+        assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
+
+        drop(held_up);
+        calls.shutdown().await;
+        assert_eq!(names_in(&directory), ["backup.db", "shop.db"]);
+        assert_eq!(std::fs::read(&destination).unwrap(), b"last week");
+    }
+
+    // A write a disk holds up holds up the close too. Here it is the open, of a FIFO nothing writes to.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_copy_held_up_past_the_grace_is_gone_when_the_stop_answers() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("shop.db");
+        let made = std::process::Command::new("mkfifo").arg(&path).status().unwrap();
+        assert!(made.success());
+        let calls = OwnedCalls::new(Duration::from_millis(500));
+        let source = BackupSource {
+            path: path.clone(),
+            options: SqliteConnectOptions::new().filename(&path).read_only(true),
+            access: Access::Plain,
+            lock_timeout: Duration::from_secs(1),
+        };
+        let cancel = CancellationToken::new();
+        let options = CallOptions::new(None, cancel.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            cancel.cancel();
+        });
+
+        let stopped = back_up(&calls, source, &directory.path().join("backup.db"), options).await;
+
+        assert_eq!(stopped, Err(DriverError::Cancelled));
+        assert_eq!(names_in(&directory), ["shop.db"]);
+        // Lets the open end, and the connection with it.
+        drop(std::fs::OpenOptions::new().write(true).open(&path).unwrap());
+        calls.shutdown().await;
+    }
+
+    #[test]
+    fn only_a_refused_write_is_about_the_copy() {
+        let reported = |extended: i32| {
+            DriverError::reported(ServerDiagnostics::new(
+                Some(ServerCode::Sqlite {
+                    primary: extended & 0xff,
+                    extended,
+                }),
+                "disk I/O error".to_owned(),
+            ))
+        };
+        let write = reported(libsqlite3_sys::SQLITE_IOERR_WRITE);
+
+        assert_eq!(
+            refused_write(&reported(libsqlite3_sys::SQLITE_FULL), ErrorKind::Other),
+            Some(ErrorKind::StorageFull)
+        );
+        for kind in [ErrorKind::FileTooLarge, ErrorKind::QuotaExceeded] {
+            assert_eq!(refused_write(&write, kind), Some(kind));
+        }
+        // A number some earlier call left behind says nothing about the write.
+        assert_eq!(refused_write(&write, ErrorKind::NotFound), Some(ErrorKind::Other));
+        assert_eq!(
+            refused_write(&reported(libsqlite3_sys::SQLITE_IOERR_READ), ErrorKind::FileTooLarge),
+            None
+        );
     }
 
     // Unix lists the descriptors this process holds; on Windows the rename itself is refused.

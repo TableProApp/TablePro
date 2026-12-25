@@ -1,5 +1,10 @@
 //! A backup of the whole database into another file.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test runs its own binary under a file size limit"
+)]
+
 use std::io::ErrorKind;
 use std::path::Path;
 use std::time::Duration;
@@ -289,4 +294,71 @@ async fn a_backup_stopped_in_the_middle_is_removed() {
     assert_eq!(copying.await.unwrap(), Err(DriverError::Cancelled));
     assert_eq!(files_in(file.directory()), ["test.sqlite3"]);
     connection.close().await.unwrap();
+}
+
+#[cfg(unix)]
+const SIZE_LIMITED: &str = "TABLEPRO_SQLITE_TEST_SIZE_LIMITED";
+
+/// The process `a_copy_too_large_for_the_disk_names_the_backup` starts.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "needs a file size limit, which a_copy_too_large_for_the_disk_names_the_backup starts it with"]
+async fn back_up_under_a_size_limit() {
+    let Some(path) = std::env::var_os(SIZE_LIMITED).map(std::path::PathBuf::from) else {
+        return;
+    };
+    let backup = path.with_file_name("backup.db");
+    let connection = connect(FileEndpoint::open_existing(path).unwrap(), writable())
+        .await
+        .unwrap();
+
+    // Apple's SQLite hands back another call's error number, so only the file is known.
+    let kind = if cfg!(any(not(target_vendor = "apple"), feature = "sqlcipher")) {
+        ErrorKind::FileTooLarge
+    } else {
+        ErrorKind::Other
+    };
+    assert_eq!(
+        connection.backup_to_file(&backup, call()).await,
+        Err(DriverError::FileIo { path: backup, kind })
+    );
+    connection.close().await.unwrap();
+}
+
+/// What a copy over 4 GB meets on a FAT32 disk. The limit is the
+/// process's own, so the backup runs in another one.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_copy_too_large_for_the_disk_names_the_backup() {
+    let file = TestFile::new().await;
+    let connection = file.open().await;
+    apply(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE t (body BLOB)",
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4000) \
+             INSERT INTO t SELECT randomblob(1000) FROM n",
+        ],
+    )
+    .await
+    .unwrap();
+    connection.close().await.unwrap();
+
+    // 25 is SIGXFSZ, which would end the process instead of failing the write.
+    let limited = std::process::Command::new("sh")
+        .args(["-c", "trap '' 25; ulimit -f 1000; exec \"$0\" \"$@\""])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "backup::back_up_under_a_size_limit",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env(SIZE_LIMITED, &file.path)
+        .output()
+        .unwrap();
+
+    let printed = String::from_utf8_lossy(&limited.stdout) + String::from_utf8_lossy(&limited.stderr);
+    assert!(limited.status.success() && printed.contains("1 passed"), "{printed}");
+    assert_eq!(files_in(file.directory()), ["test.sqlite3"]);
 }
