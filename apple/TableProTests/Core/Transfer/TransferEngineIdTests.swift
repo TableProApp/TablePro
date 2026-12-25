@@ -57,7 +57,7 @@ struct TransferEngineIdTests {
         ),
         Engine(
             databaseType: .duckdb, id: "DuckDB", maxBindParameters: 65_535, maxRowsPerInsert: .max,
-            allDefaults: "INSERT INTO t DEFAULT VALUES", integerType: "INTEGER", booleanType: "BOOLEAN",
+            allDefaults: "INSERT INTO t DEFAULT VALUES", integerType: "BIGINT", booleanType: "BOOLEAN",
             rendersValuesAsLiterals: false
         ),
         Engine(
@@ -72,7 +72,7 @@ struct TransferEngineIdTests {
         ),
         Engine(
             databaseType: .clickhouse, id: "ClickHouse", maxBindParameters: 65_535, maxRowsPerInsert: .max,
-            allDefaults: nil, integerType: "INTEGER", booleanType: "BOOLEAN", rendersValuesAsLiterals: true
+            allDefaults: nil, integerType: "BIGINT", booleanType: "BOOLEAN", rendersValuesAsLiterals: true
         ),
         Engine(
             databaseType: .cloudflareD1, id: "Cloudflare D1", maxBindParameters: 100, maxRowsPerInsert: .max,
