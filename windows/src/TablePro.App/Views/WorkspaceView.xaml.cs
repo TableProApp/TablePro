@@ -265,6 +265,10 @@ public sealed partial class WorkspaceView : UserControl
         return answer is { Values.Count: 1 } ? new SecretAnswer(answer.Values[0], answer.Remember) : null;
     }
 
+    internal Task<SecretAnswer?> AskFileKeyAsync(PromptPurpose.FileKey question, CancellationToken cancellationToken) =>
+        CredentialPrompter.AskFileKeyAsync(
+            question, _connection.Name, offerSave: _connection.ConnectionId is not null, cancellationToken);
+
     // A workspace a tab is moved into starts with none, and reads its tree once the tab is there (Start).
     internal void ShowConnected(SessionShare<DatabaseSession> share, SessionConnection? restore, bool adopted = false)
     {
@@ -317,6 +321,7 @@ public sealed partial class WorkspaceView : UserControl
         }
 
         Start();
+        Notices.ShowWarnings(share.Session.Warnings);
         if (HistoryVisible)
         {
             _ = SidePane.ShowHistoryAsync(focus: false);

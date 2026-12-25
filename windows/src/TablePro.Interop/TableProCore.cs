@@ -1,3 +1,4 @@
+using System.Text;
 using Native = TablePro.Interop.Native;
 
 namespace TablePro.Interop;
@@ -6,7 +7,25 @@ namespace TablePro.Interop;
 public sealed record HostConfiguration(string ClientVersion, string? StorageDirectory = null);
 
 // Path is absolute. A null EngineId lets the file's first bytes decide, then its name. Create needs a new Path.
-public sealed record FileOpenOptions(string Path, string? EngineId = null, bool ReadOnly = false, bool Create = false);
+// Key opens an encrypted file, and encrypts a new one.
+public sealed record FileOpenOptions(
+    string Path,
+    string? EngineId = null,
+    bool ReadOnly = false,
+    bool Create = false,
+    string? Key = null)
+{
+    // A record's ToString prints every property, so a log line or an assert message would carry the key.
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Path = ").Append(Path);
+        builder.Append(", EngineId = ").Append(EngineId);
+        builder.Append(", ReadOnly = ").Append(ReadOnly);
+        builder.Append(", Create = ").Append(Create);
+        builder.Append(", Key = ").Append(Redaction.Of(Key));
+        return true;
+    }
+}
 
 // The engines and the one runtime: an app makes one and keeps it.
 public sealed class TableProCore : IDisposable
@@ -198,7 +217,8 @@ public sealed class TableProCore : IDisposable
     {
         ArgumentNullException.ThrowIfNull(options);
         Utf8Text.RequirePath(options.Path);
-        var request = new Native.FileOpenRequest(options.Path, options.EngineId, options.ReadOnly, options.Create);
+        var request = new Native.FileOpenRequest(
+            options.Path, options.EngineId, options.ReadOnly, options.Create, options.Key);
         var session = await CoreCall.RunAsync(token => _core.OpenFile(request, token), cancellationToken)
             .ConfigureAwait(false);
         return new DatabaseSession(session);
@@ -291,8 +311,8 @@ public sealed class TableProCore : IDisposable
             .ConfigureAwait(false);
     }
 
-    // Logs in with what a form holds, then closes the connection again.
-    public async Task TestConnectionAsync(
+    // Logs in with what a form holds, then closes the connection again. Returns what a session of it would warn of.
+    public async Task<IReadOnlyList<ConnectionWarning>> TestConnectionAsync(
         SavedConnection connection,
         ConnectionSecrets secrets,
         ICredentialPrompter? prompter = null,
@@ -304,8 +324,9 @@ public sealed class TableProCore : IDisposable
         var typed = Mapping.Secrets(secrets);
         using var adapter = prompter is null ? null : new CredentialPrompterAdapter(prompter);
         using var registration = cancellationToken.Register(() => adapter?.Cancel());
-        await CoreCall.RunAsync(token => _core.TestConnection(record, typed, adapter, token), cancellationToken)
-            .ConfigureAwait(false);
+        var warnings = await CoreCall.RunAsync(
+            token => _core.TestConnection(record, typed, adapter, token), cancellationToken).ConfigureAwait(false);
+        return Mapping.Warnings(warnings);
     }
 
     public Task ForgetChangedHostKeyAsync(SavedConnection connection, HostKeyFailure failure)

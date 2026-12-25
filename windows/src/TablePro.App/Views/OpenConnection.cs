@@ -132,6 +132,8 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
     // Opened from the list: the connect it starts once shown is the person's.
     public void ConnectWhenShownByPerson() => _life.ConnectWhenShownByPerson();
 
+    public void ConnectNextWith(ConnectionSecrets typed) => _life.ConnectNextWith(typed);
+
     public Task RestartConnectAsync() => _life.RestartConnectAsync();
 
     public void CancelConnect() => _life.CancelConnect();
@@ -226,6 +228,10 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
 
     Task<SecretAnswer?> IConnectionView<DatabaseSession>.AskSecretAsync(
         SecretKind kind, CancellationToken cancellationToken) => View.AskSecretAsync(kind, cancellationToken);
+
+    Task<SecretAnswer?> IConnectionView<DatabaseSession>.AskFileKeyAsync(
+        PromptPurpose.FileKey question, CancellationToken cancellationToken) =>
+        View.AskFileKeyAsync(question, cancellationToken);
 
     async Task<bool> IConnectionView<DatabaseSession>.RecoverHostKeyAsync(
         Guid id, HostKeyFailure failure, CancellationToken cancellationToken)

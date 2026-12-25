@@ -170,7 +170,7 @@ public sealed partial class MainWindow
             }
         }
 
-        Connect(result.Saved);
+        Connect(result.Saved, result.FileKey);
         ShowOpenDifferently(result.Saved);
         await ReconnectDatabasesAsync(result.Saved, [.. crossed.Select(each => each.Open)]);
     }

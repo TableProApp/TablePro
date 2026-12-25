@@ -6,8 +6,8 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// What the user should know of the connection while they work: its health, a change that waits for a reconnect, and a
-// transaction held by a tab that is not shown.
+// What the user should know of the connection while they work: its health, a change that waits for a reconnect, a
+// transaction held by a tab that is not shown, and a key its file did not need.
 public sealed partial class SessionNotices : UserControl
 {
     private Workbench? _workbench;
@@ -40,6 +40,7 @@ public sealed partial class SessionNotices : UserControl
         HealthBar.IsOpen = false;
         ElsewhereBar.IsOpen = false;
         HideChangesOnConnect();
+        ShowWarnings([]);
     }
 
     internal void CancelRecovery() => _recoveringHostKey?.Cancel();
@@ -129,6 +130,17 @@ public sealed partial class SessionNotices : UserControl
         ChangesBar.IsOpen = false;
         ChangesBar.Visibility = Visibility.Collapsed;
     }
+
+    internal void ShowWarnings(IReadOnlyList<ConnectionWarning> warnings)
+    {
+        var shown = warnings.Contains(ConnectionWarning.EncryptionKeyNotUsed);
+        KeyNotUsedBar.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        KeyNotUsedBar.IsOpen = shown;
+    }
+
+    // A closed InfoBar keeps its margin, as ChangesBar's does.
+    private void OnKeyNotUsedClosed(InfoBar sender, InfoBarClosedEventArgs args) =>
+        KeyNotUsedBar.Visibility = KeyNotUsedBar.IsOpen ? Visibility.Visible : Visibility.Collapsed;
 
     private void ShowHealth(SessionHealth health)
     {

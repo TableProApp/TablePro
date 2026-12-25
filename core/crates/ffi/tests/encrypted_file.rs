@@ -275,6 +275,73 @@ async fn a_saved_connection_opens_with_its_password_as_the_key() {
 }
 
 #[tokio::test]
+async fn the_key_that_opened_the_file_replaces_a_stored_one_that_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = MemorySecrets::default();
+    let core = core(dir.path(), secrets.clone());
+    let path = dir.path().join("notes.db");
+    notes(&core, &path, Some("correct horse")).await;
+    let saved = core
+        .library()
+        .unwrap()
+        .save(saved(&path), password("battery horse"))
+        .await
+        .unwrap();
+    let connect = |secrets, keep| core.connect_saved(saved.id.clone(), None, secrets, keep, None, None);
+    let none = ConnectionSecrets::default;
+    let held = || {
+        let stored = secrets.0.lock().unwrap();
+        let key = (saved.id.clone(), SecretKindTag::DatabasePassword);
+        stored.get(&key).unwrap().expose_secret().to_owned()
+    };
+
+    let stale = refusal(connect(none(), none()).await);
+    let once = connect(password("correct horse"), none()).await.unwrap();
+    once.close().await.unwrap();
+    let after_once = held();
+    let kept = connect(password("correct horse"), password("correct horse"))
+        .await
+        .unwrap();
+    kept.close().await.unwrap();
+
+    assert_eq!(stale.0, "driver.file_key_refused");
+    assert_eq!(
+        after_once, "battery horse",
+        "a key is kept only when the user asked for it"
+    );
+    assert_eq!(held(), "correct horse");
+    connect(none(), none()).await.unwrap().close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_key_the_file_did_not_need_replaces_no_stored_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = MemorySecrets::default();
+    let core = core(dir.path(), secrets.clone());
+    let path = dir.path().join("plain.db");
+    notes(&core, &path, None).await;
+    let saved = core
+        .library()
+        .unwrap()
+        .save(saved(&path), password("battery horse"))
+        .await
+        .unwrap();
+
+    let typed = || password("correct horse");
+    let session = core
+        .connect_saved(saved.id.clone(), None, typed(), typed(), None, None)
+        .await
+        .unwrap();
+    session.close().await.unwrap();
+
+    let stored = secrets.0.lock().unwrap();
+    let held = stored
+        .get(&(saved.id.clone(), SecretKindTag::DatabasePassword))
+        .unwrap();
+    assert_eq!(held.expose_secret(), "battery horse");
+}
+
+#[tokio::test]
 async fn a_connection_test_reads_the_key_from_the_form() {
     let dir = tempfile::tempdir().unwrap();
     let core = core(dir.path(), MemorySecrets::default());
@@ -289,7 +356,22 @@ async fn a_connection_test_reads_the_key_from_the_form() {
         .await;
 
     assert!(matches!(&refused, Err(CoreError::Failed { info }) if info.code == "driver.file_key_required"));
-    passed.unwrap();
+    assert_eq!(passed.unwrap(), []);
+}
+
+#[tokio::test]
+async fn a_connection_test_says_that_the_file_did_not_need_the_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = core(dir.path(), MemorySecrets::default());
+    let path = dir.path().join("plain.db");
+    notes(&core, &path, None).await;
+    let test = |secrets| core.test_connection(saved(&path), secrets, None, None);
+
+    let without = test(ConnectionSecrets::default()).await.unwrap();
+    let with = test(password("correct horse")).await.unwrap();
+
+    assert_eq!(without, []);
+    assert_eq!(with, [ConnectionWarningTag::EncryptionKeyNotUsed]);
 }
 
 #[test]
