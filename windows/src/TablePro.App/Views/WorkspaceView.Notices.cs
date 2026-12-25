@@ -13,6 +13,10 @@ public sealed partial class WorkspaceView
         if (end is { Cancelled: false, Failure: null })
         {
             Host?.NoteQueryFinished();
+            if (_connection.Session is { } session)
+            {
+                _workbench.UsageData?.QueryExecuted(session.EngineId);
+            }
         }
 
         if (sender is not QueryTabView query

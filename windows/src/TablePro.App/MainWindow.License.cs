@@ -185,17 +185,25 @@ public sealed partial class MainWindow
         LicenseAskSignIn.Visibility =
             _workbench.AccountStatus.State == AccountState.SignedIn ? Visibility.Collapsed : Visibility.Visible;
         LicenseAskTip.IsOpen = true;
+        _workbench.UsageData?.SupportAskShown();
     }
 
     private async void OnLicenseAskBuy(TeachingTip sender, object args)
     {
         LicenseAskTip.IsOpen = false;
-        await Launcher.LaunchUriAsync(_workbench.Purchase(SupportReferrer.Ask).Url);
+        NoteAskAnswer(SupportAskAnswer.Buy);
+        await _workbench.OpenPurchaseAsync(SupportReferrer.Ask);
     }
+
+    private void OnLicenseAskNotNow(TeachingTip sender, object args) => NoteAskAnswer(SupportAskAnswer.NotNow);
+
+    private void NoteAskAnswer(SupportAskAnswer answer) =>
+        _workbench.UsageData?.SupportAskAnswered(Support.AnswerCode(answer));
 
     private async void OnLicenseAskSignIn(object sender, RoutedEventArgs e)
     {
         LicenseAskTip.IsOpen = false;
+        NoteAskAnswer(SupportAskAnswer.SignIn);
         await PerformLicenseActionAsync(LicenseAction.SignIn, SupportReferrer.Ask);
     }
 
@@ -238,15 +246,14 @@ public sealed partial class MainWindow
             DefaultButton = paid ? ContentDialogButton.None : ContentDialogButton.Primary,
         };
         AutomationProperties.SetAutomationId(dialog, "SupportDialog");
-        Uri? page = await WindowDialogs.ShowAsync(dialog, Root) switch
+        switch (await WindowDialogs.ShowAsync(dialog, Root))
         {
-            ContentDialogResult.Primary => _workbench.Purchase(referrer).Url,
-            ContentDialogResult.Secondary => Support.Page(SupportPage.Sponsors, referrer),
-            _ => null,
-        };
-        if (page is not null)
-        {
-            await Launcher.LaunchUriAsync(page);
+            case ContentDialogResult.Primary:
+                await _workbench.OpenPurchaseAsync(referrer);
+                break;
+            case ContentDialogResult.Secondary:
+                await Launcher.LaunchUriAsync(Support.Page(SupportPage.Sponsors, referrer));
+                break;
         }
     }
 
@@ -259,6 +266,7 @@ public sealed partial class MainWindow
             return true;
         }
 
+        _workbench.NoteGateShown(feature);
         var dialog = new ContentDialog
         {
             XamlRoot = Root.XamlRoot,
@@ -292,7 +300,7 @@ public sealed partial class MainWindow
     {
         if (action is LicenseAction.Purchase)
         {
-            await Launcher.LaunchUriAsync(_workbench.Purchase(referrer).Url);
+            await _workbench.OpenPurchaseAsync(referrer);
             return;
         }
 

@@ -24,6 +24,7 @@ The maintainer does these once, in this order: a tag runs the workflow file at t
 3. **An app registration** with the Artifact Signing Certificate Profile Signer role on the account, and a federated credential for GitHub Actions: organization `TableProApp`, repository `TablePro`, entity Environment, name `windows-release` ([Authenticating with OpenID Connect](https://github.com/Azure/artifact-signing-action/blob/v2.0.0/docs/OIDC.md)).
 4. **Environment `windows-release`**, deploying from `windows-v*` tags only, with a required reviewer, and the secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
 5. **Repository variables**:
+   - `POSTHOG_PROJECT_KEY`: PostHog's public project key, which the macOS and Linux releases use too. Every run needs it, a Store build and a dry run included. Only these packages carry it, so any other build sends no usage data (`docs/decisions/0062-usage-data.md`).
    - `WINDOWS_SIGNING_ENDPOINT`: the account's regional endpoint, such as `https://eus.codesigning.azure.net/`.
    - `WINDOWS_SIGNING_ACCOUNT` and `WINDOWS_SIGNING_PROFILE`: the account and its certificate profile.
    - `WINDOWS_PUBLISHER`: the certificate profile's subject, exactly as the certificate shows it, such as `CN=Name, O=Name, L=City, S=State, C=Country`. The package's Publisher has to match it, or signing fails. It also fixes the package family name, and Windows takes a package with another publisher for another app, so it never changes after the first release.
@@ -102,7 +103,7 @@ The app also ships through the Microsoft Store. The Store re-signs the package, 
 3. **Upload to Partner Center**: Product release > Packages > upload the bundle.
 4. **Submit for certification.** Review takes about three business days.
 
-The first submission fills out Pricing, Properties, Age ratings and Store listings by hand. Later submissions update only the package.
+The first submission fills out Pricing, Properties, Age ratings and Store listings by hand. Later submissions update only the package, unless the release changes what the app collects or sends. Then update the privacy answers under Properties before you submit.
 
 ## When a run fails
 

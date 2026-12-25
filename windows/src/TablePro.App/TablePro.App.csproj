@@ -32,6 +32,11 @@
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
 
+  <!-- PostHog's public project key, which only the release workflow passes; without it the app sends no usage data. -->
+  <ItemGroup Condition="'$(PostHogProjectKey)' != ''">
+    <AssemblyMetadata Include="PostHogProjectKey" Value="$(PostHogProjectKey)" />
+  </ItemGroup>
+
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />
     <Content Include="Assets\**" CopyToPublishDirectory="PreserveNewest" />

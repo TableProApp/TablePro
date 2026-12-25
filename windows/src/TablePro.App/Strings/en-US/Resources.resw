@@ -11777,6 +11777,33 @@ New fingerprint: {2}</value>
   <data name="TerminalSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Terminal tabs</value>
   </data>
+  <data name="PrivacyHeader.Text" xml:space="preserve">
+    <value>Privacy</value>
+  </data>
+  <data name="ShareUsageDataCard.Header" xml:space="preserve">
+    <value>Share usage data</value>
+  </data>
+  <data name="ShareUsageDataCard.Description" xml:space="preserve">
+    <value>Help improve TablePro with app activity and system information. Never hostnames, credentials, queries or rows.</value>
+  </data>
+  <data name="ShareUsageDataSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Share usage data</value>
+  </data>
+  <data name="ShareUsageDataManaged" xml:space="preserve">
+    <value>Your organization doesn't allow usage data on this computer.</value>
+  </data>
+  <data name="UsageDataLink.Content" xml:space="preserve">
+    <value>See what's shared</value>
+  </data>
+  <data name="UsageDataBar.Title" xml:space="preserve">
+    <value>TablePro shares usage data</value>
+  </data>
+  <data name="UsageDataBar.Message" xml:space="preserve">
+    <value>It helps improve the app and never includes hostnames, credentials, queries or rows. You can turn it off in Settings.</value>
+  </data>
+  <data name="UsageDataBarSettings.Content" xml:space="preserve">
+    <value>Open Settings</value>
+  </data>
   <data name="TerminalTitle" xml:space="preserve">
     <value>Terminal</value>
   </data>
