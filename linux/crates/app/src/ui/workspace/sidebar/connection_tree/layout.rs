@@ -195,14 +195,20 @@ impl TreeInner {
             ),
             color,
         );
-        laid.kept.insert(key);
+        laid.kept.insert(key.clone());
         let mut rows = vec![node];
-        for (sibling, database) in self.siblings_of(saved.id) {
-            let title = sibling_title(&name, &database);
-            let node = self.node_for(&sibling, &title);
-            node.update(&title, crate::ui::icons::DRIVE_HARDDISK, color);
-            laid.kept.insert(sibling);
-            rows.push(node);
+        if self.uses_nested_databases(&key) {
+            for (sibling, _) in self.siblings_of(saved.id) {
+                laid.kept.insert(sibling);
+            }
+        } else {
+            for (sibling, database) in self.siblings_of(saved.id) {
+                let title = sibling_title(&name, &database);
+                let node = self.node_for(&sibling, &title);
+                node.update(&title, crate::ui::icons::DRIVE_HARDDISK, color);
+                laid.kept.insert(sibling);
+                rows.push(node);
+            }
         }
         laid.connections.extend(rows.iter().cloned());
         rows
@@ -265,23 +271,18 @@ impl TreeInner {
             let Some(key) = connection.key() else {
                 continue;
             };
-            let Some(view) = self.view_of(&key) else {
-                continue;
-            };
-            let schemas = view.schemas();
-            for schema in (0..schemas.n_items()).filter_map(|at| schemas.item(at).and_downcast::<TreeNode>()) {
-                let Some(found) = schema.found() else {
-                    continue;
-                };
-                headings.push(Heading {
-                    model: found.upcast(),
-                    key: Some(key.clone()),
-                    // Translators: a schema the search found tables in, and its connection.
-                    title: crate::i18n::gettext_f(
-                        "{schema} ({connection})",
-                        &[("schema", &schema.title()), ("connection", &connection.title())],
-                    ),
-                });
+            if let Some(view) = self.view_of(&key) {
+                push_schema_headings(&mut headings, &key, &connection.title(), &view);
+            }
+            if let SessionKey::Saved(id) = key
+                && self.uses_nested_databases(&key)
+            {
+                for (sibling_key, database) in self.siblings_of(id) {
+                    if let Some(sibling_view) = self.view_of(&sibling_key) {
+                        let title = sibling_title(&connection.title(), &database);
+                        push_schema_headings(&mut headings, &sibling_key, &title, &sibling_view);
+                    }
+                }
             }
         }
         let models: Vec<glib::Object> = headings.iter().map(|heading| heading.model.clone()).collect();
@@ -346,5 +347,28 @@ impl TreeInner {
         }
         path.reverse();
         path
+    }
+}
+
+fn push_schema_headings(
+    headings: &mut Vec<Heading>,
+    key: &SessionKey,
+    connection_title: &str,
+    view: &super::super::sidebar_view::SidebarView,
+) {
+    let schemas = view.schemas();
+    for schema in (0..schemas.n_items()).filter_map(|at| schemas.item(at).and_downcast::<TreeNode>()) {
+        let Some(found) = schema.found() else {
+            continue;
+        };
+        headings.push(Heading {
+            model: found.upcast(),
+            key: Some(key.clone()),
+            // Translators: a schema the search found tables in, and its connection.
+            title: crate::i18n::gettext_f(
+                "{schema} ({connection})",
+                &[("schema", &schema.title()), ("connection", connection_title)],
+            ),
+        });
     }
 }

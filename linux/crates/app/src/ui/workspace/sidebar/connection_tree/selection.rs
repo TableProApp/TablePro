@@ -5,7 +5,7 @@ use tablepro_core::meta::TableRef;
 use tablepro_session::SessionKey;
 
 use super::super::tree_node::TreeNode;
-use super::rows::{expand, focused_row, index_in, owning_key};
+use super::rows::{child_row, expand, focused_row, index_in, owning_key};
 use super::{Pane, TreeInner, Which};
 
 impl TreeInner {
@@ -56,15 +56,34 @@ impl TreeInner {
         shown
     }
 
-    /// Where the tree shows `table`, or the session's connection when it
-    /// does not, and whether that is the row asked for.
-    fn tree_position(&self, key: &SessionKey, table: Option<&TableRef>, reveal: bool) -> Option<(u32, bool)> {
+    /// The tree row for `key`: its nested database row when nested under a
+    /// connection, else its connection row.
+    pub(super) fn session_row(&self, key: &SessionKey, open: bool) -> Option<gtk::TreeListRow> {
+        if self.uses_nested_databases(key) {
+            let (id, db_node) = match key {
+                SessionKey::Saved(id) => (*id, self.active_database_node(*id)?),
+                SessionKey::SavedIn { id, database } => (*id, self.database_node(*id, database)?),
+                SessionKey::File(_) => return None,
+            };
+            let root_node = self.nodes.borrow().get(&SessionKey::Saved(id)).cloned()?;
+            let conn_row = self.connection_row(&root_node, open)?;
+            if open {
+                expand(&conn_row);
+            }
+            return child_row(&conn_row, &db_node);
+        }
         let node = self.nodes.borrow().get(key).cloned()?;
-        let connection = self.connection_row(&node, reveal)?;
-        let found = table.and_then(|table| self.table_row(key, &connection, table, reveal));
+        self.connection_row(&node, open)
+    }
+
+    /// Where the tree shows `table`, or the session's row when it does
+    /// not, and whether that is the row asked for.
+    fn tree_position(&self, key: &SessionKey, table: Option<&TableRef>, reveal: bool) -> Option<(u32, bool)> {
+        let row = self.session_row(key, reveal)?;
+        let found = table.and_then(|table| self.table_row(key, &row, table, reveal));
         Some(match &found {
             Some(row) => (row.position(), true),
-            None => (connection.position(), table.is_none()),
+            None => (row.position(), table.is_none()),
         })
     }
 
@@ -77,7 +96,11 @@ impl TreeInner {
             let found = schema.found()?.upcast::<glib::Object>();
             return Some((self.section_start(&found)? + offset, true));
         }
-        let node = self.nodes.borrow().get(key).cloned()?;
+        let lookup = match key {
+            SessionKey::SavedIn { id, .. } if self.uses_nested_databases(key) => SessionKey::Saved(*id),
+            other => other.clone(),
+        };
+        let node = self.nodes.borrow().get(&lookup).cloned()?;
         let at = index_in(&self.named, &node)?;
         Some((self.section_start(self.named.upcast_ref())? + at, table.is_none()))
     }

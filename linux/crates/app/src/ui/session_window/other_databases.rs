@@ -212,12 +212,26 @@ impl SessionWindow {
             wanted.then(|| open.session.clone())
         });
         let Some(origin) = origin else {
+            let already_taken = self
+                .find_open(|open| {
+                    (open.claim.key() == &connection
+                        && (open.session.database() == Some(database.as_str())
+                            || open.databases.names().contains(&database)))
+                    .then_some(())
+                })
+                .is_some();
+            if !already_taken && let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
+                tree.set_database_opening(id, &database, false);
+            }
             return;
         };
         let Some(claim) = self.claim(SessionKey::SavedIn {
             id,
             database: database.clone(),
         }) else {
+            if let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
+                tree.set_database_opening(id, &database, false);
+            }
             return;
         };
         let stop = CancellationToken::new();
@@ -225,6 +239,9 @@ impl SessionWindow {
         {
             let mut sessions = self.imp().sessions.borrow_mut();
             let Some(open) = sessions.iter_mut().find(|open| open.claim.key() == &connection) else {
+                if let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
+                    tree.set_database_opening(id, &database, false);
+                }
                 return;
             };
             open.databases.opening.push(Opening {
@@ -233,6 +250,9 @@ impl SessionWindow {
                 _stop: stop.clone().drop_guard(),
                 settled,
             });
+        }
+        if let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
+            tree.set_database_opening(id, &database, true);
         }
         let opening = {
             let (database, origin) = (database.clone(), origin.clone());
@@ -282,6 +302,9 @@ impl SessionWindow {
             }
             (None, Ok(Ok(session))) => return Some(shut_down(session)),
             (Some(_), Ok(Err(error))) if !matches!(error, ConnectError::Cancelled) => {
+                if let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
+                    tree.set_database_opening(id, &database, false);
+                }
                 // A database restored at launch that no longer opens is
                 // not tried again at the next one.
                 self.forget_session(&SessionKey::SavedIn {
@@ -292,6 +315,17 @@ impl SessionWindow {
                     "Could not open the database “{database}”: {error}",
                     &[("database", &database), ("error", &connect_error_message(&error))],
                 ));
+            }
+            (Some(_), Ok(Err(_))) => {
+                if let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
+                    tree.set_database_opening(id, &database, false);
+                }
+            }
+            (Some(_), Err(failure)) => {
+                if let Some(tree) = self.shell().and_then(|shell| shell.tree()) {
+                    tree.set_database_opening(id, &database, false);
+                }
+                tracing::warn!(%failure, "opening another database failed");
             }
             (_, Ok(Err(_))) => {}
             (_, Err(failure)) => tracing::warn!(%failure, "opening another database failed"),

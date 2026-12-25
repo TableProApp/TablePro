@@ -25,15 +25,19 @@ use super::sidebar_view::{Holds, RowsObserverId, SidebarView};
 use super::tree_menu::{SHOW_CONNECT_FAILURE, SHOW_SESSION};
 use super::tree_node::{NodeKind, TreeNode};
 use crate::application::{ShortcutOwner, local_shortcut_controller};
+use crate::persistence::FilterSettingsStore;
 use crate::services::connection_search::ConnectionSearch;
 use crate::services::saved_connection_list::{SavedConnectionList, ScopeObserverId, StateObserverId};
 
+mod databases;
 mod drops;
 mod factories;
 mod layout;
 mod menus;
 mod rows;
 mod selection;
+
+use databases::DatabaseBranch;
 
 use drops::{offer_a_group_under_the_rows, take_drops_under_the_rows};
 use factories::{found_factory, heading_factory, tree_factory};
@@ -43,6 +47,7 @@ use rows::{child_row, expand, index_in, open_when_made, rows_holding_nodes, top_
 const TREE: &str = "tree";
 
 const CONTEXT_MENU: &str = "context-menu";
+const SHOW_SYSTEM_ACTION: &str = "show-system-databases";
 
 const TREE_PAGE: &str = "tree";
 
@@ -123,6 +128,10 @@ pub(super) struct TreeInner {
     /// The table a middle press went down on. A new list can bind its
     /// row to another table before the release.
     middle: RefCell<Option<(SessionKey, TableRef)>>,
+    /// Persists sidebar preferences such as `show_system_databases`.
+    filter_settings: RefCell<Option<FilterSettingsStore>>,
+    show_system_databases: Cell<bool>,
+    system_action: std::cell::OnceCell<gio::SimpleAction>,
 }
 
 /// The command-line client a session's terminal would open, read when
@@ -135,10 +144,14 @@ struct Branch {
     client: ClientName,
     observer: RowsObserverId,
     pending_observer: RowsObserverId,
+    databases_observer: RowsObserverId,
     state: SessionRowState,
     /// The lone schema the tree opened, so a lone schema opens once, as
     /// it comes: its row says nothing the connection's does not.
     lone: Option<TreeNode>,
+    /// Nested database state for an open `Saved(id)` connection whose
+    /// catalog covers one database at a time.
+    db_tree: Option<DatabaseBranch>,
 }
 
 /// A section of what the search finds: the session whose tables it
@@ -201,6 +214,9 @@ impl ConnectionTree {
                 search_watch: RefCell::new(None),
                 followed: RefCell::new(None),
                 middle: RefCell::new(None),
+                filter_settings: RefCell::new(None),
+                show_system_databases: Cell::new(false),
+                system_action: std::cell::OnceCell::new(),
             }
         });
         for which in [Which::Tree, Which::Found] {
@@ -232,6 +248,27 @@ impl ConnectionTree {
         self.inner.root.clone().upcast()
     }
 
+    /// Connect persistence for sidebar preferences such as system database visibility.
+    pub(crate) fn set_filter_settings(&self, filters: FilterSettingsStore) {
+        let shown = filters.show_system_databases();
+        self.inner.filter_settings.replace(Some(filters));
+        self.inner.apply_show_system_databases(shown, false);
+    }
+
+    pub(crate) fn set_show_system_databases(&self, shown: bool) {
+        self.inner.apply_show_system_databases(shown, true);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn show_system_databases(&self) -> bool {
+        self.inner.show_system_databases.get()
+    }
+
+    /// Update a database row's opening spinner and collapse on failure.
+    pub(crate) fn set_database_opening(&self, id: Uuid, database: &str, opening: bool) {
+        self.inner.set_database_opening(id, database, opening);
+    }
+
     /// Search as the user types in `entry`, and for what it holds now:
     /// the connections it finds, and the tables each open session finds.
     pub(crate) fn follow_search(&self, entry: &gtk::SearchEntry) {
@@ -255,11 +292,6 @@ impl ConnectionTree {
     /// connection describes.
     pub(crate) fn add_session(&self, key: &SessionKey, title: &str, sidebar: &SidebarView, client: ClientName) {
         let inner = &self.inner;
-        let node = inner.node_for(key, title);
-        if inner.saved_name(key).is_none() && node.title() != title {
-            node.set_title(title);
-        }
-        node.set_children(Some(sidebar.rows()));
         let tree = Rc::downgrade(inner);
         let shown = key.clone();
         let observer = sidebar.connect_rows_shown(move || {
@@ -273,6 +305,17 @@ impl ConnectionTree {
                 tree.refresh_pending_rows();
             }
         });
+        let tree = Rc::downgrade(inner);
+        let db_owner = key.clone();
+        let databases_observer = sidebar.connect_databases_changed(move || {
+            if let (Some(tree), SessionKey::Saved(id)) = (tree.upgrade(), &db_owner) {
+                tree.sync_database_store(*id);
+                tree.rebuild();
+            }
+        });
+        let db_tree = matches!(key, SessionKey::Saved(_))
+            .then(|| sidebar.uses_database_tree().then(DatabaseBranch::new))
+            .flatten();
         let replaced = inner.branches.borrow_mut().insert(
             key.clone(),
             Branch {
@@ -280,18 +323,47 @@ impl ConnectionTree {
                 client,
                 observer,
                 pending_observer,
+                databases_observer,
                 state: SessionRowState::Ready,
                 lone: None,
+                db_tree,
             },
         );
         if let Some(replaced) = replaced {
             replaced.view.disconnect_rows_shown(replaced.observer);
             replaced.view.disconnect_pending_changed(replaced.pending_observer);
+            replaced.view.disconnect_databases_changed(replaced.databases_observer);
         }
+        if let SessionKey::SavedIn { id, database } = key
+            && inner.can_nest_databases(*id)
+        {
+            inner.nodes.borrow_mut().remove(key);
+            inner.sync_database_store(*id);
+            inner.rebuild();
+            inner.reveal_database(*id, database);
+            inner.tell_search(key);
+            inner.on_rows_shown(key);
+            return;
+        }
+        let node = inner.node_for(key, title);
+        if inner.saved_name(key).is_none() && node.title() != title {
+            node.set_title(title);
+        }
+        node.set_children(Some(sidebar.rows()));
         inner.refresh_state(key);
-        inner.reinsert(&node);
+        if let SessionKey::Saved(id) = key {
+            inner.sync_database_store(*id);
+        }
+        if !inner.uses_nested_databases(key) {
+            inner.reinsert(&node);
+        }
         inner.rebuild();
         inner.reveal(&node);
+        if let SessionKey::Saved(id) = key
+            && inner.uses_nested_databases(key)
+        {
+            inner.reveal_active_database(*id);
+        }
         inner.tell_search(key);
         inner.on_rows_shown(key);
     }
@@ -304,14 +376,7 @@ impl ConnectionTree {
         };
         branch.view.disconnect_rows_shown(branch.observer);
         branch.view.disconnect_pending_changed(branch.pending_observer);
-        let node = inner.nodes.borrow().get(key).cloned();
-        if let Some(node) = &node {
-            node.set_children(None);
-        }
-        inner.refresh_state(key);
-        if let Some(node) = &node {
-            inner.reinsert(node);
-        }
+        branch.view.disconnect_databases_changed(branch.databases_observer);
         let followed = inner
             .followed
             .borrow()
@@ -319,6 +384,21 @@ impl ConnectionTree {
             .is_some_and(|followed| &followed.key == key);
         if followed {
             inner.followed.replace(None);
+        }
+        if let SessionKey::SavedIn { id, .. } = key
+            && inner.can_nest_databases(*id)
+        {
+            inner.sync_database_store(*id);
+            inner.rebuild();
+            return;
+        }
+        let node = inner.nodes.borrow().get(key).cloned();
+        if let Some(node) = &node {
+            node.set_children(None);
+        }
+        inner.refresh_state(key);
+        if let Some(node) = &node {
+            inner.reinsert(node);
         }
         inner.rebuild();
     }
@@ -423,6 +503,7 @@ impl ConnectionTree {
         for branch in branches {
             branch.view.disconnect_rows_shown(branch.observer);
             branch.view.disconnect_pending_changed(branch.pending_observer);
+            branch.view.disconnect_databases_changed(branch.databases_observer);
         }
         inner.followed.replace(None);
         inner.named.set_model(None::<&gio::ListModel>);
@@ -513,6 +594,12 @@ impl TreeInner {
     }
 
     fn refresh_state(&self, key: &SessionKey) {
+        if let SessionKey::SavedIn { id, database } = key
+            && self.uses_nested_databases(key)
+        {
+            self.refresh_sibling_database_state(*id, database);
+            return;
+        }
         let Some(node) = self.nodes.borrow().get(key).cloned() else {
             return;
         };
@@ -525,6 +612,9 @@ impl TreeInner {
             None => self.failures.borrow().get(key).cloned().unwrap_or_default(),
         };
         node.update_state(state.is_some(), busy, &problem);
+        if let SessionKey::Saved(id) = key {
+            self.mirror_root_state_to_active_database(*id, busy, &problem);
+        }
     }
 
     fn store_of(&self, node: &TreeNode) -> Option<gio::ListStore> {
@@ -599,12 +689,12 @@ impl TreeInner {
             }
             branch.lone.clone_from(&lone);
         }
-        let (Some(schema), Some(node)) = (lone, self.nodes.borrow().get(key).cloned()) else {
+        let Some(schema) = lone else {
             return;
         };
-        if let Some(connection) = self.connection_row(&node, false)
-            && connection.is_expanded()
-            && let Some(row) = child_row(&connection, &schema)
+        if let Some(parent) = self.session_row(key, false)
+            && parent.is_expanded()
+            && let Some(row) = child_row(&parent, &schema)
         {
             open_when_made(&row, &schema);
         }
@@ -649,10 +739,7 @@ impl TreeInner {
 
     /// Whether the session's branch is open in the tree.
     fn follows(&self, key: &SessionKey) -> bool {
-        let Some(node) = self.nodes.borrow().get(key).cloned() else {
-            return false;
-        };
-        self.connection_row(&node, false).is_some_and(|row| row.is_expanded())
+        self.session_row(key, false).is_some_and(|row| row.is_expanded())
     }
 
     // Its name, where it connects, its group's path or its tags, as the picker's search reads them.
@@ -761,6 +848,24 @@ impl TreeInner {
         };
         match node.kind() {
             NodeKind::Connection => activate_connection(&self.pane(which).list_view, node, self.stored(node)),
+            NodeKind::Database => {
+                if node.open() {
+                    if let Some(key) = node.key() {
+                        let fired = self
+                            .pane(which)
+                            .list_view
+                            .activate_action(SHOW_SESSION, Some(&crate::ui::session_target::to_variant(&key)));
+                        if let Err(error) = fired {
+                            tracing::warn!(%error, "a database's row reached no window");
+                        }
+                    }
+                } else if !node.busy() {
+                    if let Some(row) = self.rows.row(position).filter(|_| which == Which::Tree) {
+                        row.set_expanded(true);
+                    }
+                    self.on_database_expanded(node);
+                }
+            }
             NodeKind::Group | NodeKind::Schema | NodeKind::ObjectGroup => {
                 if let Some(row) = self.rows.row(position).filter(|_| which == Which::Tree) {
                     row.set_expanded(!row.is_expanded());
@@ -937,6 +1042,19 @@ fn install_actions(inner: &Rc<TreeInner>) {
         }
     });
     actions.add_action(&menu);
+    let show_system = gio::SimpleAction::new_stateful(SHOW_SYSTEM_ACTION, None, &false.to_variant());
+    show_system.connect_activate(|action, _| {
+        let current = action.state().and_then(|state| state.get::<bool>()).unwrap_or(false);
+        action.change_state(&(!current).to_variant());
+    });
+    let tree = Rc::downgrade(inner);
+    show_system.connect_change_state(move |_, value| {
+        if let (Some(tree), Some(shown)) = (tree.upgrade(), value.and_then(|value| value.get::<bool>())) {
+            tree.apply_show_system_databases(shown, true);
+        }
+    });
+    actions.add_action(&show_system);
+    let _ = inner.system_action.set(show_system);
     inner.root.insert_action_group(TREE, Some(&actions));
     inner
         .root

@@ -12,12 +12,13 @@ pub(super) fn bound_node(item: &gtk::ListItem) -> Option<(gtk::TreeListRow, Tree
     Some((row, node))
 }
 
-/// The connection a row belongs to: its own, or its schema's.
+/// The session a row belongs to: its own database or connection, or its
+/// enclosing database/connection row.
 pub(super) fn owning_key(row: &gtk::TreeListRow) -> Option<SessionKey> {
     let mut current = Some(row.clone());
     while let Some(row) = current {
         if let Some(node) = row.item().and_downcast::<TreeNode>()
-            && node.kind() == NodeKind::Connection
+            && matches!(node.kind(), NodeKind::Database | NodeKind::Connection)
         {
             return node.key();
         }
@@ -94,7 +95,8 @@ pub(super) fn rows_holding_nodes(row: &gtk::TreeListRow, node: &TreeNode) -> Vec
             (0..groups).filter_map(|position| row.child_row(position)).collect()
         }
         NodeKind::ObjectGroup | NodeKind::Placeholder => Vec::new(),
-        NodeKind::Group | NodeKind::Connection => child_rows(row),
+        NodeKind::Database if !node.open() => Vec::new(),
+        NodeKind::Group | NodeKind::Connection | NodeKind::Database => child_rows(row),
     }
 }
 

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
-use tablepro_core::meta::{ObjectInfo, TableRef};
+use tablepro_core::meta::{ObjectInfo, SchemaInfo, TableRef};
 use tablepro_session::runtime::Tasks;
 
 use super::object_key::ObjectKey;
@@ -60,8 +60,13 @@ struct SidebarInner {
     relist: RefCell<Option<Box<dyn Fn()>>>,
     /// What waits for Save, which the rows mark.
     catalog: RefCell<PendingCatalogHandle>,
+    /// The database this session opened, when known.
+    own_database: RefCell<Option<String>>,
+    /// The server's databases fetched for the nested sidebar tree.
+    databases: RefCell<Arc<[SchemaInfo]>>,
     observers: RefCell<Vec<(u64, RowsObserver)>>,
     pending_observers: RefCell<Vec<(u64, RowsObserver)>>,
+    databases_observers: RefCell<Vec<(u64, RowsObserver)>>,
     next_observer: Cell<u64>,
 }
 
@@ -85,8 +90,11 @@ impl SidebarView {
             key_search: RefCell::new(String::new()),
             relist: RefCell::new(None),
             catalog: RefCell::new(PendingCatalogHandle::new()),
+            own_database: RefCell::new(None),
+            databases: RefCell::new(Arc::from([])),
             observers: RefCell::new(Vec::new()),
             pending_observers: RefCell::new(Vec::new()),
+            databases_observers: RefCell::new(Vec::new()),
             next_observer: Cell::new(0),
         });
         install_actions(&inner);
@@ -122,6 +130,66 @@ impl SidebarView {
 
     pub(crate) fn holds(&self) -> Holds {
         self.inner.holds.get()
+    }
+
+    /// Whether databases nest under the connection row: engines whose
+    /// catalog covers one database at a time, excluding key-value engines
+    /// such as Redis whose numbered databases are not browsed as a tree.
+    pub(crate) fn uses_database_tree(&self) -> bool {
+        self.affordances().opens_databases && self.holds() != Holds::Keys
+    }
+
+    pub(crate) fn own_database(&self) -> Option<String> {
+        self.inner.own_database.borrow().clone()
+    }
+
+    pub(crate) fn set_own_database(&self, database: Option<String>) {
+        let normalized = database.filter(|name| !name.is_empty());
+        if *self.inner.own_database.borrow() != normalized {
+            self.inner.own_database.replace(normalized);
+            self.notify_databases_changed();
+        }
+    }
+
+    pub(crate) fn databases(&self) -> Arc<[SchemaInfo]> {
+        self.inner.databases.borrow().clone()
+    }
+
+    pub(crate) fn set_databases(&self, databases: Arc<[SchemaInfo]>) {
+        if *self.inner.databases.borrow() != databases {
+            self.inner.databases.replace(databases);
+            self.notify_databases_changed();
+        }
+    }
+
+    pub(crate) fn connect_databases_changed(&self, observer: impl Fn() + 'static) -> RowsObserverId {
+        let id = self.inner.next_observer.get();
+        self.inner.next_observer.set(id + 1);
+        self.inner
+            .databases_observers
+            .borrow_mut()
+            .push((id, Rc::new(observer)));
+        RowsObserverId(id)
+    }
+
+    pub(crate) fn disconnect_databases_changed(&self, id: RowsObserverId) {
+        self.inner
+            .databases_observers
+            .borrow_mut()
+            .retain(|(observer, _)| *observer != id.0);
+    }
+
+    fn notify_databases_changed(&self) {
+        let observers: Vec<RowsObserver> = self
+            .inner
+            .databases_observers
+            .borrow()
+            .iter()
+            .map(|(_, observer)| observer.clone())
+            .collect();
+        for observer in observers {
+            observer();
+        }
     }
 
     /// Name what the list holds as a document engine's collections.
@@ -284,6 +352,7 @@ impl SidebarView {
     pub(crate) fn shutdown(&self) {
         self.inner.observers.take();
         self.inner.pending_observers.take();
+        self.inner.databases_observers.take();
         self.inner.relist.take();
     }
 }

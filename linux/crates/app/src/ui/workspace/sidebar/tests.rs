@@ -260,6 +260,16 @@ impl Shown {
         ] {
             window.add_action(&recording(name, &fired, "win"));
         }
+        let open_db = gio::SimpleAction::new("open-database", Some(&<(String, String)>::static_variant_type()));
+        let open_db_sink = fired.clone();
+        open_db.connect_activate(move |_, target| {
+            let value = target.and_then(|target| target.get::<(String, String)>());
+            let formatted = value.map(|(key, database)| format!("{key}:{database}"));
+            open_db_sink
+                .borrow_mut()
+                .push(("win.open-database".to_owned(), formatted));
+        });
+        window.add_action(&open_db);
         let picker = gio::SimpleActionGroup::new();
         picker.add_action(&recording("connect", &fired, "picker"));
         let moves = Moves::default();
@@ -2943,8 +2953,9 @@ fn a_connections_row_makes_and_drops_databases_and_a_databases_row_drops_its_own
             ("win.drop-database-in".to_owned(), target(&key)),
         ]
     );
+    // Sibling databases now nest under the connection row by database name.
     assert_eq!(
-        offered("Alpha · shop"),
+        offered("shop"),
         [
             ("win.new-database-in".to_owned(), target(&sibling)),
             ("win.drop-database-in".to_owned(), target(&sibling)),
@@ -3068,4 +3079,198 @@ fn a_new_schema_shows_once_the_schemas_are_read_again() {
         .expect("the new schema, which holds nothing yet");
     WidgetExt::activate_action(&test.window, "win.refresh-tables", None).expect("win.refresh-tables");
     wait_until(WAIT, || titles() == Some(vec!["public".to_owned()])).expect("the dropped schema gone on Refresh");
+}
+
+fn db_info(name: &str, is_default: bool, is_system: bool) -> SchemaInfo {
+    SchemaInfo {
+        name: name.to_owned(),
+        is_default,
+        is_system,
+    }
+}
+
+#[gtk4::test]
+fn nested_database_tree_expands_lazily_joins_and_handles_failure() {
+    let alpha = connection("Alpha", None);
+    let shown = Shown::new(std::slice::from_ref(&alpha));
+    let (root_view, _) = session(&[object("public", "orders")], catalog_affordance());
+    root_view.set_own_database(Some("app".to_owned()));
+    root_view.set_databases(Arc::from([
+        db_info("app", true, false),
+        db_info("analytics", false, false),
+        db_info("template1", false, true),
+    ]));
+    let root_key = shown.open(&alpha, &root_view);
+    drain_main_context();
+
+    assert_eq!(shown.rows(), ["Alpha", "app", "public", "analytics"]);
+    assert!(shown.row("app").is_expanded(), "own database starts expanded");
+    assert!(shown.row_widget("app").kind().is_visible());
+    assert_eq!(shown.row_widget("app").kind().label(), "Active");
+    assert!(
+        !shown.row_widget("app").status().eject.is_visible(),
+        "own database omits eject because the connection row disconnects it"
+    );
+    assert!(
+        shown.row("analytics").is_expandable() && !shown.row("analytics").is_expanded(),
+        "unopened database shows an expander via placeholder without connecting"
+    );
+    assert!(shown.fired().is_empty(), "listing databases opened no extra connection");
+
+    // Drag hover / drop spot refuses unopened database rows and never expands them.
+    let analytics_widget = shown.row_widget("analytics");
+    let analytics_list_item = analytics_widget.imp().item.upgrade().expect("analytics list item");
+    assert!(shown.inner().drop_spot(&analytics_list_item, 10.0, 32.0).is_none());
+    assert!(!shown.row("analytics").is_expanded());
+    assert!(shown.fired().is_empty());
+
+    // Explicit expand emits win.open-database and shows busy spinner.
+    shown.row("analytics").set_expanded(true);
+    drain_main_context();
+    assert_eq!(
+        shown.fired(),
+        [(
+            "win.open-database".to_owned(),
+            Some(format!("saved:{}:analytics", alpha.id))
+        )]
+    );
+    assert!(analytics_widget.status().spinner.is_visible());
+
+    // Failure clears busy and collapses the row.
+    shown.tree.set_database_opening(alpha.id, "analytics", false);
+    drain_main_context();
+    assert!(!analytics_widget.status().spinner.is_visible());
+    assert!(!shown.row("analytics").is_expanded());
+
+    // Opening and joining attaches the sibling's schemas, keeps eject/indicators, and resolves owning_key.
+    shown.row("analytics").set_expanded(true);
+    drain_main_context();
+    let _ = shown.fired();
+    let (sibling_view, _) = session(&[object("public", "events")], catalog_affordance());
+    let sibling_key = SessionKey::SavedIn {
+        id: alpha.id,
+        database: "analytics".to_owned(),
+    };
+    shown
+        .tree
+        .add_session(&sibling_key, "analytics", &sibling_view, std::rc::Rc::new(|| None));
+    drain_main_context();
+
+    assert_eq!(shown.rows(), ["Alpha", "app", "public", "analytics", "public"]);
+    assert!(shown.row("analytics").is_expanded());
+    let open_widget = shown.row_widget("analytics");
+    assert!(open_widget.status().eject.is_visible());
+    assert!(!open_widget.status().spinner.is_visible());
+
+    shown.tree.select(Some(&root_key), Some(&table("orders")));
+    assert_eq!(shown.tree.selected_session(), Some(root_key.clone()));
+    shown.tree.select(Some(&sibling_key), Some(&table("events")));
+    assert_eq!(shown.tree.selected_session(), Some(sibling_key.clone()));
+
+    shown
+        .tree
+        .set_session_state(&sibling_key, SessionRowState::Trouble("Lost".to_owned()));
+    assert!(open_widget.status().problem.is_visible());
+    shown.tree.set_session_state(&sibling_key, SessionRowState::Ready);
+    assert!(open_widget.status().eject.is_visible());
+    shown.tree.set_session_state(&root_key, SessionRowState::Busy);
+    assert!(shown.row_widget("app").status().spinner.is_visible());
+    shown.tree.set_session_state(&root_key, SessionRowState::Ready);
+
+    // Search spans both own and open sibling sessions.
+    shown.search("event");
+    wait_until(WAIT, || shown.rows() == ["events"]).expect("search finds sibling table");
+    wait_until(WAIT, || shown.headings() == ["public (Alpha · analytics)"])
+        .expect("sibling heading names connection and database");
+    shown.search("");
+    assert_eq!(shown.rows()[0], "Alpha");
+}
+
+#[gtk4::test]
+fn system_database_toggle_persists_and_keeps_active_and_open_system_dbs_visible() {
+    let alpha = connection("Alpha", Some("Work"));
+    let shown = Shown::new(std::slice::from_ref(&alpha));
+    let runtime = test_runtime();
+    let filters =
+        crate::persistence::FilterSettingsStore::load(shown._dir.path().join("filter-settings.json"), &runtime.tasks());
+    shown.tree.set_filter_settings(filters.clone());
+    let (root_view, _) = session(&[object("public", "orders")], catalog_affordance());
+    root_view.set_own_database(Some("postgres".to_owned()));
+    root_view.set_databases(Arc::from([
+        db_info("postgres", true, true),
+        db_info("app", false, false),
+        db_info("template1", false, true),
+        db_info("msdb", false, true),
+    ]));
+    shown.open(&alpha, &root_view);
+    let (sys_view, _) = session(&[object("public", "jobs")], catalog_affordance());
+    let msdb_key = SessionKey::SavedIn {
+        id: alpha.id,
+        database: "msdb".to_owned(),
+    };
+    shown
+        .tree
+        .add_session(&msdb_key, "msdb", &sys_view, std::rc::Rc::new(|| None));
+    drain_main_context();
+
+    // Active system DB ("postgres") and open sibling system DB ("msdb") stay visible while "template1" is hidden.
+    assert_eq!(
+        shown.rows(),
+        ["Work", "Alpha", "postgres", "public", "app", "msdb", "public"]
+    );
+    let work_item = shown.row_widget("Work").imp().item.upgrade().expect("Work item");
+    assert_eq!(
+        work_item
+            .property::<Option<String>>("accessible-description")
+            .as_deref(),
+        Some("Group, 1 connection"),
+        "nested database rows are not counted as connections"
+    );
+
+    // Toggle on via the tree action.
+    WidgetExt::activate_action(&shown.tree.widget(), "tree.show-system-databases", None)
+        .expect("show-system-databases action");
+    drain_main_context();
+    assert!(shown.tree.show_system_databases());
+    assert!(filters.show_system_databases());
+    assert!(shown.rows().contains(&"template1".to_owned()));
+
+    // Toggle off hides closed "template1" while keeping active "postgres" and open "msdb".
+    shown.tree.set_show_system_databases(false);
+    drain_main_context();
+    assert!(!filters.show_system_databases());
+    assert!(!shown.rows().contains(&"template1".to_owned()));
+    assert!(shown.rows().contains(&"postgres".to_owned()));
+    assert!(shown.rows().contains(&"msdb".to_owned()));
+
+    // Once "msdb" disconnects, it hides too.
+    shown.tree.remove_session(&msdb_key);
+    drain_main_context();
+    assert!(!shown.rows().contains(&"msdb".to_owned()));
+}
+
+#[gtk4::test]
+fn redis_key_value_connection_never_uses_nested_database_tree() {
+    let cache = connection("Cache", None);
+    let shown = Shown::new(std::slice::from_ref(&cache));
+    let (view, _) = session(&[], every_affordance());
+    view.hold_keys(|| {});
+    view.set_databases(Arc::from([db_info("0", true, false), db_info("1", false, false)]));
+    view.show_keys(SidebarIndex::keys(&[], "Database 0".to_owned()), false);
+    assert!(!view.uses_database_tree());
+    shown.open(&cache, &view);
+    let (beside, _) = session(&[], every_affordance());
+    beside.hold_keys(|| {});
+    beside.show_keys(SidebarIndex::keys(&[], "Database 1".to_owned()), false);
+    let sibling = SessionKey::SavedIn {
+        id: cache.id,
+        database: "1".to_owned(),
+    };
+    shown
+        .tree
+        .add_session(&sibling, "Cache · 1", &beside, std::rc::Rc::new(|| None));
+    drain_main_context();
+
+    assert!(shown.rows().contains(&"Cache · 1".to_owned()));
+    assert!(!shown.rows().contains(&"0".to_owned()));
 }

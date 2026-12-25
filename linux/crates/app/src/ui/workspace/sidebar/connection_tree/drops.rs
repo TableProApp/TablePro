@@ -15,7 +15,12 @@ impl TreeInner {
         Some((LibrarySection::Tree, self.library_item(&node)?))
     }
 
-    pub(super) fn drop_spot(&self, item: &gtk::ListItem, y: f64, height: f64) -> Option<(DropSpot, bool)> {
+    pub(in crate::ui::workspace::sidebar) fn drop_spot(
+        &self,
+        item: &gtk::ListItem,
+        y: f64,
+        height: f64,
+    ) -> Option<(DropSpot, bool)> {
         let (row, node) = bound_node(item)?;
         let target = self.library_item(&node)?;
         let tree = LibrarySection::Tree;

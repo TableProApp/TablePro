@@ -31,8 +31,9 @@ use tablepro_core::DataModel;
 use tablepro_core::ddl;
 use tablepro_core::dialect::{DatabaseLayout, SqlDialect};
 use tablepro_core::meta::{ObjectInfo, ObjectScope, SchemaInfo, TableRef};
+use tablepro_session::operation::OperationKind;
 use tablepro_session::runtime::{TaskFailure, Tasks};
-use tablepro_session::{ObjectListSnapshot, Session};
+use tablepro_session::{ObjectListSnapshot, Session, SessionKey};
 
 pub(super) use catalog_watch::{catalog_watch, reconnect_watch, spawn_local};
 pub(crate) use connection_tree::{ClientName, ConnectionTree, SessionRowState};
@@ -60,6 +61,7 @@ pub(super) fn build(input: &WorkspaceSender, session: &Session, tasks: &Tasks, m
         SidebarAffordances::for_session(session),
         Some(tasks.clone()),
     );
+    view.set_own_database(session.database().map(str::to_owned));
     match model {
         DataModel::KeyValue => {
             let listing = input.clone();
@@ -198,6 +200,49 @@ impl WorkspaceModel {
         };
         self.read_sidebar(objects);
         self.list_all_schemas();
+        self.list_sidebar_databases();
+    }
+
+    /// Fetch the server's database names lazily on the open root connection
+    /// for engines whose databases nest in the sidebar tree.
+    pub(super) fn list_sidebar_databases(&mut self) {
+        if !matches!(self.key, SessionKey::Saved(_)) || !self.sidebar.uses_database_tree() {
+            return;
+        }
+        let Some(session) = self.context.active.get() else {
+            return;
+        };
+        self.databases_read += 1;
+        let read = self.databases_read;
+        let input = self.input.clone();
+        let listing = self.context.tasks.spawn_task(async move {
+            session
+                .run(OperationKind::Metadata, |lease, options| async move {
+                    Ok(lease.list_databases(options).await?)
+                })
+                .await
+        });
+        crate::runtime::spawn_and_deliver(&self.context.tasks, listing, move |listed| match listed {
+            Ok(Ok(databases)) => {
+                input.deliver(WorkspaceInput::SidebarDatabasesRead {
+                    read,
+                    databases: Arc::from(databases),
+                });
+            }
+            Ok(Err(error)) => {
+                tracing::debug!(%error, "the server's databases could not be read for the sidebar");
+            }
+            Err(failure) => {
+                tracing::warn!(%failure, "the sidebar's database list task failed");
+            }
+        });
+    }
+
+    pub(super) fn on_sidebar_databases_read(&mut self, read: u64, databases: Arc<[SchemaInfo]>) {
+        if read != self.databases_read {
+            return;
+        }
+        self.sidebar.set_databases(databases);
     }
 
     fn list_all_schemas(&self) {
@@ -282,6 +327,7 @@ impl WorkspaceModel {
     /// too.
     pub(super) fn refresh_catalog(&mut self) {
         self.relist_editor_databases();
+        self.list_sidebar_databases();
         if self.keys.is_some() {
             self.list_keys();
             return;
@@ -359,12 +405,17 @@ impl WorkspaceModel {
         };
         self.read_sidebar(objects);
         self.list_all_schemas();
+        self.list_sidebar_databases();
     }
 
     /// The connection was replaced, perhaps by one to another server
     /// version, so what the sidebar offers is read again.
-    pub(super) fn on_link_changed(&self) {
+    pub(super) fn on_link_changed(&mut self) {
         self.show_affordances();
+        if let Some(session) = self.context.active.get() {
+            self.sidebar.set_own_database(session.database().map(str::to_owned));
+        }
+        self.list_sidebar_databases();
     }
 
     pub(super) fn show_affordances(&self) {

@@ -75,11 +75,17 @@ pub(crate) enum WorkspaceInput {
         read: u64,
         listing: sidebar::SidebarListing,
     },
+    /// The server's databases read for the sidebar tree.
+    SidebarDatabasesRead {
+        read: u64,
+        databases: Arc<[tablepro_core::meta::SchemaInfo]>,
+    },
     ShowSchema {
         name: String,
         shown: bool,
     },
     ShowAllSchemas,
+    ShowSystemDatabases(bool),
     /// List a key-value engine's keys again, as the search now asks.
     ListKeys,
     /// The keys a listing found, indexed for the sidebar, or why they

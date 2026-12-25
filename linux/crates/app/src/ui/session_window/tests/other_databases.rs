@@ -744,10 +744,10 @@ fn closing_and_reopening_a_moved_tabs_database_refreshes_the_selected_row() {
     wait_until(WAIT, || selected_session(&test) == Some(analytics(&test))).expect("the reopened database row");
 }
 
-fn unnamed_root(name: &str, reply: FakeReply<Vec<tablepro_core::meta::SchemaInfo>>) -> TestWindow {
+fn unnamed_root(name: &str, setup: impl FnOnce(&mut ConnectionScript)) -> TestWindow {
     let mut root = answering_script();
     root.dialect = postgres();
-    root.list_databases.always(reply);
+    setup(&mut root);
     let mut sibling = answering_script();
     sibling.dialect = postgres();
     sibling.list_databases.always(FakeReply::ok(Vec::new()));
@@ -781,7 +781,9 @@ fn default_database() -> Vec<tablepro_core::meta::SchemaInfo> {
 
 #[gtk4::test]
 fn a_sibling_tab_returns_to_the_unnamed_roots_default_database_without_another_connection() {
-    let test = unnamed_root("SidebarServerDefault", FakeReply::ok(default_database()));
+    let test = unnamed_root("SidebarServerDefault", |root| {
+        root.list_databases.always(FakeReply::ok(default_database()));
+    });
     let root = test.window.held_session(&test.key()).expect("the root session");
     assert!(root.database().is_none_or(str::is_empty));
     let (_, editor) = query_in(&test, &analytics(&test));
@@ -805,19 +807,23 @@ fn a_sibling_tab_returns_to_the_unnamed_roots_default_database_without_another_c
 #[gtk4::test]
 fn a_default_database_lookup_cannot_open_a_sibling_after_its_connection_closes() {
     let release = tokio_util::sync::CancellationToken::new();
-    let test = unnamed_root(
-        "SidebarDefaultAfterClose",
-        FakeReply::UntilReleased {
-            release: release.clone(),
+    let gate = release.clone();
+    let test = unnamed_root("SidebarDefaultAfterClose", move |root| {
+        // The sidebar fetches databases once when the root session opens; the
+        // following lookup under test blocks until released.
+        root.list_databases.once(FakeReply::ok(default_database()));
+        root.list_databases.always(FakeReply::UntilReleased {
+            release: gate,
             outcome: Ok(default_database()),
-        },
-    );
+        });
+    });
     let root = test.window.held_session(&test.key()).expect("the root session");
     let old = std::sync::Arc::downgrade(&root);
     let counters = test.connector.connections()[0].counters();
+    wait_until(WAIT, || CallCounters::get(&counters.list_databases) == 1).expect("the initial sidebar database list");
     let (_, editor) = query_in(&test, &analytics(&test));
     editor.move_to_database("reports");
-    wait_until(WAIT, || CallCounters::get(&counters.list_databases) == 1).expect("the root metadata lookup to start");
+    wait_until(WAIT, || CallCounters::get(&counters.list_databases) == 2).expect("the root metadata lookup to start");
     drop(root);
 
     test.window.send(SessionWindowInput::DisconnectSession(test.key()));

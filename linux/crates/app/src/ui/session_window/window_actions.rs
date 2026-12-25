@@ -82,7 +82,19 @@ pub(super) fn install(window: &adw::ApplicationWindow, input: &InputSender<Sessi
         new_group(input.clone()),
         switch_project(),
         setup_guide(),
+        open_database(input.clone()),
     ]);
+}
+
+fn open_database(input: InputSender<SessionWindowInput>) -> gio::ActionEntry<adw::ApplicationWindow> {
+    gio::ActionEntry::builder(OPEN_DATABASE)
+        .parameter_type(Some(&<(String, String)>::static_variant_type()))
+        .activate(move |_, _, target| {
+            if let Some((key, database)) = target.and_then(crate::ui::session_target::database_from_variant) {
+                input.deliver(SessionWindowInput::OpenDatabaseIn { key, database });
+            }
+        })
+        .build()
 }
 
 // Stateful, so every menu shows the projects as radio items with the active one ticked.
@@ -175,6 +187,8 @@ pub(super) const NEW_TERMINAL: &str = "new-terminal";
 pub(super) const OPEN_CLI: &str = "open-cli";
 // The connection tree's Open in item, for the session its row names.
 pub(super) const OPEN_CLI_IN: &str = "open-cli-in";
+// The connection tree's database row: open a named database beside the connection.
+pub(super) const OPEN_DATABASE: &str = "open-database";
 // The editor menu's item, which hides while the action is off or gone.
 pub(super) const RUN_FILE: &str = "run-file-in-cli";
 pub(super) const OPEN_SSH_SHELL: &str = "open-ssh-shell";

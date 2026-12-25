@@ -10,7 +10,7 @@ use super::super::object_key::ObjectKey;
 use super::super::object_target::ObjectTarget;
 use super::super::sidebar_menu::{GROUP, SchemaDrop, object_menu, schema_menu};
 use super::super::sidebar_object::SidebarObject;
-use super::super::tree_menu::{InWindow, session_section};
+use super::super::tree_menu::{DatabaseRowState, InWindow, database_menu, session_section};
 use super::super::tree_node::{NodeKind, TreeNode};
 use super::super::tree_row::TreeRow;
 use super::rows::{bound_row, bounds_in, focused_row};
@@ -88,6 +88,7 @@ impl TreeInner {
                 schema_menu(schema.as_deref(), offer, view.affordances(), view.holds())
             }
             NodeKind::Connection => self.connection_menu(node),
+            NodeKind::Database => self.database_menu(node),
             NodeKind::Group => self.group_menu(node),
             NodeKind::ObjectGroup | NodeKind::Placeholder => None,
         }
@@ -112,7 +113,7 @@ impl TreeInner {
         match node.kind() {
             NodeKind::Group => node.group_id().map(LibraryItem::Group),
             NodeKind::Connection => self.stored(node).map(LibraryItem::Connection),
-            NodeKind::Schema | NodeKind::ObjectGroup | NodeKind::Placeholder => None,
+            NodeKind::Database | NodeKind::Schema | NodeKind::ObjectGroup | NodeKind::Placeholder => None,
         }
     }
 
@@ -183,6 +184,35 @@ impl TreeInner {
             section,
             &self.saved.outline(),
             &tags,
+        ))
+    }
+
+    fn database_menu(&self, node: &TreeNode) -> Option<gio::Menu> {
+        let key = node.key()?;
+        let state = if node.active_database() {
+            DatabaseRowState::Active
+        } else if node.open() {
+            DatabaseRowState::Open
+        } else if node.busy() {
+            DatabaseRowState::Opening
+        } else {
+            DatabaseRowState::Closed
+        };
+        let (affordances, client) = self
+            .branches
+            .borrow()
+            .get(&key)
+            .map(|branch| (branch.view.affordances(), Some(Rc::clone(&branch.client))))
+            .unwrap_or_default();
+        let client = client
+            .filter(|_| matches!(state, DatabaseRowState::Active | DatabaseRowState::Open))
+            .and_then(|client| client());
+        Some(database_menu(
+            &key,
+            node.database_name().as_deref(),
+            state,
+            affordances,
+            client,
         ))
     }
 }
