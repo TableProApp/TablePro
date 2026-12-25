@@ -250,14 +250,18 @@ async fn a_copied_row_keeps_its_arrays() {
         connection.as_ref(),
         &[
             &format!(
-                "CREATE TABLE {qualified} (id Int32, t Array(Nullable(String)), n Array(Array(Int32))) \
+                "CREATE TABLE {qualified} (id Int32, t Array(Nullable(String)), n Array(Array(Int32)), \
+                 d Array(Decimal(38, 18)), f Array(Float64), m Map(String, Int32), u Tuple(String, Int8)) \
                  ENGINE = MergeTree ORDER BY id"
             ),
-            &format!("INSERT INTO {qualified} VALUES (1, ['a,b', 'it''s', 'back\\\\slash', NULL], [[1, 2], [3]])"),
+            &format!(
+                "INSERT INTO {qualified} VALUES (1, ['a,b', 'it''s', 'back\\\\slash', NULL], [[1, 2], [3]], \
+                 [toDecimal128('12345678901234567.123456789012345678', 18)], [1.5, -2], map('a', 1), ('x', -1))"
+            ),
         ],
     )
     .await;
-    let read = rows(connection.as_ref(), &format!("SELECT t, n FROM {qualified}")).await;
+    let read = rows(connection.as_ref(), &format!("SELECT * EXCEPT id FROM {qualified}")).await;
     assert!(matches!(read[0][0], Value::Array(_)), "{:?}", read[0][0]);
 
     let cells = std::iter::once(Value::Int(2)).chain(read[0].iter().cloned());
@@ -274,7 +278,7 @@ async fn a_copied_row_keeps_its_arrays() {
 
     let copied = rows(
         connection.as_ref(),
-        &format!("SELECT t, n FROM {qualified} WHERE id = 2"),
+        &format!("SELECT * EXCEPT id FROM {qualified} WHERE id = 2"),
     )
     .await;
     assert_eq!(copied, read);

@@ -1,9 +1,10 @@
 use tablepro_core::Value;
-use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnKind, ResultColumn};
+use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnKind, ReadForm, ResultColumn};
 use tablepro_core::dialect::{BindTarget, SqlDialect};
 use tablepro_core::edit::{CellInput, EditContext, parse_edit_text, read_only_reason, value_for_column};
 use tablepro_core::export::value_to_text;
-use tablepro_core::value::{UndecodableReason, UndecodedValue};
+use tablepro_core::sql_syntax::SqlGrammar;
+use tablepro_core::value::{OtherValue, UndecodableReason, UndecodedValue};
 
 use super::{CellEdit, PendingCell, PendingKind};
 use crate::error::CoreError;
@@ -67,8 +68,7 @@ pub(super) fn copies_exactly(
 // The value a copy of `row` writes in column `index`, or None where none names the stored value exactly. A key matches
 // only what `stored_value` reads, but a copy also takes the text of a float or JSON value read typed, as typing it
 // would, where the column is of that type; server text a key could not match, a value of another type than its
-// column's (a document store's sampled schema), and a value the driver could not decode, copy as nothing. An array, or
-// a value only its server's type names, copies as the driver read it where the save can bind that.
+// column's (a document store's sampled schema), and a value the driver could not decode, copy as nothing.
 pub(super) fn copied_value(
     dialect: Option<&dyn SqlDialect>,
     read: &[ResultColumn],
@@ -79,17 +79,16 @@ pub(super) fn copied_value(
 ) -> Option<Value> {
     let column = columns.get(index)?;
     let read_type = &read.get(index)?.column_type;
+    if read_only_reason(&column.column_type.kind).is_some() {
+        let value = value_for_column(&rows.driver_value(row, index)?, read_type, &column.column_type)?;
+        return writes_back(dialect, &value, column).then_some(value);
+    }
     if let Some(value) = rows.stored_value(row, index) {
         return value_for_column(&value, read_type, &column.column_type);
     }
     let kind = rows.cell_kind(row, index)??;
     if kind == ValueKind::Undecodable {
         return None;
-    }
-    if matches!(kind, ValueKind::Array | ValueKind::Other) {
-        return rows
-            .driver_value(row, index)
-            .filter(|value| binds(dialect, value, column));
     }
     // A document store's JSON column has no declared type, and its text is extended JSON, where a document holding
     // only `$numberLong` would save as a number: only a JSON type the server declared copies by its text.
@@ -116,12 +115,28 @@ pub(super) fn copied_value(
     }
 }
 
-fn binds(dialect: Option<&dyn SqlDialect>, value: &Value, column: &ColumnInfo) -> bool {
-    dialect.is_some_and(|dialect| {
-        dialect
+// Whether a save writes a value of a kind with no editor back as it was read. No one can correct such a cell, so one
+// the save would refuse, or store as another value, is not copied. The literal is asked too: DuckDB binds the text of a
+// UNION, which names no member, and refuses it as a literal.
+fn writes_back(dialect: Option<&dyn SqlDialect>, value: &Value, column: &ColumnInfo) -> bool {
+    if value.is_null() {
+        return true;
+    }
+    let Some(dialect) = dialect else {
+        return false;
+    };
+    let loses = match column.column_type.kind {
+        // The read does not say which type the variant held.
+        ColumnKind::Variant => true,
+        // SQL Server prints a shape without its reference system.
+        ColumnKind::Spatial => dialect.grammar() == SqlGrammar::MsSql,
+        _ => false,
+    };
+    !loses
+        && dialect.literal(value, &column.column_type).is_ok()
+        && dialect
             .placeholder(0, value.clone(), BindTarget::Column(column))
             .is_ok()
-    })
 }
 
 // A copied cell of a kind with no editor, such as an array or a blob, from the text the overlay gave for it: a relaunch
@@ -136,14 +151,24 @@ pub(super) fn copied_back(dialect: Option<&dyn SqlDialect>, column: &ColumnInfo,
         CellEdit::Text { text } => text,
         CellEdit::Null | CellEdit::Float { .. } => return None,
     };
-    let value = match column.column_type.kind {
-        ColumnKind::Array { .. } => array_value(text, &column.column_type)?,
-        ColumnKind::Bytes { .. } => Value::Bytes(tablepro_core::hex::decode(text.strip_prefix("0x")?)?),
-        // The text of a variant does not say which type it held.
-        ColumnKind::Variant => return None,
-        _ => Value::Text(text.clone()),
+    let server_text = || {
+        Value::Other(Box::new(OtherValue {
+            type_name: column.column_type.name.clone(),
+            text: text.clone(),
+        }))
     };
-    (value_to_text(&value).as_ref() == Some(text) && binds(dialect, &value, column)).then_some(CellInput::Value(value))
+    let hex_bytes = || tablepro_core::hex::decode(text.strip_prefix("0x")?).map(Value::Bytes);
+    let value = match (&column.column_type.kind, column.column_type.read_form) {
+        (ColumnKind::Bytes { .. }, _) => hex_bytes()?,
+        // An array whose first index is not 1 is the server's own text, not a list.
+        (ColumnKind::Array { .. }, ReadForm::Native) => {
+            array_value(text, &column.column_type).unwrap_or_else(server_text)
+        }
+        (ColumnKind::Spatial, ReadForm::Native) => hex_bytes().unwrap_or_else(server_text),
+        _ => server_text(),
+    };
+    (value_to_text(&value).as_ref() == Some(text) && writes_back(dialect, &value, column))
+        .then_some(CellInput::Value(value))
 }
 
 // Whether a float parsed from its text is the double it was read as, bit for bit: text names no NaN's sign or

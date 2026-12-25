@@ -342,9 +342,9 @@ async fn a_copied_row_keeps_its_arrays() {
 
     let differing = scalar(
         connection.as_ref(),
-        "SELECT count(*) FROM lists a JOIN lists b ON b.id = a.id + 2 \
-         WHERE to_jsonb(a) - 'id' IS DISTINCT FROM to_jsonb(b) - 'id' OR a.z::text IS DISTINCT FROM b.z::text \
-         OR a.t::text IS DISTINCT FROM b.t::text",
+        "SELECT count(*) FROM lists AS old JOIN lists AS copy ON copy.id = old.id + 2 \
+         WHERE to_jsonb(old) - 'id' IS DISTINCT FROM to_jsonb(copy) - 'id' \
+         OR old.z::text IS DISTINCT FROM copy.z::text OR old.t::text IS DISTINCT FROM copy.t::text",
     )
     .await;
     assert_eq!(

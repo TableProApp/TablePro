@@ -542,13 +542,66 @@ async fn a_copied_row_keeps_its_blob_and_so_does_one_put_back() {
     let typed = editor.set_cell(shown.clone(), 4, 2, text("not a blob")).unwrap_err();
     let outcome = editor.save(shown, false, None).await.unwrap();
     let stored = run(&session, "SELECT hex(body) FROM files ORDER BY id").await.unwrap();
-    let stored = values(&stored);
+    let stored: Vec<Option<String>> = (0..stored.row_count())
+        .map(|row| stored.cell_text(row, 0).unwrap())
+        .collect();
     session.close().await.unwrap();
 
     assert_eq!(body[0], "0x0aff");
     assert_eq!(typed.code(), "edit.not_editable");
     assert_eq!(outcome, RowSaveOutcome::Saved { rows: Some(3) });
+    let stored: Vec<&str> = stored.iter().map(|text| text.as_deref().unwrap_or("NULL")).collect();
     assert_eq!(stored, ["0AFF", "", "0AFF", "", "0AFF"]);
+}
+
+// DuckDB prints a UNION as its value alone, which reads back as the first member it fits.
+#[tokio::test]
+async fn a_copied_row_keeps_its_list_and_a_union_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let request = FileOpenRequest {
+        path: dir.path().join("lists.duckdb").display().to_string(),
+        driver_id: Some("duckdb".to_owned()),
+        read_only: false,
+        create: true,
+        key: None,
+    };
+    let core = core(dir.path());
+    let session = core.open_file(request, None).await.unwrap();
+    for sql in [
+        "CREATE TABLE lists (id INTEGER PRIMARY KEY, tags VARCHAR[], either UNION(n INTEGER, s VARCHAR))",
+        "INSERT INTO lists VALUES (1, ['a, b', NULL, '{x}'], NULL), (2, [], union_value(s := '42'))",
+    ] {
+        run(&session, sql).await;
+    }
+    let lists = TableName {
+        schema: None,
+        name: "lists".to_owned(),
+    };
+    let editor = session.table_editor(lists.clone(), false, None).await.unwrap();
+    let shown = page_of(&session, lists).await;
+
+    let exact = [0, 1].map(|row| editor.copies_exactly(shown.clone(), row));
+    let union = editor.duplicate_rows(shown.clone(), vec![1]).unwrap_err();
+    editor.duplicate_rows(shown.clone(), vec![0]).unwrap();
+    set(&editor, &shown, 2, 0, text("3"));
+    let copied = editor.overlay(shown.clone()).drafts[0].cells[1].text.clone();
+    editor.insert_row().unwrap();
+    set(&editor, &shown, 3, 0, text("4"));
+    set(&editor, &shown, 3, 1, text(&copied));
+    let outcome = editor.save(shown, false, None).await.unwrap();
+    let same = run(
+        &session,
+        "SELECT count(*) FROM lists a JOIN lists b ON b.id > a.id AND a.id = 1 AND a.tags IS NOT DISTINCT FROM b.tags",
+    )
+    .await
+    .unwrap();
+    let same = same.cell_text(0, 0).unwrap();
+    session.close().await.unwrap();
+
+    assert_eq!(exact, [true, false]);
+    assert_eq!(union.code(), "edit.not_copyable");
+    assert_eq!(outcome, RowSaveOutcome::Saved { rows: Some(2) });
+    assert_eq!(same.as_deref(), Some("2"));
 }
 
 #[tokio::test]

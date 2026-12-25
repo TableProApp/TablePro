@@ -100,7 +100,20 @@ impl SqlDialect for ClickHouseDialect {
                     found: "an engine row address",
                 });
             }
-            BindTarget::Column(column) => (column_param_type(column, &value)?, bind_type(column)?),
+            BindTarget::Column(column) => match nested_text(&value)? {
+                Some((read, text)) => {
+                    let sql = format!(
+                        "{read}({{{}:String}}, {})",
+                        param_name(ordinal),
+                        quoted(&bind_type(column)?)
+                    );
+                    return Ok(Placeholder::bound(
+                        sql,
+                        BoundParam::new(Value::Text(text), ParamType::Text)?,
+                    ));
+                }
+                None => (column_param_type(column, &value)?, bind_type(column)?),
+            },
         };
         let param = BoundParam::new(value, param_type)?;
         Ok(Placeholder::bound(
@@ -255,6 +268,41 @@ fn bind_type(column: &ColumnInfo) -> Result<String, BindError> {
         })
 }
 
+/// The text of a value read as an array, a Map or a Tuple, and the
+/// function that reads it back. As a parameter of the type itself, an
+/// array takes no quoted number and a Map no JSON.
+fn nested_text(value: &Value) -> Result<Option<(&'static str, String)>, BindError> {
+    Ok(match value {
+        Value::Array(elements) => Some(("CAST", array_text(elements)?)),
+        Value::Other(other) if is_raw(&other.type_name) => Some(("JSONExtract", other.text.clone())),
+        _ => None,
+    })
+}
+
+fn array_text(elements: &[Value]) -> Result<String, BindError> {
+    let refused = |element: &Value| BindError::Unrepresentable {
+        expected: "an array element with a text form",
+        found: element.variant_name(),
+    };
+    let texts = elements
+        .iter()
+        .map(|element| match element {
+            Value::Array(inner) => array_text(inner),
+            Value::Text(text) => Ok(quoted(text)),
+            Value::Bytes(_) => Err(refused(element)),
+            Value::Other(other) if is_raw(&other.type_name) => Err(refused(element)),
+            _ => literal(element).map_err(|_| refused(element)),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(format!("[{}]", texts.join(", ")))
+}
+
+/// Whether the driver keeps a value of this type as the JSON the server
+/// wrote for it.
+fn is_raw(type_name: &str) -> bool {
+    matches!(ClickHouseType::parse(type_name).plan, CellPlan::Raw { .. })
+}
+
 /// What a value is checked against before it is bound. The server parses
 /// the text as the column's own type either way; this catches a value
 /// of the wrong shape before it reaches the server.
@@ -348,7 +396,7 @@ fn literal(value: &Value) -> Result<String, LiteralError> {
         }
         // A Map, Tuple, Variant or JSON value is the JSON the server
         // wrote, which a string of it does not cast back from.
-        Value::Other(other) if matches!(ClickHouseType::parse(&other.type_name).plan, CellPlan::Raw { .. }) => {
+        Value::Other(other) if is_raw(&other.type_name) => {
             format!("JSONExtract({}, {})", quoted(&other.text), quoted(&other.type_name))
         }
         Value::Other(other) => quoted(&other.text),
@@ -461,6 +509,61 @@ mod tests {
         let wide = bind(1, Value::UInt(7), "UInt64").expect("an unsigned value");
         assert_eq!(wide.sql, "{p1:UInt64}");
         assert_eq!(wide.param.as_ref().map(BoundParam::param_type), Some(&ParamType::Int64));
+    }
+
+    #[test]
+    fn an_array_and_a_map_bind_as_text_the_server_reads_as_the_column() {
+        let bound = |value: Value, type_text: &str| {
+            bind(1, value, type_text).map(|placeholder| {
+                let text = placeholder.param.map(|param| param.value().clone());
+                (placeholder.sql, text)
+            })
+        };
+        let text = |text: &str| Some(Value::Text(text.to_owned()));
+        let map = |type_name: &str| {
+            Value::Other(Box::new(tablepro_core::value::OtherValue {
+                type_name: type_name.to_owned(),
+                text: r#"{"a":1}"#.to_owned(),
+            }))
+        };
+
+        assert_eq!(
+            bound(
+                Value::Array(vec![Value::Decimal("1.50".parse().expect("a decimal")), Value::Null]),
+                "Array(Nullable(Decimal(10, 2)))"
+            ),
+            Ok((
+                "CAST({p1:String}, 'Array(Nullable(Decimal(10, 2)))')".to_owned(),
+                text("[1.50, NULL]")
+            ))
+        );
+        assert_eq!(
+            bound(
+                Value::Array(vec![Value::Array(vec![
+                    Value::Text("it's".to_owned()),
+                    Value::Text("a,b".to_owned())
+                ])]),
+                "Array(Array(String))"
+            ),
+            Ok((
+                "CAST({p1:String}, 'Array(Array(String))')".to_owned(),
+                text(r"[['it\'s', 'a,b']]")
+            ))
+        );
+        assert_eq!(
+            bound(map("Map(String, UInt8)"), "Map(String, UInt8)"),
+            Ok((
+                "JSONExtract({p1:String}, 'Map(String, UInt8)')".to_owned(),
+                text(r#"{"a":1}"#)
+            ))
+        );
+        assert!(matches!(
+            bound(
+                Value::Array(vec![map("Map(String, UInt8)")]),
+                "Array(Map(String, UInt8))"
+            ),
+            Err(BindError::Unrepresentable { .. })
+        ));
     }
 
     #[test]

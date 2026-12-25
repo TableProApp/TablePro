@@ -7,9 +7,11 @@ use super::decode::quote_element;
 /// The array's text form, as the server prints it and reads it back:
 /// `{1,2}`, nested braces per dimension, NULL unquoted. An element the
 /// driver could not read has no text, so neither does its array.
-pub(crate) fn array_text(elements: &[Value]) -> Result<String, UndecodableReason> {
-    let delimiter = if holds_boxes(elements) { ';' } else { ',' };
-    written(elements, delimiter)
+/// `type_name` is the array's, as `box[]` or `_box`: `box` is the one type
+/// whose elements a semicolon separates.
+pub(crate) fn array_text(elements: &[Value], type_name: &str) -> Result<String, UndecodableReason> {
+    let element = type_name.trim_end_matches("[]").trim_start_matches('_');
+    written(elements, if element == "box" { ';' } else { ',' })
 }
 
 fn written(elements: &[Value], delimiter: char) -> Result<String, UndecodableReason> {
@@ -47,19 +49,9 @@ fn quoted_element(text: &str, delimiter: char) -> String {
     quote_element(text, &specials)
 }
 
-/// `box` is the one type whose elements a semicolon separates, since its
-/// own text holds commas outside its brackets.
-fn holds_boxes(elements: &[Value]) -> bool {
-    elements.iter().any(|element| match element {
-        Value::Array(inner) => holds_boxes(inner),
-        Value::Other(other) => other.type_name == "box",
-        _ => false,
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use tablepro_core::value::{OtherValue, UndecodedValue};
+    use tablepro_core::value::UndecodedValue;
 
     use super::*;
 
@@ -70,47 +62,53 @@ mod tests {
     #[test]
     fn elements_are_quoted_where_the_text_form_needs_it() {
         assert_eq!(
-            array_text(&[
-                text("plain"),
-                text("a,b"),
-                text("{x}"),
-                text("say \"hi\""),
-                text("back\\slash"),
-                text(" a "),
-                text(""),
-                text("null"),
-                Value::Null,
-            ]),
+            array_text(
+                &[
+                    text("plain"),
+                    text("a,b"),
+                    text("{x}"),
+                    text("say \"hi\""),
+                    text("back\\slash"),
+                    text(" a "),
+                    text(""),
+                    text("null"),
+                    Value::Null,
+                ],
+                "text[]"
+            ),
             Ok(r#"{plain,"a,b","{x}","say \"hi\"","back\\slash"," a ","","null",NULL}"#.to_owned())
         );
-        assert_eq!(array_text(&[]), Ok("{}".to_owned()));
-        assert_eq!(array_text(&[Value::Bytes(vec![0xab])]), Ok(r#"{"\\xab"}"#.to_owned()));
+        assert_eq!(array_text(&[], "int4[]"), Ok("{}".to_owned()));
+        assert_eq!(
+            array_text(&[Value::Bytes(vec![0xab])], "bytea[]"),
+            Ok(r#"{"\\xab"}"#.to_owned())
+        );
     }
 
     #[test]
     fn a_nested_array_is_a_dimension() {
         assert_eq!(
-            array_text(&[
-                Value::Array(vec![Value::Int(1), Value::Int(2)]),
-                Value::Array(vec![Value::Null, Value::Int(4)]),
-            ]),
+            array_text(
+                &[
+                    Value::Array(vec![Value::Int(1), Value::Int(2)]),
+                    Value::Array(vec![Value::Null, Value::Int(4)]),
+                ],
+                "int4[]"
+            ),
             Ok("{{1,2},{NULL,4}}".to_owned())
         );
     }
 
     #[test]
     fn boxes_are_separated_by_a_semicolon() {
-        let shape = |text: &str| {
-            Value::Other(Box::new(OtherValue {
-                type_name: "box".to_owned(),
-                text: text.to_owned(),
-            }))
-        };
+        let boxes = [text("(1,1),(0,0)"), text("(3,3),(2,2)")];
 
-        assert_eq!(
-            array_text(&[shape("(1,1),(0,0)"), shape("(3,3),(2,2)")]),
-            Ok("{(1,1),(0,0);(3,3),(2,2)}".to_owned())
-        );
+        for type_name in ["box[]", "_box"] {
+            assert_eq!(
+                array_text(&boxes, type_name),
+                Ok("{(1,1),(0,0);(3,3),(2,2)}".to_owned())
+            );
+        }
     }
 
     #[test]
@@ -121,7 +119,7 @@ mod tests {
         }));
 
         assert_eq!(
-            array_text(&[Value::Array(vec![text("a"), unread])]),
+            array_text(&[Value::Array(vec![text("a"), unread])], "text[]"),
             Err(UndecodableReason::InvalidEncoding)
         );
     }

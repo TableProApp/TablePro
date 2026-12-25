@@ -102,7 +102,7 @@ impl SqlDialect for PgDialect {
                 Some((number, cast)) => (Value::Int(number.into()), Binding::cast(ParamType::Int32, cast)),
                 None => {
                     let binding = column_binding(column, &value)?;
-                    (server_input(value, &column.column_type.kind)?, binding)
+                    (server_input(value, &column.column_type)?, binding)
                 }
             },
         };
@@ -117,7 +117,7 @@ impl SqlDialect for PgDialect {
     fn literal(&self, value: &Value, column: &ColumnType) -> Result<String, LiteralError> {
         match one_byte_number(value, column) {
             Some((number, cast)) => Ok(format!("({number})::{cast}")),
-            None => literal(value),
+            None => literal(value, &column.name),
         }
     }
 
@@ -364,13 +364,15 @@ fn column_binding(column: &ColumnInfo, value: &Value) -> Result<Binding, BindErr
 }
 
 /// An array goes as the text the server casts to the column's own type.
-fn server_input(value: Value, kind: &ColumnKind) -> Result<Value, BindError> {
+fn server_input(value: Value, column: &ColumnType) -> Result<Value, BindError> {
     match value {
-        Value::Array(elements) if matches!(kind, ColumnKind::Array { .. }) => array_text(&elements)
-            .map(Value::Text)
-            .map_err(|reason| BindError::Undecodable {
-                reason: format!("{reason:?}"),
-            }),
+        Value::Array(elements) if matches!(column.kind, ColumnKind::Array { .. }) => {
+            array_text(&elements, &column.name)
+                .map(Value::Text)
+                .map_err(|reason| BindError::Undecodable {
+                    reason: format!("{reason:?}"),
+                })
+        }
         value => Ok(value),
     }
 }
@@ -401,7 +403,7 @@ fn integer_param_type(kind: IntegerKind) -> ParamType {
     }
 }
 
-fn literal(value: &Value) -> Result<String, LiteralError> {
+fn literal(value: &Value, type_name: &str) -> Result<String, LiteralError> {
     Ok(match value {
         Value::Null => "NULL".to_owned(),
         Value::Bool(flag) => flag.to_string(),
@@ -434,9 +436,13 @@ fn literal(value: &Value) -> Result<String, LiteralError> {
         // reads, and ARRAY[...] would type text elements as text[],
         // which an int[] column refuses. A quoted array literal takes
         // the column's own type.
-        Value::Array(elements) => quoted(&array_text(elements).map_err(|reason| LiteralError::Undecodable {
-            reason: format!("{reason:?}"),
-        })?),
+        Value::Array(elements) => {
+            quoted(
+                &array_text(elements, type_name).map_err(|reason| LiteralError::Undecodable {
+                    reason: format!("{reason:?}"),
+                })?,
+            )
+        }
         other => match value_to_text(other) {
             Some(text) => quoted(&text),
             None => {
@@ -691,6 +697,10 @@ mod tests {
             Ok("decode('ab01', 'hex')".to_owned())
         );
         assert_eq!(literal(&Value::Date(Temporal::Infinity)), Ok("'infinity'".to_owned()));
+    }
+
+    fn literal(value: &Value) -> Result<String, LiteralError> {
+        super::literal(value, "text")
     }
 
     #[test]

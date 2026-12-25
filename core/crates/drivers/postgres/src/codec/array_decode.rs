@@ -74,7 +74,7 @@ pub(crate) fn decode_array(ty: &Type, element: &Type, raw: &[u8]) -> Result<Valu
             format!("[{}:{upper}]", dimension.lower_bound)
         })
         .collect();
-    Ok(match array_text(&nested) {
+    Ok(match array_text(&nested, ty.name()) {
         Ok(text) => other(ty, format!("{bounds}={text}")),
         Err(reason) => undecodable(ty, reason),
     })
