@@ -33,6 +33,14 @@ scripts/ghostty-vt/fetch.sh    # on Windows, scripts\ghostty-vt\fetch.ps1
 
 The first build takes 3 to 5 minutes. To skip it, set `GHOSTTY_VT_LIB_DIR` to one you've already built. The Windows version only builds on Windows, so leave out `tablepro-terminal` and `ghostty-vt-sys` when you check from a Mac.
 
+A Mac links the system's SQLite, which reads no encrypted file. To test those there, turn on SQLCipher in a run of its own, since the feature changes what every crate of the run links:
+
+```bash
+cargo test --locked -p tablepro-driver-sqlite --features sqlcipher
+cargo test --locked -p sqlcipher-sys --features on-apple
+cargo test --locked -p tablepro-ffi --features sqlcipher --test encrypted_file
+```
+
 ## Every change
 
 These come on top of the list in the root `AGENTS.md`.

@@ -1,14 +1,15 @@
 use std::path::{Path, PathBuf};
 
-use crate::{ConfigError, FileOpenMode};
+use crate::{ConfigError, FileKey, FileOpenMode};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileEndpoint {
     path: PathBuf,
     mode: FileOpenMode,
     // A view, trigger or default in a file is SQL its author wrote, so an engine inside this process reaches no other
     // file unless the connection allows it.
     allows_file_access: bool,
+    key: Option<FileKey>,
 }
 
 impl FileEndpoint {
@@ -32,6 +33,7 @@ impl FileEndpoint {
             path,
             mode,
             allows_file_access: false,
+            key: None,
         })
     }
 
@@ -40,6 +42,15 @@ impl FileEndpoint {
             allows_file_access,
             ..self
         }
+    }
+
+    /// Open the file with `key` when it is encrypted, and make a new one encrypted with it.
+    pub fn with_key(self, key: FileKey) -> Self {
+        Self { key: Some(key), ..self }
+    }
+
+    pub fn key(&self) -> Option<&FileKey> {
+        self.key.as_ref()
     }
 
     pub fn path(&self) -> &Path {
@@ -56,9 +67,8 @@ impl FileEndpoint {
 
     pub fn for_reopen(&self) -> FileEndpoint {
         Self {
-            path: self.path.clone(),
             mode: FileOpenMode::OpenExisting,
-            allows_file_access: self.allows_file_access,
+            ..self.clone()
         }
     }
 }
@@ -128,5 +138,16 @@ mod tests {
                 .for_reopen()
                 .allows_file_access()
         );
+    }
+
+    #[test]
+    fn a_reopen_keeps_the_key_and_no_output_shows_it() {
+        let key = FileKey::given(secrecy::SecretString::from("s3cret"));
+        let created = FileEndpoint::create_new(absolute("/srv/new.db"))
+            .unwrap()
+            .with_key(key.clone());
+
+        assert_eq!(created.for_reopen().key(), Some(&key));
+        assert!(!format!("{created:?}").contains("s3cret"));
     }
 }

@@ -111,9 +111,8 @@ These calls block on `fsync`, so async callers run them through
 the saved queries, their folders, favourites and table folders in
 `saved_queries.db`. Each opens its file with one pooled connection in WAL
 mode, with sqlx's statement logging off, since query text is the user's own
-SQL. It links the system SQLite: the trigram
-tokenizer needs 3.34 or later, and `trigram_index_available_on_system_sqlite`
-fails against an older one.
+SQL. The search needs SQLite's trigram tokenizer, which 3.34 and later have;
+`the_linked_sqlite_has_the_trigram_index` fails against one without it.
 
 `core/crates/storage/migrations/` holds the history's schema as sqlx migrations,
 embedded at compile time with `sqlx::migrate!` and run by `QueryHistory::open`;

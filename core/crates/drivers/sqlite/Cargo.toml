@@ -5,28 +5,33 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# Encrypted files on macOS, for the tests: the Apple apps link the system's SQLite, which has no
+# encryption, so what ships in one never turns this on. Elsewhere it changes nothing.
+[features]
+sqlcipher = ["dep:sqlcipher-sys"]
+
 [dependencies]
 tablepro-core.workspace = true
 async-trait.workspace = true
 futures.workspace = true
-# Two direct calls sqlx does not wrap: sqlite3_get_autocommit, until sqlx
-# exposes the transaction state of a connection, and sqlite3_busy_handler.
-# The workspace pin stays inside sqlx-sqlite's range, because only one
-# libsqlite3-sys can be linked.
+# The calls sqlx does not wrap, such as sqlite3_get_autocommit, sqlite3_busy_handler and the authorizer. The workspace
+# pin stays inside sqlx-sqlite's range, because only one libsqlite3-sys can be linked.
 libsqlite3-sys.workspace = true
+secrecy.workspace = true
 sqlparser.workspace = true
 sqlx.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
-# Links the SQLite tablepro-storage links: the system's on Linux and Apple
-# targets, the copy sqlx ships on Windows.
-[target.'cfg(any(target_os = "linux", target_vendor = "apple"))'.dependencies]
+# Links the SQLite tablepro-storage links (its manifest says why).
+[target.'cfg(target_vendor = "apple")'.dependencies]
+sqlcipher-sys = { workspace = true, optional = true, features = ["on-apple"] }
 sqlx = { workspace = true, features = ["sqlite-unbundled"] }
 
-[target.'cfg(not(any(target_os = "linux", target_vendor = "apple")))'.dependencies]
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
+sqlcipher-sys.workspace = true
 sqlx = { workspace = true, features = ["sqlite"] }
 
 [dev-dependencies]

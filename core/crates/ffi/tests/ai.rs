@@ -108,6 +108,7 @@ async fn shop(core: &Core, path: &Path) -> Arc<DatabaseSession> {
                 driver_id: None,
                 read_only: false,
                 create: !path.exists(),
+                key: None,
             },
             None,
         )

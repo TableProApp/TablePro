@@ -126,6 +126,11 @@ impl DriverCapabilities {
         self.file_format().is_some()
     }
 
+    /// Whether the password of a connection to a file is the file's key.
+    pub fn opens_encrypted_files(&self) -> bool {
+        self.file_format().is_some_and(|format| format.opens_encrypted_files)
+    }
+
     /// The engine's database files, for an engine that opens one.
     pub fn file_format(&self) -> Option<&FileFormat> {
         match &self.endpoint {
@@ -225,6 +230,7 @@ mod tests {
             suffixes: &["sqlite3"],
             mime_types: &[],
             empty_file_is_database: true,
+            opens_encrypted_files: false,
         };
         let file = DriverCapabilities {
             endpoint: EndpointKind::File(format),

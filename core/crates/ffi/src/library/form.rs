@@ -139,7 +139,7 @@ pub(crate) fn refuse_moved_file(record: &ConnectionRecord, stored: &SavedConnect
     Ok(())
 }
 
-fn opens_file(driver_id: &str) -> bool {
+pub(super) fn opens_file(driver_id: &str) -> bool {
     offers_file_access(driver_id)
         || crate::drivers::registry()
             .get(driver_id)

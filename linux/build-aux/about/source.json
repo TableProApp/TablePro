@@ -782,6 +782,38 @@
       ]
     },
     {
+      "crate": "sqlcipher-src",
+      "version": "422.0.0+sqlcipher-4.22.0-sqlite-3.55.0-libtomcrypt-1.18.2",
+      "paragraphs": [
+        {
+          "files": [
+            "sqlcipher/*"
+          ],
+          "license": "BSD-3-Clause AND public-domain",
+          "copyright": [
+            "D. Richard Hipp and the other SQLite authors"
+          ],
+          "texts": [
+            "sqlcipher/LICENSE-sqlcipher",
+            "sqlcipher/sqlite3.h:4-9"
+          ]
+        },
+        {
+          "files": [
+            "sqlcipher/libtomcrypt/*",
+            "sqlcipher/LICENSE-libtomcrypt"
+          ],
+          "license": "public-domain OR WTFPL",
+          "copyright": [
+            "Tom St Denis and the other LibTomCrypt authors"
+          ],
+          "texts": [
+            "sqlcipher/LICENSE-libtomcrypt"
+          ]
+        }
+      ]
+    },
+    {
       "crate": "system-deps",
       "version": "9.0.0",
       "own": [

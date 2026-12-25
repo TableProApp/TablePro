@@ -22,10 +22,12 @@ use tablepro_core::{
 };
 
 use crate::catalog::{result_column_type, storage_class_type};
+use crate::cipher::{self, CipherVersion};
+use crate::cipher_default::CipherDefault;
 use crate::column_origins::column_origins;
 use crate::decode::decode_row;
 use crate::encode::bind_all;
-use crate::errors::map_error;
+use crate::errors::{SQLITE_NOTADB, map_error, primary_of};
 use crate::interrupt::InterruptFlag;
 
 /// What a run of statements did.
@@ -76,10 +78,14 @@ pub(crate) async fn count(connection: &mut SqlxConnection, statement: &Statement
     }
 }
 
-// `halt` is read before each statement: the interrupt reaches one only every thousand instructions, so a short one would otherwise run after the stop.
+/// `main` is the settings of an encrypted file, or `None` for a plain
+/// one. `halt` is read before each statement: the interrupt reaches one
+/// only every thousand instructions, so a short one would otherwise run
+/// after the stop.
 pub(crate) async fn run_script(
     connection: &mut SqlxConnection,
     sql: &str,
+    main: Option<CipherVersion>,
     limit: Option<RowLimit>,
     sink: &mut dyn ResultSink,
     halt: impl Fn() -> bool,
@@ -91,32 +97,112 @@ pub(crate) async fn run_script(
             outcome.halted = true;
             break;
         }
-        // An ATTACH opens a file, so it takes its turn with DuckDB's opens,
-        // and its check in `attach_guard` holds until it is done.
-        let _opening = match first_word(statement).is_some_and(|word| word.eq_ignore_ascii_case("ATTACH")) {
-            true => Some(tablepro_core::opening_file().await),
-            false => None,
-        };
-        // A stop that came while the ATTACH waited its turn.
-        if halt() {
-            outcome.halted = true;
-            break;
-        }
-        let mut columns = prepare(connection, statement).await?;
-        if !columns.is_empty()
-            && let Some(origins) = column_origins(connection, statement).await
-            && origins.len() == columns.len()
-        {
-            for (column, origin) in columns.iter_mut().zip(origins) {
-                column.origin = origin;
+        let other = OtherFile::of(statement);
+        let mut settings = other.settings(main).into_iter();
+        let mut version = settings.next();
+        loop {
+            let _default = match version {
+                Some(version) => match CipherDefault::holding(version, &halt).await {
+                    Some(held) => Some(held),
+                    None => {
+                        outcome.halted = true;
+                        return Ok(outcome);
+                    }
+                },
+                None => None,
+            };
+            // An ATTACH opens a file, so it takes its turn with DuckDB's
+            // opens, and its check in `attach_guard` holds until it is
+            // done.
+            let _opening = match other {
+                OtherFile::Attached => Some(tablepro_core::opening_file().await),
+                OtherFile::Copied | OtherFile::None => None,
+            };
+            // A stop that came while the statement waited its turn.
+            if halt() {
+                outcome.halted = true;
+                return Ok(outcome);
+            }
+            match run_one(connection, statement, limit, sink, &mut outcome).await {
+                // SQLite undid the attach, and the file may have been
+                // written with another version's settings.
+                Err(error) if primary_of(&error) == Some(SQLITE_NOTADB) => {
+                    version = settings.next();
+                    if version.is_none() {
+                        return Err(error);
+                    }
+                }
+                ran => break ran?,
             }
         }
-        run_statement(connection, statement, &[], columns, limit, sink, &mut outcome).await?;
         if outcome.consumer_gone {
             break;
         }
     }
     Ok(outcome)
+}
+
+async fn run_one(
+    connection: &mut SqlxConnection,
+    statement: &str,
+    limit: Option<RowLimit>,
+    sink: &mut dyn ResultSink,
+    outcome: &mut StreamOutcome,
+) -> Result<(), DriverError> {
+    let mut columns = prepare(connection, statement).await?;
+    if !columns.is_empty()
+        && let Some(origins) = column_origins(connection, statement).await
+        && origins.len() == columns.len()
+    {
+        for (column, origin) in columns.iter_mut().zip(origins) {
+            column.origin = origin;
+        }
+    }
+    run_statement(connection, statement, &[], columns, limit, sink, outcome).await
+}
+
+/// A file a statement opens beside the main one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OtherFile {
+    Attached,
+    /// `VACUUM INTO`, which writes the main file again somewhere else.
+    Copied,
+    None,
+}
+
+impl OtherFile {
+    fn of(statement: &str) -> Self {
+        let plan = script_plan(statement);
+        let mut words = plan
+            .tokens(0..statement.len())
+            .filter(|token| token.kind == ScriptTokenKind::Word)
+            .filter_map(|token| statement.get(token.range));
+        match first_word(statement) {
+            Some(first) if first.eq_ignore_ascii_case("ATTACH") => Self::Attached,
+            Some(first)
+                if first.eq_ignore_ascii_case("VACUUM") && words.any(|word| word.eq_ignore_ascii_case("INTO")) =>
+            {
+                Self::Copied
+            }
+            _ => Self::None,
+        }
+    }
+
+    /// The versions whose settings to open it with, in turn. Nothing
+    /// says which one an attached file was written with, and a new one
+    /// takes the first.
+    fn settings(self, main: Option<CipherVersion>) -> Vec<CipherVersion> {
+        match self {
+            _ if !cipher::SUPPORTED => Vec::new(),
+            Self::Attached => {
+                let first = main.unwrap_or(CipherVersion::V4);
+                let others = CipherVersion::NEWEST_FIRST.into_iter().filter(|other| *other != first);
+                std::iter::once(first).chain(others).collect()
+            }
+            Self::Copied => main.into_iter().collect(),
+            Self::None => Vec::new(),
+        }
+    }
 }
 
 /// SQLite takes a NUL as the end of the text, and sqlx then prepares
@@ -228,11 +314,7 @@ pub(crate) async fn run_bound(
 /// statement's columns. SQLite reads an open comment as a comment, so
 /// only the text before one is sent.
 pub(crate) fn split_statements(sql: &str) -> Vec<&str> {
-    let plan = ScriptPlan::build(
-        sql,
-        SqlGrammar::Sqlite,
-        LexicalSettings::default_for(SqlGrammar::Sqlite),
-    );
+    let plan = script_plan(sql);
     let open = plan
         .diagnostics()
         .iter()
@@ -269,14 +351,18 @@ pub(crate) fn reports_changes(sql: &str) -> bool {
     })
 }
 
-/// The statement's first word, past comments.
-fn first_word(sql: &str) -> Option<&str> {
-    let plan = ScriptPlan::build(
+fn script_plan(sql: &str) -> ScriptPlan {
+    ScriptPlan::build(
         sql,
         SqlGrammar::Sqlite,
         LexicalSettings::default_for(SqlGrammar::Sqlite),
-    );
-    plan.tokens(0..sql.len())
+    )
+}
+
+/// The statement's first word, past comments.
+fn first_word(sql: &str) -> Option<&str> {
+    script_plan(sql)
+        .tokens(0..sql.len())
         .find(|token| !token.kind.is_trivia())
         .filter(|token| token.kind == ScriptTokenKind::Word)
         .and_then(|token| sql.get(token.range))
@@ -448,6 +534,14 @@ mod tests {
             ["SELECT 1", "SELECT 'open; still open"]
         );
         assert_eq!(split_statements("SELECT 1; /* open"), ["SELECT 1"]);
+    }
+
+    #[test]
+    fn a_statement_that_opens_another_file_is_told_from_the_rest() {
+        assert_eq!(OtherFile::of("/* a */ attach 'b.db' AS b"), OtherFile::Attached);
+        assert_eq!(OtherFile::of("VACUUM main INTO 'copy.db'"), OtherFile::Copied);
+        assert_eq!(OtherFile::of("VACUUM"), OtherFile::None);
+        assert_eq!(OtherFile::of("INSERT INTO notes VALUES ('ATTACH')"), OtherFile::None);
     }
 
     #[test]

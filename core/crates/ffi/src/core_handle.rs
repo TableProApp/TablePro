@@ -10,8 +10,8 @@ use tablepro_core::credentials::{
     CredentialInteraction, CredentialPrompter, SecretError, SecretItems, SecretKind, SecretLookup, SecretVault,
 };
 use tablepro_core::{
-    ConnectEnvironment, Credentials, DatabaseDriver, DriverError, DriverRegistry, FileEndpoint, LivenessPolicy,
-    SafeModeLevel, UnsupportedFeature, WorkspaceSettings,
+    ConnectEnvironment, Credentials, DatabaseDriver, DriverError, DriverRegistry, FileEndpoint, FileKey,
+    LivenessPolicy, SafeModeLevel, UnsupportedFeature, WorkspaceSettings,
 };
 use tablepro_mcp::TokenVault;
 use tablepro_session::runtime::Tasks;
@@ -35,7 +35,7 @@ use crate::error::CoreError;
 use crate::history::QueryHistoryStore;
 use crate::host::{HostConfig, HostRefreshTokens, HostSecretStore, HostSecrets, SecretDeleter};
 use crate::library::{
-    ConnectionLibrary, ConnectionRecord, ConnectionSecrets, LibraryWrites, apply, blank, keep_proved_secrets,
+    ConnectionLibrary, ConnectionRecord, ConnectionSecrets, LibraryWrites, Redacted, apply, blank, keep_proved_secrets,
     library_icon, parse_id, refuse_moved_file, tls_config,
 };
 use crate::library_contents::{LibraryConnectionRecord, stored_connection};
@@ -77,7 +77,7 @@ pub struct Core {
     synced_secrets: Option<Arc<dyn HostSyncedSecrets>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, uniffi::Record)]
 pub struct FileOpenRequest {
     // Absolute.
     pub path: String,
@@ -86,6 +86,22 @@ pub struct FileOpenRequest {
     pub read_only: bool,
     // `path` must not exist yet.
     pub create: bool,
+    // A passphrase, or a raw key as x'…'. None at first: an encrypted file fails with `driver.file_key_required`, or
+    // with `driver.file_key_refused` when the key is wrong, and the app asks for it and opens the file again.
+    #[uniffi(default = None)]
+    pub key: Option<SecretString>,
+}
+
+impl std::fmt::Debug for FileOpenRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FileOpenRequest")
+            .field("path", &self.path)
+            .field("driver_id", &self.driver_id)
+            .field("read_only", &self.read_only)
+            .field("create", &self.create)
+            .field("key", &self.key.as_ref().map(|_| Redacted))
+            .finish()
+    }
 }
 
 #[uniffi::export]
@@ -209,6 +225,10 @@ impl Core {
                 false => FileEndpoint::open_existing(path.clone()),
             }
             .map_err(DriverError::from)?;
+            let endpoint = match request.key {
+                Some(key) => endpoint.with_key(FileKey::given(key)),
+                None => endpoint,
+            };
             let driver = match request.driver_id {
                 Some(id) => registry.get(&id).ok_or(ConnectError::UnknownDriver(id))?,
                 None => file_engine(&registry, &tasks, path.clone()).await?,
@@ -778,8 +798,14 @@ impl CredentialSource for Prefilled {
 }
 
 fn request_secret(request: &ConnectRequest, kind: SecretKind) -> Option<&SecretString> {
-    let RequestTarget::Network { credentials, ssh, .. } = &request.target else {
-        return None;
+    let (credentials, ssh) = match &request.target {
+        RequestTarget::Network { credentials, ssh, .. } => (credentials, ssh),
+        RequestTarget::File(file) => {
+            return file
+                .key()
+                .and_then(FileKey::as_given)
+                .filter(|_| kind == SecretKind::DatabasePassword);
+        }
     };
     match (kind, credentials, ssh.as_ref().map(|ssh| &ssh.auth)) {
         (SecretKind::DatabasePassword, Credentials::Password { password, .. }, _) => Some(password),
@@ -790,8 +816,14 @@ fn request_secret(request: &ConnectRequest, kind: SecretKind) -> Option<&SecretS
 }
 
 fn fill(request: &mut ConnectRequest, typed: &[(SecretKind, SecretString)]) {
-    let RequestTarget::Network { credentials, ssh, .. } = &mut request.target else {
-        return;
+    let (credentials, ssh) = match &mut request.target {
+        RequestTarget::Network { credentials, ssh, .. } => (credentials, ssh),
+        RequestTarget::File(file) => {
+            if let Some((_, key)) = typed.iter().find(|(kind, _)| *kind == SecretKind::DatabasePassword) {
+                *file = file.clone().with_key(FileKey::given(key.clone()));
+            }
+            return;
+        }
     };
     for (kind, secret) in typed {
         let secret = secret.clone();
