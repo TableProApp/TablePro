@@ -35,12 +35,12 @@ fn column(dialect: &ClickHouseDialect, name: &str, type_text: &str, primary_key:
     }
 }
 
-// Two rows an hour apart in the hour a clock change repeats: both read 2024-11-03 01:00:00.
+// Two rows an hour apart in the hour a clock change repeats on a New York server: both read 2024-11-03 01:00:00.
 #[tokio::test]
 async fn an_edit_names_the_row_picked_of_two_whose_times_read_alike() {
     let dialect = ClickHouseDialect::new(&ServerInfo::new("ClickHouse", "26.8", 26, 8, 0));
     let columns = [
-        column(&dialect, "ts", "DateTime('America/New_York')", true),
+        column(&dialect, "ts", "DateTime", true),
         column(&dialect, "hits", "UInt32", false),
     ];
     let shown_at = chrono::NaiveDate::from_ymd_opt(2024, 11, 3)
