@@ -270,15 +270,19 @@ public sealed partial class ShellTests
             $"The window is {window.BoundingRectangle.Width} wide.");
     }
 
+    // The window has its new size before what it holds is laid out again.
     private static void AssertInside(Window window, params AutomationElement[] elements)
     {
-        var bounds = window.BoundingRectangle;
         foreach (var element in elements)
         {
-            var rectangle = element.BoundingRectangle;
             Assert.True(
-                rectangle.Width > 0 && rectangle.Height > 0 && bounds.Contains(rectangle),
-                $"{element.Properties.AutomationId.ValueOrDefault} at {rectangle} is outside {bounds}.");
+                Retry.WhileFalse(
+                    () => AppSession.Holds(() => element.BoundingRectangle is { Width: > 0, Height: > 0 } rectangle
+                        && window.BoundingRectangle.Contains(rectangle)),
+                    AppSession.Wait,
+                    throwOnTimeout: false).Success,
+                $"{element.Properties.AutomationId.ValueOrDefault} at "
+                    + $"{element.Properties.BoundingRectangle.ValueOrDefault} is outside {window.BoundingRectangle}.");
         }
     }
 }
