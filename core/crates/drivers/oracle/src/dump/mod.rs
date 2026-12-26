@@ -165,10 +165,14 @@ pub(crate) fn read_table_script(
         .objects
         .into_iter()
         .partition(|object| object.kind == DumpObjectKind::Table);
+    let (foreign_keys, after): (Vec<_>, Vec<_>) = after
+        .into_iter()
+        .partition(|object| object.kind == DumpObjectKind::ForeignKey);
     let statements = |objects: Vec<DumpObject>| objects.into_iter().flat_map(|object| object.statements).collect();
     Ok((!created.is_empty()).then(|| TableScript {
         create: statements(created),
         after_rows: statements(after),
+        foreign_keys: statements(foreign_keys),
     }))
 }
 

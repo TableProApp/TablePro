@@ -185,8 +185,10 @@ impl DumpTable {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableScript {
     pub create: Vec<DumpStatement>,
-    // Its keys, indexes, foreign keys and comments, each in the state it is in.
+    // Its keys, indexes and comments, each in the state it is in.
     pub after_rows: Vec<DumpStatement>,
+    // For when every table they point at is there.
+    pub foreign_keys: Vec<DumpStatement>,
 }
 
 /// An object the dump leaves out.

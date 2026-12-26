@@ -113,18 +113,14 @@ async fn the_parts_of_a_table_are_read(session: &EngineSession) {
         .iter()
         .map(|statement| statement.sql.as_str())
         .collect::<Vec<_>>();
-    for part in [
-        "PRIMARY KEY",
-        "DATE '2000-01-01') DISABLE",
-        "CREATE INDEX",
-        "ON DELETE CASCADE",
-    ] {
+    for part in ["PRIMARY KEY", "DATE '2000-01-01') DISABLE", "CREATE INDEX"] {
         assert_eq!(
             after.iter().filter(|sql| sql.contains(part)).count(),
             1,
             "{part}: {after:?}"
         );
     }
+    assert!(script.foreign_keys[0].sql.ends_with("ON DELETE CASCADE"), "{script:?}");
     assert_eq!(session.table_script(table("CHILD_VIEW"), None).await.unwrap(), None);
     run(
         session,

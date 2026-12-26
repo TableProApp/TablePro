@@ -18,8 +18,10 @@ use crate::structure::{
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct EngineTableScript {
     pub create: Vec<EngineScriptStatement>,
-    // Its keys, indexes, foreign keys and comments, each in the state it is in.
+    // Its keys, indexes and comments, each in the state it is in.
     pub after_rows: Vec<EngineScriptStatement>,
+    // For when every table they point at is there.
+    pub foreign_keys: Vec<EngineScriptStatement>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -42,6 +44,7 @@ impl From<TableScript> for EngineTableScript {
         Self {
             create: statements(script.create),
             after_rows: statements(script.after_rows),
+            foreign_keys: statements(script.foreign_keys),
         }
     }
 }
