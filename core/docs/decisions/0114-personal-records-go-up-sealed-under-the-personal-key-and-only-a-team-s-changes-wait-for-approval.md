@@ -1,6 +1,6 @@
 # 0114: Personal records go up sealed whole under the personal key, and only a team's changes wait for approval
 
-- **Status**: Accepted; supersedes the approval of a person's own changes in 0044 and 0054; amends 0044, 0051, 0052, 0054, 0056, 0061, 0075, 0076, 0085, 0091 and 0107; the Mac's check of an editor's read secrets and of the published SSH route amended by 0116; a secret a landing took out, kept marked until its record points there again, amended by 0117; a password kept off sync, when its connection changes between a server and a file, amended by 0150
+- **Status**: Accepted; supersedes the approval of a person's own changes in 0044 and 0054; amends 0044, 0051, 0052, 0054, 0056, 0061, 0075, 0076, 0085, 0091 and 0107; the Mac's check of an editor's read secrets and of the published SSH route amended by 0116; a secret a landing took out, kept marked until its record points there again, amended by 0117; a password kept off sync, when its connection changes between a server and a file, amended by 0150; team scopes, sealed and with floors, amended by 0152
 - **Date**: 2026-12-02
 
 ## Context
