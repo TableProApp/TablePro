@@ -1,8 +1,8 @@
-use tablepro_core::ForeignKeyInfo;
 use tablepro_core::column::ColumnDefault;
 use tablepro_core::ddl::{ColumnDefinition, ReferentialAction, TableDefinition, default_text};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, IndexKey};
+use tablepro_core::{ColumnInfo, ForeignKeyInfo};
 
 use crate::catalog::ObjectKindTag;
 
@@ -72,7 +72,13 @@ pub(crate) fn table_structure(
 }
 
 fn structure_column(column: &ColumnDefinition, dialect: &dyn SqlDialect) -> StructureColumn {
-    let info = &column.info;
+    StructureColumn {
+        generated: column.info.is_generated || column.attributes.generated.is_some(),
+        ..listed_column(&column.info, dialect)
+    }
+}
+
+pub(crate) fn listed_column(info: &ColumnInfo, dialect: &dyn SqlDialect) -> StructureColumn {
     StructureColumn {
         name: info.name.clone(),
         type_name: info.column_type.name.clone(),
@@ -83,7 +89,7 @@ fn structure_column(column: &ColumnDefinition, dialect: &dyn SqlDialect) -> Stru
         },
         primary_key: info.primary_key,
         auto_increment: info.is_auto_increment,
-        generated: info.is_generated || column.attributes.generated.is_some(),
+        generated: info.is_generated,
         comment: info.comment.clone(),
     }
 }

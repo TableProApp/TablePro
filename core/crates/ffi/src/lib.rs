@@ -23,6 +23,7 @@ mod diagram;
 mod drivers;
 mod dump;
 mod editor;
+mod engine;
 mod error;
 mod export;
 mod favourites;
@@ -133,6 +134,7 @@ pub use dump::{
     DumpSkipRecord,
 };
 pub use editor::{QueryEditor, RunSettings};
+pub use engine::{EngineOptions, EngineParameter, EngineSession, EngineValue, EngineValueKind, connect_engine};
 pub use error::{
     BoxedErrorInfo, CertificateFileInfo, CoreError, ErrorCategoryTag, ErrorInfo, FileIoErrorTag, HostKeyFailure,
     RecoveryTag, ServerMessage, TlsFailureTag,

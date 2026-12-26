@@ -95,6 +95,7 @@ tablepro-account = { workspace = true, features = ["fakes"] }
 tablepro-session = { workspace = true, features = ["fakes", "in-process-ssh"] }
 tablepro-sync-host = { workspace = true, features = ["fakes"] }
 tablepro-sync-testing.workspace = true
+tablepro-test-fixtures.workspace = true
 tablepro-test-support.workspace = true
 csbindgen.workspace = true
 criterion.workspace = true

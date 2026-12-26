@@ -52,31 +52,47 @@ impl QueryEditor {
         Work: FnOnce(Arc<dyn EditorSession>, RunOptions, Box<dyn ResultSink>) -> Running + Send + 'static,
         Running: Future<Output = Result<RunSummary, DriverError>> + Send + 'static,
     {
-        let state = Arc::new(RunState::new(listener));
-        let mut options =
-            RunOptions::new(state.cancel.clone()).with_deadline(settings.timeout_ms.map(Duration::from_millis));
-        if let Some(limit) = settings.row_limit.and_then(RowLimit::new) {
-            options = options.with_row_limit(limit);
-        }
-        if let Some(limit) = settings.byte_limit.and_then(ByteLimit::new) {
-            options = options.with_byte_limit(limit);
-        }
         let editor = self.editor.clone();
-        let sink = RunSink::new(state.clone(), options.byte_limit);
-        let run = state.clone();
-        drop(self.tasks.spawn_task(async move {
-            let ran = catch_panic(work(editor, options, Box::new(sink))).await;
-            let (outcome, transaction) = match ran {
-                Ok(result) => RunOutcome::with_transaction(result),
-                Err(panic) => (
-                    CoreError::failed("ffi.panicked", format!("the run panicked: {panic}")).into(),
-                    TransactionStateTag::Unknown,
-                ),
-            };
-            run.finish(outcome, transaction);
-        }));
-        Arc::new(QueryRun::new(state, self.tasks.clone()))
+        start_run(&self.tasks, settings, listener, move |options, sink| {
+            work(editor, options, sink)
+        })
     }
+}
+
+pub(crate) fn start_run<Work, Running, Error>(
+    tasks: &Tasks,
+    settings: RunSettings,
+    listener: Box<dyn RunListener>,
+    work: Work,
+) -> Arc<QueryRun>
+where
+    Work: FnOnce(RunOptions, Box<dyn ResultSink>) -> Running + Send + 'static,
+    Running: Future<Output = Result<RunSummary, Error>> + Send + 'static,
+    Error: Into<CoreError> + Send + 'static,
+{
+    let state = Arc::new(RunState::new(listener));
+    let mut options =
+        RunOptions::new(state.cancel.clone()).with_deadline(settings.timeout_ms.map(Duration::from_millis));
+    if let Some(limit) = settings.row_limit.and_then(RowLimit::new) {
+        options = options.with_row_limit(limit);
+    }
+    if let Some(limit) = settings.byte_limit.and_then(ByteLimit::new) {
+        options = options.with_byte_limit(limit);
+    }
+    let sink = RunSink::new(state.clone(), options.byte_limit);
+    let run = state.clone();
+    drop(tasks.spawn_task(async move {
+        let ran = catch_panic(work(options, Box::new(sink))).await;
+        let (outcome, transaction) = match ran {
+            Ok(result) => RunOutcome::with_transaction(result),
+            Err(panic) => (
+                CoreError::failed("ffi.panicked", format!("the run panicked: {panic}")).into(),
+                TransactionStateTag::Unknown,
+            ),
+        };
+        run.finish(outcome, transaction);
+    }));
+    Arc::new(QueryRun::new(state, tasks.clone()))
 }
 
 pub(crate) fn explain_variant(engine: &str, id: &str) -> Option<&'static ExplainVariant> {

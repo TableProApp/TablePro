@@ -1,4 +1,4 @@
-use tablepro_core::{DriverError, RunEnd, RunSummary, ServerNotice, TransactionState, Truncation};
+use tablepro_core::{RunEnd, RunSummary, ServerNotice, TransactionState, Truncation};
 
 use crate::error::{BoxedErrorInfo, CoreError};
 use crate::results::ResultColumnInfo;
@@ -103,14 +103,14 @@ pub enum RunOutcome {
 }
 
 impl RunOutcome {
-    pub(crate) fn with_transaction(result: Result<RunSummary, DriverError>) -> (Self, TransactionStateTag) {
+    pub(crate) fn with_transaction<E: Into<CoreError>>(result: Result<RunSummary, E>) -> (Self, TransactionStateTag) {
         let transaction = result
             .as_ref()
             .map_or(TransactionStateTag::Unknown, |summary| summary.transaction_state.into());
         (Self::of(result), transaction)
     }
 
-    pub(crate) fn of(result: Result<RunSummary, DriverError>) -> Self {
+    pub(crate) fn of<E: Into<CoreError>>(result: Result<RunSummary, E>) -> Self {
         match result {
             Ok(summary) => match summary.end {
                 RunEnd::Completed => Self::Completed {
@@ -120,7 +120,7 @@ impl RunOutcome {
                 RunEnd::Cancelled => Self::Cancelled,
                 RunEnd::TimedOut { server_cancelled } => Self::TimedOut { server_cancelled },
             },
-            Err(error) => Self::from(CoreError::from(error)),
+            Err(error) => Self::from(error.into()),
         }
     }
 }

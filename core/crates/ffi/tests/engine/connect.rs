@@ -1,0 +1,128 @@
+use std::time::{Duration, Instant};
+
+use secrecy::SecretString;
+use tablepro_ffi::{CancelToken, CoreError, EngineOptions, connect_engine};
+use tokio::net::TcpListener;
+
+use crate::support::{connect, fixture_options, info, options, password, start};
+
+async fn refused(options: EngineOptions) -> CoreError {
+    connect_engine(options, SecretString::from("secret"), None)
+        .await
+        .expect_err("no session")
+}
+
+// A listener that takes the connection and never answers it.
+async fn silent() -> (TcpListener, u16) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    (listener, port)
+}
+
+#[tokio::test]
+async fn an_engine_this_build_does_not_have_says_so() {
+    let unknown = EngineOptions {
+        driver_id: "no_such_engine".to_owned(),
+        ..options("127.0.0.1", 1521, "XE")
+    };
+
+    let error = info(refused(unknown).await);
+
+    assert_eq!(error.codes, ["connect.unknown_driver"]);
+}
+
+#[tokio::test]
+async fn an_address_no_server_can_have_is_refused_before_a_dial() {
+    let error = info(refused(options("", 1521, "XE")).await);
+
+    assert!(
+        error.codes.iter().any(|code| code.starts_with("config.")),
+        "{:?}",
+        error.codes
+    );
+}
+
+#[tokio::test]
+async fn the_deadline_covers_the_whole_connect() {
+    let (_listener, port) = silent().await;
+    let started = Instant::now();
+
+    let error = info(
+        refused(EngineOptions {
+            connect_timeout_ms: Some(400),
+            ..options("127.0.0.1", port, "XE")
+        })
+        .await,
+    );
+
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(
+        error.codes.iter().any(|code| code.contains("timeout")),
+        "{:?}",
+        error.codes
+    );
+}
+
+#[tokio::test]
+async fn a_cancel_ends_a_connect_the_server_does_not_answer() {
+    let (_listener, port) = silent().await;
+    let cancel = CancelToken::new();
+    let firing = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        firing.cancel();
+    });
+    let started = Instant::now();
+
+    let ended = connect_engine(
+        options("127.0.0.1", port, "XE"),
+        SecretString::from("secret"),
+        Some(cancel),
+    )
+    .await;
+
+    assert!(matches!(ended, Err(CoreError::Cancelled)), "{ended:?}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_session_names_its_server_answers_and_closes() {
+    let fixture = start().await;
+
+    let session = connect(&fixture).await;
+
+    let server = session.server();
+    let major = fixture.version().major().to_string();
+    let version = server.version.unwrap_or_default();
+    assert!(version.contains(&major), "{version}");
+    assert!(session.warnings().is_empty(), "{:?}", session.warnings());
+    session.ping(None).await.unwrap();
+    assert!(!session.is_lost());
+
+    let mut wrong = connect_engine(fixture_options(&fixture), SecretString::from("not it"), None)
+        .await
+        .map(|_| ())
+        .map_err(info);
+    let error = wrong.as_mut().expect_err("a refused login");
+    assert_eq!(
+        error.server.as_ref().and_then(|server| server.code.as_deref()),
+        Some("1017"),
+        "{error:?}"
+    );
+
+    // The service is a name only the tunnel knows.
+    let tunnelled = EngineOptions {
+        host: "database.behind.the.tunnel".to_owned(),
+        port: 1521,
+        tunnel_port: Some(fixture.port()),
+        ..fixture_options(&fixture)
+    };
+    let through = connect_engine(tunnelled, password(&fixture), None).await.unwrap();
+    through.ping(None).await.unwrap();
+    through.close().await.unwrap();
+
+    session.close().await.unwrap();
+    assert!(session.ping(None).await.is_err());
+    assert!(session.is_lost());
+}
