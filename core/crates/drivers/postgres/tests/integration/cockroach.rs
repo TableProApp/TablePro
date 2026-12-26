@@ -518,15 +518,11 @@ async fn stop_before_the_first_row(watcher: &dyn Connection, editor: &dyn Editor
 /// the query behind it are two.
 async fn running(watcher: &dyn Connection, marker: &str) -> i64 {
     let (left, right) = marker.split_at(1);
-    let counted = scalar(
-        watcher,
-        &format!("SELECT count(*) FROM [SHOW CLUSTER STATEMENTS] WHERE query LIKE '%{left}' || '{right}%'"),
-    )
-    .await;
-    match counted {
-        Value::Int(count) => count,
-        other => panic!("a count, not {other:?}"),
-    }
+    let counting = format!("SELECT count(*) FROM [SHOW CLUSTER STATEMENTS] WHERE query LIKE '%{left}' || '{right}%'");
+    let Value::Int(count) = scalar(watcher, &counting).await else {
+        unreachable!("count(*) answers an integer");
+    };
+    count
 }
 
 /// Every session on a Unix socket has the same client address.
