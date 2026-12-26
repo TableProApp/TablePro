@@ -24,6 +24,8 @@ use tablepro_storage::{
 };
 use uuid::Uuid;
 
+pub(in crate::service) use crate::api::team_library::UnsentState;
+
 use super::{ServiceSync, Session, begin};
 use crate::adapters::blocking;
 use crate::api::adapter::RecordAdapter;
@@ -412,7 +414,7 @@ fn with_writers(
 }
 
 // Owners, admins and editors write the library (0051, Roles in a team scope).
-fn writes(role: Option<Role>) -> bool {
+pub(in crate::service) fn writes(role: Option<Role>) -> bool {
     role.is_some_and(|role| role != Role::Member)
 }
 

@@ -96,6 +96,8 @@ impl ServiceSync {
         if whole {
             if pull.scope != ScopeName::History {
                 writes.dropped = self.unseen_bases(pull).await?;
+                let kept = self.unvouched_items(pull.scope, &writes.dropped).await?;
+                writes.dropped.retain(|key| !kept.contains(key));
             }
             let envelopes = adapters
                 .iter()

@@ -118,7 +118,11 @@ pub(crate) fn check_may_seal(roster: Option<&Roster>, scope_due: bool) -> Result
 
 impl KeyService {
     // The team's book and the version a seal writes under, refused as a seal is.
-    async fn sealing_book(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<(TeamBook, Version), SyncError> {
+    pub(super) async fn sealing_book(
+        &self,
+        txn: &mut dyn StateTxn,
+        team: TeamId,
+    ) -> Result<(TeamBook, Version), SyncError> {
         self.may_handle_secrets()?;
         let scope = ScopeName::Team(team);
         if self.own_account(&mut *txn).await?.is_none() {

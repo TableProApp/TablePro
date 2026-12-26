@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use tablepro_records::Kind;
 
+use super::super::library_seal::{is_sealed_body, is_team_data};
 use super::super::sealed::is_sealed;
 use super::super::{ServiceSync, begin};
 use super::Pull;
@@ -90,7 +91,9 @@ impl PageWrites {
         };
         let reason = if refilling {
             HeldReason::RefusedInRefill
-        } else if key.kind.known() == Some(Kind::SecretEnvelope) && record.deleted.is_none() {
+        } else if (key.kind.known() == Some(Kind::SecretEnvelope) && record.deleted.is_none())
+            || (is_team_data(key.scope, &key.kind) && record.fields.as_ref().is_some_and(is_sealed_body))
+        {
             HeldReason::AwaitingStore
         } else {
             HeldReason::Unreadable
@@ -207,7 +210,9 @@ impl ServiceSync {
                     let record = match pull.sealed.get(&key) {
                         Some(sealed)
                             if sealed.tag == record.tag
-                                && (record.deleted.is_none() || is_sealed(scope, &record.kind)) =>
+                                && (record.deleted.is_none()
+                                    || is_sealed(scope, &record.kind)
+                                    || is_team_data(scope, &record.kind)) =>
                         {
                             sealed.clone()
                         }

@@ -14,7 +14,7 @@ use super::super::{ServiceSync, begin};
 use super::{library_kind, team_of};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
-use crate::api::state::{Row, RowKey, RowRange, Table};
+use crate::api::state::{FloorCopy, Row, RowKey, RowRange, SealedFloorRow, Table};
 use crate::api::team_library::TeamLibraryError;
 
 // The tables that hold a record's data or what waits on it. Scope rows keep their cursor and key version, which hold
@@ -55,10 +55,31 @@ fn library_row(row: &Row, only: &[ScopeName]) -> bool {
     };
     team_of(key.scope).is_some()
         && (only.is_empty() || only.contains(&key.scope))
-        && key
-            .kind
-            .known()
-            .is_some_and(|kind| kind == Kind::SecretEnvelope || library_kind(kind).is_some())
+        && key.kind.known().is_some_and(|kind| {
+            kind == Kind::SecretEnvelope || kind == Kind::LibraryState || library_kind(kind).is_some()
+        })
+}
+
+// What stays of a floor once the team's rows go: which copy is too old, and nothing an item said. Without it a server
+// could leave the team out of one scopes body and list it again unencrypted, or with older items (0152, On the device).
+// None for one that is left as it is, and a row with no copy goes.
+fn bare_floor(row: &Row, only: &[ScopeName]) -> Option<Option<SealedFloorRow>> {
+    let Row::SealedFloor(floor) = row else {
+        return None;
+    };
+    if team_of(floor.key.scope).is_none() || !(only.is_empty() || only.contains(&floor.key.scope)) {
+        return None;
+    }
+    let bare = floor.copy.as_ref().map(|copy| SealedFloorRow {
+        key: floor.key.clone(),
+        copy: Some(FloorCopy {
+            wrote: false,
+            fields: None,
+            ..copy.clone()
+        }),
+        sent: None,
+    });
+    (bare.as_ref() != Some(floor)).then_some(bare)
 }
 
 impl ServiceSync {
@@ -125,6 +146,13 @@ impl ServiceSync {
                 }
             }
         }
+        for row in txn.scan(&RowRange::Table(Table::SealedFloors)).await? {
+            match bare_floor(&row, only) {
+                Some(Some(bare)) => txn.put(Row::SealedFloor(bare)).await?,
+                Some(None) => txn.delete(&row.key()).await?,
+                None => {}
+            }
+        }
         if only.is_empty() {
             txn.delete(&RowKey::Store(STORE.to_owned())).await?;
         }
@@ -143,6 +171,17 @@ impl ServiceSync {
                 }
                 .into());
             }
+        }
+        if check
+            .scan(&RowRange::Table(Table::SealedFloors))
+            .await?
+            .iter()
+            .any(|row| bare_floor(row, only).is_some())
+        {
+            return Err(TeamLibraryError::DeleteFailed {
+                detail: "the sealed_floors table still holds library items".to_owned(),
+            }
+            .into());
         }
         if only.is_empty() && check.get(&RowKey::Store(STORE.to_owned())).await?.is_some() {
             return Err(TeamLibraryError::DeleteFailed {

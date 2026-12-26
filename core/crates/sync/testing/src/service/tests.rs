@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use tablepro_keys::encoding::{AccountId, TeamId, Version};
 use tablepro_keys::keys::Ed25519Seed;
 use tablepro_sync::api::ids::{ChangeTag, Cursor, DeviceRowId, IdempotencyKey, KindName, ScopeName};
-use tablepro_sync::api::scopes::{Role, ScopesAnswer};
+use tablepro_sync::api::scopes::{LibraryState, Role, ScopesAnswer};
 use tablepro_sync::api::transport::{
     Change, ChangeOp, ChangeOutcome, DeletedReason, DpopKey, Proof, PullRequest, PulledPage, PushBatch, RejectedCode,
     ServiceTransport, Transport, TransportError,
@@ -1723,4 +1723,199 @@ async fn the_scopes_body_lists_sealed_records_until_the_server_is_an_older_relea
 
     assert_eq!(now, ["sealed_records"]);
     assert!(older.is_empty());
+}
+
+// 0152, What the server checks. A body the server can only look at the shape of.
+fn body(kv: u32) -> Value {
+    json!({"suite": "tp1", "kv": kv, "nonce": "n", "ct": "c"})
+}
+
+fn folder(base: Option<ChangeTag>, fields: Value) -> Change {
+    write("library_folder", CONNECTION, base, fields)
+}
+
+fn marker(kv: u32) -> Change {
+    write("library_state", "state", None, body(kv))
+}
+
+fn plant_version(server: &FakeServer, holder: Option<AccountId>, version: u32) {
+    let scope = ScopeOwner::Team(team());
+    let owner = tablepro_keys::encoding::uuid_to_wire(team().0);
+    server.plant(
+        scope,
+        tablepro_records::Kind::KeyVersion,
+        &format!("{owner}/team/{version}"),
+        json!({"suite": "tp1"}),
+    );
+    if let Some(holder) = holder {
+        server.plant(
+            scope,
+            tablepro_records::Kind::KeyWrap,
+            &format!("{owner}/team/{version}/account/{}/1", holder.to_wire()),
+            json!({"suite": "tp1"}),
+        );
+    }
+}
+
+// A team the account is in as `role`, with a team key at version 2 the account holds.
+fn library_server(role: Role, library: LibraryState) -> (Arc<FakeServer>, Device) {
+    let server = FakeServer::new();
+    server.add_team(team(), &[(account(), role)]);
+    server.set_sealed_library(true);
+    server.set_library(team(), Some(library));
+    plant_version(&server, Some(account()), 1);
+    plant_version(&server, Some(account()), 2);
+    let mac = device(&server, "dev_mac", true);
+    (server, mac)
+}
+
+async fn one(device: &Device, change: Change) -> ChangeOutcome {
+    device
+        .push(ScopeName::Team(team()), vec![change])
+        .await
+        .unwrap()
+        .remove(0)
+}
+
+#[tokio::test]
+async fn an_off_library_takes_plaintext_until_the_install_s_date_and_nothing_sealed() {
+    let (server, mac) = library_server(Role::Owner, LibraryState::Off);
+
+    let plain = tag_of(&one(&mac, folder(None, json!({"name": "a"}))).await);
+    assert_eq!(
+        rejected(&one(&mac, folder(Some(plain.clone()), body(2))).await),
+        RejectedCode::LibraryNotSealed
+    );
+    assert_eq!(rejected(&one(&mac, marker(2)).await), RejectedCode::LibraryNotSealed);
+
+    server.require_sealed(team());
+    assert_eq!(
+        rejected(&one(&mac, folder(Some(plain.clone()), json!({"name": "b"}))).await),
+        RejectedCode::SealedRequired
+    );
+    tag_of(&one(&mac, delete("library_folder", CONNECTION, Some(plain))).await);
+}
+
+#[tokio::test]
+async fn a_sealed_library_takes_only_a_sealed_body_under_the_current_key_of_an_account_that_holds_it() {
+    let (server, mac) = library_server(Role::Editor, LibraryState::Sealed);
+
+    let mut long = body(2);
+    long["name"] = json!("a");
+    for change in [
+        folder(None, json!({"name": "a"})),
+        folder(None, long),
+        delete("library_folder", CONNECTION, None),
+    ] {
+        assert_eq!(rejected(&one(&mac, change).await), RejectedCode::SealedRequired);
+    }
+    assert_eq!(
+        rejected(&one(&mac, folder(None, body(1))).await),
+        RejectedCode::KeyVersionStale
+    );
+    assert_eq!(
+        rejected(&one(&mac, folder(None, body(3))).await),
+        RejectedCode::KeyVersionUnknown
+    );
+    server.set_rotation_due(team(), true);
+    assert_eq!(
+        rejected(&one(&mac, folder(None, body(1))).await),
+        RejectedCode::RotationDue
+    );
+    server.set_rotation_due(team(), false);
+    tag_of(&one(&mac, folder(None, body(2))).await);
+
+    plant_version(&server, None, 3);
+    assert_eq!(
+        rejected(&one(&mac, write("library_query", CONNECTION, None, body(3))).await),
+        RejectedCode::Role
+    );
+}
+
+#[tokio::test]
+async fn the_marker_is_the_owner_s_or_the_first_writer_s_in_a_team_created_encrypted() {
+    let (server, editor) = library_server(Role::Editor, LibraryState::Sealing);
+
+    assert_eq!(rejected(&one(&editor, marker(2)).await), RejectedCode::Role);
+    assert_eq!(
+        rejected(&one(&editor, write("library_state", "other", None, body(2))).await),
+        RejectedCode::BadRecordId
+    );
+    let personal = editor.push(ScopeName::Personal, vec![marker(2)]).await.unwrap();
+    assert_eq!(rejected(&personal[0]), RejectedCode::KindNotInScope);
+
+    server.set_library(team(), Some(LibraryState::Sealed));
+    let stored = tag_of(&one(&editor, marker(2)).await);
+    let again = write("library_state", "state", Some(stored), body(2));
+    assert_eq!(rejected(&one(&editor, again.clone()).await), RejectedCode::Role);
+    server.set_role(team(), account(), Some(Role::Owner));
+    tag_of(&one(&editor, again).await);
+}
+
+#[tokio::test]
+async fn a_sealed_item_needs_an_approved_device_and_a_build_with_no_header_sees_no_such_team() {
+    let (server, mac) = library_server(Role::Owner, LibraryState::Sealed);
+    let pending = device(&server, "dev_new", false);
+    let older = Device {
+        client: mac.client.clone().without_library_header(),
+        key: mac.key.clone(),
+    };
+
+    let unapproved = pending.push(ScopeName::Team(team()), vec![folder(None, body(2))]).await;
+    let plain = pending
+        .push(ScopeName::Team(team()), vec![folder(None, json!({"name": "a"}))])
+        .await
+        .unwrap();
+    let pulled = older.pull(ScopeName::Team(team()), None).await;
+    let pushed = older.push(ScopeName::Team(team()), vec![folder(None, body(2))]).await;
+    let rotated = older
+        .push(
+            ScopeName::Personal,
+            vec![write(
+                "key.account",
+                &member(2),
+                None,
+                json!({"suite": "tp1", "kind": 1}),
+            )],
+        )
+        .await;
+    let ScopesAnswer::Body { body: seen, .. } = older.client.scopes(None, older.proof()).await.unwrap() else {
+        panic!("a body");
+    };
+
+    assert_eq!(unapproved.unwrap_err(), TransportError::DeviceNotApproved);
+    assert_eq!(rejected(&plain[0]), RejectedCode::SealedRequired);
+    assert_eq!(pulled.unwrap_err(), TransportError::NotFound);
+    assert_eq!(pushed.unwrap_err(), TransportError::NotFound);
+    assert!(
+        matches!(&rotated, Err(TransportError::Server { status: 403, code, .. }) if code == "library_sealed"),
+        "{rotated:?}"
+    );
+    assert!(seen.scopes.iter().all(|scope| scope.scope != ScopeName::Team(team())));
+}
+
+#[tokio::test]
+async fn the_write_that_leaves_no_unsealed_item_ends_the_conversion_and_empties_the_tombstones() {
+    let (server, mac) = library_server(Role::Owner, LibraryState::Off);
+    let first = tag_of(&one(&mac, folder(None, json!({"name": "a"}))).await);
+    let gone = tag_of(
+        &one(
+            &mac,
+            write("library_query", CONNECTION, None, json!({"name": "q", "query": "1"})),
+        )
+        .await,
+    );
+    tag_of(&one(&mac, delete("library_query", CONNECTION, Some(gone))).await);
+
+    server.start_sealing(team(), body(2));
+    assert_eq!(server.library(team()), Some(LibraryState::Sealing));
+    tag_of(&one(&mac, folder(Some(first), body(2))).await);
+
+    assert_eq!(server.library(team()), Some(LibraryState::Sealed));
+    let scope = ScopeOwner::Team(team());
+    assert_eq!(server.stored(scope, "library_query", CONNECTION).unwrap().fields, None);
+    assert_eq!(
+        server.stored(scope, "library_folder", CONNECTION).unwrap().fields,
+        Some(body(2))
+    );
 }

@@ -52,6 +52,7 @@ pub struct Wire {
     held: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
     cut: AtomicBool,
     untagged: AtomicBool,
+    unanswered: AtomicBool,
     calls: Mutex<Vec<Call>>,
 }
 
@@ -74,6 +75,7 @@ impl Wire {
             held: Mutex::new(None),
             cut: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
+            unanswered: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -96,6 +98,11 @@ impl Wire {
     // The next push never reaches the server.
     pub fn cut_next_push(&self) {
         self.cut.store(true, Ordering::SeqCst);
+    }
+
+    // The next push applies, and its answer is lost.
+    pub fn lose_next_answer(&self) {
+        self.unanswered.store(true, Ordering::SeqCst);
     }
 
     // The next push's answer names no change tag for the writes it applied.
@@ -124,6 +131,11 @@ impl Transport for Wire {
             release.notified().await;
         }
         let mut answer = self.client.push(batch).await?;
+        if self.unanswered.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the answer was lost".to_owned(),
+            });
+        }
         if self.untagged.swap(false, Ordering::SeqCst) {
             for outcome in &mut answer.outcomes {
                 if let ChangeOutcome::Applied { tag, .. } = outcome {

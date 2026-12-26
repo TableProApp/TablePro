@@ -2,6 +2,8 @@
 // the raw text the server sent, so a key object parses from that text and a duplicate member is refused, not
 // collapsed (0051, Key object bodies).
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -10,7 +12,8 @@ use tablepro_keys::encoding::{AccountId, KeyDeviceId, Version};
 
 use crate::api::ids::{ChangeTag, Cursor, DeviceRowId, EpochId, KindName, ScopeName, parse_typeid, typeid};
 use crate::api::scopes::{
-    LineageEpoch, Role, ScopeInfo, ScopePolicies, ScopesBody, ServerLimits, StopReport, TeamMember,
+    LibraryInfo, LibraryState, LineageEpoch, Role, ScopeInfo, ScopePolicies, ScopesBody, ServerLimits, StopReport,
+    TeamMember,
 };
 use crate::api::transport::{
     AppliedStamp, Change, ChangeOp, ChangeOutcome, DeletedReason, PulledPage, PulledRecord, RejectedCode, RowKeyDevice,
@@ -228,7 +231,49 @@ fn role(text: &str) -> Role {
     Role::parse(text).unwrap_or(Role::Member)
 }
 
-pub(super) fn scopes(body: types::SyncScopes) -> Result<ScopesBody, Malformed> {
+// A team's `library` member, which the document this client is generated from does not name yet (0152). A state a newer
+// server adds reads as `sealing`: no unsealed item goes up, and no marker, on a word this build does not know.
+#[derive(Deserialize)]
+struct LibraryMember {
+    state: String,
+    #[serde(default)]
+    required_after: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct LibraryScope {
+    id: String,
+    #[serde(default)]
+    library: Option<LibraryMember>,
+}
+
+#[derive(Deserialize)]
+struct LibraryScopes {
+    scopes: Vec<LibraryScope>,
+}
+
+pub(super) fn libraries(body: &[u8]) -> Result<HashMap<String, LibraryInfo>, Malformed> {
+    let answer: LibraryScopes = serde_json::from_slice(body).map_err(|_| Malformed)?;
+    Ok(answer
+        .scopes
+        .into_iter()
+        .filter_map(|scope| {
+            let library = scope.library?;
+            Some((
+                scope.id,
+                LibraryInfo {
+                    state: LibraryState::parse(&library.state).unwrap_or(LibraryState::Sealing),
+                    required_after: library.required_after,
+                },
+            ))
+        })
+        .collect())
+}
+
+pub(super) fn scopes(
+    body: types::SyncScopes,
+    libraries: &HashMap<String, LibraryInfo>,
+) -> Result<ScopesBody, Malformed> {
     let limits = &body.limits;
     let narrow = |value: i64| u32::try_from(value).map_err(|_| Malformed);
     Ok(ScopesBody {
@@ -246,7 +291,7 @@ pub(super) fn scopes(body: types::SyncScopes) -> Result<ScopesBody, Malformed> {
         scopes: body
             .scopes
             .into_iter()
-            .filter_map(|scope| scope_info(scope).transpose())
+            .filter_map(|scope| scope_info(scope, libraries).transpose())
             .collect::<Result<Vec<_>, _>>()?,
         server_version: body.server_version,
         capabilities: body.capabilities,
@@ -256,7 +301,10 @@ pub(super) fn scopes(body: types::SyncScopes) -> Result<ScopesBody, Malformed> {
 }
 
 // A scope whose id this build cannot name, as a type a newer server adds, is left out.
-fn scope_info(scope: types::SyncScope) -> Result<Option<ScopeInfo>, Malformed> {
+fn scope_info(
+    scope: types::SyncScope,
+    libraries: &HashMap<String, LibraryInfo>,
+) -> Result<Option<ScopeInfo>, Malformed> {
     let Ok(name) = ScopeName::parse(&scope.id) else {
         return Ok(None);
     };
@@ -309,6 +357,7 @@ fn scope_info(scope: types::SyncScope) -> Result<Option<ScopeInfo>, Malformed> {
         members,
         stopped,
         approved: scope.approved,
+        library: team.then(|| libraries.get(&scope.id).cloned()).flatten(),
     }))
 }
 

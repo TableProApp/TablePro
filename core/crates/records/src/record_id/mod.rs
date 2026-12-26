@@ -33,6 +33,9 @@ pub fn well_formed(id: &str) -> bool {
     (1..=MAX_UTF16_UNITS).contains(&units) && !id.contains('\0')
 }
 
+// The one id of a team's encryption marker (0152, Which records).
+pub const LIBRARY_STATE_ID: &str = "state";
+
 // A pulled record whose id fails its kind's form stays unapplied and is logged (0052, Every id).
 pub fn check(kind: Kind, id: &str) -> Result<(), IdError> {
     if !well_formed(id) {
@@ -55,6 +58,7 @@ pub fn check(kind: Kind, id: &str) -> Result<(), IdError> {
         }
         Kind::SecretEnvelope => digest_form(id) || parse_envelope_id(id).is_some(),
         Kind::LibraryConnection | Kind::LibraryFolder | Kind::LibraryQuery => true,
+        Kind::LibraryState => id == LIBRARY_STATE_ID,
         Kind::KeyAccount
         | Kind::KeyDevice
         | Kind::KeyRecovery

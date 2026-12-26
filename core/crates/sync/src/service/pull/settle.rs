@@ -8,6 +8,7 @@ use tablepro_records::move_marker::MoveMarker;
 use tablepro_records::record_id::{library_ids_match, parse_envelope_id};
 use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind};
 
+use super::super::library_seal::is_team_data;
 use super::super::team_library::{against_deletion, colliding_ids, library_kind};
 use super::super::{ServiceSync, begin};
 use super::Pull;
@@ -147,6 +148,10 @@ impl ServiceSync {
             };
             let local = locals.get(&index);
             if local.is_some_and(|local| local.unreadable.contains(&key.record_id)) {
+                if let Some(sealed) = pull.sealed.get(&key).filter(|_| is_team_data(pull.scope, &key.kind)) {
+                    writes.held.push(held(HeldReason::AwaitingStore, key, sealed.clone()));
+                    continue;
+                }
                 // The keys took a live envelope before it came here, so only its store waits, and each pull offers it
                 // again.
                 let reason = if kind == Kind::SecretEnvelope && record.deleted.is_none() {
