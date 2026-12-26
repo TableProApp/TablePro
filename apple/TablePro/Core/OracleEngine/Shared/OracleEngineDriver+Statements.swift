@@ -66,11 +66,13 @@ nonisolated extension OracleEngineDriver {
         var firstRow: TimeInterval?
         let follower = OracleRunFollower()
         let run = start(follower)
-        let report = await follower.follow(run) { events in
-            if firstRow == nil, events.contains(where: \.bringsRows) {
-                firstRow = (clock.now - started).seconds
+        let report = await stoppable(by: { run.cancel() }) {
+            await follower.follow(run) { events in
+                if firstRow == nil, events.contains(where: \.bringsRows) {
+                    firstRow = (clock.now - started).seconds
+                }
+                await onProgress(run, events)
             }
-            await onProgress(run, events)
         }
         settle(report, heldTransaction: heldTransaction)
         try report.check(sql: sql, heldTransaction: heldTransaction)

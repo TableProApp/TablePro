@@ -114,7 +114,7 @@ nonisolated final class OracleRunFollower: RunListener {
     }
 }
 
-nonisolated extension ResultSet {
+nonisolated extension TableProFFI.ResultSet {
     // A cell reads whole here. The grid's windows flatten control characters.
     func pluginCell(row: UInt64, column: Int, kind: ValueKind) throws -> PluginCellValue {
         let column = UInt32(column)

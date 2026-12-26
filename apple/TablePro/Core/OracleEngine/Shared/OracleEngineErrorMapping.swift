@@ -65,6 +65,8 @@ nonisolated struct OracleEngineErrorMapping {
             return .nativeEncryptionRequired
         case "config.client_identity_incomplete":
             return .clientIdentityIncomplete
+        case let code where code.hasPrefix("unsupported."):
+            return .unavailable
         default:
             return redirectFailure(for: info)
         }

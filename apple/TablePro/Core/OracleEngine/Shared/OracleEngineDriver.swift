@@ -14,6 +14,7 @@ nonisolated final class OracleEngineDriver: PluginDatabaseDriver, @unchecked Sen
         var privilegeCatalog: PluginPrivilegeCatalog?
         // The host names a role and a user alike, and the core spells their statements apart.
         var roles: Set<String> = []
+        var stops: [UUID: @Sendable () -> Void] = [:]
     }
 
     let config: DriverConnectionConfig
@@ -57,7 +58,25 @@ nonisolated final class OracleEngineDriver: PluginDatabaseDriver, @unchecked Sen
 
     func call<Value: Sendable>(_ body: (EngineSession, CancelToken) async throws -> Value) async throws -> Value {
         let engine = try openEngine()
-        return try await OracleEngineCall.run(statementStage) { try await body(engine, $0) }
+        return try await OracleEngineCall.run(statementStage) { cancel in
+            try await stoppable(by: { cancel.cancel() }) { try await body(engine, cancel) }
+        }
+    }
+
+    func stoppable<Value>(
+        by stop: @escaping @Sendable () -> Void,
+        _ body: () async throws -> Value
+    ) async rethrows -> Value {
+        let id = UUID()
+        state.withLockUnchecked { $0.stops[id] = stop }
+        defer { state.withLockUnchecked { $0.stops[id] = nil } }
+        return try await body()
+    }
+
+    // For a host that stops the driver rather than the task that waits on it.
+    func cancelQuery() throws {
+        let stops = state.withLockUnchecked { $0.stops }
+        for stop in stops.values { stop() }
     }
 
     // MARK: - Connection
@@ -136,13 +155,19 @@ nonisolated final class OracleEngineDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     func commitTransaction() async throws {
-        try await call { try await $0.commit(cancel: $1) }
+        try await settleTransaction { try await $0.commit(cancel: $1) }
         state.withLockUnchecked { $0.holdsTransaction = false }
     }
 
     func rollbackTransaction() async throws {
-        try await call { try await $0.rollBack(cancel: $1) }
+        try await settleTransaction { try await $0.rollBack(cancel: $1) }
         state.withLockUnchecked { $0.holdsTransaction = false }
+    }
+
+    // A stop meant for a statement must not leave its transaction half settled.
+    private func settleTransaction(_ body: (EngineSession, CancelToken) async throws -> Void) async throws {
+        let engine = try openEngine()
+        try await OracleEngineCall.run(statementStage) { try await body(engine, $0) }
     }
 
     func sessionTransactionState() async -> PluginSessionTransactionState {
