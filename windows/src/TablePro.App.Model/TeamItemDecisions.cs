@@ -66,11 +66,11 @@ public sealed class TeamItemDecisions
         return item.Reason is not (TeamUndecidedReason.Refused or TeamUndecidedReason.SameId);
     }
 
-    // Resume sends a refused item again, which can't work for one refused for what it holds.
+    // Resume sends a refused item again. One that holds a secret stays refused, since an edit keeps a member no app knows.
     public static bool CanTryAgain(TeamUndecidedItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        return item.Reason == TeamUndecidedReason.Refused && item.Code is not ("too_large" or "secret_key");
+        return item.Reason == TeamUndecidedReason.Refused && item.Code != "secret_key";
     }
 
     // The refusals with words of their own; the general ones cover any other.

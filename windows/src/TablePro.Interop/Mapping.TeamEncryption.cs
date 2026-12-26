@@ -114,13 +114,18 @@ internal static partial class Mapping
         [.. item.Others.Select(member => new TeamMemberShown(member.Path, member.Value))],
         item.Reason switch
         {
+            Native.TeamUndecidedReasonTag.SameId => TeamUndecidedReason.SameId,
+            Native.TeamUndecidedReasonTag.NotApplied => TeamUndecidedReason.NotApplied,
+            Native.TeamUndecidedReasonTag.WaitingForApproval => TeamUndecidedReason.WaitingForApproval,
+            Native.TeamUndecidedReasonTag.NewDestination => TeamUndecidedReason.NewDestination,
             Native.TeamUndecidedReasonTag.Changed => TeamUndecidedReason.Changed,
             Native.TeamUndecidedReasonTag.NoLocalCopy => TeamUndecidedReason.NoLocalCopy,
             Native.TeamUndecidedReasonTag.Unreadable => TeamUndecidedReason.Unreadable,
             Native.TeamUndecidedReasonTag.Refused => TeamUndecidedReason.Refused,
             _ => TeamUndecidedReason.NotOnThisDevice,
         },
-        (item.Reason as Native.TeamUndecidedReasonTag.Refused)?.Code);
+        (item.Reason as Native.TeamUndecidedReasonTag.Refused)?.Code,
+        item.DestinationChanged);
 
     private static DateTimeOffset? FromMilliseconds(long? milliseconds) =>
         milliseconds is { } at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null;

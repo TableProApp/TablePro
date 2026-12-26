@@ -446,11 +446,11 @@ public sealed class TeamEncryptionTests
 
     [Theory]
     [InlineData("quota_exceeded", true, "TeamDecisionRefused_quota_exceeded")]
-    [InlineData("too_large", false, "TeamDecisionRefused_too_large")]
+    [InlineData("too_large", true, "TeamDecisionRefused_too_large")]
     [InlineData("secret_key", false, "TeamDecisionRefused_secret_key")]
     [InlineData("later", true, "TeamDecisionReason_Refused")]
     [InlineData(null, true, "TeamDecisionReason_Refused")]
-    public void ARefusedItemIsTriedAgainUnlessWhatItHoldsWasRefused(string? code, bool tries, string words)
+    public void ARefusedItemIsTriedAgainUnlessItHoldsASecret(string? code, bool tries, string words)
     {
         var item = Item("Q-1", reason: TeamUndecidedReason.Refused) with { Code = code };
 

@@ -20,7 +20,8 @@ internal static partial class Mapping
         team.SyncsPasswords,
         team.Encryption is { } encryption ? Encryption(encryption) : null,
         team.Access is { } access ? Access(access) : null,
-        checked((int)team.UnreadableItems));
+        checked((int)team.UnreadableItems),
+        checked((int)team.WaitingItems));
 
     public static TeamScopeStatus TeamStatus(Native.TeamScopeStatusInfo status) => new(
         status.TeamId,

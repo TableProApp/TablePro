@@ -9,7 +9,7 @@ public sealed class TeamEncryptionMappingTests
     private static readonly DateTimeOffset Day = new(2026, 12, 27, 0, 0, 0, TimeSpan.Zero);
 
     private static Native.TeamLibraryTeamInfo Team(Native.TeamEncryptionTag? encryption, Native.TeamAccessTag? access) =>
-        new("team_1", "Data", Native.TeamRoleTag.Owner, true, [], true, encryption, access, 3);
+        new("team_1", "Data", Native.TeamRoleTag.Owner, true, [], true, encryption, access, 3, 4);
 
     [Fact]
     public void ATeamKeepsWhatTheCoreHasNotSaidApartFromReady()
@@ -21,7 +21,7 @@ public sealed class TeamEncryptionMappingTests
         Assert.Null(unsaid.Access);
         Assert.Equal(TeamEncryptionState.Sealed, held.Encryption?.State);
         Assert.Equal(TeamAccess.NoAccountKeys, held.Access);
-        Assert.Equal(3, held.UnreadableItems);
+        Assert.Equal((3, 4), (held.UnreadableItems, held.WaitingItems));
     }
 
     [Fact]
@@ -88,6 +88,7 @@ public sealed class TeamEncryptionMappingTests
                     new Native.TeamConnectionShownInfo("mysql", "db", "3306", "shop", "app", "jump", "ssh jump", "SET x"),
                     null,
                     [new Native.TeamMemberShownInfo("additionalFields.token", null)],
+                    true,
                     new Native.TeamUndecidedReasonTag.Refused("too_large")),
             ]));
 
@@ -101,5 +102,35 @@ public sealed class TeamEncryptionMappingTests
             item.Connection);
         Assert.Equal([new TeamMemberShown("additionalFields.token", null)], item.Others);
         Assert.Equal((TeamUndecidedReason.Refused, "too_large"), (item.Reason, item.Code));
+        Assert.True(item.DestinationChanged);
+    }
+
+    [Fact]
+    public void EachReasonAnItemIsAskedAboutKeepsItsName()
+    {
+        Native.TeamUndecidedReasonTag[] reasons =
+        [
+            new Native.TeamUndecidedReasonTag.SameId(),
+            new Native.TeamUndecidedReasonTag.NotApplied(),
+            new Native.TeamUndecidedReasonTag.WaitingForApproval(),
+            new Native.TeamUndecidedReasonTag.NewDestination(),
+            new Native.TeamUndecidedReasonTag.Changed(),
+            new Native.TeamUndecidedReasonTag.NotOnThisDevice(),
+            new Native.TeamUndecidedReasonTag.NoLocalCopy(),
+            new Native.TeamUndecidedReasonTag.Unreadable(),
+            new Native.TeamUndecidedReasonTag.Refused("too_large"),
+        ];
+
+        var mapped = Mapping.Conversion(new Native.TeamConversionInfo(
+            new Native.TeamConversionPhaseTag.WaitingForDecisions(),
+            0,
+            9,
+            [
+                .. reasons.Select(reason => new Native.TeamUndecidedItemInfo(
+                    Native.TeamLibraryKindTag.Query, "library_query", "Q-1", "d1", null, null, null, [], false, reason)),
+            ]));
+
+        Assert.Equal(reasons.Select(reason => reason.GetType().Name), mapped.Undecided.Select(item => item.Reason.ToString()));
+        Assert.Equal(Enum.GetValues<TeamUndecidedReason>().Order(), mapped.Undecided.Select(item => item.Reason).Order());
     }
 }
