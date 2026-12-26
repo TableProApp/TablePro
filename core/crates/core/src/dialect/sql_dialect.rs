@@ -5,6 +5,7 @@ use crate::dump::DumpDialect;
 use crate::edit::CellExpression;
 use crate::filter::{Combinator, FilterOp, operators_for};
 use crate::meta::{EngineRowId, EngineRowIdPart, TableRef};
+use crate::plan::ExplainVariant;
 use crate::server_settings::ServerSettingsDialect;
 use crate::sql_syntax::{ExpressionSyntaxError, HistoryRecording, SqlGrammar, TypeSyntaxError};
 use crate::value::Value;
@@ -344,5 +345,12 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// Whether a read gives NULL for a value the row does not hold, as a document's missing field.
     fn reads_missing_as_null(&self) -> bool {
         false
+    }
+
+    /// The EXPLAIN options this server offers when they differ from the
+    /// driver's default (for example, CockroachDB behind PostgreSQL).
+    /// `None` uses the driver's own list.
+    fn explain_variants(&self) -> Option<&'static [ExplainVariant]> {
+        None
     }
 }

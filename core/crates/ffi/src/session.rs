@@ -598,7 +598,11 @@ impl DatabaseSession {
 
     // What Safe Mode does to the plan `QueryEditor::explain` makes of `statement` with the engine's variant `variant_id`.
     pub fn gate_explain(&self, statement: String, variant_id: String) -> RunGate {
-        let variant = crate::editor::explain_variant(&self.session.metadata().driver_id, &variant_id);
+        let dialect_variants = self
+            .session
+            .current_dialect()
+            .and_then(|dialect| dialect.explain_variants());
+        let variant = crate::editor::explain_variant(&self.session.metadata().driver_id, dialect_variants, &variant_id);
         let grammar = self.session.grammar();
         let statement = crate::editor::explained_text(&statement, variant, grammar);
         safe_mode_gate::gate_explain(statement, variant, grammar, self.session.safe_mode())
@@ -748,7 +752,14 @@ impl DatabaseSession {
         on_runtime(&self.tasks, async move {
             let editor = editor_in(&session, database, &cancel).await?;
             let engine = session.metadata().driver_id.clone();
-            Ok(Arc::new(QueryEditor::new(editor, tasks, engine, session.grammar())))
+            let dialect_variants = session.current_dialect().and_then(|dialect| dialect.explain_variants());
+            Ok(Arc::new(QueryEditor::new(
+                editor,
+                tasks,
+                engine,
+                dialect_variants,
+                session.grammar(),
+            )))
         })
         .await
     }
