@@ -21,7 +21,8 @@ extension DatabaseManager {
             sshDocument: await SSHConfigCache.shared.current()
         )
         guard let hop = await LocalNetworkAccessDiagnosis.blockedHop(among: hops, probe: localNetworkProbe) else {
-            return error
+            let hosts = hops.filter { $0.role == .database }.map(\.host)
+            return SupabaseDirectHostError(explaining: error, hosts: hosts) ?? error
         }
         Self.logger.notice("Local Network access is off, a connect to \(hop.host, privacy: .private) was refused")
         return LocalNetworkAccessError(hop: hop, underlying: error)

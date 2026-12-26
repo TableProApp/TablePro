@@ -177,12 +177,12 @@ internal final class SessionLanes {
     }
 
     /// Whether a parked driver answered recently enough to skip asking again before a turn.
-    internal func isFresh(_ driver: DatabaseDriver) -> Bool {
+    internal func isFresh(_ driver: DatabaseDriver, within freshness: Duration) -> Bool {
         /// A driver that has since reported its connection gone has answered the question already.
         guard !driver.hasLostConnection,
               let check = verifiedAt[ObjectIdentifier(driver)], check.driver === driver
         else { return false }
-        return ConnectionHealthCheck.isFresh(check.at)
+        return ConnectionHealthCheck.isFresh(check.at, within: freshness)
     }
 
     internal func markVerified(_ driver: DatabaseDriver) {

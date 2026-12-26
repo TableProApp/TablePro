@@ -20,7 +20,7 @@ extension DatabaseManager {
         case abort
     }
 
-    // "Never" builds no monitor at all: verifyBeforeUse checks the connection when the user reaches for it.
+    // No interval builds no monitor at all: verifyBeforeUse checks the connection when the user reaches for it.
     internal func startHealthMonitor(for connectionId: UUID) async {
         await stopHealthMonitor(for: connectionId)
 
@@ -28,7 +28,7 @@ extension DatabaseManager {
         guard activeSessions[connectionId]?.driver != nil else { return }
         guard supportsHealthChecks(connectionId) else { return }
 
-        guard AppSettingsManager.shared.general.connectionHealthCheck.interval != nil else {
+        guard checksOnSchedule(connectionId) else {
             Self.logger.info("Health monitoring is on demand, starting no monitor for \(connectionId)")
             return
         }
@@ -37,7 +37,7 @@ extension DatabaseManager {
 
         let monitor = ConnectionHealthMonitor(
             connectionId: connectionId,
-            pingInterval: { await Self.healthCheckInterval() },
+            pingInterval: { [weak self] in await self?.healthCheckInterval(for: connectionId) },
             pingHandler: { [weak self] in
                 guard let self else { return false }
                 return await self.pingSessionDriver(connectionId)
@@ -56,11 +56,25 @@ extension DatabaseManager {
     /// than `ConnectionHealthCheck.freshness` when the user comes back to it, so a ping more often than that only
     /// wakes the network and keeps a serverless database billing.
     internal static func healthCheckInterval(
-        setting: ConnectionHealthCheck = AppSettingsManager.shared.general.connectionHealthCheck,
-        appIsActive: Bool = NSApp?.isActive ?? true
+        setting: ConnectionHealthCheck,
+        host: String,
+        appIsActive: Bool
     ) -> Duration? {
-        guard let interval = setting.interval else { return nil }
+        guard let interval = setting.interval(forHost: host) else { return nil }
         return appIsActive ? interval : max(interval, ConnectionHealthCheck.freshness)
+    }
+
+    private func healthCheckInterval(for connectionId: UUID) -> Duration? {
+        guard let session = activeSessions[connectionId] else { return nil }
+        return Self.healthCheckInterval(
+            setting: AppSettingsManager.shared.general.connectionHealthCheck,
+            host: session.connection.host,
+            appIsActive: NSApp?.isActive ?? true
+        )
+    }
+
+    internal func checksOnSchedule(_ connectionId: UUID) -> Bool {
+        healthCheckInterval(for: connectionId) != nil
     }
 
     /// The ping is a turn on the session driver's gate, so it never sits on the driver between two pieces of the
