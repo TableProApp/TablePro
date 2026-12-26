@@ -29,11 +29,22 @@ struct Laid {
 impl TreeInner {
     // Keeps every node, so the rows that stay keep their place and a row that moves opens again as it was.
     pub(super) fn rebuild(&self) {
+        self.rebuild_around(None);
+    }
+
+    /// Rebuild with `changed`, a connection whose session came or went,
+    /// taken out and put back: whether a row lists anything is read as the
+    /// row is made. The rows open and the keyboard's come back as they were.
+    pub(super) fn rebuild_around(&self, changed: Option<&TreeNode>) {
         let open = self.open_rows();
         let focused = focused_row(&self.tree.list_view)
             .and_then(|row| row.position())
             .and_then(|at| self.rows.row(at))
             .and_then(|row| row.item().and_downcast::<TreeNode>());
+        if let Some(node) = changed {
+            self.reinsert(node);
+        }
+        self.sync_databases();
         let outline = self.saved.outline();
         let model = self.saved.model();
         let listed: Vec<SavedConnectionObject> = (0..model.n_items())
@@ -176,7 +187,7 @@ impl TreeInner {
         node
     }
 
-    // The connection's other open databases come right after it, in its group ([0030]).
+    // Its other open databases come right after it, in its group ([0030]), unless its row lists them.
     fn connection_rows(
         &self,
         saved: &tablepro_storage::SavedConnection,
@@ -197,7 +208,11 @@ impl TreeInner {
         );
         laid.kept.insert(key);
         let mut rows = vec![node];
-        for (sibling, database) in self.siblings_of(saved.id) {
+        let beside = match self.nests_databases(saved.id) {
+            true => Vec::new(),
+            false => self.siblings_of(saved.id),
+        };
+        for (sibling, database) in beside {
             let title = sibling_title(&name, &database);
             let node = self.node_for(&sibling, &title);
             node.update(&title, crate::ui::icons::DRIVE_HARDDISK, color);
@@ -249,9 +264,10 @@ impl TreeInner {
     }
 
     /// The sections of what the search finds: the connections it names,
-    /// then each open session's schemas, in the tree's order. A schema's
-    /// section is its list of found tables, empty while there is no
-    /// search, and a new list once a search changes them.
+    /// then each open one's databases it names and the schemas of its
+    /// sessions, in the tree's order. A schema's section is its list of
+    /// found tables, empty while there is no search, and a new list once a
+    /// search changes them.
     pub(super) fn sync_sections(&self) {
         let mut headings = vec![Heading {
             model: self.named.clone().upcast(),
@@ -265,28 +281,47 @@ impl TreeInner {
             let Some(key) = connection.key() else {
                 continue;
             };
-            let Some(view) = self.view_of(&key) else {
-                continue;
-            };
-            let schemas = view.schemas();
-            for schema in (0..schemas.n_items()).filter_map(|at| schemas.item(at).and_downcast::<TreeNode>()) {
-                let Some(found) = schema.found() else {
-                    continue;
-                };
-                headings.push(Heading {
-                    model: found.upcast(),
-                    key: Some(key.clone()),
-                    // Translators: a schema the search found tables in, and its connection.
-                    title: crate::i18n::gettext_f(
-                        "{schema} ({connection})",
-                        &[("schema", &schema.title()), ("connection", &connection.title())],
-                    ),
-                });
+            let title = connection.title();
+            match (&key, self.named_databases(&key)) {
+                (SessionKey::Saved(id), Some(named)) => {
+                    headings.push(Heading {
+                        model: named.upcast(),
+                        key: None,
+                        // Translators: the databases the search found on a connection's server.
+                        title: crate::i18n::gettext_f("Databases ({connection})", &[("connection", &title)]),
+                    });
+                    self.add_schema_sections(&mut headings, &key, &title);
+                    for (sibling, database) in self.siblings_of(*id) {
+                        self.add_schema_sections(&mut headings, &sibling, &sibling_title(&title, &database));
+                    }
+                }
+                _ => self.add_schema_sections(&mut headings, &key, &title),
             }
         }
         let models: Vec<glib::Object> = headings.iter().map(|heading| heading.model.clone()).collect();
         self.headings.replace(headings);
         store_sync::replace(&self.sections, &models);
+    }
+
+    fn add_schema_sections(&self, headings: &mut Vec<Heading>, key: &SessionKey, connection: &str) {
+        let Some(view) = self.view_of(key) else {
+            return;
+        };
+        let schemas = view.schemas();
+        for schema in (0..schemas.n_items()).filter_map(|at| schemas.item(at).and_downcast::<TreeNode>()) {
+            let Some(found) = schema.found() else {
+                continue;
+            };
+            headings.push(Heading {
+                model: found.upcast(),
+                key: Some(key.clone()),
+                // Translators: a schema the search found tables in, and its connection.
+                title: crate::i18n::gettext_f(
+                    "{schema} ({connection})",
+                    &[("schema", &schema.title()), ("connection", connection)],
+                ),
+            });
+        }
     }
 
     /// The section of what the search finds that holds `position`.
@@ -312,9 +347,7 @@ impl TreeInner {
         None
     }
 
-    /// Take `node` out and put it back where it is: whether a
-    /// connection's row lists anything is read as the row is made.
-    pub(super) fn reinsert(&self, node: &TreeNode) {
+    fn reinsert(&self, node: &TreeNode) {
         if let Some(store) = self.store_of(node)
             && let Some(at) = index_in(&store, node)
         {

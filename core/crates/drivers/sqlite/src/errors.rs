@@ -109,9 +109,13 @@ fn primary_code(sqlite: &SqliteError) -> i32 {
 /// The primary SQLite code behind an error, where it is a server error
 /// that kept its code.
 pub(crate) fn primary_of(error: &DriverError) -> Option<i32> {
+    extended_of(error).map(|extended| extended & 0xff)
+}
+
+pub(crate) fn extended_of(error: &DriverError) -> Option<i32> {
     match error {
         DriverError::Server(diagnostics) => match diagnostics.code {
-            Some(ServerCode::Sqlite { primary, .. }) => Some(primary),
+            Some(ServerCode::Sqlite { extended, .. }) => Some(extended),
             _ => None,
         },
         _ => None,

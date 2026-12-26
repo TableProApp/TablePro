@@ -256,6 +256,12 @@
       <description>Whether the connections open when TablePro quit are opened again at the next launch.</description>
     </key>
 
+    <key name="show-system-databases" type="b">
+      <default>false</default>
+      <summary>Show system databases</summary>
+      <description>Whether the sidebar lists the databases a server keeps for itself, such as postgres or master, under a connection. One that is open is listed either way.</description>
+    </key>
+
     <key name="last-seen-version" type="s">
       <default>''</default>
       <summary>Newest version launched</summary>

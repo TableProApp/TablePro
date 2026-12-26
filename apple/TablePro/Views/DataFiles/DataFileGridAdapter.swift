@@ -223,9 +223,7 @@ extension DataFileGridAdapter: DataGridDatasetFinding {
 
 enum DataFilePasteParser {
     static func rows(from text: String) -> [[String]] {
-        text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" })
-            .map { line in line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
-            .filter { !($0.count == 1 && $0[0].isEmpty) }
+        TabSeparatedText.lines(in: text).filter { $0 != [""] }
     }
 
     // By name when every copied column is one of the file's, once, so rows copied with columns reordered or

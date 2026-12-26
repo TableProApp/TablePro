@@ -6,6 +6,12 @@ use super::DumpStatement;
 /// app does not dump. A file written here loads with the engine's own
 /// client as well as with TablePro's import.
 pub trait DumpDialect: Send + Sync + std::fmt::Debug {
+    /// Whether the app writes a dump of this server. One it only runs
+    /// files on says no, and still takes an import.
+    fn writes(&self) -> bool {
+        true
+    }
+
     /// What follows TablePro's comment lines at the top of the file.
     fn header(&self) -> String {
         String::new()

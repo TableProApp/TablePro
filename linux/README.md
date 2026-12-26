@@ -13,6 +13,7 @@ TablePro supports the server releases their vendors still support, and PostgreSQ
 | Engine | Tested releases | Not supported |
 |---|---|---|
 | PostgreSQL | 14, 15, 17 and 18 | 9.6 and older, which the driver refuses when it connects. 19 until it is released |
+| CockroachDB | 25.4 and 26.4 | Releases between them are not tested. A structure change cannot be undone there: each statement stays once it ran |
 | MySQL | 8.0, 8.4 and 9.7 | 8.1 to 9.6, innovation releases past end of life. 5.7 and older |
 | MariaDB | 10.11, 11.4 and 12.3 | 10.6 and older, past end of life (10.6 on 2026-07-06). Rolling releases such as 13.0 |
 | SQL Server | 2017, 2019, 2022 and 2025 | 2016 and older, past extended support (2016 on 2026-07-14) |
@@ -30,7 +31,7 @@ TablePro supports the server releases their vendors still support, and PostgreSQ
 - MariaDB 11.8, PostgreSQL 16 and Cassandra 4.1 are supported between the tested releases, which bound them.
 - PostgreSQL 10 to 13 are past end of life and work: CI checks every catalog read, a row save and connecting on them, not the whole suite.
 
-Redshift, CockroachDB, TiDB, OceanBase and Databend are untested on Linux. PostgreSQL or MySQL protocol compatibility, or importing a connection from another app, does not establish support. Add a product here only after connect, catalog, read and write tests against that product pass on Linux.
+Redshift, TiDB, OceanBase and Databend are untested on Linux. PostgreSQL or MySQL protocol compatibility, or importing a connection from another app, does not establish support. Add a product here only after connect, catalog, read and write tests against that product pass on Linux.
 
 ## Known limits
 

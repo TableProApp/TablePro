@@ -61,6 +61,25 @@ private final class DocumentExportDriver: PluginDriverStub, @unchecked Sendable 
     }
 }
 
+// A document read again from its stored bytes, counting how often its fields are built.
+private final class CountedFields: PluginExportFieldSource, @unchecked Sendable {
+    private let stored: [PluginExportField]
+    private let lock = NSLock()
+    private var built = 0
+
+    init(_ stored: [PluginExportField]) { self.stored = stored }
+
+    var builds: Int { lock.withLock { built } }
+    var fieldNames: [String] { stored.map(\.name) }
+
+    func makeFields() -> [PluginExportField] {
+        lock.withLock { built += 1 }
+        return stored
+    }
+
+    static func == (lhs: CountedFields, rhs: CountedFields) -> Bool { lhs === rhs }
+}
+
 @MainActor
 struct DocumentExportDataSourceTests {
     private func field(_ name: String, _ json: String, type: String = "VARCHAR", cell: PluginCellValue) -> PluginExportField {
@@ -166,8 +185,7 @@ struct DocumentExportDataSourceTests {
         let source = QueryResultExportDataSource(detachedRows: rows, databaseTypeId: "MongoDB")
         let documents = try await collect(source)
         #expect(documents?.first?.fields.first?.canonicalJSON == "null")
-        #expect(rows.exportSnapshot(of: rows.rows[0].id)?.values == [.null])
-        #expect(rows.exportSnapshot(of: rows.rows[0].id)?.document.canonicalJSON.contains("secret") == false)
+        #expect(rows.exportDocument(of: rows.rows[0].id)?.document.canonicalJSON.contains("secret") == false)
     }
 
     @Test func documentMaskingPreservesOrGrowsTheSizeBound() {
@@ -262,5 +280,81 @@ struct DocumentExportDataSourceTests {
         rows.edit(row: 0, column: 0, value: .null)
         rows.appendInsertedRow(values: [.text("new")])
         #expect(try await collect(QueryResultExportDataSource(detachedRows: rows, databaseTypeId: "MongoDB")) == nil)
+    }
+
+    private static let mixedFields = [
+        PluginExportField(name: "email", canonicalJSON: #""a@b.c""#, typeName: "VARCHAR", cellValue: .text("a@b.c")),
+        PluginExportField(name: "value", canonicalJSON: #"{"$numberInt":"42"}"#, typeName: "INTEGER", cellValue: .text("42")),
+        PluginExportField(name: "late", canonicalJSON: #""kept""#, typeName: "VARCHAR", cellValue: .text("kept"))
+    ]
+
+    private static func page(
+        _ document: PluginExportDocument, masks: ColumnMasks = .none, policy: MaskingPolicy = .none
+    ) -> TableRows {
+        TableRows.from(
+            queryRows: [[.text("a@b.c"), .text("42")]], columns: ["email", "value"],
+            columnTypes: [.text(rawType: "VARCHAR"), .text(rawType: "VARCHAR")],
+            exportDocuments: [document], masks: masks, exportPolicy: policy
+        )
+    }
+
+    @Test("Browsing, masking and editing a page build no document, and an export builds each one once")
+    func onlyAnExportBuildsDocuments() async throws {
+        let source = CountedFields(Self.mixedFields)
+        var rows = Self.page(PluginExportDocument(source: source, bsonSizeUpperBound: 60))
+        _ = rows.record(withID: .existing(0)) == rows.record(withID: .existing(0))
+        rows.edit(row: 0, column: 1, value: .text("43"))
+        #expect(try await collect(QueryResultExportDataSource(detachedRows: rows, databaseTypeId: "MongoDB")) == nil)
+        rows.edit(row: 0, column: 1, value: .text("42"))
+        #expect(source.builds == 0)
+
+        let document = try #require(try await collect(QueryResultExportDataSource(detachedRows: rows, databaseTypeId: "MongoDB"))?.first)
+        #expect(source.builds == 0)
+        #expect(document.fields == Self.mixedFields)
+        #expect(source.builds == 1)
+
+        rows.addMasks(ColumnMasks(styles: [0: .full]), policy: MaskingPolicy(rules: [MaskingRule(pattern: "late")]))
+        #expect(source.builds == 1)
+        _ = try await collect(QueryResultExportDataSource(detachedRows: rows, databaseTypeId: "MongoDB"))
+        #expect(source.builds == 2)
+    }
+
+    @Test("A document built on demand is masked exactly as one built at the read")
+    func deferredDocumentsTakeTheSameMasks() async throws {
+        let eager = PluginExportDocument(fields: Self.mixedFields, bsonSizeUpperBound: 60)
+        let deferred = PluginExportDocument(source: CountedFields(Self.mixedFields), bsonSizeUpperBound: 60)
+        let policy = MaskingPolicy(rules: [
+            MaskingRule(pattern: "email", style: .email), MaskingRule(pattern: "INTEGER", target: .type)
+        ])
+        let stricter = MaskingPolicy(rules: [MaskingRule(pattern: "*", style: .null)])
+        let masks = policy.columnMasks(table: nil, columns: ["email", "value"], typeNames: ["VARCHAR", "VARCHAR"])
+
+        var exports: [[PluginExportDocument]?] = []
+        for document in [eager, deferred] {
+            var loadedMasked = Self.page(document, masks: masks, policy: policy)
+            exports.append(try await collect(QueryResultExportDataSource(detachedRows: loadedMasked, databaseTypeId: "MongoDB")))
+            loadedMasked.addMasks(ColumnMasks(styles: [0: .null, 1: .null]), policy: stricter)
+            exports.append(try await collect(QueryResultExportDataSource(detachedRows: loadedMasked, databaseTypeId: "MongoDB")))
+            var maskedLater = Self.page(document)
+            maskedLater.addMasks(masks, policy: policy)
+            exports.append(try await collect(QueryResultExportDataSource(detachedRows: maskedLater, databaseTypeId: "MongoDB")))
+        }
+        #expect(Array(exports[0..<3]) == Array(exports[3..<6]))
+        for export in exports {
+            let fields = try #require(export?.first?.fields)
+            #expect(fields.map(\.name) == ["email", "value", "late"])
+            #expect(fields[0].cellValue != .text("a@b.c"))
+            #expect(fields[1].cellValue != .text("42"))
+        }
+        // A field an earlier rule masked keeps that mask; one it left alone takes the new rule.
+        #expect(exports[1]?.first?.fields[0] == exports[0]?.first?.fields[0])
+        #expect(exports[1]?.first?.fields[2].canonicalJSON == "null")
+    }
+
+    @Test("Rows masked for a reader outside the app carry no document the stricter mask missed")
+    func externallyMaskedRowsHoldNoDocument() {
+        let rows = Self.page(PluginExportDocument(fields: Self.mixedFields))
+        #expect(rows.exportDocument(of: .existing(0)) != nil)
+        #expect(rows.externallyMasked(by: ColumnMasks(styles: [0: .null])).exportDocument(of: .existing(0)) == nil)
     }
 }

@@ -65,7 +65,7 @@ async fn stream_bound(
                 let columns: Arc<[ResultColumn]> = row
                     .columns()
                     .iter()
-                    .map(|column| result_column(column, MySqlTimestampMode::WorkspaceUtc))
+                    .map(|column| result_column(column, MySqlWireFormat::Binary, MySqlTimestampMode::WorkspaceUtc))
                     .collect();
                 emitter.start(columns).await?;
             }
@@ -98,7 +98,7 @@ pub(crate) async fn describe(
     Ok(prepared
         .columns()
         .iter()
-        .map(|column| result_column(column, MySqlTimestampMode::WorkspaceUtc))
+        .map(|column| result_column(column, MySqlWireFormat::Binary, MySqlTimestampMode::WorkspaceUtc))
         .collect())
 }
 

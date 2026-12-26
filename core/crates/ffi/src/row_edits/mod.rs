@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use tablepro_core::browse::exact_key_position;
 use tablepro_core::column::{ColumnInfo, ColumnKind, ResultColumn, TemporalZone};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::{
@@ -25,6 +26,8 @@ use crate::runtime::on_runtime;
 use crate::ui_model::ChangeSummaryInfo;
 
 mod copy;
+#[cfg(all(test, feature = "engines"))]
+mod exact_key_tests;
 mod paste;
 mod save;
 mod values;
@@ -428,7 +431,7 @@ impl TableEditor {
     fn key(&self, rows: &ResultSet, read: &[ResultColumn], row: u64) -> Result<Vec<Value>, CoreError> {
         let mut key = Vec::new();
         for (index, column) in self.columns.iter().enumerate().filter(|(_, column)| column.primary_key) {
-            let value = key_value(rows, read, row, index, column).ok_or_else(|| {
+            let value = self.key_cell(rows, read, row, index, column).ok_or_else(|| {
                 CoreError::failed(
                     "edit.key_unreadable",
                     format!(
@@ -440,6 +443,22 @@ impl TableEditor {
             key.push(value);
         }
         Ok(key)
+    }
+
+    // The value that names `row` in the key column at `index`. A page reads it beside a cell that can show two values
+    // alike, such as a ClickHouse time in the hour a clock change repeats.
+    fn key_cell(
+        &self,
+        rows: &ResultSet,
+        read: &[ResultColumn],
+        row: u64,
+        index: usize,
+        column: &ColumnInfo,
+    ) -> Option<Value> {
+        match exact_key_position(read, self.columns.len(), index) {
+            Some(position) => rows.stored_value(row, position).filter(|value| !value.is_null()),
+            None => key_value(rows, read, row, index, column),
+        }
     }
 
     // The stable key of a data row, read from its primary key so the edit survives a later sort, filter or page.
@@ -454,7 +473,7 @@ impl TableEditor {
             .iter()
             .enumerate()
             .filter(|(_, column)| column.primary_key)
-            .find(|(index, column)| key_value(rows, read, row, *index, column).is_none())
+            .find(|(index, column)| self.key_cell(rows, read, row, *index, column).is_none())
             .map(|(_, column)| column.name.clone())
     }
 

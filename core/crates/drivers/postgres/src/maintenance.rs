@@ -52,9 +52,24 @@ fn toggle_option(key: &'static str) -> MaintenanceOption {
     }
 }
 
+/// CockroachDB vacuums and compacts by itself and has no statement for
+/// it, and its ANALYZE takes one table.
+fn cockroach_operations() -> Vec<MaintenanceInfo> {
+    vec![MaintenanceInfo {
+        operation: DdlOperation::Analyze,
+        scope: MaintenanceScope::Object,
+        applies_to: &[MaintenanceKind::Table, MaintenanceKind::MaterializedView],
+        options: Vec::new(),
+    }]
+}
+
 /// The operations this server release offers, also what the planner
 /// refuses by, so an option only appears where the release reads it.
-pub(crate) fn operations(version: u32) -> Vec<MaintenanceInfo> {
+pub(crate) fn operations(dialect: &PgDialect) -> Vec<MaintenanceInfo> {
+    if dialect.is_cockroach() {
+        return cockroach_operations();
+    }
+    let version = dialect.server_version_num();
     let reindex_options = match version >= RELEASE_9_5 {
         true => vec![toggle_option("verbose")],
         false => Vec::new(),
@@ -102,7 +117,7 @@ pub(crate) fn plan(
     target: &MaintenanceTarget,
 ) -> Result<DdlPlan, BuildDdlError> {
     let version = dialect.server_version_num();
-    let info = operations(version)
+    let info = operations(dialect)
         .into_iter()
         .find(|offered| offered.operation == operation)
         .ok_or(BuildDdlError::Unsupported(operation))?;
@@ -222,6 +237,16 @@ mod tests {
 
     fn dialect(version: &str, major: u32, minor: u32, patch: u32) -> PgDialect {
         PgDialect::new(&ServerInfo::new("PostgreSQL", version, major, minor, patch))
+    }
+
+    #[test]
+    fn cockroachdb_analyzes_one_table_and_has_no_other_maintenance() {
+        let cockroach = PgDialect::new(&ServerInfo::new("CockroachDB", "CockroachDB CCL v26.4.3", 26, 4, 3));
+        let offered = operations(&cockroach);
+
+        assert_eq!(offered.len(), 1);
+        assert_eq!(offered[0].operation, DdlOperation::Analyze);
+        assert_eq!(offered[0].scope, MaintenanceScope::Object);
     }
 
     fn options(pairs: &[(&str, &str)]) -> MaintenanceOptions {
@@ -370,16 +395,16 @@ mod tests {
 
     #[test]
     fn reindex_is_offered_on_a_partitioned_table_from_14() {
-        let reindex_kinds = |version| {
-            operations(version)
+        let reindex_kinds = |major| {
+            operations(&dialect("", major, 0, 0))
                 .into_iter()
                 .find(|info| info.operation == DdlOperation::Reindex)
                 .expect("REINDEX is offered")
                 .applies_to
         };
-        assert!(!reindex_kinds(13_00_00).contains(&MaintenanceKind::PartitionedTable));
-        assert!(reindex_kinds(13_00_00).contains(&MaintenanceKind::Table));
-        assert!(reindex_kinds(14_00_00).contains(&MaintenanceKind::PartitionedTable));
+        assert!(!reindex_kinds(13).contains(&MaintenanceKind::PartitionedTable));
+        assert!(reindex_kinds(13).contains(&MaintenanceKind::Table));
+        assert!(reindex_kinds(14).contains(&MaintenanceKind::PartitionedTable));
     }
 
     #[test]

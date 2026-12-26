@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.22"/>
+  <requires lib="libadwaita" version="1.9"/>
+  <template class="TableProQueryPlanView" parent="AdwBin">
+    <property name="child">
+      <object class="AdwToastOverlay" id="toasts">
+        <property name="child">
+          <object class="AdwBreakpointBin">
+            <!-- Small enough to fit under the results pane's bar at the pane's smallest size. -->
+            <property name="width-request">300</property>
+            <property name="height-request">110</property>
+            <child>
+              <object class="AdwBreakpoint">
+                <condition>max-width: 560sp</condition>
+                <setter object="split_view" property="collapsed">True</setter>
+              </object>
+            </child>
+            <!-- The room goes to the metric's name: the first step's details have the plan's cost too. -->
+            <child>
+              <object class="AdwBreakpoint">
+                <condition>max-width: 480sp</condition>
+                <setter object="split_view" property="collapsed">True</setter>
+                <setter object="summary" property="visible">False</setter>
+              </object>
+            </child>
+            <property name="child">
+              <object class="AdwToolbarView">
+                <child type="top">
+                  <object class="GtkBox">
+                    <property name="spacing">6</property>
+                    <property name="margin-start">6</property>
+                    <property name="margin-end">6</property>
+                    <property name="margin-bottom">6</property>
+                    <child>
+                      <object class="AdwInlineViewSwitcher" id="switcher">
+                        <property name="stack">stack</property>
+                        <property name="display-mode">labels</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkDropDown" id="metric_picker">
+                        <property name="tooltip-text" translatable="yes">What the Bars Show</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Metric</property>
+                        </accessibility>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="spacing">6</property>
+                        <property name="hexpand">true</property>
+                        <property name="halign">end</property>
+                        <child>
+                          <object class="GtkLabel" id="summary">
+                            <property name="ellipsize">end</property>
+                            <style>
+                              <class name="dimmed"/>
+                              <class name="caption"/>
+                              <class name="numeric"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="copy_button">
+                            <property name="icon-name">edit-copy-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Copy Raw Plan</property>
+                            <style>
+                              <class name="flat"/>
+                            </style>
+                            <accessibility>
+                              <property name="label" translatable="yes">Copy Raw Plan</property>
+                            </accessibility>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkToggleButton" id="details_toggle">
+                            <property name="icon-name">sidebar-show-right-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Step Details</property>
+                            <property name="active" bind-source="split_view" bind-property="show-sidebar" bind-flags="sync-create|bidirectional"/>
+                            <style>
+                              <class name="flat"/>
+                            </style>
+                            <accessibility>
+                              <property name="label" translatable="yes">Step Details</property>
+                            </accessibility>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child type="top">
+                  <object class="AdwBanner" id="banner">
+                    <property name="title" translatable="yes">Couldn’t show the plan as a tree. This is the database’s own output.</property>
+                  </object>
+                </child>
+                <property name="content">
+                  <object class="AdwViewStack" id="stack">
+                    <child>
+                      <object class="AdwViewStackPage">
+                        <property name="name">tree</property>
+                        <property name="title" translatable="yes">Tree</property>
+                        <property name="child">
+                          <object class="AdwOverlaySplitView" id="split_view">
+                            <property name="sidebar-position">end</property>
+                            <property name="min-sidebar-width">220</property>
+                            <property name="max-sidebar-width">360</property>
+                            <property name="sidebar-width-fraction">0.35</property>
+                            <property name="content">
+                              <object class="GtkScrolledWindow">
+                                <property name="child">
+                                  <object class="GtkListView" id="tree">
+                                    <accessibility>
+                                      <property name="label" translatable="yes">Query Plan</property>
+                                    </accessibility>
+                                  </object>
+                                </property>
+                              </object>
+                            </property>
+                            <property name="sidebar">
+                              <object class="GtkScrolledWindow" id="details">
+                                <property name="hscrollbar-policy">never</property>
+                              </object>
+                            </property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwViewStackPage">
+                        <property name="name">raw</property>
+                        <property name="title" translatable="yes">Raw</property>
+                        <property name="child">
+                          <object class="AdwBin" id="raw_page"/>
+                        </property>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </property>
+          </object>
+        </property>
+      </object>
+    </property>
+  </template>
+</interface>

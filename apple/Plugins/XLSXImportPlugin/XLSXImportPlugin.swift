@@ -143,8 +143,11 @@ nonisolated final class XLSXImportPlugin: ObservableObject, ImportFormatPlugin, 
     static func inferType(from values: [String]) -> PluginImportFieldType {
         let candidates = values.filter { !$0.isEmpty }
         guard !candidates.isEmpty else { return .text }
-        if candidates.allSatisfy({ Int($0) != nil }) { return .integer }
-        if candidates.allSatisfy({ Double($0) != nil }) { return .real }
+        switch CSVTypeInferrer.infer(column: candidates) {
+        case .integer: return .integer
+        case .real: return .real
+        default: break
+        }
         let booleans: Set<String> = ["true", "false", "0", "1", "yes", "no"]
         if candidates.allSatisfy({ booleans.contains($0.lowercased()) }) { return .boolean }
         if candidates.allSatisfy({ $0.hasPrefix("{") || $0.hasPrefix("[") }) { return .json }

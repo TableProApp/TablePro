@@ -259,6 +259,21 @@ struct XLSXImportSheetTests {
         #expect(fields.map(\.inferredType) == [.integer, .text])
     }
 
+    @Test("Text cells a number type would change are detected as text")
+    func detectsTextThatOnlyLooksLikeANumberAsText() {
+        #expect(XLSXImportPlugin.inferType(from: ["02134", "10001"]) == .text)
+        #expect(XLSXImportPlugin.inferType(from: ["+84901234567"]) == .text)
+        #expect(XLSXImportPlugin.inferType(from: ["12345678901234567890"]) == .text)
+    }
+
+    @Test("Numbers, booleans and JSON keep their detected types")
+    func detectsTheOtherTypes() {
+        #expect(XLSXImportPlugin.inferType(from: ["1", "", "1766700000000"]) == .integer)
+        #expect(XLSXImportPlugin.inferType(from: ["1", "56.829999999999998"]) == .real)
+        #expect(XLSXImportPlugin.inferType(from: ["TRUE", "0"]) == .boolean)
+        #expect(XLSXImportPlugin.inferType(from: [#"{"a":1}"#, "[1]"]) == .json)
+    }
+
     private func sharedStringCell(_ reference: String) -> String {
         "<c r=\"\(reference)\" t=\"s\"><v>0</v></c>"
     }

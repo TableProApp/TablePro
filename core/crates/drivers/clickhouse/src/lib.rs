@@ -24,6 +24,7 @@ mod editor_run;
 mod editor_session;
 mod endpoint;
 mod errors;
+mod instant_key;
 mod key_expression;
 mod line_reader;
 mod lingering_query;

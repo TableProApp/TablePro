@@ -63,6 +63,19 @@ impl DumpDialect for PgDump {
     }
 }
 
+/// CockroachDB runs a SQL file and is not dumped: the catalog reads need
+/// XML functions it does not have, and its keys, indexes and hidden
+/// columns are its own. A schema change commits, so a file never runs as
+/// one transaction.
+#[derive(Debug)]
+pub(crate) struct CockroachImport;
+
+impl DumpDialect for CockroachImport {
+    fn writes(&self) -> bool {
+        false
+    }
+}
+
 /// The catalog prints every name but pg_catalog's with its schema only
 /// while the search path is empty.
 const EMPTY_SEARCH_PATH: &str = "SELECT pg_catalog.set_config('search_path', '', true)";
@@ -749,7 +762,9 @@ fn column_comments(columns: &[&Column]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use tablepro_core::SafeModeLevel;
     use tablepro_core::dialect::SqlDialect;
+    use tablepro_core::dump::SqlTransfer;
 
     use super::catalog_rows::{Domain, Partition, SequenceOwner};
     use super::*;
@@ -854,6 +869,15 @@ mod tests {
             .filter(|object| object.name == name)
             .flat_map(|object| object.statements.iter().map(|statement| statement.sql.as_str()))
             .collect()
+    }
+
+    #[test]
+    fn cockroach_runs_a_file_statement_by_statement_and_is_not_dumped() {
+        let dialect = PgDialect::new(&crate::server_product::cockroach_info("CockroachDB CCL v26.4.3 (x)"));
+        let transfer = SqlTransfer::of(dialect.dump(), SafeModeLevel::Silent);
+
+        assert!(transfer.imports());
+        assert!(!transfer.dumps && !transfer.one_transaction, "{transfer:?}");
     }
 
     #[test]

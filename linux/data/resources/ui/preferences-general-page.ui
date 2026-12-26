@@ -17,6 +17,17 @@
       </object>
     </child>
     <child>
+      <object class="AdwPreferencesGroup">
+        <property name="title" translatable="yes">Sidebar</property>
+        <child>
+          <object class="AdwSwitchRow" id="system_databases_row">
+            <property name="title" translatable="yes">System Databases</property>
+            <property name="subtitle" translatable="yes">List the databases a PostgreSQL or SQL Server server keeps for itself, such as postgres and master</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
       <object class="AdwPreferencesGroup" id="terminal_group">
         <property name="title" translatable="yes">Terminal</property>
         <child>

@@ -88,8 +88,8 @@ pub trait EditorSession: Send + Sync {
     ) -> Result<RunSummary, DriverError> {
         match variant.step {
             ExplainStep::SqlPrefix => {
-                let sql = UserSql::new(format!("{} {}", variant.sql_prefix, statement.as_str()));
-                self.run(sql, options, sink).await
+                self.run(UserSql::new(variant.sent_text(statement.as_str())), options, sink)
+                    .await
             }
             ExplainStep::Driver { .. } => Err(DriverError::Unsupported {
                 feature: crate::UnsupportedFeature::QueryPlan,

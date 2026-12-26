@@ -390,6 +390,7 @@ mod tests {
                 hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
                 close_timeout: Duration::from_secs(5),
                 snippets: crate::test_support::builtin_snippets_only(),
+                explain_variant: None,
             });
             let page = self.view.append(&editor);
             let id = Uuid::new_v4();

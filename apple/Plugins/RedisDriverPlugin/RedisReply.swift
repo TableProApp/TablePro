@@ -62,6 +62,19 @@ enum RedisReply {
         }
     }
 
+    // The entries of an `HSCAN` or `SSCAN` answer, whose first part is the cursor.
+    var scannedElements: [RedisReply] {
+        if case .array(let parts) = self, parts.count == 2, let items = parts[1].arrayValue {
+            return items
+        }
+        return arrayValue ?? []
+    }
+
+    var isShownAsBase64: Bool {
+        guard case .data(let bytes) = self else { return false }
+        return RedisWireText.decode(bytes) == nil
+    }
+
     var isError: Bool {
         if case .error = self { return true }
         return false

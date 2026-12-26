@@ -1,14 +1,16 @@
 use std::cell::RefCell;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gtk4 as gtk;
 use gtk4::{gio, glib};
+use libadwaita as adw;
 use libadwaita::prelude::*;
 use tablepro_core::dialect::DatabaseLayout;
 use tablepro_core::import::{SqlImportOptions, SqlImportProgress, SqlImportReport, run_sql_import};
-use tablepro_core::{EditorSessionOptions, WriteGate};
+use tablepro_core::{EditorSessionOptions, FileEndpoint, FileFormat, WriteGate};
 use tablepro_session::Session;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -16,7 +18,9 @@ use tokio_util::sync::CancellationToken;
 use super::{WorkspaceInput, WorkspaceModel};
 use crate::runtime::DeliverInput;
 use crate::services::import_file;
+use crate::ui::connect_dialog::{DatabaseFiles, database_file_dialog};
 use crate::ui::dump_dialog::DumpDialogInit;
+use crate::ui::export::{BackupJob, ExportLedger};
 use crate::ui::sql_import_dialog::{SqlImportDialog, SqlImportDialogInit};
 
 /// How often the import dialog's progress moves at most.
@@ -25,6 +29,15 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 /// Whether the session's engine writes a SQL dump and runs one back.
 pub(crate) fn dumps(session: &Session) -> bool {
     session.sql_transfer().dumps
+}
+
+/// Whether the session's engine copies a database into another file.
+pub(crate) fn backs_up_to_file(session: &Session) -> bool {
+    session
+        .driver()
+        .capabilities()
+        .file_format()
+        .is_some_and(|format| format.backs_up_to_file)
 }
 
 /// Whether a SQL file may run on the session: its engine has a dump, and
@@ -38,6 +51,7 @@ pub(crate) fn imports_sql(session: &Session) -> bool {
 #[derive(Debug)]
 pub(crate) enum TransferInput {
     ExportDatabase,
+    BackupDatabase,
     ImportSqlFile,
     /// The file Import SQL File chose, with its size and whether it is
     /// a pipe or a device, as GIO read them.
@@ -52,11 +66,36 @@ impl WorkspaceModel {
     pub(super) fn on_transfer(&self, input: TransferInput) {
         match input {
             TransferInput::ExportDatabase => self.on_export_database(),
+            TransferInput::BackupDatabase => self.on_backup_database(),
             TransferInput::ImportSqlFile => self.on_import_sql_file(),
             TransferInput::ImportSqlFileChosen { file, size, special } => {
                 self.on_import_sql_file_chosen(file, size, special);
             }
         }
+    }
+
+    /// Back Up Database: the file to write, then the copy.
+    fn on_backup_database(&self) {
+        let Some(session) = self.context.active.get() else {
+            self.show_toast(&crate::i18n::gettext("Connect to a database first."));
+            return;
+        };
+        if !backs_up_to_file(&session) {
+            self.show_error_alert(
+                &crate::i18n::gettext("Could Not Back Up"),
+                &crate::i18n::gettext("This database cannot be backed up to a file."),
+            );
+            return;
+        }
+        let Some(window) = self.window() else {
+            return;
+        };
+        glib::spawn_future_local(choose_backup_file(
+            window,
+            self.exports.clone(),
+            session,
+            self.input.clone(),
+        ));
     }
 
     /// Export Database: the scope and options, then the file to write.
@@ -351,4 +390,84 @@ async fn import(
         "ran a SQL file"
     );
     Ok(report)
+}
+
+async fn choose_backup_file(
+    parent: adw::ApplicationWindow,
+    exports: Rc<ExportLedger>,
+    session: Arc<Session>,
+    input: super::WorkspaceSender,
+) {
+    let files = DatabaseFiles::of(session.driver());
+    let dialog = database_file_dialog(&crate::i18n::gettext("Back Up Database"), files.as_ref());
+    let today = glib::DateTime::now_local()
+        .and_then(|now| now.format("%Y-%m-%d"))
+        .map(String::from)
+        .unwrap_or_default();
+    let name = backup_file_name(
+        session.file().map(FileEndpoint::path),
+        &session.metadata().name,
+        files.as_ref().map(|files| &files.format),
+        &today,
+    );
+    dialog.set_initial_name(Some(&name));
+    // Cancelling the chooser is the only way it fails without a file.
+    let Ok(destination) = dialog.save_future(Some(&parent)).await else {
+        return;
+    };
+    // The engine writes the file itself, so it needs a path and not a GIO stream.
+    let Some(path) = destination.path() else {
+        input.deliver(WorkspaceInput::ShowAlert {
+            title: crate::i18n::gettext("Could Not Back Up"),
+            body: crate::i18n::gettext("Choose a file on this computer."),
+        });
+        return;
+    };
+    let _ = exports.begin_backup(BackupJob {
+        destination,
+        path,
+        session,
+    });
+}
+
+/// The database's own name and suffix with the date between them.
+fn backup_file_name(source: Option<&Path>, connection: &str, format: Option<&FileFormat>, today: &str) -> String {
+    let stem = source
+        .and_then(Path::file_stem)
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(connection);
+    let own = source
+        .filter(|source| format.is_some_and(|format| format.names(source)))
+        .and_then(Path::extension)
+        .and_then(|suffix| suffix.to_str());
+    let mut name = crate::ui::dump_dialog::sanitized(stem);
+    if !today.is_empty() {
+        name.push('-');
+        name.push_str(today);
+    }
+    if let Some(suffix) = own.or_else(|| format.and_then(FileFormat::new_file_suffix)) {
+        name.push('.');
+        name.push_str(suffix);
+    }
+    name
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backup_is_offered_under_the_databases_name_suffix_and_the_date() {
+        let sqlite = tablepro_core::DatabaseDriver::capabilities(&tablepro_driver_sqlite::SqliteDriver);
+        let name = |source: &str| backup_file_name(Some(Path::new(source)), "Shop", sqlite.file_format(), "2026-12-26");
+
+        assert_eq!(name("/srv/shop.db"), "shop-2026-12-26.db");
+        assert_eq!(name("/srv/shop.db3"), "shop-2026-12-26.db3");
+        assert_eq!(name("/srv/shop"), "shop-2026-12-26.sqlite3");
+        assert_eq!(name("/srv/shop.data"), "shop-2026-12-26.sqlite3");
+        assert_eq!(
+            backup_file_name(None, "Shop / EU", sqlite.file_format(), "2026-12-26"),
+            "Shop _ EU-2026-12-26.sqlite3"
+        );
+    }
 }

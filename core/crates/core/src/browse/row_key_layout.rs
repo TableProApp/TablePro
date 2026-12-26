@@ -2,11 +2,12 @@ use crate::meta::EngineRowIdPart;
 
 /// Where a page's row key lives in the columns it selected.
 ///
-/// A key made of real columns is read from the visible ones. An engine
-/// row id is projected after them, so the grid never sees it.
+/// A key made of real columns is read from the visible ones, or from the
+/// hidden column that holds its exact value. An engine row id is
+/// projected after the visible columns, so the grid never sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RowKeyLayout {
-    /// Positions in the visible columns, in key order.
+    /// Positions in the columns the query returned, in key order.
     Columns(Vec<usize>),
     EngineRowId {
         /// Where the hidden columns start, which is the visible count.
@@ -18,14 +19,6 @@ pub enum RowKeyLayout {
 }
 
 impl RowKeyLayout {
-    /// How many columns the query selected beyond the visible ones.
-    pub fn hidden_count(&self) -> usize {
-        match self {
-            Self::EngineRowId { parts, .. } => parts.len(),
-            Self::Columns(_) | Self::ReadOnly => 0,
-        }
-    }
-
     pub fn is_read_only(&self) -> bool {
         matches!(self, Self::ReadOnly)
     }

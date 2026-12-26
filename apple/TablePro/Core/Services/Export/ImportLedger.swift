@@ -40,6 +40,8 @@ internal struct ImportFileEffect: Equatable, Sendable {
     internal var admittedWrite = false
     internal var failedWrite = false
     internal var deletedRows = false
+    // Set while the table is emptied before its file's turn, and cleared once the file starts to fill it.
+    internal var emptiedAhead = false
 }
 
 internal struct ImportPreparationEffect: Equatable, Sendable {
@@ -100,6 +102,14 @@ internal struct ImportLedger: Equatable, Sendable {
         if !cleanupErrors.contains(description) { cleanupErrors.append(description) }
     }
 
+    // Emptied for a file that has not started to fill them, so a commit now would lose their old rows for nothing.
+    internal var tablesLeftEmpty: [String] {
+        let emptied = effects.values.filter { $0.deletedRows }
+        let filled = Set(emptied.filter { !$0.emptiedAhead }.compactMap { $0.table.map { CatalogName($0) } })
+        let waiting = emptied.compactMap(\.table).filter { !filled.contains(CatalogName($0)) }
+        return Set(waiting).sorted()
+    }
+
     internal var canChooseCommit: Bool {
         hasWrites && holder == .owned && currentState == .open && ending == nil
             && !uncertainHistory && !unseenStatements
@@ -127,7 +137,8 @@ internal struct ImportLedger: Equatable, Sendable {
         if holder != .owned, currentState.holdsTransaction {
             return (currentState == .aborted
                 ? String(localized: "The open transaction failed. Roll it back yourself.")
-                : String(localized: "The changes are in an open transaction on this connection. Commit or roll it back yourself."))
+                : String(localized: "The changes are in an open transaction on this connection. Commit or roll it back yourself.")
+                    + leftEmptyNote)
                 + nontransactionalNote
         }
         if currentState == .aborted {
@@ -135,7 +146,7 @@ internal struct ImportLedger: Equatable, Sendable {
         }
         if canChooseCommit {
             return String(localized: "Choose whether to roll back or commit the import's open transaction.")
-                + transactionalNote + nontransactionalNote + secondaryEffectsNote
+                + transactionalNote + leftEmptyNote + nontransactionalNote + secondaryEffectsNote
         }
         switch ending {
         case .committed:
@@ -180,6 +191,15 @@ internal struct ImportLedger: Equatable, Sendable {
         let tables = tableNames(for: .transactional)
         guard !tables.isEmpty else { return "" }
         return "\n\n" + String(format: String(localized: "Direct changes to %@ are in that transaction."), tables)
+    }
+
+    private var leftEmptyNote: String {
+        let tables = tablesLeftEmpty
+        guard !tables.isEmpty else { return "" }
+        return "\n\n" + String(
+            format: String(localized: "These tables were emptied and have no new rows yet, so a commit leaves them empty: %@."),
+            ListFormatter.localizedString(byJoining: tables)
+        )
     }
 
     private var nontransactionalNote: String {

@@ -8,9 +8,10 @@ use uuid::Uuid;
 
 use super::super::object_key::ObjectKey;
 use super::super::object_target::ObjectTarget;
+use super::super::sidebar_affordances::SidebarAffordances;
 use super::super::sidebar_menu::{GROUP, SchemaDrop, object_menu, schema_menu};
 use super::super::sidebar_object::SidebarObject;
-use super::super::tree_menu::{InWindow, session_section};
+use super::super::tree_menu::{InWindow, database_menu, session_section};
 use super::super::tree_node::{NodeKind, TreeNode};
 use super::super::tree_row::TreeRow;
 use super::rows::{bound_row, bounds_in, focused_row};
@@ -88,6 +89,7 @@ impl TreeInner {
                 schema_menu(schema.as_deref(), offer, view.affordances(), view.holds())
             }
             NodeKind::Connection => self.connection_menu(node),
+            NodeKind::Database => self.database_menu(node),
             NodeKind::Group => self.group_menu(node),
             NodeKind::ObjectGroup | NodeKind::Placeholder => None,
         }
@@ -112,7 +114,7 @@ impl TreeInner {
         match node.kind() {
             NodeKind::Group => node.group_id().map(LibraryItem::Group),
             NodeKind::Connection => self.stored(node).map(LibraryItem::Connection),
-            NodeKind::Schema | NodeKind::ObjectGroup | NodeKind::Placeholder => None,
+            NodeKind::Database | NodeKind::Schema | NodeKind::ObjectGroup | NodeKind::Placeholder => None,
         }
     }
 
@@ -139,13 +141,7 @@ impl TreeInner {
                 stored: self.stored(node).is_some(),
             }
         };
-        let (affordances, client) = self
-            .branches
-            .borrow()
-            .get(&key)
-            .map(|branch| (branch.view.affordances(), Some(Rc::clone(&branch.client))))
-            .unwrap_or_default();
-        let client = client.filter(|_| state == InWindow::Open).and_then(|client| client());
+        let (affordances, client) = self.offers(&key);
         let (lead, danger) = session_section(&key, state, affordances, client);
         let saved = match &key {
             SessionKey::Saved(id) => self.saved.get(*id),
@@ -184,5 +180,33 @@ impl TreeInner {
             &self.saved.outline(),
             &tags,
         ))
+    }
+
+    fn database_menu(&self, node: &TreeNode) -> Option<gio::Menu> {
+        let key = node.key()?;
+        let state = if node.open() {
+            InWindow::Open
+        } else if node.busy() {
+            InWindow::Connecting
+        } else {
+            InWindow::Closed {
+                failed: false,
+                stored: false,
+            }
+        };
+        let (affordances, client) = self.offers(&key);
+        Some(database_menu(&key, state, affordances, client))
+    }
+
+    /// What the open session under `key` can do, and the command-line
+    /// client its terminal would run.
+    fn offers(&self, key: &SessionKey) -> (SidebarAffordances, Option<&'static str>) {
+        let (affordances, client) = self
+            .branches
+            .borrow()
+            .get(key)
+            .map(|branch| (branch.view.affordances(), Some(Rc::clone(&branch.client))))
+            .unwrap_or_default();
+        (affordances, client.and_then(|client| client()))
     }
 }

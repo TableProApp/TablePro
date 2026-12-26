@@ -517,12 +517,18 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         guard targetTable != nil, let rowGenerator else {
             throw PluginImportError.importFailed("No target table configured for row import")
         }
+        if try await importControl?.startsOnEmptiedTable() == true { return }
         let statement = try rowWriter.clearingStatement(using: rowGenerator.importStatements)
         // A caller that did not prepare the rows still reads the columns while the target holds its rows.
         _ = try await targetColumnValues()
         try await importedData(writes: true, deletes: true) {
             _ = try await self.driver.execute(query: statement)
         }
+    }
+
+    // False for a transaction this sink joined, which a failure here does not roll back.
+    var holdsOwnTransaction: Bool {
+        ownsTransaction.withLock { $0 }
     }
 
     func beginTransaction() async throws {

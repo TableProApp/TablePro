@@ -2,6 +2,7 @@
 // with the transaction status followed statement by statement.
 
 mod actor;
+mod cockroach_session;
 mod copy_flight;
 mod cursor_flight;
 mod editor_dispatch;
@@ -11,6 +12,7 @@ mod result_origin;
 #[cfg(test)]
 pub(crate) use result_origin::ORIGIN_SQL;
 mod run;
+mod running_statement;
 mod session_core;
 mod session_status;
 pub(crate) mod statement_class;

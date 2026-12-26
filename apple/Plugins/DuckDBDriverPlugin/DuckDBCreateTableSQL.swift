@@ -71,7 +71,11 @@ nonisolated internal func duckdbColumnTextRefusal(name: String, dataType: String
 }
 
 nonisolated internal func duckdbColumnTextRefusal(for column: PluginColumnDefinition) -> String? {
-    duckdbColumnTextRefusal(name: column.name, dataType: column.dataType, defaultValue: column.defaultValue)
+    if let expression = column.generationExpression?.nilIfEmpty,
+       !SQLExpressionFragment.isSingleExpression(expression, databaseTypeId: duckdbDatabaseTypeId) {
+        return String(format: String(localized: "The expression of generated column %@ cannot be written as SQL."), column.name)
+    }
+    return duckdbColumnTextRefusal(name: column.name, dataType: column.dataType, defaultValue: column.defaultValue)
 }
 
 nonisolated internal func duckdbIndexExpressionRefusal(for index: PluginIndexDefinition) -> String? {
@@ -96,6 +100,10 @@ nonisolated internal func duckdbColumnDefinition(
     quote: (String) -> String
 ) -> String {
     var def = "\(quote(col.name)) \(col.dataType)"
+    // DuckDB has only virtual generated columns, and refuses any constraint on one.
+    if let expression = col.generationExpression?.nilIfEmpty {
+        return def + " GENERATED ALWAYS AS (\(expression))"
+    }
     if col.autoIncrement {
         if inCreateTable {
             def += " NOT NULL"

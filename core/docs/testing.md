@@ -115,7 +115,7 @@ tablepro_test_support::ddl_conformance_suite! {
 Every case but the last plans through `connection.dialect().ddl()` and runs the plan with `write_batch`:
 
 - `ddl_plans_apply_and_read_back` creates a table with a quoted literal default and an expression default, then adds, renames and drops a column, changes its nullability and default, adds an index and a foreign key, renames the table, which has to stay listed in its own schema, and drops the tables. After each step `fetch_table_definition` has to match the draft. A step the dialect refuses has to be refused by its plan as well, with a reason, so no step is skipped without a check. Once the foreign key exists, the referenced primary key has to read as held by it.
-- `failed_ddl_batch_outcome_matches_ddl_atomicity` sends two plans whose second statement the server rejects, and checks the outcome against `ddl_writes`: `RolledBack` and nothing applied, or `PartiallyApplied` and the first plan applied.
+- `failed_ddl_batch_outcome_matches_ddl_atomicity` sends two plans whose second statement the server rejects, and checks the outcome against the connected server's `DdlDialect::ddl_writes`: `RolledBack` and nothing applied, or `PartiallyApplied` and the first plan applied.
 - `create_table_script_recreates_the_table` drops a table and runs its `create_table_script`, which has to bring back the same column definitions and index keys.
 - `structure_changes_keep_rows_and_indexes` fills an indexed table, then changes a default and a nullability. The rows and the index have to come through, which on SQLite means through the table rebuild.
 - `index_statement_recreates_the_index` drops an index and runs the CREATE INDEX statement it was read with, which has to make the same index again.
@@ -124,7 +124,7 @@ Every case but the last plans through `connection.dialect().ddl()` and runs the 
 - Each of these three runs only what `ddl::catalog_capabilities` offers. What it leaves out has to be refused by its plan.
 - `builtin_snippets_run_as_written` takes the SQL editor's built-in snippets for the connection's grammar, fills their table, index, column and value stops, with the row's `id` too on CQL, which finds a row only by its key, and keeps the rest as written (`tablepro_test_support::expand_snippet`), and runs each one through an editor session as the editor splits it: one statement each, all completing.
 
-The PostgreSQL, MySQL, SQL Server, ClickHouse, libSQL, Cassandra, SQLite and DuckDB targets run it, the MySQL target on MariaDB as well and the Cassandra target on ScyllaDB. SQLite and DuckDB pass `docker: false`, so their cases run in the cargo suite.
+The PostgreSQL, MySQL, SQL Server, ClickHouse, libSQL, Cassandra, SQLite and DuckDB targets run it, the PostgreSQL target on CockroachDB as well, the MySQL target on MariaDB and the Cassandra target on ScyllaDB. SQLite and DuckDB pass `docker: false`, so their cases run in the cargo suite.
 
 ### Large-table conformance
 
@@ -307,6 +307,7 @@ A fixture starts its engine's default release unless the engine's variable names
 | Variable | Releases | Default |
 |---|---|---|
 | `TABLEPRO_TEST_POSTGRES` | 10, 11, 12, 13, 14, 15, 17, 18 | 17 |
+| `TABLEPRO_TEST_COCKROACH` | 25.4, 26.4 | 26.4 |
 | `TABLEPRO_TEST_MYSQL` | 8.0, 8.4, 9.7 | 8.4 |
 | `TABLEPRO_TEST_MARIADB` | 10.11, 11.4, 12.3 | 11.4 |
 | `TABLEPRO_TEST_MSSQL` | 2017, 2019, 2022, 2025 | 2022 |
@@ -318,9 +319,9 @@ A fixture starts its engine's default release unless the engine's variable names
 | `TABLEPRO_TEST_MONGO` | 7.0, 8.0 | 8.0 |
 | `TABLEPRO_TEST_OPENSSH` | 9.9, 10.3 | 10.3 |
 
-`core/crates/test-fixtures/src/fixture_image.rs` pins each release's image, and each engine's version type (`PostgresVersion`, `MysqlVersion`, `MariadbVersion`, `MssqlVersion`, `ClickHouseVersion`, `LibsqlVersion`, `CassandraVersion`, `ScyllaVersion`, `RedisVersion`, `MongoVersion`, `OpenSshVersion`) reads its variable through `ServerVersion::selected`. An empty value picks the default; a release the fixtures do not pin fails the fixture with the ones they do. PostgreSQL 10 to 13 are past end of life and stay for `every_read_and_a_save_work_before_14`, which starts each of them, and for the session's connect test on 12.
+`core/crates/test-fixtures/src/fixture_image.rs` pins each release's image, and each engine's version type (`PostgresVersion`, `CockroachVersion`, `MysqlVersion`, `MariadbVersion`, `MssqlVersion`, `ClickHouseVersion`, `LibsqlVersion`, `CassandraVersion`, `ScyllaVersion`, `RedisVersion`, `MongoVersion`, `OpenSshVersion`) reads its variable through `ServerVersion::selected`. An empty value picks the default; a release the fixtures do not pin fails the fixture with the ones they do. PostgreSQL 10 to 13 are past end of life and stay for `every_read_and_a_save_work_before_14`, which starts each of them, and for the session's connect test on 12.
 
-The `integration` job runs each driver's suite on the defaults on every Linux change. The nightly's `integration-releases` job runs it once more for each other release: PostgreSQL 14, 15 and 18, MySQL 8.0 with MariaDB 10.11, MySQL 9.7 with MariaDB 12.3, SQL Server 2017, 2019 and 2025, ClickHouse 26.3, Cassandra 4.0 with ScyllaDB 2025.1, Redis 7.4, MongoDB 7.0, and OpenSSH 9.9 for `tablepro-ssh`. The README's [supported servers](../../linux/README.md#supported-servers) table says why those releases and not others. A test that checks the server's version reads it from the fixture (`PostgresFixture::version`, `MysqlFixture::server_version`, `MssqlFixture::version`, `ClickHouseFixture::version`, `LibsqlFixture::version`, `CassandraFixture::server_version`, `RedisFixture::version`, `MongoFixture::version`, `OpenSshFixture::version`), never from a literal, so it holds on every release.
+The `integration` job runs each driver's suite on the defaults on every Linux change. The nightly's `integration-releases` job runs it once more for each other release: PostgreSQL 14 with CockroachDB 25.4, PostgreSQL 15 and 18, MySQL 8.0 with MariaDB 10.11, MySQL 9.7 with MariaDB 12.3, SQL Server 2017, 2019 and 2025, ClickHouse 26.3, Cassandra 4.0 with ScyllaDB 2025.1, Redis 7.4, MongoDB 7.0, and OpenSSH 9.9 for `tablepro-ssh`. The README's [supported servers](../../linux/README.md#supported-servers) table says why those releases and not others. A test that checks the server's version reads it from the fixture (`PostgresFixture::version`, `CockroachFixture::version`, `MysqlFixture::server_version`, `MssqlFixture::version`, `ClickHouseFixture::version`, `LibsqlFixture::version`, `CassandraFixture::server_version`, `RedisFixture::version`, `MongoFixture::version`, `OpenSshFixture::version`), never from a literal, so it holds on every release.
 
 Locally, set the variables for the run:
 
