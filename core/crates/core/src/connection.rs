@@ -4,6 +4,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
+use crate::admin::PrincipalManagement;
 use crate::call_options::CallOptions;
 use crate::column::ColumnInfo;
 use crate::commit::{CommitResolution, CommitToken};
@@ -42,6 +43,11 @@ use crate::write_report::WriteReport;
 #[async_trait]
 pub trait Connection: Send + Sync {
     fn server_info(&self) -> &ServerInfo;
+
+    // Users, roles and grants, where the driver manages them.
+    fn principals(&self) -> Option<&dyn PrincipalManagement> {
+        None
+    }
 
     /// Built from the server version at connect, so generated SQL
     /// matches what this server accepts.

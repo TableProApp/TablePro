@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use deadpool::managed::{PoolError, TimeoutType};
+use tablepro_core::admin::PrincipalManagement;
 use tablepro_core::column::ColumnInfo;
 use tablepro_core::ddl::{InboundForeignKey, OutboundForeignKey, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
@@ -66,6 +67,10 @@ impl OracleConnection {
         }
     }
 
+    pub(crate) fn server(&self) -> &Server {
+        &self.server
+    }
+
     fn liveness(&self) -> &LivenessPolicy {
         self.endpoint.liveness()
     }
@@ -80,7 +85,7 @@ impl OracleConnection {
     }
 
     // Oracle has no statement timeout of its own, so the workspace's is the call's deadline when it is nearer.
-    async fn read<T, W>(&self, options: CallOptions, work: W) -> Result<T, DriverError>
+    pub(crate) async fn read<T, W>(&self, options: CallOptions, work: W) -> Result<T, DriverError>
     where
         T: Send + 'static,
         W: FnOnce(&Session<'_>, &Server) -> Result<T, DriverError> + Send + 'static,
@@ -171,6 +176,10 @@ fn bounded(options: &CallOptions, limit: Duration) -> CallOptions {
 impl Connection for OracleConnection {
     fn server_info(&self) -> &ServerInfo {
         &self.server.info
+    }
+
+    fn principals(&self) -> Option<&dyn PrincipalManagement> {
+        Some(self)
     }
 
     fn dialect(&self) -> Arc<dyn SqlDialect> {
