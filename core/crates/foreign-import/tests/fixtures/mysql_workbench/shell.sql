@@ -7,7 +7,7 @@ CREATE TABLE profile_has_db_connection (profile_id INTEGER NOT NULL, db_connecti
 
 INSERT INTO folder_path VALUES
   (1, NULL, '/', 0, NULL), (2, 1, 'Imported from MySQL Workbench', 1, NULL), (3, 2, 'Shop', 1, NULL),
-  (4, 1, 'Staging', 2, NULL);
+  (4, 1, 'Staging', 2, NULL), (5, 2, 'Alpha', 2, NULL), (6, 2, 'Beta', 3, NULL);
 
 INSERT INTO db_connection VALUES
   (1, 'MySQL', 'Orders', '', '{"scheme":"mysql","host":"db.example.com","schema":"orders_2026","ssl-ca":"/certs/ca.pem",
@@ -34,8 +34,16 @@ INSERT INTO db_connection VALUES
   (13, 'MySQL', 'LDAP in 26', '', '{"scheme":"mysql","host":"ldap.example.com","port":3306,"user":"alice"}',
     '{"authenticationHints":{"factors":["authentication_ldap_simple"],"pluginDir":""}}', NULL),
   (14, 'MySQL', 'Kerberos in 26', '', '{"scheme":"mysql","host":"krb.example.com","port":3306,"user":"bob"}',
-    '{"authenticationHints":{"factors":["password","authentication_kerberos"],"pluginDir":"/tmp/plugins"}}', NULL);
+    '{"authenticationHints":{"factors":["password","authentication_kerberos"],"pluginDir":"/tmp/plugins"}}', NULL),
+  (15, 'MySQL', 'Main', '', '{"scheme":"mysql","host":"shared.example.com","port":3306,"user":"app",
+    "schema":"alpha"}', '{}', NULL),
+  (16, 'MySQL', 'Main', '', '{"scheme":"mysql","host":"shared.example.com","port":3306,"user":"app",
+    "schema":"beta"}', '{}', NULL),
+  (17, 'MySQL', 'Main', '', '{"scheme":"mysql","host":"shared.example.com","port":3306,"user":"app",
+    "schema":"gamma"}', '{}', NULL),
+  (18, 'MySQL', 'Moved to TCP', '', '{"scheme":"mysql","host":"localhost","port":3306,"user":"root"}', '{}', NULL);
 
 INSERT INTO profile_has_db_connection VALUES
   (1, 1, 3, 1), (1, 2, 2, 1), (1, 3, 4, 1), (1, 4, 4, 2), (1, 5, 1, 1), (1, 6, 1, 2), (1, 7, 1, 3), (1, 8, 1, 4),
-  (1, 9, 1, 5), (1, 11, 2, 2), (1, 12, 2, 3), (1, 13, 1, 6), (1, 14, 1, 7), (2, 3, 1, 1);
+  (1, 9, 1, 5), (1, 11, 2, 2), (1, 12, 2, 3), (1, 13, 1, 6), (1, 14, 1, 7),
+  (1, 15, 5, 1), (1, 16, 6, 1), (1, 17, 4, 3), (1, 18, 2, 4), (2, 3, 1, 1);

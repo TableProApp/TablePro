@@ -27,6 +27,8 @@ struct MySQLWorkbenchConnection {
         }
     }
 
+    // Where 26's importer puts what it copies from 8.0, a group as a folder inside.
+    private static let importFolder = "Imported from MySQL Workbench"
     static let socketPathField = "localSocketPath"
     static let defaultHost = "localhost"
     static let defaultPort = 3_306
@@ -46,6 +48,42 @@ struct MySQLWorkbenchConnection {
 
     var keychainItems: [KeychainItem] {
         [password, sshPassword, keyPassphrase].compactMap { $0 }.filter { !$0.account.isEmpty }
+    }
+
+    // The 8.0 connection each of 26's was copied from, by index, and each used once. A copy in its original's folder with
+    // its schema is matched first. One changed since is matched by whichever of the two it kept, and only when nothing
+    // else fits, since the wrong original would open the wrong schema.
+    static func originals(of copies: [Self], in originals: [Self]) -> [Int?] {
+        var free = Array(originals.indices)
+        var matched: [Int?] = copies.map { copy in
+            guard let position = free.firstIndex(where: {
+                originals[$0].hasFolder(of: copy) && originals[$0].hasSchema(of: copy)
+                    && originals[$0].isSameConnection(as: copy)
+            }) else { return nil }
+            return free.remove(at: position)
+        }
+
+        let fits = zip(copies, matched).map { copy, original -> [Int] in
+            guard original == nil else { return [] }
+            return free.filter {
+                (originals[$0].hasFolder(of: copy) || originals[$0].hasSchema(of: copy))
+                    && originals[$0].isSameConnection(as: copy)
+            }
+        }
+        let claims = Dictionary(fits.joined().map { ($0, 1) }, uniquingKeysWith: +)
+        for (index, fit) in fits.enumerated() where fit.count == 1 && claims[fit[0]] == 1 {
+            matched[index] = fit[0]
+        }
+        return matched
+    }
+
+    private func hasFolder(of copy: MySQLWorkbenchConnection) -> Bool {
+        let isImported = copy.groupPath.first == Self.importFolder
+        return groupPath == Array(copy.groupPath.dropFirst(isImported ? 1 : 0))
+    }
+
+    private func hasSchema(of copy: MySQLWorkbenchConnection) -> Bool {
+        settings.database.trimmingCharacters(in: .whitespacesAndNewlines) == copy.settings.database
     }
 
     func isSameConnection(as other: MySQLWorkbenchConnection) -> Bool {

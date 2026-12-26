@@ -16,7 +16,7 @@ struct MySQLWorkbenchImporter: ForeignAppImporter {
     private struct Saved {
         let classic: [MySQLWorkbenchConnection]
         let shell: [MySQLWorkbenchConnection]
-        let isStoreUnread: Bool
+        let isMissingConnections: Bool
     }
 
     let id = "mysqlworkbench"
@@ -90,7 +90,7 @@ struct MySQLWorkbenchImporter: ForeignAppImporter {
             connections: records,
             savedQueries: [],
             credentialsAborted: credentialsAborted || leavesPasswords,
-            connectionsMissing: saved.isStoreUnread
+            connectionsMissing: saved.isMissingConnections
         )
     }
 
@@ -99,24 +99,29 @@ struct MySQLWorkbenchImporter: ForeignAppImporter {
     // One store that cannot be read is an error only when the other brings nothing.
     private func readConnections() throws -> Saved {
         let classicRead = Result { try readClassicConnections() }
-        let shellRead = Result { try readShellConnections() }
+        let shellRead = Result { try readShellStore() }
         try Task.checkCancellation()
-        var isStoreUnread = false
-        for (read, other) in [(classicRead, shellRead), (shellRead, classicRead)] {
+        let shellConnections = shellRead.map(\.connections)
+        var isMissingConnections = (try? shellRead.get())?.hasSkippedRows ?? false
+        for (read, other) in [(classicRead, shellConnections), (shellConnections, classicRead)] {
             guard case .failure(let error) = read else { continue }
             guard let readable = try? other.get(), !readable.isEmpty else { throw error }
-            isStoreUnread = true
+            isMissingConnections = true
             Self.logger.warning("One MySQL Workbench store could not be read: \(error.publicLogShape, privacy: .public)")
         }
 
         var classic = (try? classicRead.get()) ?? []
         // The 8.0 copy is kept, since only it has readable passwords.
-        let shell = ((try? shellRead.get()) ?? []).filter { copy in
-            guard let index = classic.firstIndex(where: { $0.isSameConnection(as: copy) }) else { return true }
-            classic[index].takeChanges(of: copy)
-            return false
+        let copies = (try? shellConnections.get()) ?? []
+        var unmatched: [MySQLWorkbenchConnection] = []
+        for (copy, original) in zip(copies, MySQLWorkbenchConnection.originals(of: copies, in: classic)) {
+            if let original {
+                classic[original].takeChanges(of: copy)
+            } else {
+                unmatched.append(copy)
+            }
         }
-        return Saved(classic: classic, shell: shell, isStoreUnread: isStoreUnread)
+        return Saved(classic: classic, shell: unmatched, isMissingConnections: isMissingConnections)
     }
 
     private func readClassicConnections() throws -> [MySQLWorkbenchConnection] {
@@ -124,9 +129,9 @@ struct MySQLWorkbenchImporter: ForeignAppImporter {
         return try MySQLWorkbenchConnectionsFile.connections(in: data)
     }
 
-    private func readShellConnections() throws -> [MySQLWorkbenchConnection] {
-        guard FileManager.default.fileExists(atPath: shellDatabaseURL.path) else { return [] }
-        return try MySQLWorkbenchShellStore.connections(at: shellDatabaseURL)
+    private func readShellStore() throws -> MySQLWorkbenchShellStore.Contents {
+        guard FileManager.default.fileExists(atPath: shellDatabaseURL.path) else { return .init() }
+        return try MySQLWorkbenchShellStore.contents(at: shellDatabaseURL)
     }
 
     private func record(

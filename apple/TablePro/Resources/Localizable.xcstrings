@@ -484909,6 +484909,9 @@
         }
       }
     },
+    "The XML nests too deeply" : {
+
+    },
     "Theater Masks" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,

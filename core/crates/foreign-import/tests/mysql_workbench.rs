@@ -366,9 +366,13 @@ fn a_connection_only_workbench_26_has_imports_with_its_folder_and_no_password() 
             "Warehouse",
             "Default socket",
             "Local socket",
+            "Moved to TCP",
             "Orders",
             "Staging",
-            "Staging tunnel"
+            "Staging tunnel",
+            "Main",
+            "Main",
+            "Main"
         ]
     );
     assert_eq!(
@@ -414,21 +418,119 @@ fn a_connection_both_versions_have_imports_once_with_the_stricter_tls() {
     }
     assert_eq!(named(&collected, "Orders").group_path, ["Shop"]);
     assert_eq!(settings(&collected, "Orders").database, "orders_2026");
-    assert!(!collected.connections_missing);
     let warehouse = settings(&collected, "Warehouse");
     assert_eq!(warehouse.engine, "MariaDB");
     assert_eq!(ssl_mode(warehouse), Some(ForeignSslMode::Required));
-    assert_eq!(collected.connections.len(), 18);
+    assert_eq!(collected.connections.len(), 23);
     let inventory = home.importer.inventory_blocking().expect("a count");
-    assert_eq!(inventory.connections, 18);
+    assert_eq!(inventory.connections, 23);
+}
+
+// The folder and schema of each connection with this name, in the order they are listed.
+fn places<'a>(collected: &'a CollectedImport, name: &str) -> Vec<(String, &'a str)> {
+    collected
+        .connections
+        .iter()
+        .filter(|connection| connection.settings.name == name)
+        .map(|connection| (connection.group_path.join("/"), connection.settings.database.as_str()))
+        .collect()
+}
+
+fn both(shell: &str) -> CollectedImport {
+    Home::linux()
+        .with_classic(CONNECTIONS)
+        .with_shell(shell)
+        .collect(&CONNECTIONS_ONLY)
+}
+
+#[test]
+fn connections_that_differ_only_by_folder_or_schema_keep_their_own() {
+    let collected = both(SHELL_STORE);
+    assert_eq!(
+        places(&collected, "Main"),
+        [
+            ("Alpha".to_owned(), "alpha"),
+            ("Beta".to_owned(), "beta"),
+            ("Staging".to_owned(), "gamma")
+        ]
+    );
+}
+
+#[test]
+fn a_schema_changed_in_workbench_26_reaches_the_original_in_its_folder() {
+    let collected = both(&SHELL_STORE.replacen("\"alpha\"", "\"alpha_2026\"", 1));
+    assert_eq!(
+        places(&collected, "Main"),
+        [
+            ("Alpha".to_owned(), "alpha_2026"),
+            ("Beta".to_owned(), "beta"),
+            ("Staging".to_owned(), "gamma")
+        ]
+    );
+}
+
+#[test]
+fn copies_that_fit_more_than_one_original_are_listed_beside_them() {
+    let swapped = SHELL_STORE
+        .replacen("\"alpha\"", "\"swap\"", 1)
+        .replacen("\"beta\"", "\"alpha\"", 1)
+        .replacen("\"swap\"", "\"beta\"", 1);
+    let collected = both(&swapped);
+    let imported = |group: &str| format!("Imported from MySQL Workbench/{group}");
+    assert_eq!(
+        places(&collected, "Main"),
+        [
+            ("Alpha".to_owned(), "alpha"),
+            ("Beta".to_owned(), "beta"),
+            ("Staging".to_owned(), "gamma"),
+            (imported("Alpha"), "beta"),
+            (imported("Beta"), "alpha")
+        ]
+    );
+}
+
+#[test]
+fn a_socket_or_pipe_changed_to_tcp_in_workbench_26_is_listed_beside_the_older_copy() {
+    for platform in [ForeignPlatform::Linux, ForeignPlatform::Windows] {
+        let collected = Home::new(platform, Arc::new(PlainHost))
+            .with_classic(CONNECTIONS)
+            .with_shell(SHELL_STORE)
+            .collect(&CONNECTIONS_ONLY);
+        let changed = collected
+            .connections
+            .iter()
+            .rfind(|connection| connection.settings.name == "Moved to TCP")
+            .expect("the 26 copy");
+        assert_eq!(places(&collected, "Moved to TCP").len(), 2, "{platform:?}");
+        assert_eq!(
+            (
+                changed.settings.engine.as_str(),
+                changed.settings.host.as_str(),
+                changed.settings.port
+            ),
+            ("MySQL", "localhost", 3306)
+        );
+    }
+}
+
+#[test]
+fn a_connection_workbench_26_cannot_hand_over_is_reported() {
+    assert!(both(SHELL_STORE).connections_missing);
+    assert!(!both(&SHELL_STORE.replacen("'not json'", "'{}'", 1)).connections_missing);
+
+    let only_broken = SHELL_STORE.replacen("INSERT INTO profile_has_db_connection VALUES", "INSERT INTO profile_has_db_connection SELECT * FROM (SELECT 1, 9, 1, 5);\nCREATE TABLE unused (a, b, c, d);\nINSERT INTO unused VALUES", 1);
+    assert!(matches!(
+        Home::linux().with_shell(&only_broken).try_collect(&CONNECTIONS_ONLY),
+        Err(ForeignImportError::Parse { .. })
+    ));
 }
 
 #[test]
 fn a_store_that_cannot_be_read_does_not_hide_the_other_and_is_reported() {
     let damaged = "CREATE TABLE other (x);";
     for (home, count) in [
-        (Home::linux().with_classic("<data").with_shell(SHELL_STORE), 12),
-        (Home::linux().with_classic(CONNECTIONS).with_shell(damaged), 10),
+        (Home::linux().with_classic("<data").with_shell(SHELL_STORE), 16),
+        (Home::linux().with_classic(CONNECTIONS).with_shell(damaged), 13),
     ] {
         let collected = home.collect(&CONNECTIONS_ONLY);
         assert_eq!(collected.connections.len(), count);
@@ -541,7 +643,7 @@ fn a_refused_keychain_prompt_stops_the_rest() {
     let collected = home.collect(&WITH_PASSWORDS);
 
     assert_eq!(collected.passwords, PasswordOutcome::Stopped);
-    assert_eq!(collected.connections.len(), 10);
+    assert_eq!(collected.connections.len(), 13);
     assert_eq!(keychain.asked.lock().expect("a lock").len(), 2);
 }
 

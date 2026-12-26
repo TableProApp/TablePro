@@ -22,7 +22,7 @@ pub struct CollectedImport {
     pub connections: Vec<CollectedConnection>,
     pub saved_queries: Vec<CollectedSavedQuery>,
     pub passwords: PasswordOutcome,
-    // The app keeps more than one store, and one could not be read.
+    // One of the app's stores, or a connection in it, could not be read.
     pub connections_missing: bool,
 }
 

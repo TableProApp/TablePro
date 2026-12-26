@@ -37,7 +37,7 @@ public struct CollectedImport: Sendable {
     public let oversizedQueries: [OversizedSavedQuery]
     public let credentialsAborted: Bool
     public let connectionNotes: [BundleRef: [String]]
-    // The app keeps more than one store, and one could not be read.
+    // One of the app's stores, or a connection in it, could not be read.
     public let connectionsMissing: Bool
 
     public init(

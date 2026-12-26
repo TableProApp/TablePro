@@ -492,7 +492,7 @@ impl ForeignImportReview {
         self.review.passwords().into()
     }
 
-    // One of the app's stores could not be read, so the list lacks its connections.
+    // One of the app's stores, or a connection in it, could not be read, so the list lacks some.
     pub fn connections_missing(&self) -> bool {
         self.review.connections_missing()
     }

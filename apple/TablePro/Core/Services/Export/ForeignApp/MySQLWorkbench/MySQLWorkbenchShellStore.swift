@@ -24,7 +24,12 @@ enum MySQLWorkbenchShellStore {
         let caption: String
     }
 
-    static func connections(at url: URL) throws -> [MySQLWorkbenchConnection] {
+    struct Contents {
+        var connections: [MySQLWorkbenchConnection] = []
+        var hasSkippedRows = false
+    }
+
+    static func contents(at url: URL) throws -> Contents {
         let unreadable = ForeignAppImportError.unreadableFile(url)
         var db: OpaquePointer?
         // Read-only, so no journal file appears in another app's data directory.
@@ -47,7 +52,7 @@ enum MySQLWorkbenchShellStore {
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { throw unreadable }
         defer { sqlite3_finalize(statement) }
 
-        var connections: [MySQLWorkbenchConnection] = []
+        var contents = Contents()
         var seen: Set<Int> = []
         var code = sqlite3_step(statement)
         while code == SQLITE_ROW {
@@ -57,7 +62,7 @@ enum MySQLWorkbenchShellStore {
             if seen.insert(id).inserted {
                 if let json = text(statement, 3),
                    let options = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] {
-                    connections.append(connection(
+                    contents.connections.append(connection(
                         id: id,
                         type: text(statement, 1) ?? "",
                         name: (text(statement, 2) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
@@ -66,13 +71,14 @@ enum MySQLWorkbenchShellStore {
                         groupPath: path(to: Int(sqlite3_column_int64(statement, 4)), in: folders)
                     ))
                 } else {
+                    contents.hasSkippedRows = true
                     logger.warning("Skipping a MySQL Workbench connection whose options could not be read")
                 }
             }
             code = sqlite3_step(statement)
         }
-        guard code == SQLITE_DONE else { throw unreadable }
-        return connections
+        guard code == SQLITE_DONE, !contents.connections.isEmpty || !contents.hasSkippedRows else { throw unreadable }
+        return contents
     }
 
     // MARK: - Folders

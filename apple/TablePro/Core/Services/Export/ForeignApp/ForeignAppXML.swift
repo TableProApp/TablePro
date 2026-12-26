@@ -16,7 +16,7 @@ enum ForeignAppXML {
         parser.delegate = nesting
         guard parser.parse() else {
             throw ForeignAppImportError.parseError(
-                nesting.isTooDeep ? "The XML nests too deeply" : parser.parserError?.localizedDescription ?? ""
+                nesting.isTooDeep ? String(localized: "The XML nests too deeply") : parser.parserError?.localizedDescription ?? ""
             )
         }
         do {

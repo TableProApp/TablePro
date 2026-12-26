@@ -286,7 +286,7 @@ public sealed class ForeignImportReview : IDisposable
 
     public ForeignPasswordOutcome Passwords { get; }
 
-    // One of the app's stores could not be read, so the list lacks its connections.
+    // One of the app's stores, or a connection in it, could not be read, so the list lacks some.
     public bool ConnectionsMissing { get; }
 
     public IReadOnlyList<ForeignConnectionRow> Connections { get; }

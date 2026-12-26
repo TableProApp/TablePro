@@ -196,7 +196,7 @@ struct MySQLWorkbenchImporterTests {
 
         #expect(result.connections.map { $0.name } == [
             "Local", "X", "HeatWave", "Notes", "LDAP in 26", "Kerberos in 26", "Warehouse", "Default socket",
-            "Local socket", "Orders", "Staging", "Staging tunnel"
+            "Local socket", "Moved to TCP", "Orders", "Staging", "Staging tunnel", "Main", "Main", "Main"
         ])
         #expect(result.credentialsAborted)
         #expect(result.bundle.credentials.isEmpty)
@@ -228,13 +228,12 @@ struct MySQLWorkbenchImporterTests {
 
         let result = try importer.collect(.connectionsOnly)
 
-        #expect(result.connections.count == 18)
-        #expect(try importer.inventory().connections == 18)
+        #expect(result.connections.count == 23)
+        #expect(try importer.inventory().connections == 23)
         for name in ["Orders", "Default socket", "Local socket"] {
             #expect(result.connections.count { $0.name == name } == 1)
         }
         #expect(try connection("Orders", in: result).database == "orders_2026")
-        #expect(!result.connectionsMissing)
         #expect(try groupPath("Orders", in: result) == ["Shop"])
         let warehouse = try connection("Warehouse", in: result)
         #expect(warehouse.type == "MariaDB")
@@ -278,12 +277,68 @@ struct MySQLWorkbenchImporterTests {
         #expect(shell.host == classic.host)
     }
 
+    // The folder and schema of each connection with this name, in the order they are listed.
+    private func places(_ name: String, shell: String) throws -> [String] {
+        try writeClassic()
+        try writeShell(shell)
+        let result = try importer.collect(.connectionsOnly)
+        return result.connections.enumerated().filter { $0.element.name == name }.map { index, connection in
+            (result.groupPath(at: index) + [connection.database]).joined(separator: "/")
+        }
+    }
+
+    @Test("Connections that differ only by folder or schema keep their own")
+    func sameServerInTwoFolders() throws {
+        let shell = try Self.fixture("shell.sql")
+        #expect(try places("Main", shell: shell) == ["Alpha/alpha", "Beta/beta", "Staging/gamma"])
+    }
+
+    @Test("A schema changed in Workbench 26 reaches the original in its folder")
+    func changedSchema() throws {
+        let shell = try Self.fixture("shell.sql").replacingOccurrences(of: "\"alpha\"", with: "\"alpha_2026\"")
+        #expect(try places("Main", shell: shell) == ["Alpha/alpha_2026", "Beta/beta", "Staging/gamma"])
+    }
+
+    @Test("Copies that fit more than one original are listed beside them")
+    func swappedSchemas() throws {
+        let shell = try Self.fixture("shell.sql")
+            .replacingOccurrences(of: "\"alpha\"", with: "\"swap\"")
+            .replacingOccurrences(of: "\"beta\"", with: "\"alpha\"")
+            .replacingOccurrences(of: "\"swap\"", with: "\"beta\"")
+        #expect(try places("Main", shell: shell) == [
+            "Alpha/alpha", "Beta/beta", "Staging/gamma",
+            "Imported from MySQL Workbench/Alpha/beta", "Imported from MySQL Workbench/Beta/alpha"
+        ])
+    }
+
+    @Test("A socket changed to TCP in Workbench 26 is listed beside the older copy")
+    func socketMovedToTCP() throws {
+        try writeClassic()
+        try writeShell()
+
+        let moved = try importer.collect(.connectionsOnly).connections.filter { $0.name == "Moved to TCP" }
+
+        #expect(moved.map(\.additionalFields) == [["localSocketPath": "/tmp/mysql.sock"], nil])
+        #expect(moved.last?.port == 3_306)
+    }
+
+    @Test("A connection Workbench 26 cannot hand over is reported")
+    func unreadableRow() throws {
+        try writeClassic()
+        try writeShell()
+        #expect(try importer.collect(.connectionsOnly).connectionsMissing)
+
+        try FileManager.default.removeItem(at: support.appendingPathComponent("MySQL Workbench"))
+        try writeShell(Self.fixture("shell.sql").replacingOccurrences(of: "'not json'", with: "'{}'"))
+        #expect(try !importer.collect(.connectionsOnly).connectionsMissing)
+    }
+
     @Test("A store that cannot be read does not hide the other and is reported, and is an error on its own")
     func unreadableStore() throws {
         try writeClassic("<data")
         try writeShell()
         let result = try importer.collect(.connectionsOnly)
-        #expect(result.connections.count == 12)
+        #expect(result.connections.count == 16)
         #expect(result.connectionsMissing)
 
         try FileManager.default.removeItem(at: support.appendingPathComponent("MySQL Workbench"))
@@ -334,7 +389,7 @@ struct MySQLWorkbenchImporterTests {
         let result = try importer.collect(.withPasswords)
 
         #expect(result.credentialsAborted)
-        #expect(result.connections.count == 10)
+        #expect(result.connections.count == 13)
         #expect(keychain.reads.count == 2)
     }
 

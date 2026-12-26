@@ -26,7 +26,13 @@ pub(super) struct ShellConnection {
     pub(super) group_path: Vec<String>,
 }
 
-pub(super) fn read(path: &Path, dirs: &ForeignAppDirs) -> Result<Vec<ShellConnection>, ForeignImportError> {
+#[derive(Default)]
+pub(super) struct ShellStore {
+    pub(super) connections: Vec<ShellConnection>,
+    pub(super) skipped_rows: bool,
+}
+
+pub(super) fn read(path: &Path, dirs: &ForeignAppDirs) -> Result<ShellStore, ForeignImportError> {
     let unreadable = || ForeignImportError::parse("Could not read MySQL Workbench's connections");
     let database = Database::open_read_only(path).ok_or_else(unreadable)?;
     let _snapshot = database.snapshot().ok_or_else(unreadable)?;
@@ -39,7 +45,7 @@ pub(super) fn read(path: &Path, dirs: &ForeignAppDirs) -> Result<Vec<ShellConnec
          ORDER BY p.profile_id, p.folder_path_id, p.\"index\", c.id"
     );
     let mut rows = database.prepare(&sql).ok_or_else(unreadable)?;
-    let mut connections = Vec::new();
+    let mut store = ShellStore::default();
     let mut seen = HashSet::new();
     while let Some(row) = rows.next_row() {
         let id = row.int64(0);
@@ -52,11 +58,12 @@ pub(super) fn read(path: &Path, dirs: &ForeignAppDirs) -> Result<Vec<ShellConnec
             .and_then(|options| serde_json::from_str::<BTreeMap<String, Value>>(&options).ok());
         let Some(options) = options else {
             tracing::warn!("skipping a MySQL Workbench connection whose options could not be read");
+            store.skipped_rows = true;
             continue;
         };
         let options = Options(options);
         let sign_in = row.text(5).and_then(|settings| unsupported_sign_in(&settings));
-        connections.push(ShellConnection {
+        store.connections.push(ShellConnection {
             id,
             endpoint: Endpoint::new(
                 &options.filled("host").unwrap_or_default(),
@@ -73,8 +80,9 @@ pub(super) fn read(path: &Path, dirs: &ForeignAppDirs) -> Result<Vec<ShellConnec
             group_path: folder_path(&folders, row.int64(4)),
         });
     }
-    if rows.finished() {
-        Ok(connections)
+    let nothing_read = store.connections.is_empty() && store.skipped_rows;
+    if rows.finished() && !nothing_read {
+        Ok(store)
     } else {
         Err(unreadable())
     }
