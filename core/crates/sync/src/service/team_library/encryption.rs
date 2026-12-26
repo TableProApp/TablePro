@@ -56,17 +56,17 @@ pub(super) fn outdated(code: &str, access: TeamAccess) -> bool {
 }
 
 impl ServiceSync {
-    // Before the first scopes body only a team this device pinned has a state.
+    // Before the first scopes body only a team this device saw sealed has a state.
     pub(super) async fn team_encryption(
         &self,
         body: Option<&ScopesBody>,
         scope: ScopeName,
     ) -> Result<Option<TeamEncryption>, SyncError> {
+        let Some(body) = body else {
+            return Ok(self.saw_sealed(scope).await?.then_some(TeamEncryption::Sealed));
+        };
         let pinned = pinned(begin(&self.state).await?.as_mut(), scope).await?;
-        Ok(match body {
-            Some(body) => Some(encryption_of(body, scope, pinned)),
-            None => pinned.then_some(TeamEncryption::Sealed),
-        })
+        Ok(Some(encryption_of(body, scope, pinned)))
     }
 
     pub(super) async fn team_access(

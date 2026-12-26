@@ -54,8 +54,8 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
   - it never sends the team an unsealed item or an item delete;
   - it takes no unsealed item. The copy is held by id as `keys.encoding`, and the store keeps what it has.
 - **A device with no pin yet** follows the scopes body where that is stricter: once it says `sealing` or `sealed`, the device takes an unsealed item only when tag and fields equal the base it holds, and holds any other. No honest flow needs more, since the owner seals each item for everyone. Otherwise a server could plant items in the clear by keeping the marker back.
-- **Order.** In a delta, unsealed items at a place before the marker's are taken as today, and none after it. In a snapshot that holds a marker that opens, every unsealed item is held, wherever it stands. An honest server takes no unsealed write after the marker, so this holds back only what is not converted yet.
-- **During the conversion,** a device that syncs by delta has every item. A new device, or one that takes a snapshot, shows each item once it is converted.
+- **Order.** With no word from the scopes body, unsealed items at a place before the marker's in a delta are taken as today, and none after it. In a snapshot that holds a marker that opens, every unsealed item is held, wherever it stands. An honest server takes no unsealed write after the marker, so this holds back only what is not converted yet.
+- **During the conversion,** a device that was up to date has every item. A new device, one that takes a snapshot, or one that missed an edit from right before the start shows each such item once it is converted.
 - **An edit to an item whose unsealed copy is held** waits for the sealed copy, then merges against it.
 - **Who writes it:**
   - the start call (Turning it on);
@@ -328,7 +328,7 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
   - a connection that waits whole for approval is not deleted for the team when the server serves a copy that does not count, and a refill lands no destination that waits for approval;
   - a member not confirmed is given no item, approval, conflict or secret, and gets them back once confirmed;
   - a team left out of one scopes body and listed again with older, or deleted, items: the older copies are refused, on a device that signed out and in too;
-  - a new device served the marker and unsealed items holds the items, in a snapshot and after the marker in a delta;
+  - a new device, or one that lags at the start, holds the unsealed items it did not have, in a snapshot and in a delta, and shows them once converted;
   - an edit made before a rotation lands after it in a delta; one slipped in after is refused; a snapshot takes older versions but nothing below a floor;
   - no item is resealed after a rotation;
   - two editors on different fields both land, on one field a conflict opens; an edit against a sealed deletion is a conflict;

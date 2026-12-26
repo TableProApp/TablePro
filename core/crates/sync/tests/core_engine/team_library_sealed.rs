@@ -544,10 +544,12 @@ async fn a_team_listed_again_as_unencrypted_gets_no_plaintext_from_a_device_that
     assert!(world.server.stored(world.scope(), QUERY, &id(SECOND)).is_none());
 }
 
+// A device that lags at the start waits for the owner to seal what it missed, in a delta as in a snapshot.
 #[tokio::test]
-async fn items_before_the_marker_are_taken_and_none_after_it_in_a_delta_or_a_snapshot() {
+async fn once_the_team_is_being_encrypted_an_unsealed_item_is_one_the_device_had_or_none() {
     let world = unsealed_world().await;
     publish(&world.owner, world.team, vec![query(FIRST, "Users", "select 1")]).await;
+    world.editor.pass().await;
 
     world.start().await;
     world.plant(SECOND, json!({"name": "Late", "query": "drop table users"}));
@@ -559,12 +561,21 @@ async fn items_before_the_marker_are_taken_and_none_after_it_in_a_delta_or_a_sna
         Some(HeldReason::Unreadable)
     );
 
-    world.server.expire_cursors();
-    world.viewer.pass().await;
-    assert_eq!(sql(&world.viewer, world.team, FIRST), None);
-    assert_eq!(sql(&world.viewer, world.team, SECOND), None);
-    assert_eq!(held(&world.viewer, world.team).await.len(), 2);
+    for _ in 0..2 {
+        world.viewer.pass().await;
+        assert_eq!(sql(&world.viewer, world.team, FIRST), None);
+        assert_eq!(sql(&world.viewer, world.team, SECOND), None);
+        assert_eq!(held(&world.viewer, world.team).await.len(), 2);
+        world.server.expire_cursors();
+    }
     assert_eq!(world.server.library(world.team), Some(LibraryState::Sealing));
+
+    world.owner.pass().await;
+    world.owner.sync.resume_team_conversion(world.team).await.unwrap();
+    world.owner.pass().await;
+    world.viewer.pass().await;
+    assert_eq!(sql(&world.viewer, world.team, FIRST).as_deref(), Some("select 1"));
+    assert_eq!(sql(&world.viewer, world.team, SECOND), None);
 }
 
 // An item not converted yet: its unsealed copy came before the marker, so the edit goes up sealed on its tag and merges
@@ -888,6 +899,7 @@ async fn a_server_tombstone_deletes_only_an_item_with_no_floor() {
     )
     .await;
     world.viewer.pass().await;
+    world.editor.pass().await;
     world.start().await;
     world.editor.pass().await;
     publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 2")]).await;

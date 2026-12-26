@@ -826,8 +826,11 @@ async fn a_restart_with_no_holder_left_sends_this_device_s_copies_under_the_new_
         }
     );
     world.owner.keys.restart_team(world.team, Vec::new()).await.unwrap();
-    world.owner.pass().await;
-    world.owner.pass().await;
+    // The removals' mark, which the server clears as the new key applies.
+    world.server.set_rotation_due(world.team, false);
+    for _ in 0..2 {
+        world.owner.pass().await;
+    }
 
     for (record, sql_of) in [(FIRST, "select 1"), (SECOND, "select 2")] {
         let (kv, rv, body) = world.open(record).await;
@@ -861,6 +864,8 @@ async fn a_restart_in_the_middle_of_a_conversion_goes_on_under_the_new_key() {
     let world = start_over(world).await;
 
     world.owner.keys.restart_team(world.team, Vec::new()).await.unwrap();
+    // The removals' mark, which the server clears as the new key applies.
+    world.server.set_rotation_due(world.team, false);
     world.owner.pass().await;
     world.owner.sync.resume_team_conversion(world.team).await.unwrap();
     for _ in 0..3 {
