@@ -5,8 +5,8 @@ use tablepro_core::browse::exact_key_position;
 use tablepro_core::column::{ColumnInfo, ColumnKind, ResultColumn, TemporalZone};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::{
-    CellInput, EditContext, EditParseError, ResultLock, new_draft_cell, parse_edit_text, read_only_reason,
-    result_source, result_target, value_for_column,
+    CellInput, EditContext, EditParseError, ResultLock, new_draft_cell, read_only_reason, result_source, result_target,
+    value_for_column,
 };
 use tablepro_core::edits::{
     RowKey, RowState, SaveOutcome, StatementSource, TabChangeTracker, TrackedChanges, TrackerEdit, TrackerRejection,
@@ -36,8 +36,8 @@ pub use paste::{PasteRead, PasteSource, PastedRows, paste_byte_limit};
 use save::planned;
 pub(crate) use save::{resolve_commit, save_gate};
 use values::{
-    copied_value, copies_exactly, editable, editable_in_new_row, exact_float, keeps_float_storage, key_value,
-    not_copyable, pending_cell, takes_default, unread_original, unwritable,
+    cell_input, copied_value, copies_exactly, editable, editable_in_new_row, key_value, not_copyable, pending_cell,
+    takes_default, typed_read, unread_original, unwritable,
 };
 
 // Tells one editor's pasted rows from another's.
@@ -53,6 +53,9 @@ pub enum CellEdit {
     // The double this text names, where `PendingCell::float` marks one: there typed text binds as text, so a REAL put
     // back as typed would come back as TEXT. Any other column parses it as typed.
     Float { value: String },
+    // The value a toggle picked: a boolean whatever the cell holds, where the text would stay text over text in a
+    // document store's sampled column.
+    Toggle { value: bool },
 }
 
 // Why no row of the table, of the page or of the query result can be changed.
@@ -135,6 +138,8 @@ pub struct PendingCell {
     pub text: String,
     // A double where `keeps_float_storage` holds, which its text would put back as TEXT: `CellEdit::Float` keeps it.
     pub float: bool,
+    // A boolean in a boolean column, which its text would put back as text over text: `CellEdit::Toggle` keeps it.
+    pub toggle: bool,
 }
 
 // One pending cell of a data row, by its place in the result set.
@@ -477,26 +482,6 @@ impl TableEditor {
             .map(|(_, column)| column.name.clone())
     }
 
-    fn input(
-        &self,
-        column: &ColumnInfo,
-        edit: &CellEdit,
-        context: EditContext,
-        read: Option<&Value>,
-    ) -> Result<CellInput, CoreError> {
-        let input = match edit {
-            CellEdit::Text { text } => parse_edit_text(text, column, context, read).map_err(parse_error)?,
-            CellEdit::Null if column.nullable => CellInput::Value(Value::Null),
-            CellEdit::Null => return Err(parse_error(EditParseError::Required)),
-            CellEdit::Default => CellInput::Default,
-            CellEdit::Float { value } if keeps_float_storage(column) => exact_float(value)
-                .map(|value| CellInput::Value(Value::Float64(value)))
-                .ok_or_else(|| parse_error(EditParseError::InvalidFloat))?,
-            CellEdit::Float { value } => parse_edit_text(value, column, context, read).map_err(parse_error)?,
-        };
-        Ok(input)
-    }
-
     fn check_cell(
         &self,
         dialect: Option<&dyn SqlDialect>,
@@ -524,7 +509,7 @@ impl TableEditor {
             true => EditContext::InsertDraft,
             false => EditContext::UpdateRow,
         };
-        self.input(column, edit, context, read)
+        cell_input(column, edit, context, read).map_err(parse_error)
     }
 
     // The value the row holds in `column` now, read as the catalog's type where the server text is exact.
@@ -857,7 +842,8 @@ impl TableEditor {
         let tracker_edit = if row < data_rows {
             self.check_layout(&rows, &read)?;
             let original = self.stored(&rows, &read, row, index);
-            let value = self.check_cell(dialect.as_deref(), info, &edit, false, original.as_ref())?;
+            let typed = typed_read(&rows, row, index).or_else(|| original.clone());
+            let value = self.check_cell(dialect.as_deref(), info, &edit, false, typed.as_ref())?;
             let row_key = self.row_key(&rows, &read, row)?;
             TrackerEdit::Cell {
                 row_key,

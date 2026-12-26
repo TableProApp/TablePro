@@ -151,6 +151,26 @@ public sealed class RowEditTests
         Assert.Equal(["real:1.5"], stored);
     }
 
+    // SQLite keeps a boolean as 1 or 0; over text in a sampled MongoDB field the core's own test covers it.
+    [Fact]
+    public async Task AToggleIsSavedAsABooleanOverText()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        await database.ExecuteAsync("CREATE TABLE flags (id INTEGER PRIMARY KEY, active BOOLEAN)");
+        await database.ExecuteAsync("INSERT INTO flags VALUES (1, 'yes')");
+        var flags = new TableName(null, "flags");
+        using var editor = await database.Session.OpenTableEditorAsync(flags, refresh: false, cancellationToken);
+        using var page = await PageAsync(database, flags, cancellationToken);
+
+        editor.SetCell(page.Rows, 0, 1, new CellEdit.Toggle(false));
+        var outcome = await editor.SaveAsync(page.Rows, confirmed: false, cancellationToken);
+        var stored = await ReadAsync(database, "SELECT typeof(active) || ':' || active FROM flags", cancellationToken);
+
+        Assert.Equal(new RowSaveOutcome.Saved(1), outcome);
+        Assert.Equal(["integer:0"], stored);
+    }
+
     private static Task<Page> PageAsync(SqliteDatabase database, CancellationToken cancellationToken) =>
         PageAsync(database, People, cancellationToken);
 

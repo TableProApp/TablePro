@@ -124,6 +124,10 @@ A `COMMIT` never crosses a network, so nothing is left to resolve afterwards (`C
 
 The grid names a row by its primary key, then by a unique index whose columns are all `NOT NULL`, then by `rowid`. A `WITHOUT ROWID` table with neither key, or a table with a column named `rowid` that hides the real one, is read-only in the grid.
 
+### Columns with no type
+
+A column with no declared type, or `ANY` in a STRICT table, keeps each value as it was given, so the number 2 and the text `'2'` are two values and `v = '2'` finds only the text. A filter types nothing, so it looks for both: `=` and `<>` become `IN` and `NOT IN` over the text and the number it spells. A cell that holds a number stays one when it is edited ([ADR 0021](../decisions/0021-an-int32-keeps-its-width.md)).
+
 ## Structure changes
 
 `ALTER TABLE` renames a table or a column, adds a column, and drops one. The DDL dialect uses it where SQLite allows the change: an added column with no key, a constant default, and NOT NULL only with a default; a dropped column that has no key or UNIQUE of its own. Every other change rebuilds the table, following the procedure in [lang_altertable.html](https://www.sqlite.org/lang_altertable.html#otheralter), in one batch under `ForeignKeyMode::SuspendedThenVerified`:

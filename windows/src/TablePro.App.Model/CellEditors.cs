@@ -15,7 +15,7 @@ public enum CellEditor
     Timestamp,
 }
 
-// The text each editor writes, in the spellings the core reads back as it reads typed text.
+// What each editor writes: a toggle a boolean, any other the text the core reads back as it reads typed text.
 public static class CellEditors
 {
     // A longer list is easier to type than to scroll through in a menu.
@@ -62,13 +62,8 @@ public static class CellEditors
         return IntegerIsZero(trimmed) is { } zero ? !zero : null;
     }
 
-    // NULL and false become true. A value stored as a number stays one, so an integer column gets 1 or 0.
-    public static string Toggled(string text)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        var next = ReadBool(text) != true;
-        return IntegerIsZero(text.Trim()) is null ? (next ? "true" : "false") : (next ? "1" : "0");
-    }
+    // NULL, false and text that is neither become true. The core writes 1 or 0 where the column stores a number.
+    public static CellEdit.Toggle Toggled(string text) => new(ReadBool(text) != true);
 
     // The labels a set's value names between its commas; text that names no label is left out.
     public static IReadOnlySet<string> Members(string text, IReadOnlyList<string> labels)

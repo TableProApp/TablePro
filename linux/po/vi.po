@@ -4506,6 +4506,10 @@ msgid "Enter a date and time as YYYY-MM-DD HH:MM:SS"
 msgstr "Nhập ngày giờ theo dạng YYYY-MM-DD HH:MM:SS"
 
 #: crates/app/src/ui/error_text/edit.rs
+msgid "Enter a date, time and time zone offset, such as 2024-01-31 09:30:00+00:00"
+msgstr "Nhập ngày, giờ và độ lệch múi giờ, ví dụ 2024-01-31 09:30:00+00:00"
+
+#: crates/app/src/ui/error_text/edit.rs
 msgid "Add a time zone offset, such as +02:00"
 msgstr "Thêm độ lệch múi giờ, ví dụ +02:00"
 
