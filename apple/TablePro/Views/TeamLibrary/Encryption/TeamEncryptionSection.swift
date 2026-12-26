@@ -32,16 +32,13 @@ internal struct TeamEncryptionSection: View {
     }
 
     private func stateRow(_ state: TeamEncryptionState) -> some View {
-        let line = TeamEncryptionText.line(for: state, isOwner: model.isOwner)
-        let waiting = model.status.waitingItems
+        let line = TeamEncryptionText.line(for: model.status, state: state, isOwner: model.isOwner)
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             AccountKeysStatusRow(
                 symbol: line.symbol,
                 tint: line.isWarning ? NoticeSeverity.warning.tint : .secondary,
                 title: line.title,
-                message: waiting > 0
-                    ? line.message + " " + TeamEncryptionText.waitingItems(waiting, isOwner: model.isOwner)
-                    : line.message
+                message: line.message
             )
             .accessibilityIdentifier("team-encryption-state")
 
@@ -56,6 +53,12 @@ internal struct TeamEncryptionSection: View {
                     ? String(localized: "Turn on encryption again")
                     : String(localized: "Turn on encryption")))
                 .accessibilityIdentifier("team-encryption-turn-on")
+            } else if model.canFinish, model.status.hasItemsInTheClear {
+                Button(String(localized: "Try Again")) { Task { await model.finish() } }
+                    .fixedSize()
+                    .disabled(model.work != nil)
+                    .accessibilityLabel(Text("Try to finish encryption again"))
+                    .accessibilityIdentifier("team-encryption-section-finish")
             }
         }
     }

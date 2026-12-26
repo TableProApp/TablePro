@@ -672,8 +672,8 @@ private struct AccountTeamRow: View {
         let seat = team.hasSeat ? String(localized: "Seat assigned") : String(localized: "No seat")
         let pair = String(localized: "%1$@, %2$@")
         let line = team.role.map { String(format: pair, $0, seat) } ?? seat
-        guard let encryption = library.encryption[team.id]?.state else { return line }
-        return String(format: pair, line, TeamEncryptionText.name(of: encryption))
+        guard let encryption = library.encryption[team.id].flatMap({ TeamEncryptionText.name(of: $0) }) else { return line }
+        return String(format: pair, line, encryption)
     }
 
     // The team's keys page holds Manage on the Web too, so the row opens it. A drill row, as the pane's own pages are, so

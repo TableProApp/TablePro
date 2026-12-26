@@ -24,6 +24,7 @@ final class FakeTeamEncryption: @unchecked Sendable {
 
     struct State {
         var statuses: [String: TeamEncryptionStatus] = [:]
+        var keyStop = TeamKeyStop.needsConfirmation
         var check = TeamEncryptionFixtures.check()
         // The check the server gives once it found the last one out of date.
         var nextCheck: TeamEncryptionCheck?
@@ -143,6 +144,10 @@ extension FakeTeamLibraryEngine {
         encryption.read { $0.statuses[team.teamId] ?? .unknown }
     }
 
+    func keyStop(team: String) async throws -> TeamKeyStop {
+        try encryption.take("keyStop") { $0.keyStop }
+    }
+
     func checkEncryption(owner: TeamLibraryOwnerArg, team: String) async throws -> TeamEncryptionCheck {
         try check(owner)
         try signedIn()
@@ -163,7 +168,9 @@ extension FakeTeamLibraryEngine {
             }
             let started = state.progress ?? TeamEncryptionFixtures.progress(.converting, done: 0)
             state.progress = started
-            state.statuses[team] = TeamEncryptionFixtures.status(started.phase == .done ? .sealed : .sealing)
+            if !started.phase.leftItemsInTheClear {
+                state.statuses[team] = TeamEncryptionFixtures.status(started.phase == .done ? .sealed : .sealing)
+            }
             return started
         }
     }

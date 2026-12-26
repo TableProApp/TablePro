@@ -70,6 +70,9 @@ struct TeamLibraryEncryptionTests {
         (.approvalNeeded, .approvalNeeded),
         (.rotationDue, .rotationDue),
         (.restartHeld, .restartHeld),
+        (.keyStopped(.restored), .keyStopped(.restored)),
+        (.keyStopped(.needsConfirmation), .keyStopped(.needsConfirmation)),
+        (.keyEnded, .keyEnded),
     ] as [(TeamLibraryAccess, TeamLibraryWait.Reason?)])
     func accessReasons(access: TeamLibraryAccess, expected: TeamLibraryWait.Reason?) {
         #expect(TeamLibraryWait.reason(status: F.status(.sealed, access: access), role: .editor, problem: nil) == expected)
@@ -88,11 +91,11 @@ struct TeamLibraryEncryptionTests {
         #expect(reason(F.status(.undone, access: .rotationDue)) == .undone)
         #expect(reason(F.status(.sealed, access: nil)) == nil)
         #expect(reason(F.status(.sealing)) == nil)
-        for state in [TeamEncryptionState.sealing, .sealed] {
-            for role in [TeamRoleTag.owner, .admin, .editor, .member] {
-                #expect(reason(F.status(state, waiting: 3), role) == .itemsWaiting(3))
-            }
+        for role in [TeamRoleTag.owner, .admin, .editor, .member] {
+            #expect(reason(F.status(.sealing, waiting: 3), role) == .itemsWaiting(3))
+            #expect(reason(F.status(.sealed, waiting: 3), role) == .itemsInTheClear(3))
         }
+        #expect(reason(F.status(.undone, access: .keyEnded)) == .undone)
         #expect(reason(F.status(.sealing, access: .waitingForConfirmation, waiting: 3)) == .notConfirmed)
         #expect(reason(F.status(.unavailable, access: .noTeamKey)) == nil)
         #expect(reason(F.status(.off(requiredAfter: nil), access: .waitingForConfirmation)) == nil)
@@ -147,6 +150,8 @@ struct TeamLibraryEncryptionTests {
         ("sync.team_library.not_confirmed", .notConfirmed),
         ("sync.team_library.no_team_key", .noTeamKey),
         ("sync.team_library.rotation_due", .rotationDue),
+        ("sync.team_library.key_stopped", .keyStopped(.unknown)),
+        ("sync.team_library.key_ended", .keyEnded),
         ("sync.team_library.sealing_undone", .undone),
         ("sync.server_too_old", .serverTooOld),
         ("sync.device_not_approved", .approvalNeeded),
@@ -187,11 +192,41 @@ struct TeamLibraryEncryptionTests {
         #expect(notice(.undone, .owner).detail != notice(.undone).detail)
         let named: [TeamLibraryWait.Reason] = [
             .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded, .rotationDue, .restartHeld, .undone, .serverTooOld,
-            .itemsWaiting(3),
+            .itemsWaiting(3), .itemsInTheClear(3), .keyStopped(.restored), .keyEnded,
         ]
         for reason in named {
             #expect(notice(reason).title.contains("Acme"))
         }
+    }
+
+    @Test("A stopped key's notice says who can start it again, and never sends anyone to an admin after a restore")
+    func keyStopNotices() {
+        func notice(_ reason: TeamLibraryWait.Reason, _ role: TeamRoleTag = .editor) -> TeamLibraryWaitPresentation {
+            TeamLibraryWaitPresentation(TeamLibraryWait(teamID: "t1", teamName: "Acme", role: role, reason: reason))
+        }
+        let details = [TeamKeyStop.restored, .needsConfirmation, .unknown].map { notice(.keyStopped($0)).detail }
+        #expect(Set(details).count == 3)
+        #expect(details[0] == String(
+            localized: "The server was restored from a backup. Your changes go up once the computer that made the team's key opens TablePro online."
+        ))
+        #expect(notice(.keyEnded, .owner).detail != notice(.keyEnded).detail)
+        #expect(notice(.keyEnded).severity == .warning)
+    }
+
+    @Test("Why a key stopped is read with the team, and says nothing of whom to ask while it can't be")
+    func keyStopIsRead() async throws {
+        let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(role: .editor)])
+        engine.encryption.update {
+            $0.statuses[Self.team] = F.status(.sealed, access: .keyStopped(.unknown))
+            $0.keyStop = .restored
+        }
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        #expect(fixture.library.waits.map { $0.reason } == [.keyStopped(.restored)])
+
+        engine.encryption.update { $0.failures["keyStop"] = TeamConflictFixture.failure("sync.network") }
+        await fixture.library.refresh()
+        #expect(fixture.library.waits.map { $0.reason } == [.keyStopped(.unknown)])
     }
 
     // MARK: - Publishing
@@ -334,6 +369,7 @@ struct TeamLibraryEncryptionTests {
     @Test("Edits the team's keys hold back are queued, never thrown away as refused", arguments: [
         "sync.team_library.no_team_key", "sync.team_library.not_confirmed", "sync.team_library.rotation_due",
         "sync.team_library.sealing_undone", "sync.server_too_old", "sync.device_not_approved",
+        "sync.team_library.key_stopped",
     ])
     func heldEditsAreQueued(code: String) throws {
         let failure = TeamLibraryFailure(code: code)
@@ -344,6 +380,13 @@ struct TeamLibraryEncryptionTests {
         let message = try #require(TeamLibraryPublishing.message(for: result))
         #expect(message.text.hasPrefix(TeamLibraryPublishing.failureText(failure)))
         #expect(!message.isError)
+    }
+
+    @Test("An edit under an ended key is a failure, since it never goes up")
+    func endedKeyPromisesNothing() {
+        #expect(throws: TeamLibraryPublishError.failed(.keyEnded)) {
+            try TeamLibrary.result(of: TeamPublishInfo(edits: 1, conflicts: 0, unsent: 1, problem: "sync.team_library.key_ended"))
+        }
     }
 
     @Test("The confirmation names the keys only when the publish creates them")

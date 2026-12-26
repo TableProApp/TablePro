@@ -128,6 +128,10 @@ internal struct TeamEncryptionSheet: View {
             Button(String(localized: "Pause")) { Task { await model.pause() } }
                 .disabled(model.work != nil)
                 .accessibilityIdentifier("team-encryption-pause")
+        case .progress where model.canFinish:
+            Button(String(localized: "Try Again")) { Task { await model.finish() } }
+                .disabled(model.work != nil)
+                .accessibilityIdentifier("team-encryption-finish")
         case .progress where model.canResume:
             Button(String(localized: "Resume")) { Task { await model.resume() } }
                 .disabled(model.work != nil)

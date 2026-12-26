@@ -31,6 +31,7 @@ internal final class TeamEncryptionModel: ObservableObject {
         case fixing(TeamEncryptionFix)
         case pausing
         case resuming
+        case finishing
         case deciding(TeamItemToDecide.Record)
         case sendingAgain
         case removingUnreadable
@@ -129,11 +130,16 @@ internal final class TeamEncryptionModel: ObservableObject {
     }
 
     var canResume: Bool {
-        guard isOwner, status.state == .sealing || followsConversion else { return false }
+        guard isOwner, status.state == .sealing || followsConversion, !canFinish else { return false }
         switch progress?.phase {
         case .paused, .failed: return true
         case .converting, .waitingForDecisions, .waitingForNetwork, .done, nil: return false
         }
+    }
+
+    // The server calls the team encrypted and still holds items that aren't, which Resume doesn't take.
+    var canFinish: Bool {
+        isOwner && (status.hasItemsInTheClear || followsConversion && progress?.phase.leftItemsInTheClear == true)
     }
 
     var canPause: Bool {
@@ -354,6 +360,20 @@ internal final class TeamEncryptionModel: ObservableObject {
     func resume() async {
         await perform(.resuming, failureTitle: String(localized: "Couldn't Resume Encryption")) { [self] in
             take(try await library.withEncryption { [team] in try await $0.resumeEncrypting(owner: $1, team: team.id) })
+        }
+    }
+
+    func finish() async {
+        let title = String(localized: "Couldn't Finish Encryption")
+        await perform(.finishing, failureTitle: title) { [self] in
+            let next = try await stepUp.run { [library, team] in
+                try await library.withEncryption { try await $0.turnOnEncryption(owner: $1, team: team.id, acknowledging: []) }
+            }
+            take(next)
+            await library.refresh()
+            if next.phase.leftItemsInTheClear, case .failed(let code) = next.phase {
+                failure = AccountActionFailure(title: title, message: TeamEncryptionText.failure(code: code))
+            }
         }
     }
 
