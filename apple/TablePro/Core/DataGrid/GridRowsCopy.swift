@@ -91,6 +91,7 @@ struct GridCopySnapshot: Sendable {
             absentColumns: absent,
             expressionColumns: expression,
             valueTypes: types,
+            columnTypes: columnTypes,
             projection: projection
         )
     }

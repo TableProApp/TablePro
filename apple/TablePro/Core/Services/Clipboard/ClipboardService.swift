@@ -17,6 +17,8 @@ struct GridRowsClipboardPayload: Codable, Equatable, Sendable {
     var expressionCells: [Int: Set<Int>]?
     /// Row index to the types its values had of their own, by column, so a paste stores each value as it was.
     var valueTypes: [Int: [Int: String]]?
+    /// The database's own type name of each column in `valueTypes`: only a column of that type can hold them.
+    var valueTypeColumns: [Int: String]?
 }
 
 extension GridRowsClipboardPayload {
@@ -25,13 +27,14 @@ extension GridRowsClipboardPayload {
     /// deciding for itself whether to carry them.
     ///
     /// `absentColumns` and `expressionColumns` are, per copied row, the data columns with no field and the data
-    /// columns holding staged SQL.
+    /// columns holding staged SQL. `columnTypes` are the types of `columns`, in the same order.
     init(
         columns: [String],
         copying copiedRows: [Row],
         absentColumns: [Set<Int>],
         expressionColumns: [Set<Int>],
         valueTypes: [[Int: String]] = [],
+        columnTypes: [ColumnType] = [],
         projection: VisibleColumnProjection
     ) {
         var absentCells: [Int: Set<Int>] = [:]
@@ -45,12 +48,17 @@ extension GridRowsClipboardPayload {
             let held = projection.values(byColumn: valueTypes[safe: index] ?? [:])
             if !held.isEmpty { types[index] = held }
         }
+        var typedColumns: [Int: String] = [:]
+        for column in Set(types.values.flatMap(\.keys)) {
+            typedColumns[column] = columnTypes[safe: column]?.rawType
+        }
         self.init(
             columns: columns,
             rows: copiedRows.map { projection.values(Array($0.values)) },
             absentCells: absentCells.isEmpty ? nil : absentCells,
             expressionCells: expressionCells.isEmpty ? nil : expressionCells,
-            valueTypes: types.isEmpty ? nil : types
+            valueTypes: types.isEmpty ? nil : types,
+            valueTypeColumns: typedColumns.isEmpty ? nil : typedColumns
         )
     }
 }

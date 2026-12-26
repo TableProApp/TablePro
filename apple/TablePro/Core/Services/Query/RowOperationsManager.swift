@@ -359,7 +359,7 @@ final class RowOperationsManager {
         let keepsMissingFields = changeManager.supportsFieldRemoval
         if parser == nil, let payload = clipboardProvider.readGridRows() {
             let parsedRows = Self.reconcileStructuredRows(
-                payload, schema: schema, keepsMissingFields: keepsMissingFields
+                payload, schema: schema, columnTypeNames: tableRows.columnTypeNames, keepsMissingFields: keepsMissingFields
             )
             return insertParsedRows(
                 parsedRows, primaryKeyColumns: primaryKeyColumns, uuidKeyForms: uuidKeyForms, into: &tableRows
@@ -411,9 +411,15 @@ final class RowOperationsManager {
     private static func reconcileStructuredRows(
         _ payload: GridRowsClipboardPayload,
         schema: TableSchema,
+        columnTypeNames: [String: String],
         keepsMissingFields: Bool
     ) -> [ParsedRow] {
         let sourceForDestination = sourceColumnIndices(from: payload.columns, to: schema.columns)
+        // A sql_variant's integer goes into an int column as a plain value: SQL Server converts no sql_variant to it.
+        let takesValueTypes = zip(schema.columns, sourceForDestination).map { column, sourceIndex -> Bool in
+            guard let type = sourceIndex.flatMap({ payload.valueTypeColumns?[$0] }) else { return false }
+            return columnTypeNames[column] == type
+        }
 
         return payload.rows.enumerated().map { index, row in
             let sourceAbsent = payload.absentCells?[index] ?? []
@@ -431,7 +437,7 @@ final class RowOperationsManager {
                 if sourceExpressions.contains(sourceIndex), case .text = row[sourceIndex] {
                     expressionColumns.insert(destination)
                 }
-                valueTypes[destination] = sourceTypes[sourceIndex]
+                if takesValueTypes[destination] { valueTypes[destination] = sourceTypes[sourceIndex] }
                 return row[sourceIndex]
             }
 

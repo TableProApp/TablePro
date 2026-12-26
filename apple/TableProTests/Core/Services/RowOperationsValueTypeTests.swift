@@ -26,11 +26,11 @@ extension GlobalStateSuites {
             manager = RowOperationsManager(changeManager: changes)
         }
 
-        private func rows(masks: ColumnMasks = .none) -> TableRows {
+        private func rows(typedAs type: ColumnType = .text(rawType: "sql_variant"), masks: ColumnMasks = .none) -> TableRows {
             TableRows.from(
                 queryRows: [["1", "7"], ["2", "a"], ["3", "1"]],
                 columns: Self.columns,
-                columnTypes: Array(repeating: .text(rawType: nil), count: Self.columns.count),
+                columnTypes: [.integer(rawType: "int"), type],
                 hasAuthoritativeSchema: true,
                 valueTypes: [1: ["int", nil, "bit"]],
                 masks: masks
@@ -103,6 +103,33 @@ extension GlobalStateSuites {
             ).pastedRows
             #expect(pasted.map { tableRows.valueTypes(of: $0.rowID) } == [[:], [1: "bit"]])
             #expect(insertedTypes() == [[:], [1: "bit"]])
+        }
+
+        @Test("A typed value pasted into a column of another type is a plain value, in the row and in its INSERT", arguments: [
+            (ColumnType.text(rawType: "sql_variant"), [1: "int"], "CAST(CAST(N'7' AS INT) AS SQL_VARIANT)"),
+            (ColumnType.integer(rawType: "int"), [:], "N'7'"),
+            (ColumnType.text(rawType: nil), [:], "N'7'")
+        ])
+        func pasteDropsTypesOfAnotherColumnType(type: ColumnType, types: [Int: String], literal: String) async throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            manager.copyRowsToClipboard([.existing(0)], tableRows: rows(), visibleColumnIndices: [0, 1])
+            await GridRowsCopy.drainForTesting()
+
+            var destination = rows(typedAs: type)
+            let pasted = try #require(manager.pasteRowsFromClipboard(
+                columns: Self.columns, primaryKeyColumns: ["id"], tableRows: &destination, clipboard: clipboard
+            ).pastedRows.first)
+            #expect(destination.valueTypes(of: pasted.rowID) == types)
+            #expect(insertedTypes() == [types])
+
+            let converter = try SQLRowToStatementConverter(
+                tableName: "t", columns: Self.columns, primaryKeyColumns: ["id"], databaseType: .mssql,
+                typedLiteral: { value, type in value.asText.map { "CAST(CAST(N'\($0)' AS \(type.uppercased())) AS SQL_VARIANT)" } }
+            )
+            let insert = converter.generateInserts(rows: [SQLRowToStatementConverter.SourceRow(
+                values: pasted.values, valueTypes: destination.valueTypes(of: pasted.rowID)
+            )])
+            #expect(insert.hasSuffix(", \(literal));"))
         }
 
         @Test("A masked column's types go nowhere: the copy holds the mask")
