@@ -70,6 +70,42 @@ extension GlobalStateSuites {
             #expect(grid.owner.rowPastes == 0)
         }
 
+        @Test("A spreadsheet cell with a line break or quotes fills one cell of the block")
+        func quotedCellsStayWhole() throws {
+            try #require(RecordingClipboard.current).text = "\"12 High St\nLeeds\"\tx\r\n\"say \"\"hi\"\"\"\ty\r\n"
+            let grid = makeGrid(columns: ["a", "b", "c"], rowCount: 5)
+
+            paste(into: grid, row: 0, column: 1)
+
+            #expect(grid.owner.staged(0, 1)?.value == .text("12 High St\nLeeds"))
+            #expect(grid.owner.staged(0, 2)?.value == .text("x"))
+            #expect(grid.owner.staged(1, 1)?.value == .text("say \"hi\""))
+            #expect(grid.owner.staged(1, 2)?.value == .text("y"))
+            #expect(grid.owner.editCount == 4)
+        }
+
+        @Test("One spreadsheet cell with a line break fills the cursor's cell, not the cell below it")
+        func quotedSingleValue() throws {
+            try #require(RecordingClipboard.current).text = "\"12 High St\nLeeds\"\r\n"
+            let grid = makeGrid(columns: ["a", "b", "c"], rowCount: 5)
+
+            paste(into: grid, row: 2, column: 1)
+
+            #expect(grid.owner.staged(2, 1)?.value == .text("12 High St\nLeeds"))
+            #expect(grid.owner.editCount == 1)
+        }
+
+        @Test("Whole rows with a line break in a cell go to row paste")
+        func defersOnQuotedRows() throws {
+            try #require(RecordingClipboard.current).text = "x\ty\t\"z\nz\"\nq\tw\te"
+            let grid = makeGrid(columns: ["a", "b", "c"], rowCount: 5)
+
+            paste(into: grid, row: 0, column: 0)
+
+            #expect(grid.owner.commits.isEmpty)
+            #expect(grid.owner.rowPastes == 1)
+        }
+
         // #2172: a one-value clipboard has to fill the cell rather than append a row.
         @Test("A single copied value pastes into the cursor's cell")
         func cellPastesSingleValue() throws {
