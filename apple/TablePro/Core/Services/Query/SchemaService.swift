@@ -177,9 +177,11 @@ final class SchemaService: ObservableObject {
 
     private func catalogKey(for scope: DatabaseScope, type: DatabaseType?) -> CatalogKey {
         let keepsSchema = type.map { PluginManager.shared.databaseGroupingStrategy(for: $0) == .bySchema } ?? false
+        // Redis lists the server's databases as its objects, and that list is the same from each of them.
+        let listsDatabases = type?.pathFieldRole == .databaseIndex
         return CatalogKey(
             connectionId: scope.connectionId,
-            database: scope.database,
+            database: listsDatabases ? "" : scope.database,
             schema: keepsSchema ? scope.schema : nil
         )
     }
