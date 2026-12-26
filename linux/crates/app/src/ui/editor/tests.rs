@@ -3745,10 +3745,7 @@ fn explain_asks_for_the_plan_of_the_statement_at_the_cursor_and_selects_it() {
     assert_eq!(selected(&buffer), Some((10, 31)));
     let results = harness.editor.imp().results.imp();
     let page = results.stack.visible_child().expect("the plan's page");
-    assert!(
-        crate::test_support::first_descendant_of_type::<query_plan::QueryPlanView>(&page).is_some(),
-        "the plan is not on show"
-    );
+    assert!(page.is::<query_plan::QueryPlanView>(), "the plan is not on show");
     assert!(!results.details_toggle.is_visible());
     assert!(!results.view_button.is_visible());
 }

@@ -89,7 +89,7 @@ impl QueryPlanView {
         match &answer.plan {
             Some(plan) => view.show_tree(plan),
             None => {
-                imp.stack.remove(&*imp.split_view);
+                imp.stack.set_visible_child(&*imp.raw_page);
                 for only_with_tree in [
                     imp.switcher.upcast_ref::<gtk::Widget>(),
                     imp.metric_picker.upcast_ref(),
@@ -336,7 +336,9 @@ mod tests {
     use tablepro_core::plan::{ExplainPlanFormat, parse};
 
     use super::*;
-    use crate::test_support::{OwnedWindow, drain_main_context, first_descendant_of_type, wait_until};
+    use crate::test_support::{
+        OwnedWindow, after_next_frame, drain_main_context, first_descendant_of_type, wait_until,
+    };
 
     const SORTED_JOIN: &str = r#"[{"Plan": {
         "Node Type": "Sort", "Total Cost": 100.0, "Plan Rows": 20, "Sort Key": ["o.id"],
@@ -571,7 +573,7 @@ mod tests {
 
         window.set_child(None::<&gtk::Widget>);
         drop(view);
-        drain_main_context();
+        after_next_frame(&*window);
 
         assert_eq!(text.buffer().char_count(), 0);
     }
