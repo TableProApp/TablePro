@@ -504896,6 +504896,48 @@
         }
       }
     },
+    "This row holds binary entries the grid shows as Base64, so adding it would store that text. Copy the key with a command in the query editor." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette ligne contient des entrées binaires que la grille affiche en Base64 : l’ajouter stockerait ce texte. Copiez la clé avec une commande dans l’éditeur de requêtes."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 행에는 그리드가 Base64로 표시하는 바이너리 항목이 있어 추가하면 그 텍스트가 저장됩니다. 쿼리 편집기에서 명령으로 키를 복사하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu satır, tablonun Base64 olarak gösterdiği ikili öğeler içeriyor, bu nedenle eklemek o metni saklar. Anahtarı sorgu düzenleyicide bir komutla kopyalayın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dòng này chứa các phần tử nhị phân mà lưới hiển thị dạng Base64, nên nếu thêm sẽ lưu chính đoạn chữ đó. Hãy sao chép khóa bằng lệnh trong trình soạn truy vấn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此行包含网格以 Base64 显示的二进制条目，因此添加它会存储该文本。请在查询编辑器中使用命令复制该键。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此列包含網格以 Base64 顯示的二進位項目，因此新增它會儲存該文字。請在查詢編輯器中使用指令複製該鍵。"
+          }
+        }
+      }
+    },
     "This row holds only the part of a value the grid shows, so adding it would store that part. Add the key with a command in the query editor." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,

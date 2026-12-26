@@ -46,6 +46,33 @@ struct MongoDBQueryBuilderTests {
         #expect(!sensitive.contains(#""options": "i""#))
     }
 
+    @Test("An integer past 2^53 is sent as a 64-bit integer, since the shell reads a bare number as a double", arguments: [
+        ("=", "987654321098765432", #"{"n": {"$numberLong": "987654321098765432"}}"#),
+        ("=", "-9007199254740993", #"{"n": {"$numberLong": "-9007199254740993"}}"#),
+        ("=", "9007199254740992", #"{"n": 9007199254740992}"#),
+        (">=", "987654321098765432", #"{"n": {"$gte": {"$numberLong": "987654321098765432"}}}"#),
+        ("IN", "7, 987654321098765432", #"{"n": {"$in": [7, {"$numberLong": "987654321098765432"}]}}"#),
+        ("BETWEEN", "1,987654321098765432", #"{"n": {"$gte": 1, "$lte": {"$numberLong": "987654321098765432"}}}"#)
+    ])
+    func largeIntegersStayExact(op: String, value: String, expected: String) {
+        for column in ["n", "_id"] {
+            let builder = MongoDBQueryBuilder(columnKinds: [column: .int64])
+            #expect(filter(op, value, column: column, builder: builder)
+                == expected.replacingOccurrences(of: #""n""#, with: "\"\(column)\""))
+        }
+    }
+
+    @Test("A large whole number on a double field stays a double, whose shown digits are not its exact value")
+    func largeDoublesStayDoubles() {
+        let builder = MongoDBQueryBuilder(columnKinds: ["n": .double])
+        #expect(filter("=", "987654321098765400", column: "n", builder: builder)
+            == #"{"n": {"$numberDouble": "987654321098765400"}}"#)
+        #expect(filter("=", "4.2", column: "n", builder: builder) == #"{"n": 4.2}"#)
+        // No double shows these digits, so they name an integer in a field that holds both.
+        #expect(filter("=", "9007199254740993", column: "n", builder: builder)
+            == #"{"n": {"$numberLong": "9007199254740993"}}"#)
+    }
+
     @Test("A condition on one array element matches by $regex alone, since $expr reads only the top-level document")
     func elementScopedPatternHasNoExpression() {
         let scoped = filter("CONTAINS", "x", column: "tags.name", elementScope: "tags")
