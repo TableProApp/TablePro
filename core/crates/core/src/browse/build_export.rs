@@ -3,9 +3,7 @@ use crate::filter::build_filter;
 use crate::meta::RowIdentity;
 use crate::statement::{Statement, StatementBuilder};
 
-use super::select_parts::{
-    identity_components, identity_order, projection_list, user_order, where_clause, with_tiebreak,
-};
+use super::select_parts::{identity_components, identity_order, projection_list, sorted_order, where_clause};
 use super::{BrowseSqlError, ExportRequest};
 
 /// Every row the grid's filter and sort select, for an export.
@@ -39,19 +37,20 @@ fn export_with(
     }
     let projection = projection_list(dialect, request.columns)?;
     let components = identity_components(request.identity, request.columns)?;
-    let user = user_order(dialect, request.table, request.columns, request.sort)?;
     let sorts_the_table = dialect.key_order_sorts_the_table()
         || matches!(request.identity, RowIdentity::EngineRowId(id) if id.is_heap_address());
     // An engine that pages on the server reads in its own order, which is
     // already the same for two exports of an unchanged table.
-    let order = match (dialect.table_paging(), user.is_empty() && sorts_the_table) {
-        (TablePaging::ServerState, _) if !user.is_empty() => return Err(BrowseSqlError::SortUnsupported),
+    let order = match (dialect.table_paging(), request.sort.is_empty() && sorts_the_table) {
+        (TablePaging::ServerState, _) if !request.sort.is_empty() => return Err(BrowseSqlError::SortUnsupported),
         (TablePaging::ServerState, _) | (TablePaging::InStatement, true) => Vec::new(),
-        (TablePaging::InStatement, false) => with_tiebreak(
-            user,
-            &identity_order(dialect, request.table, &components)?,
+        (TablePaging::InStatement, false) => sorted_order(
+            dialect,
+            request.table,
+            request.columns,
             request.sort,
-        ),
+            &identity_order(dialect, request.table, &components)?,
+        )?,
     };
 
     let mut conditions = Vec::new();
