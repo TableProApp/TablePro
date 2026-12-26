@@ -255,14 +255,14 @@ public sealed class TeamEncryptionModel
     public Task<bool> PauseAsync() => PerformAsync(TeamEncryptionWork.Pausing, (calls, owner) =>
         calls.PauseTeamConversionAsync(owner, View.TeamId));
 
-    public Task<bool> ResumeAsync() => PerformAsync(TeamEncryptionWork.Resuming, (calls, owner) =>
-        calls.ResumeTeamConversionAsync(owner, View.TeamId));
+    public Task<bool> ResumeAsync() => PerformAsync(TeamEncryptionWork.Resuming, async (calls, owner) =>
+        Conversion = await calls.ResumeTeamConversionAsync(owner, View.TeamId).ConfigureAwait(true));
 
     public Task<bool> DecideAsync(IReadOnlyList<TeamItemDecision> decisions)
     {
         ArgumentNullException.ThrowIfNull(decisions);
-        return PerformAsync(TeamEncryptionWork.Deciding, (calls, owner) =>
-            calls.DecideTeamItemsAsync(owner, View.TeamId, decisions));
+        return PerformAsync(TeamEncryptionWork.Deciding, async (calls, owner) =>
+            Conversion = await calls.DecideTeamItemsAsync(owner, View.TeamId, decisions).ConfigureAwait(true));
     }
 
     public Task<bool> SendAgainAsync(IReadOnlyList<TeamItemRef> items)

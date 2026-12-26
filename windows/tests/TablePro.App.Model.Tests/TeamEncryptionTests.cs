@@ -230,6 +230,21 @@ public sealed class TeamEncryptionTests
     }
 
     [Fact]
+    public async Task AnAnswerTheCoreTookIsNotAskedAgainWhenTheNextReadFails()
+    {
+        _calls.Conversion = new TeamConversion(TeamConversionPhase.WaitingForDecisions, 0, 1, [Item("Q-1")]);
+        _calls.NextConversion = new TeamConversion(TeamConversionPhase.Converting, 0, 1, []);
+        var model = Model(View(TeamEncryptionState.Sealing));
+        await model.LoadAsync();
+        _calls.Fails["conversion"] = SyncErrors.Of("sync.network");
+
+        Assert.True(await model.DecideAsync([new TeamItemDecision("library_query", "Q-1", "d1", true)]));
+
+        Assert.Contains($"decide {Team} library_query/Q-1/d1/True", _calls.Calls);
+        Assert.Equal(TeamEncryptionLine.Converting, model.Row?.Line);
+    }
+
+    [Fact]
     public async Task AChoiceMadeUnderOneAccountNeverReachesAnother()
     {
         _calls.Conversion = new TeamConversion(TeamConversionPhase.WaitingForDecisions, 0, 1, [Item("Q-1")]);

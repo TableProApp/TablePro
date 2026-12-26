@@ -230,6 +230,7 @@ internal static class TeamEncryptionDialogs
         dialog.DefaultButton = ContentDialogButton.Close;
         using var guard = new KeyDialogs.SessionGuard(workbench, dialog);
         var asked = false;
+        var answering = false;
 
         void ShowButtons()
         {
@@ -263,8 +264,14 @@ internal static class TeamEncryptionDialogs
         void OnChanged(object? sender, EventArgs e)
         {
             var changed = decisions.Follow(model.Conversion?.Undecided ?? []);
-            if (decisions.Shown.Count == 0 && model.Work is null)
+            if (decisions.Shown.Count == 0)
             {
+                // The click that answered the last one closes the dialog itself.
+                if (answering)
+                {
+                    return;
+                }
+
                 dialog.Hide();
             }
             else if (changed)
@@ -283,6 +290,7 @@ internal static class TeamEncryptionDialogs
             try
             {
                 asked = true;
+                answering = true;
                 var applied = await model.DecideAsync(decisions.Decisions).ConfigureAwait(true);
                 args.Cancel = !applied || decisions.Shown.Count > 0;
                 if (args.Cancel)
@@ -292,6 +300,7 @@ internal static class TeamEncryptionDialogs
             }
             finally
             {
+                answering = false;
                 deferral.Complete();
             }
         };
