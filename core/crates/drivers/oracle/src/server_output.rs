@@ -5,7 +5,7 @@ use crate::errors::{ends_connection, map_error};
 use crate::session::{Events, Session};
 use crate::statement_role::CompiledUnit;
 
-const ENABLE_SQL: &str = "BEGIN sys.DBMS_OUTPUT.ENABLE(NULL); END;";
+pub(crate) const ENABLE_SQL: &str = "BEGIN sys.DBMS_OUTPUT.ENABLE(NULL); END;";
 
 const TRANSACTION: &str = "sys.DBMS_TRANSACTION.LOCAL_TRANSACTION_ID";
 

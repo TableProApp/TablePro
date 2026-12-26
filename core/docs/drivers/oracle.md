@@ -28,7 +28,7 @@ Oracle's own encryption, which a server can require in `sqlnet.ora` with no cert
 - **A server with `SQLNET.ALLOW_WEAK_CRYPTO_CLIENTS=FALSE` refuses the login with ORA-12269.** It wants the newer exchange of Oracle's 2021 security patch, which the driver doesn't speak. TLS works there.
 - **It doesn't prove who the server is.** The keys come from a Diffie-Hellman exchange nobody signs, so it stops someone who listens, not someone in between. Only TLS with `VerifyFull` does both.
 - A packet gets longer when it is sealed, so a full one goes out as two.
-- The checksums of each direction follow a stream of masks, which starts again at a reset marker. A packet that fails its check ends the connection.
+- The checksums of each direction follow a stream of masks, which starts again at a reset marker. A packet that fails its check ends the connection, and so does one that came unsealed, other than a marker, a control packet or one with no data.
 - A server takes the login in one packet (23ai) only in the clear, so the relay hides that offer from the library once it has negotiated.
 
 ## Connections
@@ -122,6 +122,27 @@ External tables, tables of objects and tables with a nested table are skipped to
 - **No identity columns.** A new table with one is refused before anything is sent, and the editor's `ctab` snippet has one.
 - **Stop from the sessions list** ends a session. `ALTER SYSTEM CANCEL SQL` came with 18.
 - **Checksums** are SHA-1 and MD5 only.
+
+## Debugging PL/SQL
+
+Behind the cargo feature `debugger`, off by default. `OracleConnection` is the `RoutineDebugger`, and `src/debugger/` holds two engines. Each session opens two connections of its own.
+
+| | `DBMS_DEBUG_JDWP` | `DBMS_DEBUG` |
+|---|---|---|
+| How | The server connects back to a listener here (`CONNECT_TCP`). The second connection reads sources and line maps | The second connection attaches to the target and drives it |
+| Needs | An address the server can reach, and from 12.1 on the `jdwp` privilege on that host (else ORA-24247) | Only the database connection, so it works through a tunnel |
+| A stop while the routine runs | Closes the socket, which ends it with ORA-30687. A call that never returns to PL/SQL is killed | Kills the session, which takes `ALTER SYSTEM` |
+
+- Automatic tries JDWP and falls back to `DBMS_DEBUG`, except on a missing privilege, which both need, and on an error nobody recognizes.
+- The listener takes only the addresses the database host resolves to, and this computer's own behind SSH. The first peer that sends the JDWP greeting is kept.
+- A routine that ends is committed. One that raises, or is stopped, is rolled back.
+- A stop answers within 3 seconds: `Ended` only when the server answered for the routine's own call, else `Unconfirmed` with the session's number and the statement that ends it.
+- After ORA-30687 the server keeps the session's transaction and locks until its client goes, so a JDWP stop closes the target's connection. The server then took 1 to 4 seconds to free them.
+- A wait of the `DBMS_DEBUG` supervisor lasts 1 second, so that a stop is seen between two. A question to a paused target gets 10: 11.2 took over 2 now and then, and a late answer leaves the two out of step.
+- JDWP bytes come from whoever connects, so every length and count is checked against what was sent. Every loop over the server's answers has a limit.
+- `DBMS_DEBUG` tells no variable's name, so `declaration_scan` reads the declarations a line sees from the source.
+- A plan compiles a package's body alone, so the specification's own variables show only once it is compiled for debugging too.
+- The driver writes no variable, as in the Mac app.
 
 ## Values
 

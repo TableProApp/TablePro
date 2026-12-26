@@ -7,6 +7,8 @@ mod catalog;
 mod column_type;
 mod connection;
 mod ddl;
+#[cfg(feature = "debugger")]
+mod debugger;
 mod decode;
 mod describe;
 mod dialect;

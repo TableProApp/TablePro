@@ -1464,7 +1464,7 @@
     <value>This connection opens DuckDB on a server or in MotherDuck, which TablePro for Windows can't do yet. Open it in TablePro on a Mac.</value>
   </data>
   <data name="Error_config_oracle_network_encryption" xml:space="preserve">
-    <value>This connection requires Oracle network encryption, and the server doesn't offer it. Set Network encryption to Accepted, or turn SSL/TLS on.</value>
+    <value>This connection requires Oracle network encryption, and the server doesn't offer it. Turn SSL/TLS on, or set Network encryption to Accepted to connect without encryption.</value>
   </data>
   <data name="Error_config_empty_host" xml:space="preserve">
     <value>Enter a host.</value>
@@ -9067,6 +9067,15 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_team_library_id_case_collision" xml:space="preserve">
     <value>Two Team Library items have names that differ only in case. Rename one on another device.</value>
+  </data>
+  <data name="Error_sync_team_library_encryption_off" xml:space="preserve">
+    <value>Turn on encryption for this team before you share anything with it.</value>
+  </data>
+  <data name="Error_sync_team_library_no_team_key" xml:space="preserve">
+    <value>This team has no keys yet. Its owner creates them under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="Error_sync_team_library_sealing_undone" xml:space="preserve">
+    <value>The server says this team is no longer encrypted, so TablePro sends it nothing.</value>
   </data>
   <data name="Error_keys_suite" xml:space="preserve">
     <value>Your keys use a format this version can't read. Update TablePro.</value>

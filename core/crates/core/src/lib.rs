@@ -25,6 +25,7 @@ mod connection_warning;
 mod copy_in;
 pub mod credentials;
 pub mod ddl;
+pub mod debug;
 pub mod diagram;
 pub mod dialect;
 pub mod dml;

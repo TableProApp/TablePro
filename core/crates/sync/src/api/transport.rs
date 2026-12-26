@@ -273,13 +273,15 @@ pub enum RejectedCode {
     RotationDue,
     QuotaExceeded,
     // 0114: a personal data kind that is not a sealed body, a delete of one, or a push without
-    // `TablePro-Sealed-Records`.
+    // `TablePro-Sealed-Records`. 0152: the same of a team item once the team's library is encrypted.
     SealedRequired,
+    // 0152: a sealed item, or the marker, in a team whose library is not encrypted.
+    LibraryNotSealed,
     // A code a newer server sends that this build does not know.
     Other(String),
 }
 
-const REJECTED: [(RejectedCode, &str); 23] = [
+const REJECTED: [(RejectedCode, &str); 24] = [
     (RejectedCode::BadKind, "bad_kind"),
     (RejectedCode::BadRecordId, "bad_record_id"),
     (RejectedCode::BadValue, "bad_value"),
@@ -303,6 +305,7 @@ const REJECTED: [(RejectedCode, &str); 23] = [
     (RejectedCode::RotationDue, "rotation_due"),
     (RejectedCode::QuotaExceeded, "quota_exceeded"),
     (RejectedCode::SealedRequired, "sealed_required"),
+    (RejectedCode::LibraryNotSealed, "library_not_sealed"),
 ];
 
 impl RejectedCode {

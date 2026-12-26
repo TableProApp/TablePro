@@ -205,6 +205,7 @@ async fn a_pull_keeps_each_record_s_field_text_as_the_server_sent_it() {
     assert_eq!(sent.target, "/v2/sync/scopes/personal/changes?cursor=c1&limit=100");
     assert_eq!(sent.header("authorization"), Some("Bearer access-1"));
     assert_eq!(sent.header("tablepro-sealed-records"), Some("1"));
+    assert_eq!(sent.header("tablepro-sealed-library"), Some("1"));
     assert_eq!(claims["htm"], "GET");
     assert_eq!(claims["htu"], format!("{api}/sync/scopes/personal/changes"));
     assert_eq!(claims["ath"], b64::encode(&Sha256::digest(TOKEN.as_bytes())));
@@ -240,6 +241,7 @@ async fn an_empty_page_is_caught_up_and_a_team_read_carries_no_proof() {
     assert_eq!(sent.target, format!("/v2/sync/scopes/{TEAM}/changes"));
     assert_eq!(sent.header("dpop"), None);
     assert_eq!(sent.header("tablepro-sealed-records"), Some("1"));
+    assert_eq!(sent.header("tablepro-sealed-library"), Some("1"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -288,6 +290,7 @@ async fn a_push_names_its_epoch_key_and_bases_and_reads_each_outcome_in_order() 
     let body: Value = serde_json::from_str(&sent.body).unwrap();
     assert_eq!(sent.method, "POST");
     assert_eq!(sent.header("tablepro-sealed-records"), Some("1"));
+    assert_eq!(sent.header("tablepro-sealed-library"), Some("1"));
     assert_eq!(
         sent.header("idempotency-key"),
         Some("6F1C2A9E-0B4D-4C8E-9A51-3D7E2B1F0C44")
@@ -614,6 +617,61 @@ async fn the_scopes_body_reads_with_its_etag_and_an_unchanged_one_answers_304() 
     assert_eq!(body.poll_interval_secs, 60);
     assert_eq!(second, ScopesAnswer::NotModified);
     assert_eq!(log.lock().unwrap()[1].header("if-none-match"), Some("\"e1\""));
+}
+
+// 0152, States: a team with no member is one the server does not say it of, and a state from a newer server never reads as
+// one that takes unsealed items.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_team_s_library_state_reads_and_one_this_build_does_not_know_reads_as_sealing() {
+    use crate::api::scopes::{LibraryInfo, LibraryState};
+    let (_, epoch_text) = epoch();
+    let members = [
+        "",
+        r#""library":{"state":"off","required_after":"2027-03-01T00:00:00Z"},"#,
+        r#""library":{"state":"sealing"},"#,
+        r#""library":{"state":"sealed"},"#,
+        r#""library":{"state":"archived"},"#,
+    ];
+    let scopes: Vec<String> = members
+        .iter()
+        .enumerate()
+        .map(|(index, library)| {
+            let id = crate::api::ids::typeid("team_", Uuid::from_u128(index as u128 + 1));
+            format!(
+                r#"{{"id":"{id}","type":"team","team":"{id}","role":"admin",{library}"horizon":9,"epochs":[],"writable":true,"policies":{{}},"quota":null,"rotation_due":false,"members":[],"stopped":[]}}"#
+            )
+        })
+        .collect();
+    let body = format!(
+        r#"{{"epoch":"{epoch_text}","scopes":[{}],"limits":{{"record_bytes":1048576,"body_bytes":4194304,"push_changes":500,"change_set_changes":10000,"page_records":500,"page_bytes":4194304,"json_depth":32,"team_key_holders":5000}},
+        "server_version":"0.3.0","capabilities":["sealed_library"],"idempotency_retention":86400,"poll_interval":60}}"#,
+        scopes.join(",")
+    );
+    let (api, _) = server(move |_, _| (200, "etag: \"e1\"\r\n".to_owned(), body.clone()));
+    let (transport, _) = transport(&api).await;
+
+    let ScopesAnswer::Body { body, .. } = transport.scopes(None, Proof::Dpop(key())).await.expect("a body") else {
+        panic!("no body");
+    };
+
+    assert!(body.lists("sealed_library"));
+    let state = |state, required_after: Option<&str>| {
+        Some(LibraryInfo {
+            state,
+            required_after: required_after.map(str::to_owned),
+        })
+    };
+    let read: Vec<_> = body.scopes.into_iter().map(|scope| scope.library).collect();
+    assert_eq!(
+        read,
+        [
+            None,
+            state(LibraryState::Off, Some("2027-03-01T00:00:00Z")),
+            state(LibraryState::Sealing, None),
+            state(LibraryState::Sealed, None),
+            state(LibraryState::Sealing, None),
+        ]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
