@@ -28,8 +28,8 @@ use crate::keys::{
 };
 use crate::padding;
 use crate::record::{
-    RecordBody, RecordIdKey, is_wire_id, open_record, record_aad, record_id_key, record_plaintext, record_subkey,
-    seal_record_plaintext,
+    RecordBody, RecordIdKey, RecordReader, RecordScope, is_wire_id, open_record, record_aad, record_id_key,
+    record_plaintext, record_subkey, seal_record_plaintext,
 };
 use crate::record_id::KeyRecordId;
 use crate::recovery::{RecoveryKey, blob_aad};
@@ -130,6 +130,85 @@ fn scope_of(value: &JsonValue) -> Scope {
         "history" => Scope::History(AccountId(owner)),
         _ => Scope::Team(TeamId(owner)),
     }
+}
+
+fn team_of(value: &JsonValue) -> TeamId {
+    match scope_of(value) {
+        Scope::Team(team) => team,
+        other => panic!("a team record names the scope {other:?}"),
+    }
+}
+
+// A sealed record's known answers, from its plaintext and nonce.
+fn sealed_record(
+    input: &mut In<'_>,
+    scope: RecordScope,
+    reader: RecordReader<'_>,
+    record_id: &str,
+) -> Result<Outputs, KeysError> {
+    let origin = input.origin();
+    let kind = input.str("kind");
+    let kv = input.version("kv");
+    let key = ScopeKey::from_bytes(input.hex32("key_hex"));
+    let plaintext = input.str("plaintext");
+    let nonce: [u8; 12] = input.hex("nonce_hex").try_into().expect("nonce");
+    let sealed = seal_record_plaintext(&key, &origin, scope, kind, record_id, kv, plaintext.as_bytes(), nonce)?;
+    let opened = open_record(&key, &origin, reader, kind, record_id, &sealed)?;
+    let body = opened.fields().map_or(RecordBody::Deleted, RecordBody::Fields);
+    assert_eq!(
+        record_plaintext(opened.id(), opened.rv(), body)?.as_str(),
+        plaintext,
+        "the opened record writes the plaintext sealed"
+    );
+    let mut info = Frame::new(Label::RecordKey);
+    info.origin(&origin)
+        .scope(scope.into())
+        .lp(kind.as_bytes())
+        .lp(record_id.as_bytes());
+    Ok(vec![
+        ("subkey_info_hex", h(&info.finish()?)),
+        ("subkey_hex", h(&*record_subkey(&key, &origin, scope, kind, record_id)?)),
+        ("aad_hex", h(&record_aad(&origin, scope, kind, record_id, kv)?)),
+        ("plaintext_len", n(plaintext.len() as u64)),
+        ("padded_len", n(padding::padded_len(plaintext.len())? as u64)),
+        ("ct_hex", h(&sealed.ct)),
+        (
+            "fields",
+            crate::json::parse(crate::body::sealed_json(&sealed).as_bytes())?,
+        ),
+    ])
+}
+
+fn opened_record(
+    input: &mut In<'_>,
+    scope: RecordScope,
+    reader: RecordReader<'_>,
+    record_id: &str,
+) -> Result<Outputs, KeysError> {
+    let origin = input.origin();
+    let kind = input.str("kind");
+    let key = ScopeKey::from_bytes(input.hex32("key_hex"));
+    let sealed = parse_sealed(input.value("fields").to_json().as_bytes())?;
+    if input.has("plaintext") {
+        let subkey = record_subkey(&key, &origin, scope, kind, record_id)?;
+        let aad = record_aad(&origin, scope, kind, record_id, sealed.kv)?;
+        let padded = crypto::aes_open(&subkey, &sealed.nonce, &aad, &sealed.ct).expect("the body opens");
+        assert_eq!(
+            padding::unpad(&padded).expect("the padding"),
+            input.str("plaintext").as_bytes(),
+            "the body holds the plaintext the case shows"
+        );
+    }
+    let opened = open_record(&key, &origin, reader, kind, record_id, &sealed)?;
+    let body = match opened.fields() {
+        Some(fields) => ("fields", fields.clone()),
+        None => ("deleted", b(true)),
+    };
+    Ok(vec![
+        ("id", s(opened.id())),
+        ("rv", n(u64::from(opened.rv().get()))),
+        body,
+    ])
 }
 
 fn sas_device(value: &JsonValue) -> SasDevice {
@@ -872,67 +951,43 @@ pub(super) fn run(op: &str, input: &JsonValue) -> Result<Outputs, KeysError> {
             ]
         }
         "record" => {
-            let origin = input.origin();
             let account = input.account("account");
-            let kind = input.str("kind");
-            let local_id = input.str("local_id");
-            let wire_id = input.str("wire_id");
-            let kv = input.version("kv");
-            let key = ScopeKey::from_bytes(input.hex32("key_hex"));
             let ids = RecordIdKey::from_bytes(input.hex32("nk_hex"));
-            let plaintext = input.str("plaintext");
-            let nonce: [u8; 12] = input.hex("nonce_hex").try_into().expect("nonce");
-            assert_eq!(ids.wire_id(kind, local_id)?, wire_id, "the wire id is the local id's");
-            let sealed = seal_record_plaintext(&key, &origin, account, kind, wire_id, kv, plaintext.as_bytes(), nonce)?;
-            let opened = open_record(&key, &origin, account, kind, wire_id, &ids, &sealed)?;
-            let body = opened.fields().map_or(RecordBody::Deleted, RecordBody::Fields);
+            let wire_id = input.str("wire_id");
             assert_eq!(
-                record_plaintext(opened.id(), opened.rv(), body)?.as_str(),
-                plaintext,
-                "the opened record writes the plaintext sealed"
+                ids.wire_id(input.str("kind"), input.str("local_id"))?,
+                wire_id,
+                "the wire id is the local id's"
             );
-            let mut info = Frame::new(Label::RecordKey);
-            info.origin(&origin)
-                .scope(Scope::Personal(account))
-                .lp(kind.as_bytes())
-                .lp(wire_id.as_bytes());
-            vec![
-                ("subkey_info_hex", h(&info.finish()?)),
-                ("subkey_hex", h(&*record_subkey(&key, &origin, account, kind, wire_id)?)),
-                ("aad_hex", h(&record_aad(&origin, account, kind, wire_id, kv)?)),
-                ("plaintext_len", n(plaintext.len() as u64)),
-                ("padded_len", n(padding::padded_len(plaintext.len())? as u64)),
-                ("ct_hex", h(&sealed.ct)),
-                (
-                    "fields",
-                    crate::json::parse(crate::body::sealed_json(&sealed).as_bytes())?,
-                ),
-            ]
+            let scope = RecordScope::Personal(account);
+            sealed_record(
+                &mut input,
+                scope,
+                RecordReader::Personal { account, ids: &ids },
+                wire_id,
+            )?
         }
         "open_record" => {
-            let origin = input.origin();
             let account = input.account("account");
-            let kind = input.str("kind");
-            let wire_id = input.str("wire_id");
-            let key = ScopeKey::from_bytes(input.hex32("key_hex"));
             let ids = RecordIdKey::from_bytes(input.hex32("nk_hex"));
-            let sealed = parse_sealed(input.value("fields").to_json().as_bytes())?;
-            if input.has("plaintext") {
-                let subkey = record_subkey(&key, &origin, account, kind, wire_id)?;
-                let aad = record_aad(&origin, account, kind, wire_id, sealed.kv)?;
-                let padded = crypto::aes_open(&subkey, &sealed.nonce, &aad, &sealed.ct).expect("the body opens");
-                assert_eq!(
-                    padding::unpad(&padded).expect("the padding"),
-                    input.str("plaintext").as_bytes(),
-                    "the body holds the plaintext the case shows"
-                );
-            }
-            let opened = open_record(&key, &origin, account, kind, wire_id, &ids, &sealed)?;
-            let body = match opened.fields() {
-                Some(fields) => ("fields", fields.clone()),
-                None => ("deleted", b(true)),
-            };
-            vec![("id", s(opened.id())), ("rv", n(u64::from(opened.rv().get()))), body]
+            let wire_id = input.str("wire_id");
+            let scope = RecordScope::Personal(account);
+            opened_record(
+                &mut input,
+                scope,
+                RecordReader::Personal { account, ids: &ids },
+                wire_id,
+            )?
+        }
+        "team_record" => {
+            let team = team_of(input.value("scope"));
+            let record_id = input.str("record_id");
+            sealed_record(&mut input, RecordScope::Team(team), RecordReader::Team(team), record_id)?
+        }
+        "open_team_record" => {
+            let team = team_of(input.value("scope"));
+            let record_id = input.str("record_id");
+            opened_record(&mut input, RecordScope::Team(team), RecordReader::Team(team), record_id)?
         }
         "trust_plaintext" => {
             let text = input.str("text");

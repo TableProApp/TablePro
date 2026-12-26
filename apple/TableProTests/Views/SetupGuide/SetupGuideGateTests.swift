@@ -94,13 +94,12 @@ struct SetupGuideGateTests {
         #expect(suite.defaults.bool(forKey: "com.TablePro.settings.setupGuideSeen"))
     }
 
-    @Test("An older build's welcome sheet flag still proves an earlier launch, and does not count as seen")
+    @Test("An older build's welcome sheet flag does not count as seen")
     func olderOnboardingFlag() throws {
         let suite = try EphemeralDefaults()
         suite.defaults.set(true, forKey: "com.TablePro.settings.hasCompletedOnboarding")
         let storage = AppSettingsStorage(userDefaults: suite.defaults)
 
-        #expect(storage.hasLaunchedBefore())
         #expect(!storage.hasSeenSetupGuide())
     }
 }

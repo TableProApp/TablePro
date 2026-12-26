@@ -18,7 +18,7 @@ use std::path::PathBuf;
 
 use crate::json::JsonValue;
 
-const FILES: [&str; 16] = [
+const FILES: [&str; 17] = [
     "encoding.json",
     "recovery.json",
     "certificates.json",
@@ -35,6 +35,7 @@ const FILES: [&str; 16] = [
     "flows.json",
     "limits.json",
     "records.json",
+    "team_records.json",
 ];
 
 fn dir() -> PathBuf {
@@ -73,6 +74,7 @@ fn generate() -> Vec<(&'static str, String)> {
         gen_flows::flows(&cache),
         gen_sealed::limits(&cache),
         gen_records::records(),
+        gen_records::team_records(),
     ];
     FILES
         .iter()

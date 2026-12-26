@@ -475,6 +475,13 @@ private final class PageRecordingDriver: DatabaseDriver, @unchecked Sendable {
         }
         let bound = parameters.map { values in values.map { ($0 as? TypedParameterValue)?.text ?? $0 as? String } }
         lock.withLock { recorded.append(SentRead(sql: query, parameters: bound)) }
+        // A count answered with the page's rows reads as a one-row table, which has no next page.
+        if query.hasPrefix("SELECT COUNT(") {
+            return QueryResult(
+                columns: ["count"], columnTypes: [.integer(rawType: nil)], rows: [[.text("100")]],
+                rowsAffected: 0, executionTime: 0, error: nil
+            )
+        }
         return QueryResult(
             columns: ["id", "name"],
             columnTypes: [.text(rawType: nil), .text(rawType: nil)],

@@ -25,7 +25,7 @@ enum AppModuleActivation {
 
     static func resetToDefaults(settings: AppModuleSettings = .shared) {
         for module in AppModule.allCases {
-            setEnabled(settings.defaultEnabled(module), for: module, settings: settings)
+            setEnabled(module.isOnByDefault, for: module, settings: settings)
         }
     }
 

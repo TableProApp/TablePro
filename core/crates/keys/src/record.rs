@@ -1,4 +1,5 @@
-// Personal records sealed whole under PK, and the keyed ids that name them on the wire (ADR 0114).
+// Records sealed whole under their scope's key (ADR 0114): a personal record under PK, named on the wire by a keyed
+// id, and a team record under TK, named by its record id.
 
 use std::fmt;
 
@@ -7,7 +8,7 @@ use zeroize::Zeroizing;
 use crate::KeysError;
 use crate::base32;
 use crate::crypto::{self, NONCE_LEN};
-use crate::encoding::{AccountId, Frame, Label, Origin, Scope, Version};
+use crate::encoding::{AccountId, Frame, Label, Origin, Scope, TeamId, Version};
 use crate::envelope::{Sealed, check_sealed_len};
 use crate::json::{self, JsonValue, Members, push_string};
 use crate::keys::ScopeKey;
@@ -70,6 +71,52 @@ pub fn is_wire_id(text: &str) -> bool {
     })
 }
 
+// The scopes whose records are sealed under this format; a history entry has one of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordScope {
+    Personal(AccountId),
+    Team(TeamId),
+}
+
+impl From<RecordScope> for Scope {
+    fn from(scope: RecordScope) -> Self {
+        match scope {
+            RecordScope::Personal(account) => Self::Personal(account),
+            RecordScope::Team(team) => Self::Team(team),
+        }
+    }
+}
+
+// The scope a reader opens a record in, with what its plaintext's `id` is checked against.
+#[derive(Debug, Clone, Copy)]
+pub enum RecordReader<'a> {
+    // The local id has to give the wire id under `ids`.
+    Personal { account: AccountId, ids: &'a RecordIdKey },
+    // The id is the record id itself.
+    Team(TeamId),
+}
+
+impl RecordReader<'_> {
+    fn scope(self) -> RecordScope {
+        match self {
+            Self::Personal { account, .. } => RecordScope::Personal(account),
+            Self::Team(team) => RecordScope::Team(team),
+        }
+    }
+
+    fn check_id(self, kind: &str, record_id: &str, id: &str) -> Result<(), KeysError> {
+        match self {
+            Self::Personal { ids, .. } if ids.wire_id(kind, id)? != record_id => Err(KeysError::Mismatch {
+                what: "a sealed record's id does not give its wire id",
+            }),
+            Self::Team(_) if id != record_id => Err(KeysError::Mismatch {
+                what: "a sealed record's id is not its record id",
+            }),
+            _ => Ok(()),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum RecordBody<'a> {
     Fields(&'a JsonValue),
@@ -85,8 +132,9 @@ impl fmt::Debug for RecordBody<'_> {
     }
 }
 
-pub fn record_plaintext(local_id: &str, rv: Version, body: RecordBody<'_>) -> Result<Zeroizing<String>, KeysError> {
-    check_record_id(local_id)?;
+// `id` is a personal record's local id, or a team record's record id.
+pub fn record_plaintext(id: &str, rv: Version, body: RecordBody<'_>) -> Result<Zeroizing<String>, KeysError> {
+    check_record_id(id)?;
     const HEAD: &str = "{\"v\":1,\"id\":";
     const RV: &str = ",\"rv\":";
     const FIELDS: &str = ",\"fields\":";
@@ -97,10 +145,10 @@ pub fn record_plaintext(local_id: &str, rv: Version, body: RecordBody<'_>) -> Re
         RecordBody::Deleted => DELETED.len(),
     };
     let rv = rv.get().to_string();
-    let len = HEAD.len() + json::string_len(local_id) + RV.len() + rv.len() + tail + 1;
+    let len = HEAD.len() + json::string_len(id) + RV.len() + rv.len() + tail + 1;
     let mut out = Zeroizing::new(String::with_capacity(len));
     out.push_str(HEAD);
-    push_string(&mut *out, local_id);
+    push_string(&mut *out, id);
     out.push_str(RV);
     out.push_str(&rv);
     match body {
@@ -114,53 +162,54 @@ pub fn record_plaintext(local_id: &str, rv: Version, body: RecordBody<'_>) -> Re
     Ok(out)
 }
 
+// `record_id` is the id on the wire: a personal record's wire id, or a team record's id as the server stores it.
 pub(crate) fn record_subkey(
     key: &ScopeKey,
     origin: &Origin,
-    account: AccountId,
+    scope: RecordScope,
     kind: &str,
-    wire_id: &str,
+    record_id: &str,
 ) -> Result<Zeroizing<[u8; 32]>, KeysError> {
     let mut info = Frame::new(Label::RecordKey);
     info.origin(origin)
-        .scope(Scope::Personal(account))
+        .scope(scope.into())
         .lp(kind.as_bytes())
-        .lp(wire_id.as_bytes());
+        .lp(record_id.as_bytes());
     crypto::hkdf32(key.expose(), &info.finish()?)
 }
 
 pub fn record_aad(
     origin: &Origin,
-    account: AccountId,
+    scope: RecordScope,
     kind: &str,
-    wire_id: &str,
+    record_id: &str,
     kv: Version,
 ) -> Result<Vec<u8>, KeysError> {
     let mut aad = Frame::new(Label::Record);
     aad.origin(origin)
-        .scope(Scope::Personal(account))
+        .scope(scope.into())
         .lp(kind.as_bytes())
-        .lp(wire_id.as_bytes())
+        .lp(record_id.as_bytes())
         .u32(kv.get());
     aad.finish()
 }
 
-// `key` is PK at `kv`; `plaintext` is what `record_plaintext` wrote.
+// `key` is the scope's key at `kv`, PK or TK; `plaintext` is what `record_plaintext` wrote.
 pub fn seal_record(
     key: &ScopeKey,
     origin: &Origin,
-    account: AccountId,
+    scope: RecordScope,
     kind: &str,
-    wire_id: &str,
+    record_id: &str,
     kv: Version,
     plaintext: &str,
 ) -> Result<Sealed, KeysError> {
     seal_record_plaintext(
         key,
         origin,
-        account,
+        scope,
         kind,
-        wire_id,
+        record_id,
         kv,
         plaintext.as_bytes(),
         crypto::random_array()?,
@@ -171,53 +220,49 @@ pub fn seal_record(
 pub(crate) fn seal_record_plaintext(
     key: &ScopeKey,
     origin: &Origin,
-    account: AccountId,
+    scope: RecordScope,
     kind: &str,
-    wire_id: &str,
+    record_id: &str,
     kv: Version,
     plaintext: &[u8],
     nonce: [u8; NONCE_LEN],
 ) -> Result<Sealed, KeysError> {
     let padded = padding::pad(plaintext)?;
-    let subkey = record_subkey(key, origin, account, kind, wire_id)?;
+    let subkey = record_subkey(key, origin, scope, kind, record_id)?;
     let ct = crypto::aes_seal(
         &subkey,
         &nonce,
-        &record_aad(origin, account, kind, wire_id, kv)?,
+        &record_aad(origin, scope, kind, record_id, kv)?,
         &padded,
     )?;
     Ok(Sealed { kv, nonce, ct })
 }
 
-// `key` is PK at `sealed.kv`. The subkey and the AAD stop a body moved to another record; the `id` check stops a
-// body sealed for one local id served under another's wire id.
+// `key` is the scope's key at `sealed.kv`. The subkey and the AAD stop a body moved to another record; the `id` check
+// stops a body sealed for one record served as another.
 pub fn open_record(
     key: &ScopeKey,
     origin: &Origin,
-    account: AccountId,
+    reader: RecordReader<'_>,
     kind: &str,
-    wire_id: &str,
-    ids: &RecordIdKey,
+    record_id: &str,
     sealed: &Sealed,
 ) -> Result<RecordPlaintext, KeysError> {
     check_sealed_len(&sealed.ct)?;
-    let subkey = record_subkey(key, origin, account, kind, wire_id)?;
+    let scope = reader.scope();
+    let subkey = record_subkey(key, origin, scope, kind, record_id)?;
     let padded = crypto::aes_open(
         &subkey,
         &sealed.nonce,
-        &record_aad(origin, account, kind, wire_id, sealed.kv)?,
+        &record_aad(origin, scope, kind, record_id, sealed.kv)?,
         &sealed.ct,
     )?;
     let plaintext = parse_record_plaintext(padding::unpad(&padded)?)?;
-    if ids.wire_id(kind, plaintext.id())? != wire_id {
-        return Err(KeysError::Mismatch {
-            what: "a sealed record's id does not give its wire id",
-        });
-    }
+    reader.check_id(kind, record_id, plaintext.id())?;
     Ok(plaintext)
 }
 
-// `{"v": 1, "id": <local id>, "rv": <rv>}` with `"fields": <object>` or `"deleted": true`, after the padding is
+// `{"v": 1, "id": <id>, "rv": <rv>}` with `"fields": <object>` or `"deleted": true`, after the padding is
 // removed. A member this reader does not know is taken, so a later writer can add one.
 pub fn parse_record_plaintext(plaintext: &[u8]) -> Result<RecordPlaintext, KeysError> {
     let mut value = Zeroizing::new(json::parse(plaintext)?);
@@ -280,11 +325,11 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        RecordBody, RecordIdKey, is_wire_id, open_record, parse_record_plaintext, record_id_key, record_plaintext,
-        seal_record,
+        RecordBody, RecordIdKey, RecordReader, RecordScope, is_wire_id, open_record, parse_record_plaintext,
+        record_id_key, record_plaintext, seal_record,
     };
     use crate::KeysError;
-    use crate::encoding::{AccountId, Origin, Version};
+    use crate::encoding::{AccountId, Origin, TeamId, Version};
     use crate::envelope::Sealed;
     use crate::json::parse;
     use crate::keys::ScopeKey;
@@ -301,6 +346,10 @@ mod tests {
 
     fn v(value: u32) -> Version {
         Version::new(value).unwrap()
+    }
+
+    fn reader(account: AccountId, ids: &RecordIdKey) -> RecordReader<'_> {
+        RecordReader::Personal { account, ids }
     }
 
     struct Fixture {
@@ -324,7 +373,7 @@ mod tests {
         seal_record(
             &fixture.pk,
             &origin(),
-            account(),
+            RecordScope::Personal(account()),
             "connection",
             &fixture.wire_id,
             v(3),
@@ -337,10 +386,9 @@ mod tests {
         open_record(
             &fixture.pk,
             &origin(),
-            account(),
+            reader(account(), &fixture.ids),
             "connection",
             &fixture.wire_id,
-            &fixture.ids,
             sealed,
         )
     }
@@ -399,7 +447,15 @@ mod tests {
         ];
         for (origin, account, kind, wire_id) in tries {
             assert_eq!(
-                open_record(&fixture.pk, origin, account, kind, wire_id, &fixture.ids, &sealed).unwrap_err(),
+                open_record(
+                    &fixture.pk,
+                    origin,
+                    reader(account, &fixture.ids),
+                    kind,
+                    wire_id,
+                    &sealed
+                )
+                .unwrap_err(),
                 KeysError::Open,
                 "{origin} {kind} {wire_id}"
             );
@@ -434,10 +490,9 @@ mod tests {
             open_record(
                 &fixture.pk,
                 &origin(),
-                account(),
+                reader(account(), &fixture.ids),
                 "connection",
                 &moved_to,
-                &fixture.ids,
                 &sealed
             )
             .unwrap_err(),
@@ -469,10 +524,9 @@ mod tests {
             open_record(
                 &fixture.pk,
                 &origin(),
-                account(),
+                reader(account(), &other_root),
                 "connection",
                 &fixture.wire_id,
-                &other_root,
                 &sealed
             )
             .unwrap_err()
@@ -480,6 +534,101 @@ mod tests {
             "keys.mismatch",
             "an id key under another root names the record otherwise"
         );
+    }
+
+    const TEAM_CONNECTION: &str = "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44";
+
+    fn team() -> TeamId {
+        TeamId(Uuid::from_u128(1))
+    }
+
+    fn seal_team(tk: &ScopeKey, record_id: &str, plaintext: &str) -> Sealed {
+        let scope = RecordScope::Team(team());
+        seal_record(tk, &origin(), scope, "library_connection", record_id, v(3), plaintext).unwrap()
+    }
+
+    fn open_team(tk: &ScopeKey, team: TeamId, kind: &str, record_id: &str, sealed: &Sealed) -> Result<(), KeysError> {
+        open_record(tk, &origin(), RecordReader::Team(team), kind, record_id, sealed).map(|_| ())
+    }
+
+    #[test]
+    fn a_team_record_and_its_deletion_round_trip_under_the_record_id() {
+        let tk = ScopeKey::generate().unwrap();
+        let fields = parse(br#"{"name":"orders","host":"db.internal"}"#).unwrap();
+        for body in [RecordBody::Fields(&fields), RecordBody::Deleted] {
+            let plaintext = record_plaintext(TEAM_CONNECTION, v(2), body).unwrap();
+            let sealed = seal_team(&tk, TEAM_CONNECTION, &plaintext);
+            let reader = RecordReader::Team(team());
+            let opened = open_record(&tk, &origin(), reader, "library_connection", TEAM_CONNECTION, &sealed).unwrap();
+            assert_eq!((opened.id(), opened.rv()), (TEAM_CONNECTION, v(2)));
+            match body {
+                RecordBody::Fields(fields) => assert!(opened.fields().unwrap().same_as(fields)),
+                RecordBody::Deleted => assert!(opened.is_deleted()),
+            }
+        }
+    }
+
+    #[test]
+    fn a_team_record_opens_only_for_its_team_kind_id_version_and_key() {
+        let tk = ScopeKey::generate().unwrap();
+        let id = TEAM_CONNECTION;
+        let kind = "library_connection";
+        let fields = parse(br#"{"name":"orders"}"#).unwrap();
+        let live = record_plaintext(id, v(1), RecordBody::Fields(&fields)).unwrap();
+        let deletion = record_plaintext(id, v(2), RecordBody::Deleted).unwrap();
+        for plaintext in [&live, &deletion] {
+            let sealed = seal_team(&tk, id, plaintext);
+            assert_eq!(open_team(&tk, team(), kind, id, &sealed), Ok(()));
+            let other_team = TeamId(Uuid::from_u128(2));
+            assert_eq!(open_team(&tk, other_team, kind, id, &sealed), Err(KeysError::Open));
+            assert_eq!(
+                open_team(&tk, team(), "library_query", id, &sealed),
+                Err(KeysError::Open)
+            );
+            let other_id = "0b9e4a27-5c1d-4f38-8e62-7a0d3c9b1e55";
+            assert_eq!(open_team(&tk, team(), kind, other_id, &sealed), Err(KeysError::Open));
+            let other_case = id.to_uppercase();
+            assert_eq!(open_team(&tk, team(), kind, &other_case, &sealed), Err(KeysError::Open));
+            let other_kv = Sealed {
+                kv: v(2),
+                ..sealed.clone()
+            };
+            assert_eq!(open_team(&tk, team(), kind, id, &other_kv), Err(KeysError::Open));
+            let other_key = ScopeKey::generate().unwrap();
+            assert_eq!(open_team(&other_key, team(), kind, id, &sealed), Err(KeysError::Open));
+        }
+    }
+
+    #[test]
+    fn a_team_plaintext_id_that_is_not_the_record_id_is_a_mismatch() {
+        let tk = ScopeKey::generate().unwrap();
+        for id in [CONNECTION, "0b9e4a27-5c1d-4f38-8e62-7a0d3c9b1e55"] {
+            let plaintext = record_plaintext(id, v(1), RecordBody::Deleted).unwrap();
+            let sealed = seal_team(&tk, TEAM_CONNECTION, &plaintext);
+            assert_eq!(
+                open_team(&tk, team(), "library_connection", TEAM_CONNECTION, &sealed),
+                Err(KeysError::Mismatch {
+                    what: "a sealed record's id is not its record id"
+                }),
+                "{id}"
+            );
+        }
+    }
+
+    // The account and the team share a UUID and a key here, so only the scope's type tells them apart.
+    #[test]
+    fn a_body_never_opens_across_a_personal_scope_and_a_team() {
+        let fixture = fixture();
+        let plaintext = record_plaintext(&fixture.wire_id, v(1), RecordBody::Deleted).unwrap();
+        let personal = seal(&fixture, &plaintext);
+        let open_as_team = open_team(&fixture.pk, team(), "connection", &fixture.wire_id, &personal);
+        assert_eq!(open_as_team, Err(KeysError::Open));
+
+        let plaintext = record_plaintext(CONNECTION, v(1), RecordBody::Deleted).unwrap();
+        let scope = RecordScope::Team(team());
+        let wire_id = &fixture.wire_id;
+        let team = seal_record(&fixture.pk, &origin(), scope, "connection", wire_id, v(3), &plaintext).unwrap();
+        assert_eq!(open(&fixture, &team).unwrap_err(), KeysError::Open);
     }
 
     #[test]
