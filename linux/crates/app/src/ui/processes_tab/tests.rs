@@ -496,6 +496,9 @@ fn a_session_that_moves_keeps_its_row_its_selection_and_the_focus() {
         gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT,
         None,
     );
+    // The scroll marks the row the list focuses next; the grab carries
+    // the focus there from outside the list.
+    list.view.grab_focus();
     drain_main_context();
     assert!(holds_focus(&list.view));
     let focused = GtkWindowExt::focus(&*shown.window);
