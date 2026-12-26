@@ -71,6 +71,7 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
     // The last pick, kept because a switch or a redraw on the way to opening it changes the highlighted rows.
     private var pickedTables: Set<DatabaseTreeTableRef> = []
     private var pickedRowCount = 0
+    private var pickedRoutine: DatabaseTreeRoutineRef?
     private var lastRedisClick: (nodeId: String, timestamp: TimeInterval)?
     private var openSelectionDepth = 0
     private var pendingOpenWork: DispatchWorkItem?
@@ -585,6 +586,9 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
         pickedTables = Set(DatabaseTreeSelection.tableRefs(of: nodes))
         // This list can select rows that are not tables, so one table beside a schema must not read as a pick.
         pickedRowCount = nodes.count
+        pickedRoutine = nodes.lazy.compactMap { node in
+            if case .routine(let ref) = node.kind { ref } else { nil }
+        }.first
         isModelSelectionAdoptionPending = false
         publishPick()
     }
@@ -593,7 +597,7 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
         guard let windowState else { return }
         publishedTables = pickedTables
         publishedSelectionDatabase = modelSelectionDatabase
-        windowState.pick(tables: pickedTables, rowCount: pickedRowCount)
+        windowState.pick(tables: pickedTables, rowCount: pickedRowCount, routine: pickedRoutine)
     }
 
     // False when the switch failed or was cancelled: the session is still on another database.

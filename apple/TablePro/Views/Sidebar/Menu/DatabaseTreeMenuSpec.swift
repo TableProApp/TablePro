@@ -317,6 +317,11 @@ internal enum DatabaseTreeMenuSpec {
             DatabaseTreeMenuSection(copies),
             DatabaseTreeMenuSection([.command(String(localized: "Show DDL"), .showObjectSource(ref.objectRef))])
         ]
+        if context.canRunRoutine {
+            sections.insert(
+                DatabaseTreeMenuSection([.command(String(localized: "Run Routine…"), .runRoutine(ref))]), at: 0
+            )
+        }
         if context.canDebugRoutine {
             sections.append(DatabaseTreeMenuSection([.command(String(localized: "Debug…"), .debugRoutine(ref))]))
         }

@@ -68,6 +68,7 @@ struct PersistedTab: Codable {
     var queryParameters: [QueryParameter]?
     // Run binds only while the panel shows, so a tab restored with it closed opened it on the first press instead.
     var isParameterPanelVisible: Bool = false
+    var unrepeatableCall: String?
     var sortColumns: [PersistedSortColumn]?
     // Nil in files written before this existed: decodes to .user when columns were saved, .unset when none were.
     var sortSource: SortSource?
@@ -105,6 +106,7 @@ struct PersistedTab: Codable {
         versionHistorySubject: VersionHistorySubject? = nil,
         queryParameters: [QueryParameter]? = nil,
         isParameterPanelVisible: Bool = false,
+        unrepeatableCall: String? = nil,
         sortColumns: [PersistedSortColumn]? = nil,
         sortSource: SortSource? = nil,
         restoredPage: Int? = nil,
@@ -136,6 +138,7 @@ struct PersistedTab: Codable {
         self.versionHistorySubject = versionHistorySubject
         self.queryParameters = queryParameters
         self.isParameterPanelVisible = isParameterPanelVisible
+        self.unrepeatableCall = unrepeatableCall
         self.sortColumns = sortColumns
         self.sortSource = sortSource
         self.restoredPage = restoredPage
@@ -154,7 +157,7 @@ struct PersistedTab: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, title, automaticTitle, query, tabType, tableName, isView, objectTypeRawValue, databaseName, schemaName
         case sourceFileURL, sourceFileEncoding, erDiagramSchemaKey, objectRef, versionHistorySubject, queryParameters
-        case isParameterPanelVisible
+        case isParameterPanelVisible, unrepeatableCall
         case sortColumns, sortSource, restoredPage, restoredPageSize, cursorOffset, cursorLength
         case collapsedFoldRanges
         case columnWidths, columnContentWidths, wrapsText, windowGroupIndex
@@ -182,6 +185,7 @@ struct PersistedTab: Codable {
         versionHistorySubject = try container.decodeIfPresent(VersionHistorySubject.self, forKey: .versionHistorySubject)
         queryParameters = try container.decodeIfPresent([QueryParameter].self, forKey: .queryParameters)
         isParameterPanelVisible = try container.decodeIfPresent(Bool.self, forKey: .isParameterPanelVisible) ?? false
+        unrepeatableCall = try container.decodeIfPresent(String.self, forKey: .unrepeatableCall)
         sortColumns = try container.decodeIfPresent([PersistedSortColumn].self, forKey: .sortColumns)
         sortSource = try container.decodeIfPresent(SortSource.self, forKey: .sortSource)
         restoredPage = try container.decodeIfPresent(Int.self, forKey: .restoredPage)
@@ -765,6 +769,8 @@ struct TabQueryContent: Equatable {
     }
     var queryParameters: [QueryParameter] = []
     var isParameterPanelVisible: Bool = false
+    // A routine call that may change data, as Run Routine wrote it. Its rows are never read again on their own.
+    var unrepeatableCall: String?
     var sourceFileURL: URL?
     var savedFileContent: String?
     var savedFileStamp: FileStamp?
@@ -778,6 +784,7 @@ struct TabQueryContent: Equatable {
         query: String = "",
         queryParameters: [QueryParameter] = [],
         isParameterPanelVisible: Bool = false,
+        unrepeatableCall: String? = nil,
         sourceFileURL: URL? = nil,
         savedFileContent: String? = nil,
         savedFileStamp: FileStamp? = nil,
@@ -788,6 +795,7 @@ struct TabQueryContent: Equatable {
         self.queryStorage = QueryStorage(query)
         self.queryParameters = queryParameters
         self.isParameterPanelVisible = isParameterPanelVisible
+        self.unrepeatableCall = unrepeatableCall
         self.sourceFileURL = sourceFileURL
         self.savedFileContent = savedFileContent
         self.savedFileStamp = savedFileStamp
@@ -795,6 +803,15 @@ struct TabQueryContent: Equatable {
         self.diskChange = diskChange
         self.dismissedDiskChange = dismissedDiskChange
     }
+
+    // Once the person edits the call it is their statement, and goes the way any typed statement does.
+    func forbidsRepeating(_ sql: String) -> Bool {
+        guard let unrepeatableCall else { return false }
+        let terminators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ";"))
+        return sql.trimmingCharacters(in: terminators) == unrepeatableCall.trimmingCharacters(in: terminators)
+    }
+
+    var holdsUnrepeatableCall: Bool { forbidsRepeating(query) }
 
     var isFileDirty: Bool {
         guard sourceFileURL != nil, let saved = savedFileContent else { return false }
@@ -813,6 +830,7 @@ struct TabQueryContent: Equatable {
             && lhs.savedFileStamp == rhs.savedFileStamp
             && lhs.sourceFileEncoding == rhs.sourceFileEncoding
             && lhs.queryParameters == rhs.queryParameters
+            && lhs.unrepeatableCall == rhs.unrepeatableCall
             && (lhs.queryStorage === rhs.queryStorage || sameText(lhs.query, rhs.query))
             && sameText(lhs.savedFileContent, rhs.savedFileContent)
     }

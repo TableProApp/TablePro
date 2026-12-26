@@ -130,6 +130,7 @@ struct MenuValidationContext: Equatable {
     var canShowObjectDDL = false
     var canRefreshMaterializedView = false
     var canEditObjectComment = false
+    var canRunRoutine = false
     var canSetSequenceNextValue = false
     var canEditSequence = false
     var canCreateDatabase = false
@@ -320,6 +321,7 @@ extension MainSplitViewController: NSMenuItemValidation {
              #selector(copyObjectDDL(_:)),
              #selector(refreshMaterializedView(_:)),
              #selector(editObjectComment(_:)),
+             #selector(runRoutine(_:)),
              #selector(setSequenceNextValue(_:)),
              #selector(editSequence(_:)):
             return objectCommandIsEnabled(selector, context: context)
@@ -575,6 +577,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         #selector(duplicateCurrentDatabase(_:)),
         #selector(searchDatabase(_:)),
         #selector(editObjectComment(_:)),
+        #selector(runRoutine(_:)),
         #selector(setSequenceNextValue(_:)),
         #selector(editSequence(_:)),
         #selector(runMaintenanceOperation(_:)),
@@ -690,6 +693,8 @@ extension MainSplitViewController: NSMenuItemValidation {
             return context.canRefreshMaterializedView
         case #selector(editObjectComment(_:)):
             return context.canEditObjectComment
+        case #selector(runRoutine(_:)):
+            return context.canRunRoutine
         case #selector(setSequenceNextValue(_:)):
             return context.canSetSequenceNextValue
         case #selector(editSequence(_:)):
@@ -802,6 +807,7 @@ extension MainSplitViewController: NSMenuItemValidation {
             canShowObjectDDL: actions.canShowObjectDDL,
             canRefreshMaterializedView: actions.canRefreshMaterializedView,
             canEditObjectComment: actions.canEditObjectComment,
+            canRunRoutine: actions.canRunRoutine,
             canSetSequenceNextValue: actions.canSetSequenceNextValue,
             canEditSequence: actions.canEditSequence,
             canCreateDatabase: actions.canCreateDatabase,

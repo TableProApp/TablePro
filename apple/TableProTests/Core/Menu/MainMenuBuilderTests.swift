@@ -1375,6 +1375,19 @@ struct MainMenuValidationTests {
         #expect(enabled(#selector(MainSplitViewController.editObjectComment(_:)), context))
     }
 
+    @Test("Run Routine needs a routine the driver can call, and stays on for a read-only connection")
+    func runRoutineNeedsARoutine() {
+        var context = MenuValidationContext()
+        context.isConnected = true
+        #expect(!enabled(#selector(MainSplitViewController.runRoutine(_:)), context))
+        context.canRunRoutine = true
+        #expect(enabled(#selector(MainSplitViewController.runRoutine(_:)), context))
+        context.isReadOnly = true
+        #expect(enabled(#selector(MainSplitViewController.runRoutine(_:)), context))
+        context.isPresentingSheet = true
+        #expect(!enabled(#selector(MainSplitViewController.runRoutine(_:)), context))
+    }
+
     @Test("The sequence commands need the driver and a selected sequence, and New Sequence a template")
     func sequenceCommandsNeedSupport() {
         var context = MenuValidationContext()

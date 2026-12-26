@@ -65,12 +65,15 @@ internal final class WindowSidebarState: ObservableObject {
     // stays there; kept here because the list is rebuilt whenever the navigator changes.
     private(set) var isPicked = false
 
+    // The one routine selected in the object list, for the menu bar. Only the list can select one.
+    private(set) var pickedRoutine: DatabaseTreeRoutineRef?
+
     func selectTables(_ tables: Set<DatabaseTreeTableRef>) {
         select(tables: tables, rowCount: tables.count, isPicked: false)
     }
 
-    func pick(tables: Set<DatabaseTreeTableRef>, rowCount: Int) {
-        select(tables: tables, rowCount: rowCount, isPicked: true)
+    func pick(tables: Set<DatabaseTreeTableRef>, rowCount: Int, routine: DatabaseTreeRoutineRef? = nil) {
+        select(tables: tables, rowCount: rowCount, isPicked: true, routine: routine)
     }
 
     func deselect(_ stale: Set<DatabaseTreeTableRef>) {
@@ -78,8 +81,14 @@ internal final class WindowSidebarState: ObservableObject {
         select(tables: kept, rowCount: kept.count, isPicked: isPicked)
     }
 
-    private func select(tables: Set<DatabaseTreeTableRef>, rowCount: Int, isPicked: Bool) {
+    private func select(
+        tables: Set<DatabaseTreeTableRef>,
+        rowCount: Int,
+        isPicked: Bool,
+        routine: DatabaseTreeRoutineRef? = nil
+    ) {
         self.isPicked = isPicked
+        pickedRoutine = rowCount == 1 ? routine : nil
         selectedRowCount = rowCount
         guard selectedTables != tables else { return }
         selectedTables = tables

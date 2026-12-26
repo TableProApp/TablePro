@@ -244,6 +244,10 @@ extension MainSplitViewController {
         commandActions?.editObjectComment()
     }
 
+    @objc func runRoutine(_ sender: Any?) {
+        commandActions?.runRoutine()
+    }
+
     @objc func setSequenceNextValue(_ sender: Any?) {
         commandActions?.setSequenceNextValue()
     }

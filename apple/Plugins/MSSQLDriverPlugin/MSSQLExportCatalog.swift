@@ -109,6 +109,29 @@ nonisolated struct MSSQLExportCatalog: Sendable {
         )
     }
 
+    func routineCall(for routine: PluginRoutineInfo) async throws -> MSSQLRoutineCall {
+        let schema = effectiveSchema(routine.schema)
+        let rows = try await textRows(MSSQLObjectQueries.routineParameters(schema: schema, name: routine.name))
+        guard let first = rows.first else { throw PluginRoutineRunError.notFound(routine: routine.name) }
+        guard let form = MSSQLRoutineCall.Form(objectType: (first[safe: 0] ?? nil) ?? "") else {
+            throw PluginRoutineRunError.notCallable(routine: routine.name)
+        }
+        let parameters = rows.compactMap { row -> MSSQLRoutineCall.Parameter? in
+            guard let name = row[safe: 1] ?? nil, let typeName = row[safe: 3] ?? nil else { return nil }
+            return MSSQLRoutineCall.Parameter(
+                name: name,
+                isOutput: row[safe: 2] == "1",
+                typeName: typeName,
+                baseTypeName: (row[safe: 4] ?? nil) ?? typeName,
+                isTabular: row[safe: 5] == "1"
+            )
+        }
+        if let tabular = parameters.first(where: \.isTabular) {
+            throw PluginRoutineRunError.unsupportedParameter(name: tabular.name, typeName: tabular.typeName)
+        }
+        return MSSQLRoutineCall(schema: schema, name: routine.name, form: form, parameters: parameters)
+    }
+
     // SQL Server routines do not overload, so the signature only says whether a function is a CLR aggregate.
     func generateDropRoutineSQL(name: String, signature: String?, schema: String?, isFunction: Bool) -> String? {
         MSSQLDropStatements.routine(

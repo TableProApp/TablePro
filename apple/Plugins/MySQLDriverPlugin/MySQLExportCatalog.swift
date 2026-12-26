@@ -244,6 +244,31 @@ nonisolated struct MySQLExportCatalog: Sendable {
         return ddl
     }
 
+    // A listing without a signature came from a server that can't say what the routine takes.
+    func canCallRoutine(_ routine: PluginRoutineInfo) -> Bool {
+        flavor.hasMySQLObjectCatalogs && routine.argumentSignature != nil
+    }
+
+    func routineCall(for routine: PluginRoutineInfo) async throws -> MySQLRoutineCall {
+        let schema = effectiveSchema(routine.schema)
+        let isFunction = routine.kind == .function
+        let kind = isFunction ? "FUNCTION" : "PROCEDURE"
+        let result = try await run(MySQLObjectQueries.routineParameters(
+            schema: schema,
+            routine: routine.name,
+            exactSchema: await schemaNamesAreCaseSensitive()
+        ))
+        let parameters = result.rows.compactMap { row -> MySQLRoutineCall.Parameter? in
+            guard row[safe: 0]?.asText == routine.name, row[safe: 1]?.asText?.uppercased() == kind,
+                  let name = row[safe: 3]?.asText, let typeName = row[safe: 4]?.asText
+            else { return nil }
+            return MySQLRoutineCall.Parameter(name: name, mode: row[safe: 2]?.asText, typeName: typeName)
+        }
+        return MySQLRoutineCall(
+            schema: schema.nilIfEmpty, name: routine.name, isFunction: isFunction, parameters: parameters
+        )
+    }
+
     // Nil for a flavor without stored routines, which leaves the caller's own statement.
     func dropRoutineStatement(name: String, schema: String?, isFunction: Bool) -> String? {
         guard flavor.hasMySQLObjectCatalogs else { return nil }

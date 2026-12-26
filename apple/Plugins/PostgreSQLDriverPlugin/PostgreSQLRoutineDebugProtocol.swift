@@ -507,17 +507,22 @@ enum PostgreSQLRoutineDebugProtocol {
     // MARK: - Targets
 
     static func target(for routine: PluginRoutineInfo) -> PluginDebugTarget? {
-        guard routine.language?.lowercased() == "plpgsql",
-              let identity = routine.identity, UInt32(identity) != nil,
-              !triggerReturnTypes.contains(routine.returnType?.lowercased() ?? ""),
-              !signatureTakesPseudoType(routine.argumentSignature)
-        else { return nil }
+        guard routine.language?.lowercased() == "plpgsql", isCallable(routine), let identity = routine.identity else {
+            return nil
+        }
         return PluginDebugTarget(
             identity: identity,
             name: routine.name + (routine.argumentSignature ?? ""),
             schema: routine.schema,
             kindDisplayName: kindDisplayName(isProcedure: routine.kind == .procedure)
         )
+    }
+
+    // Read from the listing alone: a trigger function can't be called, and a bound value has no type a pseudo-type takes.
+    static func isCallable(_ routine: PluginRoutineInfo) -> Bool {
+        guard let identity = routine.identity, UInt32(identity) != nil else { return false }
+        return !triggerReturnTypes.contains(routine.returnType?.lowercased() ?? "")
+            && !signatureTakesPseudoType(routine.argumentSignature)
     }
 
     // The signature is pg_get_function_identity_arguments in parentheses: "(IN a integer, b anyelement)". A type is
@@ -595,56 +600,62 @@ enum PostgreSQLRoutineDebugProtocol {
         for argument in arguments {
             values[argument.parameterName] = argument.value
         }
-        var expressions: [String] = []
         var bound: [PluginCellValue] = []
+        let sql = try callStatement(for: routine) { index, castType in
+            let parameter = routine.parameters[index]
+            switch values[parameter.name] ?? (parameter.hasDefault ? .defaultValue : .null) {
+            case .text(let text):
+                bound.append(.text(text))
+                return "$\(bound.count)::\(castType)"
+            case .defaultValue:
+                return "(\(try defaultExpression(of: parameter, at: index, in: routine)))::\(castType)"
+            case .null:
+                bound.append(.null)
+                return "$\(bound.count)::\(castType)"
+            @unknown default:
+                bound.append(.null)
+                return "$\(bound.count)::\(castType)"
+            }
+        }
+        return PostgreSQLDebugCall(sql: sql, parameters: bound)
+    }
+
+    // `argument` writes the expression of each parameter that takes a value, cast to the type it is given.
+    static func callStatement(
+        for routine: PostgreSQLDebugRoutine,
+        argument: (_ index: Int, _ castType: String) throws -> String
+    ) throws -> String {
+        var expressions: [String] = []
         for (index, parameter) in routine.parameters.enumerated() {
             let castType = routine.argumentCastTypes.indices.contains(index)
                 ? routine.argumentCastTypes[index]
                 : parameter.typeName
-            var expression: String
             if parameter.mode == .output {
                 // CALL takes a placeholder for each OUT parameter; a function call takes none.
                 guard routine.isProcedure else { continue }
-                expression = "NULL::\(castType)"
+                expressions.append("NULL::\(castType)")
             } else {
-                switch values[parameter.name] ?? (parameter.hasDefault ? .defaultValue : .null) {
-                case .text(let text):
-                    bound.append(.text(text))
-                    expression = "$\(bound.count)::\(castType)"
-                case .defaultValue:
-                    expression = "(\(try defaultExpression(of: parameter, at: index, in: routine)))::\(castType)"
-                case .null:
-                    bound.append(.null)
-                    expression = "$\(bound.count)::\(castType)"
-                @unknown default:
-                    bound.append(.null)
-                    expression = "$\(bound.count)::\(castType)"
-                }
+                let expression = try argument(index, castType)
+                expressions.append(parameter.mode == .variadic ? "VARIADIC " + expression : expression)
             }
-            if parameter.mode == .variadic {
-                expression = "VARIADIC " + expression
-            }
-            expressions.append(expression)
         }
 
         let routineName = PostgreSQLObjectQueries.qualifiedName(schema: routine.schema, name: routine.name)
         let argumentList = expressions.joined(separator: ", ")
-        let sql: String
         if routine.isProcedure {
-            sql = "CALL \(routineName)(\(argumentList))"
-        } else if routine.returnsBareRecord {
-            // SELECT * FROM a function returning a bare record needs a column definition list.
-            sql = "SELECT \(routineName)(\(argumentList))"
-        } else {
-            sql = "SELECT * FROM \(routineName)(\(argumentList))"
+            return "CALL \(routineName)(\(argumentList))"
         }
-        return PostgreSQLDebugCall(sql: sql, parameters: bound)
+        if routine.returnsBareRecord {
+            // SELECT * FROM a function returning a bare record needs a column definition list.
+            return "SELECT \(routineName)(\(argumentList))"
+        }
+        return "SELECT * FROM \(routineName)(\(argumentList))"
     }
 
     // Never left out: overloads that differ only in defaulted parameters make f() ambiguous although the selected
     // oid is known. The routine's own default expression, cast to the exact type, names that overload and is
     // evaluated in the call just as an omitted argument's would be.
-    private static func defaultExpression(
+    static func defaultExpression(
         of parameter: PluginDebugParameter,
         at index: Int,
         in routine: PostgreSQLDebugRoutine

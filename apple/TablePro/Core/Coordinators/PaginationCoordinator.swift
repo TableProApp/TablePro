@@ -313,9 +313,9 @@ final class PaginationCoordinator: ObservableObject {
         // No number: only a query tab fetches all, and nothing counts a query's own rows.
         confirmLargeFetch(
             messageText: String(localized: "Fetch All Rows"),
-            informativeText: String(
-                localized: "This will fetch all remaining rows. Large result sets use significant memory. Continue?"
-            ),
+            informativeText: parent.repeatingMayChangeData(resultOf: tab)
+                ? String(localized: "This runs the statement again to read every row, and it may change data. Continue?")
+                : String(localized: "This will fetch all remaining rows. Large result sets use significant memory. Continue?"),
             confirmTitle: String(localized: "Fetch All")
         ) { [weak self] in
             guard let self else { return }

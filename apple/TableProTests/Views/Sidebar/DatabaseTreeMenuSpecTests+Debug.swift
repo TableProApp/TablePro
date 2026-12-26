@@ -41,6 +41,20 @@ extension DatabaseTreeMenuSpecTests {
         #expect(entry.title == String(localized: "Debug…"))
     }
 
+    @Test("A routine the driver can call leads with Run Routine…, with the debugger off or on", arguments: [false, true])
+    func runLeadsTheMenu(canDebug: Bool) throws {
+        let ref = debugRoutineRef
+        var runnable = context(clicked: .routine(ref))
+        runnable.canRunRoutine = true
+        runnable.canDebugRoutine = canDebug
+        let sections = DatabaseTreeMenuSpec.sections(for: runnable)
+
+        #expect(sections.count == (canDebug ? 4 : 3))
+        #expect(commands([sections[0]]) == [.runRoutine(ref)])
+        #expect(commands([sections[2]]) == [.showObjectSource(ref.objectRef)])
+        #expect(!commands(DatabaseTreeMenuSpec.sections(for: context(clicked: .routine(ref)))).contains(.runRoutine(ref)))
+    }
+
     @Test("A routine nothing can debug keeps its two sections")
     func noDebugWithoutATarget() {
         let ref = debugRoutineRef

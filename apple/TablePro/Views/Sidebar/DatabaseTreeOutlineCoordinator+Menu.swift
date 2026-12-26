@@ -133,10 +133,16 @@ extension DatabaseTreeOutlineCoordinator: NSMenuDelegate {
             offersBrowsedFolders: creation.offersBrowsedFolders,
             canShowAllTables: mainCoordinator?.allTablesListing() != nil,
             listsAttachedSchemas: listsAttachedSchemas,
+            canRunRoutine: canRun(clicked?.kind),
             canDebugRoutine: DatabaseTreeMenuContext.canDebugRoutine(clicked?.kind, modules: .shared) {
                 mainCoordinator?.routineDebugTarget(for: $0)
             }
         )
+    }
+
+    private func canRun(_ clicked: DatabaseTreeNode.Kind?) -> Bool {
+        guard case .routine(let ref) = clicked else { return false }
+        return mainCoordinator?.canRunRoutine(ref.routine) ?? false
     }
 
     private func tableFolderMenuOptions(

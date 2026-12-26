@@ -58,6 +58,7 @@ internal enum SidebarMenuCommand: Equatable {
     case refreshHierarchicalSchema(String)
     case copyText(String)
     case showObjectSource(DatabaseObjectRef)
+    case runRoutine(DatabaseTreeRoutineRef)
     case debugRoutine(DatabaseTreeRoutineRef)
     case dropUserType(DatabaseTreeUserTypeRef)
     case renameUserType(DatabaseTreeUserTypeRef)

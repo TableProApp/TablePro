@@ -588,6 +588,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 firstRow: result.firstRowTime
             ),
             isTruncated: result.isTruncated,
+            statusMessage: Self.resultSetsNotShownNote(result.resultSetsNotShown),
             columnMeta: result.columnMeta
         )
         answer.columnOrigins = result.columnOrigins
@@ -727,6 +728,12 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         return MySQLReadOnlyTransaction.failure(ofReplay: error, wasSent: wasSent, lost: lost)
     }
 
+    // Shared by the row path and the sink path, so the note's text lives once.
+    private static func resultSetsNotShownNote(_ notShown: Int) -> String? {
+        guard notShown > 0 else { return nil }
+        return String(format: String(localized: "Showing the first of %d result sets this call returned."), notShown + 1)
+    }
+
     private static func sinkedResult(_ result: MariaDBSinkedQueryResult, startedAt startTime: Date) -> PluginSinkedResult {
         PluginSinkedResult(
             columns: result.columns,
@@ -734,7 +741,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             rowsAffected: Int(result.affectedRows),
             timing: PluginQueryTiming(total: Date().timeIntervalSince(startTime), firstRow: result.firstRowTime),
             isTruncated: result.isTruncated,
-            statusMessage: nil,
+            statusMessage: Self.resultSetsNotShownNote(result.resultSetsNotShown),
             columnMeta: result.columnMeta,
             columnOrigins: result.columnOrigins
         )

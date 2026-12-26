@@ -203,6 +203,15 @@ struct MainContentView: View {
             SetSequenceValueSheet(target: target, connection: connection)
         case .editSequence(let target):
             EditSequenceSheet(target: target, connection: connection)
+        case .runRoutine(let target):
+            RunRoutineSheet(
+                model: RunRoutineModel(databaseType: connection.type) { [coordinator] in
+                    try await coordinator.routineCallForm(for: target)
+                },
+                routine: target.routine
+            ) { call in
+                coordinator.runRoutineAfterSheet(call, for: target)
+            }
         case .documentEditor(let request):
             DocumentEditorSheet(request: request, databaseType: connection.type)
         case .createUserType(let database, let schema):

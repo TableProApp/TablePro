@@ -86,6 +86,38 @@ nonisolated public enum MSSQLObjectQueries {
             """
     }
 
+    // One row per parameter in call order, or a single row of NULLs after the kind for a routine that takes none.
+    public static func routineParameters(schema: String, name: String) -> String {
+        """
+        SELECT
+            o.type,
+            p.name,
+            CONVERT(varchar(1), p.is_output) AS is_output,
+            CASE WHEN t.is_user_defined = 1
+                     THEN '[' + REPLACE(SCHEMA_NAME(t.schema_id), ']', ']]') + '].[' + REPLACE(t.name, ']', ']]') + ']'
+                 WHEN t.name IN ('nvarchar', 'nchar')
+                     THEN t.name + '(' + CASE WHEN p.max_length = -1 THEN 'max'
+                          ELSE CONVERT(varchar(11), p.max_length / 2) END + ')'
+                 WHEN t.name IN ('varchar', 'char', 'varbinary', 'binary')
+                     THEN t.name + '(' + CASE WHEN p.max_length = -1 THEN 'max'
+                          ELSE CONVERT(varchar(11), p.max_length) END + ')'
+                 WHEN t.name IN ('decimal', 'numeric')
+                     THEN t.name + '(' + CONVERT(varchar(11), p.precision) + ',' + CONVERT(varchar(11), p.scale) + ')'
+                 WHEN t.name IN ('datetime2', 'time', 'datetimeoffset')
+                     THEN t.name + '(' + CONVERT(varchar(11), p.scale) + ')'
+                 ELSE t.name END AS declared_type,
+            ISNULL(bt.name, t.name) AS base_type,
+            CASE WHEN t.is_table_type = 1 OR p.is_cursor_ref = 1 THEN 1 ELSE 0 END AS is_tabular
+        FROM sys.objects o
+        JOIN sys.schemas s ON s.schema_id = o.schema_id
+        LEFT JOIN sys.parameters p ON p.object_id = o.object_id AND p.parameter_id > 0
+        LEFT JOIN sys.types t ON t.user_type_id = p.user_type_id
+        LEFT JOIN sys.types bt ON bt.user_type_id = p.system_type_id AND bt.is_user_defined = 0
+        WHERE s.name = \(MSSQLStringLiteral.quoted(schema)) AND o.name = \(MSSQLStringLiteral.quoted(name))
+        ORDER BY p.parameter_id
+        """
+    }
+
     /// One object's stored source and kind, found by schema and name. Routines, triggers and views all
     /// keep their text in `sys.sql_modules`, and a table has a `sys.objects` row with no module, so the
     /// same row tells a view from a table and carries the view's text.
