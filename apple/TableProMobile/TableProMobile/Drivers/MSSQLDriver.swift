@@ -131,15 +131,16 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
             }
         }
 
-        let opened = try? await sessionDatabase()
+        let session = (try? await runQuery(MSSQLSchemaQueries.openedSession).rows.first) ?? []
+        let opened = session[safe: 0] ?? nil
+        sessionDatabaseName.withLock { $0 = opened }
         appDatabaseName.withLock { $0 = opened }
 
-        if let serverSchema = try? await runQuery(MSSQLSchemaQueries.currentSchema).rows.first?.first ?? nil,
-           !serverSchema.isEmpty {
+        if let serverSchema = session[safe: 1] ?? nil, !serverSchema.isEmpty {
             currentSchema = serverSchema
         }
 
-        if let version = try? await runQuery(MSSQLSchemaQueries.serverVersion).rows.first?.first ?? nil {
+        if let version = session[safe: 2] ?? nil {
             serverVersion = String(version.prefix(50))
         }
     }

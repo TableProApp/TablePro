@@ -114,6 +114,8 @@ static inline DBPROCESS *dbopen(LOGINREC *loginrec, const char *servername) {
 }
 extern RETCODE dbclose(DBPROCESS *dbproc);
 extern RETCODE dbuse(DBPROCESS *dbproc, const char *name);
+// The session's database, as the server last announced it. Read by dbuse() and by every request on the way.
+extern char *dbname(DBPROCESS *dbproc);
 
 extern RETCODE dbcmd(DBPROCESS *dbproc, const char *cmdstring);
 extern RETCODE dbsqlexec(DBPROCESS *dbproc);

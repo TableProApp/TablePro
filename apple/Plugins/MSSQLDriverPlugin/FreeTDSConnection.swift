@@ -498,6 +498,10 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         }
     }
 
+    // The host asks before every scoped statement, so a session already there is left alone: one round trip less. The
+    // server announces each change of the session's database, a rename included, and db-lib keeps the last one, which
+    // `apple/scripts/probes/check-mssql-round-trips.sh` compares with DB_NAME(). `USE` also resets the @@ROWCOUNT the
+    // user's next batch reads.
     func switchDatabase(_ database: String) async throws {
         let call = requestGate.enqueue()
         try await freetdsDispatchAsync(on: queue) { [self] in
@@ -506,6 +510,8 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
             }
             try self.requestGate.beginRequest(call)
             defer { self.requestGate.endRequest() }
+            // By bytes: two names Swift's String equates can be two databases.
+            guard strcmp(dbname(proc), database) != 0 else { return }
             guard dbuse(proc, MSSQLSchemaQueries.dbuseName(database)) != FAIL else {
                 if self.requestGate.isCancelled(call) { throw CancellationError() }
                 throw MSSQLCoreError.queryFailed("Cannot switch to database '\(database)'")

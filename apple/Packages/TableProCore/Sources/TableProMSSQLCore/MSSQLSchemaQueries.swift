@@ -309,6 +309,8 @@ public enum MSSQLSchemaQueries {
 
     public static let currentSchema = "SELECT SCHEMA_NAME()"
     public static let serverVersion = "SELECT @@VERSION"
+    // What a connect asks, in one round trip: each function above, and `MSSQLPrincipalQueries.currentDatabase`.
+    public static let openedSession = "SELECT DB_NAME(), SCHEMA_NAME(), @@VERSION"
     public static let beginTransaction = "BEGIN TRANSACTION"
     public static let commitTransaction = "COMMIT TRANSACTION"
     public static let rollbackTransaction = "ROLLBACK TRANSACTION"

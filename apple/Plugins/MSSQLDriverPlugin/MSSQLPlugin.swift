@@ -455,12 +455,11 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
         self.freeTDSConn = conn
 
-        if let result = try? await executeInternal("SELECT SCHEMA_NAME()"),
-           let serverSchema = result.rows.first?.first?.asText,
-           !serverSchema.isEmpty {
+        let answer = await readSessionAnswer()
+        if let serverSchema = answer[safe: 3]?.asText, !serverSchema.isEmpty {
             currentSchemaName = serverSchema
         } else {
-            Self.logger.warning("SELECT SCHEMA_NAME() returned no value; keeping \(self.currentSchemaName, privacy: .private(mask: .hash))")
+            Self.logger.warning("SCHEMA_NAME() returned no value; keeping \(self.currentSchemaName, privacy: .private(mask: .hash))")
         }
 
         let formSchema = config.additionalFields["mssqlSchema"]
@@ -468,19 +467,19 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             currentSchemaName = formSchema
         }
 
-        await readServerProduct()
+        recordServerProduct(answer)
     }
 
-    // A server that refuses SERVERPROPERTY still answers `@@VERSION`, which the version gates need.
-    private func readServerProduct() async {
-        let row: [PluginCellValue]
-        if let product = try? await executeInternal(MSSQLServerProduct.query).rows.first {
-            row = product
-        } else if let banner = try? await executeInternal("SELECT @@VERSION").rows.first {
-            row = banner
-        } else {
-            return
-        }
+    // The columns of `MSSQLServerProduct.query`. A server that refuses SERVERPROPERTY still answers `@@VERSION`, which
+    // the version gates need, and the schema.
+    private func readSessionAnswer() async -> [PluginCellValue] {
+        if let answer = try? await executeInternal(MSSQLServerProduct.query).rows.first { return answer }
+        let banner = try? await executeInternal(MSSQLSchemaQueries.serverVersion).rows.first?.first
+        let schema = try? await executeInternal(MSSQLSchemaQueries.currentSchema).rows.first?.first
+        return [banner ?? .null, .null, .null, schema ?? .null]
+    }
+
+    private func recordServerProduct(_ row: [PluginCellValue]) {
         guard let banner = row.first?.asText else { return }
         let reported = MSSQLServerBanner.displayText(from: banner)
         _serverVersion = reported
