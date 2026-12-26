@@ -40,7 +40,8 @@ use crate::api::ids::ScopeName;
 use crate::api::scopes::{Role, ScopePolicies, ScopesBody};
 use crate::api::state::{BaseRow, Row, RowRange, StateIdentity, Table};
 use crate::api::team_encryption::{
-    TeamAccess, TeamConversion, TeamEncryptionReadiness, TeamItemDecision, TeamNamedItem, TeamRestartPreview,
+    TeamAccess, TeamConversion, TeamEncryption, TeamEncryptionReadiness, TeamItemDecision, TeamNamedItem,
+    TeamRestartPreview,
 };
 use crate::api::team_library::{
     SignInGuard, TeamConnection, TeamFolder, TeamItem, TeamItemRef, TeamLibraryControl, TeamLibraryError,
@@ -456,7 +457,8 @@ impl TeamLibraryControl for ServiceSync {
         for (scope, role, policies) in scopes {
             let Some(team) = team_of(scope) else { continue };
             // The store keeps the items, which show again once this account opens them.
-            let items = if self.team_hidden(scope).await? {
+            let hidden = self.team_hidden(scope).await?;
+            let items = if hidden {
                 Vec::new()
             } else {
                 self.team_items(scope).await?
@@ -473,6 +475,12 @@ impl TeamLibraryControl for ServiceSync {
                 }
                 None => None,
             };
+            let waiting_items = match encryption {
+                Some(TeamEncryption::Sealing | TeamEncryption::Sealed) if !hidden => {
+                    self.waiting_items(scope, &items).await?
+                }
+                _ => 0,
+            };
             teams.push(TeamLibraryTeam {
                 team,
                 role,
@@ -481,6 +489,7 @@ impl TeamLibraryControl for ServiceSync {
                 encryption,
                 access,
                 unreadable_items: self.unreadable_items(team, role).await?,
+                waiting_items,
                 items: with_writers(items, &bases, &local.writers),
                 name: local.name,
             });

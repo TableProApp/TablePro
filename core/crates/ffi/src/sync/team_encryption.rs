@@ -164,14 +164,23 @@ pub enum TeamConversionPhaseTag {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum TeamUndecidedReasonTag {
-    // The server's copy is not the one this device last took.
+    // Its id differs from another item's only in case. Only Remove settles it, and the other item stays.
+    SameId,
+    // The owner refused it, or a value of it, on this computer. Keep decides for the team alone: it stays refused here.
+    NotApplied,
+    // As above, with the question still open; Keep leaves it open.
+    WaitingForApproval,
+    // The connection goes elsewhere than this computer's copy of it.
+    NewDestination,
+    // The server's copy is not the one this computer has.
     Changed,
     NotOnThisDevice,
     // This device knew the item and kept no copy of it.
     NoLocalCopy,
     // It looks encrypted and does not open.
     Unreadable,
-    // Refused once encrypted, as one too large. Only Remove settles it.
+    // Refused once encrypted, as one too large. Keep does nothing: Resume tries it again, and an edit of the item or Remove
+    // settles it. Only Remove settles a `secret_key`, which no device takes on pull and so none can edit.
     Refused { code: String },
 }
 
@@ -212,6 +221,8 @@ pub struct TeamUndecidedItemInfo {
     pub query: Option<String>,
     // Every other member the copy sets.
     pub others: Vec<TeamMemberShownInfo>,
+    // This computer has the connection with another destination, whatever `reason` says.
+    pub destination_changed: bool,
     pub reason: TeamUndecidedReasonTag,
 }
 
@@ -332,6 +343,10 @@ fn phase_tag(phase: TeamConversionPhase) -> TeamConversionPhaseTag {
 
 fn undecided_reason_tag(reason: TeamUndecidedReason) -> TeamUndecidedReasonTag {
     match reason {
+        TeamUndecidedReason::SameId => TeamUndecidedReasonTag::SameId,
+        TeamUndecidedReason::NotApplied => TeamUndecidedReasonTag::NotApplied,
+        TeamUndecidedReason::WaitingForApproval => TeamUndecidedReasonTag::WaitingForApproval,
+        TeamUndecidedReason::NewDestination => TeamUndecidedReasonTag::NewDestination,
         TeamUndecidedReason::Changed => TeamUndecidedReasonTag::Changed,
         TeamUndecidedReason::NotOnThisDevice => TeamUndecidedReasonTag::NotOnThisDevice,
         TeamUndecidedReason::NoLocalCopy => TeamUndecidedReasonTag::NoLocalCopy,
@@ -368,6 +383,7 @@ fn undecided_info(item: TeamUndecidedItem) -> TeamUndecidedItemInfo {
         }),
         query: item.query,
         others: item.others.into_iter().map(TeamMemberShownInfo::from).collect(),
+        destination_changed: item.destination_changed,
         reason: undecided_reason_tag(item.reason),
     }
 }

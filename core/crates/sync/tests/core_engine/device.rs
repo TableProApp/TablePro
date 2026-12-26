@@ -54,6 +54,7 @@ pub struct Wire {
     untagged: AtomicBool,
     unanswered: AtomicBool,
     marker_refused: AtomicBool,
+    items_refused: Mutex<Option<RejectedCode>>,
     calls: Mutex<Vec<Call>>,
 }
 
@@ -80,6 +81,7 @@ impl Wire {
             untagged: AtomicBool::new(false),
             unanswered: AtomicBool::new(false),
             marker_refused: AtomicBool::new(false),
+            items_refused: Mutex::new(None),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -114,6 +116,11 @@ impl Wire {
         self.marker_refused.store(true, Ordering::SeqCst);
     }
 
+    // Every push of items is refused whole with `code` and never lands, until it is None again.
+    pub fn refuse_items(&self, code: Option<RejectedCode>) {
+        *self.items_refused.lock().unwrap() = code;
+    }
+
     // The next push's answer names no change tag for the writes it applied.
     pub fn untag_next_answer(&self) {
         self.untagged.store(true, Ordering::SeqCst);
@@ -138,6 +145,12 @@ impl Transport for Wire {
         if let Some((reached, release)) = held {
             reached.notify_one();
             release.notified().await;
+        }
+        if let Some(code) = self.items_refused.lock().unwrap().clone() {
+            let refused = ChangeOutcome::Rejected { code };
+            return Ok(PushAnswer {
+                outcomes: vec![refused; batch.changes.len()],
+            });
         }
         let refused = batch
             .changes
@@ -339,6 +352,8 @@ pub struct Device {
     pub policy_allows: Arc<AtomicBool>,
     pub policy_gate: Arc<tablepro_account::PolicyGate>,
     pub account: AccountId,
+    // What asked for a pass since the last `take`, which no scheduler answers here.
+    pub wake: Wake,
     mode: ServiceMode,
     device_store: Arc<FakeDeviceStore>,
     library: Option<PersonalLibrary>,
@@ -475,7 +490,7 @@ impl Device {
             hooks: Arc::clone(&hooks),
             clock: Arc::new(SystemClock),
             stop: StopSignal::new(),
-            journal: Journal::new(wake),
+            journal: Journal::new(wake.clone()),
             events: None,
             categories: tablepro_sync::api::control::SyncCategories {
                 off: Vec::new(),
@@ -495,6 +510,7 @@ impl Device {
             policy_allows: Arc::new(AtomicBool::new(true)),
             policy_gate: Arc::default(),
             account,
+            wake,
             mode,
             device_store,
             library,
@@ -517,6 +533,7 @@ impl Device {
             mode,
             device_store,
             library,
+            ..
         } = self;
         drop(sync);
         drop(keys);

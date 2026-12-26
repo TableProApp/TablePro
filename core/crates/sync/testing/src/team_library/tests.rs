@@ -30,6 +30,7 @@ fn held(n: u128, role: Role) -> TeamLibraryTeam {
         encryption: None,
         access: None,
         unreadable_items: 0,
+        waiting_items: 0,
         items: vec![TeamItem {
             item: TeamLibraryItem {
                 kind: TeamLibraryKind::Query,

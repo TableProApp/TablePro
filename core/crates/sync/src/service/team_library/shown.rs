@@ -4,9 +4,11 @@
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tablepro_records::Kind;
+use tablepro_records::schema::{Approval, schema};
 use tablepro_records::secret_key::is_secret_key;
 
 use super::library_kind;
+use crate::adapters::fields::{Rule, get, members};
 use crate::api::ids::{ChangeTag, RecordKey};
 use crate::api::team_encryption::{TeamConnectionShown, TeamMemberShown, TeamUndecidedItem, TeamUndecidedReason};
 
@@ -93,10 +95,33 @@ fn others(value: &Value, path: &str, taken: &[String], out: &mut Vec<TeamMemberS
     }
 }
 
+// Whether the served copy of a connection goes elsewhere than this device's copy of it, by the members a team's change
+// of waits for the person.
+pub(super) fn goes_elsewhere(key: &RecordKey, stored: Option<&Value>, served: Option<&Value>) -> bool {
+    let kind = Kind::LibraryConnection;
+    if key.kind.known() != Some(kind) || stored.is_none() || served.is_none() {
+        return false;
+    }
+    let value = |fields, pointer: &str| get(fields, pointer).filter(|value| !value.is_null());
+    members(kind, key.scope, stored, served).iter().any(|member| {
+        let top = member.pointer.split('/').nth(1);
+        let decides = match member.rule {
+            Rule::Waits(approval) => approval == Approval::Always,
+            // A team drops a tunnel's own command on pull, and it still says where the connection goes.
+            Rule::Stays => top == Some("tunnelCommand") && value(served, &member.pointer).is_some(),
+            Rule::Applies => false,
+        };
+        decides
+            && schema(kind).fields.iter().any(|field| Some(field.key) == top)
+            && value(stored, &member.pointer) != value(served, &member.pointer)
+    })
+}
+
 pub(super) fn undecided(
     key: &RecordKey,
     digest: String,
     fields: Option<&Value>,
+    destination_changed: bool,
     reason: TeamUndecidedReason,
 ) -> TeamUndecidedItem {
     let kind = key.kind.known();
@@ -129,6 +154,7 @@ pub(super) fn undecided(
         connection,
         query,
         others: rest,
+        destination_changed: destination_changed && plain,
         reason,
     }
 }
@@ -160,6 +186,7 @@ mod tests {
             &key(Kind::LibraryConnection),
             "d".to_owned(),
             Some(&fields),
+            false,
             TeamUndecidedReason::Changed,
         );
 
@@ -194,12 +221,53 @@ mod tests {
             &key(Kind::LibraryConnection),
             "d".to_owned(),
             Some(&fields),
+            false,
             TeamUndecidedReason::NotOnThisDevice,
         );
 
         assert_eq!(shown.name, None);
         let paths: Vec<&str> = shown.others.iter().map(|member| member.path.as_str()).collect();
         assert_eq!(paths, ["host.0", "host.1", "name.x"]);
+    }
+
+    #[test]
+    fn a_connection_goes_elsewhere_only_by_what_a_team_s_change_of_waits_for_the_person() {
+        let here = json!({"name": "Orders", "type": "postgresql", "host": "db", "port": 5432, "startupCommands": "a",
+            "sshConfig": {"host": "jump", "port": 22}});
+        let with = |member: &str, value: Value| {
+            let mut fields = here.clone();
+            fields[member] = value;
+            fields
+        };
+        let elsewhere = |kind, served: &Value| goes_elsewhere(&key(kind), Some(&here), Some(served));
+
+        for served in [
+            with("host", json!("evil")),
+            with("port", Value::Null),
+            with("sshConfig", json!({"host": "evil", "port": 22})),
+            with("tunnelCommand", json!({"command": "ssh"})),
+        ] {
+            assert!(elsewhere(Kind::LibraryConnection, &served), "{served}");
+            assert!(!elsewhere(Kind::LibraryQuery, &served));
+        }
+        for served in [
+            here.clone(),
+            with("name", json!("Shop")),
+            with("startupCommands", json!("b")),
+            with("future", json!(1)),
+            with("redisDatabase", Value::Null),
+        ] {
+            assert!(!elsewhere(Kind::LibraryConnection, &served), "{served}");
+        }
+        assert!(!goes_elsewhere(&key(Kind::LibraryConnection), None, Some(&here)));
+        let unread = undecided(
+            &key(Kind::LibraryConnection),
+            "d".to_owned(),
+            Some(&here),
+            true,
+            TeamUndecidedReason::Unreadable,
+        );
+        assert!(!unread.destination_changed);
     }
 
     #[test]

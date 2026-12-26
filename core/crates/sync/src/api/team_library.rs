@@ -213,6 +213,9 @@ pub struct TeamLibraryTeam {
     pub access: Option<TeamAccess>,
     // Rows a team key restart left that no key opens, for the owner to remove.
     pub unreadable_items: u32,
+    // While the team is being encrypted or is encrypted: items this device was served in the clear and does not take, so
+    // it lacks them or shows an older copy until the owner's device seals them.
+    pub waiting_items: u32,
     pub items: Vec<TeamItem>,
 }
 

@@ -126,14 +126,22 @@ impl TeamConversion {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TeamUndecidedReason {
-    // The server's copy is not the one this device last took.
+    // Its id differs from another item's only in case; only Remove settles it.
+    SameId,
+    // The owner refused it, or a value of it, on this device. Keep decides for the team alone and approves nothing here.
+    NotApplied,
+    // As above, with the question still open.
+    WaitingForApproval,
+    // The connection goes elsewhere than this device's copy of it.
+    NewDestination,
+    // The server's copy is not the one this device has.
     Changed,
     NotOnThisDevice,
     // This device knew the item and kept no copy of it, as after the team went away and came back.
     NoLocalCopy,
     // It has the form of an encrypted item and does not open.
     Unreadable,
-    // The server or a limit refused it encrypted; only Remove settles it.
+    // The server or a limit refused it encrypted. Keep does nothing; Resume tries again, and an edit or Remove settles it.
     Refused { code: String },
 }
 
@@ -151,6 +159,8 @@ pub struct TeamUndecidedItem {
     pub query: Option<String>,
     // Every other member the copy sets.
     pub others: Vec<TeamMemberShown>,
+    // This device has the connection with another destination, whatever `reason` says.
+    pub destination_changed: bool,
     pub reason: TeamUndecidedReason,
 }
 

@@ -2,13 +2,17 @@
 // against what this device knows, and why the account opens or sends nothing of the team now.
 
 use tablepro_keys::encoding::TeamId;
+use tablepro_storage::TeamLibraryItem;
 
-use super::super::library_seal::{CAPABILITY, ROTATION_DUE, pinned};
+use super::super::library_seal::{CAPABILITY, ROTATION_DUE, is_sealed_body, pinned};
 use super::super::{ServiceSync, begin};
+use super::convert::lists;
+use super::library_kind;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::KeyState;
 use crate::api::scopes::{LibraryInfo, LibraryState, ScopesBody};
+use crate::api::state::{HeldReason, HeldRow, Row, RowRange, Table};
 use crate::api::team_encryption::{TeamAccess, TeamEncryption};
 use crate::api::team_library::TeamLibraryError;
 
@@ -56,6 +60,33 @@ pub(super) fn outdated(code: &str, access: TeamAccess) -> bool {
 }
 
 impl ServiceSync {
+    // A pinned device holds every unsealed row of a snapshot, so one the library lists as served is no loss.
+    pub(super) async fn waiting_items(&self, scope: ScopeName, items: &[TeamLibraryItem]) -> Result<u32, SyncError> {
+        let rows = begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Held, scope))
+            .await?;
+        let waiting = rows.iter().filter(|row| {
+            let Row::Held(HeldRow {
+                key,
+                reason: HeldReason::Unreadable,
+                record,
+            }) = row
+            else {
+                return false;
+            };
+            let (Some(kind), Some(fields)) = (key.kind.known().and_then(library_kind), &record.fields) else {
+                return false;
+            };
+            record.deleted.is_none()
+                && !is_sealed_body(fields)
+                && !items
+                    .iter()
+                    .any(|item| item.kind == kind && item.id == key.record_id && lists(key, &item.fields, fields))
+        });
+        Ok(u32::try_from(waiting.count()).unwrap_or(u32::MAX))
+    }
+
     // Before the first scopes body only a team this device saw sealed has a state.
     pub(super) async fn team_encryption(
         &self,

@@ -1419,9 +1419,9 @@ async fn an_edit_for_an_empty_team_that_is_not_encrypted_waits_for_encryption() 
     assert_eq!(unsent(&editor).await, 1);
 }
 
-const LIBRARY_CONNECTION: &str = "library_connection";
+pub(super) const LIBRARY_CONNECTION: &str = "library_connection";
 
-fn port(device: &Device, team: TeamId) -> Option<Value> {
+pub(super) fn port(device: &Device, team: TeamId) -> Option<Value> {
     let held = device.store.as_ref().unwrap();
     let team = held.team_blocking(&ScopeName::Team(team).wire()).unwrap()?;
     let item = team.items.into_iter().find(|item| item.id == id(CONNECTION))?;

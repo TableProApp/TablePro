@@ -7,6 +7,7 @@ use std::sync::{Mutex, PoisonError};
 
 use serde_json::Value;
 use tablepro_keys::encoding::{TeamId, Version};
+use tablepro_records::Kind;
 use tablepro_records::secret_key::first_secret_key;
 
 use super::super::library_seal::{CAPABILITY, TeamPush, has_copy, is_marker, is_sealed_body, is_team_data};
@@ -16,12 +17,15 @@ use super::super::transfers::cut_off;
 use super::super::{PassCtx, ServiceSync, begin};
 use super::send::{Opened, Outgoing, Rows, SEND_ITEMS, Sent, envelopes_of, row_key};
 use super::shown;
+use super::{colliding_ids, library_kind};
+use crate::adapters::approval;
+use crate::adapters::fields::{Rule, get, members, set};
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::{EpochId, RecordKey, ScopeName};
 use crate::api::key_flows::RecordBody;
 use crate::api::scopes::{LibraryState, Role, ScopeInfo};
-use crate::api::state::{BaseRow, FloorCopy, Row, RowKey};
+use crate::api::state::{BaseRow, FloorCopy, Row, RowKey, StateTxn};
 use crate::api::team_encryption::{TeamConversion, TeamConversionPhase, TeamUndecidedItem, TeamUndecidedReason};
 use crate::api::team_library::TeamLibraryError;
 use crate::api::transport::{ChangeOutcome, LibraryReadiness, PulledRecord, RejectedCode, TransportError};
@@ -77,6 +81,8 @@ impl Job {
     // copy of each row for each time they do.
     pub(super) fn resume(&mut self) {
         self.applied.clear();
+        // What refused an item may have passed, as a full quota.
+        self.refused.clear();
         self.tries.clear();
         self.idle = 0;
         self.look_again();
@@ -137,9 +143,23 @@ impl Job {
                 false
             }
             ChangeOutcome::Rejected { code } if *code != RejectedCode::Role && !asks_again(code) => {
+                let code = code.as_str().to_owned();
                 self.answers.remove(&item.digest);
-                self.refused
-                    .insert(key.clone(), (item.digest.clone(), code.as_str().to_owned()));
+                self.refused.insert(key.clone(), (item.digest.clone(), code.clone()));
+                if self.phase != TeamConversionPhase::Paused {
+                    let fields = match &item.write.body {
+                        RecordBody::Fields(fields) => Some(fields),
+                        RecordBody::Deleted => None,
+                    };
+                    let reason = TeamUndecidedReason::Refused { code };
+                    self.undecided.push(shown::undecided(
+                        key,
+                        item.digest.clone(),
+                        fields,
+                        item.elsewhere,
+                        reason,
+                    ));
+                }
                 true
             }
             // The row, the team or its keys moved on, which the next pass reads first.
@@ -161,6 +181,7 @@ pub(in crate::service) struct Conversions(Mutex<HashMap<TeamId, Job>>);
 struct ToSend {
     write: Outgoing,
     digest: String,
+    elsewhere: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -178,12 +199,62 @@ struct Known<'a> {
     opened: Option<&'a Opened>,
     floor: Option<FloorCopy>,
     base: Option<BaseRow>,
+    // What the owner's store lists under the id.
+    stored: Option<&'a Value>,
+    // Whether the owner refused a value of it; None when the review never asked, or they approved it all.
+    refused: Option<bool>,
+    // Another live item has the id in other case.
+    twin: bool,
 }
 
-// Taken by an ordinary pull before the pin, and served now as it was then. The tag alone proves nothing: the server makes
-// it.
-fn as_taken(base: &BaseRow, record: &PulledRecord) -> bool {
-    base.deleted.is_none() && base.tag == record.tag && base.fields.is_some() && base.fields == record.fields
+// Taken by an ordinary pull before the pin, served now as it was then, and in the owner's library with exactly those
+// fields. The tag alone proves nothing: the server makes it. Nor does the base: a pull leaves one for an item it holds
+// back, and for a value the owner refused.
+fn as_seen(known: &Known<'_>) -> bool {
+    let fields = known.record.fields.as_ref();
+    known.floor.is_none()
+        && !fields.is_some_and(is_sealed_body)
+        && known.refused.is_none()
+        && matches!((known.stored, fields), (Some(stored), Some(served)) if lists(&known.key, stored, served))
+        && known.base.as_ref().is_some_and(|base| {
+            base.deleted.is_none() && base.tag == known.record.tag && base.fields.as_ref() == fields
+        })
+}
+
+// Whether the owner's copy shows everything the served one sets. A member a team drops, as startup commands, never goes up
+// from the owner's own copy, so there it may stand alone; one that is served is asked about. `localOnly` may be served:
+// Macs up to 0.92 publish it, every device drops it, and it only says how the writer's own computer keeps the connection.
+pub(super) fn lists(key: &RecordKey, stored: &Value, served: &Value) -> bool {
+    if stored == served {
+        return true;
+    }
+    let Some(kind @ Kind::LibraryConnection) = key.kind.known() else {
+        return false;
+    };
+    let (mut here, mut there) = (stored.clone(), served.clone());
+    if there.get("localOnly").is_some_and(Value::is_boolean) {
+        set(&mut there, "/localOnly", None);
+        set(&mut here, "/localOnly", None);
+    }
+    for member in members(kind, key.scope, Some(stored), Some(served)) {
+        if member.rule == Rule::Stays && get(Some(&there), &member.pointer).is_none() {
+            set(&mut here, &member.pointer, None);
+        }
+    }
+    here == there
+}
+
+// Why the row waits for the owner, the reason that limits the answer most first.
+fn why(known: &Known<'_>, elsewhere: bool) -> TeamUndecidedReason {
+    match (known.opened, known.refused) {
+        (Some(Opened::NoKey | Opened::Broken), _) => TeamUndecidedReason::Unreadable,
+        (_, Some(true)) => TeamUndecidedReason::NotApplied,
+        (_, Some(false)) => TeamUndecidedReason::WaitingForApproval,
+        _ if elsewhere => TeamUndecidedReason::NewDestination,
+        _ if known.floor.is_some() => TeamUndecidedReason::NoLocalCopy,
+        _ if known.stored.is_some() => TeamUndecidedReason::Changed,
+        _ => TeamUndecidedReason::NotOnThisDevice,
+    }
 }
 
 fn step(known: &Known<'_>, rows: &Rows, kv: Version, job: &Job) -> Step {
@@ -192,11 +263,11 @@ fn step(known: &Known<'_>, rows: &Rows, kv: Version, job: &Job) -> Step {
         record,
         opened,
         floor,
-        base,
+        twin,
+        ..
     } = known;
     let digest = shown::digest(key, &record.tag, record.fields.as_ref());
     let copy = floor.as_ref().filter(|copy| has_copy(copy));
-    let looks_sealed = record.fields.as_ref().is_some_and(is_sealed_body);
     let served = match opened {
         Some(Opened::Record(opened)) => opened.body.clone(),
         _ => RecordBody::Fields(record.fields.clone().unwrap_or(Value::Null)),
@@ -221,6 +292,7 @@ fn step(known: &Known<'_>, rows: &Rows, kv: Version, job: &Job) -> Step {
                 .and_then(first_secret_key)
                 .map(|_| RejectedCode::SecretKey.as_str().to_owned())
         });
+    let elsewhere = shown::goes_elsewhere(key, known.stored, fields);
     let send = |body: RecordBody, convert: bool, envelopes| match next_rv(floor.as_ref(), kv) {
         Some(rv) => Step::Send(ToSend {
             write: Outgoing {
@@ -232,12 +304,17 @@ fn step(known: &Known<'_>, rows: &Rows, kv: Version, job: &Job) -> Step {
                 envelopes,
             },
             digest: digest.clone(),
+            elsewhere,
         }),
         None => Step::Later,
     };
-    let ask = |reason| Step::Ask(shown::undecided(key, digest.clone(), fields, reason));
+    let ask = |reason| Step::Ask(shown::undecided(key, digest.clone(), fields, elsewhere, reason));
     if answer == Some(false) {
         return send(RecordBody::Deleted, false, envelopes_of(rows, key));
+    }
+    let seen = as_seen(known);
+    if *twin && copy.is_none() && !seen {
+        return ask(TeamUndecidedReason::SameId);
     }
     if let Some(code) = refused {
         return ask(TeamUndecidedReason::Refused { code });
@@ -248,16 +325,10 @@ fn step(known: &Known<'_>, rows: &Rows, kv: Version, job: &Job) -> Step {
             _ => send(body, false, Vec::new()),
         };
     }
-    let taken = floor.is_none() && !looks_sealed && base.as_ref().is_some_and(|base| as_taken(base, record));
-    if taken || answer == Some(true) {
+    if seen || answer == Some(true) {
         return send(body, true, Vec::new());
     }
-    ask(match opened {
-        Some(Opened::NoKey | Opened::Broken) => TeamUndecidedReason::Unreadable,
-        _ if floor.is_some() => TeamUndecidedReason::NoLocalCopy,
-        _ if base.as_ref().is_some_and(|base| base.deleted.is_none()) => TeamUndecidedReason::Changed,
-        _ => TeamUndecidedReason::NotOnThisDevice,
-    })
+    ask(why(known, elsewhere))
 }
 
 // A row the conversion still has to reach: a live one from before the start, whatever its body looks like (0152,
@@ -267,6 +338,37 @@ fn to_convert(scope: ScopeName, record: &PulledRecord, from: u64) -> bool {
         && is_team_data(scope, &record.kind)
         && !is_marker(scope, &record.kind)
         && record.service.as_ref().is_none_or(|meta| meta.revision <= from)
+}
+
+// The live items whose ids differ from another's only in case. One the owner removed keeps its row, as a sealed deletion.
+async fn twins(txn: &mut dyn StateTxn, scope: ScopeName, rows: &Rows) -> Result<HashSet<RecordKey>, SyncError> {
+    let mut live = Vec::new();
+    for record in rows.values().filter(|record| record.deleted.is_none()) {
+        if let Some(library) = record.kind.known().and_then(library_kind) {
+            live.push((library, record));
+        }
+    }
+    let collided = colliding_ids(
+        live.iter()
+            .map(|(library, record)| (*library, record.record_id.as_str())),
+    );
+    let mut left = Vec::new();
+    for (library, record) in live {
+        if !collided.contains(&(library, record.record_id.to_lowercase())) {
+            continue;
+        }
+        let key = row_key(scope, record);
+        let floor = sealed::floor(txn, &key).await?.and_then(|floor| floor.copy);
+        if !floor.is_some_and(|copy| copy.deleted) {
+            left.push((library, key));
+        }
+    }
+    let collided = colliding_ids(left.iter().map(|(library, key)| (*library, key.record_id.as_str())));
+    Ok(left
+        .into_iter()
+        .filter(|(library, key)| collided.contains(&(*library, key.record_id.to_lowercase())))
+        .map(|(_, key)| key)
+        .collect())
 }
 
 impl ServiceSync {
@@ -291,6 +393,15 @@ impl ServiceSync {
 
     pub(super) fn job<T>(&self, team: TeamId, change: impl FnOnce(&mut Job) -> T) -> T {
         self.jobs(team, |jobs| change(jobs.entry(team).or_insert_with(Job::paused)))
+    }
+
+    // An answer in the review or to a conflict can settle an item that waits for Keep or Remove.
+    pub(in crate::service) fn conversion_looks_again(&self, scope: ScopeName) {
+        if let ScopeName::Team(team) = scope {
+            self.jobs(team, |jobs| {
+                jobs.entry(team).and_modify(Job::look_again);
+            });
+        }
     }
 
     pub(super) async fn library_said(&self, team: TeamId) -> Result<LibraryReadiness, SyncError> {
@@ -398,6 +509,7 @@ impl ServiceSync {
         let Some(sends) = self.plan_conversion(info.scope, team, &rows, from, kv, mark).await? else {
             return Ok(());
         };
+        let mut landed = false;
         for batch in sends.chunks(SEND_ITEMS).take(PUSHES) {
             if self.job(team, |job| job.phase == TeamConversionPhase::Paused) {
                 return Ok(());
@@ -411,6 +523,9 @@ impl ServiceSync {
                 // The next pass refills and reads the rows again.
                 Sent::NewEpoch => return self.epoch_changed(info.scope).await,
             };
+            landed |= outcomes
+                .iter()
+                .any(|outcome| matches!(outcome, ChangeOutcome::Applied { .. }));
             let goes_on = self.job(team, |job| {
                 batch
                     .iter()
@@ -421,9 +536,35 @@ impl ServiceSync {
                 return Ok(());
             }
         }
-        self.job(team, Job::look_again);
-        self.journal.pass_soon(PassReason::Person);
+        // Only a row the server took makes the next pass, so one that takes nothing gets no push it did not wait for.
+        if landed {
+            self.job(team, Job::look_again);
+            self.journal.pass_soon(PassReason::Person);
+        } else if sends.len() <= SEND_ITEMS * PUSHES {
+            self.job(team, |job| {
+                if !job.undecided.is_empty() {
+                    job.turn(TeamConversionPhase::WaitingForDecisions);
+                }
+            });
+        }
         Ok(())
+    }
+
+    async fn listed_items(&self, scope: ScopeName) -> Result<HashMap<RecordKey, Value>, SyncError> {
+        let mut out = HashMap::new();
+        for adapter in self.adapters.in_scope(scope) {
+            let kind = adapter.kind();
+            if library_kind(kind).is_none() {
+                continue;
+            }
+            let records = adapter.records(scope).await?.records;
+            out.extend(
+                records
+                    .into_iter()
+                    .map(|record| (RecordKey::new(scope, kind, record.record_id), record.fields)),
+            );
+        }
+        Ok(out)
     }
 
     // What goes up now, with the list the owner decides on brought up to date; None when nothing does.
@@ -443,12 +584,15 @@ impl ServiceSync {
             .filter(|record| record.fields.as_ref().is_some_and(is_sealed_body))
             .collect();
         let mut openings = self.open_rows(team, &sealed).await?.into_iter();
+        let stored = self.listed_items(scope).await?;
         let mut known = Vec::with_capacity(todo.len());
         let mut opened = HashMap::new();
         for record in &sealed {
             opened.insert(row_key(scope, record), openings.next());
         }
         let mut txn = begin(&self.state).await?;
+        let approvals = approval::held_members(txn.as_mut(), scope).await?;
+        let twins = twins(txn.as_mut(), scope, rows).await?;
         for record in todo {
             let key = row_key(scope, record);
             let floor = sealed::floor(txn.as_mut(), &key).await?.and_then(|floor| floor.copy);
@@ -459,10 +603,10 @@ impl ServiceSync {
             known.push((key, record, floor, base));
         }
         drop(txn);
-        let (sends, soon) = self.job(team, |job| {
+        let sends = self.job(team, |job| {
             if known.iter().any(|(key, ..)| job.applied.contains(key)) {
                 job.stall();
-                return (None, false);
+                return None;
             }
             let mut sends = Vec::new();
             let mut asks = Vec::new();
@@ -470,6 +614,9 @@ impl ServiceSync {
             for (key, record, floor, base) in known {
                 let known = Known {
                     opened: opened.get(&key).and_then(Option::as_ref),
+                    stored: stored.get(&key),
+                    refused: approvals.refused(&key.kind, &key.record_id),
+                    twin: twins.contains(&key),
                     key,
                     record,
                     floor,
@@ -495,20 +642,84 @@ impl ServiceSync {
             }
             if !goes_on {
                 job.stall();
-                return (None, false);
+                return None;
             }
             if sends.is_empty() && later.is_empty() && asking {
                 job.looked = Some(mark);
                 job.turn(TeamConversionPhase::WaitingForDecisions);
-                return (None, false);
+                return None;
             }
             job.turn(TeamConversionPhase::Converting);
-            let soon = sends.is_empty() && !later.is_empty();
-            (Some(sends).filter(|sends| !sends.is_empty()), soon)
+            Some(sends).filter(|sends| !sends.is_empty())
         });
-        if soon {
-            self.journal.pass_soon(PassReason::Person);
-        }
         Ok(sends)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tablepro_keys::encoding::TeamId;
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn json(text: &str) -> Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    fn key(kind: Kind) -> RecordKey {
+        RecordKey::new(ScopeName::Team(TeamId(Uuid::from_u128(1))), kind, "a")
+    }
+
+    // A plain boolean at the top of a connection, and nothing else.
+    #[test]
+    fn the_only_member_that_may_differ_is_a_connection_s_local_only() {
+        let here = json(r#"{"name": "a", "sshConfig": {"host": "b"}}"#);
+        let connection = Kind::LibraryConnection;
+
+        for served in [
+            r#"{"name": "a", "sshConfig": {"host": "b"}}"#,
+            r#"{"name": "a", "sshConfig": {"host": "b"}, "localOnly": true}"#,
+            r#"{"name": "a", "sshConfig": {"host": "b"}, "localOnly": false}"#,
+        ] {
+            assert!(lists(&key(connection), &here, &json(served)), "{served}");
+        }
+        for served in [
+            r#"{"name": "a", "sshConfig": {"host": "b"}, "localOnly": "true"}"#,
+            r#"{"name": "a", "sshConfig": {"host": "b"}, "localOnly": 1}"#,
+            r#"{"name": "a", "sshConfig": {"host": "b"}, "localOnly": null}"#,
+            r#"{"name": "a", "sshConfig": {"host": "b"}, "localOnly": {"run": "x"}}"#,
+            r#"{"name": "a", "sshConfig": {"host": "b", "localOnly": true}}"#,
+            r#"{"name": "a", "sshConfig": {"host": "c"}, "localOnly": true}"#,
+            r#"{"name": "a", "sshConfig": {"host": "b"}, "localonly": true}"#,
+        ] {
+            assert!(!lists(&key(connection), &here, &json(served)), "{served}");
+        }
+        let query = r#"{"name": "a", "sshConfig": {"host": "b"}, "localOnly": true}"#;
+        assert!(!lists(&key(Kind::LibraryQuery), &here, &json(query)));
+        let kept = json(r#"{"name": "a", "localOnly": false}"#);
+        assert!(lists(
+            &key(connection),
+            &kept,
+            &json(r#"{"name": "a", "localOnly": true}"#)
+        ));
+    }
+
+    // What the owner's own copy sets and a team drops never went up, so nothing served is hidden from them.
+    #[test]
+    fn a_dropped_member_is_asked_about_only_where_the_server_serves_it() {
+        let plain = json(r#"{"name": "a", "tunnelCommand": {"method": "custom"}}"#);
+        let own = json(
+            r#"{"name": "a", "startupCommands": "x", "localOnly": true,
+                "tunnelCommand": {"method": "custom", "command": "ssh"}}"#,
+        );
+        let key = key(Kind::LibraryConnection);
+
+        assert!(lists(&key, &own, &plain));
+        assert!(lists(&key, &own, &own));
+        assert!(!lists(&key, &plain, &own));
+        let other = json(r#"{"name": "a", "startupCommands": "y", "tunnelCommand": {"method": "custom"}}"#);
+        assert!(!lists(&key, &own, &other));
+        assert!(!lists(&key, &own, &json(r#"{"name": "a"}"#)));
     }
 }

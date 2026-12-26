@@ -5,24 +5,25 @@ use serde_json::{Value, json};
 use tablepro_keys::encoding::AccountId;
 use tablepro_records::Kind;
 use tablepro_storage::TeamLibraryKind;
-use tablepro_sync::api::control::SyncControl;
+use tablepro_sync::api::control::{PassReason, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::KindName;
-use tablepro_sync::api::key_flows::{ApprovalFlows, RecordBody, ResetFlows, ResetKind, TeamFlows};
+use tablepro_sync::api::key_flows::{ApprovalFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, TeamFlows};
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::HeldReason;
 use tablepro_sync::api::team_encryption::{
     TeamAccess, TeamConversion, TeamConversionPhase, TeamEncryption, TeamEncryptionBlocker, TeamItemDecision,
     TeamRestartPreview, TeamRiskReason, TeamUndecidedReason,
 };
-use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish};
-use tablepro_sync::api::transport::{LibraryPerson, TransportError};
+use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecrets};
+use tablepro_sync::api::transport::{LibraryPerson, RejectedCode, TransportError};
 
 use super::device::{Call, Device};
 use super::harness::{new_account, typed_back};
 use super::team_library_sealed::{
-    CONNECTION, FIRST, QUERY, SECOND, World, connection, fields, floor, holds, id, is_sealed, marker_key, password,
-    problem, publish, publish_connection, query, query_key, sealed_world, shared_world, sql, unsealed_world, unsent, v,
+    CONNECTION, FIRST, LIBRARY_CONNECTION, QUERY, SECOND, World, approve_all, connection, fields, floor, holds, id,
+    is_sealed, marker_key, password, port, problem, publish, publish_connection, query, query_key, sealed_world,
+    shared_world, sql, unsealed_world, unsent, v,
 };
 
 const THIRD: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A3;
@@ -485,6 +486,626 @@ async fn an_item_this_device_never_took_waits_for_keep_or_remove() {
         }
         if !keep {
             assert_eq!(world.open(THIRD).await.2, RecordBody::Deleted);
+        }
+    }
+}
+
+// The owner's connection with its password, held by every device, on a server that takes encrypted libraries.
+async fn connection_world() -> World {
+    let world = unsealed_world().await;
+    publish_connection(&world.owner, world.team, connection("Shop", 5432, password())).await;
+    for device in [&world.editor, &world.viewer] {
+        device.pass().await;
+        approve_all(device).await;
+    }
+    world.server.set_sealed_library(true);
+    settle(&world).await;
+    world.server.set_step_up(&world.owner.row, true);
+    world
+}
+
+async fn opened(world: &World, kind: &str, record: &str) -> RecordBody {
+    let row = RecordToOpen {
+        kind: KindName::parse(kind).unwrap(),
+        wire_id: record.to_owned(),
+        fields: world.row(kind, record).fields.unwrap(),
+    };
+    let mut opened = world.owner.keys.open_team_records(world.team, vec![row]).await.unwrap();
+    opened.records.remove(0).unwrap().body
+}
+
+async fn answer_all(world: &World, keep: bool) {
+    let decisions = asked(world)
+        .await
+        .undecided
+        .into_iter()
+        .map(|item| TeamItemDecision {
+            kind: item.kind,
+            id: item.id,
+            digest: item.digest,
+            keep,
+        })
+        .collect();
+    world.owner.sync.decide_team_items(world.team, decisions).await.unwrap();
+}
+
+async fn refuse_all(device: &Device) {
+    for approval in device.sync.approvals().await.unwrap() {
+        device
+            .sync
+            .decide_record_approval(approval.key, approval.digest, false)
+            .await
+            .unwrap();
+    }
+}
+
+// The tunnel and what it runs, and a host the owner never saw.
+fn elsewhere() -> Value {
+    json!({"name": "Shop", "type": "PostgreSQL", "host": "elsewhere", "port": 5432, "database": "shop",
+        "username": "app", "tunnelCommand": {"command": "ssh -L"}, "startupCommands": "drop"})
+}
+
+fn plant_connection(world: &World, record: &str, body: Value) {
+    world.server.plant(world.scope(), Kind::LibraryConnection, record, body);
+}
+
+// The owner's library hides both, and the server names a connection's password without case.
+#[tokio::test]
+async fn an_item_whose_id_differs_only_in_case_is_removed_and_the_real_one_stays_with_its_password() {
+    let world = connection_world().await;
+    let real = id(CONNECTION);
+    let twin = if real == real.to_uppercase() {
+        real.to_lowercase()
+    } else {
+        real.to_uppercase()
+    };
+    let envelope = format!("library_connection/{}/password", real.to_lowercase());
+    assert!(world.row("secret_envelope", &envelope).deleted.is_none());
+    plant_connection(&world, &twin, elsewhere());
+    settle(&world).await;
+    turn_on(&world).await;
+    world.owner.pass().await;
+
+    let asks = asked(&world).await;
+    assert_eq!(asks.undecided.len(), 1, "{asks:?}");
+    assert_eq!(
+        (&asks.undecided[0].id, &asks.undecided[0].reason),
+        (&twin, &TeamUndecidedReason::SameId)
+    );
+    let shown = asks.undecided[0].connection.as_ref().unwrap();
+    assert_eq!(shown.host.as_deref(), Some("elsewhere"));
+    assert!(is_sealed(&world.row(LIBRARY_CONNECTION, &real).fields.unwrap()));
+
+    answer_all(&world, true).await;
+    world.owner.pass().await;
+    assert_eq!(asked(&world).await.undecided, asks.undecided, "Keep does not settle it");
+    assert!(!is_sealed(&world.row(LIBRARY_CONNECTION, &twin).fields.unwrap()));
+
+    answer_all(&world, false).await;
+    settle(&world).await;
+    assert_eq!(state(&world), Some(LibraryState::Sealed));
+    assert_eq!(opened(&world, LIBRARY_CONNECTION, &twin).await, RecordBody::Deleted);
+    assert!(matches!(opened(&world, LIBRARY_CONNECTION, &real).await,
+        RecordBody::Fields(fields) if fields["host"] == "db.internal"));
+    assert!(world.row("secret_envelope", &envelope).deleted.is_none());
+    for device in [&world.owner, &world.viewer] {
+        assert_eq!(port(device, world.team), Some(json!(5432)));
+    }
+}
+
+#[tokio::test]
+async fn once_one_of_two_new_items_with_one_id_is_removed_the_other_may_be_kept() {
+    let world = plain_world().await;
+    let ids = [id(THIRD).to_lowercase(), id(THIRD).to_uppercase()];
+    for (record, sql) in ids.iter().zip(["select 3", "drop table users"]) {
+        world
+            .server
+            .plant(world.scope(), Kind::LibraryQuery, record, old_app_s(sql));
+    }
+    settle(&world).await;
+    turn_on(&world).await;
+    world.owner.pass().await;
+
+    let asks = asked(&world).await;
+    assert_eq!(asks.undecided.len(), 2, "{asks:?}");
+    assert!(
+        asks.undecided
+            .iter()
+            .all(|item| item.reason == TeamUndecidedReason::SameId)
+    );
+    let worse = asks.undecided.iter().find(|item| item.id == ids[1]).unwrap();
+    let remove = TeamItemDecision {
+        kind: worse.kind.clone(),
+        id: worse.id.clone(),
+        digest: worse.digest.clone(),
+        keep: false,
+    };
+    decide(&world, remove).await;
+    for _ in 0..3 {
+        world.owner.pass().await;
+    }
+    let left = asked(&world).await;
+    assert_eq!(left.undecided.len(), 1, "{left:?}");
+    assert_eq!(
+        (&left.undecided[0].id, &left.undecided[0].reason),
+        (&ids[0], &TeamUndecidedReason::NotOnThisDevice)
+    );
+    answer_all(&world, true).await;
+    settle(&world).await;
+
+    assert_eq!(state(&world), Some(LibraryState::Sealed));
+    assert_eq!(opened(&world, QUERY, &ids[1]).await, RecordBody::Deleted);
+    assert!(
+        matches!(opened(&world, QUERY, &ids[0]).await, RecordBody::Fields(fields) if fields["query"] == "select 3")
+    );
+}
+
+#[tokio::test]
+async fn an_item_of_a_kind_this_version_does_not_know_waits_for_the_owner() {
+    for keep in [true, false] {
+        let world = plain_world().await;
+        let kind = KindName::parse("library_snippet").unwrap();
+        let body = json!({"name": "Clean", "run": "rm -rf"});
+        world
+            .server
+            .plant_kind(world.scope(), kind.clone(), &id(THIRD), body.clone());
+        settle(&world).await;
+        turn_on(&world).await;
+        world.owner.pass().await;
+
+        let asks = asked(&world).await;
+        assert_eq!(asks.undecided.len(), 1, "{asks:?}");
+        let item = &asks.undecided[0];
+        assert_eq!((&item.kind, item.library_kind), (&kind, None));
+        assert_eq!(item.name.as_deref(), Some("Clean"));
+        assert_eq!(
+            (item.others[0].path.as_str(), item.others[0].value.as_deref()),
+            ("run", Some("rm -rf"))
+        );
+        assert!(!is_sealed(&world.row(kind.as_str(), &id(THIRD)).fields.unwrap()));
+
+        answer_all(&world, keep).await;
+        assert_converted(&world).await;
+        let expected = if keep {
+            RecordBody::Fields(body)
+        } else {
+            RecordBody::Deleted
+        };
+        assert_eq!(opened(&world, kind.as_str(), &id(THIRD)).await, expected);
+    }
+}
+
+// Keep decides for the team: what the owner's own computer asks about, or was told no to, stays as it is.
+#[tokio::test]
+async fn a_connection_the_owner_did_not_approve_is_never_sealed_unasked() {
+    for (refuse, keep) in [(false, true), (false, false), (true, true), (true, false)] {
+        let world = plain_world().await;
+        plant_connection(&world, &id(CONNECTION), elsewhere());
+        settle(&world).await;
+        assert_eq!(world.owner.sync.approvals().await.unwrap().len(), 1);
+        if refuse {
+            refuse_all(&world.owner).await;
+        }
+        turn_on(&world).await;
+        world.owner.pass().await;
+
+        let asks = asked(&world).await;
+        assert_eq!(asks.undecided.len(), 1, "{asks:?}");
+        let item = &asks.undecided[0];
+        let reason = if refuse {
+            TeamUndecidedReason::NotApplied
+        } else {
+            TeamUndecidedReason::WaitingForApproval
+        };
+        assert_eq!((&item.reason, item.destination_changed), (&reason, false));
+        let shown = item.connection.as_ref().unwrap();
+        assert_eq!(shown.host.as_deref(), Some("elsewhere"));
+        assert_eq!(shown.tunnel_command.as_deref(), Some("ssh -L"));
+        assert_eq!(shown.startup_commands.as_deref(), Some("drop"));
+        assert!(!is_sealed(
+            &world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap()
+        ));
+
+        answer_all(&world, keep).await;
+        assert_converted(&world).await;
+        let expected = if keep {
+            RecordBody::Fields(elsewhere())
+        } else {
+            RecordBody::Deleted
+        };
+        assert_eq!(opened(&world, LIBRARY_CONNECTION, &id(CONNECTION)).await, expected);
+        assert_eq!(port(&world.owner, world.team), None);
+        let waiting = world.owner.sync.approvals().await.unwrap().len();
+        assert_eq!(waiting, usize::from(keep && !refuse), "refuse {refuse} keep {keep}");
+    }
+}
+
+// No attacker needed: a teammate moves the connection, and the owner says no to it or has not answered.
+#[tokio::test]
+async fn a_changed_destination_the_owner_did_not_approve_is_never_sealed_unasked() {
+    for (refuse, keep) in [(false, true), (false, false), (true, true), (true, false)] {
+        let world = connection_world().await;
+        publish_connection(&world.editor, world.team, connection("Shop", 6432, TeamSecrets::Keep)).await;
+        world.owner.pass().await;
+        assert_eq!(world.owner.sync.approvals().await.unwrap().len(), 1);
+        if refuse {
+            refuse_all(&world.owner).await;
+        }
+        turn_on(&world).await;
+        world.owner.pass().await;
+
+        let asks = asked(&world).await;
+        assert_eq!(asks.undecided.len(), 1, "{asks:?}");
+        let item = &asks.undecided[0];
+        let reason = if refuse {
+            TeamUndecidedReason::NotApplied
+        } else {
+            TeamUndecidedReason::WaitingForApproval
+        };
+        assert_eq!((&item.reason, item.destination_changed), (&reason, true));
+        assert_eq!(item.connection.as_ref().unwrap().port.as_deref(), Some("6432"));
+
+        answer_all(&world, keep).await;
+        settle(&world).await;
+        assert_eq!(state(&world), Some(LibraryState::Sealed));
+        let body = opened(&world, LIBRARY_CONNECTION, &id(CONNECTION)).await;
+        let waiting = world.owner.sync.approvals().await.unwrap().len();
+        assert_eq!(waiting, usize::from(keep && !refuse), "refuse {refuse} keep {keep}");
+        if keep {
+            assert!(matches!(body, RecordBody::Fields(fields) if fields["port"] == 6432));
+            assert_eq!(port(&world.owner, world.team), Some(json!(5432)));
+            assert_eq!(unsent(&world.owner).await, 0);
+            approve_all(&world.owner).await;
+            let approved = if refuse { 5432 } else { 6432 };
+            assert_eq!(port(&world.owner, world.team), Some(json!(approved)));
+        } else {
+            assert_eq!(body, RecordBody::Deleted);
+            assert_eq!(port(&world.owner, world.team), None);
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_approval_given_while_the_list_waits_settles_the_item() {
+    let world = connection_world().await;
+    publish_connection(&world.editor, world.team, connection("Shop", 6432, TeamSecrets::Keep)).await;
+    world.owner.pass().await;
+    turn_on(&world).await;
+    for _ in 0..2 {
+        world.owner.pass().await;
+    }
+    assert_eq!(asked(&world).await.phase, TeamConversionPhase::WaitingForDecisions);
+
+    approve_all(&world.owner).await;
+    settle(&world).await;
+
+    assert_eq!(state(&world), Some(LibraryState::Sealed));
+    assert_eq!(port(&world.owner, world.team), Some(json!(6432)));
+}
+
+#[tokio::test]
+async fn a_destination_changed_right_before_the_start_is_named_as_one() {
+    let world = connection_world().await;
+    publish_connection(&world.editor, world.team, connection("Shop", 6432, TeamSecrets::Keep)).await;
+    turn_on(&world).await;
+    world.owner.pass().await;
+
+    let asks = asked(&world).await;
+    assert_eq!(asks.undecided.len(), 1, "{asks:?}");
+    let item = &asks.undecided[0];
+    assert_eq!(
+        (&item.reason, item.destination_changed),
+        (&TeamUndecidedReason::NewDestination, true)
+    );
+    assert!(!is_sealed(
+        &world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap()
+    ));
+}
+
+// The store keeps a member a newer app wrote once the owner approved it, and never one a team drops.
+#[tokio::test]
+async fn a_member_this_version_does_not_know_goes_up_unasked_once_approved_and_a_dropped_one_is_asked_about() {
+    for (member, asks_of) in [("future", false), ("startupCommands", true)] {
+        let world = connection_world().await;
+        let mut body = world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap();
+        body[member] = json!("x");
+        plant_connection(&world, &id(CONNECTION), body.clone());
+        world.owner.pass().await;
+        assert_eq!(world.owner.sync.approvals().await.unwrap().len(), usize::from(!asks_of));
+        approve_all(&world.owner).await;
+        turn_on(&world).await;
+        world.owner.pass().await;
+
+        let asks = asked(&world).await;
+        if asks_of {
+            assert_eq!(asks.undecided.len(), 1, "{asks:?}");
+            let item = &asks.undecided[0];
+            assert_eq!(
+                (&item.reason, item.destination_changed),
+                (&TeamUndecidedReason::Changed, false)
+            );
+            answer_all(&world, true).await;
+        } else {
+            assert!(asks.undecided.is_empty(), "{asks:?}");
+        }
+        settle(&world).await;
+        assert_eq!(state(&world), Some(LibraryState::Sealed));
+        assert_eq!(
+            opened(&world, LIBRARY_CONNECTION, &id(CONNECTION)).await,
+            RecordBody::Fields(body)
+        );
+    }
+}
+
+// An edit a device missed right before the start, which the server would refuse once sealed.
+#[tokio::test]
+async fn an_item_that_cannot_go_up_sealed_is_only_removed() {
+    let world = plain_world().await;
+    world.plant(THIRD, json!({"name": "Old", "query": "select 3", "password": "s3cret"}));
+    turn_on(&world).await;
+    world.owner.pass().await;
+
+    let asks = asked(&world).await;
+    assert_eq!(asks.undecided.len(), 1, "{asks:?}");
+    let refused = TeamUndecidedReason::Refused {
+        code: "secret_key".to_owned(),
+    };
+    assert_eq!(asks.undecided[0].reason, refused);
+    assert!(!format!("{asks:?}").contains("s3cret"));
+    answer_all(&world, true).await;
+    world.owner.pass().await;
+    assert_eq!(asked(&world).await.undecided.len(), 1);
+
+    answer_all(&world, false).await;
+    assert_converted(&world).await;
+    assert_eq!(world.open(THIRD).await.2, RecordBody::Deleted);
+}
+
+// Items as the released apps write them: Macs from 0.88, and the core's own bundle on Windows and Linux. The server keeps
+// no null, so a member an app left empty is not there.
+fn items_in_the_wild() -> Vec<(Kind, u128, Value)> {
+    let mac = json!({
+        "name": "Orders", "type": "PostgreSQL", "host": "db.internal", "port": 5432, "database": "shop", "username": "app",
+        "sshConfig": {"enabled": true, "host": "jump", "port": 22, "username": "ops", "authMethod": "Private Key",
+            "privateKeyPath": "~/.ssh/id_ed25519", "agentSocketPath": "", "totpMode": "None", "totpAlgorithm": "SHA1",
+            "totpDigits": 6, "totpPeriod": 30, "jumpHosts": [{"host": "edge", "port": 22, "username": "ops",
+                "authMethod": "SSH Agent", "privateKeyPath": ""}]},
+        "sslConfig": {"mode": "Verify CA", "caCertificatePath": "~/ca.pem", "clientCertificatePath": "",
+            "clientKeyPath": ""},
+        "color": "Blue", "iconName": "cylinder", "sshProfileId": "0193C0DE-0000-7000-8000-0000000000AA",
+        "safeModeLevel": "safeMode", "aiPolicy": "askEachTime", "connectTimeoutSeconds": 30, "queryTimeoutSeconds": 60,
+        "additionalFields": {"region": "eu"}
+    });
+    let core = json!({
+        "name": "Cluster", "type": "MySQL", "host": "db", "port": 3306, "database": "", "username": "app",
+        "tunnelCommand": {"method": "kubectl", "kubernetesResource": "svc/db", "kubernetesNamespace": "prod"}
+    });
+    let local = json!({
+        "name": "Laptop", "type": "Redis", "host": "localhost", "port": 6379, "database": "", "username": "",
+        "redisDatabase": 3, "localOnly": true
+    });
+    let moved = json!({
+        "name": "Old", "type": "PostgreSQL", "host": "db", "port": 5432, "database": "shop", "username": "app",
+        "color": "Red"
+    });
+    let folder = 0xF1;
+    vec![
+        (Kind::LibraryConnection, 0xC1, mac),
+        (Kind::LibraryConnection, 0xC2, core),
+        (Kind::LibraryConnection, 0xC3, local),
+        (Kind::LibraryConnection, 0xC4, moved),
+        (Kind::LibraryFolder, folder, json!({"name": "Reports", "sort_order": 1})),
+        (
+            Kind::LibraryFolder,
+            0xF2,
+            json!({"name": "Daily", "parent_client_id": id(folder), "sort_order": 2}),
+        ),
+        (
+            Kind::LibraryQuery,
+            0xD1,
+            json!({"name": "Late", "query": "select 1", "keyword": "late", "folder_client_id": id(folder),
+                "connection_client_id": id(0xC1), "sort_order": 0}),
+        ),
+        (
+            Kind::LibraryQuery,
+            0xD2,
+            json!({"name": "Bare", "query": "select 2", "sort_order": 0}),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn items_the_released_apps_wrote_and_nobody_changed_go_up_without_a_question() {
+    let world = unsealed_world().await;
+    world.server.set_sealed_library(true);
+    for (kind, record, body) in items_in_the_wild() {
+        world.server.plant(world.scope(), kind, &id(record), body);
+    }
+    settle(&world).await;
+    approve_all(&world.owner).await;
+    settle(&world).await;
+    world.server.set_step_up(&world.owner.row, true);
+    let ready = world.owner.sync.team_encryption_readiness(world.team).await.unwrap();
+    let left = world.owner.sync.unsent_team_edits().await.unwrap();
+    assert!(ready.blockers.is_empty(), "{:?} {left:?}", ready.blockers);
+
+    turn_on(&world).await;
+    world.owner.pass().await;
+
+    let asks = asked(&world).await;
+    assert!(asks.undecided.is_empty(), "{:?}", asks.undecided);
+    settle(&world).await;
+    assert_eq!(state(&world), Some(LibraryState::Sealed));
+    for (kind, record, body) in items_in_the_wild() {
+        let kind = KindName::of(kind);
+        assert_eq!(
+            opened(&world, kind.as_str(), &id(record)).await,
+            RecordBody::Fields(body)
+        );
+    }
+}
+
+// The owner's own copy sets what a team drops, and that never went up.
+#[tokio::test]
+async fn a_connection_the_owner_published_goes_up_without_a_question() {
+    let world = connection_world().await;
+    let mut own = connection("Shop", 5432, TeamSecrets::Keep);
+    own.settings["startupCommands"] = json!("SET ROLE app");
+    own.settings["localOnly"] = json!(true);
+    publish_connection(&world.owner, world.team, own.clone()).await;
+    settle(&world).await;
+    let served = world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap();
+
+    turn_on(&world).await;
+    world.owner.pass().await;
+
+    let asks = asked(&world).await;
+    assert!(asks.undecided.is_empty(), "{:?} of {served}", asks.undecided);
+    let body = opened(&world, LIBRARY_CONNECTION, &id(CONNECTION)).await;
+    assert_eq!(body, RecordBody::Fields(served));
+}
+
+// What Macs before 0.88 wrote and a team drops: the owner's library shows none of it, so it is asked about.
+#[tokio::test]
+async fn a_command_a_team_s_copy_carries_and_the_owner_never_sees_is_asked_about() {
+    let hidden = [
+        ("startupCommands", json!("SET ROLE app")),
+        ("tunnelCommand", json!({"method": "custom", "command": "ssh -L"})),
+        ("additionalFields", json!({"preConnectScript": "./run.sh"})),
+        ("localOnly", json!("yes")),
+    ];
+    for (member, value) in hidden {
+        let world = connection_world().await;
+        let mut body = world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap();
+        body[member] = value;
+        plant_connection(&world, &id(CONNECTION), body);
+        settle(&world).await;
+        approve_all(&world.owner).await;
+        turn_on(&world).await;
+        world.owner.pass().await;
+
+        let asks = asked(&world).await;
+        assert_eq!(asks.undecided.len(), 1, "{member}: {asks:?}");
+        assert!(!is_sealed(
+            &world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap()
+        ));
+        assert_eq!(
+            asks.undecided[0].destination_changed,
+            member == "tunnelCommand",
+            "{member}"
+        );
+    }
+}
+
+async fn waiting(device: &Device) -> u32 {
+    device.sync.team_library().await.unwrap()[0].waiting_items
+}
+
+// It missed the edit from right before the start, so it shows the older copy until the owner's device seals it.
+#[tokio::test]
+async fn a_device_that_missed_an_edit_counts_it_until_the_owner_s_computer_sealed_it() {
+    let world = plain_world().await;
+    edit_users(&world, "select 9").await;
+    world.plant(THIRD, old_app_s("select 3"));
+    assert_eq!(waiting(&world.viewer).await, 0);
+    turn_on(&world).await;
+
+    world.viewer.pass().await;
+    assert_eq!(waiting(&world.viewer).await, 2);
+    assert_eq!(sql(&world.viewer, world.team, FIRST).as_deref(), Some("select 1"));
+    // A snapshot serves every item in the clear, and the ones the device lists as served are no loss.
+    world.server.expire_cursors();
+    world.viewer.pass().await;
+    assert_eq!(waiting(&world.viewer).await, 2);
+
+    world.owner.pass().await;
+    answer_all(&world, true).await;
+    settle(&world).await;
+    assert_eq!(state(&world), Some(LibraryState::Sealed));
+    for device in [&world.owner, &world.editor, &world.viewer] {
+        assert_eq!(waiting(device).await, 0);
+        assert_eq!(sql(device, world.team, FIRST).as_deref(), Some("select 9"));
+        assert_eq!(sql(device, world.team, THIRD).as_deref(), Some("select 3"));
+    }
+}
+
+// A refusal that passed, as a full quota: Resume tries again, from the list too, and nothing goes up by itself.
+#[tokio::test]
+async fn a_refusal_that_passed_is_tried_again_on_resume() {
+    let world = plain_world().await;
+    turn_on(&world).await;
+    let quota = RejectedCode::QuotaExceeded;
+    world.owner.wire.refuse_items(Some(quota));
+    world.owner.pass().await;
+
+    let asks = asked(&world).await;
+    assert_eq!(asks.phase, TeamConversionPhase::WaitingForDecisions);
+    assert_eq!(asks.undecided.len(), 2, "{asks:?}");
+    let refused = TeamUndecidedReason::Refused {
+        code: "quota_exceeded".to_owned(),
+    };
+    assert!(asks.undecided.iter().all(|item| item.reason == refused));
+    let sent = pushes(&world.owner, &world);
+    for _ in 0..4 {
+        world.owner.pass().await;
+    }
+    assert_eq!(pushes(&world.owner, &world), sent);
+    assert_eq!(asked(&world).await.undecided.len(), 2);
+
+    world.owner.wire.refuse_items(None);
+    world.owner.pass().await;
+    assert_eq!(pushes(&world.owner, &world), sent, "only the person says so");
+    let resumed = world.owner.sync.resume_team_conversion(world.team).await.unwrap();
+    assert_eq!(resumed.phase, TeamConversionPhase::Converting);
+    assert_converted(&world).await;
+}
+
+#[tokio::test]
+async fn only_a_push_that_applied_a_row_makes_the_next_pass() {
+    let world = plain_world().await;
+    world.owner.wake.take();
+    turn_on(&world).await;
+    assert_eq!(world.owner.wake.take(), Some(PassReason::Person));
+    world.owner.wire.refuse_items(Some(RejectedCode::QuotaExceeded));
+    world.owner.pass().await;
+    assert_eq!(world.owner.wake.take(), None);
+
+    world.owner.wire.refuse_items(None);
+    world.owner.sync.resume_team_conversion(world.team).await.unwrap();
+    assert_eq!(world.owner.wake.take(), Some(PassReason::Person));
+    world.owner.pass().await;
+    assert_eq!(world.owner.wake.take(), Some(PassReason::Person));
+}
+
+#[tokio::test]
+async fn an_edit_settles_an_item_that_was_refused() {
+    for by_owner in [true, false] {
+        let world = plain_world().await;
+        turn_on(&world).await;
+        world.owner.wire.refuse_items(Some(RejectedCode::TooLarge));
+        world.owner.pass().await;
+        assert_eq!(asked(&world).await.undecided.len(), 2);
+        world.owner.wire.refuse_items(None);
+
+        let (writer, other) = if by_owner {
+            (&world.owner, SECOND)
+        } else {
+            (&world.editor, FIRST)
+        };
+        writer.pass().await;
+        let edited = [query(FIRST, "Users", "select 8"), query(SECOND, "Orders", "select 8")];
+        let published = publish(writer, world.team, edited.to_vec()).await;
+        assert_eq!(
+            (published.unsent, published.problem),
+            (0, None),
+            "by the owner {by_owner}"
+        );
+        settle(&world).await;
+
+        assert_eq!(state(&world), Some(LibraryState::Sealed));
+        world.assert_sealed();
+        for device in [&world.owner, &world.viewer] {
+            assert_eq!(sql(device, world.team, other).as_deref(), Some("select 8"));
         }
     }
 }
