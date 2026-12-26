@@ -955,6 +955,10 @@
         }
       }
     },
+    "%@ can't be called from a query." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ cannot be narrowed to some rows or columns, because this database has no SQL." : {
       "localizations" : {
         "ko" : {
@@ -2846,6 +2850,10 @@
           }
         }
       }
+    },
+    "%1$@ takes a %2$@, which a form can't fill in. Write the call in a query tab." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "%1$@ The search path could not be set back to %2$@: %3$@" : {
       "localizations" : {

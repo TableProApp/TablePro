@@ -32,6 +32,8 @@ private final class RoutineDriver: PluginDriverStub, PluginRoutineRunning, @unch
         )
     }
 
+    func switchDatabase(to database: String) async throws {}
+
     func execute(query: String) async throws -> PluginQueryResult { record(query, []) }
 
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult { record(query, []) }
@@ -152,8 +154,9 @@ extension GlobalStateSuites {
             defer { fixture.coordinator.cancelAllQueryTasks() }
 
             fixture.coordinator.runRoutine(call("CALL purge_orders(:days);"), for: target(in: fixture))
-            try await waitUntil { fixture.tabManager.selectedTab?.execution.errorMessage != nil }
+            try await waitUntil { fixture.tabManager.selectedTab?.execution.readOnlyRefusal != nil }
 
+            #expect(fixture.tabManager.selectedTab?.execution.readOnlyRefusal?.statement.contains("purge_orders") == true)
             #expect(!driver.sent.contains { $0.sql.contains("purge_orders") })
         }
 
