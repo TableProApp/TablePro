@@ -17,7 +17,7 @@ TablePro supports the server releases their vendors still support, and PostgreSQ
 | MySQL | 8.0, 8.4 and 9.7 | 8.1 to 9.6, innovation releases past end of life. 5.7 and older |
 | MariaDB | 10.11, 11.4 and 12.3 | 10.6 and older, past end of life (10.6 on 2026-07-06). Rolling releases such as 13.0 |
 | SQL Server | 2017, 2019, 2022 and 2025 | 2016 and older, past extended support (2016 on 2026-07-14) |
-| Oracle | 18c, 21c and 23ai | 11.2 and older. Releases between the tested ones, such as 19c, are not tested. A server that requires Native Network Encryption, and an account that has only a 10G password verifier |
+| Oracle | 18c, 21c and 23ai | 11.2 and older. Releases between the tested ones, such as 19c, are not tested. A server that sets `SQLNET.ALLOW_WEAK_CRYPTO_CLIENTS=FALSE`, and an account that has only a 10G password verifier |
 | ClickHouse | 26.3 and 26.8 | Monthly releases between long-term ones. 25.8 and older long-term releases, past end of life (25.8 on 2026-08-29) |
 | Apache Cassandra | 4.0 and 5.0 | 3.11 and older, past end of life. 6.0 until it is released |
 | ScyllaDB | 2025.1 and 2026.1 | Feature releases between long-term ones, such as 2026.3. Enterprise 2024.1 and older, past end of life |
