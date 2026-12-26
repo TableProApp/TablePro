@@ -277,6 +277,7 @@ impl WorkspaceModel {
             WorkspaceInput::TabDirtyChanged => self.refresh_unsaved(),
             WorkspaceInput::NewTableTab { schema } => self.on_new_table_tab(schema),
             WorkspaceInput::ShowDiagram { schema } => self.show_diagram(schema, Vec::new()),
+            WorkspaceInput::ShowProcesses => self.on_show_processes(),
             WorkspaceInput::ShowDefinition(object) => self.on_show_definition(object),
             WorkspaceInput::DefinitionLoaded(loaded) => self.on_definition_loaded(loaded),
             WorkspaceInput::EditStructureTab { schema, table } => self.on_edit_structure_tab(schema, table),
@@ -305,7 +306,10 @@ impl WorkspaceModel {
             WorkspaceInput::Editor(input) => self.on_editor_input(input),
             WorkspaceInput::WorkspaceLoaded(loaded) => self.on_workspace_loaded(loaded),
             WorkspaceInput::ResetWorkspaceLayout => self.on_reset_workspace_layout(),
-            WorkspaceInput::SafeModeChanged => self.refresh_title(),
+            WorkspaceInput::SafeModeChanged => {
+                self.refresh_title();
+                self.refresh_processes_commands();
+            }
             WorkspaceInput::SharesBar => self.on_shares_bar(),
             WorkspaceInput::SavedConnectionsChanged => self.on_saved_connections_changed(),
             WorkspaceInput::WorkspaceLayoutReset(outcome) => self.on_workspace_layout_reset(outcome),
@@ -313,12 +317,7 @@ impl WorkspaceModel {
             WorkspaceInput::Search(input) => self.on_search(input),
             WorkspaceInput::ImportCsvRequested { schema, table } => self.on_import_csv_requested(schema, table),
             WorkspaceInput::Transfer(input) => self.on_transfer(input),
-            WorkspaceInput::ImportCsvReady {
-                schema,
-                table,
-                columns,
-                bytes,
-            } => self.on_import_csv_ready(schema, table, columns, bytes),
+            WorkspaceInput::ImportCsvReady(file) => self.on_import_csv_ready(file),
             WorkspaceInput::ImportCsvRun(import) => self.on_import_csv_run(*import),
             WorkspaceInput::ActiveTab(command) => self.on_active_tab_command(command),
             WorkspaceInput::SaveQueryNamed { name, query } => self.on_save_query_named(name, query),

@@ -103,6 +103,12 @@ pub struct KeyTabSlot {
     pub tab: crate::ui::key_tab::KeyTab,
 }
 
+// Never saved or reopened: opens live against the session's current process list.
+pub struct ProcessesTabSlot {
+    pub page: adw::TabPage,
+    pub tab: crate::ui::processes_tab::ProcessesTab,
+}
+
 // Never saved, reopened or offered to the assistant: a shell ends with its workspace, a client with its connection.
 pub struct TerminalTabSlot {
     pub page: adw::TabPage,
@@ -130,6 +136,7 @@ pub enum WorkspaceTab {
     Table(TableTabSlot),
     Diagram(DiagramTabSlot),
     Key(KeyTabSlot),
+    Processes(ProcessesTabSlot),
     #[cfg_attr(
         not(feature = "terminal"),
         expect(dead_code, reason = "a build without the terminal never makes one")
@@ -162,6 +169,7 @@ impl WorkspaceTab {
             WorkspaceTab::Editor(_)
             | WorkspaceTab::Structure(_)
             | WorkspaceTab::Diagram(_)
+            | WorkspaceTab::Processes(_)
             | WorkspaceTab::Terminal(_) => None,
         }
     }
@@ -173,6 +181,7 @@ impl WorkspaceTab {
             WorkspaceTab::Table(slot) => &slot.page,
             WorkspaceTab::Diagram(slot) => &slot.page,
             WorkspaceTab::Key(slot) => &slot.page,
+            WorkspaceTab::Processes(slot) => &slot.page,
             WorkspaceTab::Terminal(slot) => &slot.page,
         }
     }
@@ -206,6 +215,7 @@ impl WorkspaceTab {
             )),
             WorkspaceTab::Diagram(slot) => TabIdentity::Diagram(slot.schema.clone()),
             WorkspaceTab::Key(slot) => TabIdentity::Key(slot.tab.key().to_owned()),
+            WorkspaceTab::Processes(_) => TabIdentity::Processes,
             WorkspaceTab::Terminal(slot) => TabIdentity::Terminal {
                 title: slot.title.clone(),
                 open: slot.open.clone(),

@@ -23,7 +23,6 @@ mod diagram;
 mod drivers;
 mod dump;
 mod editor;
-mod editor_read;
 mod error;
 mod export;
 mod favourites;

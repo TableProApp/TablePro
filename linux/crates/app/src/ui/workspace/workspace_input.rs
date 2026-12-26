@@ -115,14 +115,7 @@ pub(crate) enum WorkspaceInput {
         schema: Option<String>,
         table: String,
     },
-    /// The file came back with the table's columns beside it, so the
-    /// mapping dialog has everything it needs.
-    ImportCsvReady {
-        schema: Option<String>,
-        table: String,
-        columns: Vec<tablepro_core::import::ImportColumn>,
-        bytes: Vec<u8>,
-    },
+    ImportCsvReady(super::import::CsvToMap),
     ImportCsvRun(Box<super::super::import_dialog::CsvImport>),
     /// The main menu's Export Database and Import SQL File.
     Transfer(TransferInput),
@@ -174,6 +167,8 @@ pub(crate) enum WorkspaceInput {
     ShowDiagram {
         schema: Option<String>,
     },
+    /// The session's Server Processes tab, focusing the existing one if open.
+    ShowProcesses,
     ShowDefinition(tablepro_core::meta::ObjectInfo),
     DefinitionLoaded(definitions::DefinitionLoaded),
     EditStructureTab {

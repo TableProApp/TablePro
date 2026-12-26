@@ -42,6 +42,7 @@ mod name_prompt;
 mod picker;
 mod plain_toast;
 mod preferences_dialog;
+mod processes_tab;
 pub(crate) mod projects;
 mod quick_open;
 pub(crate) mod reorder;

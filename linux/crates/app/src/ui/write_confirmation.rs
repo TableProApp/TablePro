@@ -166,12 +166,12 @@ impl WriteConfirmation {
     }
 }
 
-/// A client's statement as the user should read it. A character that
+/// Text another program wrote, as the user should read it. A character that
 /// draws nothing, or reorders the text around it, shows as its code
 /// point, so the dialog cannot be made to read unlike what runs.
-fn with_hidden_characters_shown(sql: &str) -> String {
-    let mut shown = String::with_capacity(sql.len());
-    for character in sql.chars() {
+pub(crate) fn with_hidden_characters_shown(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for character in text.chars() {
         match hides(character) {
             true => shown.push_str(&format!("\\u{{{:04X}}}", u32::from(character))),
             false => shown.push(character),

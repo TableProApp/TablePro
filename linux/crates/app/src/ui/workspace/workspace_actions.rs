@@ -24,7 +24,7 @@ type ActionInput = fn() -> WorkspaceInput;
 /// they are not left greyed out with no reason.
 const HISTORY_ACTIONS: [&str; 2] = ["show-history", "show-saved-queries"];
 
-const ENTRIES: [(&str, ActionInput); 12] = [
+const ENTRIES: [(&str, ActionInput); 13] = [
     ("new-editor-tab", || WorkspaceInput::NewEditorTab),
     (EXPORT_DATABASE, || {
         WorkspaceInput::Transfer(TransferInput::ExportDatabase)
@@ -35,6 +35,7 @@ const ENTRIES: [(&str, ActionInput); 12] = [
     (IMPORT_SQL_FILE, || {
         WorkspaceInput::Transfer(TransferInput::ImportSqlFile)
     }),
+    (SERVER_PROCESSES, || WorkspaceInput::ShowProcesses),
     ("refresh-tables", || WorkspaceInput::RefreshCatalog),
     ("save-query", || WorkspaceInput::ActiveTab(ActiveTabCommand::SaveQuery)),
     ("export-results", || {
@@ -59,6 +60,7 @@ pub(super) const SAVE_PENDING: &str = "save-pending-changes";
 const EXPORT_DATABASE: &str = "export-database";
 const BACKUP_DATABASE: &str = "backup-database";
 const IMPORT_SQL_FILE: &str = "import-sql-file";
+const SERVER_PROCESSES: &str = "server-processes";
 const REOPEN_CLOSED_TAB: &str = "reopen-closed-tab";
 const CLOSE_ALL_TABS: &str = "close-all-tabs";
 const SWITCH_RECENT_TAB: &str = "switch-recent-tab";
@@ -108,6 +110,8 @@ pub(super) fn install(window: &adw::ApplicationWindow, shell: &WorkspaceShell) {
         .build()]);
     // Off until the tab in front can take a name, so F2 goes on to whatever else wants it.
     set_enabled(window, RENAME_TAB, false);
+    // Off until a session whose engine lists server processes comes forward.
+    set_enabled(window, SERVER_PROCESSES, false);
     let reopening = shell.downgrade();
     window.add_action_entries([gio::ActionEntry::<adw::ApplicationWindow>::builder(REOPEN_CLOSED_TAB)
         .activate(move |_, _, _| {
@@ -174,7 +178,8 @@ pub(super) fn remove(window: &adw::ApplicationWindow) {
 
 /// Offer Export Database and Import SQL File where the session in front
 /// has a SQL dump, Back Up Database where the driver supports a file
-/// backup, and Import only where it may write.
+/// backup, Import only where it may write, and Server Processes where the
+/// engine has a process list.
 pub(crate) fn show_transfer_actions(window: &adw::ApplicationWindow, front: Option<&tablepro_session::Session>) {
     set_enabled(
         window,
@@ -190,6 +195,11 @@ pub(crate) fn show_transfer_actions(window: &adw::ApplicationWindow, front: Opti
         window,
         IMPORT_SQL_FILE,
         front.is_some_and(super::database_transfer::imports_sql),
+    );
+    set_enabled(
+        window,
+        SERVER_PROCESSES,
+        front.is_some_and(super::processes::lists_processes),
     );
 }
 

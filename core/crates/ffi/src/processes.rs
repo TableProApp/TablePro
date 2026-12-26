@@ -1,26 +1,18 @@
-//! The server's own sessions through the FFI: the list is a pooled read, and an action on one is planned from the row
-//! the app shows, then run on an editor session of its own, since a `KILL` cannot run inside a transaction.
+//! The server's processes through the FFI. The rules are `tablepro_session::processes` (core ADR 0137).
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
-use tablepro_core::admin::{
-    ActivityDialect, ProcessAction, ProcessActivity, ProcessColumn, ProcessList, ProcessUnsupported, ServerProcess,
+use tablepro_core::admin::{ProcessAction, ProcessActivity, ProcessColumn, ServerProcess};
+use tablepro_session::processes::{
+    self, ProcessActionPlan as SessionPlan, ProcessError, ProcessGate, ProcessOutcome as SessionOutcome,
 };
-use tablepro_core::sql_syntax::StatementAccess;
-use tablepro_core::statement::StatementBuilder;
-use tablepro_core::{EditorSession, QueryResult, RowLimit, RunEnd};
 use tablepro_session::runtime::Tasks;
-use tablepro_session::{OperationKind, Session};
-use tokio_util::sync::CancellationToken;
 
 use crate::cancel_token::{CancelToken, token};
-use crate::catalog_change::catalog_gate;
-use crate::editor_read::{answer, timed_out};
 use crate::error::{BoxedErrorInfo, CoreError};
 use crate::row_edits::SaveGate;
 use crate::runtime::on_runtime;
-use crate::session::{DatabaseSession, editor_in};
+use crate::session::DatabaseSession;
 
 /// What a list says about a session, for the app to head its columns with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -112,6 +104,16 @@ impl From<ProcessAction> for ProcessActionTag {
     }
 }
 
+impl From<ProcessGate> for SaveGate {
+    fn from(gate: ProcessGate) -> Self {
+        match gate {
+            ProcessGate::Allow => Self::Run,
+            ProcessGate::Confirm => Self::Confirm,
+            ProcessGate::Refuse => Self::Refuse,
+        }
+    }
+}
+
 /// One session, as the app lists it and hands it back to plan an action on it. The two keys are never shown: they
 /// tell the session from a later one under the same id, and its statement from the next.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -194,35 +196,29 @@ pub enum ProcessOutcome {
     Unknown { error: BoxedErrorInfo },
 }
 
-fn no_connection() -> CoreError {
-    CoreError::failed("ffi.not_connected", "the session has no connection")
+impl From<SessionOutcome> for ProcessOutcome {
+    fn from(outcome: SessionOutcome) -> Self {
+        match outcome {
+            SessionOutcome::Done => Self::Done,
+            SessionOutcome::Changed => Self::Changed,
+            SessionOutcome::Failed(error) => Self::Failed {
+                error: CoreError::from(error).into_info(),
+            },
+            SessionOutcome::Unknown(error) => Self::Unknown {
+                error: CoreError::from(error).into_info(),
+            },
+        }
+    }
 }
 
-fn no_activity() -> CoreError {
-    CoreError::failed("admin.unsupported", "this engine has no process list")
-}
-
-fn unsupported(error: ProcessUnsupported) -> CoreError {
-    CoreError::failed("admin.unsupported", error.to_string())
-}
-
-fn safe_mode_changed() -> CoreError {
-    CoreError::failed(
-        "admin.safe_mode_changed",
-        "the connection's Safe Mode changed after the action was planned",
-    )
-}
-
-fn listed(activity: &dyn ActivityDialect, result: &QueryResult) -> Result<ProcessList, CoreError> {
-    ProcessList::read(activity, result)
-        .ok_or_else(|| CoreError::failed("admin.unreadable", "the process list carried no session id"))
-}
-
-// Ending a session cannot be taken back and drops its open transaction, so it asks even where Safe Mode is silent.
-fn gate_of(session: &Session, action: ProcessAction) -> SaveGate {
-    match catalog_gate(session.safe_mode(), StatementAccess::Write, session.read_only()) {
-        SaveGate::Run if action == ProcessAction::Terminate => SaveGate::Confirm,
-        gate => gate,
+impl From<ProcessError> for CoreError {
+    fn from(error: ProcessError) -> Self {
+        match error {
+            ProcessError::Cancelled => Self::Cancelled,
+            ProcessError::Operation(error) => error.into(),
+            ProcessError::Driver(error) => error.into(),
+            other => Self::failed(other.code(), other.to_string()),
+        }
     }
 }
 
@@ -230,13 +226,10 @@ fn gate_of(session: &Session, action: ProcessAction) -> SaveGate {
 impl DatabaseSession {
     // Empty where the engine keeps no list the app shows.
     pub fn server_process_actions(&self) -> Vec<ProcessActionTag> {
-        self.session()
-            .current_dialect()
-            .and_then(|dialect| {
-                let offered = dialect.activity()?.process_actions();
-                Some(offered.iter().map(|action| (*action).into()).collect())
-            })
-            .unwrap_or_default()
+        processes::server_process_actions(self.session())
+            .iter()
+            .map(|action| (*action).into())
+            .collect()
     }
 
     // The longest in its state first. A login the server lets see less gets fewer sessions, or ones with no details.
@@ -244,19 +237,8 @@ impl DatabaseSession {
         let session = self.session().clone();
         let cancel = token(cancel);
         on_runtime(self.tasks(), async move {
-            let dialect = session.current_dialect().ok_or_else(no_connection)?;
-            let activity = dialect.activity().ok_or_else(no_activity)?;
-            let mut builder = StatementBuilder::new();
-            builder.push_sql(&activity.processes_sql());
-            let statement = builder.finish();
-            let result = session
-                .run_cancellable(OperationKind::Metadata, &cancel, |lease, options| {
-                    let statement = statement.clone();
-                    async move { Ok(lease.query_bound(&statement, RowLimit::LARGEST, options).await?) }
-                })
-                .await?;
-            let list = listed(activity, &result)?;
-            let offered = activity.process_actions();
+            let list = processes::server_processes(&session, &cancel).await?;
+            let offered = processes::server_process_actions(&session);
             Ok(ServerProcessList {
                 columns: list.columns.into_iter().map(Into::into).collect(),
                 processes: list
@@ -275,146 +257,35 @@ impl DatabaseSession {
         action: ProcessActionTag,
         process: ServerProcessInfo,
     ) -> Result<Arc<ProcessActionPlan>, CoreError> {
-        let session = self.session().clone();
-        let dialect = session.current_dialect().ok_or_else(no_connection)?;
-        let activity = dialect.activity().ok_or_else(no_activity)?;
-        let action = action.into();
-        let process: ServerProcess = process.into();
-        let statement = activity.process_action_sql(action, &process).map_err(unsupported)?;
-        let gate = gate_of(&session, action);
+        let plan = processes::plan_process_action(self.session().clone(), action.into(), process.into())?;
         Ok(Arc::new(ProcessActionPlan {
-            session,
+            plan,
             tasks: self.tasks().clone(),
-            action,
-            process,
-            statement,
-            gate,
-            started: AtomicBool::new(false),
         }))
     }
 }
 
 #[derive(uniffi::Object)]
 pub struct ProcessActionPlan {
-    session: Arc<Session>,
+    plan: SessionPlan,
     tasks: Tasks,
-    action: ProcessAction,
-    process: ServerProcess,
-    statement: String,
-    gate: SaveGate,
-    started: AtomicBool,
 }
 
 #[uniffi::export]
 impl ProcessActionPlan {
     pub fn statement(&self) -> String {
-        self.statement.clone()
+        self.plan.statement().to_owned()
     }
 
     pub fn gate(&self) -> SaveGate {
-        self.gate
+        self.plan.gate().into()
     }
 
     // `confirmed` says the user answered the question the gate asks. An error says the statement was not sent.
     pub async fn run(&self, confirmed: bool, cancel: Option<Arc<CancelToken>>) -> Result<ProcessOutcome, CoreError> {
-        match self.gate {
-            SaveGate::Refuse => {
-                return Err(CoreError::failed(
-                    "edit.read_only_connection",
-                    "the connection is read-only",
-                ));
-            }
-            SaveGate::Confirm if !confirmed => {
-                return Err(CoreError::failed(
-                    "admin.not_confirmed",
-                    "this action asks first and it was not answered",
-                ));
-            }
-            _ => {}
-        }
-        if gate_of(&self.session, self.action) != self.gate {
-            return Err(safe_mode_changed());
-        }
-        if self.started.swap(true, Ordering::AcqRel) {
-            return Err(CoreError::failed("admin.already_run", "this action already ran"));
-        }
-        let step = ActionStep {
-            session: self.session.clone(),
-            action: self.action,
-            process: self.process.clone(),
-            statement: self.statement.clone(),
-            gate: self.gate,
-            cancel: token(cancel),
-        };
-        on_runtime(&self.tasks, async move {
-            let editor = editor_in(&step.session, None, &step.cancel).await?;
-            let outcome = step.run_on(&*editor).await;
-            editor.close().await;
-            outcome
-        })
-        .await
-    }
-}
-
-struct ActionStep {
-    session: Arc<Session>,
-    action: ProcessAction,
-    process: ServerProcess,
-    statement: String,
-    gate: SaveGate,
-    cancel: CancellationToken,
-}
-
-impl ActionStep {
-    async fn run_on(&self, editor: &dyn EditorSession) -> Result<ProcessOutcome, CoreError> {
-        // A connection replaced since the plan can word the action another way than the user was shown.
-        let dialect = self.session.current_dialect().ok_or_else(no_connection)?;
-        let activity = dialect.activity().ok_or_else(no_activity)?;
-        let replanned = activity
-            .process_action_sql(self.action, &self.process)
-            .map_err(unsupported)?;
-        if replanned != self.statement {
-            return Err(CoreError::failed(
-                "admin.not_as_planned",
-                "the connection would run another statement than the one planned",
-            ));
-        }
-        // The question can stay open for minutes, and a server hands a freed id to its next session.
-        let (ran, result) = answer(editor, activity.processes_sql(), &self.cancel).await;
-        match ran? {
-            RunEnd::Completed => {}
-            RunEnd::Failed(error) => return Err(error.into()),
-            RunEnd::Cancelled => return Err(CoreError::Cancelled),
-            RunEnd::TimedOut { .. } => return Err(timed_out()),
-        }
-        let now = listed(activity, &result)?.processes;
-        if !now.iter().any(|process| process.is_still(&self.process, self.action)) {
-            return Ok(ProcessOutcome::Changed);
-        }
-        if gate_of(&self.session, self.action) != self.gate {
-            return Err(safe_mode_changed());
-        }
-        if self.cancel.is_cancelled() {
-            return Err(CoreError::Cancelled);
-        }
-        let (ran, result) = answer(editor, self.statement.clone(), &self.cancel).await;
-        Ok(match ran {
-            Ok(RunEnd::Completed) if activity.process_action_reached(result.cell(0, 0)) => ProcessOutcome::Done,
-            Ok(RunEnd::Completed) => ProcessOutcome::Changed,
-            Ok(RunEnd::Failed(error)) if activity.process_action_missed(&error) => ProcessOutcome::Changed,
-            Ok(RunEnd::Failed(error)) => ProcessOutcome::Failed {
-                error: CoreError::from(error).into_info(),
-            },
-            Ok(RunEnd::Cancelled) => ProcessOutcome::Unknown {
-                error: CoreError::Cancelled.into_info(),
-            },
-            Ok(RunEnd::TimedOut { .. }) => ProcessOutcome::Unknown {
-                error: timed_out().into_info(),
-            },
-            Err(error) => ProcessOutcome::Unknown {
-                error: error.into_info(),
-            },
-        })
+        let step = self.plan.prepare(confirmed)?;
+        let cancel = token(cancel);
+        on_runtime(&self.tasks, async move { Ok(step.run(&cancel).await?.into()) }).await
     }
 }
 

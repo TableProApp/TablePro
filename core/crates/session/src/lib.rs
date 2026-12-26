@@ -10,11 +10,13 @@ mod client_relay;
 pub mod completion;
 pub mod connect;
 pub mod diagram;
+pub mod editor_read;
 #[cfg(any(test, feature = "fakes"))]
 pub mod fakes;
 pub mod health;
 pub mod link;
 pub mod operation;
+pub mod processes;
 pub mod registry;
 pub mod runtime;
 pub mod session;

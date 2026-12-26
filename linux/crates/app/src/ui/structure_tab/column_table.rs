@@ -15,7 +15,7 @@ use super::context::StructureContext;
 use super::draft_column_object::DraftColumnObject;
 use super::{ColumnField, ColumnsInput, StructureTabSender};
 use crate::i18n::gettext;
-use crate::ui::a11y::{describe_icon_button, show_invalid};
+use crate::ui::a11y::{describe_icon_button, offer, show_invalid};
 use crate::ui::error_text::refusal_text;
 use crate::ui::handler_guard::HandlerGuard;
 use crate::ui::icons;
@@ -251,19 +251,6 @@ fn check(name: &str, label: &str) -> gtk::CheckButton {
     check.set_widget_name(name);
     check.update_property(&[gtk::accessible::Property::Label(label)]);
     check
-}
-
-/// Turn a control off with the reason, in its tooltip and for screen
-/// readers, or back on: the cell may have shown a column that refused
-/// the change.
-fn offer(widget: &impl IsA<gtk::Widget>, refused: Option<&str>) {
-    let widget = widget.upcast_ref::<gtk::Widget>();
-    widget.set_sensitive(refused.is_none());
-    widget.set_tooltip_text(refused);
-    match refused {
-        Some(reason) => widget.update_property(&[gtk::accessible::Property::Description(reason)]),
-        None => widget.reset_property(gtk::AccessibleProperty::Description),
-    }
 }
 
 /// `problem` is why the engine's parser refused the text. A field that

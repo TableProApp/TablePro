@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use tablepro_core::{DriverError, ErrorCategory};
 use tablepro_session::OperationError;
+use tablepro_session::processes::ProcessError;
 
 /// Why a tab's read showed nothing new.
 #[derive(Debug, Clone)]
@@ -18,6 +19,8 @@ pub(crate) enum LoadFailure {
     Definition(Arc<OperationError>),
     /// A schema's tables or one of them, for the diagram.
     Schema(Arc<OperationError>),
+    /// The sessions the server holds.
+    Processes(Arc<ProcessError>),
     /// The key a key tab shows is gone: deleted, renamed or expired.
     KeyMissing,
     /// Stop, with nothing on screen to go back to.
@@ -47,6 +50,7 @@ impl LoadFailure {
             Self::Columns(error) | Self::Page(error) | Self::Definition(error) | Self::Schema(error) => {
                 crate::ui::error_text::operation_error_message(error)
             }
+            Self::Processes(error) => crate::ui::error_text::process_error_message(error),
             Self::NoColumns => crate::i18n::gettext(
                 "This table has no columns you can read. It may have been dropped, or your account can’t read it.",
             ),
@@ -67,7 +71,7 @@ impl LoadFailure {
                 &**error,
                 OperationError::Driver(driver) if matches!(driver.cause(), DriverError::FileAccessOff { .. })
             ),
-            Self::NoColumns | Self::ColumnsChanged | Self::KeyMissing | Self::Stopped => false,
+            Self::Processes(_) | Self::NoColumns | Self::ColumnsChanged | Self::KeyMissing | Self::Stopped => false,
         }
     }
 
@@ -78,6 +82,11 @@ impl LoadFailure {
             Self::Columns(error) | Self::Page(error) | Self::Definition(error) | Self::Schema(error) => {
                 error.category()
             }
+            Self::Processes(error) => match &**error {
+                ProcessError::Operation(error) => error.category(),
+                ProcessError::Driver(error) => Some(error.category()),
+                _ => None,
+            },
             Self::NoColumns | Self::ColumnsChanged | Self::KeyMissing | Self::Stopped => None,
         }
     }

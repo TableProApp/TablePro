@@ -49,6 +49,7 @@ impl TabDirectory for WindowTabs {
                     | WorkspaceTab::Table(_)
                     | WorkspaceTab::Key(_)
                     | WorkspaceTab::Diagram(_)
+                    | WorkspaceTab::Processes(_)
                     | WorkspaceTab::Terminal(_) => None,
                 };
                 Some(TabEntry {
