@@ -310,6 +310,12 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
         Some(format!("INSERT INTO {table_sql} DEFAULT VALUES"))
     }
 
+    /// The same for an engine that has to name a column. `column_sql` is
+    /// one the statement may set to its default.
+    fn insert_defaults_into(&self, table_sql: &str, _column_sql: &str) -> Option<String> {
+        self.insert_default_row(table_sql)
+    }
+
     /// The clause between an INSERT's columns and VALUES that lets it set
     /// a column the engine numbers, where the engine refuses one without.
     fn insert_overriding_clause(&self) -> Option<&'static str> {

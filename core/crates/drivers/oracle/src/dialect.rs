@@ -337,6 +337,10 @@ impl SqlDialect for OracleDialect {
         None
     }
 
+    fn insert_defaults_into(&self, table_sql: &str, column_sql: &str) -> Option<String> {
+        Some(format!("INSERT INTO {table_sql} ({column_sql}) VALUES (DEFAULT)"))
+    }
+
     fn key_probe(&self, table_sql: &str, predicate_sql: &str) -> String {
         format!("SELECT COUNT(*) FROM (SELECT 1 AS one FROM {table_sql} WHERE ({predicate_sql}) AND ROWNUM <= 2) probe")
     }

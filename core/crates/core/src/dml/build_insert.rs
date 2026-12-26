@@ -52,9 +52,12 @@ pub fn build_insert(
     if names.is_empty() {
         // Nothing to say but "a row": the engine has to have a
         // spelling for that, or there is no insert to make.
-        let sql = dialect
-            .insert_default_row(&table_sql)
-            .ok_or(BuildSqlError::NoInsertValues)?;
+        let writable = columns.iter().find(|column| !column.is_generated);
+        let sql = match writable {
+            Some(column) => dialect.insert_defaults_into(&table_sql, &dialect.quote_identifier(&column.name)),
+            None => dialect.insert_default_row(&table_sql),
+        }
+        .ok_or(BuildSqlError::NoInsertValues)?;
         builder.push_sql(&sql);
         return Ok(builder.finish());
     }
