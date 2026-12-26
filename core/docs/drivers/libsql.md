@@ -41,7 +41,7 @@ A lost link before `COMMIT` changes nothing. After it, the outcome is unknown, a
 
 A structure change SQLite has no `ALTER TABLE` for rebuilds the table, as on the SQLite driver. The rebuild runs with `foreign_keys` off on its own stream, and checks the keys before it commits.
 
-The server gives a write lock that has been held for five seconds to another writer that waits for it (`TRANSACTION_TIMEOUT`), and rolls the holder back. A statement sent after that reports the transaction as ended. It never runs on its own.
+The server gives a write lock that has been held for five seconds to another writer that waits for it (`TRANSACTION_TIMEOUT`), and rolls the holder back. The next statement of the save or the tab was written for that transaction, so it goes with a condition that the transaction is open. It is reported as failed and never runs on its own.
 
 ## Read-only
 

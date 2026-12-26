@@ -6,7 +6,7 @@ use std::time::Duration;
 use tablepro_core::{CallOptions, DriverError, ReadOnlyRefusal, RowLimit, RunEnd, RunOptions, TransactionState, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::support::{connect, count, run, run_ok, run_with, session, setup, start};
+use crate::support::{batch, connect, count, rows, run, run_ok, run_with, session, setup, start};
 
 fn state_call() -> CallOptions {
     crate::support::within(crate::support::CALL)
@@ -31,6 +31,39 @@ async fn a_transaction_outlives_the_servers_idle_limit() {
     assert_eq!(count(connection.as_ref(), "SELECT count(*) FROM t").await, 1);
     tab.close().await;
     connection.close().await.expect("a close");
+}
+
+/// Another writer waits five seconds and takes the lock, which ends the
+/// tab's transaction. What the tab sends next was meant for it, so it must
+/// not land on its own, whether the keep-alive saw the end first or not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_statement_for_a_transaction_the_server_ended_does_not_run() {
+    for wait in [Duration::ZERO, Duration::from_secs(5)] {
+        let fixture = start().await;
+        let connection = connect(&fixture, false).await;
+        setup(connection.as_ref(), &["CREATE TABLE t (id INTEGER PRIMARY KEY)"]).await;
+        let tab = session(connection.as_ref()).await;
+        run_ok(tab.as_ref(), "BEGIN IMMEDIATE").await;
+        run_ok(tab.as_ref(), "INSERT INTO t VALUES (1)").await;
+        connection
+            .write_batch(&batch(&["INSERT INTO t VALUES (2)"]), state_call())
+            .await
+            .expect("the other writer's save");
+        tokio::time::sleep(wait).await;
+
+        let (summary, _) = run(tab.as_ref(), "INSERT INTO t VALUES (3)").await;
+
+        assert!(matches!(summary.end, RunEnd::Failed(_)), "{:?}", summary.end);
+        assert_eq!(summary.transaction_state, TransactionState::Idle);
+        assert_eq!(
+            rows(connection.as_ref(), "SELECT id FROM t").await,
+            [vec![Value::Int(2)]]
+        );
+        run_ok(tab.as_ref(), "INSERT INTO t VALUES (4)").await;
+        tab.close().await;
+        connection.close().await.expect("a close");
+    }
 }
 
 /// A mistyped statement ends the run and nothing else, as in SQLite.

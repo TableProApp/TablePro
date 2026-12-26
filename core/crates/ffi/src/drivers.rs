@@ -258,7 +258,7 @@ mod tests {
             ("clickhouse", TlsModeTag::Disable),
             ("duckdb", TlsModeTag::Disable),
             ("hana", TlsModeTag::VerifyFull),
-            ("libsql", TlsModeTag::Disable),
+            ("libsql", TlsModeTag::VerifyFull),
             ("mongodb", TlsModeTag::Disable),
             ("mssql", TlsModeTag::VerifyFull),
             ("mysql", TlsModeTag::Prefer),

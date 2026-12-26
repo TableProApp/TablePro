@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::check::{Require, check};
 use crate::cursor_reader::CursorEntry;
+use crate::errors::transaction_ended;
 use crate::hrana::{Batch, Condition, Step, Stmt};
 use crate::result_stream::pending;
 use crate::stream::HranaStream;
@@ -22,6 +23,10 @@ const AUTOCOMMIT: usize = 1;
 pub(crate) struct SessionStream {
     pub stream: HranaStream,
     pub in_transaction: bool,
+    // Whether the last run left a transaction open, which the server may
+    // have ended for another writer since. The next statement was written
+    // to be part of it, so it must not run without it.
+    left_open: bool,
     // A PRAGMA that set something holds for its stream alone.
     configured: bool,
 }
@@ -31,12 +36,13 @@ impl SessionStream {
         Self {
             stream,
             in_transaction: false,
+            left_open: false,
             configured: false,
         }
     }
 
     pub(crate) fn holds_state(&self) -> bool {
-        self.stream.is_open() && (self.in_transaction || self.configured)
+        self.stream.is_open() && (self.in_transaction || self.left_open || self.configured)
     }
 
     /// A stream cut off half way is over, with everything on it: the
@@ -44,6 +50,7 @@ impl SessionStream {
     pub(crate) fn settle(&mut self) {
         if !self.stream.is_open() {
             self.in_transaction = false;
+            self.left_open = false;
             self.configured = false;
         }
     }
@@ -154,15 +161,21 @@ impl EditorRun<'_> {
                 .await?;
         }
         let endpoint = session.stream.endpoint().clone();
+        let left_open = session.left_open;
+        let step = Step::new(Stmt::query(statement));
         let batch = Batch {
             steps: vec![
-                Step::new(Stmt::query(statement)),
+                match left_open {
+                    true => step.when(Condition::in_transaction()),
+                    false => step,
+                },
                 Step::new(Stmt::command("SELECT 1")).when(Condition::IsAutocommit),
             ],
         };
         let mut cursor = stop.or(session.stream.cursor(&batch)).await?;
         let mut columns = PendingColumns::default();
         let mut reading = STATEMENT;
+        let mut begun = false;
         let mut retained = 0;
         let mut affected = 0;
         let mut autocommit = false;
@@ -174,8 +187,9 @@ impl EditorRun<'_> {
                     reading = step;
                     autocommit = true;
                 }
-                CursorEntry::StepBegin { columns: begun, .. } => {
-                    columns = pending(begun);
+                CursorEntry::StepBegin { columns: wire, .. } => {
+                    begun = true;
+                    columns = pending(wire);
                     if !columns.is_empty() {
                         emitter.start(columns.shared()).await?;
                     }
@@ -209,8 +223,12 @@ impl EditorRun<'_> {
             }
         }
         session.in_transaction = !autocommit;
+        session.left_open = session.in_transaction;
         if let Some(error) = failed {
             return Err(Halt::Failed(error));
+        }
+        if left_open && !begun {
+            return Err(Halt::Failed(transaction_ended()));
         }
         // `PRAGMA foreign_keys(OFF)` sets too, where `PRAGMA table_info(t)`
         // answers with rows.
