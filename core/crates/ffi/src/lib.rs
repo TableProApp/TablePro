@@ -37,6 +37,7 @@ mod host_env;
 mod host_key;
 mod host_result;
 mod host_stores;
+mod hosted_server;
 mod import;
 mod key_read;
 mod keymap;

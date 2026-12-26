@@ -697,7 +697,7 @@ extension DatabaseManager {
             session.driver = target
             session.status = .connected
         }
-        if freshlyOpened || sessionLanes.isFresh(target) {
+        if freshlyOpened || sessionLanes.isFresh(target, within: answerFreshness(for: connectionId)) {
             markSessionLive(connectionId)
         }
         appSettingsStorage.saveLastSchema(targetSchema, for: connectionId)
@@ -720,7 +720,9 @@ extension DatabaseManager {
             guard let settled = sessionLanes.parkedDriver(for: connectionId, database: database) else { return nil }
             parked = settled
         }
-        if sessionLanes.isFresh(parked) || sessionDriverGate.isHeld(key) { return parked }
+        if sessionLanes.isFresh(parked, within: answerFreshness(for: connectionId)) || sessionDriverGate.isHeld(key) {
+            return parked
+        }
         // Read before the ping, which on a closed socket leaves libpq reporting no state at all.
         let held = await parked.heldSessionTransactionState()
         do {

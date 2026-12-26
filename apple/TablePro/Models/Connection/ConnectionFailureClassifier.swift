@@ -52,7 +52,7 @@ internal enum ConnectionFailureClassifier {
     }
 
     internal static func recoveryAction(for error: Error, canEditConnection: Bool = true) -> ConnectionRecoveryAction? {
-        if error is LoadableExtensionError || error is SSLModeNotSupportedError {
+        if error is LoadableExtensionError || error is SSLModeNotSupportedError || error is SupabaseDirectHostError {
             return canEditConnection ? .editConnection : nil
         }
         if error is LocalNetworkAccessError {
@@ -155,6 +155,13 @@ internal enum ConnectionFailureClassifier {
                 message: refusal.errorDescription ?? "",
                 recoverySuggestion: refusal.recoverySuggestion,
                 details: info(for: refusal.underlying).lines.joined(separator: "\n")
+            )
+        }
+        if let unreachable = error as? SupabaseDirectHostError {
+            return ConnectionFailureInfo(
+                message: unreachable.errorDescription ?? "",
+                recoverySuggestion: unreachable.recoverySuggestion,
+                details: info(for: unreachable.underlying).lines.joined(separator: "\n")
             )
         }
         let nsError = error as NSError

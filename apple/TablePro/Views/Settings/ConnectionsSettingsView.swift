@@ -20,7 +20,9 @@ struct ConnectionsSettingsView: View {
         SettingsFormPage(identifier: "settings-pane-connections") {
             Section {
                 Picker(selection: $settings.connectionHealthCheck) {
-                    ForEach(ConnectionHealthCheck.allCases.filter { $0.interval != nil }) { option in
+                    Text(ConnectionHealthCheck.automatic.title).tag(ConnectionHealthCheck.automatic)
+                    Divider()
+                    ForEach(ConnectionHealthCheck.fixedIntervals) { option in
                         Text(option.title).tag(option)
                     }
                     Divider()

@@ -27,6 +27,10 @@ pub fn operation_error_message(error: &OperationError) -> String {
 pub fn connect_error_message(error: &ConnectError) -> String {
     match error {
         ConnectError::Driver(error) => driver_message(error),
+        ConnectError::SupabaseDirectHost { host, .. } => crate::i18n::gettext_f(
+            "Could not reach {host}. Supabase gives this host only an IPv6 address unless the project has the IPv4 add-on, and this network may not support IPv6. In the Supabase dashboard, click Connect, choose Session pooler, and use the host, port and username it shows.",
+            &[("host", host)],
+        ),
         ConnectError::Keyring(KeyringError::SecretNotStored { .. }) => crate::i18n::gettext(
             "No password is saved for this connection, and none was entered. Connect again to type it.",
         ),

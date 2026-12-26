@@ -7,8 +7,9 @@ extension SettingsRow {
         String(localized: "Check open connections"),
         detail: String(
             localized: """
-            A small query on each open connection catches a drop early. For a database that sleeps \
-            when idle or bills per query, pick Only when used: it checks when you next use the connection.
+            A small query on each open connection catches a drop early. Automatic sends one every 30 seconds, except \
+            to Neon and ClickHouse Cloud, which sleep when idle: those are checked when you next use them. For another \
+            database that sleeps or bills per query, pick Only when used.
             """
         ),
         aliases: ["health check", "keep alive", "heartbeat", "ping", "serverless", "idle"]

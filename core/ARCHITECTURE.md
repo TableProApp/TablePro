@@ -296,7 +296,7 @@ On top of these, `DefaultDeadlines` gives reading metadata 15 s, a page or a cou
 
 ### Sessions and health
 
-A `Session` is one open connection. It checks the server every 30 seconds. After three checks in a row without an answer, or as soon as the driver says the link is gone, it reconnects, waiting 5 seconds at first and up to 60.
+A `Session` is one open connection. It checks the server every 30 seconds, except one whose service suspends an idle database (`host_suspends_when_idle`): a check would keep it running and billed, so it is checked when it is used. After three checks in a row without an answer, or as soon as the driver says the link is gone, it reconnects, waiting 5 seconds at first and up to 60.
 
 - **Some failures wait for the person**: a wrong password, a TLS problem, wrong settings or an SSH host key to review.
 - **A read that lost its connection runs once more** after the reconnect. A save never does, since it may have reached the server.

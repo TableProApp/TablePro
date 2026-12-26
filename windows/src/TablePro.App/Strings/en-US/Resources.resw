@@ -1381,6 +1381,9 @@
   <data name="Error_transport_unreachable" xml:space="preserve">
     <value>The server can't be reached from this computer.</value>
   </data>
+  <data name="Error_connect_supabase_direct_host" xml:space="preserve">
+    <value>This Supabase host can't be reached. Supabase gives it only an IPv6 address unless the project has the IPv4 add-on, and this network may not support IPv6. In the Supabase dashboard, click Connect, choose Session pooler, and use the host, port and user name it shows.</value>
+  </data>
   <data name="Error_transport_ssh" xml:space="preserve">
     <value>The SSH tunnel couldn't be opened.</value>
   </data>

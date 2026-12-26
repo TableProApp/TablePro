@@ -20,6 +20,7 @@ pub struct HealthPolicy {
     failures: u8,
     reachability: Reachability,
     next_deadline: Option<Instant>,
+    probes_idle: bool,
 }
 
 impl HealthPolicy {
@@ -47,7 +48,16 @@ impl HealthPolicy {
             failures: 0,
             reachability: Reachability::Reachable,
             next_deadline: Some(now + Self::PROBE_INTERVAL),
+            probes_idle: true,
         }
+    }
+
+    /// A probe is a query, which keeps a server that suspends when idle
+    /// running and billed. Such a connection is checked when it is used.
+    pub fn without_idle_probes(mut self) -> Self {
+        self.probes_idle = false;
+        self.next_deadline = None;
+        self
     }
 
     pub fn health(&self) -> &SessionHealth {
@@ -92,7 +102,10 @@ impl HealthPolicy {
         if self.is_current(signals.probe_requested) && self.state.is_online() {
             return MonitorAction::Probe;
         }
-        if signals.resumed.is_some_and(|slept| slept > Self::RESUME_PROBE_AFTER) && self.state.is_online() {
+        if self.probes_idle
+            && signals.resumed.is_some_and(|slept| slept > Self::RESUME_PROBE_AFTER)
+            && self.state.is_online()
+        {
             return MonitorAction::Probe;
         }
         MonitorAction::Wait
@@ -163,7 +176,7 @@ impl HealthPolicy {
         self.state = SessionHealth::Online;
         self.failures = 0;
         self.backoff = Self::BACKOFF_INITIAL;
-        self.next_deadline = Some(now + Self::PROBE_INTERVAL);
+        self.next_deadline = self.probes_idle.then(|| now + Self::PROBE_INTERVAL);
         MonitorAction::Wait
     }
 
@@ -462,6 +475,28 @@ mod tests {
 
         assert_eq!(short, MonitorAction::Wait);
         assert_eq!(long, MonitorAction::Probe);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn without_idle_probes_nothing_is_sent_until_something_fails() {
+        let now = Instant::now();
+        let mut policy = policy(now).without_idle_probes();
+        let slept = MonitorSignal::Resumed {
+            slept: Duration::from_secs(3_600),
+        };
+
+        assert_eq!(policy.next_deadline(), None);
+        assert_eq!(policy.on_signals(&signals(&[slept]), now), MonitorAction::Wait);
+
+        let failed = MonitorSignal::ProbeRequested { generation: GENERATION };
+        assert_eq!(policy.on_signals(&signals(&[failed]), now), MonitorAction::Probe);
+        assert_eq!(policy.on_probe(&ProbeOutcome::Lost, now), MonitorAction::Reconnect);
+        policy.on_reconnect(&ReconnectResult::Failed, now);
+        assert!(policy.next_deadline().is_some(), "a lost connection stopped redialling");
+
+        policy.on_reconnect(&ReconnectResult::Connected(GENERATION.next()), now);
+        assert_eq!(policy.health(), &SessionHealth::Online);
+        assert_eq!(policy.next_deadline(), None, "the reconnect started the probes again");
     }
 
     #[tokio::test(start_paused = true)]
