@@ -462,6 +462,7 @@ impl ServiceSync {
             let Some(key) = self.keys.dpop_key().await? else {
                 return Ok(());
             };
+            let (StopAction::Report { team, .. } | StopAction::Withdraw { team }) = action;
             let sent = match action {
                 StopAction::Report { team, version } => self.transport.report_stopped(team, version, key).await,
                 StopAction::Withdraw { team } => self.transport.withdraw_stopped(team, key).await,
@@ -470,7 +471,7 @@ impl ServiceSync {
                 Ok(()) => self.keys.stop_action_sent(action).await?,
                 // A team this device left, or a call its row may not make now, refuses the action alone; it stays
                 // queued and the rest of the pass goes on.
-                Err(error) if scope_refusal(&SyncError::Transport(error.clone())).is_some() => {
+                Err(error) if scope_refusal(ScopeName::Team(team), &SyncError::Transport(error.clone())).is_some() => {
                     tracing::debug!(code = error.code(), "a stop action waits");
                 }
                 Err(error) => return Err(error.into()),

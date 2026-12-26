@@ -337,6 +337,16 @@ pub enum TeamLibraryError {
     // Two of the team's records share the id once lower-cased, so an edit of it could land on either (0052).
     #[error("two of the team's items share this id")]
     IdCaseCollision,
+    // 0152, Errors. The team's first items wait for the choice to encrypt them.
+    #[error("the team's library is empty and not encrypted")]
+    EncryptionOff,
+    #[error("the team has no team key yet, and only its owner makes one")]
+    NoTeamKey,
+    #[error("this account does not hold the team's key yet")]
+    NotConfirmed,
+    // The server says the library is not encrypted, or nothing at all, and this device holds the team's marker.
+    #[error("the server took the team's encryption back")]
+    SealingUndone,
 }
 
 impl TeamLibraryError {
@@ -352,6 +362,10 @@ impl TeamLibraryError {
             Self::DeletePending => "sync.team_library.delete_pending",
             Self::DeleteFailed { .. } => "sync.team_library.delete_failed",
             Self::IdCaseCollision => "sync.team_library.id_case_collision",
+            Self::EncryptionOff => "sync.team_library.encryption_off",
+            Self::NoTeamKey => "sync.team_library.no_team_key",
+            Self::NotConfirmed => "sync.team_library.not_confirmed",
+            Self::SealingUndone => "sync.team_library.sealing_undone",
         }
     }
 }

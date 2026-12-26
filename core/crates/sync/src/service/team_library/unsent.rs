@@ -7,7 +7,8 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 use tablepro_storage::TeamLibraryKind;
 
-use super::super::push::{fingerprint, going_up};
+use super::super::library_seal::holds_back;
+use super::super::push::fingerprint;
 use super::super::{ServiceSync, Session, begin};
 use super::{library_kind, team_of};
 use crate::adapters::approval;
@@ -19,13 +20,13 @@ use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::state::{BaseRow, HeldReason, HeldRow, Row, RowKey, RowRange, Table};
 use crate::api::team_library::{TeamItemRef, UnsentState, UnsentTeamEdit};
 use crate::api::transport::PulledRecord;
-use crate::engine::{PendingOp, diff};
+use crate::engine::PendingOp;
 
 // One record of a team that differs from what the team holds.
-pub(super) struct Unsent {
+pub(in crate::service) struct Unsent {
     pub(super) key: RecordKey,
     pub(super) kind: TeamLibraryKind,
-    pub(super) state: UnsentState,
+    pub(in crate::service) state: UnsentState,
     pub(super) deletion: bool,
     pub(super) fields: Option<Value>,
     pub(super) base: Option<BaseRow>,
@@ -44,7 +45,7 @@ fn name_of(fields: Option<&Value>) -> Option<String> {
 impl ServiceSync {
     // The pending diff and the conflicts of one team scope. A record held back by a pull still lists the edit the store
     // holds of it, which waits for the hold: only a copy missing because the whole record waits is not an edit.
-    pub(super) async fn team_diff(&self, scope: ScopeName) -> Result<Vec<Unsent>, SyncError> {
+    pub(in crate::service) async fn team_diff(&self, scope: ScopeName) -> Result<Vec<Unsent>, SyncError> {
         let mut skip: HashMap<KindName, HashSet<String>> = HashMap::new();
         let mut held_back: HashSet<RecordKey> = HashSet::new();
         for row in begin(&self.state)
@@ -56,13 +57,14 @@ impl ServiceSync {
                 skip.entry(row.key.kind).or_default().insert(row.key.record_id);
             }
         }
-        for row in begin(&self.state)
-            .await?
-            .scan(&RowRange::Scope(Table::Held, scope))
-            .await?
         {
-            if let Row::Held(row) = row {
-                held_back.insert(row.key);
+            let mut txn = begin(&self.state).await?;
+            for row in txn.scan(&RowRange::Scope(Table::Held, scope)).await? {
+                if let Row::Held(row) = row
+                    && holds_back(txn.as_mut(), &row).await?
+                {
+                    held_back.insert(row.key);
+                }
             }
         }
         let refused = self.refused_in(scope).await?;
@@ -70,22 +72,15 @@ impl ServiceSync {
         let mut out = Vec::new();
         for (kind, adapter) in self.library_adapters(scope) {
             let record_kind = adapter.kind();
-            let bases = self.bases_in(scope, record_kind).await?;
-            let local = going_up(record_kind, scope, adapter.records(scope).await?, &bases, &held);
             let none: HashSet<String> = HashSet::new();
-            let diffed = diff(
-                scope,
-                record_kind,
-                &local,
-                &bases,
-                skip.get(&KindName::of(record_kind)).unwrap_or(&none),
-            );
-            for pending in diffed.pending {
+            let skipped = skip.get(&KindName::of(record_kind)).unwrap_or(&none);
+            let mut items = self.item_diff(scope, &adapter, &held, skipped).await?;
+            for pending in std::mem::take(&mut items.diffed.pending) {
                 let waits = held_back.contains(&pending.key);
                 if waits && matches!(pending.op, PendingOp::Delete) {
                     continue;
                 }
-                let print = fingerprint(&pending.change());
+                let print = fingerprint(&items.sent(&pending).change());
                 let state = match refused.get(&pending.key) {
                     Some(row) if row.digest == print => UnsentState::Refused { code: row.code.clone() },
                     _ if waits => UnsentState::Waiting,
@@ -105,13 +100,14 @@ impl ServiceSync {
                     base: pending.base,
                 });
             }
-            for (key, code) in diffed.refused {
-                let fields = local
+            for (key, code) in std::mem::take(&mut items.diffed.refused) {
+                let fields = items
+                    .local
                     .records
                     .iter()
                     .find(|record| record.record_id == key.record_id)
                     .map(|record| record.fields.clone());
-                let base = bases.iter().find(|base| base.key == key).cloned();
+                let base = items.bases.iter().find(|base| base.key == key).cloned();
                 out.push(Unsent {
                     digest: None,
                     key,
