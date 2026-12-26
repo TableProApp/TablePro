@@ -69,6 +69,15 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// returns a literal and no parameter.
     fn placeholder(&self, ordinal: usize, value: Value, target: BindTarget<'_>) -> Result<Placeholder, BindError>;
 
+    // Whether the server takes parameters in this statement. Some parse them in reads and row changes alone.
+    fn takes_parameters(&self, _sql: &str) -> bool {
+        true
+    }
+
+    fn has_boolean_type(&self) -> bool {
+        true
+    }
+
     /// A value written into SQL directly, for the places a parameter
     /// cannot go.
     fn literal(&self, value: &Value, column: &ColumnType) -> Result<String, LiteralError>;

@@ -24,6 +24,7 @@ use tablepro_core::value::{SqlInterval, Temporal, Value};
 use crate::catalog::column_type;
 use crate::dump::OracleDump;
 use crate::encode::oracle_year;
+use crate::statement_role::StatementRole;
 
 const MAX_LITERAL_BYTES: usize = 4_000;
 // Two digits a byte.
@@ -35,6 +36,7 @@ const ZONED_FORMAT: &str = "SYYYY-MM-DD HH24:MI:SS.FFTZH:TZM";
 const SORTED_CHARACTERS: u32 = 1_000;
 
 const FIRST_WITH_ROW_WINDOWS: u32 = 12;
+const FIRST_WITH_BOOLEAN: u32 = 23;
 const ROW_NUMBER: &str = "\"__tablepro_row\"";
 
 const NULL_TESTS: &[FilterOp] = &[FilterOp::IsNull, FilterOp::IsNotNull];
@@ -114,6 +116,15 @@ impl SqlDialect for OracleDialect {
             BindTarget::Column(column) => column_marker(marker, value, column)?,
         };
         Ok(Placeholder::bound(sql, BoundParam::new(value, param_type)?))
+    }
+
+    // A bind in a structure change is ORA-01027.
+    fn takes_parameters(&self, sql: &str) -> bool {
+        !matches!(StatementRole::of(sql), StatementRole::Definition | StatementRole::Other)
+    }
+
+    fn has_boolean_type(&self) -> bool {
+        self.major_version >= FIRST_WITH_BOOLEAN
     }
 
     fn literal(&self, value: &Value, column: &ColumnType) -> Result<String, LiteralError> {
