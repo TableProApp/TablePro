@@ -92,6 +92,14 @@ impl OracleLink {
         self.call(|client| run(client.ping())).await
     }
 
+    // Ends the connection under whatever runs on it.
+    #[cfg(feature = "debugger")]
+    pub(crate) fn sever(&self) {
+        if let Some(relay) = &self.relay {
+            relay.sever();
+        }
+    }
+
     fn explain(&self, error: DriverError) -> DriverError {
         if !ends_connection(&error) {
             return error;

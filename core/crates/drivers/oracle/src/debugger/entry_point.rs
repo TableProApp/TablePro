@@ -1,0 +1,240 @@
+use tablepro_core::debug::{DebugEntryPoint, DebugParameter, DebugParameterMode};
+
+use super::payload::FIELD_LIMIT;
+use super::unit::{Entry, quoted};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct EntryPoint {
+    pub(super) entry: Entry,
+    pub(super) parameters: Vec<Parameter>,
+    pub(super) result: Option<Parameter>,
+}
+
+impl EntryPoint {
+    pub(super) fn signature(&self) -> String {
+        let list: Vec<String> = self
+            .parameters
+            .iter()
+            .map(|parameter| format!("{} {}", parameter.name, parameter.shown_type()))
+            .collect();
+        let call = match list.is_empty() {
+            true => self.entry.subprogram.clone(),
+            false => format!("{}({})", self.entry.subprogram, list.join(", ")),
+        };
+        match &self.result {
+            Some(result) => format!("{call} RETURN {}", result.shown_type()),
+            None => call,
+        }
+    }
+
+    pub(super) fn described(&self) -> DebugEntryPoint {
+        DebugEntryPoint {
+            identity: self.entry.identity(),
+            signature: self.signature(),
+            parameters: self
+                .parameters
+                .iter()
+                .map(|parameter| DebugParameter {
+                    name: parameter.name.clone(),
+                    type_name: parameter.shown_type(),
+                    mode: parameter.mode,
+                    has_default: parameter.has_default,
+                })
+                .collect(),
+        }
+    }
+}
+
+// A parameter as ALL_ARGUMENTS describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Parameter {
+    pub(super) name: String,
+    pub(super) data_type: String,
+    pub(super) mode: DebugParameterMode,
+    pub(super) has_default: bool,
+    pub(super) type_owner: Option<String>,
+    pub(super) type_name: Option<String>,
+    pub(super) type_subname: Option<String>,
+    pub(super) pls_type: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scalar {
+    Text,
+    NationalText,
+    Integer,
+    Number,
+    BinaryFloat,
+    BinaryDouble,
+    Date,
+    Timestamp,
+    TimestampWithZone,
+    TimestampWithLocalZone,
+    YearsToMonths,
+    DaysToSeconds,
+    Raw,
+    Clob,
+    NationalClob,
+    Blob,
+    RowId,
+    BFile,
+    Boolean,
+}
+
+impl Parameter {
+    pub(super) fn shown_type(&self) -> String {
+        if let Some(pls_type) = &self.pls_type {
+            return pls_type.clone();
+        }
+        match self.type_path() {
+            Some(path) => path.join("."),
+            None => self.data_type.clone(),
+        }
+    }
+
+    fn type_path(&self) -> Option<Vec<&str>> {
+        self.type_name.as_ref()?;
+        let parts = [&self.type_owner, &self.type_name, &self.type_subname];
+        Some(parts.into_iter().flatten().map(String::as_str).collect())
+    }
+
+    fn scalar(&self) -> Option<Scalar> {
+        Some(match self.data_type.to_uppercase().as_str() {
+            "VARCHAR2" | "VARCHAR" | "CHAR" | "LONG" | "STRING" => Scalar::Text,
+            "NVARCHAR2" | "NCHAR" => Scalar::NationalText,
+            "NUMBER"
+            | "FLOAT"
+            | "INTEGER"
+            | "BINARY_INTEGER"
+            | "PLS_INTEGER"
+            | "BINARY_FLOAT"
+            | "BINARY_DOUBLE"
+            | "PL/SQL PLS INTEGER"
+            | "PL/SQL BINARY INTEGER"
+            | "NATURAL"
+            | "NATURALN"
+            | "POSITIVE"
+            | "POSITIVEN"
+            | "SIMPLE_INTEGER" => self.number(),
+            "DATE" => Scalar::Date,
+            "TIMESTAMP" => Scalar::Timestamp,
+            "TIMESTAMP WITH TIME ZONE" => Scalar::TimestampWithZone,
+            "TIMESTAMP WITH LOCAL TIME ZONE" => Scalar::TimestampWithLocalZone,
+            "INTERVAL YEAR TO MONTH" => Scalar::YearsToMonths,
+            "INTERVAL DAY TO SECOND" => Scalar::DaysToSeconds,
+            "RAW" | "LONG RAW" => Scalar::Raw,
+            "CLOB" => Scalar::Clob,
+            "NCLOB" => Scalar::NationalClob,
+            "BLOB" => Scalar::Blob,
+            "ROWID" | "UROWID" => Scalar::RowId,
+            "BFILE" => Scalar::BFile,
+            "PL/SQL BOOLEAN" | "BOOLEAN" => Scalar::Boolean,
+            _ => return None,
+        })
+    }
+
+    // An integer subtype that refuses NULL or has a range cannot be declared bare. PLS_INTEGER holds them all.
+    fn number(&self) -> Scalar {
+        let named = self.pls_type.as_ref().unwrap_or(&self.data_type).to_uppercase();
+        match named.as_str() {
+            "BINARY_FLOAT" => Scalar::BinaryFloat,
+            "BINARY_DOUBLE" => Scalar::BinaryDouble,
+            "PLS_INTEGER"
+            | "BINARY_INTEGER"
+            | "PL/SQL PLS INTEGER"
+            | "PL/SQL BINARY INTEGER"
+            | "NATURAL"
+            | "NATURALN"
+            | "POSITIVE"
+            | "POSITIVEN"
+            | "SIMPLE_INTEGER"
+            | "SIGNTYPE" => Scalar::Integer,
+            _ => Scalar::Number,
+        }
+    }
+
+    // The type of a local that holds the argument. None when no local of it can be declared.
+    pub(super) fn declaration(&self) -> Option<String> {
+        if let Some(scalar) = self.scalar() {
+            return Some(scalar.declaration().to_owned());
+        }
+        if self.data_type.eq_ignore_ascii_case("REF CURSOR") {
+            return Some("SYS_REFCURSOR".to_owned());
+        }
+        let path: Vec<String> = self.type_path()?.into_iter().map(quoted).collect();
+        Some(path.join("."))
+    }
+
+    // The text a person typed, converted in the session's own formats. None when text cannot become this type.
+    pub(super) fn value_of(&self, bind: &str) -> Option<String> {
+        self.scalar()?.value_of(bind)
+    }
+
+    pub(super) fn as_text(&self, variable: &str) -> Option<String> {
+        self.scalar()?.as_text(variable)
+    }
+}
+
+impl Scalar {
+    fn declaration(self) -> &'static str {
+        match self {
+            Self::Text => "VARCHAR2(32767)",
+            Self::NationalText => "NVARCHAR2(16383)",
+            Self::Integer => "PLS_INTEGER",
+            Self::Number => "NUMBER",
+            Self::BinaryFloat => "BINARY_FLOAT",
+            Self::BinaryDouble => "BINARY_DOUBLE",
+            Self::Date => "DATE",
+            Self::Timestamp => "TIMESTAMP(9)",
+            Self::TimestampWithZone => "TIMESTAMP(9) WITH TIME ZONE",
+            Self::TimestampWithLocalZone => "TIMESTAMP(9) WITH LOCAL TIME ZONE",
+            Self::YearsToMonths => "INTERVAL YEAR(9) TO MONTH",
+            Self::DaysToSeconds => "INTERVAL DAY(9) TO SECOND(9)",
+            Self::Raw => "RAW(32767)",
+            Self::Clob => "CLOB",
+            Self::NationalClob => "NCLOB",
+            Self::Blob => "BLOB",
+            Self::RowId => "UROWID",
+            Self::BFile => "BFILE",
+            Self::Boolean => "BOOLEAN",
+        }
+    }
+
+    fn value_of(self, bind: &str) -> Option<String> {
+        let function = match self {
+            Self::Text => return Some(bind.to_owned()),
+            Self::Boolean => {
+                return Some(format!(
+                    "CASE UPPER(TRIM({bind})) WHEN 'TRUE' THEN TRUE WHEN 'FALSE' THEN FALSE \
+                     WHEN '1' THEN TRUE WHEN '0' THEN FALSE END"
+                ));
+            }
+            Self::Blob | Self::BFile => return None,
+            Self::NationalText => "TO_NCHAR",
+            Self::Integer | Self::Number => "TO_NUMBER",
+            Self::BinaryFloat => "TO_BINARY_FLOAT",
+            Self::BinaryDouble => "TO_BINARY_DOUBLE",
+            Self::Date => "TO_DATE",
+            Self::Timestamp | Self::TimestampWithLocalZone => "TO_TIMESTAMP",
+            Self::TimestampWithZone => "TO_TIMESTAMP_TZ",
+            Self::YearsToMonths => "TO_YMINTERVAL",
+            Self::DaysToSeconds => "TO_DSINTERVAL",
+            Self::Raw => "HEXTORAW",
+            Self::Clob => "TO_CLOB",
+            Self::NationalClob => "TO_NCLOB",
+            Self::RowId => "CHARTOROWID",
+        };
+        Some(format!("{function}({bind})"))
+    }
+
+    fn as_text(self, variable: &str) -> Option<String> {
+        Some(match self {
+            Self::Blob | Self::BFile => return None,
+            Self::Raw => format!("RAWTOHEX({variable})"),
+            Self::Clob | Self::NationalClob => format!("TO_CHAR(SUBSTR({variable}, 1, {FIELD_LIMIT}))"),
+            Self::RowId => format!("ROWIDTOCHAR({variable})"),
+            Self::Boolean => format!("CASE WHEN {variable} THEN 'TRUE' WHEN NOT {variable} THEN 'FALSE' END"),
+            _ => format!("TO_CHAR({variable})"),
+        })
+    }
+}

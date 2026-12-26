@@ -6,6 +6,7 @@
 mod activity;
 mod catalog;
 mod conformance_engine;
+mod debugger;
 mod dump;
 mod encryption;
 mod login;

@@ -78,6 +78,16 @@ impl OracleConnection {
         self.endpoint.liveness()
     }
 
+    #[cfg(feature = "debugger")]
+    pub(crate) fn endpoint(&self) -> &Arc<OracleEndpoint> {
+        &self.endpoint
+    }
+
+    #[cfg(feature = "debugger")]
+    pub(crate) fn is_read_only(&self) -> bool {
+        self.settings.read_only
+    }
+
     fn ensure_open(&self) -> Result<(), DriverError> {
         if self.closed.load(Ordering::SeqCst) {
             return Err(DriverError::ConnectionLost {
@@ -177,6 +187,11 @@ fn bounded(options: &CallOptions, limit: Duration) -> CallOptions {
 
 #[async_trait]
 impl Connection for OracleConnection {
+    #[cfg(feature = "debugger")]
+    fn routine_debugger(&self) -> Option<&dyn tablepro_core::debug::RoutineDebugger> {
+        Some(self)
+    }
+
     fn server_info(&self) -> &ServerInfo {
         &self.server.info
     }

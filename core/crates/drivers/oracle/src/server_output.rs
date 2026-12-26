@@ -6,7 +6,7 @@ use crate::session::{Events, Session};
 use crate::session_state::{CURRENT_SCHEMA, current_schema};
 use crate::statement_role::CompiledUnit;
 
-const ENABLE_SQL: &str = "BEGIN sys.DBMS_OUTPUT.ENABLE(NULL); END;";
+pub(crate) const ENABLE_SQL: &str = "BEGIN sys.DBMS_OUTPUT.ENABLE(NULL); END;";
 
 const TRANSACTION: &str = "sys.DBMS_TRANSACTION.LOCAL_TRANSACTION_ID";
 
