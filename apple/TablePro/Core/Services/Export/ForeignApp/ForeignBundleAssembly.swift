@@ -11,7 +11,8 @@ enum ForeignBundleAssembly {
         appName: String,
         connections: [ForeignConnectionRecord],
         savedQueries: [ForeignSavedQuery],
-        credentialsAborted: Bool
+        credentialsAborted: Bool,
+        connectionsMissing: Bool = false
     ) throws -> CollectedImport {
         guard !connections.isEmpty || !savedQueries.isEmpty else {
             throw ForeignAppImportError.noConnectionsFound
@@ -79,7 +80,8 @@ enum ForeignBundleAssembly {
             unsuggestedQueries: unsuggestedQueries,
             oversizedQueries: oversizedQueries,
             credentialsAborted: credentialsAborted,
-            connectionNotes: connectionNotes
+            connectionNotes: connectionNotes,
+            connectionsMissing: connectionsMissing
         )
     }
 

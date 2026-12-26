@@ -657,7 +657,7 @@ extension DatabaseManager {
         database: String,
         for connectionId: UUID
     ) async throws -> DatabaseDriver {
-        if sessionLanes.isFresh(driver) { return driver }
+        if sessionLanes.isFresh(driver, within: answerFreshness(for: connectionId)) { return driver }
         // Read before the ping: a ping that finds the socket closed leaves libpq reporting no transaction state at
         // all, which would read as nothing to lose.
         let held = await driver.heldSessionTransactionState()

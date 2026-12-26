@@ -190,10 +190,43 @@ fn build_page_user_sort_appends_identity_tiebreak() {
 
     assert_eq!(
         spec.statement.sql(),
-        r#"SELECT "id", "name" FROM "public"."users" ORDER BY "users"."name" DESC, "users"."id" ASC LIMIT 50 OFFSET 100"#
+        r#"SELECT "id", "name" FROM "public"."users" ORDER BY "users"."name" DESC, "users"."id" DESC LIMIT 50 OFFSET 100"#
     );
     assert_eq!(spec.stability, PageStability::Stable);
     assert_eq!(spec.cost, PageCost::SortPerPage);
+}
+
+#[test]
+fn the_last_sort_column_sets_the_rowid_direction_for_pages_and_exports() {
+    let identity = RowIdentity::EngineRowId(EngineRowId::SqliteRowid);
+    let page = Page::of(identity).sorted(vec![
+        SortKey {
+            column: 0,
+            ascending: true,
+        },
+        SortKey {
+            column: 1,
+            ascending: false,
+        },
+    ]);
+    let order = r#"ORDER BY "users"."id" ASC, "users"."name" DESC, rowid DESC"#;
+
+    let spec = built(&page, &TestDialect::exact());
+    assert!(spec.statement.sql().ends_with(&format!("{order} LIMIT 50")));
+    assert!(export_sql(page.identity, &page.sort).ends_with(order));
+}
+
+#[test]
+fn an_unsorted_page_keeps_both_parts_of_the_sorting_key_ascending() {
+    let page = Page::of(RowIdentity::SortingKey {
+        expressions: vec!["name".to_owned(), "id".to_owned()],
+    });
+    let spec = built(&page, &TestDialect::estimated());
+    assert!(
+        spec.statement
+            .sql()
+            .ends_with(r#"ORDER BY "users"."name" ASC, "users"."id" ASC LIMIT 50"#)
+    );
 }
 
 #[test]
@@ -658,7 +691,7 @@ fn an_unsorted_export_keeps_the_scan_order_where_the_key_order_is_a_sort() {
                 ascending: false
             }]
         ),
-        r#"SELECT "id", "name" FROM "public"."users" ORDER BY "users"."name" DESC, "users"."id" ASC"#
+        r#"SELECT "id", "name" FROM "public"."users" ORDER BY "users"."name" DESC, "users"."id" DESC"#
     );
 }
 
@@ -725,7 +758,7 @@ fn a_view_s_sql_reads_every_page_with_its_filter_values_written_in() {
 
     assert_eq!(
         sql,
-        r#"SELECT "id", "name" FROM "public"."users" WHERE "id" > 18 AND "name" LIKE '%O''Brien%' ESCAPE '!' ORDER BY "users"."name" DESC, "users"."id" ASC"#
+        r#"SELECT "id", "name" FROM "public"."users" WHERE "id" > 18 AND "name" LIKE '%O''Brien%' ESCAPE '!' ORDER BY "users"."name" DESC, "users"."id" DESC"#
     );
     assert_eq!(export.params().len(), 2, "the export still binds its values");
 }

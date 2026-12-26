@@ -41,7 +41,7 @@ The guide is `SetupView`, swapped into `NavigationView.Content` as Settings is, 
 
 ## Consequences
 
-- Some commands have no key under some presets: New connection under Beekeeper Studio, Navicat and DBX.
+- Some commands have no key under some presets: New connection under Beekeeper Studio, Navicat and DBX, and Objects under MySQL Workbench.
 - With Vim on, Normal mode still takes its own Ctrl keys first ([0017](0017-vim-mode.md)), preset keys included.
 - The UI tests write `setupGuideSeen` into each data folder and open the sample from Help; `SetupGuideTests` walks the guide with a screenshot per step.
 

@@ -6880,6 +6880,11 @@ msgstr "Tệp xuất của {app} không có truy vấn đã lưu"
 
 #: crates/app/src/ui/import_from_app/wording.rs
 #, rust-format
+msgid "Some {app} connections could not be read, so they are not listed"
+msgstr "Không đọc được một số kết nối của {app} nên chúng không có trong danh sách"
+
+#: crates/app/src/ui/import_from_app/wording.rs
+#, rust-format
 msgid "Passwords stay in the keyring {app} uses. Enter them when you connect."
 msgstr "Mật khẩu vẫn nằm trong kho khóa mà {app} dùng. Hãy nhập khi kết nối."
 
@@ -7012,6 +7017,11 @@ msgstr "Máy chủ trung gian {host} đăng nhập qua SSH agent hoặc cấu h�
 #, rust-format
 msgid "The key {path} of jump host {host} is not kept"
 msgstr "Khóa {path} của máy chủ trung gian {host} không được giữ lại"
+
+#: crates/app/src/ui/import_from_app/wording.rs
+#, rust-format
+msgid "SSH config file {path} is not kept"
+msgstr "Tệp cấu hình SSH {path} không được giữ lại"
 
 #: crates/app/src/ui/import_from_app/wording.rs
 #, rust-format

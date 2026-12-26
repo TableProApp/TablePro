@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::app::{AppReader, check_cancel};
 use crate::apps::resolve_key_path;
+use crate::apps::xml::parse;
 use crate::collect::assemble;
 use crate::{
     CollectedImport, ForeignApp, ForeignConnection, ForeignConnectionRecord, ForeignCredentials, ForeignImportError,
@@ -79,11 +80,6 @@ impl AppReader for Navicat {
         };
         assemble(ForeignApp::Navicat, records, Vec::new(), passwords)
     }
-}
-
-// The default options refuse a document type, so no entity of any kind is expanded.
-fn parse(text: &str) -> Result<Document<'_>, ForeignImportError> {
-    Document::parse(text).map_err(|error| ForeignImportError::parse(error.to_string()))
 }
 
 // Every `Connection` element at any depth, as the XPath `//Connection` selects.

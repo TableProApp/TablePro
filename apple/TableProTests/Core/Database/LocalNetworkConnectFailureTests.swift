@@ -39,7 +39,7 @@ struct LocalNetworkConnectFailureTests {
         let cleanUp: () -> Void
     }
 
-    private func makeFixture(probe: any LocalNetworkAccessProbing) throws -> Fixture {
+    private func makeFixture(probe: any LocalNetworkAccessProbing, host: String = "192.168.77.20") throws -> Fixture {
         FakeMSSQLPluginRegistration.registerIfNeeded()
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("tablepro-local-network-\(UUID().uuidString)", isDirectory: true)
@@ -49,7 +49,7 @@ struct LocalNetworkConnectFailureTests {
         let manager = DatabaseManager(connectionStorage: storage, localNetworkProbe: probe)
 
         var connection = TestFixtures.makeConnection(name: "LAN Server", type: .mssql)
-        connection.host = "192.168.77.20"
+        connection.host = host
         storage.addConnection(connection)
         FakeMSSQLPlugin.failConnect(for: connection.id, with: RouteRefusal())
 
@@ -98,6 +98,26 @@ struct LocalNetworkConnectFailureTests {
             return
         }
         #expect(info.message == "No route to host")
+    }
+
+    @Test("An unreachable Supabase direct host is explained, and the connection can be edited")
+    func supabaseDirectHostIsExplained() async throws {
+        let host = "db.abcdefghijklmnopqrst.supabase.co"
+        let fixture = try makeFixture(probe: StubProbe(answer: .granted), host: host)
+        defer { fixture.cleanUp() }
+
+        await #expect(throws: SupabaseDirectHostError.self) {
+            try await fixture.manager.ensureConnected(fixture.connection)
+        }
+
+        guard case .connectFailed(let info, let action)? = fixture.manager.disconnectReason(for: fixture.connection.id) else {
+            Issue.record("Expected a failed connect to be recorded")
+            return
+        }
+        #expect(action == .editConnection)
+        #expect(info.message.contains(host))
+        #expect(info.recoverySuggestion?.contains("Session pooler") == true)
+        #expect(info.details == "No route to host")
     }
 
     @Test("A proxy setting rejected before any dial keeps its own error under a refusing probe")

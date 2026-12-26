@@ -834,4 +834,19 @@ struct ConnectionEditorStoreTests {
             #expect(!failure.message.contains("\t"))
         }
     }
+
+    @Test("A Supabase direct host that can't be reached is explained, with the session pooler as the way in")
+    func supabaseDirectHostFailure() throws {
+        let host = "db.abcdefghijklmnopqrst.supabase.co"
+        let unreachable = NSError(domain: "PostgreSQL", code: 0, userInfo: [
+            NSLocalizedDescriptionKey: "connection to server at \"\(host)\" (2a05:d014::1), port 5432 failed: No route to host",
+        ])
+        let error = try #require(SupabaseDirectHostError(explaining: unreachable, hosts: [host]))
+
+        let failure = ConnectionEditorStore.failure(for: error, connection: DatabaseConnection(name: "App", type: .postgresql))
+
+        #expect(failure.step == .network)
+        #expect(failure.message.contains(host))
+        #expect(failure.suggestion == error.recoverySuggestion)
+    }
 }

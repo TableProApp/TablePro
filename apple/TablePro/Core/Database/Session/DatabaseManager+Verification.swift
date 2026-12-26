@@ -34,6 +34,11 @@ extension DatabaseManager {
         lastVerifiedAt.removeAll()
     }
 
+    internal func answerFreshness(for connectionId: UUID) -> Duration {
+        guard let session = activeSessions[connectionId] else { return ConnectionHealthCheck.freshness }
+        return ConnectionHealthCheck.freshness(forHost: session.connection.host)
+    }
+
     // Replaces the poll when the user turns it down or off (#2700); free on the default setting.
     internal func verifyBeforeUse(_ connectionId: UUID) async {
         guard let session = activeSessions[connectionId], let driver = session.driver else { return }
@@ -45,7 +50,7 @@ extension DatabaseManager {
         guard queriesInFlight[connectionId] == nil else { return }
         // No record means ask; a driver that reported its connection lost voids its stamp.
         if let last = lastVerifiedAt[connectionId],
-           ConnectionHealthCheck.isFresh(last),
+           ConnectionHealthCheck.isFresh(last, within: answerFreshness(for: connectionId)),
            !driver.hasLostConnection {
             return
         }
@@ -81,8 +86,7 @@ extension DatabaseManager {
     }
 
     private func startMissingHealthMonitors() async {
-        guard AppSettingsManager.shared.general.connectionHealthCheck.interval != nil else { return }
-        for connectionId in Array(activeSessions.keys) {
+        for connectionId in Array(activeSessions.keys) where checksOnSchedule(connectionId) {
             guard healthMonitors[connectionId] == nil,
                   let session = activeSessions[connectionId],
                   session.driver != nil,

@@ -201,7 +201,7 @@ async fn a_page_s_view_sql_selects_every_page_with_its_filter_written_in() {
     assert_eq!(names, texts(&["Barbara"]));
     assert_eq!(
         sql,
-        r#"SELECT "id", "name", "age" FROM "people" WHERE "age" > 40 AND "name" LIKE '%a%' ESCAPE '!' ORDER BY "people"."name" DESC, "people"."id" ASC"#
+        r#"SELECT "id", "name", "age" FROM "people" WHERE "age" > 40 AND "name" LIKE '%a%' ESCAPE '!' ORDER BY "people"."name" DESC, "people"."id" DESC"#
     );
     assert!(matches!(outcome, RunOutcome::Completed { .. }), "{outcome:?}");
     assert_eq!(every, texts(&["Grace", "Barbara"]));

@@ -84,6 +84,7 @@ pub struct QueryRow {
 pub struct ImportReview {
     app: ForeignApp,
     passwords: PasswordOutcome,
+    connections_missing: bool,
     connections: Vec<ConnectionRow>,
     queries: Vec<QueryRow>,
     library: ConnectionList,
@@ -96,6 +97,10 @@ impl ImportReview {
 
     pub fn passwords(&self) -> PasswordOutcome {
         self.passwords
+    }
+
+    pub fn connections_missing(&self) -> bool {
+        self.connections_missing
     }
 
     pub fn connections(&self) -> &[ConnectionRow] {

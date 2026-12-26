@@ -30,27 +30,6 @@ pub(super) fn identity_components<'a>(
     }
 }
 
-/// The ORDER BY terms the user asked for.
-pub(super) fn user_order(
-    dialect: &dyn SqlDialect,
-    table: &TableRef,
-    columns: &[ColumnInfo],
-    sort: &[SortKey],
-) -> Result<Vec<String>, BrowseSqlError> {
-    sort.iter()
-        .map(|key| {
-            let column = columns
-                .get(key.column)
-                .ok_or(BrowseSqlError::UnknownSortColumn(key.column))?;
-            Ok(format!(
-                "{} {}",
-                dialect.sort_expression(table, column),
-                direction(key.ascending)
-            ))
-        })
-        .collect()
-}
-
 /// The identity as sort expressions, in key order, leaving out a part
 /// that has no ordering of its own.
 pub(super) fn identity_order(
@@ -71,21 +50,36 @@ pub(super) fn identity_order(
         .map_err(BrowseSqlError::from)
 }
 
-/// The user's order with the identity appended as a tiebreak, so equal
-/// sort values still come back in one order every time. An expression
-/// the user already sorts by is not repeated: SQL Server refuses a
-/// column named twice in ORDER BY.
-pub(super) fn with_tiebreak(user: Vec<String>, identity: &[String]) -> Vec<String> {
-    let mut terms = user;
+/// The user's sort, then the identity to break its ties, so equal sort
+/// values still come back in one order every time. The identity runs in
+/// the last sorted column's direction: an index that carries the row's
+/// key is then read off in either direction, with nothing to sort. An
+/// expression the user already sorts by is not repeated: SQL Server
+/// refuses a column named twice in ORDER BY.
+pub(super) fn sorted_order(
+    dialect: &dyn SqlDialect,
+    table: &TableRef,
+    columns: &[ColumnInfo],
+    sort: &[SortKey],
+    identity: &[String],
+) -> Result<Vec<String>, BrowseSqlError> {
+    let mut terms = Vec::with_capacity(sort.len() + identity.len());
+    for key in sort {
+        let column = columns
+            .get(key.column)
+            .ok_or(BrowseSqlError::UnknownSortColumn(key.column))?;
+        terms.push((dialect.sort_expression(table, column), key.ascending));
+    }
+    let ascending = sort.last().is_none_or(|key| key.ascending);
     for expression in identity {
-        let already = terms
-            .iter()
-            .any(|term| term.rsplit_once(' ').is_some_and(|(sorted, _)| sorted == expression));
-        if !already {
-            terms.push(format!("{expression} {}", direction(true)));
+        if !terms.iter().any(|(sorted, _)| sorted == expression) {
+            terms.push((expression.clone(), ascending));
         }
     }
-    terms
+    Ok(terms
+        .into_iter()
+        .map(|(expression, ascending)| format!("{expression} {}", direction(ascending)))
+        .collect())
 }
 
 pub(super) fn direction(ascending: bool) -> &'static str {

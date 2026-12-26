@@ -37,6 +37,8 @@ public struct CollectedImport: Sendable {
     public let oversizedQueries: [OversizedSavedQuery]
     public let credentialsAborted: Bool
     public let connectionNotes: [BundleRef: [String]]
+    // One of the app's stores, or a connection in it, could not be read.
+    public let connectionsMissing: Bool
 
     public init(
         bundle: ConnectionBundle,
@@ -45,7 +47,8 @@ public struct CollectedImport: Sendable {
         unsuggestedQueries: Set<BundleRef> = [],
         oversizedQueries: [OversizedSavedQuery] = [],
         credentialsAborted: Bool = false,
-        connectionNotes: [BundleRef: [String]] = [:]
+        connectionNotes: [BundleRef: [String]] = [:],
+        connectionsMissing: Bool = false
     ) {
         self.bundle = bundle
         self.source = source
@@ -54,5 +57,6 @@ public struct CollectedImport: Sendable {
         self.oversizedQueries = oversizedQueries
         self.credentialsAborted = credentialsAborted
         self.connectionNotes = connectionNotes
+        self.connectionsMissing = connectionsMissing
     }
 }

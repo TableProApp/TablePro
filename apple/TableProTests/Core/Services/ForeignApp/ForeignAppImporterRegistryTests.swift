@@ -13,7 +13,7 @@ struct ForeignAppImporterRegistryTests {
     @Test("Registry contains all importers")
     func testRegistryContainsAllImporters() {
         let importers = ForeignAppImporterRegistry.all
-        #expect(importers.count == 6)
+        #expect(importers.count == 7)
 
         let ids = importers.map(\.id)
         #expect(ids.contains("tableplus"))
@@ -22,6 +22,7 @@ struct ForeignAppImporterRegistryTests {
         #expect(ids.contains("datagrip"))
         #expect(ids.contains("beekeeperstudio"))
         #expect(ids.contains("navicat"))
+        #expect(ids.contains("mysqlworkbench"))
     }
 
     @Test("All importers have unique IDs")
@@ -97,25 +98,35 @@ struct ForeignAppImporterRegistryTests {
         #expect(importer.importFileTypes != nil)
     }
 
+    @Test("MySQL Workbench importer has correct metadata")
+    func testMySQLWorkbenchImporterMetadata() {
+        let importer = MySQLWorkbenchImporter()
+        #expect(importer.id == "mysqlworkbench")
+        #expect(importer.displayName == "MySQL Workbench")
+        #expect(importer.appBundleIdentifier == "com.oracle.mysqlworkbench")
+    }
+
     @Test("Importers declare whether passwords are read from the keychain")
     func testReadsPasswordsFromKeychainFlags() {
         #expect(TablePlusImporter().readsPasswordsFromKeychain == true)
         #expect(SequelAceImporter().readsPasswordsFromKeychain == true)
         #expect(DataGripImporter().readsPasswordsFromKeychain == true)
+        #expect(MySQLWorkbenchImporter().readsPasswordsFromKeychain == true)
         #expect(DBeaverImporter().readsPasswordsFromKeychain == false)
         #expect(BeekeeperStudioImporter().readsPasswordsFromKeychain == false)
         #expect(NavicatImporter().readsPasswordsFromKeychain == false)
     }
 
-    @Test("Every importer but Navicat reads saved queries, each with its caption")
+    @Test("Every importer but Navicat and MySQL Workbench reads saved queries, each with its caption")
     func testSavedQuerySupport() {
+        let withoutQueries: Set<String> = ["navicat", "mysqlworkbench"]
         for importer in ForeignAppImporterRegistry.all {
             switch importer.savedQuerySupport {
             case .reads(let caption):
-                #expect(importer.id != "navicat", "\(importer.id) should not read saved queries")
+                #expect(!withoutQueries.contains(importer.id), "\(importer.id) should not read saved queries")
                 #expect(!caption.isEmpty)
             case .unavailable(let reason):
-                #expect(importer.id == "navicat", "\(importer.id) should read saved queries")
+                #expect(withoutQueries.contains(importer.id), "\(importer.id) should read saved queries")
                 #expect(!reason.isEmpty)
             }
         }
@@ -160,6 +171,9 @@ struct ForeignAppImporterRegistryTests {
         var beekeeper = BeekeeperStudioImporter()
         beekeeper.dataDirectoryURL = root
 
-        return [tablePlus, sequelAce, dbeaver, dataGrip, beekeeper, NavicatImporter()]
+        var workbench = MySQLWorkbenchImporter()
+        workbench.applicationSupportURL = root
+
+        return [tablePlus, sequelAce, dbeaver, dataGrip, beekeeper, NavicatImporter(), workbench]
     }
 }

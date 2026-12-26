@@ -4,6 +4,7 @@ import TableProImport
 
 internal enum ImportReviewBanner: Equatable {
     case credentialsNotRead
+    case warning(String)
     case notice(String)
 }
 
@@ -104,6 +105,9 @@ internal struct ImportReviewStep: View {
                 severity: .warning
             )
             .font(.callout)
+        case .warning(let text):
+            NoticeLabel(text, severity: .warning)
+                .font(.callout)
         case .notice(let text):
             NoticeLabel(text, severity: .info)
                 .font(.callout)
@@ -147,6 +151,12 @@ internal struct ImportReviewStep: View {
         }
         let rules = preview.environment.rules
         let collected = preview.collected
+        if collected.connectionsMissing, case .foreignApp(let name) = collected.source {
+            banners.append(.warning(String(
+                format: String(localized: "Some %@ connections could not be read, so they are not listed."),
+                name
+            )))
+        }
         if !rules.supportsSavedQueries,
            !collected.bundle.savedQueries.isEmpty || !collected.oversizedQueries.isEmpty {
             banners.append(.notice(String(localized: "Saved queries can't be read right now, so they are not imported.")))

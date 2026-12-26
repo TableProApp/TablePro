@@ -673,12 +673,13 @@ class DetectChangedPathsTests(unittest.TestCase):
                 self.assertEqual(self.verdict_after(suite, sample), "true")
         self.assertEqual(self.verdict_after("plugins", sample), "false")
 
-    def test_the_mac_tests_run_on_the_source_list_cases_the_core_shares(self):
-        cases = "core/crates/foreign-import/tests/fixtures/source_list.json"
-        for suite in ["macos", "linux", "core", "windows"]:
-            with self.subTest(suite=suite):
-                self.assertEqual(self.verdict_after(suite, cases), "true")
-        self.assertEqual(self.verdict_after("release", cases), "false")
+    def test_the_mac_tests_run_on_the_import_cases_the_core_shares(self):
+        fixtures = "core/crates/foreign-import/tests/fixtures/"
+        for shared in ["source_list.json", "mysql_workbench/connections.xml", "mysql_workbench/shell.sql"]:
+            for suite in ["macos", "linux", "core", "windows"]:
+                with self.subTest(suite=suite, shared=shared):
+                    self.assertEqual(self.verdict_after(suite, fixtures + shared), "true")
+            self.assertEqual(self.verdict_after("release", fixtures + shared), "false")
         self.assertEqual(self.verdict_after("macos", "core/crates/foreign-import/tests/fixtures/other.json"), "false")
 
     def test_the_apple_builds_that_link_the_mac_core_run_on_the_terminal_library_s_build(self):

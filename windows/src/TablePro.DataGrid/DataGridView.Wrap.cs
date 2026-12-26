@@ -146,7 +146,7 @@ public sealed partial class DataGridView
     {
         UpdateExtent();
         _scroller.UpdateLayout();
-        ScrollTo(_viewX, _viewY);
+        MoveView(_viewX, _viewY);
     }
 
     // The ScrollViewer's own offset, which lags the grid's by what the rows above grew until it takes the held one.

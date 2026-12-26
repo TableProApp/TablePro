@@ -4,10 +4,12 @@ pub(crate) mod dbeaver;
 pub(crate) mod dbx;
 pub(crate) mod jdbc;
 pub(crate) mod jetbrains;
+pub(crate) mod mysql_workbench;
 pub(crate) mod navicat;
 pub(crate) mod sequel_ace;
 pub(crate) mod sqlite;
 pub(crate) mod tableplus;
+pub(crate) mod xml;
 
 use crate::ForeignColor;
 

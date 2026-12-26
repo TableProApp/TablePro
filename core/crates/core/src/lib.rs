@@ -51,6 +51,7 @@ pub mod foreign_key_info;
 mod foreign_key_mode;
 pub mod grid;
 pub mod hex;
+mod hosted_server;
 pub mod import;
 pub mod keymap;
 pub mod keyspace;
@@ -123,6 +124,7 @@ mod workspace_settings;
 mod write_batch;
 mod write_ledger;
 mod write_report;
+pub mod xml_nesting;
 
 pub use ai_policy::AiPolicy;
 pub use ai_provider::AiProvider;
@@ -171,6 +173,7 @@ pub use filter::{
 pub use foreign_key_check::ForeignKeyCheck;
 pub use foreign_key_info::ForeignKeyInfo;
 pub use foreign_key_mode::ForeignKeyMode;
+pub use hosted_server::{host_suspends_when_idle, is_supabase_direct_host};
 pub use link_loss::LoginTimeout;
 pub use link_watch::{LinkState, LinkWatch};
 pub use liveness_policy::LivenessPolicy;

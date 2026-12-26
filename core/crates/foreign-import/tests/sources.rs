@@ -309,6 +309,7 @@ fn passwords_are_offered_unless_a_store_this_platform_cannot_read_holds_them() {
             (ForeignApp::BeekeeperStudio, PasswordOffer::DecryptedWhileReading),
             (ForeignApp::Navicat, PasswordOffer::DecryptedWhileReading),
             (ForeignApp::Dbx, PasswordOffer::SystemStore),
+            (ForeignApp::MySqlWorkbench, PasswordOffer::SystemStore),
         ]
     );
     assert_eq!(

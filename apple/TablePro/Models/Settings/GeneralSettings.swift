@@ -76,7 +76,7 @@ struct GeneralSettings: Codable, Equatable {
         showRowCounts: false,
         showWorkspaceRail: true,
         sidebarRowSize: .matchSystem,
-        connectionHealthCheck: .every30Seconds
+        connectionHealthCheck: .automatic
     )
 
     init(
@@ -91,7 +91,7 @@ struct GeneralSettings: Codable, Equatable {
         showRowCounts: Bool = false,
         showWorkspaceRail: Bool = true,
         sidebarRowSize: SidebarRowSizePreference = .matchSystem,
-        connectionHealthCheck: ConnectionHealthCheck = .every30Seconds
+        connectionHealthCheck: ConnectionHealthCheck = .automatic
     ) {
         self.startupBehavior = startupBehavior
         self.language = language
