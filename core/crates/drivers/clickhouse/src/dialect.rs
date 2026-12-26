@@ -20,6 +20,7 @@ use tablepro_core::value::{Temporal, Value};
 
 use crate::cell_seed::CellPlan;
 use crate::clickhouse_type::ClickHouseType;
+use crate::nested_text::server_text;
 use crate::param_value::param_name;
 
 /// The characters ClickHouse's lexer reads a backslash before, inside a
@@ -100,13 +101,8 @@ impl SqlDialect for ClickHouseDialect {
                     found: "an engine row address",
                 });
             }
-            BindTarget::Column(column) => match nested_text(&value)? {
-                Some((read, text)) => {
-                    let sql = format!(
-                        "{read}({{{}:String}}, {})",
-                        param_name(ordinal),
-                        quoted(&bind_type(column)?)
-                    );
+            BindTarget::Column(column) => match nested_param(ordinal, &value, column)? {
+                Some((sql, text)) => {
                     return Ok(Placeholder::bound(
                         sql,
                         BoundParam::new(Value::Text(text), ParamType::Text)?,
@@ -268,15 +264,41 @@ fn bind_type(column: &ColumnInfo) -> Result<String, BindError> {
         })
 }
 
-/// The text of a value read as an array, a Map or a Tuple, and the
-/// function that reads it back. As a parameter of the type itself, an
-/// array takes no quoted number and a Map no JSON.
-fn nested_text(value: &Value) -> Result<Option<(&'static str, String)>, BindError> {
-    Ok(match value {
-        Value::Array(elements) => Some(("CAST", array_text(elements)?)),
-        Value::Other(other) if is_raw(&other.type_name) => Some(("JSONExtract", other.text.clone())),
-        _ => None,
+/// The SQL and the text that write back a value read as an array, a Map
+/// or a Tuple. As a parameter of the type itself, an array takes no
+/// quoted number and a Map no JSON.
+fn nested_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Option<(String, String)>, BindError> {
+    let marker = format!("{{{}:String}}", param_name(ordinal));
+    let other = match value {
+        Value::Array(elements) => {
+            let sql = format!("CAST({marker}, {})", quoted(&bind_type(column)?));
+            return Ok(Some((sql, array_text(elements)?)));
+        }
+        // A type the driver does not know has an editor, and its text may
+        // be what the user typed.
+        Value::Other(other) if is_raw(&other.type_name) && !matches!(column.column_type.kind, ColumnKind::Other) => {
+            other
+        }
+        _ => return Ok(None),
+    };
+    let type_sql = bind_type(column)?;
+    if let Some(text) = server_text(&other.type_name, &other.text) {
+        return Ok(Some((cast_one(&marker, &type_sql), format!("[{text}]"))));
+    }
+    if type_sql == "JSON" || type_sql.starts_with("JSON(") {
+        let sql = format!("JSONExtract({marker}, {})", quoted(&type_sql));
+        return Ok(Some((sql, other.text.clone())));
+    }
+    Err(BindError::Unrepresentable {
+        expected: "a value whose text names its type",
+        found: value.variant_name(),
     })
+}
+
+/// A string cast to one value of a type. The server casts no string to a
+/// Map, but does to an array of them.
+fn cast_one(text_sql: &str, type_sql: &str) -> String {
+    format!("CAST({text_sql}, {})[1]", quoted(&format!("Array({type_sql})")))
 }
 
 fn array_text(elements: &[Value]) -> Result<String, BindError> {
@@ -290,7 +312,9 @@ fn array_text(elements: &[Value]) -> Result<String, BindError> {
             Value::Array(inner) => array_text(inner),
             Value::Text(text) => Ok(quoted(text)),
             Value::Bytes(_) => Err(refused(element)),
-            Value::Other(other) if is_raw(&other.type_name) => Err(refused(element)),
+            Value::Other(other) if is_raw(&other.type_name) => {
+                server_text(&other.type_name, &other.text).ok_or_else(|| refused(element))
+            }
             _ => literal(element).map_err(|_| refused(element)),
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -300,7 +324,11 @@ fn array_text(elements: &[Value]) -> Result<String, BindError> {
 /// Whether the driver keeps a value of this type as the JSON the server
 /// wrote for it.
 fn is_raw(type_name: &str) -> bool {
-    matches!(ClickHouseType::parse(type_name).plan, CellPlan::Raw { .. })
+    let mut plan = &ClickHouseType::parse(type_name).plan;
+    while let CellPlan::Nullable(inner) = plan {
+        plan = inner;
+    }
+    matches!(plan, CellPlan::Raw { .. })
 }
 
 /// What a value is checked against before it is bound. The server parses
@@ -394,11 +422,12 @@ fn literal(value: &Value) -> Result<String, LiteralError> {
                 reason: format!("{:?}", undecodable.reason),
             });
         }
-        // A Map, Tuple, Variant or JSON value is the JSON the server
-        // wrote, which a string of it does not cast back from.
-        Value::Other(other) if is_raw(&other.type_name) => {
-            format!("JSONExtract({}, {})", quoted(&other.text), quoted(&other.type_name))
-        }
+        // A Variant, Dynamic or JSON value is the JSON the server wrote,
+        // which a string of it does not cast back from.
+        Value::Other(other) if is_raw(&other.type_name) => match server_text(&other.type_name, &other.text) {
+            Some(text) => cast_one(&literal(&Value::Text(format!("[{text}]")))?, &other.type_name),
+            None => format!("JSONExtract({}, {})", quoted(&other.text), quoted(&other.type_name)),
+        },
         Value::Other(other) => quoted(&other.text),
         other => match value_to_text(other) {
             Some(text) => quoted(&text),
@@ -413,7 +442,7 @@ fn literal(value: &Value) -> Result<String, LiteralError> {
 
 /// A string literal with the crate's escape set, so it reads the same
 /// whatever it holds.
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     let mut quoted = String::with_capacity(text.len() + 2);
     quoted.push('\'');
     escape_into(text, &mut quoted);
@@ -553,17 +582,32 @@ mod tests {
         assert_eq!(
             bound(map("Map(String, UInt8)"), "Map(String, UInt8)"),
             Ok((
-                "JSONExtract({p1:String}, 'Map(String, UInt8)')".to_owned(),
-                text(r#"{"a":1}"#)
+                "CAST({p1:String}, 'Array(Map(String, UInt8))')[1]".to_owned(),
+                text("[{'a':1}]")
             ))
         );
-        assert!(matches!(
+        assert_eq!(
             bound(
                 Value::Array(vec![map("Map(String, UInt8)")]),
                 "Array(Map(String, UInt8))"
             ),
-            Err(BindError::Unrepresentable { .. })
-        ));
+            Ok((
+                "CAST({p1:String}, 'Array(Map(String, UInt8))')".to_owned(),
+                text("[{'a':1}]")
+            ))
+        );
+        for type_name in ["JSON", "Nullable(JSON)"] {
+            assert_eq!(
+                bound(map(type_name), type_name),
+                Ok(("JSONExtract({p1:String}, 'JSON')".to_owned(), text(r#"{"a":1}"#)))
+            );
+        }
+        for type_name in ["Dynamic", "Variant(String, UInt8)", "Map(String, Dynamic)"] {
+            assert!(
+                matches!(bound(map(type_name), type_name), Err(BindError::Unrepresentable { .. })),
+                "{type_name}"
+            );
+        }
     }
 
     #[test]
@@ -645,11 +689,15 @@ mod tests {
 
         assert_eq!(
             literal(&other("Map(String, UInt8)", r#"{"a":1}"#)),
-            Ok(r#"JSONExtract('{"a":1}', 'Map(String, UInt8)')"#.to_owned())
+            Ok(r"CAST('[{\'a\':1}]', 'Array(Map(String, UInt8))')[1]".to_owned())
         );
         assert_eq!(
             literal(&Value::Array(vec![other("Tuple(String, Int8)", r#"["it's",-1]"#)])),
-            Ok(r#"[JSONExtract('["it\'s",-1]', 'Tuple(String, Int8)')]"#.to_owned())
+            Ok(r"[CAST('[(\'it\\\'s\',-1)]', 'Array(Tuple(String, Int8))')[1]]".to_owned())
+        );
+        assert_eq!(
+            literal(&other("Dynamic", r#""x""#)),
+            Ok(r#"JSONExtract('"x"', 'Dynamic')"#.to_owned())
         );
         assert_eq!(
             literal(&other("IPv4", "192.168.0.1")),

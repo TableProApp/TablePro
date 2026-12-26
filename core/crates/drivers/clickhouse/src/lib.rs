@@ -29,6 +29,7 @@ mod key_expression;
 mod line_reader;
 mod lingering_query;
 mod metadata;
+mod nested_text;
 mod param_value;
 mod result_origin;
 mod result_reader;

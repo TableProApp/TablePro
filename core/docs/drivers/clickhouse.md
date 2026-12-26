@@ -84,7 +84,9 @@ The grid names a ClickHouse row by its sorting key (`RowIdentity::SortingKey`), 
 
 A failed statement is sorted by whether it can have landed. A server error that refused it (a syntax error, an unknown column) did not apply. A cancel, a timeout, an unfinished mutation wait (341), a network error, or a body with no error code may have applied, so the outcome comes from the `WriteLedger`, with a `CommitToken::ClickHouseQuery` of every statement's query id.
 
-A Map, Tuple, Variant, Dynamic, JSON or geo value reads as the JSON the server writes for it, which a string of it does not cast back from. A SQL INSERT export writes it as `JSONExtract('<json>', '<type>')`, which parses it into the column's type.
+A Map, Tuple, Variant, Dynamic, JSON or geo value reads as the JSON the server writes for it, which a string of it does not cast back from. `JSONExtract('<json>', '<type>')` parses it, but not exactly (measured on 25.8): a Decimal goes through a Float64, a 128-bit or 256-bit integer becomes 0, and a Map takes only String keys. So a Map, a Tuple or a geo value is rewritten to the server's own text form (`nested_text.rs`) and goes out as `CAST('[<text>]', 'Array(<type>)')[1]`, both in a save and in a SQL INSERT export. The array is there because the server casts no string to a Map.
+
+A JSON value still goes through `JSONExtract`. The JSON of a Variant or a Dynamic does not say which type it held, so a save refuses one, and Windows refuses to copy its row. An export writes it with `JSONExtract`, which may pick another type.
 
 A column made non-nullable in the structure tab is written as `MODIFY COLUMN name T DEFAULT <default>`: from 25.12 the server refuses the change without a DEFAULT to put in the column's NULLs. The draft's default fills them; with none, `defaultValueOfTypeName` does, as older servers did on their own, and a `REMOVE DEFAULT` after it leaves the column with no default.
 
