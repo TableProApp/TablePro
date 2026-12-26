@@ -275,6 +275,15 @@ enum ExportDocumentMasking {
         return PluginExportDocument(fields: fields, bsonSizeUpperBound: sizeBound)
     }
 
+    static func maskedFields(in document: PluginExportDocument, shape: TableRows.RowShape) -> Set<String> {
+        Set(document.fields.compactMap { field in
+            let columnStyle = shape.columns.firstIndex(of: field.name).flatMap { shape.masks.styles[$0] }
+            let style = columnStyle
+                ?? shape.exportPolicy.style(table: shape.exportTable, column: field.name, typeName: field.typeName)
+            return style == nil ? nil : field.name
+        })
+    }
+
     private static func enlargedBound(_ bound: Int?, for value: PluginCellValue) -> Int? {
         guard let bound else { return nil }
         let bytes: Int

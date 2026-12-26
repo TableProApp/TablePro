@@ -39,19 +39,19 @@ nonisolated enum BsonValueKind: Hashable {
 /// dictionaries have lost the stored field order and which numeric type each number was; the tree
 /// has not.
 nonisolated struct MongoReadDocuments {
+    let documents: [MongoReadDocument]
     let dictionaries: [[String: Any]]
     let canonical: [MongoDocumentText?]
     /// Each document's compact canonical `_id`, the row locator when the documents are stored ones.
     let identifiers: [String?]
-    let bsonSizes: [Int?]
     // The row locators the grid gets, set only when the documents are whole stored ones.
     var locators: [String?]?
 
     init(_ documents: [MongoReadDocument]) {
+        self.documents = documents
         dictionaries = documents.map(\.dictionary)
         canonical = documents.map(\.canonical)
         identifiers = documents.map(\.identifier)
-        bsonSizes = documents.map(\.bsonSize)
     }
 }
 
@@ -455,15 +455,16 @@ nonisolated struct BsonDocumentFlattener {
         in documents: [[String: Any]],
         representation: MongoDBUuidRepresentation
     ) -> BsonValueKind {
-        var counts: [BsonValueKind: Int] = [:]
+        var held: [BsonValueKind: (count: Int, firstSeen: Int)] = [:]
 
-        for doc in documents {
+        for (index, doc) in documents.enumerated() {
             guard let value = doc[field] else { continue }
             if value is NSNull { continue }
-            counts[valueKind(for: value, representation: representation), default: 0] += 1
+            held[valueKind(for: value, representation: representation), default: (0, index)].count += 1
         }
 
-        return counts.max(by: { $0.value < $1.value })?.key ?? .string
+        // On a tie the kind read first wins. A dictionary's own order would retype the column on the next refresh.
+        return held.max(by: { ($0.value.count, $1.value.firstSeen) < ($1.value.count, $0.value.firstSeen) })?.key ?? .string
     }
 
     static func valueKind(for value: Any, representation: MongoDBUuidRepresentation) -> BsonValueKind {

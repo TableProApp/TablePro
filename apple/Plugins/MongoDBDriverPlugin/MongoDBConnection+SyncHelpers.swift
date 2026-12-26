@@ -442,9 +442,10 @@ nonisolated extension MongoDBConnection {
                 // The whole cursor is read in one block on the queue, so what a document leaves autoreleased goes here,
                 // not when the read ends.
                 try autoreleasepool {
-                    guard let read = reader.read(doc) else {
+                    guard var read = reader.read(doc) else {
                         throw PluginExportError.exportFailed(String(localized: "A document could not be read", bundle: .main))
                     }
+                    read.stored = MongoLibbsonCodec.storedBytes(of: doc)
                     let dict = read.dictionary
                     if projection == nil, sample.count >= MongoStreamProjection.sampleSize {
                         projection = try openStream(sample: sample, census: try census(), delivery: delivery)
