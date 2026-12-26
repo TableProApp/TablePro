@@ -131,6 +131,16 @@ async fn printed_lines_and_compile_errors_arrive_as_notices() {
     let long: Vec<String> = notices(&long).into_iter().map(|(_, message)| message).collect();
     assert_eq!(long.join("\n"), format!("{}\n\ntail", "x".repeat(32_000)));
 
+    // Four bytes a character, and the longest line there is.
+    for (sign, count) in [("😀", 8_000), ("x", 32_767)] {
+        let sql = format!(
+            "DECLARE t VARCHAR2(32767); BEGIN FOR i IN 1..{count} LOOP t := t || '{sign}'; END LOOP; \
+             DBMS_OUTPUT.PUT_LINE(t); END;\n/"
+        );
+        let printed = run_ok(session.as_ref(), &sql).await;
+        assert_eq!(notices(&printed), [("NOTICE".to_owned(), sign.repeat(count))]);
+    }
+
     let flooded = run_ok(
         session.as_ref(),
         "BEGIN FOR i IN 1..10005 LOOP DBMS_OUTPUT.PUT_LINE(i); END LOOP; END;\n/",

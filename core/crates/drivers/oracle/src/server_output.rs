@@ -9,17 +9,35 @@ const ENABLE_SQL: &str = "BEGIN sys.DBMS_OUTPUT.ENABLE(NULL); END;";
 
 const TRANSACTION: &str = "sys.DBMS_TRANSACTION.LOCAL_TRANSACTION_ID";
 
-// A VARCHAR2 holds 32,767 bytes, and so may one line: the line that no longer fits goes on its own.
+// A text bind returns at most 4,000 characters, and a VARCHAR2 may hold 32,767.
+const PIECE: usize = 4_000;
+const PIECES: usize = 9;
+
+fn pieces(variable: &str, first_bind: usize) -> String {
+    (0..PIECES)
+        .map(|piece| {
+            format!(
+                ":{} := SUBSTR({variable}, {}, {PIECE}); ",
+                first_bind + piece,
+                piece * PIECE + 1
+            )
+        })
+        .collect()
+}
+
+// One line may fill a VARCHAR2 too: the line that no longer fits goes on its own.
 fn read_sql(transaction: &str) -> String {
+    let (lines, line) = (pieces("o", 1), pieces("l", PIECES + 1));
+    let (more, open) = (2 * PIECES + 1, 2 * PIECES + 2);
     format!(
-        "DECLARE l VARCHAR2(32767); r VARCHAR2(32767); o VARCHAR2(32767); s INTEGER; f VARCHAR2(1); BEGIN \
+        "DECLARE l VARCHAR2(32767); o VARCHAR2(32767); s INTEGER; f VARCHAR2(1); BEGIN \
             LOOP \
                 sys.DBMS_OUTPUT.GET_LINE(l, s); \
                 EXIT WHEN s <> 0; \
-                IF NVL(LENGTHB(o), 0) + NVL(LENGTHB(l), 0) > 32000 THEN r := l; f := 'Y'; EXIT; END IF; \
+                IF NVL(LENGTHB(o), 0) + NVL(LENGTHB(l), 0) > 32000 THEN f := 'Y'; EXIT; END IF; \
                 o := o || l || CHR(10); \
             END LOOP; \
-            :1 := o; :2 := r; :3 := f; :4 := {transaction}; \
+            {lines}{line}:{more} := f; :{open} := {transaction}; \
         END;"
     )
 }
@@ -84,7 +102,7 @@ impl Notices {
     // None when the login may not run it.
     fn read(&mut self, session: &Session<'_>, events: &Events, sql: &str) -> Result<Option<bool>, DriverError> {
         loop {
-            let binds: [&dyn oracledb::ToDbValue; 4] = [&DB_TYPE_VARCHAR; 4];
+            let binds: [&dyn oracledb::ToDbValue; 2 * PIECES + 2] = [&DB_TYPE_VARCHAR; 2 * PIECES + 2];
             let mut done = match session.client().execute(sql, &binds).map_err(|error| map_error(&error)) {
                 Ok(done) => done,
                 Err(DriverError::Cancelled) => {
@@ -92,17 +110,24 @@ impl Notices {
                     return Err(DriverError::Cancelled);
                 }
                 Err(error) if ends_connection(&error) => return Err(error),
-                Err(_) => return Ok(None),
+                Err(error) => {
+                    tracing::debug!(%error, "the printed output could not be read");
+                    return Ok(None);
+                }
             };
             let row = done.out_bind_data();
             let text = |index: usize| row.get::<Option<String>>(index).map_err(|error| map_error(&error));
-            let (lines, line, more, transaction) = (text(0)?, text(1)?, text(2)?, text(3)?);
-            if let Some(lines) = lines {
-                self.print(&lines, events);
-            }
+            let joined = |first: usize| {
+                (first..first + PIECES)
+                    .map(|index| Ok(text(index)?.unwrap_or_default()))
+                    .collect::<Result<String, DriverError>>()
+            };
+            let (lines, line) = (joined(0)?, joined(PIECES)?);
+            let (more, transaction) = (text(2 * PIECES)?, text(2 * PIECES + 1)?);
+            self.print(&lines, events);
             // An empty line is NULL too, so the line alone does not say whether there was one.
             match more {
-                Some(_) => self.send("NOTICE", line.unwrap_or_default(), events),
+                Some(_) => self.send("NOTICE", line, events),
                 None => return Ok(Some(transaction.is_some())),
             }
         }
