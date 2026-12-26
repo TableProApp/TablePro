@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Loads every built .tableplugin with dlopen and fails naming any that will not load.
+# Loads every built .tableplugin, and the app's .docktileplugin, with dlopen and fails naming any that
+# will not load. Nothing else would tell: the Dock just goes back to the default icon.
 #
 # Usage: verify-plugin-loads.sh [--arch <arch>] <directory-with-tableplugins> [more-directories...]
 #
@@ -69,7 +70,7 @@ checked=0
 failed=()
 
 while IFS= read -r bundle; do
-    name="$(basename "$bundle" .tableplugin)"
+    name="$(basename "${bundle%.*}")"
     binary="$bundle/Contents/MacOS/$name"
     if [ ! -f "$binary" ]; then
         echo "  ✗ $name has no executable at Contents/MacOS/$name" >&2
@@ -87,7 +88,7 @@ while IFS= read -r bundle; do
         failed+=("$name")
     fi
     checked=$((checked + 1))
-done < <(for dir in "$@"; do find "$dir" -maxdepth 1 -name '*.tableplugin'; done | sort)
+done < <(for dir in "$@"; do find "$dir" -maxdepth 1 \( -name '*.tableplugin' -o -name '*.docktileplugin' \); done | sort)
 
 if [ "$checked" -eq 0 ]; then
     echo "verify-plugin-loads.sh: found no .tableplugin bundles in $*" >&2

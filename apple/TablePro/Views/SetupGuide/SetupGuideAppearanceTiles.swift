@@ -4,91 +4,18 @@ import SwiftUI
 internal struct SetupGuideAppearanceTiles: View {
     @Binding var mode: AppAppearanceMode
 
-    @FocusState private var focused: AppAppearanceMode?
-
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            ForEach(AppAppearanceMode.choices, id: \.self) { choice in
-                tile(choice)
-            }
+        PreviewTiles(
+            label: String(localized: "Appearance"),
+            choices: AppAppearanceMode.choices,
+            selection: $mode,
+            cornerRadius: AppearanceThumbnail.cornerRadius,
+            title: \.title,
+            identifier: { "appearance-mode-\($0.rawValue)" }
+        ) { choice in
+            AppearanceThumbnail(mode: choice)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(String(localized: "Appearance"))
         .accessibilityIdentifier("appearance-mode-picker")
-        .modifier(SetupGuideArrowKeys(move: move))
-    }
-
-    private func tile(_ choice: AppAppearanceMode) -> some View {
-        let isSelected = mode == choice
-        return Button {
-            select(choice)
-        } label: {
-            Text(verbatim: choice.title)
-        }
-        .buttonStyle(AppearanceTileStyle(mode: choice, isSelected: isSelected))
-        .focused($focused, equals: choice)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityIdentifier("appearance-mode-\(choice.rawValue)")
-    }
-
-    private func select(_ choice: AppAppearanceMode) {
-        guard choice != mode else { return }
-        mode = choice
-    }
-
-    private func move(_ direction: SetupGuideArrowKeys.Direction) -> Bool {
-        guard direction == .left || direction == .right else { return false }
-        let choices = AppAppearanceMode.choices
-        guard let index = choices.firstIndex(of: focused ?? mode) else { return false }
-        let next = choices[min(max(index + (direction == .left ? -1 : 1), 0), choices.count - 1)]
-        select(next)
-        focused = next
-        return true
-    }
-}
-
-private struct AppearanceTileStyle: ButtonStyle {
-    let mode: AppAppearanceMode
-    let isSelected: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        AppearanceTile(configuration: configuration, mode: mode, isSelected: isSelected)
-    }
-}
-
-private struct AppearanceTile: View {
-    let configuration: ButtonStyleConfiguration
-    let mode: AppAppearanceMode
-    let isSelected: Bool
-
-    @State private var isHovered = false
-
-    private static let ring = RoundedRectangle(cornerRadius: 11, style: .continuous)
-
-    var body: some View {
-        VStack(spacing: 8) {
-            AppearanceThumbnail(mode: mode)
-                .opacity(configuration.isPressed ? 0.85 : 1)
-                .overlay {
-                    Self.ring
-                        .strokeBorder(.tint, lineWidth: 3)
-                        .padding(-4)
-                        .opacity(isSelected ? 1 : 0)
-                        .motionAnimation(.easeInOut(duration: 0.12), value: isSelected)
-                }
-                .overlay {
-                    if isHovered, !isSelected {
-                        Self.ring
-                            .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-                            .padding(-4)
-                    }
-                }
-            configuration.label
-                .font(isSelected ? .callout.weight(.semibold) : .callout)
-        }
-        .contentShape(Rectangle())
-        .contentShape(.focusEffect, Self.ring)
-        .onHover { isHovered = $0 }
     }
 }
 
@@ -97,7 +24,8 @@ private struct AppearanceThumbnail: View {
     let mode: AppAppearanceMode
 
     private static let size = CGSize(width: 104, height: 66)
-    private static let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+    static let cornerRadius: CGFloat = 8
+    private static let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
     var body: some View {
         Group {
