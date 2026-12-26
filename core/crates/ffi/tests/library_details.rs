@@ -336,7 +336,7 @@ async fn an_oracle_connection_from_the_mac_edits_as_one_name_and_keeps_its_other
     assert_eq!((changed.database.as_str(), changed.oracle), ("ORCL", Some(sid)));
     assert_eq!((kept.database.as_str(), kept.oracle), ("ORCL", Some(sid)));
     assert_eq!(fields.get("oracleSID").map(String::as_str), Some("ORCL"));
-    assert_eq!(fields.get("oracleServiceName"), None);
+    assert_eq!(fields.get("oracleServiceName").map(String::as_str), Some("ORDERS"));
     assert_eq!(fields.get(&encryption.0), Some(&encryption.1));
 }
 

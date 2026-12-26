@@ -817,8 +817,8 @@ mod tests {
             published(&saved(edited).unwrap(), DriverNames::Core, &[]).settings,
             settings(
                 "ORCL",
-                json!({"oracleConnectionType": "sid", "oracleSID": "ORCL", "oracleRole": "sysdba",
-                    "oracleNetworkEncryption": "required"})
+                json!({"oracleConnectionType": "sid", "oracleSID": "ORCL", "oracleServiceName": "ORDERS",
+                    "oracleRole": "sysdba", "oracleNetworkEncryption": "required"})
             )
         );
     }

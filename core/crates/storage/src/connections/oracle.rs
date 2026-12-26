@@ -64,8 +64,7 @@ impl SavedConnection {
         fields.insert(named.to_owned(), self.database.clone());
     }
 
-    /// Whether it asks for Oracle's own network encryption, which only the Mac and iOS speak, and has no TLS in its
-    /// place. The server may well let it in unencrypted.
+    // Only the Mac and iOS speak Oracle's own network encryption, and a server may let the others in unencrypted.
     pub fn needs_oracle_encryption(&self) -> bool {
         self.driver_id == ORACLE
             && self.tls.mode == TlsMode::Disable
