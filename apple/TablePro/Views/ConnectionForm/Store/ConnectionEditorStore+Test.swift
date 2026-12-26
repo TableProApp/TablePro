@@ -347,7 +347,7 @@ extension ConnectionEditorStore {
         return ConnectionTestFailure(
             step: step,
             message: readable(SSLHandshakeError.formatted(error)),
-            recoverySuggestion: nil,
+            recoverySuggestion: (error as? SupabaseDirectHostError)?.recoverySuggestion,
             recoveryAction: nil,
             testedConnection: connection
         )
@@ -386,7 +386,7 @@ extension ConnectionEditorStore {
             return .tunnel(transport ?? .ssh)
         case is SSLHandshakeError, is SSLModeNotSupportedError:
             return .tls
-        case is LocalNetworkAccessError, is ConnectionTimeoutError, is URLError:
+        case is LocalNetworkAccessError, is SupabaseDirectHostError, is ConnectionTimeoutError, is URLError:
             return .network
         default:
             break

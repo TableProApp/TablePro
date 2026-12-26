@@ -91,9 +91,12 @@ extension DatabaseManager {
         }
     }
 
-    /// Asks every live session the check a use would, at once: direct sessions too, which a tunnel check skips.
+    /// Asks every live session the check a use would, at once: direct sessions too, which a tunnel check skips. One
+    /// checked only when used waits for its next use, or the check would wake a database that sleeps when idle.
     internal func verifyLiveSessions() async {
-        let live = activeSessions.filter { $0.value.isConnected && $0.value.liveness == .live }.map(\.key)
+        let live = activeSessions
+            .filter { $0.value.isConnected && $0.value.liveness == .live && checksOnSchedule($0.key) }
+            .map(\.key)
         await withTaskGroup(of: Void.self) { group in
             for connectionId in live {
                 group.addTask { await self.verifyBeforeUse(connectionId) }

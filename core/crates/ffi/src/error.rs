@@ -496,6 +496,13 @@ impl From<ConnectError> for CoreError {
             ConnectError::Driver(driver) => Self::Failed {
                 info: ErrorInfo::wrapping(&[error.code()], driver, error.to_string()).into(),
             },
+            // The app words the last code, and this one says more than the transport's.
+            ConnectError::SupabaseDirectHost { source, .. } => {
+                let mut info = ErrorInfo::wrapping(&[], source, error.to_string());
+                info.code = error.code().to_owned();
+                info.codes.push(info.code.clone());
+                Self::Failed { info: info.into() }
+            }
             ConnectError::Keyring(keyring) => Self::Failed {
                 info: Box::new(ErrorInfo {
                     secret: Some(keyring.kind().into()),
@@ -762,6 +769,25 @@ mod tests {
         assert_eq!(server.message, "no such table: nope");
         assert_eq!(server.code.as_deref(), Some("1"));
         assert_eq!(server.position, Some(15));
+    }
+
+    #[test]
+    fn a_supabase_direct_host_is_worded_over_its_transport_failure() {
+        let host = "db.abcdefghijklmnopqrst.supabase.co";
+        let error = ConnectError::SupabaseDirectHost {
+            host: host.to_owned(),
+            source: Box::new(DriverError::Transport(TransportError::NameResolution {
+                host: host.to_owned(),
+                detail: "no address".to_owned(),
+            })),
+        };
+
+        let info = info(error.into());
+
+        assert_eq!(info.code, "connect.supabase_direct_host");
+        assert_eq!(info.codes.last(), Some(&info.code));
+        assert!(info.codes.iter().any(|code| code == "transport.name_resolution"));
+        assert_eq!(info.category, Some(tablepro_core::ErrorCategory::Network.into()));
     }
 
     #[test]

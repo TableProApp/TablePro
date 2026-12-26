@@ -135,10 +135,10 @@ struct SessionRecoveryNetworkTests {
 
     @Test("While the app is inactive a health check waits at least as long as an answer stays fresh")
     func inactiveIntervalStretchesToFreshness() {
-        #expect(DatabaseManager.healthCheckInterval(setting: .every30Seconds, appIsActive: true) == .seconds(30))
-        #expect(DatabaseManager.healthCheckInterval(setting: .every30Seconds, appIsActive: false) == .seconds(300))
-        #expect(DatabaseManager.healthCheckInterval(setting: .every15Minutes, appIsActive: false) == .seconds(900))
-        #expect(DatabaseManager.healthCheckInterval(setting: .onDemand, appIsActive: false) == nil)
+        #expect(DatabaseManager.healthCheckInterval(setting: .every30Seconds, host: "db.example.com", appIsActive: true) == .seconds(30))
+        #expect(DatabaseManager.healthCheckInterval(setting: .every30Seconds, host: "db.example.com", appIsActive: false) == .seconds(300))
+        #expect(DatabaseManager.healthCheckInterval(setting: .every15Minutes, host: "db.example.com", appIsActive: false) == .seconds(900))
+        #expect(DatabaseManager.healthCheckInterval(setting: .onDemand, host: "db.example.com", appIsActive: false) == nil)
     }
 
     @Test("A ping is skipped while a turn holds the session driver, and runs as a turn otherwise")

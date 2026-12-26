@@ -8,7 +8,7 @@ use crate::value::Value;
 
 use super::exact_key::{ExactKey, exact_keys};
 use super::select_parts::{
-    direction, identity_components, identity_order, projection_list, user_order, where_clause, with_tiebreak,
+    direction, identity_components, identity_order, projection_list, sorted_order, where_clause,
 };
 use super::{BrowseSqlError, PageLayout, PageRequest, PageSpec, PagingMode, RowKeyLayout, paging_mode};
 
@@ -47,11 +47,14 @@ pub fn build_page(dialect: &dyn SqlDialect, request: &PageRequest<'_>) -> Result
     }
 
     let identity_sql = identity_order(dialect, request.table, &components)?;
-    let user = user_order(dialect, request.table, request.columns, request.sort)?;
     let walk = match mode {
         PagingMode::Keyset => keyset_walk(&mut builder, dialect, request, &components, &identity_sql)?,
         PagingMode::CtidWindow => ctid_walk(&mut builder, dialect, request.position)?,
-        PagingMode::Offset => offset_walk(request.position, request.identity, with_tiebreak(user, &identity_sql))?,
+        PagingMode::Offset => offset_walk(
+            request.position,
+            request.identity,
+            sorted_order(dialect, request.table, request.columns, request.sort, &identity_sql)?,
+        )?,
         PagingMode::ServerPaging => server_walk(request)?,
     };
     conditions.extend(walk.condition);
