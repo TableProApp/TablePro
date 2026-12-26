@@ -19,7 +19,7 @@ use crate::api::adapter::RecordAdapter;
 use crate::api::error::SyncError;
 use crate::api::ids::{RecordKey, ScopeName};
 use crate::api::key_flows::{OpenedRecord, RecordBody};
-use crate::api::scopes::ScopeInfo;
+use crate::api::scopes::{LibraryState, ScopeInfo};
 use crate::api::state::{BaseRow, FloorCopy, HeldReason, Row, RowKey, SealedFloorRow, StateTxn};
 use crate::api::transport::PulledRecord;
 use crate::engine::base_of;
@@ -49,6 +49,11 @@ impl ServiceSync {
             role: info.role,
             library: adapters.iter().any(|adapter| library_kind(adapter.kind()).is_some()),
             pinned,
+            sealed: ctx.body.lists(CAPABILITY)
+                && info
+                    .library
+                    .as_ref()
+                    .is_some_and(|library| library.state != LibraryState::Off),
             waits_for_marker: pinned || ctx.body.lists(CAPABILITY),
             ..TeamPull::default()
         })
@@ -103,7 +108,8 @@ impl ServiceSync {
                 continue;
             }
             if !record.fields.as_ref().is_some_and(is_sealed_body) {
-                self.unsealed_item(pull, key, record, writes, to_settle);
+                self.unsealed_item(pull, txn.as_mut(), key, record, writes, to_settle)
+                    .await?;
                 continue;
             }
             // An app with no Team Library opens and keeps no item; one that gets it reads the scope as a snapshot.
@@ -151,24 +157,32 @@ impl ServiceSync {
         Ok(())
     }
 
-    fn unsealed_item(
+    // An encrypted team's owner seals its items for everyone, so a device the marker has not reached yet waits for that
+    // too, and takes in the clear only the very copy it already holds: anything else is what the server made of it.
+    async fn unsealed_item(
         &self,
         pull: &Pull,
+        txn: &mut dyn StateTxn,
         key: RecordKey,
         record: PulledRecord,
         writes: &mut PageWrites,
         to_settle: &mut Vec<PulledRecord>,
-    ) {
+    ) -> Result<(), SyncError> {
         let unreadable = matches!((record.kind.known(), &record.fields), (Some(kind), Some(fields))
             if !readable(kind, &record.record_id, fields));
-        if pull.team.pinned && !pull.team.library {
-            return;
+        let known = pull.team.sealed
+            && matches!(txn.get(&RowKey::Base(key.clone())).await?, Some(Row::Base(base))
+                if base.deleted.is_none() && base.tag == record.tag && base.fields == record.fields);
+        let refused = pull.team.pinned || (pull.team.sealed && !known);
+        if refused && !pull.team.library {
+            return Ok(());
         }
-        if pull.team.pinned || unreadable {
+        if refused || unreadable {
             writes.held.push(held(HeldReason::Unreadable, key, record));
         } else {
             to_settle.push(record);
         }
+        Ok(())
     }
 
     // Any holder's marker pins, whatever version it is under: a forged one can only make the team stricter.

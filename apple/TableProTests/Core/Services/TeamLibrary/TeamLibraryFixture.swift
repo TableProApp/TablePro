@@ -37,6 +37,8 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     private(set) var imports: [[TeamLibraryImportArg]] = []
     private(set) var passes = 0
     private(set) var namedOwners: [TeamLibraryOwnerArg] = []
+    // What `FakeTeamEncryption.swift` answers with.
+    let encryption = FakeTeamEncryption()
 
     init(teams: [TeamLibraryTeamInfo] = [TeamLibraryFixture.acme()], owner: TeamLibraryOwnerArg = TeamLibraryFixture.owner) {
         self.teams = teams
@@ -101,13 +103,13 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
         state.withLock { connectionEditGate = gate }
     }
 
-    private func signedIn() throws {
+    func signedIn() throws {
         if state.withLock({ ended }) {
             throw TeamConflictFixture.failure("sync.team_library.signed_in_changed")
         }
     }
 
-    private func check(_ expected: TeamLibraryOwnerArg) throws {
+    func check(_ expected: TeamLibraryOwnerArg) throws {
         state.withLock { namedOwners.append(expected) }
         guard expected == owner else { throw TeamConflictFixture.failure("sync.team_library.other_owner") }
     }
@@ -290,6 +292,8 @@ final class TeamLibraryFixture {
     let directory: URL
     let legacy: TeamLibraryLegacyImport
     private(set) var discarded: [[String]] = []
+    private(set) var stepUps: [StepUpChallenge] = []
+    var stepUpFailure: AccountError?
     private(set) var library: TeamLibrary!
 
     init(engine: FakeTeamLibraryEngine = FakeTeamLibraryEngine(), signedIn: Bool = true) async throws {
@@ -323,9 +327,16 @@ final class TeamLibraryFixture {
     }
 
     private func makeLibrary() -> TeamLibrary {
-        TeamLibrary(source: source, account: account.services, legacy: legacy) { [weak self] in
-            self?.discarded.append($0)
-        }
+        TeamLibrary(
+            source: source,
+            account: account.services,
+            legacy: legacy,
+            reportDiscarded: { [weak self] in self?.discarded.append($0) },
+            stepUp: StepUpRetry { [weak self] challenge in
+                self?.stepUps.append(challenge)
+                if let failure = self?.stepUpFailure { throw failure }
+            }
+        )
     }
 
     // Started; signed in, until it shows the engine's teams this account writes.

@@ -54,6 +54,7 @@ struct NoticeBar: View {
     private let systemImage: String?
     private let detailLineLimit: Int
     private let detailIdentifier: String?
+    private let stacksActions: Bool
     private let onDismiss: (() -> Void)?
 
     init(
@@ -66,6 +67,7 @@ struct NoticeBar: View {
         systemImage: String? = nil,
         detailLineLimit: Int = 2,
         detailIdentifier: String? = nil,
+        stacksActions: Bool = false,
         onDismiss: (() -> Void)? = nil
     ) {
         content = NoticeBarContent(severity: severity, message: message, detail: detail, note: note, actions: actions)
@@ -73,14 +75,17 @@ struct NoticeBar: View {
         self.systemImage = systemImage
         self.detailLineLimit = detailLineLimit
         self.detailIdentifier = detailIdentifier
+        self.stacksActions = stacksActions
         self.onDismiss = onDismiss
     }
 
     // Two buttons fit beside the text in the narrowest pane. A third one would squeeze it to a few letters a line there,
-    // so the buttons go under it.
+    // so the buttons go under it. A caller whose title and button are both long in a sidebar asks for that itself.
     var body: some View {
         Group {
-            if content.actions.count > 2 {
+            if stacksActions {
+                stacked
+            } else if content.actions.count > 2 {
                 ViewThatFits(in: .horizontal) {
                     row(textMinimumWidth: Self.textMinimumWidth)
                     stacked
@@ -164,7 +169,7 @@ struct NoticeBar: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(content.message)
                 .font(.body.weight(.semibold))
-                .lineLimit(1)
+                .lineLimit(stacksActions ? 3 : 1)
                 .truncationMode(.middle)
             if let detail = content.detail {
                 Text(detail)

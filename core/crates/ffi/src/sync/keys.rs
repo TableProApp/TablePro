@@ -376,7 +376,10 @@ pub struct KeyChangeInfo {
 impl SyncService {
     // Runs `work` over this sign-in's TablePro Sync engine on the runtime, which starts it again first after a start
     // that failed for a reason that passes.
-    async fn on_engine<T, F>(&self, work: impl FnOnce(Arc<ServiceEngine>) -> F + Send + 'static) -> Result<T, CoreError>
+    pub(super) async fn on_engine<T, F>(
+        &self,
+        work: impl FnOnce(Arc<ServiceEngine>) -> F + Send + 'static,
+    ) -> Result<T, CoreError>
     where
         T: Send + 'static,
         F: Future<Output = Result<T, SyncError>> + Send + 'static,
@@ -397,7 +400,7 @@ impl SyncService {
         self.on_engine(move |engine| work(Arc::clone(&engine.keys))).await
     }
 
-    fn names_account(&self) -> Option<tablepro_account::Account> {
+    pub(super) fn names_account(&self) -> Option<tablepro_account::Account> {
         self.host.account().cloned()
     }
 }
@@ -498,7 +501,7 @@ impl From<CredentialToRotate> for CredentialToRotateInfo {
     }
 }
 
-fn ids<T>(texts: &[String], parse: fn(&str) -> Result<T, SyncError>) -> Result<Vec<T>, SyncError> {
+pub(super) fn ids<T>(texts: &[String], parse: fn(&str) -> Result<T, SyncError>) -> Result<Vec<T>, SyncError> {
     texts.iter().map(|text| parse(text)).collect()
 }
 

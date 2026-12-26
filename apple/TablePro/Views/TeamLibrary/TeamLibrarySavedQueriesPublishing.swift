@@ -14,6 +14,7 @@ internal enum TeamLibrarySavedQueriesPublishing {
         showConflicts: @escaping @MainActor () -> Void
     ) {
         let destination = library.destination(teamID)
+        let createsKeys = library.writableTeams.first { $0.id == teamID }?.createsKeys ?? false
         Task { @MainActor in
             let favorites = await SQLFavoriteManager.shared.fetchFavorites()
             let folders = await SQLFavoriteManager.shared.fetchFolders()
@@ -25,7 +26,7 @@ internal enum TeamLibrarySavedQueriesPublishing {
                 )
                 return
             }
-            guard await confirm(count: favorites.count) else { return }
+            guard await confirm(count: favorites.count, createsKeys: createsKeys) else { return }
             let outcome: TeamLibraryPublishOutcome
             do throws(TeamLibraryPublishError) {
                 outcome = .finished(try await library.publishSavedQueries(
@@ -34,20 +35,26 @@ internal enum TeamLibrarySavedQueriesPublishing {
                     to: destination
                 ))
             } catch {
-                outcome = .failed(error)
+                outcome = .ended(by: error)
             }
             await TeamLibraryPublishing.present(outcome, showConflicts: showConflicts)
         }
     }
 
-    private static func confirm(count: Int) async -> Bool {
+    private static func confirm(count: Int, createsKeys: Bool) async -> Bool {
         await AlertHelper.confirm(
             title: String(localized: "Publish Saved Queries to Your Team?"),
-            message: String.localizedStringWithFormat(
-                String(
-                    localized: "Your team will see the names and SQL of %d saved queries. Queries you published from this Mac and deleted since are removed from the team library."
+            message: TeamLibraryPublishing.confirmation(
+                String.localizedStringWithFormat(
+                    String(
+                        localized: """
+                            Your team will see the names and SQL of %d saved queries. Queries you published from this Mac and \
+                            deleted since are removed from the team library.
+                            """
+                    ),
+                    count
                 ),
-                count
+                createsKeys: createsKeys
             ),
             confirmButton: String(localized: "Publish"),
             window: nil

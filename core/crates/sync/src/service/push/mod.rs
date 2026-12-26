@@ -38,6 +38,9 @@ use crate::engine::{
     hold_left_behind, kept_off_connections, split,
 };
 
+pub(super) use seal::{next_rv, sent_floor};
+pub(super) use team::asks_again;
+
 enum Sent {
     // `again` when a change was refused for what the team or its keys were as the push was built.
     Answered { conflicts: bool, again: bool },
@@ -168,6 +171,10 @@ fn hash_change(hasher: &mut Sha256, change: &Change) {
         ChangeOp::Write { patch, .. } => {
             framed(hasher, b"patch");
             framed(hasher, patch.to_string().as_bytes());
+        }
+        ChangeOp::Convert { fields } => {
+            framed(hasher, b"convert");
+            framed(hasher, fields.to_string().as_bytes());
         }
         ChangeOp::Delete => framed(hasher, b"delete"),
     }
@@ -1093,7 +1100,7 @@ impl ServiceSync {
         Ok(())
     }
 
-    async fn epoch_changed(&self, scope: ScopeName) -> Result<(), SyncError> {
+    pub(super) async fn epoch_changed(&self, scope: ScopeName) -> Result<(), SyncError> {
         self.check_stop()?;
         let mut txn = begin(&self.state).await?;
         if let Some(Row::Scope(mut row)) = txn.get(&RowKey::Scope(scope)).await? {

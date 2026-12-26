@@ -14,6 +14,7 @@ mod profile_handover;
 mod secrets;
 mod service;
 mod service_records;
+mod team_encryption;
 mod team_library;
 #[cfg(test)]
 mod tests;
@@ -45,6 +46,12 @@ pub use service::{
     NewIdentityChoiceTag, NewIdentityPlanInfo, PassReasonTag, RecordApprovalInfo, ScopeStatusInfo, SyncCategoriesArg,
     SyncConfig, SyncFailureInfo, SyncListener, SyncPhaseTag, SyncPlatformTag, SyncRecordRef, SyncService,
     SyncStatusInfo, TeamConflictInfo,
+};
+pub use team_encryption::{
+    TeamAccessTag, TeamConnectionShownInfo, TeamConversionInfo, TeamConversionPhaseTag, TeamEncryptionBlockerTag,
+    TeamEncryptionReadinessInfo, TeamEncryptionTag, TeamItemDecisionArg, TeamMemberShownInfo, TeamNamedItemInfo,
+    TeamPersonAtRiskInfo, TeamRestartPreviewInfo, TeamRiskDeviceInfo, TeamRiskReasonTag, TeamUndecidedItemInfo,
+    TeamUndecidedReasonTag,
 };
 pub use team_library::{
     LocalUseInfo, TeamDeclinedArg, TeamFolderArg, TeamImportedEditArg, TeamLibraryImportArg, TeamLibraryItemInfo,

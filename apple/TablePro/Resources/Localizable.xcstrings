@@ -1407,6 +1407,9 @@
         }
       }
     },
+    "“%@” has no team keys yet" : {
+
+    },
     "“%@” holds no file to import." : {
       "localizations" : {
         "fr" : {
@@ -2059,6 +2062,9 @@
         }
       }
     },
+    "“%@” Is End-to-End Encrypted" : {
+
+    },
     "“%@” is in the list more than once." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -2180,6 +2186,9 @@
           }
         }
       }
+    },
+    "“%@” is no longer encrypted" : {
+
     },
     "“%@” is not a Bigtable instance ID." : {
       "extractionState" : "manual",
@@ -4151,6 +4160,9 @@
         }
       }
     },
+    "“%@” isn't complete on this Mac" : {
+
+    },
     "“%@” May Still Be Running" : {
       "localizations" : {
         "fr" : {
@@ -4190,6 +4202,9 @@
           }
         }
       }
+    },
+    "“%@” needs encryption" : {
+
     },
     "“%@” now holds the current result of its query." : {
       "localizations" : {
@@ -4310,6 +4325,9 @@
           }
         }
       }
+    },
+    "“%@” shows its connections and queries here after that." : {
+
     },
     "“%@” was changed since you opened it. Review the diff and choose how to resolve." : {
       "localizations" : {
@@ -18817,6 +18835,9 @@
         }
       }
     },
+    "%@ Your changes stay on this Mac until then." : {
+
+    },
     "%@_name" : {
       "localizations" : {
         "fr" : {
@@ -27871,6 +27892,9 @@
         }
       }
     },
+    "%1$lld of %2$lld items" : {
+
+    },
     "%1$lld of %2$lld members" : {
       "localizations" : {
         "fr" : {
@@ -33493,6 +33517,9 @@
         }
       }
     },
+    "%lld changes on this Mac aren't uploaded yet." : {
+
+    },
     "%lld check constraints" : {
       "localizations" : {
         "fr" : {
@@ -33572,6 +33599,9 @@
           }
         }
       }
+    },
+    "%lld conflicts are open." : {
+
     },
     "%lld connection" : {
       "localizations" : {
@@ -34748,6 +34778,12 @@
         }
       }
     },
+    "%lld items are only on the server, and no one can open them. You can remove them afterwards." : {
+
+    },
+    "%lld items changed since this Mac's copies. Those changes are lost." : {
+
+    },
     "%lld items deleted on TablePro Sync since this Mac moved are deleted from iCloud too, unless another device changed them there." : {
       "localizations" : {
         "fr" : {
@@ -34956,6 +34992,12 @@
         }
       }
     },
+    "%lld items show once the owner's computer has encrypted them." : {
+
+    },
+    "%lld items show once your computer has encrypted them." : {
+
+    },
     "%lld items stay on this Mac: Local only and sample connections, and categories you turned off." : {
       "localizations" : {
         "fr" : {
@@ -35007,6 +35049,9 @@
           }
         }
       }
+    },
+    "%lld items to encrypt." : {
+
     },
     "%lld items were changed on the server after your devices sent them, so this Mac didn't apply them." : {
       "localizations" : {
@@ -35657,6 +35702,9 @@
           }
         }
       }
+    },
+    "%lld more settings" : {
+
     },
     "%lld new columns" : {
       "localizations" : {
@@ -41017,6 +41065,9 @@
         }
       }
     },
+    "1 change on this Mac isn't uploaded yet." : {
+
+    },
     "1 character" : {
       "localizations" : {
         "fr" : {
@@ -41216,6 +41267,9 @@
           }
         }
       }
+    },
+    "1 conflict is open." : {
+
     },
     "1 connection" : {
       "localizations" : {
@@ -41979,6 +42033,9 @@
         }
       }
     },
+    "1 item changed since this Mac's copy. That change is lost." : {
+
+    },
     "1 item deleted on TablePro Sync since this Mac moved is deleted from iCloud too, unless another device changed it there." : {
       "localizations" : {
         "fr" : {
@@ -42179,6 +42236,15 @@
         }
       }
     },
+    "1 item is only on the server, and no one can open it. You can remove it afterwards." : {
+
+    },
+    "1 item shows once the owner's computer has encrypted it." : {
+
+    },
+    "1 item shows once your computer has encrypted it." : {
+
+    },
     "1 item stays on this Mac: a Local only or sample connection, or a category you turned off." : {
       "localizations" : {
         "fr" : {
@@ -42218,6 +42284,9 @@
           }
         }
       }
+    },
+    "1 item to encrypt." : {
+
     },
     "1 item was changed on the server after your devices sent it, so this Mac didn't apply it." : {
       "localizations" : {
@@ -42738,6 +42807,9 @@
           }
         }
       }
+    },
+    "1 more setting" : {
+
     },
     "1 new column" : {
       "localizations" : {
@@ -47238,6 +47310,12 @@
         }
       }
     },
+    "A computer stopped using the team key. Confirm it again under Stopped Devices on the team's page." : {
+
+    },
+    "a connection" : {
+
+    },
     "A connection a client may reach without asking again shows here." : {
       "localizations" : {
         "fr" : {
@@ -49166,6 +49244,9 @@
           }
         }
       }
+    },
+    "a folder" : {
+
     },
     "A folder imports the %@ files directly inside it." : {
       "localizations" : {
@@ -53704,6 +53785,9 @@
         }
       }
     },
+    "A secret, not shown" : {
+
+    },
     "A SELECT list, SET list or WHERE condition that fits in this width stays on one line." : {
       "localizations" : {
         "fr" : {
@@ -55602,6 +55686,12 @@
           }
         }
       }
+    },
+    "A team key change is due. A computer that holds the key finishes it the next time it syncs. Check again after that." : {
+
+    },
+    "A team key change is due. Changes to this team's library go up once a computer that holds the key finishes it." : {
+
     },
     "A team key rotation is due. New passwords for this team wait until the key is rotated." : {
       "localizations" : {
@@ -57550,6 +57640,9 @@
         }
       }
     },
+    "Accept %@'s New Keys Without Comparing?" : {
+
+    },
     "Accept Without Comparing" : {
       "localizations" : {
         "fr" : {
@@ -57590,6 +57683,9 @@
         }
       }
     },
+    "Accept Without Comparing…" : {
+
+    },
     "Accepted values, or null for a true/false flag" : {
       "localizations" : {
         "fr" : {
@@ -57629,6 +57725,9 @@
           }
         }
       }
+    },
+    "Accepting also shares the team key with their new keys, and that key opens the whole library." : {
+
     },
     "Accepting also shares the team key with their new keys." : {
       "localizations" : {
@@ -73538,6 +73637,9 @@
         }
       }
     },
+    "Another item has the same ID with different capitalization. It can only be removed." : {
+
+    },
     "Another page replaces these rows." : {
       "localizations" : {
         "fr" : {
@@ -77720,6 +77822,9 @@
         }
       }
     },
+    "Approve it from another of your devices, or with your recovery key." : {
+
+    },
     "Approve only a device you're signing in to right now." : {
       "localizations" : {
         "fr" : {
@@ -78039,6 +78144,9 @@
           }
         }
       }
+    },
+    "Approve this Mac to open “%@”" : {
+
     },
     "Approve This Mac…" : {
       "localizations" : {
@@ -80617,6 +80725,12 @@
           }
         }
       }
+    },
+    "Ask the owner of this team to create its keys." : {
+
+    },
+    "Ask the owner to turn on encryption." : {
+
     },
     "Ask the SSH server's administrator to turn on a method TablePro supports." : {
       "extractionState" : "manual",
@@ -93977,6 +94091,9 @@
         }
       }
     },
+    "Can't open the library, for a reason this version of TablePro doesn't know" : {
+
+    },
     "Can't Publish to Team Library" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -100614,6 +100731,9 @@
         }
       }
     },
+    "Changes go up once the key change is finished. A computer that holds the key finishes it the next time it syncs." : {
+
+    },
     "changes kept" : {
       "localizations" : {
         "fr" : {
@@ -100899,6 +101019,9 @@
           }
         }
       }
+    },
+    "Changes to “%@” are waiting" : {
+
     },
     "Changes to %@ cannot roll back and stay either way." : {
       "localizations" : {
@@ -104867,6 +104990,9 @@
         }
       }
     },
+    "Checking the team" : {
+
+    },
     "Checking what changed on TablePro Sync…" : {
       "localizations" : {
         "fr" : {
@@ -104906,6 +105032,9 @@
           }
         }
       }
+    },
+    "Checking what this Mac can restore" : {
+
     },
     "Checking what this Mac uploads…" : {
       "localizations" : {
@@ -121995,6 +122124,9 @@
           }
         }
       }
+    },
+    "Compare the owner's words before this Mac syncs the team again." : {
+
     },
     "Compare the two databases" : {
       "localizations" : {
@@ -142873,6 +143005,9 @@
         }
       }
     },
+    "Couldn't Discard Your Changes" : {
+
+    },
     "Couldn't Dismiss the Notice" : {
       "localizations" : {
         "fr" : {
@@ -146035,6 +146170,9 @@
         }
       }
     },
+    "Couldn't Pause Encryption" : {
+
+    },
     "Couldn't Prepare the Restore" : {
       "localizations" : {
         "fr" : {
@@ -148159,6 +148297,9 @@
         }
       }
     },
+    "Couldn't Remove the Items" : {
+
+    },
     "Couldn't Rename" : {
       "localizations" : {
         "fr" : {
@@ -148359,6 +148500,9 @@
         }
       }
     },
+    "Couldn't Resolve the Conflicts" : {
+
+    },
     "Couldn't Restore" : {
       "localizations" : {
         "fr" : {
@@ -148478,6 +148622,9 @@
           }
         }
       }
+    },
+    "Couldn't Resume Encryption" : {
+
     },
     "Couldn't Rotate the Team Key" : {
       "localizations" : {
@@ -149319,6 +149466,9 @@
         }
       }
     },
+    "Couldn't Save Your Choice" : {
+
+    },
     "Couldn't Search AWS" : {
       "localizations" : {
         "fr" : {
@@ -149358,6 +149508,9 @@
           }
         }
       }
+    },
+    "Couldn't Send the Items Again" : {
+
     },
     "Couldn't Send to “%@”" : {
       "localizations" : {
@@ -150120,6 +150273,9 @@
         }
       }
     },
+    "Couldn't Turn On Encryption" : {
+
+    },
     "Couldn't Uninstall" : {
       "localizations" : {
         "fr" : {
@@ -150239,6 +150395,9 @@
           }
         }
       }
+    },
+    "Couldn't Upload Your Changes" : {
+
     },
     "Couldn't Use the Avro Schema" : {
       "localizations" : {
@@ -152376,6 +152535,9 @@
         }
       }
     },
+    "Create them so your teammates can open its connections and queries." : {
+
+    },
     "Create Trigger" : {
       "localizations" : {
         "fr" : {
@@ -152535,6 +152697,9 @@
           }
         }
       }
+    },
+    "Create your recovery key first. Then an owner or admin confirms you." : {
+
     },
     "Created" : {
       "localizations" : {
@@ -170465,6 +170630,9 @@
         }
       }
     },
+    "Differs from the copy on this Mac." : {
+
+    },
     "Digits" : {
       "localizations" : {
         "fr" : {
@@ -171253,6 +171421,12 @@
           }
         }
       }
+    },
+    "Discard Your Unsent Changes?" : {
+
+    },
+    "Discard…" : {
+
     },
     "Disconnect" : {
       "localizations" : {
@@ -185290,6 +185464,12 @@
         }
       }
     },
+    "Encrypting" : {
+
+    },
+    "Encrypting “%@”" : {
+
+    },
     "Encrypting an export, with its saved passwords, needs TablePro Pro." : {
       "localizations" : {
         "fr" : {
@@ -185329,6 +185509,9 @@
           }
         }
       }
+    },
+    "Encrypting this library" : {
+
     },
     "Encryption" : {
 
@@ -185495,6 +185678,9 @@
           }
         }
       }
+    },
+    "End-to-end encrypted" : {
+
     },
     "End-to-end encrypted with your account's keys. This Mac also keeps its own copy of each password." : {
       "localizations" : {
@@ -192509,6 +192695,9 @@
           }
         }
       }
+    },
+    "Every confirmed member gets the new key. Changes to this team's library go up again once it is done." : {
+
     },
     "Every confirmed member gets the new key. New passwords for this team can be saved again once it is done." : {
       "localizations" : {
@@ -209619,6 +209808,9 @@
         }
       }
     },
+    "Fix First" : {
+
+    },
     "Fix the last error on the current query" : {
       "localizations" : {
         "fr" : {
@@ -219848,6 +220040,9 @@
         }
       }
     },
+    "Hasn't set up a recovery key" : {
+
+    },
     "Header Background" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -225225,6 +225420,9 @@
         }
       }
     },
+    "If another of your computers has a newer copy, start over there instead." : {
+
+    },
     "If it exists:" : {
       "localizations" : {
         "fr" : {
@@ -225344,6 +225542,15 @@
           }
         }
       }
+    },
+    "If someone is standing in for %@, this Mac trusts that person's keys from now on." : {
+
+    },
+    "If someone is standing in for %1$@, that person can open every password saved for “%2$@”. Only comparing the six words shows it." : {
+
+    },
+    "If someone is standing in for %1$@, that person can open the whole library of “%2$@”: every connection, query and saved password. Only comparing the six words shows it." : {
+
     },
     "If TablePro is part of your work now, please buy a license. Licenses are what pay for the next release." : {
       "localizations" : {
@@ -240066,6 +240273,9 @@
         }
       }
     },
+    "It changed while you were deciding. Look at it again." : {
+
+    },
     "It expired on %@. Create a new one in your account and import it." : {
       "localizations" : {
         "fr" : {
@@ -240185,6 +240395,12 @@
           }
         }
       }
+    },
+    "It holds a password or another secret, which the library never stores. It can only be removed." : {
+
+    },
+    "It is deleted from the team library and can't be brought back." : {
+
     },
     "It is removed from ^[%lld connection](inflect: true). This cannot be undone." : {
       "localizations" : {
@@ -240324,6 +240540,9 @@
         }
       }
     },
+    "It isn't on this Mac." : {
+
+    },
     "It keeps its keys, but nothing personal syncs here. Sign out, then sign in again and approve this Mac from another device." : {
       "localizations" : {
         "fr" : {
@@ -240363,6 +240582,9 @@
           }
         }
       }
+    },
+    "It looks encrypted and can't be read." : {
+
     },
     "It may have been moved or deleted. Save a copy to keep your edits." : {
       "localizations" : {
@@ -240483,6 +240705,9 @@
           }
         }
       }
+    },
+    "It now signs in somewhere else than the copy on this Mac. The values shown here are the server's." : {
+
     },
     "It only passes a value on while a row is written, so the table holds nothing to copy." : {
       "localizations" : {
@@ -240683,6 +240908,9 @@
           }
         }
       }
+    },
+    "It still waits for your approval on this Mac. Keep encrypts it for the team and doesn't approve it here." : {
+
     },
     "It stopped after adding %@ rows." : {
       "localizations" : {
@@ -241177,6 +241405,9 @@
           }
         }
       }
+    },
+    "It's too large once encrypted. Make it smaller, or remove it." : {
+
     },
     "Item count is approximate, updated about every six hours" : {
       "extractionState" : "manual",
@@ -243835,6 +244066,9 @@
         }
       }
     },
+    "Keep %@" : {
+
+    },
     "Keep %@ unless the server uses another port." : {
       "localizations" : {
         "fr" : {
@@ -244114,6 +244348,12 @@
           }
         }
       }
+    },
+    "Keep encrypts the new values for the team and doesn't approve them on this Mac." : {
+
+    },
+    "Keep encrypts what the server has now. Remove deletes it for the whole team. Remove anything you don't recognize." : {
+
     },
     "Keep entries for" : {
       "localizations" : {
@@ -244475,6 +244715,9 @@
           }
         }
       }
+    },
+    "Keep or Remove" : {
+
     },
     "Keep Restoring" : {
       "localizations" : {
@@ -249277,6 +249520,9 @@
           }
         }
       }
+    },
+    "last seen %@" : {
+
     },
     "Last seen %@" : {
       "localizations" : {
@@ -269807,6 +270053,9 @@
         }
       }
     },
+    "Missing on the Server" : {
+
+    },
     "Missing Profile" : {
       "localizations" : {
         "fr" : {
@@ -286658,6 +286907,9 @@
         }
       }
     },
+    "No longer encrypted on the server" : {
+
+    },
     "No longer in the team library" : {
       "localizations" : {
         "fr" : {
@@ -288023,6 +288275,15 @@
         }
       }
     },
+    "No one can open %lld items in this library. Their key is gone." : {
+
+    },
+    "No one can open 1 item in this library. Its key is gone." : {
+
+    },
+    "No one holds the current team key. Start it over on the team's page." : {
+
+    },
     "No one on %@ holds the current team key, so it can't be passed on. Starting over makes a new key and shares it with the members you include. Passwords saved under the old key stay readable only where a device still has that key." : {
       "localizations" : {
         "fr" : {
@@ -288062,6 +288323,9 @@
           }
         }
       }
+    },
+    "No one on this team holds the current team key, so no one can open its library. Start it over to use it again." : {
+
     },
     "No one on this team holds the current team key. An owner needs to start it over." : {
       "localizations" : {
@@ -295986,6 +296250,9 @@
         }
       }
     },
+    "Not confirmed by an owner or admin" : {
+
+    },
     "not connected" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -297203,6 +297470,9 @@
           }
         }
       }
+    },
+    "Not encrypted" : {
+
     },
     "not equals" : {
       "localizations" : {
@@ -305408,6 +305678,9 @@
         }
       }
     },
+    "Once confirmed, they can open this team's whole library, passwords included." : {
+
+    },
     "Once this save updates the validator, it would reject the document with _id %@. Fix the document or the validator first." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -307226,6 +307499,9 @@
         }
       }
     },
+    "Only teammates an owner or admin confirmed can open this library." : {
+
+    },
     "Only the first %1$lld nodes were loaded, so this value was not searched in full. Switch to %2$@ to search all of it." : {
       "localizations" : {
         "fr" : {
@@ -307510,6 +307786,9 @@
         }
       }
     },
+    "Only the team's owner can do this." : {
+
+    },
     "only the team's owner, admins and editors publish" : {
       "localizations" : {
         "fr" : {
@@ -307791,6 +308070,9 @@
           }
         }
       }
+    },
+    "Only you hold the team key. Confirm a second admin, or the library is lost if you lose your keys." : {
+
     },
     "open" : {
       "localizations" : {
@@ -309113,6 +309395,9 @@
           }
         }
       }
+    },
+    "Open Encryption Settings" : {
+
     },
     "Open End-to-End Encryption Settings" : {
       "localizations" : {
@@ -311603,6 +311888,9 @@
           }
         }
       }
+    },
+    "Open Team Settings" : {
+
     },
     "Open the File Read-Only" : {
       "extractionState" : "manual",
@@ -320744,6 +321032,9 @@
           }
         }
       }
+    },
+    "Paused" : {
+
     },
     "Paused after %d tool calls." : {
       "localizations" : {
@@ -340327,6 +340618,9 @@
         }
       }
     },
+    "Reading how far it is" : {
+
+    },
     "Reading Privileges…" : {
       "localizations" : {
         "fr" : {
@@ -347836,6 +348130,9 @@
         }
       }
     },
+    "Remove “%@” for the Whole Team?" : {
+
+    },
     "Remove “%@” from the Sidebar?" : {
       "localizations" : {
         "fr" : {
@@ -347955,6 +348252,9 @@
           }
         }
       }
+    },
+    "Remove %@ for the whole team" : {
+
     },
     "Remove %@?" : {
       "localizations" : {
@@ -350452,6 +350752,12 @@
           }
         }
       }
+    },
+    "Remove the items no one can open" : {
+
+    },
+    "Remove the Items No One Can Open?" : {
+
     },
     "Remove the primary key" : {
       "localizations" : {
@@ -358887,6 +359193,9 @@
           }
         }
       }
+    },
+    "Resume encryption" : {
+
     },
     "Resume Move…" : {
       "localizations" : {
@@ -383380,6 +383689,15 @@
         }
       }
     },
+    "Send %@ again" : {
+
+    },
+    "Send Again" : {
+
+    },
+    "Send All Again" : {
+
+    },
     "Send Data from “%@” to the AI Provider?" : {
       "localizations" : {
         "fr" : {
@@ -385952,6 +386270,9 @@
           }
         }
       }
+    },
+    "Server too old" : {
+
     },
     "Server Version Not Supported" : {
       "extractionState" : "manual",
@@ -388734,6 +389055,9 @@
           }
         }
       }
+    },
+    "Set up encryption to open “%@”" : {
+
     },
     "Set up end-to-end encryption" : {
       "localizations" : {
@@ -394222,6 +394546,9 @@
         }
       }
     },
+    "Show Progress…" : {
+
+    },
     "Show query history" : {
       "localizations" : {
         "fr" : {
@@ -398838,6 +399165,9 @@
         }
       }
     },
+    "Sign in to open “%@”" : {
+
+    },
     "Sign In to Share" : {
       "localizations" : {
         "fr" : {
@@ -401249,6 +401579,9 @@
           }
         }
       }
+    },
+    "Signs in with a license key only" : {
+
     },
     "Signs in with a web identity token, which is not supported yet." : {
       "localizations" : {
@@ -404598,6 +404931,12 @@
           }
         }
       }
+    },
+    "Something changed on the team, so this can't start yet. Try again in a moment." : {
+
+    },
+    "Something changed since the last check, so encryption isn't on yet. Look again." : {
+
     },
     "Something went wrong (%@). Try again." : {
       "localizations" : {
@@ -425596,6 +425935,9 @@
         }
       }
     },
+    "TablePro %1$@ on %2$@" : {
+
+    },
     "TablePro and the SSH server could not agree on how to encrypt the connection." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -428489,6 +428831,9 @@
         }
       }
     },
+    "TablePro couldn't create this team's keys. Create them in Settings > Account > Teams, then publish again." : {
+
+    },
     "TablePro couldn't delete the Team Library data of the account you signed out of. Team Library stays off until it can." : {
       "localizations" : {
         "fr" : {
@@ -428891,6 +429236,9 @@
           }
         }
       }
+    },
+    "TablePro creates this team's keys first, and you didn't confirm it's you." : {
+
     },
     "TablePro Data Was Removed from iCloud" : {
       "extractionState" : "manual",
@@ -431194,6 +431542,18 @@
           }
         }
       }
+    },
+    "TablePro sends nothing to it. Ask the owner to turn on encryption again." : {
+
+    },
+    "TablePro sends nothing to it. Turn on encryption again to go on." : {
+
+    },
+    "TablePro sends nothing to this team, and your changes stay on this Mac." : {
+
+    },
+    "TablePro sends nothing to this team, and your changes stay on this Mac. Ask the owner to turn on encryption again." : {
+
     },
     "TablePro server" : {
       "localizations" : {
@@ -435119,6 +435479,9 @@
           }
         }
       }
+    },
+    "Teammates can keep working meanwhile." : {
+
     },
     "Teammates see that your keys changed. An owner or admin of each team confirms you again before you get its passwords." : {
       "localizations" : {
@@ -459067,6 +459430,12 @@
         }
       }
     },
+    "The library has nothing to encrypt yet." : {
+
+    },
+    "The library is empty, so nothing is lost." : {
+
+    },
     "The license has been suspended." : {
       "localizations" : {
         "fr" : {
@@ -462471,6 +462840,9 @@
           }
         }
       }
+    },
+    "The owner is encrypting this library. You can keep working." : {
+
     },
     "The package name has too many parts." : {
       "localizations" : {
@@ -470788,6 +471160,9 @@
         }
       }
     },
+    "The server can read this library's connections and queries." : {
+
+    },
     "The server chose this row's key." : {
       "localizations" : {
         "fr" : {
@@ -471684,6 +472059,9 @@
         }
       }
     },
+    "The server has a reason this version of TablePro doesn't know. Update TablePro, or ask your server's admin." : {
+
+    },
     "The server has no MCP endpoint at that address." : {
       "localizations" : {
         "fr" : {
@@ -471723,6 +472101,9 @@
           }
         }
       }
+    },
+    "The server has no room for it. Make room there, then try again." : {
+
     },
     "The server is busy. Try again in a few minutes." : {
       "localizations" : {
@@ -471855,6 +472236,9 @@
         }
       }
     },
+    "The server keeps asking for items that are already encrypted. Ask your server's admin, then resume." : {
+
+    },
     "The server lost a team key in a restore. This Mac waits until the device that made it sends it again, then carries on by itself." : {
       "localizations" : {
         "fr" : {
@@ -471894,6 +472278,9 @@
           }
         }
       }
+    },
+    "The server lost these items or has older copies, as after a restore. Sending one again shares this Mac's copy with the team." : {
+
     },
     "The server lost your keys after a restore. Sign out, then use your recovery key or reset your account." : {
       "localizations" : {
@@ -472589,6 +472976,9 @@
         }
       }
     },
+    "The server refused it once encrypted. Try again, or remove it if the team doesn't need it." : {
+
+    },
     "The server refused the change. Try again." : {
       "localizations" : {
         "fr" : {
@@ -473120,6 +473510,12 @@
           }
         }
       }
+    },
+    "The server says this team is no longer encrypted. TablePro sends nothing." : {
+
+    },
+    "The server says this team is no longer encrypted. That happens after it was restored from a backup. If there was no restore, ask your server's admin before you go on." : {
+
     },
     "The server sent a %d-byte message, which is over the limit." : {
       "extractionState" : "manual",
@@ -480407,6 +480803,9 @@
         }
       }
     },
+    "The team key of “%@” was started over" : {
+
+    },
     "The Team Key Was Started Over" : {
       "localizations" : {
         "fr" : {
@@ -480806,6 +481205,9 @@
           }
         }
       }
+    },
+    "The Team's Library" : {
+
     },
     "The team's owner hasn't set up its keys yet." : {
       "localizations" : {
@@ -486200,6 +486602,9 @@
         }
       }
     },
+    "These changes never reached the team and are lost: %@." : {
+
+    },
     "These changes revoke every privilege from %@, the account this connection uses." : {
       "localizations" : {
         "fr" : {
@@ -487378,6 +487783,12 @@
         }
       }
     },
+    "They are removed for the whole team. If a teammate still has the old key, ask them first." : {
+
+    },
+    "They can't open it until this is fixed. Turn On Anyway goes on without them." : {
+
+    },
     "They Don't Match" : {
       "localizations" : {
         "fr" : {
@@ -487417,6 +487828,12 @@
           }
         }
       }
+    },
+    "They get an email when encryption starts, if your server sends mail." : {
+
+    },
+    "They go up once the key change is finished. A computer that holds the key finishes it the next time it syncs." : {
+
     },
     "They stay on this Mac and stop syncing to your other devices." : {
       "localizations" : {
@@ -487703,6 +488120,9 @@
           }
         }
       }
+    },
+    "This also creates the team's keys. Teammates see the library once you or an admin confirms them." : {
+
     },
     "This app also asks to list connections hidden from AI. To allow that, turn on “Allow apps to list connections hidden from AI” in Settings > AI, then pair again." : {
       "localizations" : {
@@ -500613,6 +501033,9 @@
         }
       }
     },
+    "This Mac has no copy of the library, so all of it is lost." : {
+
+    },
     "This Mac has no place to keep its device keys, so it cannot use TablePro Sync." : {
       "localizations" : {
         "fr" : {
@@ -500652,6 +501075,9 @@
           }
         }
       }
+    },
+    "This Mac holds the team key and can open this team's library." : {
+
     },
     "This Mac holds the team key and can share passwords with the team." : {
       "localizations" : {
@@ -500933,6 +501359,9 @@
         }
       }
     },
+    "This Mac knew this item and no longer has a copy." : {
+
+    },
     "This Mac moves its data from iCloud to TablePro Sync once you review the move." : {
       "localizations" : {
         "fr" : {
@@ -501173,6 +501602,12 @@
         }
       }
     },
+    "This Mac shares its %lld items again under the new key." : {
+
+    },
+    "This Mac shares its 1 item again under the new key." : {
+
+    },
     "This Mac signed in with a license key" : {
       "localizations" : {
         "fr" : {
@@ -501292,6 +501727,9 @@
           }
         }
       }
+    },
+    "This Mac signed in with a license key, which can't open an encrypted team." : {
+
     },
     "This Mac signed in with a license key. Sign in to your TablePro account in Settings > Account, then try again." : {
       "localizations" : {
@@ -506157,6 +506595,9 @@
         }
       }
     },
+    "This server doesn't offer encryption for this team." : {
+
+    },
     "This server has no credential. Add its token in Settings > AI." : {
       "localizations" : {
         "fr" : {
@@ -506657,6 +507098,12 @@
           }
         }
       }
+    },
+    "This server is too old for this encrypted team." : {
+
+    },
+    "This server is too old for this encrypted team. Your changes stay on this Mac." : {
+
     },
     "This server predates Redis 6 and takes no username. Clear the Username field." : {
       "extractionState" : "manual",
@@ -508153,6 +508600,15 @@
         }
       }
     },
+    "This team has no keys yet." : {
+
+    },
+    "This team has no keys yet. Create them on the team's page." : {
+
+    },
+    "This team has no keys yet. Create them to share connections and queries with the team." : {
+
+    },
     "This team has no keys yet. Create them to share passwords with the team end-to-end." : {
       "localizations" : {
         "fr" : {
@@ -508958,6 +509414,9 @@
           }
         }
       }
+    },
+    "This version of TablePro can't show this kind of item (%@)." : {
+
     },
     "This version of the Firebase driver cannot make that kind of document write. Update the plugin." : {
       "extractionState" : "manual",
@@ -512874,6 +513333,9 @@
           }
         }
       }
+    },
+    "Too large to encrypt: %@. Shorten or remove them." : {
+
     },
     "Too Large to Preview" : {
       "localizations" : {
@@ -516894,6 +517356,9 @@
         }
       }
     },
+    "Try %@ again" : {
+
+    },
     "Try Again" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -517795,6 +518260,9 @@
         }
       }
     },
+    "Turn On" : {
+
+    },
     "Turn on %@ for “%@”?" : {
       "localizations" : {
         "en" : {
@@ -517881,6 +518349,12 @@
         }
       }
     },
+    "Turn On Again" : {
+
+    },
+    "Turn On Again…" : {
+
+    },
     "Turn On and Reconnect" : {
       "localizations" : {
         "fr" : {
@@ -517921,6 +518395,9 @@
         }
       }
     },
+    "Turn On Anyway" : {
+
+    },
     "Turn on Apple Intelligence in System Settings > Apple Intelligence & Siri." : {
       "localizations" : {
         "fr" : {
@@ -517960,6 +518437,21 @@
           }
         }
       }
+    },
+    "Turn on encryption" : {
+
+    },
+    "Turn on encryption again" : {
+
+    },
+    "Turn On Encryption for “%@”" : {
+
+    },
+    "Turn On Encryption for “%@” Again" : {
+
+    },
+    "Turn on encryption for this team before sharing. Its owner does that in Settings > Account > Teams." : {
+
     },
     "Turn On MCP Server" : {
       "localizations" : {
@@ -518163,6 +518655,9 @@
         }
       }
     },
+    "Turn On…" : {
+
+    },
     "Turn one table's structure into a runnable checklist of data quality queries" : {
       "localizations" : {
         "fr" : {
@@ -518282,6 +518777,9 @@
           }
         }
       }
+    },
+    "Turning on encryption" : {
+
     },
     "Turning this off needs the Pro plan." : {
       "localizations" : {
@@ -522666,6 +523164,9 @@
         }
       }
     },
+    "Unnamed computer" : {
+
+    },
     "Unnamed device" : {
       "localizations" : {
         "fr" : {
@@ -526218,6 +526719,9 @@
           }
         }
       }
+    },
+    "Upload Now" : {
+
     },
     "Upload Team Library changes before quitting?" : {
       "localizations" : {
@@ -530276,6 +530780,9 @@
           }
         }
       }
+    },
+    "Uses an old version of TablePro" : {
+
     },
     "Uses another copy" : {
       "localizations" : {
@@ -536137,6 +536644,12 @@
         }
       }
     },
+    "Waiting for an owner or admin to confirm you" : {
+
+    },
+    "Waiting for an owner or admin to confirm you." : {
+
+    },
     "Waiting for an owner or admin to confirm you. Show them your words so they can compare." : {
       "localizations" : {
         "fr" : {
@@ -536417,6 +536930,9 @@
         }
       }
     },
+    "Waiting for the server. This goes on by itself." : {
+
+    },
     "Waiting for the tunnel" : {
       "localizations" : {
         "fr" : {
@@ -536576,6 +537092,9 @@
           }
         }
       }
+    },
+    "Waiting for you to keep or remove some items" : {
+
     },
     "Waiting for you to sign in with your browser…" : {
       "localizations" : {
@@ -541233,6 +541752,9 @@
         }
       }
     },
+    "Who Loses This Library" : {
+
+    },
     "Who the explanation is for: newcomer, analyst, or engineer" : {
       "localizations" : {
         "fr" : {
@@ -545200,6 +545722,9 @@
         }
       }
     },
+    "You can close this. It goes on while TablePro is open, and teammates can keep working." : {
+
+    },
     "You can put it back from the Trash." : {
       "localizations" : {
         "fr" : {
@@ -545399,6 +545924,9 @@
           }
         }
       }
+    },
+    "You chose not to apply it on this Mac. Keep encrypts it for the team and doesn't apply it here." : {
+
     },
     "You chose not to let this connection read environment variables, so TablePro did not connect." : {
       "localizations" : {
@@ -545982,6 +546510,9 @@
         }
       }
     },
+    "You need a seat on this team to turn on its encryption. Assign yourself one on the web, then try again." : {
+
+    },
     "You were signed out before these changes were uploaded: %@." : {
       "localizations" : {
         "fr" : {
@@ -546433,6 +546964,12 @@
           }
         }
       }
+    },
+    "Your account doesn't hold the team key. An admin needs to confirm you." : {
+
+    },
+    "Your account has no recovery key yet. Create it in Settings > Account > End-to-End Encryption first." : {
+
     },
     "Your account is not allowed to read the source of %@" : {
       "extractionState" : "manual",
@@ -549810,6 +550347,9 @@
         }
       }
     },
+    "Your server takes no unencrypted changes after %@." : {
+
+    },
     "Your Server's License Has Expired" : {
       "localizations" : {
         "fr" : {
@@ -550221,6 +550761,9 @@
           }
         }
       }
+    },
+    "Your team's connections, folders and queries are encrypted on this Mac. Only teammates an owner or admin confirmed can open them, and the web portal no longer shows them. You can't turn this off again." : {
+
     },
     "Your teammates changed these. They can change where a connection signs in, what it runs when it connects, or what AI features send, so nothing here applies on this Mac until you approve it." : {
       "localizations" : {

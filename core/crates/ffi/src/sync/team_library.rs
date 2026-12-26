@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use super::keys::TeamRoleTag;
 use super::service::SyncService;
+use super::team_encryption::{TeamAccessTag, TeamEncryptionTag};
 use crate::core_handle::Core;
 use crate::error::CoreError;
 use crate::library_contents::{LibraryConnectionRecord, stored_connection};
@@ -72,6 +73,19 @@ pub struct TeamLibraryTeamInfo {
     // False while the team's password sync is off, so a publish carries no password.
     #[uniffi(default = true)]
     pub syncs_passwords: bool,
+    // None before the first scopes body this run, but `Sealed` for a team this device knows as encrypted.
+    #[uniffi(default = None)]
+    pub encryption: Option<TeamEncryptionTag>,
+    // None before the first scopes body this run, which never reads as `Ready`: the app keeps showing what it had.
+    #[uniffi(default = None)]
+    pub access: Option<TeamAccessTag>,
+    // Items no key opens after a team key restart, for `remove_unreadable_team_items`.
+    #[uniffi(default = 0)]
+    pub unreadable_items: u32,
+    // While `Sealing` or `Sealed`, for every role: items this computer lacks, or shows an older copy of, until the owner's
+    // computer has encrypted them.
+    #[uniffi(default = 0)]
+    pub waiting_items: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -204,7 +218,7 @@ fn malformed(what: &'static str) -> CoreError {
     tablepro_sync_host::team_library::malformed(what).into()
 }
 
-fn team(team_id: &str) -> Result<TeamId, CoreError> {
+pub(super) fn team(team_id: &str) -> Result<TeamId, CoreError> {
     match ScopeName::parse(team_id) {
         Ok(ScopeName::Team(team)) => Ok(team),
         _ => Err(malformed("team id")),
@@ -238,7 +252,7 @@ fn kind(tag: TeamLibraryKindTag) -> TeamLibraryKind {
     }
 }
 
-fn kind_tag(kind: TeamLibraryKind) -> TeamLibraryKindTag {
+pub(super) fn kind_tag(kind: TeamLibraryKind) -> TeamLibraryKindTag {
     match kind {
         TeamLibraryKind::Connection => TeamLibraryKindTag::Connection,
         TeamLibraryKind::Folder => TeamLibraryKindTag::Folder,
@@ -255,14 +269,14 @@ fn role_tag(role: Role) -> TeamRoleTag {
     }
 }
 
-fn item_ref(item: TeamLibraryItemRef) -> TeamItemRef {
+pub(super) fn item_ref(item: TeamLibraryItemRef) -> TeamItemRef {
     TeamItemRef {
         kind: kind(item.kind),
         id: item.id,
     }
 }
 
-fn item_ref_info(item: TeamItemRef) -> TeamLibraryItemRef {
+pub(super) fn item_ref_info(item: TeamItemRef) -> TeamLibraryItemRef {
     TeamLibraryItemRef {
         kind: kind_tag(item.kind),
         id: item.id,
@@ -288,11 +302,15 @@ fn team_info(team: TeamLibraryTeam, names: DriverNames) -> TeamLibraryTeamInfo {
         role: team.role.map(role_tag),
         can_write: team.writable,
         syncs_passwords: team.syncs_passwords,
+        encryption: team.encryption.map(TeamEncryptionTag::from),
+        access: team.access.map(TeamAccessTag::from),
+        unreadable_items: team.unreadable_items,
+        waiting_items: team.waiting_items,
         items: team.items.into_iter().map(|item| item_info(item, names)).collect(),
     }
 }
 
-fn publish_info(publish: TeamPublish) -> TeamPublishInfo {
+pub(super) fn publish_info(publish: TeamPublish) -> TeamPublishInfo {
     TeamPublishInfo {
         edits: publish.edits,
         conflicts: publish.conflicts,
@@ -468,7 +486,7 @@ fn import(arg: TeamLibraryImportArg) -> Result<TeamLibraryImport, CoreError> {
 
 impl SyncService {
     // On the engine of the owner the app means (`SyncHost::on_team_library`).
-    async fn on_team_library<T, F>(
+    pub(super) async fn on_team_library<T, F>(
         &self,
         expected_owner: TeamLibraryOwnerArg,
         work: impl FnOnce(Arc<dyn TeamLibraryControl>) -> F + Send + 'static,
@@ -699,6 +717,7 @@ mod tests {
     use tablepro_records::envelope::SecretKind;
     use tablepro_storage::TeamLibraryItem;
     use tablepro_sync::adapters::library::team_connection;
+    use tablepro_sync::api::team_encryption::{TeamAccess, TeamEncryption};
     use tablepro_sync_host::team_library::published;
 
     use super::*;
@@ -1004,6 +1023,10 @@ mod tests {
                 role: Some(Role::Editor),
                 writable: true,
                 syncs_passwords: true,
+                encryption: Some(TeamEncryption::Sealed),
+                access: Some(TeamAccess::RotationDue),
+                unreadable_items: 2,
+                waiting_items: 3,
                 items: vec![TeamItem {
                     item: TeamLibraryItem {
                         kind: TeamLibraryKind::Folder,
@@ -1019,6 +1042,10 @@ mod tests {
 
         assert_eq!(info.team_id, wire(5));
         assert_eq!(info.role, Some(TeamRoleTag::Editor));
+        assert_eq!(info.encryption, Some(TeamEncryptionTag::Sealed));
+        assert_eq!(info.access, Some(TeamAccessTag::RotationDue));
+        assert_eq!(info.unreadable_items, 2);
+        assert_eq!(info.waiting_items, 3);
         assert_eq!(info.items[0].kind, TeamLibraryKindTag::Folder);
         assert_eq!(info.items[0].updated_by.as_deref(), Some("Ada"));
         assert_eq!(info.items[0].updated_at_ms, Some(1_700_000_000_000));
