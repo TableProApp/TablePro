@@ -2127,7 +2127,44 @@ fn tls_settings_the_importer_could_not_read_are_noted_and_leave_the_row_unchecke
     let row = only_row(unread);
     assert_eq!(row.notes, [RowNote::TlsSettingsNotRead]);
     assert!(!row.selected_by_default);
-    assert!(row.connection.is_some(), "the row can still be checked by hand");
+    let connection = row.connection.expect("the row can still be checked by hand");
+    assert_eq!(connection.tls.mode, TlsMode::VerifyFull);
+}
+
+#[test]
+fn unreadable_tls_settings_floor_weaker_modes_without_a_contradicting_change_note() {
+    let preferred_unread = ForeignConnection {
+        ssl: ssl(ForeignSslMode::Preferred),
+        additional_fields: [("tlsSettingsUnread".to_owned(), "true".to_owned())].into(),
+        ..settings()
+    };
+    let row = only_row(preferred_unread);
+    assert_eq!(row.notes, [RowNote::TlsSettingsNotRead]);
+    assert!(!row.selected_by_default);
+    assert_eq!(
+        row.connection.expect("a supported engine").tls.mode,
+        TlsMode::VerifyFull
+    );
+}
+
+#[test]
+fn unreadable_tls_settings_pick_the_strongest_available_mode_or_disable_when_the_engine_lacks_tls() {
+    let unread = ForeignConnection {
+        additional_fields: [("tlsSettingsUnread".to_owned(), "true".to_owned())].into(),
+        ..settings()
+    };
+
+    let require_only = registry(&[("postgres", &NO_VERIFY)]);
+    let row = review_with(unread.clone(), &require_only).connections()[0].clone();
+    assert_eq!(row.notes, [RowNote::TlsSettingsNotRead]);
+    assert!(!row.selected_by_default);
+    assert_eq!(row.connection.expect("a supported engine").tls.mode, TlsMode::Require);
+
+    let no_tls = registry(&[("postgres", &NO_TLS)]);
+    let row = review_with(unread, &no_tls).connections()[0].clone();
+    assert_eq!(row.notes, [RowNote::TlsSettingsNotRead]);
+    assert!(!row.selected_by_default);
+    assert_eq!(row.connection.expect("a supported engine").tls, TlsConfig::disabled());
 }
 
 #[test]
