@@ -15,9 +15,10 @@ use crate::api::scopes::{
     LibraryInfo, LibraryState, LineageEpoch, Role, ScopeInfo, ScopePolicies, ScopesBody, ServerLimits, StopReport,
     TeamMember,
 };
+use crate::api::team_encryption::TeamRiskDevice;
 use crate::api::transport::{
-    AppliedStamp, Change, ChangeOp, ChangeOutcome, DeletedReason, PulledPage, PulledRecord, RejectedCode, RowKeyDevice,
-    ServiceMeta, StoredCopy, StoredStamp,
+    AppliedStamp, Change, ChangeOp, ChangeOutcome, DeletedReason, LibraryPerson, LibraryReadiness, LibrarySeal,
+    PulledPage, PulledRecord, RejectedCode, RowKeyDevice, ServiceMeta, StoredCopy, StoredStamp,
 };
 
 const EPOCH: &str = "epoch_";
@@ -137,6 +138,8 @@ struct PushChange<'a> {
     op: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     patch: Option<&'a Value>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    convert: bool,
 }
 
 // A base from CloudKit has no meaning on the service, so a change that carries one is not sent.
@@ -150,7 +153,7 @@ pub(super) fn push_body(epoch: EpochId, changes: &[Change]) -> Result<Vec<u8>, M
                 Some(ChangeTag::CloudKit(_)) => return Err(Malformed),
             };
             let (op, patch) = match &change.op {
-                ChangeOp::Write { patch, .. } => ("patch", Some(patch)),
+                ChangeOp::Write { patch, .. } | ChangeOp::Convert { fields: patch } => ("patch", Some(patch)),
                 ChangeOp::Delete => ("delete", None),
             };
             Ok(PushChange {
@@ -159,6 +162,7 @@ pub(super) fn push_body(epoch: EpochId, changes: &[Change]) -> Result<Vec<u8>, M
                 base_tag,
                 op,
                 patch,
+                convert: matches!(change.op, ChangeOp::Convert { .. }),
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -268,6 +272,108 @@ pub(super) fn libraries(body: &[u8]) -> Result<HashMap<String, LibraryInfo>, Mal
             ))
         })
         .collect())
+}
+
+#[derive(Deserialize)]
+struct Readiness {
+    state: String,
+    #[serde(default)]
+    sealed_from: Option<i64>,
+    #[serde(default)]
+    unsealed: i64,
+    #[serde(default)]
+    blockers: Vec<String>,
+    #[serde(default)]
+    people: Vec<ReadinessPerson>,
+}
+
+#[derive(Deserialize)]
+struct ReadinessPerson {
+    account: String,
+    #[serde(default)]
+    reasons: Vec<String>,
+    #[serde(default)]
+    devices: Vec<ReadinessDevice>,
+}
+
+#[derive(Deserialize)]
+struct ReadinessDevice {
+    device: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    platform: Option<String>,
+    #[serde(default)]
+    app_version: Option<String>,
+    #[serde(default)]
+    last_seen_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+fn library_seal(state: &str, sealed_from: Option<i64>) -> Result<LibrarySeal, Malformed> {
+    let state = LibraryState::parse(state).ok_or(Malformed)?;
+    Ok(LibrarySeal {
+        state,
+        sealed_from: sealed_from
+            .filter(|_| state == LibraryState::Sealing)
+            .map(unsigned)
+            .transpose()?,
+    })
+}
+
+pub(super) fn readiness(body: &[u8]) -> Result<LibraryReadiness, Malformed> {
+    let answer: Readiness = serde_json::from_slice(body).map_err(|_| Malformed)?;
+    Ok(LibraryReadiness {
+        seal: library_seal(&answer.state, answer.sealed_from)?,
+        unsealed: unsigned(answer.unsealed)?,
+        blockers: answer.blockers,
+        people: answer
+            .people
+            .into_iter()
+            .map(|person| {
+                Ok(LibraryPerson {
+                    account: account(&person.account).ok_or(Malformed)?,
+                    reasons: person.reasons,
+                    devices: person
+                        .devices
+                        .into_iter()
+                        .map(|device| TeamRiskDevice {
+                            device: device.device,
+                            name: device.name,
+                            platform: device.platform,
+                            app_version: device.app_version,
+                            last_seen_ms: device.last_seen_at.map(|at| at.timestamp_millis()),
+                        })
+                        .collect(),
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+    })
+}
+
+#[derive(Serialize)]
+struct SealStart<'a> {
+    marker: &'a Value,
+    acknowledged: Vec<String>,
+}
+
+pub(super) fn seal_body(marker: &Value, acknowledged: &[AccountId]) -> Result<Vec<u8>, Malformed> {
+    serde_json::to_vec(&SealStart {
+        marker,
+        acknowledged: acknowledged.iter().map(|account| typeid(ACCOUNT, account.0)).collect(),
+    })
+    .map_err(|_| Malformed)
+}
+
+#[derive(Deserialize)]
+struct SealAnswer {
+    state: String,
+    #[serde(default)]
+    sealed_from: Option<i64>,
+}
+
+pub(super) fn sealing(body: &[u8]) -> Result<LibrarySeal, Malformed> {
+    let answer: SealAnswer = serde_json::from_slice(body).map_err(|_| Malformed)?;
+    library_seal(&answer.state, answer.sealed_from)
 }
 
 pub(super) fn scopes(

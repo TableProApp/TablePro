@@ -17,10 +17,10 @@ use super::{AfterPush, Refusals, fingerprint, going_up, hold_colliding, named_of
 use crate::adapters::approval;
 use crate::api::adapter::{LocalRecords, RecordAdapter};
 use crate::api::error::SyncError;
-use crate::api::ids::{KindName, RecordKey, ScopeName};
+use crate::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{RecordBody, RecordToSeal};
-use crate::api::scopes::{LibraryState, ScopeInfo};
-use crate::api::state::{BaseRow, Row, RowKey, ScopeRow, SealedFloorRow, Standing};
+use crate::api::scopes::{LibraryState, Role, ScopeInfo};
+use crate::api::state::{BaseRow, Row, RowKey, RowRange, ScopeRow, SealedFloorRow, Standing, Table};
 use crate::api::transport::RejectedCode;
 use crate::engine::{Diffed, Pending, PendingOp, diff};
 
@@ -87,6 +87,51 @@ impl ItemDiff {
     }
 }
 
+// What this device sends again after its account restarted the team's key (0152, Restarting a team key): each copy under
+// a key from before the restart, over whatever the server serves of it, since no one can open that now.
+struct Resend {
+    from: Version,
+    // The tag of each row the pull holds, which can be newer than the base.
+    held: HashMap<RecordKey, ChangeTag>,
+    contested: HashSet<RecordKey>,
+}
+
+impl Resend {
+    fn pending(&self, items: &ItemDiff, sending: &[Pending]) -> Vec<Pending> {
+        let sending: HashSet<&RecordKey> = sending.iter().map(|pending| &pending.key).collect();
+        let mut out: Vec<Pending> = items
+            .floors
+            .values()
+            .filter(|floor| !sending.contains(&floor.key) && !self.contested.contains(&floor.key))
+            .filter_map(|floor| {
+                let copy = floor.copy.as_ref().filter(|copy| copy.kv < self.from)?;
+                let base = items.bases.iter().find(|base| base.key == floor.key);
+                let known = base.filter(|_| !items.absent.contains(&floor.key.record_id));
+                let tag = self.held.get(&floor.key).or(known.map(|base| &base.tag)).cloned();
+                let op = match (&copy.fields, copy.deleted) {
+                    (_, true) if tag.is_some() => PendingOp::Delete,
+                    (Some(fields), false) => {
+                        let fields = store_fields(fields);
+                        PendingOp::Write {
+                            patch: fields.clone(),
+                            fields,
+                        }
+                    }
+                    _ => return None,
+                };
+                Some(Pending {
+                    key: floor.key.clone(),
+                    base: tag.map(|tag| sealed::ancestor(&floor.key, copy, Some(&tag))),
+                    op,
+                    wire_id: None,
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| a.key.record_id.cmp(&b.key.record_id));
+        out
+    }
+}
+
 // The store's copies with the members of the floor's this build does not know, a deletion's included. A sealed write
 // replaces the whole record, so what it leaves out is gone for every device, and a build never drops a member it does not
 // know on purpose.
@@ -109,7 +154,7 @@ fn with_floor_members(kind: Kind, mut local: LocalRecords, floors: &HashMap<Stri
 
 // The answers that say the team moved on since the body or the keys this push was built from: it reads them again and
 // seals again, and the change is never kept as refused.
-pub(super) fn asks_again(code: &RejectedCode) -> bool {
+pub(in crate::service) fn asks_again(code: &RejectedCode) -> bool {
     matches!(
         code,
         RejectedCode::SealedRequired
@@ -118,6 +163,19 @@ pub(super) fn asks_again(code: &RejectedCode) -> bool {
             | RejectedCode::KeyVersionUnknown
             | RejectedCode::RotationDue
     )
+}
+
+fn marker_base(key: &RecordKey, tag: ChangeTag) -> BaseRow {
+    BaseRow {
+        key: key.clone(),
+        tag,
+        version: None,
+        revision: None,
+        epoch: None,
+        deleted: None,
+        fields: Some(marker_fields()),
+        created_ms: None,
+    }
 }
 
 impl ServiceSync {
@@ -204,6 +262,11 @@ impl ServiceSync {
         let held = approval::held_members(begin(&self.state).await?.as_mut(), scope).await?;
         let (refused, _) = standing_refusals(self.refused_in(scope).await?, row);
         let categories = ctx.categories_in(scope);
+        let resend = if ctx.named.is_none() {
+            self.resend(info).await?
+        } else {
+            None
+        };
         let none = HashSet::new();
         let mut out = Vec::new();
         let mut refusals = Refusals::default();
@@ -224,6 +287,10 @@ impl ServiceSync {
             hold_colliding(&mut items.diffed, kind, &items.local, &items.bases);
             let mut pending: Vec<Pending> = items.diffed.pending.iter().map(|pending| items.sent(pending)).collect();
             pending.extend(items.write_backs(info, kv, skipped));
+            if let Some(resend) = &resend {
+                let again = resend.pending(&items, &pending);
+                pending.extend(again);
+            }
             let mut failed = std::mem::take(&mut items.diffed.refused);
             if let Some(ids) = &named {
                 pending.retain(|pending| ids.contains(&pending.key.record_id));
@@ -250,7 +317,7 @@ impl ServiceSync {
             refusals.drop_unless(&refused, scope, kind, named.as_ref(), &standing);
             out.extend(pending);
         }
-        let marker = self.marker_due(info).await?.filter(|pending| {
+        let marker = self.marker_due(info, resend.as_ref()).await?.filter(|pending| {
             let print = fingerprint(&pending.change());
             refused.get(&pending.key).is_none_or(|held| held.digest != print)
         });
@@ -258,8 +325,38 @@ impl ServiceSync {
         Ok((marker, out))
     }
 
-    // A team created encrypted has no marker until the first device that writes sends it (0152, The marker).
-    async fn marker_due(&self, info: &ScopeInfo) -> Result<Option<Pending>, SyncError> {
+    async fn resend(&self, info: &ScopeInfo) -> Result<Option<Resend>, SyncError> {
+        let ScopeName::Team(team) = info.scope else {
+            return Ok(None);
+        };
+        if info.role != Some(Role::Owner) {
+            return Ok(None);
+        }
+        let Some(from) = self.keys.team_restarted_at(team).await? else {
+            return Ok(None);
+        };
+        let mut txn = begin(&self.state).await?;
+        let mut held = HashMap::new();
+        let mut contested = HashSet::new();
+        for table in [Table::Held, Table::Conflicts] {
+            for row in txn.scan(&RowRange::Scope(table, info.scope)).await? {
+                match row {
+                    Row::Held(row) if row.record.deleted.is_none() => {
+                        held.insert(row.key, row.record.tag);
+                    }
+                    Row::Conflict(row) => {
+                        contested.insert(row.key);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(Some(Resend { from, held, contested }))
+    }
+
+    // A team created encrypted has no marker until the first device that writes sends it (0152, The marker). After a
+    // restart the owner writes it again, since a member confirmed since then opens no older one.
+    async fn marker_due(&self, info: &ScopeInfo, resend: Option<&Resend>) -> Result<Option<Pending>, SyncError> {
         let ScopeName::Team(team) = info.scope else {
             return Ok(None);
         };
@@ -272,13 +369,23 @@ impl ServiceSync {
         }
         let key = marker_key(team);
         let mut txn = begin(&self.state).await?;
-        if txn.get(&RowKey::Held(key.clone())).await?.is_some() {
+        let copy = sealed::floor(txn.as_mut(), &key).await?.and_then(|floor| floor.copy);
+        let older = resend.filter(|resend| copy.as_ref().is_none_or(|copy| copy.kv < resend.from));
+        if older.is_none() && txn.get(&RowKey::Held(key.clone())).await?.is_some() {
             return Ok(None);
         }
         let base = match txn.get(&RowKey::Base(key.clone())).await? {
-            Some(Row::Base(base)) if base.deleted.is_none() => return Ok(None),
+            Some(Row::Base(base)) if base.deleted.is_none() && older.is_none() => return Ok(None),
             Some(Row::Base(base)) => Some(base),
             _ => None,
+        };
+        let served = older.and_then(|resend| resend.held.get(&key)).cloned();
+        let base = match (served, base) {
+            (Some(tag), base) => Some(BaseRow {
+                tag: tag.clone(),
+                ..base.unwrap_or_else(|| marker_base(&key, tag))
+            }),
+            (None, base) => base,
         };
         Ok(Some(Pending {
             key,

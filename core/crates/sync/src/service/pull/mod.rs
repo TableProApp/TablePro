@@ -98,6 +98,8 @@ struct TeamPull {
     // The device saw the team sealed, so it takes no unsealed item.
     pinned: bool,
     pinned_now: bool,
+    // The server says the team is encrypted, so an unsealed item it serves is one this device had already or none.
+    sealed: bool,
     // A snapshot keeps its items until it is caught up, since a marker anywhere in it holds back each unsealed one.
     waits_for_marker: bool,
     // The rows a store refused, offered again out of the server's order.

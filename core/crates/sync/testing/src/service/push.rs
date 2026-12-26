@@ -54,6 +54,10 @@ fn body(batch: &PushBatch) -> String {
                     "kind": change.kind.as_str(), "record_id": change.record_id, "op": "patch",
                     "base_tag": base, "patch": patch,
                 }),
+                ChangeOp::Convert { fields } => json!({
+                    "kind": change.kind.as_str(), "record_id": change.record_id, "op": "patch",
+                    "base_tag": base, "patch": fields, "convert": true,
+                }),
                 ChangeOp::Delete => json!({
                     "kind": change.kind.as_str(), "record_id": change.record_id, "op": "delete", "base_tag": base,
                 }),
@@ -258,6 +262,7 @@ impl FakeClient {
             (_, None) if change.base.is_some() => (conflict(None), false),
             (ChangeOp::Delete, Some(record)) => self.tombstone(state, owner, record),
             (ChangeOp::Write { patch, .. }, stored) => self.write(state, owner, change, patch, stored),
+            (ChangeOp::Convert { fields }, stored) => self.convert(state, owner, change, fields, stored),
         }
     }
 
@@ -304,7 +309,7 @@ impl FakeClient {
         self.authorize(state, owner, change, bind)?;
         self.check_library(state, owner, change)?;
         // A null in a patch removes its member (RFC 7396); the fields it leaves are checked again in `write`.
-        if let ChangeOp::Write { patch, .. } = &change.op
+        if let ChangeOp::Write { patch, .. } | ChangeOp::Convert { fields: patch } = &change.op
             && let Err(refusal) = limits::check(&merge_patch::without_nulls(patch))
         {
             return Err(RejectedCode::parse(refusal.code()));
@@ -330,11 +335,13 @@ impl FakeClient {
         };
         let marker = change.kind.as_str() == "library_state";
         let body = match &change.op {
-            ChangeOp::Write { patch, .. } if sealed::is_sealed_body(patch) => Some(patch),
+            ChangeOp::Write { patch, .. } | ChangeOp::Convert { fields: patch } if sealed::is_sealed_body(patch) => {
+                Some(patch)
+            }
             _ => None,
         };
         if !data.seals() {
-            if marker || body.is_some() {
+            if marker || body.is_some() || matches!(change.op, ChangeOp::Convert { .. }) {
                 return Err(RejectedCode::LibraryNotSealed);
             }
             if data.sealed_required && change.op != ChangeOp::Delete {
@@ -355,6 +362,13 @@ impl FakeClient {
             if role != Some(Role::Owner) && (stored || data.library != Some(LibraryState::Sealed)) {
                 return Err(RejectedCode::Role);
             }
+        }
+        if matches!(change.op, ChangeOp::Convert { .. })
+            && (marker
+                || self.role(state, owner.scope()) != Some(Role::Owner)
+                || data.library != Some(LibraryState::Sealing))
+        {
+            return Err(RejectedCode::Role);
         }
         if data.rotation_due {
             return Err(RejectedCode::RotationDue);
@@ -535,6 +549,31 @@ impl FakeClient {
         }
         let record = self.stamp(state, change, stored, Some(fields), None);
         (self.commit(state, owner, record), true)
+    }
+
+    // A conversion replaces a live row that is still to convert, and the row keeps who wrote it and when (0152).
+    fn convert(
+        &self,
+        state: &mut State,
+        owner: ScopeOwner,
+        change: &Change,
+        fields: &Value,
+        stored: Option<StoredRecord>,
+    ) -> (ChangeOutcome, bool) {
+        let from = match owner {
+            ScopeOwner::Team(team) => state.teams.get(&team).and_then(|data| data.sealed_from),
+            _ => None,
+        };
+        let Some(record) =
+            stored.filter(|record| record.deleted.is_none() && from.is_some_and(|from| record.revision <= from))
+        else {
+            return rejected(RejectedCode::Role);
+        };
+        let mut converted = self.stamp(state, change, Some(record.clone()), Some(fields.clone()), None);
+        converted.updated_by = record.updated_by;
+        converted.updated_device = record.updated_device;
+        converted.updated_at_us = record.updated_at_us;
+        (self.commit(state, owner, converted), true)
     }
 
     fn tombstone(&self, state: &mut State, owner: ScopeOwner, record: StoredRecord) -> (ChangeOutcome, bool) {
@@ -727,7 +766,7 @@ fn ring_signer(state: &State, owner: ScopeOwner, change: &Change, bind: &Binding
 
 // The newest version of a scope key, from the version records the scope holds: `<owner>/<purpose>/<version>`. An
 // account whose scope holds none has the personal version a test set, if any.
-fn current_version(state: &State, owner: ScopeOwner, purpose: &str) -> Option<u32> {
+pub(crate) fn current_version(state: &State, owner: ScopeOwner, purpose: &str) -> Option<u32> {
     let held = state.scopes.get(&owner).and_then(|data| {
         data.records
             .values()
@@ -810,7 +849,7 @@ fn seals_item(owner: ScopeOwner, change: &Change) -> bool {
 }
 
 // The account has a wrap of the team key at `version`.
-fn holds_team_key(state: &State, team: TeamId, account: AccountId, version: u32) -> bool {
+pub(crate) fn holds_team_key(state: &State, team: TeamId, account: AccountId, version: u32) -> bool {
     state.scopes.get(&owner_of(team)).is_some_and(|data| {
         data.records.values().any(|record| {
             record.kind.as_str() == "key.wrap"

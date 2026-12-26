@@ -164,6 +164,12 @@ impl TeamFlows for KeyService {
         self.seal_items(team, kv, &records).await
     }
 
+    async fn team_restarted_at(&self, team: TeamId) -> Result<Option<Version>, SyncError> {
+        let _serial = self.serialized().await;
+        let mut txn = self.begin().await?;
+        Ok(self.load_team(&mut *txn, team).await?.restarted_at())
+    }
+
     async fn team_opens(&self, team: TeamId) -> Result<bool, SyncError> {
         let _serial = self.serialized().await;
         self.holds_newest(team).await

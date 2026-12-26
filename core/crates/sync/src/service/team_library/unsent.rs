@@ -34,7 +34,7 @@ pub(in crate::service) struct Unsent {
     pub(super) digest: Option<[u8; 32]>,
 }
 
-fn name_of(fields: Option<&Value>) -> Option<String> {
+pub(super) fn name_of(fields: Option<&Value>) -> Option<String> {
     fields
         .and_then(|fields| fields.get("name"))
         .and_then(Value::as_str)
