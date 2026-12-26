@@ -33,23 +33,30 @@ public struct MSSQLRawResult: Sendable {
     /// Result sets the request returned after this one, which a single-result call reads past and does not keep.
     public let resultSetsNotShown: Int
 
+    // The base type each sql_variant value holds, by column index, one entry per row.
+    public let variantTypes: [Int: [String?]]
+
     public init(
         columns: [MSSQLColumnDescriptor],
         rows: [[MSSQLRawCell]],
         affectedRows: Int,
         isTruncated: Bool,
-        resultSetsNotShown: Int = 0
+        resultSetsNotShown: Int = 0,
+        variantTypes: [Int: [String?]] = [:]
     ) {
         self.columns = columns
         self.rows = rows
         self.affectedRows = affectedRows
         self.isTruncated = isTruncated
         self.resultSetsNotShown = resultSetsNotShown
+        self.variantTypes = variantTypes
     }
 }
 
 public enum MSSQLStreamElement: Sendable {
-    case header(columns: [MSSQLColumnDescriptor])
+    // `variantTypes` gives the added column each sql_variant column's base types arrive in, by that column's index. Empty
+    // unless the read asked for them.
+    case header(columns: [MSSQLColumnDescriptor], variantTypes: [Int: Int])
     case rows([[MSSQLRawCell]])
     case affectedRows(Int)
 }

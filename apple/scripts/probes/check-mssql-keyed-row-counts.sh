@@ -21,6 +21,9 @@
 #   - An update of a sql_variant counts 1 too, though its batch reads the row's type first (MSSQLVariantEdit). The new
 #     value keeps that type, with a length, precision or scale that grew to hold it, or is nvarchar when the type does
 #     not hold it whole. The literal an SQL export writes for each value restores the same type (MSSQLVariantType).
+#   - A query's result names the type each sql_variant value holds, the same one on every way the app reads rows, and a
+#     row copied with it stores that type. db-lib does not tell char, varchar, nchar and nvarchar apart, nor binary from
+#     varbinary, so those are copied as nvarchar and varbinary.
 #
 # So this builds a harness from the real Plugins/MSSQLDriverPlugin sources, the TableProCore package and the shipped
 # Libs/libsybdb.a, writes each statement with MSSQLStatementGenerator, runs it through MSSQLPluginDriver, and fails
@@ -368,6 +371,113 @@ enum Check {
         _ = try await driver.execute(query: "DROP TABLE dbo.rc_v")
     }
 
+    // Values an edit's row above does not hold, each with the type a copy of it stores.
+    static let copiedVariants: [(held: String, stored: String?)] = variantEdits.map { edit in
+        let isText = edit.held.contains("CHAR(")
+        return (edit.held, isText ? "nvarchar|" : nil)
+    } + [
+        ("CAST(-7 AS SMALLINT)", nil), ("CAST(9223372036854775807 AS BIGINT)", nil),
+        ("CAST(12345678901234567890.123456789012345678 AS NUMERIC(38,18))", nil), ("CAST(0 AS DECIMAL(1,0))", nil),
+        ("CAST(-1.23 AS SMALLMONEY)", nil), ("CAST(1.7976931348623157E+308 AS FLOAT)", nil), ("CAST(3.4E38 AS REAL)", nil),
+        ("CAST('0001-01-01 00:00:00.1234567' AS DATETIME2(7))", nil), ("CAST('9999-12-31 23:59:59' AS DATETIME2(0))", nil),
+        ("CAST('23:59:59.1234567' AS TIME(7))", nil), ("CAST('12:00' AS TIME(0))", nil),
+        ("CAST('2026-10-20 15:22:20.1234567 -14:00' AS DATETIMEOFFSET(7))", nil),
+        ("CAST(0x00FF AS VARBINARY(10))", "varbinary|"), ("CAST(0x00FF AS BINARY(4))", "varbinary|"), ("NULL", nil),
+    ]
+
+    final class DiscardingSink: PluginColumnBatchSink, @unchecked Sendable {
+        func begin(columns: [String], columnTypeNames: [String], columnKinds: [PluginColumnValueKind]?) {}
+        func appendNull(column: Int) {}
+        func appendText(column: Int, _ bytes: UnsafeRawBufferPointer) {}
+        func appendBytes(column: Int, _ bytes: UnsafeRawBufferPointer) {}
+        func appendDecimal(column: Int, _ bytes: UnsafeRawBufferPointer) {}
+        func appendWideInt(column: Int, _ bytes: UnsafeRawBufferPointer) {}
+        func appendBool(column: Int, _ value: Bool) {}
+        func appendInt(column: Int, _ value: Int64) {}
+        func appendInt32(column: Int, _ value: Int32) {}
+        func appendUInt(column: Int, _ value: UInt64) {}
+        func appendDouble(column: Int, _ value: Double) {}
+        func appendDate(column: Int, days: Int64) {}
+        func appendTimestamp(column: Int, micros: Int64) {}
+        func endRow() -> Bool { true }
+        func endBatch() -> Bool { true }
+    }
+
+    static func checkCopiedVariants(_ driver: MSSQLPluginDriver) async throws {
+        _ = try await driver.execute(query: "IF OBJECT_ID(N'dbo.rc_v') IS NOT NULL DROP TABLE dbo.rc_v")
+        _ = try await driver.execute(query: "CREATE TABLE dbo.rc_v (id INT PRIMARY KEY, a SQL_VARIANT NULL)")
+        for (id, entry) in copiedVariants.enumerated() {
+            _ = try await driver.execute(query: "INSERT INTO dbo.rc_v VALUES (\(id), \(entry.held))")
+        }
+        let query = "SELECT id, a FROM dbo.rc_v ORDER BY id"
+        let result = try await driver.execute(query: query)
+        let types = result.valueTypes?[1] ?? []
+        expect(types.count == copiedVariants.count && result.valueTypes?.count == 1, "a result names one type per row",
+               "\(String(describing: result.valueTypes))")
+        guard types.count == copiedVariants.count else { return }
+
+        let context = PluginStatementContext()
+        let sinked = try await driver.executeUserQuery(
+            query: query, rowCap: nil, parameters: nil, context: context, into: DiscardingSink()
+        )
+        expect(sinked.valueTypes == result.valueTypes, "the column sink names the same types")
+        let capped = try await driver.executeUserQuery(query: query, rowCap: 5, parameters: nil, context: context)
+        expect(capped.valueTypes?[1] == Array(types.prefix(5)), "a capped read names the types of the rows it kept",
+               "\(String(describing: capped.valueTypes))")
+        let cappedSink = try await driver.executeUserQuery(
+            query: query, rowCap: 5, parameters: nil, context: context, into: DiscardingSink()
+        )
+        expect(cappedSink.valueTypes?[1] == Array(types.prefix(5)), "a capped sink names the types of the rows it kept",
+               "\(String(describing: cappedSink.valueTypes))")
+        let batch = try await driver.executeBatch(query: "SELECT 1; \(query)", rowCap: nil, parameters: nil)
+        expect(batch?.resultSets.last?.valueTypes == result.valueTypes, "a batch names the same types")
+
+        var typed = PluginStatementContext()
+        typed.addsValueTypeColumns = true
+        for (label, context, adds) in [("a stream", context, false), ("a stream asked for types", typed, true)] {
+            var header: PluginStreamHeader?
+            var rows: [PluginRow] = []
+            for try await element in driver.streamRows(query: query, context: context) {
+                switch element {
+                case .header(let read): header = read
+                case .rows(let batch): rows += batch
+                }
+            }
+            expect(header?.columns.count == (adds ? 3 : 2) && header?.valueTypeColumns == (adds ? [1: 2] : nil),
+                   "\(label) names \(adds ? "its added column" : "no added column")", "\(String(describing: header))")
+            expect(rows.map { Array($0.prefix(2)) } == result.rows, "\(label) sends the same values")
+            if adds { expect(rows.map { $0.last?.asText } == types, "\(label) sends the same types") }
+        }
+
+        var generator = MSSQLStatementGenerator(qualifiedTable: "[dbo].[rc_v]", columns: columns, primaryKeyColumns: ["id"])
+        generator.context.columnTypeNames = ["id": "int", "a": "sql_variant"]
+        for (id, entry) in copiedVariants.enumerated() {
+            let held = try await variant(id, driver)
+            func check(_ copy: Int, _ label: String) async throws {
+                let stored = try await variant(copy, driver)
+                let keepsType = entry.stored.map { stored.type?.hasPrefix($0) == true } ?? (stored.type == held.type)
+                expect(keepsType && stored.value == held.value, "\(entry.held) \(label)", "got \(stored), was \(held)")
+            }
+            let copy = id + 1_000
+            var change = PluginRowChange(rowIndex: 0, type: .insert, cellChanges: [], originalRow: nil)
+            change.valueTypes = types[id].map { [1: $0] }
+            let writes = try generator.rowWrites(
+                for: [change], insertedRowData: [0: [.text(String(copy)), held.value]], deletedRowIndices: [],
+                insertedRowIndices: [0]
+            )
+            for write in writes { _ = try await count(write, on: driver) }
+            try await check(copy, "is duplicated as \(entry.stored ?? "its own type")")
+
+            guard let literal = types[id].flatMap({ driver.literal(for: held.value, valueType: $0) }) else {
+                expect(entry.stored != nil || held.value.isNull, "\(entry.held) has a literal of its type")
+                continue
+            }
+            _ = try await driver.execute(query: "INSERT INTO dbo.rc_v VALUES (\(id + 2_000), \(literal)), (\(id + 3_000), N'a')")
+            try await check(id + 2_000, "is copied as an INSERT of its own type")
+        }
+        _ = try await driver.execute(query: "DROP TABLE dbo.rc_v")
+    }
+
     static func run(_ driver: MSSQLPluginDriver) async throws {
         try await reset(driver, trigger: nil)
         try await checkCounts(driver, "no trigger")
@@ -403,6 +513,7 @@ enum Check {
         try await checkRowsReadAlike(driver)
         try await checkSingleRowWrite(driver)
         try await checkVariantTypes(driver)
+        try await checkCopiedVariants(driver)
 
         let audit = "INSERT INTO dbo.rc_audit SELECT id FROM inserted UNION ALL SELECT id FROM deleted"
         try await reset(driver, trigger: "CREATE TRIGGER dbo.rc_trg ON dbo.rc_t AFTER UPDATE, DELETE AS \(audit)")

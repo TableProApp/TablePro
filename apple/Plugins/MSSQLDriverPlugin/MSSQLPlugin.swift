@@ -31,6 +31,7 @@ private extension MSSQLRawResult {
         let affectedRows = affectedRows
         let isTruncated = isTruncated
         let note = resultSetsNotShownNote
+        let variantTypes = variantTypes
         var source = (consume self).rows
         var rows: [[PluginCellValue]] = []
         rows.reserveCapacity(source.count)
@@ -38,7 +39,7 @@ private extension MSSQLRawResult {
             rows.append(source[index].map(\.asPluginCell))
             source[index] = []
         }
-        return PluginQueryResult(
+        var result = PluginQueryResult(
             columns: columns.map { $0.name },
             columnTypeNames: columns.map { $0.type.canonicalName },
             rows: rows,
@@ -47,6 +48,8 @@ private extension MSSQLRawResult {
             isTruncated: isTruncated,
             statusMessage: note
         )
+        result.valueTypes = variantTypes.isEmpty ? nil : variantTypes
+        return result
     }
 
     /// A statement run on its own returns one result, so T-SQL written without semicolons, where several statements
@@ -765,7 +768,7 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     private func sinkedResult(_ readout: MSSQLSinkReadout, executionTime: TimeInterval) -> PluginSinkedResult {
-        PluginSinkedResult(
+        var result = PluginSinkedResult(
             columns: readout.columns.map(\.name),
             columnTypeNames: readout.columns.map { $0.type.canonicalName },
             rowsAffected: readout.rowsAffected,
@@ -773,6 +776,8 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             isTruncated: readout.isTruncated,
             statusMessage: mssqlResultSetsNotShownNote(readout.resultSetsNotShown)
         )
+        result.valueTypes = readout.variantTypes.isEmpty ? nil : readout.variantTypes
+        return result
     }
 
     // The statement the row path runs: the query as written, or sp_executesql when parameters ride with it, as
@@ -852,6 +857,10 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        streamRows(query: query, context: PluginStatementContext())
+    }
+
+    func streamRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error> {
         guard let conn = freeTDSConn else {
             return AsyncThrowingStream { $0.finish(throwing: MSSQLPluginError.notConnected) }
         }
@@ -866,6 +875,7 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                         do {
                             try await conn.streamQuery(
                                 query,
+                                addsVariantTypes: context.addsValueTypeColumns,
                                 isAborted: { abort.isAborted },
                                 continuation: coreContinuation
                             )
@@ -880,12 +890,14 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                     for try await element in coreStream {
                         let delivered: Bool
                         switch element {
-                        case .header(let columns):
-                            delivered = await PluginRowStream.deliver(.header(PluginStreamHeader(
+                        case .header(let columns, let variantTypes):
+                            var header = PluginStreamHeader(
                                 columns: columns.map { $0.name },
                                 columnTypeNames: columns.map { $0.type.canonicalName },
                                 estimatedRowCount: nil
-                            )), to: continuation)
+                            )
+                            header.valueTypeColumns = variantTypes.isEmpty ? nil : variantTypes
+                            delivered = await PluginRowStream.deliver(.header(header), to: continuation)
                         case .rows(let batch):
                             let pluginRows: [PluginRow] = batch.map { row in
                                 row.map { $0.asPluginCell }
@@ -1081,6 +1093,10 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     func escapeStringLiteral(_ value: String) -> String {
         MSSQLStringLiteral.escaped(value)
+    }
+
+    func literal(for value: PluginCellValue, valueType: String) -> String? {
+        value.asText.flatMap { MSSQLVariantType.storing($0, properties: valueType) }
     }
 
     var exportCatalog: MSSQLExportCatalog {

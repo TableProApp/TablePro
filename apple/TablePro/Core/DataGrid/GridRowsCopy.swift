@@ -76,18 +76,21 @@ struct GridCopySnapshot: Sendable {
         var copied: [Row] = []
         var absent: [Set<Int>] = []
         var expression: [Set<Int>] = []
+        var types: [[Int: String]] = []
         copied.reserveCapacity(rowIDs.count)
         for id in rowIDs {
             guard let row = tableRows.row(withID: id) else { continue }
             copied.append(row)
             absent.append(tableRows.absentColumns(of: id))
             expression.append(expressionColumns[id] ?? [])
+            types.append(tableRows.valueTypes(of: id))
         }
         return GridRowsClipboardPayload(
             columns: columns,
             copying: copied,
             absentColumns: absent,
             expressionColumns: expression,
+            valueTypes: types,
             projection: projection
         )
     }

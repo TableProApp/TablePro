@@ -761,4 +761,25 @@ struct SQLRowToStatementConverterTests {
         #expect(converter.generateInserts(rows: empty).contains("VALUES ('1', '')"))
         #expect(converter.generateUpdates(rows: empty).contains("\"payload\" = ''"))
     }
+
+    // MARK: - Values with a type of their own
+
+    @Test("A value with a type of its own is written by the driver's literal, in INSERT and UPDATE")
+    func typedValues() throws {
+        let converter = try SQLRowToStatementConverter(
+            tableName: "t", columns: ["id", "v"], primaryKeyColumns: ["id"], databaseType: .mssql,
+            dialect: Self.mssqlDialect,
+            typedLiteral: { value, type in value.asText == "x" ? nil : "\(type)(\(value.asText ?? ""))" }
+        )
+        func row(_ value: PluginCellValue, expressionColumns: Set<Int> = []) -> SQLRowToStatementConverter.SourceRow {
+            SQLRowToStatementConverter.SourceRow(
+                values: ["1", value], expressionColumns: expressionColumns, valueTypes: [1: "int"]
+            )
+        }
+        #expect(converter.generateInserts(rows: [row("7")]) == "INSERT INTO [t] ([id], [v]) VALUES (N'1', int(7));")
+        #expect(converter.generateInserts(rows: [row("x")]) == "INSERT INTO [t] ([id], [v]) VALUES (N'1', N'x');")
+        #expect(converter.generateInserts(rows: [row("7", expressionColumns: [1])])
+            == "INSERT INTO [t] ([id], [v]) VALUES (N'1', N'7');")
+        #expect(converter.generateUpdates(rows: [row("7")]) == "UPDATE [t] SET [v] = int(7) WHERE [id] = N'1';")
+    }
 }

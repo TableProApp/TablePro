@@ -36,4 +36,12 @@ public extension CatalogQuerying {
 // Rows for a file export: pulled one batch at a time, bytes kept, no row cap, and a cancel ends the server read.
 public protocol ExportRowStreaming: DatabaseDriver {
     func exportRows(query: String, readOnly: Bool) -> AsyncThrowingStream<PluginStreamElement, Error>
+    // The rows may end with the columns `PluginStreamHeader.valueTypeColumns` names, for a reader that takes them.
+    func exportRowsWithValueTypes(query: String, readOnly: Bool) -> AsyncThrowingStream<PluginStreamElement, Error>
+}
+
+public extension ExportRowStreaming {
+    func exportRowsWithValueTypes(query: String, readOnly: Bool) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        exportRows(query: query, readOnly: readOnly)
+    }
 }

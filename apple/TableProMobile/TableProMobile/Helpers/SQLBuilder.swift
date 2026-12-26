@@ -381,7 +381,8 @@ nonisolated enum SQLBuilder {
         session: SQLSessionLexicalFacts? = nil,
         searchText: String? = nil,
         searchColumns: [ColumnInfo] = [],
-        sortState: SortState = SortState()
+        sortState: SortState = SortState(),
+        adding added: [String] = []
     ) -> String {
         let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
         let condition = searchCondition(
@@ -389,7 +390,7 @@ nonisolated enum SQLBuilder {
             filters: filters, logicMode: logicMode, columns: columns, type: type, session: session
         )
         let orderBy = buildOrderByClause(sortState, for: type)
-        var sql = "SELECT * FROM \(quoted)"
+        var sql = "SELECT \((["*"] + added).joined(separator: ", ")) FROM \(quoted)"
         if let condition { sql += " WHERE \(condition)" }
         if !orderBy.isEmpty { sql += " \(orderBy)" }
         return sql
@@ -404,14 +405,15 @@ nonisolated enum SQLBuilder {
         type: DatabaseType,
         keys: [[(column: String, value: String)]],
         columns: [ColumnInfo],
-        driver: any DatabaseDriver
+        driver: any DatabaseDriver,
+        adding added: [String] = []
     ) -> String {
         let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
         let predicates = keys.filter { !$0.isEmpty }.map { key in
             "(\(keyPredicate(key, columns: columns, type: type, driver: driver)))"
         }
         let condition = predicates.isEmpty ? "1 = 0" : predicates.joined(separator: " OR ")
-        return "SELECT * FROM \(quoted) WHERE \(condition)"
+        return "SELECT \((["*"] + added).joined(separator: ", ")) FROM \(quoted) WHERE \(condition)"
     }
 
     // MARK: - Search

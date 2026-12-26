@@ -70,6 +70,10 @@ public struct PluginStatementContext: Sendable, Equatable {
     // anywhere else: a query tab, History, an export, MCP. Nil for every such read.
     public var browse: UUID?
 
+    // Set on a stream whose reader takes `PluginStreamHeader.valueTypeColumns`. Every other reader would take the added
+    // columns for the statement's own.
+    public var addsValueTypeColumns = false
+
     // Kept at its published signature: a defaulted parameter would replace its mangled symbol.
     @_disfavoredOverload
     public init() {}

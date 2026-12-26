@@ -24,6 +24,10 @@ public struct PluginQueryResult: Codable, Sendable {
     // Per column, nil where the column is an expression or the driver cannot vouch for what it reads. Nil when the
     // driver reports no origins; the host then masks every unknown column on a connection with masking rules.
     public var columnOrigins: [PluginColumnOrigin?]?
+    // For a column whose values each have a type of their own, such as SQL Server's sql_variant: by column index, one
+    // entry per row, nil for a row whose type the driver cannot say. The text is the driver's own. The host hands it back
+    // with the value, to `literal(for:valueType:)` or in `PluginRowChange.valueTypes`.
+    public var valueTypes: [Int: [String?]]?
 
     public init(
         columns: [String],
@@ -112,6 +116,7 @@ public struct PluginQueryResult: Codable, Sendable {
         absentCells = try container.decodeIfPresent([Int: Set<Int>].self, forKey: .absentCells)
         exportDocuments = try container.decodeIfPresent([PluginExportDocument].self, forKey: .exportDocuments)
         columnOrigins = try container.decodeIfPresent([PluginColumnOrigin?].self, forKey: .columnOrigins)
+        valueTypes = try container.decodeIfPresent([Int: [String?]].self, forKey: .valueTypes)
     }
 
     public static let empty = PluginQueryResult(

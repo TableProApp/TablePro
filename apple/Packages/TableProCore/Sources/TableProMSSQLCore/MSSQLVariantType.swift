@@ -22,6 +22,36 @@ public struct MSSQLVariantType: Equatable, Sendable {
         return "CAST(\(properties.joined(separator: " + N'|' + ")) AS SQL_VARIANT)"
     }
 
+    // The same description, for a value the client reads as `type` from `bytes`, db-lib's own form of it. Nil for text and
+    // bytes: db-lib reports char, varchar, nchar and nvarchar as one type and names no collation, so a guess could store
+    // `?` for a character the code page lacks. Without a type they are written as nvarchar and varbinary.
+    public static func properties(of type: MSSQLColumnType, isNumeric: Bool, bytes: UnsafeRawBufferPointer) -> String? {
+        switch type {
+        case .tinyInt, .smallInt, .int, .bigInt, .bit, .float, .real, .money, .smallMoney, .dateTime, .smallDateTime,
+             .date, .uniqueIdentifier:
+            return "\(type.canonicalName)|0|0|\(bytes.count)|"
+        case .decimal:
+            // A DBNUMERIC opens with its precision and scale.
+            guard bytes.count >= 2 else { return nil }
+            return "\(isNumeric ? "numeric" : "decimal")|\(bytes[0])|\(bytes[1])|0|"
+        case .time, .dateTime2, .dateTimeOffset:
+            // A DBDATETIMEALL holds its scale in the low bits after the time, the date and the offset.
+            guard bytes.count > dateTimeScaleOffset else { return nil }
+            return "\(type.canonicalName)|0|\(bytes[dateTimeScaleOffset] & 0x07)|0|"
+        case .char, .varchar, .text, .nchar, .nvarchar, .ntext, .binary, .varbinary, .image, .dateTimeN, .xml, .sqlVariant,
+             .unknown:
+            return nil
+        }
+    }
+
+    private static let dateTimeScaleOffset = 14
+
+    // The SQL text that stores `text` in a sql_variant column as the type `properties` describes. One VALUES list takes
+    // one type, so the value is a sql_variant before it reaches the list.
+    public static func storing(_ text: String, properties: String) -> String? {
+        MSSQLVariantType(properties: properties)?.literal(for: text).map { "CAST(\($0) AS SQL_VARIANT)" }
+    }
+
     // Nil for anything that is not such a description, a masked cell included: it goes into the dump as SQL.
     public init?(properties: String) {
         let parts = properties.split(separator: "|", omittingEmptySubsequences: false).map(String.init)

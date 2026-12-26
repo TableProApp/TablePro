@@ -148,7 +148,8 @@ final class QueryEditorViewModel {
             throw ClipboardExporter.TooLarge(source: .queryResult)
         }
         return try ClipboardExporter.exportRows(
-            columns: columns, rows: rows.map(\.cells), format: format, databaseType: databaseType, driver: driver
+            columns: columns, rows: rows.map(\.cells), valueTypes: rows.map(\.valueTypes), format: format,
+            databaseType: databaseType, driver: driver
         )
     }
 
@@ -172,7 +173,10 @@ final class QueryEditorViewModel {
            let statement = Self.rerunnableStatement(sentStatements, databaseType: databaseType, runsReadOnly: runsReadOnly) {
             return .rerun(statement)
         }
-        return .buffered(try ExportRowSet(columns: buffer.columns, cells: buffer.window.rows.map(\.cells)))
+        let rows = buffer.window.rows
+        return .buffered(try ExportRowSet(
+            columns: buffer.columns, cells: rows.map(\.cells), valueTypes: rows.map(\.valueTypes)
+        ))
     }
 
     // `runsReadOnly`: the driver runs the statement in the engine's read-only mode. The classifier alone is not enough,

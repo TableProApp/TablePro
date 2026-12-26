@@ -145,7 +145,7 @@ struct ExportRunTests {
         driver.scriptedRows["SELECT id, total FROM orders WHERE id > 1"] = (
             PluginStreamHeader(columns: ["id", "total"], columnTypeNames: ["int4", "numeric"]), [[.text("2"), .text("9")]]
         )
-        let select = ExportSelect(relation: ExportRelation(table: "orders", schema: "public")) { _ in
+        let select = ExportSelect(relation: ExportRelation(table: "orders", schema: "public")) { _, _ in
             "SELECT id, total FROM orders WHERE id > 1"
         }
         let run = ExportRun(
@@ -173,7 +173,7 @@ struct ExportRunTests {
         driver.scriptedRows["SELECT id FROM sales.orders"] = (
             PluginStreamHeader(columns: ["id"], columnTypeNames: ["int4"]), [[.text("2")]]
         )
-        let select = ExportSelect(relation: ExportRelation(table: "orders", schema: "sales")) { _ in
+        let select = ExportSelect(relation: ExportRelation(table: "orders", schema: "sales")) { _, _ in
             "SELECT id FROM sales.orders"
         }
         let run = ExportRun(
@@ -200,7 +200,7 @@ struct ExportRunTests {
         driver.scriptedRows["SELECT id FROM orders"] = (
             PluginStreamHeader(columns: ["id"], columnTypeNames: ["int4"]), [[.text("2")]]
         )
-        let select = ExportSelect(relation: ExportRelation(table: "orders", schema: nil)) { _ in "SELECT id FROM orders" }
+        let select = ExportSelect(relation: ExportRelation(table: "orders", schema: nil)) { _, _ in "SELECT id FROM orders" }
         let run = ExportRun(
             request: request(.query(select), schema: nil), plugin: MobileExportFormats.sql,
             drivers: FixedDriverProvider(driver: driver), exportsRoot: root

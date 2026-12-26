@@ -559,11 +559,13 @@ final class DataChangeManager: ObservableObject, ChangeManaging {
         rowID: RowID,
         values: [PluginCellValue],
         absentColumns: Set<Int> = [],
-        expressionColumns: Set<Int> = []
+        expressionColumns: Set<Int> = [],
+        valueTypes: [Int: String] = [:]
     ) {
         objectWillChange.send()
         pending.recordRowInsertion(
-            rowID: rowID, values: values, absentColumns: absentColumns, expressionColumns: expressionColumns
+            rowID: rowID, values: values, absentColumns: absentColumns, expressionColumns: expressionColumns,
+            valueTypes: valueTypes
         )
         registerUndo(actionName: String(localized: "Insert Row")) { target in
             target.applyDataUndo(.rowInsertion(rowID: rowID))
@@ -576,6 +578,7 @@ final class DataChangeManager: ObservableObject, ChangeManaging {
         let values: [PluginCellValue]
         var absentColumns: Set<Int> = []
         var expressionColumns: Set<Int> = []
+        var valueTypes: [Int: String] = [:]
     }
 
     // One publish and one undo step for the whole batch, so a paste of many rows stays linear.
@@ -584,7 +587,8 @@ final class DataChangeManager: ObservableObject, ChangeManaging {
             if let row = rows.first {
                 recordRowInsertion(
                     rowID: row.location.rowID, values: row.values,
-                    absentColumns: row.absentColumns, expressionColumns: row.expressionColumns
+                    absentColumns: row.absentColumns, expressionColumns: row.expressionColumns,
+                    valueTypes: row.valueTypes
                 )
             }
             return
@@ -593,7 +597,8 @@ final class DataChangeManager: ObservableObject, ChangeManaging {
         for row in rows {
             pending.recordRowInsertion(
                 rowID: row.location.rowID, values: row.values,
-                absentColumns: row.absentColumns, expressionColumns: row.expressionColumns
+                absentColumns: row.absentColumns, expressionColumns: row.expressionColumns,
+                valueTypes: row.valueTypes
             )
         }
         registerUndo(actionName: String(localized: "Insert Rows")) { target in

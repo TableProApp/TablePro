@@ -270,4 +270,57 @@ struct MobileExportDataSourceTests {
         #expect(batches == [500, 500, 200])
         #expect(try await source.fetchApproximateRowCount(table: "q", databaseName: "") == 1_200)
     }
+
+    private static func result(readsValueTypes: Bool, adding added: [String] = []) -> PluginExportTable {
+        var table = PluginExportTable(
+            name: "q", databaseName: "", tableType: "query", optionValues: [], schema: nil, kind: .table
+        )
+        table.readsValueTypes = readsValueTypes
+        table.addedSelectItems = added
+        return table
+    }
+
+    @Test("Held rows end with their values' types for a format that reads them, and only for one")
+    func rowsSourceAddsValueTypes() async throws {
+        let columns = ["id", "v"].map { ColumnInfo(name: $0, typeName: $0 == "v" ? "sql_variant" : "int", ordinalPosition: 0) }
+        let source = MobileRowsExportDataSource(
+            rows: try ExportRowSet(
+                columns: columns, cells: [[.text("1"), .text("7")], [.text("2"), .text("a")]], valueTypes: [[1: "int"], [:]]
+            ),
+            databaseType: .mssql, sessionDriver: nil
+        )
+        var headers: [PluginStreamHeader] = []
+        var rows: [PluginRow] = []
+        for readsValueTypes in [true, false] {
+            for try await element in source.streamRows(for: Self.result(readsValueTypes: readsValueTypes)) {
+                switch element {
+                case .header(let header): headers.append(header)
+                case .rows(let batch): rows += batch
+                }
+            }
+        }
+        #expect(headers.map(\.valueTypeColumns) == [[1: 2], nil])
+        #expect(headers.map(\.columnTypeNames) == [["int", "sql_variant", "sql_variant"], ["int", "sql_variant"]])
+        #expect(rows == [["1", "7", "int"], ["2", "a", .null], ["1", "7"], ["2", "a"]])
+    }
+
+    @Test("A read of a table takes the select items a format adds, and any other read asks the driver for the types")
+    func querySourceAsksForValueTypes() async throws {
+        let driver = RecordingTransferDriver()
+        func read(_ select: ExportSelect, _ table: PluginExportTable) async throws {
+            let source = MobileQueryExportDataSource(select: select, driver: driver, databaseType: .mssql, readOnly: true)
+            for try await _ in source.streamRows(for: table) {}
+        }
+        let browsed = DataBrowserViewModel.rowsSelect(
+            table: "t", schema: "dbo", database: nil, type: .mssql, keys: [], columns: []
+        )
+        try await read(browsed, Self.result(readsValueTypes: true, adding: ["x AS [tablepro_1]"]))
+        try await read(ExportSelect(sql: "SELECT v FROM t"), Self.result(readsValueTypes: true))
+        try await read(ExportSelect(sql: "SELECT 1"), Self.result(readsValueTypes: false))
+
+        #expect(driver.executed == [
+            "SELECT *, x AS [tablepro_1] FROM [dbo].[t] WHERE 1 = 0", "SELECT v FROM t", "SELECT 1"
+        ])
+        #expect(driver.typedExportReads == ["SELECT v FROM t"])
+    }
 }

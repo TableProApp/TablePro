@@ -15,6 +15,8 @@ struct GridRowsClipboardPayload: Codable, Equatable, Sendable {
     var absentCells: [Int: Set<Int>]?
     /// Row index to the columns holding SQL the grid staged, so a paste stages it as SQL and every other value as text.
     var expressionCells: [Int: Set<Int>]?
+    /// Row index to the types its values had of their own, by column, so a paste stores each value as it was.
+    var valueTypes: [Int: [Int: String]]?
 }
 
 extension GridRowsClipboardPayload {
@@ -29,21 +31,26 @@ extension GridRowsClipboardPayload {
         copying copiedRows: [Row],
         absentColumns: [Set<Int>],
         expressionColumns: [Set<Int>],
+        valueTypes: [[Int: String]] = [],
         projection: VisibleColumnProjection
     ) {
         var absentCells: [Int: Set<Int>] = [:]
         var expressionCells: [Int: Set<Int>] = [:]
+        var types: [Int: [Int: String]] = [:]
         for index in copiedRows.indices {
             let absent = projection.absentColumns(absentColumns[safe: index] ?? [])
             if !absent.isEmpty { absentCells[index] = absent }
             let marked = projection.positions(of: expressionColumns[safe: index] ?? [])
             if !marked.isEmpty { expressionCells[index] = marked }
+            let held = projection.values(byColumn: valueTypes[safe: index] ?? [:])
+            if !held.isEmpty { types[index] = held }
         }
         self.init(
             columns: columns,
             rows: copiedRows.map { projection.values(Array($0.values)) },
             absentCells: absentCells.isEmpty ? nil : absentCells,
-            expressionCells: expressionCells.isEmpty ? nil : expressionCells
+            expressionCells: expressionCells.isEmpty ? nil : expressionCells,
+            valueTypes: types.isEmpty ? nil : types
         )
     }
 }

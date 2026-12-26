@@ -70,10 +70,13 @@ public struct Row: Sendable {
     public let cells: [Cell]
     // Text the driver that read the row finds it by again, as `PluginQueryResult.rowLocators` holds it.
     public let locator: String?
+    // By column index, the types of values whose column does not name one, as `PluginQueryResult.valueTypes` spells them.
+    public let valueTypes: [Int: String]
 
-    public init(cells: [Cell], locator: String? = nil) {
+    public init(cells: [Cell], locator: String? = nil, valueTypes: [Int: String] = [:]) {
         self.cells = cells
         self.locator = locator
+        self.valueTypes = valueTypes
     }
 }
 

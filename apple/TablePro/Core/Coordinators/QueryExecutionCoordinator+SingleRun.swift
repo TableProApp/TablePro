@@ -239,6 +239,7 @@ extension QueryExecutionCoordinator {
                     absentCells: fetchResult.absentCells,
                     unloadedCells: fetchResult.unloadedCells,
                     columnOrigins: fetchResult.columnOrigins,
+                    valueTypes: fetchResult.valueTypes,
                     store: fetchResult.store,
                     prepared: prepared,
                     trigger: trigger

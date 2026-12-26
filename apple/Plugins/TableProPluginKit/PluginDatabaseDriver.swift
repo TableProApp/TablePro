@@ -76,6 +76,9 @@ public struct PluginRowChange: Sendable {
     // field reads as the default. Every other cell is a value, that text included.
     public var defaultColumns: Set<Int>?
 
+    // A new row's cells that copy a value with a type of its own, by column index. See `PluginQueryResult.valueTypes`.
+    public var valueTypes: [Int: String]?
+
     public init(
         rowIndex: Int,
         type: ChangeType,
@@ -924,10 +927,16 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     /// forwards to the requirement above.
     func streamRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error>
     func streamExportRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginExportStreamElement, Error>
+
+    // A SQL literal that stores `value` as the type `PluginQueryResult.valueTypes` gave for it. Nil when that type does
+    // not hold the value whole, and the host then writes the value as any other.
+    func literal(for value: PluginCellValue, valueType: String) -> String?
 }
 
 public extension PluginDatabaseDriver {
     var capabilities: PluginCapabilities { [] }
+
+    func literal(for value: PluginCellValue, valueType: String) -> String? { nil }
 
     /// A driver that cannot see inside its own connect keeps the plain path. The app still
     /// reports the stages either side of this call, so the window is never blank.
@@ -1944,15 +1953,7 @@ public extension PluginDatabaseDriver {
         guard let cap = rowCap, cap > 0, raw.rows.count > cap else {
             return raw
         }
-        return PluginQueryResult(
-            columns: raw.columns,
-            columnTypeNames: raw.columnTypeNames,
-            rows: Array(raw.rows.prefix(cap)),
-            rowsAffected: raw.rowsAffected,
-            executionTime: raw.executionTime,
-            isTruncated: true,
-            statusMessage: raw.statusMessage
-        )
+        return PluginBoundedStream.trimmed(raw, rowCap: cap, byteLimit: nil)
     }
 }
 

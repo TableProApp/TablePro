@@ -47,6 +47,8 @@ struct TableRows: Sendable {
     /// filter or a removal cannot pair a row with another row's document. Only a driver that edits
     /// whole documents fills it, and a row with none cannot be edited that way.
     private(set) var rowLocators: [RowID: String] = [:]
+    // Of the fetched rows, by store index; see `PluginQueryResult.valueTypes`. A new row's are in `sparse`.
+    private var fetchedValueTypes: [Int: [String?]] = [:]
     /// The masking rules matched to these columns. Every fetched value is written through it, and a
     /// masked column never takes an edit, so no reader can see the stored value.
     private(set) var masks: ColumnMasks = .none
@@ -248,6 +250,19 @@ struct TableRows: Sendable {
     func unloadedRow(withID id: RowID) -> UnloadedRow? {
         guard let columns = sparse.unloadedColumns[id], let row = row(withID: id) else { return nil }
         return UnloadedRow(row: row, columns: columns)
+    }
+
+    // A masked column's are left out: what it shows is not the value that had the type.
+    func valueTypes(of id: RowID) -> [Int: String] {
+        guard !id.isInserted else {
+            return (sparse.copiedValueTypes[id] ?? [:]).filter { !masks.isMasked($0.key) }
+        }
+        guard !fetchedValueTypes.isEmpty, let storeIndex = storeIndexByID[id] else { return [:] }
+        var types: [Int: String] = [:]
+        for (column, values) in fetchedValueTypes where values.indices.contains(storeIndex) && !masks.isMasked(column) {
+            types[column] = values[storeIndex]
+        }
+        return types
     }
 
     func exportSnapshot(of id: RowID) -> DocumentExportSnapshot? {
@@ -509,7 +524,8 @@ struct TableRows: Sendable {
     mutating func appendInsertedRow(
         id: RowID = .inserted(UUID()),
         values: [PluginCellValue],
-        absentColumns: Set<Int> = []
+        absentColumns: Set<Int> = [],
+        valueTypes: [Int: String] = [:]
     ) -> Delta {
         guard positions[id] == nil else { return .none }
         // Undo and redo bring back rows staged before a rule masked one of their columns.
@@ -519,6 +535,7 @@ struct TableRows: Sendable {
         positions.append(id, at: newIndex)
         overlay.appendInserted(id: id, values: normalized)
         sparse.setAbsentColumns(Self.clamp(absentColumns, toCount: columns.count), for: id)
+        sparse.setCopiedValueTypes(valueTypes.filter { columns.indices.contains($0.key) }, for: id)
         return .rowsInserted(IndexSet(integer: newIndex))
     }
 
@@ -527,7 +544,8 @@ struct TableRows: Sendable {
         at index: Int,
         id: RowID = .inserted(UUID()),
         values: [PluginCellValue],
-        absentColumns: Set<Int> = []
+        absentColumns: Set<Int> = [],
+        valueTypes: [Int: String] = [:]
     ) -> Delta {
         guard index >= 0, index <= rows.count, positions[id] == nil else { return .none }
         let normalized = Self.normalize(values: masks.row(values), toCount: columns.count)
@@ -535,6 +553,7 @@ struct TableRows: Sendable {
         positions.reindex(from: index, in: rows)
         overlay.appendInserted(id: id, values: normalized)
         sparse.setAbsentColumns(Self.clamp(absentColumns, toCount: columns.count), for: id)
+        sparse.setCopiedValueTypes(valueTypes.filter { columns.indices.contains($0.key) }, for: id)
         return .rowsInserted(IndexSet(integer: index))
     }
 
@@ -616,6 +635,7 @@ struct TableRows: Sendable {
         positions = RowPositions()
         sparse = SparseRowState()
         rowLocators = [:]
+        fetchedValueTypes = [:]
         store = nil
         storeIndexByID = StoreIndexMap()
         overlay = StoredRowOverlay()
@@ -634,7 +654,8 @@ struct TableRows: Sendable {
         rowLocators replacementLocators: [String?]? = nil,
         exportDocuments: [PluginExportDocument]? = nil,
         absentCells: [Int: Set<Int>] = [:],
-        unloadedCells: [Int: [Int: Int]] = [:]
+        unloadedCells: [Int: [Int: Int]] = [:],
+        valueTypes: [Int: [String?]] = [:]
     ) -> Delta {
         adopt(Self.prepare(
             replacementRows,
@@ -643,6 +664,7 @@ struct TableRows: Sendable {
             exportDocuments: exportDocuments,
             absentCells: absentCells,
             unloadedCells: unloadedCells,
+            valueTypes: valueTypes,
             shape: rowShape
         ))
         return .fullReplace
@@ -734,6 +756,7 @@ struct TableRows: Sendable {
         exportDocuments: [PluginExportDocument]? = nil,
         absentCells: [Int: Set<Int>] = [:],
         unloadedCells: [Int: [Int: Int]] = [:],
+        valueTypes: [Int: [String?]] = [:],
         masks: ColumnMasks = .none,
         exportPolicy: MaskingPolicy = .none,
         exportTable: String? = nil,
@@ -746,6 +769,7 @@ struct TableRows: Sendable {
                 exportDocuments: exportDocuments,
                 absentCells: absentCells,
                 unloadedCells: unloadedCells,
+                valueTypes: valueTypes,
                 shape: RowShape(columns: columns, masks: masks, exportPolicy: exportPolicy, exportTable: exportTable)
             ),
             columnTypes: columnTypes,
@@ -820,6 +844,7 @@ struct TableRows: Sendable {
         positions = prepared.positions
         sparse = prepared.sparse
         rowLocators = prepared.rowLocators
+        fetchedValueTypes = prepared.valueTypes
         store = prepared.store
         storeIndexByID = prepared.storeIndexByID
         overlay = StoredRowOverlay()
@@ -837,6 +862,7 @@ struct TableRows: Sendable {
         exportDocuments: [PluginExportDocument]? = nil,
         absentCells: [Int: Set<Int>] = [:],
         unloadedCells: [Int: [Int: Int]] = [:],
+        valueTypes: [Int: [String?]] = [:],
         shape: RowShape,
         store: StoredResult? = nil
     ) async -> PreparedRows where Source.Element == [PluginCellValue] {
@@ -847,6 +873,7 @@ struct TableRows: Sendable {
             exportDocuments: exportDocuments,
             absentCells: absentCells,
             unloadedCells: unloadedCells,
+            valueTypes: valueTypes,
             shape: shape,
             store: store,
             stopsOnCancel: true
@@ -861,6 +888,7 @@ struct TableRows: Sendable {
         exportDocuments: [PluginExportDocument]? = nil,
         absentCells: [Int: Set<Int>] = [:],
         unloadedCells: [Int: [Int: Int]] = [:],
+        valueTypes: [Int: [String?]] = [:],
         shape: RowShape,
         store: StoredResult? = nil
     ) -> PreparedRows where Source.Element == [PluginCellValue] {
@@ -871,6 +899,7 @@ struct TableRows: Sendable {
             exportDocuments: exportDocuments,
             absentCells: absentCells,
             unloadedCells: unloadedCells,
+            valueTypes: valueTypes,
             shape: shape,
             store: store,
             stopsOnCancel: false
@@ -884,6 +913,7 @@ struct TableRows: Sendable {
         exportDocuments: [PluginExportDocument]?,
         absentCells: [Int: Set<Int>],
         unloadedCells: [Int: [Int: Int]],
+        valueTypes: [Int: [String?]],
         shape: RowShape,
         store: StoredResult?,
         stopsOnCancel: Bool
@@ -900,7 +930,7 @@ struct TableRows: Sendable {
                 if stopsOnCancel, position.isMultiple(of: cancellationCheckInterval), Task.isCancelled {
                     return PreparedRows(
                         shape: shape, rows: [], positions: RowPositions(), sparse: SparseRowState(), rowLocators: [:],
-                        store: nil, storeIndexByID: StoreIndexMap(), isComplete: false
+                        valueTypes: [:], store: nil, storeIndexByID: StoreIndexMap(), isComplete: false
                     )
                 }
                 let id = RowID.existing(offset + position)
@@ -911,6 +941,7 @@ struct TableRows: Sendable {
             return PreparedRows(
                 shape: shape, rows: rows, positions: positions, sparse: SparseRowState(),
                 rowLocators: locators(rowLocators, rowCount: count, offset: offset),
+                valueTypes: valueTypes.filter { $0.value.count == count },
                 store: store, storeIndexByID: storeIndexByID, isComplete: true
             )
         }
@@ -929,7 +960,7 @@ struct TableRows: Sendable {
             if stopsOnCancel, position.isMultiple(of: cancellationCheckInterval), Task.isCancelled {
                 return PreparedRows(
                     shape: shape, rows: [], positions: RowPositions(), sparse: SparseRowState(), rowLocators: [:],
-                    store: nil, storeIndexByID: StoreIndexMap(), isComplete: false
+                    valueTypes: [:], store: nil, storeIndexByID: StoreIndexMap(), isComplete: false
                 )
             }
             let unloaded = clamp(unloadedCells[position] ?? [:], toCount: columnCount)
@@ -967,6 +998,7 @@ struct TableRows: Sendable {
             positions: positions,
             sparse: sparse,
             rowLocators: locators(rowLocators, rowCount: count, offset: offset),
+            valueTypes: valueTypes.filter { $0.value.count == count },
             store: filledStore,
             storeIndexByID: storeIndexByID,
             isComplete: true
@@ -1106,6 +1138,7 @@ extension TableRows {
         fileprivate let positions: RowPositions
         fileprivate let sparse: SparseRowState
         fileprivate let rowLocators: [RowID: String]
+        fileprivate let valueTypes: [Int: [String?]]
         fileprivate let store: StoredResult?
         fileprivate let storeIndexByID: StoreIndexMap
         // False when a Stop ended the build early: the rows are not the result.

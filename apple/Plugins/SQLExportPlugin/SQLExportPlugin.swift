@@ -1881,6 +1881,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             quoteIdentifier: dataSource.quoteIdentifier
         )
         streamed.addedSelectItems = variantTypes.selectItems
+        streamed.readsValueTypes = true
         let stream: AsyncThrowingStream<PluginStreamElement, Error>
         switch run.excludedDescendants[run.node(for: table).identifier] {
         case .none: stream = dataSource.streamRows(for: streamed)
@@ -1905,6 +1906,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                     excludedColumnNames: generatedColumnNames,
                     databaseTypeId: dataSource.databaseTypeId,
                     variantTypes: variantTypes,
+                    valueTypeColumns: header.valueTypeColumns,
                     escapeStringLiteral: dataSource.escapeStringLiteral
                 )
                 guard !built.writesNothing else {

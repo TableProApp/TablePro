@@ -62,6 +62,7 @@ nonisolated enum ClipboardExporter {
     static func exportRow(
         columns: [ColumnInfo],
         cells: [Cell],
+        valueTypes: [Int: String] = [:],
         format: ExportFormat,
         tableName: String? = nil,
         databaseType: DatabaseType,
@@ -70,7 +71,7 @@ nonisolated enum ClipboardExporter {
     ) throws(IncompleteValues) -> String {
         let values = try completeValues(columns: columns, rows: [cells])
         return exportRow(
-            columns: columns, row: values[0],
+            columns: columns, row: values[0], valueTypes: valueTypes,
             format: format, tableName: tableName, databaseType: databaseType, driver: driver,
             columnDetails: columnDetails
         )
@@ -79,6 +80,7 @@ nonisolated enum ClipboardExporter {
     static func exportRows(
         columns: [ColumnInfo],
         rows: [[Cell]],
+        valueTypes: [[Int: String]] = [],
         format: ExportFormat,
         tableName: String? = nil,
         databaseType: DatabaseType,
@@ -87,7 +89,7 @@ nonisolated enum ClipboardExporter {
     ) throws(IncompleteValues) -> String {
         let values = try completeValues(columns: columns, rows: rows)
         return exportRows(
-            columns: columns, rows: values,
+            columns: columns, rows: values, valueTypes: valueTypes,
             format: format, tableName: tableName, databaseType: databaseType, driver: driver,
             columnDetails: columnDetails
         )
@@ -96,6 +98,7 @@ nonisolated enum ClipboardExporter {
     static func exportRow(
         columns: [ColumnInfo],
         row: [String?],
+        valueTypes: [Int: String] = [:],
         format: ExportFormat,
         tableName: String? = nil,
         databaseType: DatabaseType,
@@ -111,13 +114,14 @@ nonisolated enum ClipboardExporter {
             return InsertWriter(
                 columns: columns, columnDetails: columnDetails, tableName: tableName ?? "table",
                 databaseType: databaseType, driver: driver
-            ).script(for: [row])
+            ).script(for: [row], valueTypes: [valueTypes])
         }
     }
 
     static func exportRows(
         columns: [ColumnInfo],
         rows: [[String?]],
+        valueTypes: [[Int: String]] = [],
         format: ExportFormat,
         tableName: String? = nil,
         databaseType: DatabaseType,
@@ -140,7 +144,7 @@ nonisolated enum ClipboardExporter {
             return InsertWriter(
                 columns: columns, columnDetails: columnDetails, tableName: tableName ?? "table",
                 databaseType: databaseType, driver: driver
-            ).script(for: rows)
+            ).script(for: rows, valueTypes: valueTypes)
         }
     }
 
@@ -246,7 +250,8 @@ nonisolated enum ClipboardExporter {
             firstWritableColumn = columnDetails.defaultsRowColumn
         }
 
-        func script(for rows: [[String?]]) -> String {
+        // `valueTypes` is per row, as `Row.valueTypes`.
+        func script(for rows: [[String?]], valueTypes: [[Int: String]]) -> String {
             let valueColumns = valueColumns
             let unreadable = rows.reduce(0) { total, row in
                 total + valueColumns.filter { index in
@@ -255,7 +260,9 @@ nonisolated enum ClipboardExporter {
                 }.count
             }
             return UnreadableTextTally.leadingComment(
-                count: unreadable, before: rows.map { statement(for: $0) }.joined(separator: "\n")
+                count: unreadable,
+                before: rows.enumerated().map { statement(for: $1, valueTypes: valueTypes[safe: $0] ?? [:]) }
+                    .joined(separator: "\n")
             )
         }
 
@@ -275,7 +282,7 @@ nonisolated enum ClipboardExporter {
             return allDefaults == nil ? Array(columns.indices) : []
         }
 
-        func statement(for row: [String?]) -> String {
+        private func statement(for row: [String?], valueTypes: [Int: String]) -> String {
             if let defaults = allDefaults {
                 return "\(defaults);"
             }
@@ -287,7 +294,10 @@ nonisolated enum ClipboardExporter {
             let vals = written.map { index -> String in
                 guard index < row.count, let value = row[index] else { return "NULL" }
                 if bitColumns.contains(index), ClipboardExporter.isUnsignedInteger(value) { return value }
-                if databaseType == .mssql { return MSSQLStringLiteral.quoted(value) }
+                if databaseType == .mssql {
+                    return valueTypes[index].flatMap { MSSQLVariantType.storing(value, properties: $0) }
+                        ?? MSSQLStringLiteral.quoted(value)
+                }
                 return "'\(ClipboardExporter.literalBody(value, databaseType: databaseType, driver: driver))'"
             }.joined(separator: ", ")
             return "INSERT INTO \(quotedTable) (\(cols)) VALUES (\(vals));"

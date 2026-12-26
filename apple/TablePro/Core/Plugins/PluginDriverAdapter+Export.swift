@@ -2,12 +2,18 @@ import Foundation
 import TableProPluginKit
 
 extension PluginDriverAdapter {
-    func streamRows(query: String, safeModeIsReadOnly: Bool = false) -> AsyncThrowingStream<PluginStreamElement, Error> {
+    func streamRows(
+        query: String,
+        safeModeIsReadOnly: Bool = false,
+        addsValueTypeColumns: Bool = false
+    ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         if let error = StatementTextValidator.error(for: query) {
             return AsyncThrowingStream { $0.finish(throwing: error) }
         }
         noteDatabaseMoves([query])
-        return pluginDriver.streamRows(query: query, context: streamContext(query, safeModeIsReadOnly))
+        var context = streamContext(query, safeModeIsReadOnly)
+        context.addsValueTypeColumns = addsValueTypeColumns
+        return pluginDriver.streamRows(query: query, context: context)
     }
 
     func streamExportRows(

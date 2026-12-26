@@ -41,9 +41,12 @@ struct SparseRowState: Equatable, Sendable {
     // The first characters of an unloaded text, for the grid to show. Never a value: a reader of the row sees `.null`.
     private(set) var unloadedHeads: [RowID: [Int: String]] = [:]
     private(set) var exportSnapshots: [RowID: DocumentExportSnapshot] = [:]
+    // Column to type for a new row's values copied from a row that had one; see `PluginQueryResult.valueTypes`.
+    private(set) var copiedValueTypes: [RowID: [Int: String]] = [:]
 
     var isEmpty: Bool {
         absentColumns.isEmpty && unloadedColumns.isEmpty && unloadedHeads.isEmpty && exportSnapshots.isEmpty
+            && copiedValueTypes.isEmpty
     }
 
     mutating func setAbsentColumns(_ columns: Set<Int>, for id: RowID) {
@@ -55,6 +58,10 @@ struct SparseRowState: Equatable, Sendable {
         guard var heads = unloadedHeads[id] else { return }
         heads = heads.filter { columns[$0.key] != nil }
         Self.set(heads, for: id, in: &unloadedHeads)
+    }
+
+    mutating func setCopiedValueTypes(_ types: [Int: String], for id: RowID) {
+        Self.set(types, for: id, in: &copiedValueTypes)
     }
 
     mutating func setUnloadedHeads(_ heads: [Int: String], for id: RowID) {
@@ -105,6 +112,7 @@ struct SparseRowState: Equatable, Sendable {
         unloadedColumns.removeValue(forKey: id)
         unloadedHeads.removeValue(forKey: id)
         exportSnapshots.removeValue(forKey: id)
+        copiedValueTypes.removeValue(forKey: id)
     }
 
     // An empty dictionary answers a lookup without hashing, which is what keeps a result with no sparse state free.

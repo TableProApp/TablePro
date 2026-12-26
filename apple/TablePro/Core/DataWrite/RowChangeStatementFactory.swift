@@ -837,6 +837,7 @@ private extension PluginRowChange {
         )
         absentColumns = Self.absentColumns(after: change)
         expressionColumns = Self.expressionColumns(of: change)
+        valueTypes = change.valueTypes.isEmpty ? nil : change.valueTypes
         self.defaultColumns = change.type == .delete || defaultColumns?.isEmpty != false ? nil : defaultColumns
     }
 
