@@ -575,9 +575,8 @@ impl Engine for JdwpSession {
                 true
             }
         };
-        if !has_ended {
-            self.run.target.close();
-        }
+        // A session that ORA-30687 ended keeps its transaction and its locks until its client goes too.
+        self.run.target.close();
         self.run.finish_stop(has_ended)
     }
 }
