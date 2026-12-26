@@ -1,12 +1,6 @@
 // What the owner reads before Keep or Remove (0152, Turning it on): everything the served copy sets, since Keep vouches
 // for all of it to the whole team, and a digest that names that exact copy.
 
-#![expect(
-    clippy::disallowed_types,
-    clippy::disallowed_methods,
-    reason = "a served copy of any kind is read member by member for the person"
-)]
-
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tablepro_records::Kind;
@@ -48,7 +42,9 @@ fn at<'a>(fields: &'a Value, path: &[&str]) -> Option<&'a Value> {
         .filter(|value| !value.is_null())
 }
 
-const CONNECTION: [(&[&str], fn(&mut TeamConnectionShown) -> &mut Option<String>); 8] = [
+type Slot = fn(&mut TeamConnectionShown) -> &mut Option<String>;
+
+const CONNECTION: [(&[&str], Slot); 8] = [
     (&["type"], |shown| &mut shown.engine),
     (&["host"], |shown| &mut shown.host),
     (&["port"], |shown| &mut shown.port),
@@ -138,6 +134,7 @@ pub(super) fn undecided(
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_types, reason = "fields here are built with `json!`")]
 mod tests {
     use serde_json::json;
     use tablepro_keys::encoding::TeamId;

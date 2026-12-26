@@ -351,7 +351,7 @@ async fn a_team_s_encryption_reads_starts_and_converts_as_the_server_words_it() 
         ),
     });
     let (transport, _) = transport(&api).await;
-    let marker = serde_json::json!({"suite": "tp1", "kv": 3, "nonce": "n", "ct": "c"});
+    let marker: Value = serde_json::from_str(r#"{"suite": "tp1", "kv": 3, "nonce": "n", "ct": "c"}"#).unwrap();
 
     let off = transport.library(team, key()).await.unwrap();
     let person = off.people[0].account;

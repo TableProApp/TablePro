@@ -100,11 +100,7 @@ async fn assert_converted(world: &World) {
 }
 
 fn decision(conversion: &TeamConversion, record: u128, keep: bool) -> TeamItemDecision {
-    let item = conversion
-        .undecided
-        .iter()
-        .find(|item| item.id == id(record))
-        .unwrap_or_else(|| panic!("{conversion:?}"));
+    let item = conversion.undecided.iter().find(|item| item.id == id(record)).unwrap();
     TeamItemDecision {
         kind: item.kind.clone(),
         id: item.id.clone(),
