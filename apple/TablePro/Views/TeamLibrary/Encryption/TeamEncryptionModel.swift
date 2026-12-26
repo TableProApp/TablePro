@@ -252,7 +252,7 @@ internal final class TeamEncryptionModel: ObservableObject {
     private func showCheckFailure(_ error: any Error) {
         check = nil
         checkFailure = CheckFailure(
-            message: TeamEncryptionText.failure(error) ?? String(localized: "Something went wrong. Try again."),
+            message: TeamEncryptionText.failure(error, isOwner: isOwner) ?? String(localized: "Something went wrong. Try again."),
             needsSeat: Self.code(of: error) == "sync.seat_required"
         )
     }
@@ -393,7 +393,7 @@ internal final class TeamEncryptionModel: ObservableObject {
                 try await $0.restartLoss(owner: $1, team: team.id)
             })
         } catch {
-            loadedRestartPreview = .failed(TeamEncryptionText.failure(error) ?? String(localized: "Something went wrong. Try again."))
+            loadedRestartPreview = .failed(TeamEncryptionText.failure(error, isOwner: isOwner) ?? String(localized: "Something went wrong. Try again."))
         }
     }
 
@@ -417,7 +417,7 @@ internal final class TeamEncryptionModel: ObservableObject {
     }
 
     private func fail(_ title: String, _ error: any Error) {
-        guard let message = TeamEncryptionText.failure(error) else { return }
+        guard let message = TeamEncryptionText.failure(error, isOwner: isOwner) else { return }
         failure = AccountActionFailure(title: title, message: message)
     }
 }

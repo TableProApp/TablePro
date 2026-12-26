@@ -70,7 +70,7 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
             self = .notConfirmed
         case "sync.device_not_approved":
             self = .approvalNeeded
-        case "sync.team_library.rotation_due", "rotation_due":
+        case "sync.team_library.rotation_due":
             self = .rotationDue
         case "sync.team_library.sealing_undone":
             self = .sealingUndone

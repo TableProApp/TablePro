@@ -240381,6 +240381,9 @@
         }
       }
     },
+    "It holds a password or another secret, which the library never stores. It can only be removed." : {
+
+    },
     "It is deleted from the team library and can't be brought back." : {
 
     },
@@ -241381,6 +241384,9 @@
           }
         }
       }
+    },
+    "It's too large once encrypted. It can only be removed." : {
+
     },
     "Item count is approximate, updated about every six hours" : {
       "extractionState" : "manual",
@@ -508565,6 +508571,9 @@
       }
     },
     "This team has no keys yet." : {
+
+    },
+    "This team has no keys yet. Create them on the team's page." : {
 
     },
     "This team has no keys yet. Create them to share connections and queries with the team." : {

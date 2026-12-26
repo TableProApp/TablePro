@@ -158,12 +158,32 @@ struct TeamEncryptionModelTests {
 
     @Test("Each code of its own reads as its own reason", arguments: [
         "sync.team_library.encryption_unavailable", "sync.team_library.not_owner", "sync.team_library.not_ready",
-        "sync.team_library.conversion_stalled", "sync.seat_required", "sync.unimplemented", "rotation_due",
+        "sync.team_library.conversion_stalled", "sync.seat_required", "sync.unimplemented", "sync.team_library.rotation_due",
+        "sync.team_library.no_team_key", "sync.team_library.not_confirmed", "sync.locked", "sync.team_not_read",
+        "sync.device_not_approved", "keys.stale", "keys.open",
     ])
     func ownCodes(code: String) {
         let text = TeamEncryptionText.failure(code: code)
         #expect(text != TeamKeysFailureText.message(code: "sync.cancelled"))
         #expect(text != TeamLibraryPublishing.failureText(.refused))
+    }
+
+    @Test("A key this account can't write under says so over the same check, and never sends the owner to the owner", arguments: [
+        "sync.team_library.rotation_due", "sync.team_library.no_team_key", "sync.team_library.not_confirmed",
+        "sync.locked", "sync.team_not_read", "keys.stale",
+    ])
+    func keyRefusesTurnOn(code: String) async throws {
+        let rig = try await rig { $0.turnOnRefusals = [TeamConflictFixture.failure(code)] }
+        await rig.model.prepareSheet()
+
+        await rig.model.turnOn()
+
+        #expect(rig.model.failure?.message == TeamEncryptionText.failure(code: code))
+        #expect(!rig.model.checkWasOutdated)
+        #expect(rig.model.screen == .review(F.check()))
+        #expect(rig.encryption.calls == [.check, .turnOn(acknowledged: [])])
+        #expect(rig.model.failure?.message != TeamLibraryPublishing.failureText(.noTeamKey))
+        #expect(rig.model.failure?.message != TeamLibraryPublishing.failureText(.notConfirmed))
     }
 
     @Test("A missing team key offers the fix this account has")
@@ -422,7 +442,7 @@ struct TeamEncryptionModelTests {
         let failed = TeamEncryptionText.phase(.failed(code: "sync.server"))
         #expect(failed.hasPrefix(TeamKeysFailureText.message(code: "sync.server")))
         #expect(failed != TeamKeysFailureText.message(code: "sync.server"))
-        #expect(TeamEncryptionText.phase(.failed(code: "rotation_due")).hasPrefix(TeamLibraryPublishing.failureText(.rotationDue)))
+        #expect(TeamEncryptionText.phase(.failed(code: "sync.team_library.rotation_due")).hasPrefix(TeamLibraryPublishing.failureText(.rotationDue)))
 
         let stalled = "sync.team_library.conversion_stalled"
         #expect(TeamEncryptionProgress.Phase.failed(code: stalled).isStalled)
@@ -510,7 +530,9 @@ struct TeamEncryptionModelTests {
 
     @Test("Each reason, a missing name and a kind this version doesn't know read plainly")
     func undecidedText() {
-        let reasons: [TeamItemToDecide.Reason] = [.changed, .notOnThisDevice, .noLocalCopy, .unreadable, .refused(code: "x")]
+        let reasons: [TeamItemToDecide.Reason] = [
+            .changed, .notOnThisDevice, .noLocalCopy, .unreadable, .refused(code: "x"), .refused(code: "too_large"), .refused(code: "secret_key"),
+        ]
         #expect(Set(reasons.map { TeamEncryptionText.reason($0) }).count == reasons.count)
         #expect(TeamEncryptionText.title(of: F.item("q1", name: nil)) == String(localized: "Untitled"))
         #expect(TeamEncryptionText.title(of: F.item("x", kind: nil, name: nil)) == "library_query")

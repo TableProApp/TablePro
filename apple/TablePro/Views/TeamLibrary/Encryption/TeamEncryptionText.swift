@@ -296,6 +296,9 @@ internal enum TeamEncryptionText {
         case .notOnThisDevice: String(localized: "It isn't on this Mac.")
         case .noLocalCopy: String(localized: "This Mac knew this item and no longer has a copy.")
         case .unreadable: String(localized: "It looks encrypted and can't be read.")
+        case .refused(code: "too_large"): String(localized: "It's too large once encrypted. It can only be removed.")
+        case .refused(code: "secret_key"):
+            String(localized: "It holds a password or another secret, which the library never stores. It can only be removed.")
         case .refused: String(localized: "The server refused it once encrypted, for example as too large. It can only be removed.")
         }
     }
@@ -334,20 +337,35 @@ internal enum TeamEncryptionText {
     // MARK: - Failures
 
     // Nil for a cancel, which shows nothing.
-    static func failure(_ error: any Error) -> String? {
+    static func failure(_ error: any Error, isOwner: Bool) -> String? {
         if let failure = error as? TeamLibraryFailure {
             return TeamLibraryPublishing.failureText(failure)
         }
-        if case .Failed(let info)? = error as? CoreError, let text = encryptionText(info.code) ?? libraryText(info.code) {
+        if case .Failed(let info)? = error as? CoreError, let text = text(info.code, isOwner: isOwner) {
             return text
         }
         return TeamKeysFailureText.message(error)
     }
 
-    // A push's own refusal has no prefix.
+    // Only the owner's Mac encrypts a library.
     static func failure(code: String) -> String {
-        encryptionText(code) ?? libraryText(code)
-            ?? (code.contains(".") ? TeamKeysFailureText.message(code: code) : TeamKeysFailureText.rejected(code))
+        text(code, isOwner: true) ?? TeamKeysFailureText.message(code: code)
+    }
+
+    private static func text(_ code: String, isOwner: Bool) -> String? {
+        (isOwner ? ownerText(code) : nil) ?? encryptionText(code) ?? libraryText(code)
+    }
+
+    // The library's own words send everyone else to the owner.
+    private static func ownerText(_ code: String) -> String? {
+        switch code {
+        case "sync.team_library.no_team_key":
+            String(localized: "This team has no keys yet. Create them on the team's page.")
+        case "sync.team_library.not_confirmed":
+            String(localized: "Your account doesn't hold the team key. An admin needs to confirm you.")
+        default:
+            nil
+        }
     }
 
     private static func encryptionText(_ code: String) -> String? {
