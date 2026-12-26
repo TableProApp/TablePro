@@ -95,6 +95,8 @@ pub struct ConnectDialog {
     #[template_child]
     pub oracle_role_row: TemplateChild<adw::ComboRow>,
     #[template_child]
+    pub oracle_encryption_row: TemplateChild<adw::ComboRow>,
+    #[template_child]
     pub auth_database_row: TemplateChild<adw::EntryRow>,
     #[template_child]
     pub remember_row: TemplateChild<adw::SwitchRow>,

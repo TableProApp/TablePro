@@ -5,7 +5,8 @@ use tablepro_core::{
     UnsupportedFeature,
 };
 
-pub(crate) const CANCELLED_BY_USER: usize = 1013;
+const CANCELLED_BY_USER: usize = 1013;
+const RECURSIVE_SQL: usize = 604;
 
 const LOST: DriverError = DriverError::ConnectionLost {
     during: LossPhase::Statement,
@@ -81,7 +82,7 @@ pub(crate) fn map_login_error(error: &Error, database: &str) -> DriverError {
 fn server_error(error: &DbError, position: Option<u32>) -> DriverError {
     let diagnostics = diagnostics(error, position);
     match error.code() {
-        CANCELLED_BY_USER => DriverError::Cancelled,
+        code if is_cancel(code, &diagnostics.message) => DriverError::Cancelled,
         // The session or the instance is gone.
         28 | 1012 | 1033 | 1034 | 1089 | 1090 | 1092 | 2396 | 3113 | 3114 | 3135 => LOST,
         // The transaction, the database or the tablespace takes no writes.
@@ -93,6 +94,15 @@ fn server_error(error: &DbError, position: Option<u32>) -> DriverError {
         // The server's session or process limit.
         18 | 20 => DriverError::Busy(BusyReason::NoFreeConnection),
         _ => DriverError::reported(diagnostics),
+    }
+}
+
+// A break that lands in a query of the server's own is reported as that query's failure.
+fn is_cancel(code: usize, message: &str) -> bool {
+    match code {
+        CANCELLED_BY_USER => true,
+        RECURSIVE_SQL => message.lines().any(|line| line.starts_with("ORA-01013:")),
+        _ => false,
     }
 }
 
@@ -171,6 +181,19 @@ mod tests {
         assert_eq!(position(0, sql), None);
         assert_eq!(position(9, sql), None, "inside a character");
         assert_eq!(position(900, sql), None);
+    }
+
+    #[test]
+    fn a_stop_inside_the_servers_own_query_is_still_a_stop() {
+        let stopped =
+            "Error occurred at recursive SQL level 1. Check subsequent errors.\nORA-01013: User requested cancel";
+        let failed =
+            "Error occurred at recursive SQL level 1. Check subsequent errors.\nORA-01031: insufficient privileges";
+
+        assert!(is_cancel(CANCELLED_BY_USER, ""));
+        assert!(is_cancel(RECURSIVE_SQL, stopped));
+        assert!(!is_cancel(RECURSIVE_SQL, failed));
+        assert!(!is_cancel(20001, stopped));
     }
 
     #[test]

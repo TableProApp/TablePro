@@ -296,8 +296,10 @@ public sealed partial class ConnectionFormWindow : Window
             Strings.Get(keepsSecrets ? "FileKeyKeptPlaceholder" : "DatabaseOptionalPlaceholder");
         var oracle = draft.OffersOracleLogin ? Visibility.Visible : Visibility.Collapsed;
         OracleRoleButtons.Visibility = oracle;
+        OracleEncryptionBox.Visibility = oracle;
         OracleTypeButtons.Visibility = oracle;
         OracleRoleButtons.SelectedIndex = (int)draft.OracleRole;
+        OracleEncryptionBox.SelectedIndex = (int)draft.OracleEncryption;
         OracleTypeButtons.SelectedIndex = draft.NamesSid ? 1 : 0;
         UpdateDatabaseHeader();
         DatabaseBox.Text = draft.Database;
@@ -374,6 +376,7 @@ public sealed partial class ConnectionFormWindow : Window
             draft.Database = DatabaseBox.Text;
             draft.NamesSid = PicksSid;
             draft.OracleRole = (OracleRole)Math.Max(0, OracleRoleButtons.SelectedIndex);
+            draft.OracleEncryption = (OracleEncryption)Math.Max(0, OracleEncryptionBox.SelectedIndex);
             draft.UseSsh = SshSwitch.IsOn;
             draft.SshHost = SshHostBox.Text;
             draft.SshPort = SshPortBox.Text;

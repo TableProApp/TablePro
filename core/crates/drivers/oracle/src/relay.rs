@@ -2,24 +2,30 @@
 //!
 //! The crate opens a TCP address by itself and has no way to stop a
 //! running call. The relay opens the stream through the target's
-//! transport, does the TLS, follows a listener's redirect the same way,
-//! and writes a break between two packets, which stops the statement.
+//! transport, does the TLS and the network encryption, follows a
+//! listener's redirect the same way, and writes a break between two
+//! packets, which stops the statement.
 
 use std::io;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use tablepro_core::{DriverError, LossPhase, Transport, TransportError, TransportStream};
+use tablepro_core::{
+    ConfigError, DriverError, LossPhase, OracleEncryption, Transport, TransportError, TransportStream,
+};
 use tablepro_net::LoopbackListener;
 use tablepro_net::tls::classify;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::tns::{ACCEPT, BREAK, DATA, PacketReader, REDIRECT, redirect_to};
+use crate::network_encryption::{self, Seal, Unseal};
+use crate::tns::{ACCEPT, BREAK, DATA, DATA_HEADER, Lengths, Packet, PacketReader, REDIRECT, data_packet, redirect_to};
 use crate::upstream::{TlsPlan, Upstream};
 
 const COPY_BUFFER: usize = 64 * 1024;
+// What Oracle uses when neither end asks for another size.
+const DEFAULT_PACKET_SIZE: usize = 8192;
 
 // One connection's relay. Dropping it closes the connection.
 #[derive(Debug)]
@@ -31,7 +37,11 @@ pub(crate) struct Relay {
 }
 
 impl Relay {
-    pub(crate) fn start(transport: Arc<dyn Transport>, tls: Option<TlsPlan>) -> Result<Self, DriverError> {
+    pub(crate) fn start(
+        transport: Arc<dyn Transport>,
+        tls: Option<TlsPlan>,
+        encryption: OracleEncryption,
+    ) -> Result<Self, DriverError> {
         let listener = LoopbackListener::bind().map_err(|error| {
             DriverError::Transport(TransportError::Unreachable {
                 endpoint: transport.service_endpoint().clone(),
@@ -45,6 +55,7 @@ impl Relay {
         let exchange = Exchange {
             port: address.port(),
             tls,
+            encryption,
             breaks: requested,
         };
         tokio::spawn({
@@ -108,6 +119,7 @@ async fn carry(
 struct Exchange {
     port: u16,
     tls: Option<TlsPlan>,
+    encryption: OracleEncryption,
     breaks: mpsc::UnboundedReceiver<()>,
 }
 
@@ -121,11 +133,11 @@ impl Exchange {
         let stream = transport.open().await?;
         let mut upstream = Upstream::new(stream, self.tls.as_ref()).await.map_err(stream_error)?;
         let (mut from_client, mut from_server) = (PacketReader::new(), PacketReader::new());
-        let lengths = loop {
+        let accept = loop {
             let packet = tokio::select! {
                 sent = from_client.next(&mut client) => {
                     let Some(packet) = sent.map_err(stream_error)? else { return Ok(None) };
-                    send(&mut upstream, packet.bytes()).await?;
+                    send(&mut upstream, packet.open_to_negotiation().bytes()).await?;
                     continue;
                 }
                 sent = from_server.next(&mut upstream) => {
@@ -133,10 +145,7 @@ impl Exchange {
                 }
             };
             match packet.kind() {
-                ACCEPT => {
-                    send(&mut client, packet.bytes()).await?;
-                    break packet.accepted_lengths();
-                }
+                ACCEPT => break packet,
                 REDIRECT => {
                     let data = from_server.next(&mut upstream).await.map_err(stream_error)?;
                     let (endpoint, connect_data) = data
@@ -160,10 +169,70 @@ impl Exchange {
                 _ => send(&mut client, packet.bytes()).await?,
             }
         };
+        let lengths = accept.accepted_lengths();
         from_client.set_lengths(lengths);
-        send(&mut client, &from_server.take_rest()).await?;
-        self.stream(client, upstream, from_client).await?;
+        from_server.set_lengths(lengths);
+        let size = accept.accepted_size().unwrap_or(DEFAULT_PACKET_SIZE);
+        let (accept, protection) = self.negotiate(accept, &mut upstream, &mut from_server, lengths).await?;
+        send(&mut client, accept.bytes()).await?;
+        match protection {
+            Some((seal, unseal)) => {
+                let to_server = SealedWriter { seal, lengths, size };
+                self.stream_sealed(
+                    client,
+                    upstream,
+                    (from_client, to_server),
+                    (from_server, unseal, lengths),
+                )
+                .await?;
+            }
+            None => {
+                send(&mut client, &from_server.take_rest()).await?;
+                self.stream(client, upstream, from_client).await?;
+            }
+        }
         Ok(None)
+    }
+
+    // The client library never learns of it: it sees a server that asked for nothing.
+    async fn negotiate(
+        &self,
+        accept: Packet,
+        upstream: &mut Upstream,
+        from_server: &mut PacketReader,
+        lengths: Lengths,
+    ) -> Result<(Packet, Option<(Seal, Unseal)>), DriverError> {
+        // TLS already encrypts the connection, so a server that then wants nothing more is no downgrade.
+        let level = match (self.encryption, &self.tls) {
+            (OracleEncryption::Required, Some(_)) => OracleEncryption::Accepted,
+            (level, _) => level,
+        };
+        if !accept.asks_for_negotiation() {
+            return match level {
+                OracleEncryption::Required => Err(ConfigError::OracleNetworkEncryption.into()),
+                _ => Ok((accept, None)),
+            };
+        }
+        let request = network_encryption::request(level);
+        send(upstream, &data_packet([0; 2], &request, lengths).map_err(stream_error)?).await?;
+        // Small packets carry the answer in several.
+        let mut answer = Vec::new();
+        while !network_encryption::is_whole(&answer) {
+            let packet = from_server
+                .next(upstream)
+                .await
+                .map_err(stream_error)?
+                .ok_or_else(lost)?;
+            let (_, piece) = packet.data().ok_or_else(|| {
+                DriverError::Protocol("network encryption: the server answered something else".to_owned())
+            })?;
+            answer.extend_from_slice(piece);
+        }
+        let agreement = network_encryption::agree(&answer, level)?;
+        if let Some(key) = agreement.client_key {
+            send(upstream, &data_packet([0; 2], &key, lengths).map_err(stream_error)?).await?;
+        }
+        Ok((accept.negotiated(), agreement.protection))
     }
 
     async fn stream<C: TransportStream>(
@@ -177,14 +246,10 @@ impl Exchange {
         let breaks = &mut self.breaks;
         let to_server = async {
             loop {
-                // A break goes before whatever the client sends after asking for it.
-                tokio::select! {
-                    biased;
-                    Some(()) = breaks.recv() => send(&mut server_writes, &BREAK).await?,
-                    sent = from_client.next(&mut client_reads) => match sent.map_err(stream_error)? {
-                        Some(packet) => send(&mut server_writes, packet.bytes()).await?,
-                        None => return Ok(()),
-                    },
+                match next_to_send(breaks, &mut from_client, &mut client_reads).await? {
+                    ToSend::Break => send(&mut server_writes, &BREAK).await?,
+                    ToSend::Packet(packet) => send(&mut server_writes, packet.bytes()).await?,
+                    ToSend::Nothing => return Ok(()),
                 }
             }
         };
@@ -200,6 +265,98 @@ impl Exchange {
         tokio::select! {
             ended = to_server => ended,
             ended = to_client => ended,
+        }
+    }
+
+    async fn stream_sealed<C: TransportStream>(
+        &mut self,
+        client: C,
+        upstream: Upstream,
+        (mut from_client, mut sealed): (PacketReader, SealedWriter),
+        (mut from_server, mut unseal, lengths): (PacketReader, Unseal, Lengths),
+    ) -> Result<(), DriverError> {
+        let (mut client_reads, mut client_writes) = tokio::io::split(client);
+        let (mut server_reads, mut server_writes) = tokio::io::split(upstream);
+        let breaks = &mut self.breaks;
+        let to_server = async {
+            loop {
+                match next_to_send(breaks, &mut from_client, &mut client_reads).await? {
+                    ToSend::Break => send(&mut server_writes, &BREAK).await?,
+                    ToSend::Packet(packet) => sealed.send(&mut server_writes, &packet).await?,
+                    ToSend::Nothing => return Ok(()),
+                }
+            }
+        };
+        let to_client = async {
+            loop {
+                let packet = from_server.next(&mut server_reads).await.map_err(stream_error)?;
+                let packet = packet.ok_or_else(lost)?;
+                if packet.is_reset() {
+                    unseal.restart()?;
+                }
+                match packet.data() {
+                    Some((flags, payload)) if !payload.is_empty() => {
+                        let payload = unseal.unseal(payload)?;
+                        let packet = data_packet(flags, &payload, lengths).map_err(stream_error)?;
+                        send(&mut client_writes, &packet).await?;
+                    }
+                    _ => send(&mut client_writes, packet.bytes()).await?,
+                }
+            }
+        };
+        tokio::select! {
+            ended = to_server => ended,
+            ended = to_client => ended,
+        }
+    }
+}
+
+enum ToSend {
+    Break,
+    Packet(Packet),
+    Nothing,
+}
+
+// A break goes before whatever the client sends after asking for it.
+async fn next_to_send<R: AsyncRead + Unpin>(
+    breaks: &mut mpsc::UnboundedReceiver<()>,
+    from_client: &mut PacketReader,
+    client: &mut R,
+) -> Result<ToSend, DriverError> {
+    tokio::select! {
+        biased;
+        Some(()) = breaks.recv() => Ok(ToSend::Break),
+        sent = from_client.next(client) => {
+            Ok(sent.map_err(stream_error)?.map_or(ToSend::Nothing, ToSend::Packet))
+        }
+    }
+}
+
+struct SealedWriter {
+    seal: Seal,
+    lengths: Lengths,
+    size: usize,
+}
+
+impl SealedWriter {
+    // Sealing makes a packet longer, so one that then passes the agreed size goes as two.
+    async fn send<W: AsyncWrite + Unpin>(&mut self, server: &mut W, packet: &Packet) -> Result<(), DriverError> {
+        match packet.data() {
+            Some((flags, payload)) if !payload.is_empty() => {
+                let most = self.seal.capacity(self.size.saturating_sub(DATA_HEADER)).max(1);
+                for piece in payload.chunks(most) {
+                    let piece = self.seal.seal(piece)?;
+                    send(server, &data_packet(flags, &piece, self.lengths).map_err(stream_error)?).await?;
+                }
+                Ok(())
+            }
+            _ => {
+                send(server, packet.bytes()).await?;
+                match packet.is_reset() {
+                    true => self.seal.restart(),
+                    false => Ok(()),
+                }
+            }
         }
     }
 }

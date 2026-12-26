@@ -81,9 +81,9 @@ public sealed class ConnectionLibraryTests : IDisposable
     }
 
     [Fact]
-    public async Task AnOracleSidAndRoleComeBackAndASaveWithoutThemKeepsThem()
+    public async Task AnOracleLoginComesBackAndASaveWithoutOneKeepsIt()
     {
-        var sid = new OracleLogin(NamesSid: true, OracleRole.SysDba);
+        var sid = new OracleLogin(NamesSid: true, OracleRole.SysDba, OracleEncryption.Required);
         var network = Network("orders") with { EngineId = "oracle", Port = 1521, Database = "ORCL", Oracle = sid };
 
         var saved = await _core.Library.SaveAsync(network, ConnectionSecrets.None);

@@ -63,6 +63,7 @@ fn exchange() -> (Exchange, mpsc::UnboundedSender<()>) {
     let exchange = Exchange {
         port: 4000,
         tls: None,
+        encryption: OracleEncryption::Accepted,
         breaks: requested,
     };
     (exchange, breaks)
@@ -250,5 +251,97 @@ mod tls {
                 ..
             })
         ));
+    }
+}
+
+mod encryption {
+    use super::*;
+    use crate::network_encryption::tests::Peer;
+
+    const FAST_LOGIN: usize = 41;
+
+    fn accept(security: [u8; 2]) -> Vec<u8> {
+        let mut body = vec![0; 37];
+        body[..2].copy_from_slice(&VERSION_319);
+        body[14..16].copy_from_slice(&security);
+        body[24..28].copy_from_slice(&8192_u32.to_be_bytes());
+        body[FAST_LOGIN - 8] = 0x12;
+        narrow(ACCEPT, 0, &body)
+    }
+
+    fn data(payload: &[u8]) -> Vec<u8> {
+        data_packet([0; 2], payload, Lengths::Wide).unwrap()
+    }
+
+    async fn next(reader: &mut PacketReader, stream: &mut DuplexStream) -> Packet {
+        reader.next(stream).await.unwrap().unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_client_sees_a_server_that_asked_for_nothing() {
+        let (mut client, relayed) = tokio::io::duplex(64 * 1024);
+        let (mut server, upstream) = tokio::io::duplex(64 * 1024);
+        let (mut exchange, _breaks) = exchange();
+        let transport = Prepared::new([upstream]);
+        let _running = tokio::spawn(async move { exchange.run(relayed, &transport).await.is_ok() });
+        let (mut to_client, mut to_server) = (PacketReader::new(), PacketReader::new());
+
+        let mut connect = vec![0; 66];
+        connect[24..26].copy_from_slice(&[0x84, 0x84]);
+        client.write_all(&narrow(CONNECT, 0, &connect)).await.unwrap();
+        let connect = next(&mut to_server, &mut server).await;
+        assert_eq!(connect.bytes()[32..34], [0x81, 0x81]);
+
+        server.write_all(&accept([0x11, 0])).await.unwrap();
+        to_server.set_lengths(Lengths::Wide);
+        next(&mut to_server, &mut server).await;
+        let peer = Peer::new();
+        for piece in peer.answer().chunks(200) {
+            server.write_all(&data(piece)).await.unwrap();
+        }
+        let key = next(&mut to_server, &mut server).await;
+        let (mut seal, mut unseal) = peer.take_key(key.data().unwrap().1);
+
+        let accepted = next(&mut to_client, &mut client).await;
+        assert_eq!((accepted.bytes()[22], accepted.bytes()[FAST_LOGIN]), (0x01, 0x02));
+        to_client.set_lengths(Lengths::Wide);
+
+        client.write_all(&data(b"a statement")).await.unwrap();
+        let sent = next(&mut to_server, &mut server).await;
+        assert_eq!(unseal.unseal(sent.data().unwrap().1).unwrap(), b"a statement");
+        server.write_all(&data(&seal.seal(b"a row").unwrap())).await.unwrap();
+        let read = next(&mut to_client, &mut client).await;
+        assert_eq!(read.bytes(), data(b"a row"));
+
+        // A full packet no longer fits once it is sealed.
+        client.write_all(&data(&[5; 8182])).await.unwrap();
+        let mut whole = Vec::new();
+        while whole.len() < 8182 {
+            let piece = next(&mut to_server, &mut server).await;
+            assert!(piece.bytes().len() <= 8192);
+            whole.extend(unseal.unseal(piece.data().unwrap().1).unwrap());
+        }
+        assert_eq!(whole, [5; 8182]);
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_requires_it_stops_at_a_server_without_it() {
+        for security in [[0, 0], [0x04, 0], [0x01, 0x08], [0x05, 0]] {
+            let (mut client, relayed) = tokio::io::duplex(1024);
+            let (mut server, upstream) = tokio::io::duplex(1024);
+            let (mut exchange, _breaks) = exchange();
+            exchange.encryption = OracleEncryption::Required;
+            server.write_all(&accept(security)).await.unwrap();
+
+            let outcome = exchange.run(relayed, &Prepared::new([upstream])).await;
+
+            assert!(matches!(
+                outcome,
+                Err(DriverError::Config(ConfigError::OracleNetworkEncryption))
+            ));
+            let mut sent = Vec::new();
+            client.read_to_end(&mut sent).await.unwrap();
+            assert!(sent.is_empty(), "the client was let in");
+        }
     }
 }
