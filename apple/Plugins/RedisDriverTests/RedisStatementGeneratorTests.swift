@@ -1296,7 +1296,7 @@ struct RedisStatementGeneratorRefusalTests {
     }
 }
 
-// The app sends a new row with its Length left to a default, which is all the driver learns of where the row came from.
+// The app sends a new row with its Length left to a default, and a copied one with the row it was filled from.
 struct RedisCopiedRowInsertTests {
     private static let columns = RedisPluginDriver.keyBrowseColumns
 
@@ -1317,8 +1317,10 @@ struct RedisCopiedRowInsertTests {
         ))
     }
 
-    private func insert(type: String, value: PluginCellValue, defaults: Set<Int> = [3]) throws -> [String] {
-        var change = PluginRowChange(rowIndex: 0, type: .insert, cellChanges: [], originalRow: nil)
+    private func insert(
+        type: String, value: PluginCellValue, defaults: Set<Int> = [3], copiedFrom source: [PluginCellValue]? = nil
+    ) throws -> [String] {
+        var change = PluginRowChange(rowIndex: 0, type: .insert, cellChanges: [], originalRow: source)
         change.defaultColumns = defaults
         return try driver.generateRowWrites(
             table: "", schema: nil, columns: Self.columns, primaryKeyColumns: ["Key"], changes: [change],
@@ -1327,8 +1329,14 @@ struct RedisCopiedRowInsertTests {
         )?.map(\.statement) ?? []
     }
 
-    // Browses one key, then has a driver connected later add a row holding the type and value the browse showed.
-    private func duplicate(type: String, length: RedisReply, preview: RedisReply) async throws -> [String] {
+    // Browses one key, then has a driver connected later add a copy of the row, its type and value edited or as shown.
+    private func duplicate(
+        type: String,
+        length: RedisReply,
+        preview: RedisReply,
+        editedType: String? = nil,
+        editedValue: PluginCellValue? = nil
+    ) async throws -> [String] {
         let channel = StubRedisChannel([
             .array([.string("0"), .array([.string("k")])]), .status(type), .integer(-1), length, preview,
         ])
@@ -1336,7 +1344,9 @@ struct RedisCopiedRowInsertTests {
             try RedisCommandParser.parse("KEYBROWSE LIMIT 100 OFFSET 0"), connection: channel, startTime: Date()
         )
         let row = try #require(result.rows.first)
-        return try insert(type: try #require(row[1].asText), value: row[4])
+        return try insert(
+            type: try editedType ?? #require(row[1].asText), value: editedValue ?? row[4], copiedFrom: row
+        )
     }
 
     private static func scan(_ entries: [RedisReply]) -> RedisReply {
@@ -1364,6 +1374,89 @@ struct RedisCopiedRowInsertTests {
                 try await duplicate(type: "string", length: .integer(Int64(limit + 10)), preview: preview)
             }
         }
+    }
+
+    @Test("Editing the copy of a hash shown in part does not save the shown fields")
+    func editedPartialHashRefused() async {
+        let entries = (0..<100).flatMap { [RedisReply.string("f\($0)"), .string("v\($0)")] }
+        await #expect(throws: Self.partRefusal) {
+            try await duplicate(
+                type: "hash", length: .integer(250), preview: Self.scan(entries), editedValue: #"{"f0":"edited"}"#
+            )
+        }
+    }
+
+    @Test("Editing the copy of a string over 64 KB does not save its start")
+    func editedShortenedStringRefused() async {
+        let limit = RedisStringPreview.byteLimit
+        await #expect(throws: Self.partRefusal) {
+            try await duplicate(
+                type: "string", length: .integer(Int64(limit + 10)),
+                preview: .string(String(repeating: "e", count: limit)), editedValue: "edited..."
+            )
+        }
+    }
+
+    @Test("Editing the copy of a set with a binary entry does not save the entry's Base64")
+    func editedBinarySetRefused() async {
+        await #expect(throws: Self.binaryRefusal) {
+            try await duplicate(
+                type: "set", length: .integer(2), preview: Self.scan([.data(Data([0xFE])), .string("a")]),
+                editedValue: #"["/g==","b"]"#
+            )
+        }
+    }
+
+    @Test("Changing the type of the copy does not save a value shown in part")
+    func retypedPartialCopyRefused() async {
+        await #expect(throws: Self.partRefusal) {
+            try await duplicate(
+                type: "list", length: .integer(250), preview: .array([.string("r1"), .string("r2")]), editedType: "set"
+            )
+        }
+    }
+
+    @Test("A copy is judged by its own row's length when another key shows the same text whole")
+    func sameTextShownWholeElsewhere() async throws {
+        let text: PluginCellValue = #"["s1","s2"]"#
+        #expect(try await duplicate(
+            type: "list", length: .integer(2), preview: .array([.string("s1"), .string("s2")])
+        ).count == 3)
+        #expect(throws: Self.partRefusal) {
+            try insert(type: "list", value: text, copiedFrom: ["k", "list", "-1", "250", text])
+        }
+    }
+
+    @Test("An edit to a pasted row that lacks its length is judged by the value it was pasted with")
+    func editedPasteRefused() async throws {
+        let preview = RedisReply.array([.string("p1"), .string("p2")])
+        await #expect(throws: Self.partRefusal) {
+            try await duplicate(type: "list", length: .integer(250), preview: preview)
+        }
+        let pasted: [PluginCellValue] = ["k", "list", "-1", "DEFAULT", #"["p1","p2"]"#]
+        #expect(throws: Self.partRefusal) {
+            try insert(type: "list", value: #"["p1","edited"]"#, copiedFrom: pasted)
+        }
+    }
+
+    @Test("A long string pasted whole with its length is added")
+    func wholeLongStringPasted() throws {
+        let long = String(repeating: "z", count: RedisStringPreview.byteLimit + 10)
+        let pasted: [PluginCellValue] = ["k", "string", "-1", .text(String(long.count)), .text(long)]
+        #expect(try insert(type: "string", value: .text(long), copiedFrom: pasted) == ["MUSTAPPLY SET copy \(long) NX"])
+    }
+
+    @Test("The copy of a key shown whole is saved with its edit")
+    func editedWholeCopyWritten() async throws {
+        let list = try await duplicate(
+            type: "list", length: .integer(2), preview: .array([.string("w1"), .string("w2")]),
+            editedValue: #"["w1","edited"]"#
+        )
+        #expect(list.first?.hasSuffix(" w1 edited") == true)
+        let string = try await duplicate(
+            type: "string", length: .integer(5), preview: .string("whole"), editedValue: "edited"
+        )
+        #expect(string == ["MUSTAPPLY SET copy edited NX"])
     }
 
     @Test("A string shown whole is copied")

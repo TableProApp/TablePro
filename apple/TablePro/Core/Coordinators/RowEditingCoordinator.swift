@@ -531,7 +531,7 @@ final class RowEditingCoordinator: ObservableObject {
             return [rowID]
         case .batchRowDeletion(let rows, _):
             return rows.map { $0.rowID }
-        case .batchRowInsertion(let rows, _, _, _):
+        case .batchRowInsertion(let rows, _, _, _, _):
             return rows.map { $0.rowID }
         }
     }

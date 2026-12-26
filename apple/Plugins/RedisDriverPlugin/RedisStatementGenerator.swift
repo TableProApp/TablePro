@@ -160,7 +160,9 @@ struct RedisStatementGenerator {
         guard typeName.isEmpty || Self.insertableTypes.contains(typeName) else {
             throw Self.notAddable(typeName, rowIndex: change.rowIndex)
         }
-        if let valueCell, let loss = shownLoss(valueCell, typeName) {
+        // What the row was copied from decides, whatever its cells hold now. A value typed or pasted into one cell has no
+        // row behind it, so its own text is looked up too.
+        if let loss = copiedLoss(of: change) ?? valueCell.flatMap({ shownLoss($0, typeName) }) {
             throw PluginRowWriteRefusal(rowIndex: change.rowIndex, reason: loss.refusalReason)
         }
 
@@ -196,6 +198,27 @@ struct RedisStatementGenerator {
         commands.append(RedisConditionalWrite.statement("RENAMENX \(quotedStaging) \(RedisArgumentCodec.quote(k))"))
         commands.append("DEL \(quotedStaging)")
         return commands
+    }
+
+    // A row pasted as text can lack its length, so what a browse remembers of the value answers for it.
+    private func copiedLoss(of change: PluginRowChange) -> RedisShownLoss? {
+        guard let source = change.originalRow,
+              let valueColumnIndex, valueColumnIndex < source.count,
+              let typeColumnIndex, typeColumnIndex < source.count else { return nil }
+        let value = source[valueColumnIndex]
+        let typeName = source[typeColumnIndex].asText?.lowercased() ?? ""
+        if let loss = shownLoss(value, typeName) { return loss }
+        guard let lengthColumnIndex, lengthColumnIndex < source.count,
+              let length = source[lengthColumnIndex].asText.flatMap({ Int($0) }) else { return nil }
+        if typeName == RedisKeyKind.string.rawValue {
+            // A row pasted from an export holds the whole of a long string, which is more than a browse ever shows.
+            let mostShown = RedisStringPreview.byteLimit + RedisStringPreview.marker.utf8.count
+            return isShownInPart(change) && Self.byteCount(of: value) <= mostShown ? .part : nil
+        }
+        guard let text = value.asText,
+              let shown = try? JSONSerialization.jsonObject(with: Data(text.utf8)),
+              let shownCount = (shown as? [Any])?.count ?? (shown as? NSDictionary)?.count else { return nil }
+        return length > shownCount ? .part : nil
     }
 
     private static let collectionTypes: Set<String> = ["hash", "list", "set", "zset"]
@@ -372,13 +395,16 @@ struct RedisStatementGenerator {
             return false
         }
         let length = originalRow[lengthIndex].asText.flatMap { Int($0) }
-        let shownByteCount: Int
-        switch valueColumnIndex.flatMap({ $0 < originalRow.count ? originalRow[$0] : nil }) {
-        case .text(let text)?: shownByteCount = text.utf8.count
-        case .bytes(let bytes)?: shownByteCount = bytes.count
-        case .null?, nil: shownByteCount = 0
+        let shown = valueColumnIndex.flatMap { $0 < originalRow.count ? originalRow[$0] : nil }
+        return RedisStringPreview.isShortened(length: length, shownByteCount: shown.map(Self.byteCount(of:)) ?? 0)
+    }
+
+    private static func byteCount(of cell: PluginCellValue) -> Int {
+        switch cell {
+        case .text(let text): return text.utf8.count
+        case .bytes(let bytes): return bytes.count
+        case .null: return 0
         }
-        return RedisStringPreview.isShortened(length: length, shownByteCount: shownByteCount)
     }
 
     private func originalTTL(of change: PluginRowChange) -> Int? {

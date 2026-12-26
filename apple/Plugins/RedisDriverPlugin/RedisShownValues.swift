@@ -60,9 +60,9 @@ enum RedisShownLoss: Sendable, Equatable {
     }
 }
 
-// A duplicated row reaches the driver as its cells alone, with nothing of the key it was copied from, so the values a
-// browse showed with a loss are remembered here by hash. A staged copy outlives a reconnect, which makes a new driver,
-// so every driver shares one store.
+// A copied row reaches the driver with the row it was filled from, but its cells don't say that an entry was shown as
+// Base64, and a row pasted as text can lack its length, so the values a browse showed with a loss are remembered here by
+// hash. A staged copy outlives a reconnect, which makes a new driver, so every driver shares one store.
 final class RedisShownValues: @unchecked Sendable {
     static let shared = RedisShownValues()
 
