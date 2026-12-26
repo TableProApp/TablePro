@@ -7,6 +7,7 @@ use sqlcipher_sys as _;
 
 mod attach_guard;
 mod autocommit;
+mod backup;
 mod capabilities;
 mod catalog;
 mod cipher;

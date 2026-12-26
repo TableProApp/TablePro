@@ -444,6 +444,7 @@ crates/app/src/ui/error_text/tls.rs
 crates/app/src/ui/error_text/tls_remedy.rs
 crates/app/src/ui/error_text/transfer.rs
 crates/app/src/ui/error_text/unsupported.rs
+crates/app/src/ui/export/backup_job.rs
 crates/app/src/ui/export/dialog.rs
 crates/app/src/ui/export/document_sink.rs
 crates/app/src/ui/export/dump_job.rs

@@ -73,6 +73,7 @@ impl FakeDriver {
         mime_types: &["application/vnd.sqlite3"],
         empty_file_is_database: true,
         opens_encrypted_files: false,
+        backs_up_to_file: false,
     };
 
     pub const FILE_CAPABILITIES: DriverCapabilities = DriverCapabilities {
@@ -100,6 +101,7 @@ impl FakeDriver {
             mime_types: &[],
             empty_file_is_database: false,
             opens_encrypted_files: false,
+            backs_up_to_file: false,
         }),
         ..Self::FILE_CAPABILITIES
     };

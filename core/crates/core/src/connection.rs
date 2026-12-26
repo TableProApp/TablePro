@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -146,6 +147,18 @@ pub trait Connection: Send + Sync {
     async fn read_dump_catalog(&self, _scope: &DumpScope, _options: CallOptions) -> Result<DumpCatalog, DriverError> {
         Err(DriverError::Unsupported {
             feature: UnsupportedFeature::SqlDump,
+        })
+    }
+
+    /// Copy the whole database, as it is at one moment, into the file at
+    /// `destination`, which is replaced once the copy is complete and
+    /// untouched otherwise. An encrypted database stays encrypted with the
+    /// same key. A destination this app has open, the database itself
+    /// included, is `FileIo` with `ErrorKind::ResourceBusy`. Offered where
+    /// `FileFormat::backs_up_to_file` is set.
+    async fn backup_to_file(&self, _destination: &Path, _options: CallOptions) -> Result<(), DriverError> {
+        Err(DriverError::Unsupported {
+            feature: UnsupportedFeature::FileBackup,
         })
     }
 
