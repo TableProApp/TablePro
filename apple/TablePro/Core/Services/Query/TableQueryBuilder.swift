@@ -124,6 +124,15 @@ struct TableQueryBuilder {
         dialect != nil
     }
 
+    // The order a page is read in: the sort as chosen, then the primary key. A driver that writes pages in a language
+    // of its own breaks ties itself, where its engine can.
+    func pageOrder(_ sortState: SortState?, primaryKeys: [String], columns: [String]) -> SortState? {
+        guard writesSQL,
+              PluginMetadataRegistry.shared.snapshot(for: databaseType)?.capabilities.sortsTiesByPrimaryKey ?? true
+        else { return sortState }
+        return SortColumnResolver.breakingTies(in: sortState, byKey: primaryKeys, displayColumns: columns)
+    }
+
     // Seeks past the edge row's key, so page 5,000 costs what page 1 does. The key goes as bound values: the page can
     // run on another pooled connection, which may read a quote or backslash another way. Nil where a plugin writes its
     // own pages, a filter cannot be written, or a key value has no exact form: those pages read at their offset.

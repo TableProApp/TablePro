@@ -12,6 +12,19 @@ struct Neo4jCypherTests {
         #expect(Neo4jCypher.literal(#"it's \ ok"#) == #"'it\'s \\ ok'"#)
     }
 
+    @Test("A sort breaks ties by the entity's id, unless the sort names it")
+    func sortBreaksTiesById() throws {
+        func order(_ sort: [(column: String, ascending: Bool)], usesElementId: Bool = true) throws -> String? {
+            try Neo4jCypher.browseQuery(
+                kind: .node, name: "Person", sort: sort, limit: 10, offset: 20, usesElementId: usesElementId
+            ).split(separator: "\n").first { $0.hasPrefix("ORDER BY") }.map(String.init)
+        }
+        #expect(try order([("status", false)]) == "ORDER BY n.`status` DESC, elementId(n) DESC")
+        #expect(try order([("status", true)], usesElementId: false) == "ORDER BY n.`status` ASC, id(n) ASC")
+        #expect(try order([("<id>", true), ("status", false)]) == "ORDER BY elementId(n) ASC, n.`status` DESC")
+        #expect(try order([]) == nil)
+    }
+
     @Test("A label browse pages, sorts and carries the marker the driver reads back")
     func labelBrowse() throws {
         let query = try Neo4jCypher.browseQuery(

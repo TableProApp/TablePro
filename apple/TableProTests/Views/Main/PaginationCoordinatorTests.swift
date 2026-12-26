@@ -234,6 +234,31 @@ struct PaginationCoordinatorTests {
         #expect(try await pageRead(page).sql.contains("`id` > ?"))
     }
 
+    // Rows with one name come back in any order, so without the key each page repeats some and skips others.
+    @Test("Every page of a sort on another column breaks its ties by the key, which the header does not show")
+    func sortedPagesBreakTiesByTheKey() async throws {
+        let page = makeKeyedPage(page: 3)
+        let byName = SortState(columns: [SortColumn(columnIndex: 1, direction: .descending, columnName: "name")], source: .user)
+        page.coordinator.handleSortStateChanged(byName)
+        #expect(try await pageRead(page) == SentRead(
+            sql: "SELECT * FROM `users` ORDER BY `name` DESC, `id` DESC LIMIT 10 OFFSET 0", parameters: nil
+        ))
+        page.coordinator.goToNextPage()
+        #expect(try await pageRead(page, after: 1) == SentRead(
+            sql: "SELECT * FROM `users` ORDER BY `name` DESC, `id` DESC LIMIT 10 OFFSET 10", parameters: nil
+        ))
+        #expect(page.tabManager.tabs.first { $0.id == page.tabId }?.sortState == byName)
+    }
+
+    @Test("A key read before the table's definition changed no longer breaks ties")
+    func changedDefinitionDropsTheLoadedKey() throws {
+        let page = makeKeyedPage(page: 1)
+        let tab = try #require(page.tabManager.tabs.first { $0.id == page.tabId })
+        #expect(page.coordinator.tableQueryColumns(for: tab).primaryKeys == ["id"])
+        page.coordinator.tabSessionRegistry.recordChange(.init(extent: .definition, at: .now), for: page.tabId)
+        #expect(page.coordinator.tableQueryColumns(for: tab).primaryKeys.isEmpty)
+    }
+
     @Test("Previous page reads backward from the first row")
     func previousPageReadsBackward() async throws {
         let page = makeKeyedPage(page: 4)

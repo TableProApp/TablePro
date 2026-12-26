@@ -82,4 +82,25 @@ enum SortColumnResolver {
             return (index, sortColumn.direction == .ascending)
         }
     }
+
+    // Rows that tie on the sorted columns come back in any order, so each page could repeat some and skip others. The
+    // key after them makes the order total. It takes the last column's direction, which lets an engine whose indexes
+    // carry the key, as InnoDB's do, read the page off the index both ways. SQL Server refuses a column named twice, so
+    // a sort on part of the key stays the only one, under the key's own name in case it was renamed since.
+    static func breakingTies(in sortState: SortState?, byKey key: [String], displayColumns: [String]) -> SortState? {
+        guard var ordered = sortState, let last = ordered.columns.last else { return sortState }
+        for name in key {
+            let sorted = ordered.columns.firstIndex {
+                clauseColumnName(for: $0, displayColumns: displayColumns)?.unicodeScalars.elementsEqual(name.unicodeScalars) ?? false
+            }
+            if let sorted {
+                ordered.columns[sorted].columnName = name
+            } else {
+                ordered.columns.append(SortColumn(
+                    columnIndex: displayColumns.firstIndex(of: name) ?? -1, direction: last.direction, columnName: name
+                ))
+            }
+        }
+        return ordered
+    }
 }

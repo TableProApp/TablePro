@@ -97,7 +97,7 @@ final class FilterCoordinator: ObservableObject {
                 schemaName: tab.tableContext.schemaName,
                 filters: applied.filters,
                 logicMode: applied.logicMode,
-                sortState: querySortState(for: tab),
+                sortState: pageSortState(for: tab, columns: columns),
                 columns: columns.columns,
                 columnTypes: columns.columnTypes,
                 selectColumns: columns.selectColumns,
@@ -117,7 +117,7 @@ final class FilterCoordinator: ObservableObject {
             query = parent.queryBuilder.buildBaseQuery(
                 tableName: tableName,
                 schemaName: tab.tableContext.schemaName,
-                sortState: querySortState(for: tab),
+                sortState: pageSortState(for: tab, columns: columns),
                 columns: columns.columns,
                 selectColumns: columns.selectColumns,
                 unloadedValues: columns.unloadedValues,
@@ -305,8 +305,9 @@ final class FilterCoordinator: ObservableObject {
     // The statement the tab's pending seek reads its page with. Nil keeps the offset: the tab's own statement was
     // built on other columns than these, or the key or a filter has no form a seek can send.
     func keyedPageStatement(for tab: QueryTab) -> KeyedPageStatement? {
-        guard let tableName = tab.tableContext.tableName, let sortState = querySortState(for: tab) else { return nil }
+        guard let tableName = tab.tableContext.tableName else { return nil }
         let built = parent.tableQueryColumns(for: tab)
+        guard let sortState = pageSortState(for: tab, columns: built) else { return nil }
         let page = tableQuery(
             for: tab, tableName: tableName, limit: tab.pagination.pageSize,
             offset: tab.pagination.currentOffset, columns: built, browse: tab.id
@@ -371,6 +372,7 @@ final class FilterCoordinator: ObservableObject {
     ) -> (query: String, isRefused: Bool) {
         let applied = tab.filterState.applied
         let (columns, columnTypes) = (built.columns, built.columnTypes)
+        let sortState = pageSortState(for: tab, columns: built)
 
         let filteredQuery: String?
         if let search = activeBrowseSearch(for: tab.filterState) {
@@ -379,7 +381,7 @@ final class FilterCoordinator: ObservableObject {
                 schemaName: tab.tableContext.schemaName,
                 pattern: search.pattern,
                 typeScope: search.typeScope,
-                sortState: querySortState(for: tab),
+                sortState: sortState,
                 columns: columns,
                 selectColumns: built.selectColumns,
                 unloadedValues: built.unloadedValues,
@@ -392,7 +394,7 @@ final class FilterCoordinator: ObservableObject {
                 schemaName: tab.tableContext.schemaName,
                 filters: applied.filters,
                 logicMode: parent.supportsMatchAnyFilters ? applied.logicMode : .and,
-                sortState: querySortState(for: tab),
+                sortState: sortState,
                 columns: columns,
                 columnTypes: columnTypes,
                 selectColumns: built.selectColumns,
@@ -407,7 +409,7 @@ final class FilterCoordinator: ObservableObject {
         let query = filteredQuery ?? parent.queryBuilder.buildBaseQuery(
             tableName: tableName,
             schemaName: tab.tableContext.schemaName,
-            sortState: querySortState(for: tab),
+            sortState: sortState,
             columns: columns,
             selectColumns: built.selectColumns,
             unloadedValues: built.unloadedValues,
@@ -440,6 +442,10 @@ final class FilterCoordinator: ObservableObject {
     // An engine that cannot order a table by a column gets no sort, so a stale one cannot fail every load.
     private func querySortState(for tab: QueryTab) -> SortState? {
         parent.supportsColumnSort ? tab.sortState : nil
+    }
+
+    private func pageSortState(for tab: QueryTab, columns: TableQueryColumns) -> SortState? {
+        parent.queryBuilder.pageOrder(querySortState(for: tab), primaryKeys: columns.primaryKeys, columns: columns.columns)
     }
 
     // Only a mode restored from before the engine dropped Match any can hold one; the rows, the count and

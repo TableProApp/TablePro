@@ -20,6 +20,7 @@ struct TableQueryColumns {
     let columnTypes: [ColumnType]
     let selectColumns: [String]?
     let unloadedValues: UnloadedValuePlan?
+    let primaryKeys: [String]
 }
 
 extension MainContentCoordinator {
@@ -53,8 +54,15 @@ extension MainContentCoordinator {
             columns: columns,
             columnTypes: columnTypes,
             selectColumns: selectColumns(for: tab),
-            unloadedValues: unloadedValuePlan(for: tab)
+            unloadedValues: unloadedValuePlan(for: tab),
+            primaryKeys: tableSchemaColumns(for: tab)?.primaryKeys ?? loadedPrimaryKeys(for: tab)
         )
+    }
+
+    // The key the loaded rows came with, for a table whose columns are not read yet. A definition change can have
+    // dropped it.
+    private func loadedPrimaryKeys(for tab: QueryTab) -> [String] {
+        tabSessionRegistry.needsDefinition(tab.id) ? [] : tab.tableContext.primaryKeyColumns
     }
 
     // As a first page builds it from this list alone, before any rows arrive to type its filters.
@@ -67,7 +75,8 @@ extension MainContentCoordinator {
             columns: columns,
             columnTypes: columnTypes,
             selectColumns: selectColumns(for: tab, schema: schema),
-            unloadedValues: unloadedValuePlan(for: tab, schema: schema)
+            unloadedValues: unloadedValuePlan(for: tab, schema: schema),
+            primaryKeys: schema.primaryKeys
         )
     }
 

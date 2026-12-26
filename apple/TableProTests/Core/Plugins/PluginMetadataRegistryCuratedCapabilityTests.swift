@@ -549,6 +549,17 @@ struct PluginMetadataRegistryCuratedCapabilityTests {
         }
     }
 
+    @Test("Only the engines whose driver settles ties itself keep the key out of a sort")
+    func sortsTiesByPrimaryKeyPerEngine() {
+        let registry = PluginMetadataRegistry.shared
+        for typeId in ["DynamoDB", "SurrealDB"] {
+            #expect(registry.snapshot(forRegisteredTypeId: typeId)?.capabilities.sortsTiesByPrimaryKey == false, "\(typeId)")
+        }
+        for typeId in ["MySQL", "PostgreSQL", "SQLite", "SQL Server", "Oracle", "BigQuery", "ClickHouse"] {
+            #expect(registry.snapshot(forRegisteredTypeId: typeId)?.capabilities.sortsTiesByPrimaryKey == true, "\(typeId)")
+        }
+    }
+
     @Test("MySQL, PostgreSQL and SQLite keep seeking keyed pages when their plugins register")
     func seeksKeyedPagesSurvivesRegistration() {
         let registry = PluginMetadataRegistry.shared

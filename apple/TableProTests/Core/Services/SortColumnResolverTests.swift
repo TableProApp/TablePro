@@ -161,4 +161,43 @@ struct SortColumnResolverTests {
         ])
         #expect(SortColumnResolver.columnNames(for: state, displayColumns: displayColumns) == ["createdAt"])
     }
+
+    // MARK: - Breaking ties
+
+    private func tieBroken(_ columns: [SortColumn], key: [String], displayColumns: [String]? = nil) -> [String] {
+        let ordered = SortColumnResolver.breakingTies(
+            in: SortState(columns: columns, source: .user), byKey: key, displayColumns: displayColumns ?? self.displayColumns
+        )
+        return (ordered?.columns ?? []).map { "\($0.columnName ?? "#\($0.columnIndex)") \($0.direction)" }
+    }
+
+    @Test("The key follows the sort, in the direction of its last column")
+    func keyFollowsTheSort() {
+        let name = SortColumn(columnIndex: 1, direction: .ascending, columnName: "name")
+        let created = SortColumn(columnIndex: 3, direction: .descending, columnName: "createdAt")
+        #expect(tieBroken([name], key: ["_id"]) == ["name ascending", "_id ascending"])
+        #expect(tieBroken([name, created], key: ["_id"]) == ["name ascending", "createdAt descending", "_id descending"])
+    }
+
+    @Test("Only the parts of the key the sort lacks are added, found by name or by position")
+    func sortedKeyPartsAreNotRepeated() {
+        let byName = SortColumn(columnIndex: 9, direction: .descending, columnName: "_id")
+        #expect(tieBroken([byName], key: ["_id"]) == ["_id descending"])
+        #expect(tieBroken([byName], key: ["_id", "email"]) == ["_id descending", "email descending"])
+        #expect(tieBroken([SortColumn(columnIndex: 0, direction: .ascending)], key: ["_id"]) == ["_id ascending"])
+    }
+
+    // SQL Server refuses an ORDER BY that names a column twice.
+    @Test("A sort stamped with the key's old name counts as the key, and takes its new name")
+    func renamedKeyIsNotRepeated() {
+        let stale = SortColumn(columnIndex: 0, direction: .ascending, columnName: "old_id")
+        #expect(tieBroken([stale], key: ["_id"]) == ["_id ascending"])
+    }
+
+    @Test("With no sort, or no key, nothing is added")
+    func nothingToBreak() {
+        #expect(SortColumnResolver.breakingTies(in: nil, byKey: ["_id"], displayColumns: displayColumns) == nil)
+        #expect(tieBroken([], key: ["_id"]).isEmpty)
+        #expect(tieBroken([SortColumn(columnIndex: 1, direction: .ascending, columnName: "name")], key: []) == ["name ascending"])
+    }
 }

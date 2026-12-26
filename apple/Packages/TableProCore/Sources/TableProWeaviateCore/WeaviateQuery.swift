@@ -56,9 +56,14 @@ public struct WeaviateParsedSearch: Sendable, Equatable {
 
     /// `GET /v1/objects` sorts, but only on a property: the grid's `vector` column is not one, and
     /// Weaviate answers `no such prop with name 'vector'`. Everything else goes through GraphQL,
-    /// whose `sort` argument takes the object id as well.
+    /// whose `sort` argument takes the object id as well. The id goes last: objects that tie on the
+    /// sort come back in any order, so pages would repeat some and skip others.
     public var sortableSorts: [WeaviateSortSpec] {
-        sorts.filter { $0.column != WeaviateSchema.vectorColumn }
+        let sortable = sorts.filter { $0.column != WeaviateSchema.vectorColumn }
+        guard let last = sortable.last,
+              !sortable.contains(where: { $0.column == WeaviateSchema.uuidColumn })
+        else { return sortable }
+        return sortable + [WeaviateSortSpec(column: WeaviateSchema.uuidColumn, ascending: last.ascending)]
     }
 
     public var usesGraphQL: Bool {
