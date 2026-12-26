@@ -70,6 +70,21 @@ impl OracleConnection {
         self.endpoint.liveness()
     }
 
+    #[cfg(feature = "debugger")]
+    pub(crate) fn endpoint(&self) -> &Arc<OracleEndpoint> {
+        &self.endpoint
+    }
+
+    #[cfg(feature = "debugger")]
+    pub(crate) fn server(&self) -> &Server {
+        &self.server
+    }
+
+    #[cfg(feature = "debugger")]
+    pub(crate) fn is_read_only(&self) -> bool {
+        self.settings.read_only
+    }
+
     fn ensure_open(&self) -> Result<(), DriverError> {
         if self.closed.load(Ordering::SeqCst) {
             return Err(DriverError::ConnectionLost {
@@ -80,7 +95,7 @@ impl OracleConnection {
     }
 
     // Oracle has no statement timeout of its own, so the workspace's is the call's deadline when it is nearer.
-    async fn read<T, W>(&self, options: CallOptions, work: W) -> Result<T, DriverError>
+    pub(crate) async fn read<T, W>(&self, options: CallOptions, work: W) -> Result<T, DriverError>
     where
         T: Send + 'static,
         W: FnOnce(&Session<'_>, &Server) -> Result<T, DriverError> + Send + 'static,
@@ -169,6 +184,11 @@ fn bounded(options: &CallOptions, limit: Duration) -> CallOptions {
 
 #[async_trait]
 impl Connection for OracleConnection {
+    #[cfg(feature = "debugger")]
+    fn routine_debugger(&self) -> Option<&dyn tablepro_core::debug::RoutineDebugger> {
+        Some(self)
+    }
+
     fn server_info(&self) -> &ServerInfo {
         &self.server.info
     }
