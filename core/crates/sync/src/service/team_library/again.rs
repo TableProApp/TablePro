@@ -197,7 +197,9 @@ impl ServiceSync {
                     ChangeOutcome::Rejected {
                         code: RejectedCode::RotationDue,
                     } => publish.problem = Some(ROTATION_DUE.to_owned()),
-                    ChangeOutcome::Rejected { code } => publish.problem = Some(code.as_str().to_owned()),
+                    ChangeOutcome::Rejected { code } => {
+                        publish.problem = Some(SyncError::Rejected { code }.code().to_owned());
+                    }
                     _ => {}
                 }
             }

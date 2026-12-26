@@ -26,7 +26,7 @@ use crate::api::team_encryption::{
     TeamItemDecision, TeamNamedItem, TeamPersonAtRisk, TeamRiskReason, TeamUndecidedReason,
 };
 use crate::api::team_library::{TeamItemRef, TeamLibraryError, UnsentState};
-use crate::api::transport::{LibraryPerson, LibrarySeal, TransportError};
+use crate::api::transport::{LibraryPerson, LibrarySeal, RejectedCode, TransportError};
 
 fn count(items: usize) -> u32 {
     u32::try_from(items).unwrap_or(u32::MAX)
@@ -209,7 +209,10 @@ impl ServiceSync {
             }
         }
         let state = state.unwrap_or(TeamEncryption::Unavailable);
-        if !self.team_pulled(scope).await? || !self.own_blockers(&body, scope, state).await?.is_empty() {
+        if !self.team_pulled(scope).await? {
+            return Err(SyncError::TeamNotRead { what: "library" });
+        }
+        if !self.own_blockers(&body, scope, state).await?.is_empty() {
             return Err(TeamLibraryError::NotReady.into());
         }
         drop(self.policy_read().await?);
@@ -245,19 +248,13 @@ impl ServiceSync {
     // once the server took the start: a lost answer leaves it as it was, and the marker it then pulls pins it.
     async fn start(&self, team: TeamId, acknowledged: Vec<AccountId>) -> Result<LibrarySeal, SyncError> {
         let key = marker_key(team);
-        let kv = self
-            .keys
-            .team_writing_version(team)
-            .await
-            .map_err(|error| match error {
-                SyncError::Rejected { .. }
-                | SyncError::NotAllowed { .. }
-                | SyncError::Locked { .. }
-                | SyncError::Keys(_) => TeamLibraryError::NotReady.into(),
-                error => error,
-            })?;
+        let kv = match self.keys.team_writing_version(team).await {
+            Ok(kv) => kv,
+            Err(error) => return Err(self.key_refusal(team, error).await?),
+        };
         let floor = sealed::floor(begin(&self.state).await?.as_mut(), &key).await?;
-        let rv = next_rv(floor.as_ref().and_then(|floor| floor.copy.as_ref()), kv).ok_or(TeamLibraryError::NotReady)?;
+        let rv = next_rv(floor.as_ref().and_then(|floor| floor.copy.as_ref()), kv)
+            .ok_or(SyncError::TeamNotRead { what: "key version" })?;
         let body = RecordBody::Fields(marker_fields());
         let marker = self
             .keys
@@ -303,6 +300,18 @@ impl ServiceSync {
         txn.put(Row::SealedFloor(sent_floor(&key, held, &sent))).await?;
         txn.commit().await?;
         Ok(said)
+    }
+
+    // Why this account may not write the marker, in the words the team's edits wait under; anything else as it came.
+    async fn key_refusal(&self, team: TeamId, error: SyncError) -> Result<SyncError, SyncError> {
+        Ok(match error {
+            SyncError::Rejected {
+                code: RejectedCode::RotationDue,
+            } => TeamLibraryError::RotationDue.into(),
+            SyncError::NotAllowed { .. } if self.team_has_no_key(team).await? => TeamLibraryError::NoTeamKey.into(),
+            SyncError::NotAllowed { .. } => TeamLibraryError::NotConfirmed.into(),
+            error => error,
+        })
     }
 
     pub(super) async fn resume_conversion(&self, team: TeamId) -> Result<TeamConversion, SyncError> {

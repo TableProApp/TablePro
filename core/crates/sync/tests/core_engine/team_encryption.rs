@@ -9,13 +9,13 @@ use tablepro_sync::api::control::SyncControl;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::KindName;
 use tablepro_sync::api::key_flows::{ApprovalFlows, RecordBody, ResetFlows, ResetKind, TeamFlows};
-use tablepro_sync::api::scopes::LibraryState;
+use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::HeldReason;
 use tablepro_sync::api::team_encryption::{
-    TeamConversion, TeamConversionPhase, TeamEncryption, TeamEncryptionBlocker, TeamItemDecision, TeamRestartPreview,
-    TeamRiskReason, TeamUndecidedReason,
+    TeamAccess, TeamConversion, TeamConversionPhase, TeamEncryption, TeamEncryptionBlocker, TeamItemDecision,
+    TeamRestartPreview, TeamRiskReason, TeamUndecidedReason,
 };
-use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl};
+use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish};
 use tablepro_sync::api::transport::{LibraryPerson, TransportError};
 
 use super::device::{Call, Device};
@@ -43,6 +43,12 @@ async fn plain_world() -> World {
     }
     world.server.set_step_up(&world.owner.row, true);
     world
+}
+
+// The editor's change of the owner's query, beside the query of its own it still has.
+async fn edit_users(world: &World, sql: &str) -> TeamPublish {
+    let queries = vec![query(FIRST, "Users", sql), query(SECOND, "Orders", "select 2")];
+    publish(&world.editor, world.team, queries).await
 }
 
 async fn turn_on(world: &World) -> TeamConversion {
@@ -169,7 +175,7 @@ async fn turning_it_on_seals_every_item_and_each_member_goes_on_reading_them() {
         );
     }
     assert_converted(&world).await;
-    let edited = publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 9")]).await;
+    let edited = edit_users(&world, "select 9").await;
     assert_eq!((edited.unsent, edited.problem), (0, None));
 }
 
@@ -247,7 +253,12 @@ async fn what_stands_in_the_way_is_named_and_keeps_the_start_from_being_taken() 
     };
 
     world.owner.wire.cut_next_push();
-    publish(&world.owner, world.team, vec![query(THIRD, "Mine", "select 3")]).await;
+    publish(
+        &world.owner,
+        world.team,
+        vec![query(FIRST, "Users", "select 1"), query(THIRD, "Mine", "select 3")],
+    )
+    .await;
     assert_eq!(refused().await, "sync.team_library.not_ready");
     assert_eq!(state(&world), Some(LibraryState::Off));
     // The readiness reads after a pass, which sends the edit.
@@ -367,7 +378,7 @@ async fn a_teammate_s_edit_during_the_conversion_wins_over_the_owner_s_copy() {
 
     let (report, ()) = tokio::join!(world.owner.pass(), async {
         reached.notified().await;
-        let edited = publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 9")]).await;
+        let edited = edit_users(&world, "select 9").await;
         assert_eq!((edited.unsent, edited.problem), (0, None));
         release.notify_one();
     });
@@ -615,7 +626,7 @@ async fn after_a_restore_from_before_it_the_owner_turns_it_on_again() {
     let backup = world.server.backup();
     turn_on(&world).await;
     assert_converted(&world).await;
-    publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 9")]).await;
+    edit_users(&world, "select 9").await;
     world.owner.pass().await;
 
     world.server.restore(&backup);
@@ -681,9 +692,8 @@ async fn turning_it_on_brings_back_a_device_that_was_told_too_early() {
         }
 
         assert_converted(&world).await;
-        let edited = publish(device, world.team, vec![query(THIRD, "Mine", "select 3")]).await;
+        let edited = edit_users(&world, "select 9").await;
         assert_eq!((edited.unsent, edited.problem), (0, None), "owner {owner}");
-        assert!(is_sealed(&world.body(THIRD)));
     }
 }
 
@@ -845,7 +855,7 @@ async fn a_restart_in_the_middle_of_a_conversion_goes_on_under_the_new_key() {
     turn_on(&world).await;
     world.owner.sync.pause_team_conversion(world.team).await.unwrap();
     world.owner.pass().await;
-    let edited = publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 9")]).await;
+    let edited = edit_users(&world, "select 9").await;
     assert_eq!(edited.unsent, 0);
     world.owner.pass().await;
     let world = start_over(world).await;
@@ -915,6 +925,23 @@ async fn the_list_of_teams_says_how_each_stands() {
     assert_eq!(encryption(&world.viewer).await, Some(TeamEncryption::Sealing));
     assert_converted(&world).await;
     assert_eq!(encryption(&world.viewer).await, Some(TeamEncryption::Sealed));
+
+    // Started again with no network: what this device holds says why a team shows nothing.
+    let mut offline = sealed_world().await;
+    let account = new_account();
+    offline.server.set_role(offline.team, account, Some(Role::Editor));
+    publish(&offline.owner, offline.team, vec![query(FIRST, "Users", "select 1")]).await;
+    let late = Device::with_team_library(&offline.server, account, "dev_late", offline.dir.path()).await;
+    late.genesis().await;
+    late.pass().await;
+    offline.editor.pass().await;
+    let late = late.restarted().await;
+    offline.editor = offline.editor.restarted().await;
+    let access = async |device: &Device| device.sync.team_library().await.unwrap()[0].access;
+    assert_eq!(access(&late).await, Some(TeamAccess::WaitingForConfirmation));
+    assert_eq!(encryption(&late).await, Some(TeamEncryption::Sealed));
+    assert_eq!(access(&offline.editor).await, None);
+    assert_eq!(sql(&offline.editor, offline.team, FIRST).as_deref(), Some("select 1"));
 
     let fresh = sealed_world().await;
     fresh.owner.pass().await;

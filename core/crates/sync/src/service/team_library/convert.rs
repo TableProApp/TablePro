@@ -130,16 +130,19 @@ impl Job {
                 self.left = self.left.saturating_sub(1);
                 true
             }
-            ChangeOutcome::Rejected { code } if asks_again(code) => {
-                self.fail(code.as_str());
+            ChangeOutcome::Rejected {
+                code: RejectedCode::RotationDue,
+            } => {
+                self.fail(TeamLibraryError::RotationDue.code());
                 false
             }
-            ChangeOutcome::Rejected { code } if *code != RejectedCode::Role => {
+            ChangeOutcome::Rejected { code } if *code != RejectedCode::Role && !asks_again(code) => {
                 self.answers.remove(&item.digest);
                 self.refused
                     .insert(key.clone(), (item.digest.clone(), code.as_str().to_owned()));
                 true
             }
+            // The row, the team or its keys moved on, which the next pass reads first.
             _ => {
                 let goes_on = self.try_again(key);
                 if !goes_on {

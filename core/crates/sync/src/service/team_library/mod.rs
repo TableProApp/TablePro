@@ -40,7 +40,7 @@ use crate::api::ids::ScopeName;
 use crate::api::scopes::{Role, ScopePolicies, ScopesBody};
 use crate::api::state::{BaseRow, Row, RowRange, StateIdentity, Table};
 use crate::api::team_encryption::{
-    TeamConversion, TeamEncryptionReadiness, TeamItemDecision, TeamNamedItem, TeamRestartPreview,
+    TeamAccess, TeamConversion, TeamEncryptionReadiness, TeamItemDecision, TeamNamedItem, TeamRestartPreview,
 };
 use crate::api::team_library::{
     SignInGuard, TeamConnection, TeamFolder, TeamItem, TeamItemRef, TeamLibraryControl, TeamLibraryError,
@@ -466,6 +466,11 @@ impl TeamLibraryControl for ServiceSync {
             let encryption = self.team_encryption(body.as_ref(), scope).await?;
             let access = match &body {
                 Some(body) => Some(self.team_access(encryption, team, rotation_due(body, scope)).await?),
+                // What this device holds says why an encrypted team shows nothing. That it opens the team says nothing of a
+                // key change the server would tell of.
+                None if encryption.is_some() => {
+                    Some(self.team_access(encryption, team, false).await?).filter(|access| *access != TeamAccess::Ready)
+                }
                 None => None,
             };
             teams.push(TeamLibraryTeam {

@@ -209,7 +209,7 @@ pub struct TeamLibraryTeam {
     pub syncs_passwords: bool,
     // None before the first scopes body, but for a team this device knows as encrypted.
     pub encryption: Option<TeamEncryption>,
-    // None before the first scopes body, when nothing yet says whether the account still opens the team.
+    // None before the first scopes body, but for a team known as encrypted that this device cannot open.
     pub access: Option<TeamAccess>,
     // Rows a team key restart left that no key opens, for the owner to remove.
     pub unreadable_items: u32,
@@ -425,6 +425,8 @@ pub enum TeamLibraryError {
     // The server says the library is not encrypted, or nothing at all, and this device holds the team's marker.
     #[error("the server took the team's encryption back")]
     SealingUndone,
+    #[error("the team's key has to change first")]
+    RotationDue,
     // Something stands in the way of turning encryption on, or someone new would lose the library: read it again.
     #[error("the team is not ready to be encrypted")]
     NotReady,
@@ -455,6 +457,7 @@ impl TeamLibraryError {
             Self::NoTeamKey => "sync.team_library.no_team_key",
             Self::NotConfirmed => "sync.team_library.not_confirmed",
             Self::SealingUndone => "sync.team_library.sealing_undone",
+            Self::RotationDue => "sync.team_library.rotation_due",
             Self::NotReady => "sync.team_library.not_ready",
             Self::NotOwner => "sync.team_library.not_owner",
             Self::EncryptionUnavailable => "sync.team_library.encryption_unavailable",
