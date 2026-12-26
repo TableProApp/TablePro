@@ -44,7 +44,8 @@ internal struct TeamEncryptionStatus: Equatable, Sendable {
 
     // Nil until the core has read what the server says, so nothing claims either way.
     var state: TeamEncryptionState?
-    // Nil until then too, which never reads as ready: the last items stay on screen with no reason beside them.
+    // Nil until then too, but for a team this Mac knows it can't open. Nil never reads as ready: the last items stay on
+    // screen with no reason beside them.
     var access: TeamLibraryAccess?
     // Items under a key no one holds, left after a restart until the owner removes them.
     var unreadableItems = 0
