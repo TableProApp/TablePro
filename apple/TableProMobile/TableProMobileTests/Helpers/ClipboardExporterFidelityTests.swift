@@ -347,4 +347,20 @@ struct ClipboardExporterFidelityTests {
         #expect(insert(["1", "日本\\\n", nil], .mssql)
             == "INSERT INTO [t] ([id], [zip], [note]) VALUES (N'1', N'日本\\\\\n\n', NULL);")
     }
+
+    @Test("A SQL Server INSERT stores a sql_variant value as the type it holds, or as text when the type does not hold it")
+    func sqlVariantKeepsItsType() {
+        let rows: [[String?]] = [["1", "7", "a"], ["2", "x", nil]]
+        let types: [[Int: String]] = [[1: "int|0|0|4|"], [1: "int|0|0|4|", 2: "bit|0|0|1|"]]
+        func lines(_ type: DatabaseType) -> [String] {
+            ClipboardExporter.exportRows(
+                columns: columns, rows: rows, valueTypes: types, format: .sqlInsert, tableName: "t", databaseType: type,
+                driver: nil
+            ).components(separatedBy: "\n")
+        }
+        let mssql = lines(.mssql)
+        #expect(mssql.first?.hasSuffix("VALUES (N'1', CAST(CAST(N'7' AS INT) AS SQL_VARIANT), N'a');") == true)
+        #expect(mssql.last?.hasSuffix("VALUES (N'2', N'x', NULL);") == true)
+        #expect(lines(.postgresql).first?.hasSuffix("VALUES ('1', '7', 'a');") == true)
+    }
 }

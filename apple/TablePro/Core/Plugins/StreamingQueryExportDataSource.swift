@@ -54,8 +54,18 @@ final class StreamingQueryExportDataSource: PluginExportDataSource, @unchecked S
     }
 
     func streamRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        rows(table: table, addsValueTypeColumns: false)
+    }
+
+    func streamRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        rows(table: object.name, addsValueTypeColumns: object.readsValueTypes)
+    }
+
+    private func rows(table: String, addsValueTypeColumns: Bool) -> AsyncThrowingStream<PluginStreamElement, Error> {
         let rowCut = rowCut
-        let rows = driver.streamRows(query: query, safeModeIsReadOnly: safeModeIsReadOnly)
+        let rows = driver.streamRows(
+            query: query, safeModeIsReadOnly: safeModeIsReadOnly, addsValueTypeColumns: addsValueTypeColumns
+        )
         let cut = ExportRowCut<PluginStreamElement>.reporting(rows, engineCeiling: nil) { limit in
             rowCut.withLock { $0 = limit }
         }

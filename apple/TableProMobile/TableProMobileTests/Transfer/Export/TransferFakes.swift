@@ -22,6 +22,7 @@ final class RecordingTransferDriver: DatabaseDriver, ExportRowStreaming, Catalog
     private let lock = NSLock()
     private var sent: [String] = []
     private var readOnlyFlags: [Bool] = []
+    private var typedReads: [String] = []
     private var stalledReads: [CheckedContinuation<Void, any Error>] = []
     private var stalledStops: [CheckedContinuation<Void, Never>] = []
     private var stallObservers: [CheckedContinuation<Void, Never>] = []
@@ -38,6 +39,8 @@ final class RecordingTransferDriver: DatabaseDriver, ExportRowStreaming, Catalog
     private(set) var disconnected = false
 
     var executed: [String] { lock.withLock { sent } }
+    // The reads, also in `executed`, that asked for the types of their values.
+    var typedExportReads: [String] { lock.withLock { typedReads } }
     var exportReadOnlyFlags: [Bool] { lock.withLock { readOnlyFlags } }
     var interrupts: Int { lock.withLock { interruptCount } }
     var isDisconnected: Bool { lock.withLock { disconnected } }
@@ -59,6 +62,11 @@ final class RecordingTransferDriver: DatabaseDriver, ExportRowStreaming, Catalog
             }
             continuation.finish()
         }
+    }
+
+    func exportRowsWithValueTypes(query: String, readOnly: Bool) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        lock.withLock { typedReads.append(query) }
+        return exportRows(query: query, readOnly: readOnly)
     }
 
     func catalogQuery(_ sql: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {

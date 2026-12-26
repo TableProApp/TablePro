@@ -23,6 +23,19 @@ struct PluginDefaultStreamRowLimitTests {
         #expect(header != nil)
         #expect(header?.rowLimit == nil)
     }
+
+    @Test("A default read cut at the host's cap keeps what the driver said of each row left")
+    func cappedReadKeepsWhatTheDriverSaid() async throws {
+        let driver = CutResultDriver(rowCount: 3, isCut: false)
+        let cut = try await driver.executeUserQuery(query: "SELECT id FROM t", rowCap: 2, parameters: nil)
+        #expect(cut.rows.count == 2)
+        #expect(cut.isTruncated)
+        #expect(cut.valueTypes == [0: ["type 0", "type 1"]])
+
+        let whole = try await driver.executeUserQuery(query: "SELECT id FROM t", rowCap: 3, parameters: nil)
+        #expect(whole.valueTypes?[0]?.count == 3)
+        #expect(!whole.isTruncated)
+    }
 }
 
 private final class CutResultDriver: PluginDatabaseDriver, @unchecked Sendable {
@@ -44,7 +57,7 @@ private final class CutResultDriver: PluginDatabaseDriver, @unchecked Sendable {
     func ping() async throws {}
 
     func execute(query: String) async throws -> PluginQueryResult {
-        PluginQueryResult(
+        var result = PluginQueryResult(
             columns: ["id"],
             columnTypeNames: ["INTEGER"],
             rows: (0..<rowCount).map { [.text(String($0))] },
@@ -52,6 +65,8 @@ private final class CutResultDriver: PluginDatabaseDriver, @unchecked Sendable {
             executionTime: 0,
             isTruncated: isCut
         )
+        result.valueTypes = [0: (0..<rowCount).map { "type \($0)" }]
+        return result
     }
 
     func fetchTables(schema: String?) async throws -> [PluginTableInfo] { [] }

@@ -15,21 +15,27 @@ nonisolated struct ExportRelation: Sendable, Equatable {
 }
 
 nonisolated struct ExportSelect: Sendable, ExpressibleByStringLiteral {
-    private let render: @Sendable (any DatabaseDriver) -> String
+    // `added` ends the select list of a read of `relation`, as `PluginExportTable.addedSelectItems` asks. Any other text
+    // has no list the app can add to, and the format is told so by columns that never arrive.
+    private let render: @Sendable (_ driver: any DatabaseDriver, _ added: [String]) -> String
     let relation: ExportRelation?
 
-    init(relation: ExportRelation? = nil, render: @escaping @Sendable (any DatabaseDriver) -> String) {
+    init(relation: ExportRelation, render: @escaping @Sendable (any DatabaseDriver, [String]) -> String) {
         self.relation = relation
         self.render = render
     }
 
-    init(stringLiteral sql: String) {
-        render = { _ in sql }
+    init(sql: String) {
+        render = { _, _ in sql }
         relation = nil
     }
 
-    func statement(on driver: any DatabaseDriver) -> String {
-        render(driver)
+    init(stringLiteral sql: String) {
+        self.init(sql: sql)
+    }
+
+    func statement(on driver: any DatabaseDriver, adding added: [String] = []) -> String {
+        render(driver, added)
     }
 }
 
@@ -435,7 +441,7 @@ nonisolated final class ExportRun: ExportRunning, @unchecked Sendable {
                 }
             }
             let source = MobileQueryExportDataSource(
-                query: select.statement(on: lease.driver),
+                select: select,
                 driver: lease.driver,
                 databaseType: request.databaseType,
                 readOnly: readOnly,
@@ -452,7 +458,7 @@ nonisolated final class ExportRun: ExportRunning, @unchecked Sendable {
                 ))
             }
             let source = MobileQueryExportDataSource(
-                query: query,
+                select: ExportSelect(sql: query),
                 driver: lease.driver,
                 databaseType: request.databaseType,
                 readOnly: true,

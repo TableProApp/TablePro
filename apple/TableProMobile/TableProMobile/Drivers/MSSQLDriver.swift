@@ -207,6 +207,14 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
     // The first result set's rows, a FreeTDS batch at a time. A consumer that stops or lets the stream go ends the
     // request on the server.
     func exportRows(query: String, readOnly: Bool) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        streamedRows(query, addsVariantTypes: false)
+    }
+
+    func exportRowsWithValueTypes(query: String, readOnly: Bool) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        streamedRows(query, addsVariantTypes: true)
+    }
+
+    private func streamedRows(_ query: String, addsVariantTypes: Bool) -> AsyncThrowingStream<PluginStreamElement, Error> {
         let conn = self.conn
         let abort = MSSQLStreamAbort()
         let coreStream = AsyncThrowingStream<MSSQLStreamElement, Error>(
@@ -215,7 +223,9 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
             continuation.onTermination = { @Sendable _ in abort.abort() }
             Task {
                 do {
-                    try await conn.streamQuery(query, isAborted: { abort.isAborted }, continuation: continuation)
+                    try await conn.streamQuery(
+                        query, addsVariantTypes: addsVariantTypes, isAborted: { abort.isAborted }, continuation: continuation
+                    )
                 } catch {
                     continuation.finish(throwing: error)
                 }
@@ -226,10 +236,12 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
             do {
                 while let element = try await source.next() {
                     switch element {
-                    case .header(let columns):
-                        return .header(PluginStreamHeader(
+                    case .header(let columns, let variantTypes):
+                        var header = PluginStreamHeader(
                             columns: columns.map(\.name), columnTypeNames: columns.map(\.type.canonicalName)
-                        ))
+                        )
+                        header.valueTypeColumns = variantTypes.isEmpty ? nil : variantTypes
+                        return .header(header)
                     case .rows(let batch):
                         return .rows(batch.map { $0.map(\.pluginCell) })
                     case .affectedRows:
@@ -259,7 +271,8 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
                     Task {
                         do {
                             try await conn.streamQuery(
-                                query, isAborted: { abort.isAborted }, continuation: coreContinuation
+                                query, addsVariantTypes: true, isAborted: { abort.isAborted },
+                                continuation: coreContinuation
                             )
                         } catch {
                             coreContinuation.finish(throwing: error)
@@ -269,6 +282,7 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
                 }
                 var emitted = 0
                 var headerColumns: [ColumnInfo] = []
+                var typeColumns: [Int: Int] = [:]
                 var rowKey: LazyCellKey?
                 var isCapped = false
                 do {
@@ -280,8 +294,9 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
                         }
                         if isCapped { continue }
                         switch element {
-                        case .header(let columns):
-                            headerColumns = columns.enumerated().map { idx, col in
+                        case .header(let columns, let variantTypes):
+                            typeColumns = variantTypes
+                            headerColumns = columns.dropLast(variantTypes.count).enumerated().map { idx, col in
                                 ColumnInfo(name: col.name, typeName: col.type.canonicalName, ordinalPosition: idx)
                             }
                             rowKey = LazyCellKey(options.lazyContext, columnNames: headerColumns.map(\.name))
@@ -301,7 +316,8 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
                                         ref: rowKey?.ref(column: columnInfo.name, primaryKey: primaryKey)
                                     )
                                 }
-                                continuation.yield(.row(Row(cells: cells)))
+                                let valueTypes = typeColumns.compactMapValues { row[safe: $0]?.keyText }
+                                continuation.yield(.row(Row(cells: cells, valueTypes: valueTypes)))
                                 emitted += 1
                             }
                             // Any batch but a capped read runs on past the cap with its rows dropped, so a later UPDATE
@@ -530,7 +546,7 @@ nonisolated private extension Array {
 }
 
 nonisolated private extension MSSQLRawCell {
-    // A binary key is no text a key predicate can match.
+    // Nil for bytes: a binary key is no text a key predicate can match.
     var keyText: String? {
         guard case .string(let value) = self else { return nil }
         return value

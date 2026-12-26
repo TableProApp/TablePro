@@ -170,6 +170,7 @@ public enum PluginBoundedStream {
         kept.absentCells = result.absentCells?.filter { $0.key < rows.count }
         kept.exportDocuments = result.exportDocuments.map { Array($0.prefix(rows.count)) }
         kept.columnOrigins = result.columnOrigins
+        kept.valueTypes = result.valueTypes?.mapValues { Array($0.prefix(rows.count)) }
         return kept
     }
 

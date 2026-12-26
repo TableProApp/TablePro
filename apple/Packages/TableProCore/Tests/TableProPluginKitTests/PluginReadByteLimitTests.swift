@@ -94,6 +94,7 @@ struct PluginReadByteLimitTests {
         )
         whole.rowLocators = ["0", "1", "2", "3", "4"]
         whole.absentCells = [1: [0], 4: [1]]
+        whole.valueTypes = [1: ["int", nil, "bit", "int", "int"]]
 
         let cut = PluginBoundedStream.trimmed(whole, rowCap: nil, byteLimit: 9)
         #expect(cut.rows == rows.prefix(3).map { $0 })
@@ -102,6 +103,7 @@ struct PluginReadByteLimitTests {
         #expect(cut.statusMessage == "done")
         #expect(cut.rowLocators == ["0", "1", "2"])
         #expect(cut.absentCells == [1: [0]])
+        #expect(cut.valueTypes == [1: ["int", nil, "bit"]])
 
         #expect(PluginBoundedStream.trimmed(whole, rowCap: 2, byteLimit: nil).rows.count == 2)
         let untouched = PluginBoundedStream.trimmed(whole, rowCap: 5, byteLimit: 20)

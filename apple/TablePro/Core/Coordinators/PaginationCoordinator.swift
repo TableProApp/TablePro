@@ -408,6 +408,7 @@ final class PaginationCoordinator: ObservableObject {
                     exportDocuments: result.exportDocuments,
                     absentCells: result.absentCells,
                     unloadedCells: result.unloadedCells,
+                    valueTypes: result.valueTypes,
                     shape: parent.tabSessionRegistry.tableRows(for: tabId).rowShape
                 )
 
@@ -438,7 +439,8 @@ final class PaginationCoordinator: ObservableObject {
                             rowLocators: isTableTab ? result.rowLocators : nil,
                             exportDocuments: result.exportDocuments,
                             absentCells: result.absentCells,
-                            unloadedCells: result.unloadedCells
+                            unloadedCells: result.unloadedCells,
+                            valueTypes: result.valueTypes
                         )
                     }
                     parent.tabManager.mutate(at: idx) { tab in

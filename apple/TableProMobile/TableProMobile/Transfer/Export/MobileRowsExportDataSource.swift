@@ -10,19 +10,27 @@ nonisolated struct ExportRowSet: Sendable {
     let columns: [String]
     let columnTypeNames: [String]
     let rows: [[PluginCellValue]]
+    // Per row, as `Row.valueTypes`; empty when no value has a type of its own.
+    let valueTypes: [[Int: String]]
 
     init(columns: [String], columnTypeNames: [String], rows: [[PluginCellValue]]) {
+        valueTypes = []
         self.columns = columns
         self.columnTypeNames = columnTypeNames
         self.rows = rows
     }
 
     // A cut or binary cell holds only a preview here, and a file must not pass one off as the value.
-    init(columns: [ColumnInfo], cells: [[Cell]]) throws(ClipboardExporter.IncompleteValues) {
+    init(
+        columns: [ColumnInfo],
+        cells: [[Cell]],
+        valueTypes: [[Int: String]] = []
+    ) throws(ClipboardExporter.IncompleteValues) {
         let incomplete = ClipboardExporter.incompleteColumns(columns: columns, rows: cells)
         guard incomplete.isEmpty else { throw ClipboardExporter.IncompleteValues(columns: incomplete) }
         self.columns = columns.map(\.name)
         self.columnTypeNames = columns.map(\.typeName)
+        self.valueTypes = valueTypes.contains { !$0.isEmpty } ? valueTypes : []
         self.rows = cells.map { row in
             columns.indices.map { index -> PluginCellValue in
                 guard index < row.count, case .text(let value) = row[index] else { return .null }
@@ -32,6 +40,19 @@ nonisolated struct ExportRowSet: Sendable {
     }
 
     var count: Int { rows.count }
+
+    // The rows ending with the types of their values, a column for each column that has some.
+    func addingValueTypes() -> (rows: ExportRowSet, typeColumns: [Int: Int]) {
+        let typed = Set(valueTypes.lazy.flatMap(\.keys)).sorted()
+        let added = ExportRowSet(
+            columns: columns + typed.indices.map { "tablepro_value_type_\($0 + 1)" },
+            columnTypeNames: columnTypeNames + typed.map { columnTypeNames[safe: $0] ?? "" },
+            rows: rows.enumerated().map { index, row in
+                row + typed.map { valueTypes[safe: index]?[$0].map(PluginCellValue.text) ?? .null }
+            }
+        )
+        return (added, Dictionary(uniqueKeysWithValues: typed.enumerated().map { ($1, columns.count + $0) }))
+    }
 }
 
 nonisolated final class MobileRowsExportDataSource: PluginExportDataSource, @unchecked Sendable {
@@ -63,18 +84,35 @@ nonisolated final class MobileRowsExportDataSource: PluginExportDataSource, @unc
 
     // Pulled a slice at a time, so a writer that stops early never formats the rest.
     func streamRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        let rowSet = rowSet
+        streamed(rowSet, typeColumns: nil, table: table)
+    }
+
+    func streamRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        guard object.readsValueTypes, !rowSet.valueTypes.isEmpty else {
+            return streamRows(table: object.name, databaseName: object.databaseName)
+        }
+        let typed = rowSet.addingValueTypes()
+        return streamed(typed.rows, typeColumns: typed.typeColumns, table: object.name)
+    }
+
+    private func streamed(
+        _ rowSet: ExportRowSet,
+        typeColumns: [Int: Int]?,
+        table: String
+    ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         let cursor = RowSliceCursor(total: rowSet.rows.count, sliceSize: Self.rowsPerElement)
         let rows = AsyncThrowingStream<PluginStreamElement, Error>(unfolding: {
             switch cursor.next() {
             case nil:
                 return nil
             case .header:
-                return .header(PluginStreamHeader(
+                var header = PluginStreamHeader(
                     columns: rowSet.columns,
                     columnTypeNames: rowSet.columnTypeNames,
                     estimatedRowCount: rowSet.rows.count
-                ))
+                )
+                header.valueTypeColumns = typeColumns
+                return .header(header)
             case .rows(let range):
                 return .rows(Array(rowSet.rows[range]))
             }

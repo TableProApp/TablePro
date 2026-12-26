@@ -775,10 +775,13 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
     // runs inside a bare `queue.async` with no task context. A consumer that stops ends the request
     // the way a capped read does.
     //
+    // `addsVariantTypes` ends each row with the base types of its sql_variant values.
+    //
     // Only the request's first result set is streamed. A later one is read past, so the statements behind it still
     // run, and a server error anywhere in the request finishes the stream with that error.
     func streamQuery(
         _ query: String,
+        addsVariantTypes: Bool = false,
         isAborted: (@Sendable () -> Bool)? = nil,
         continuation: AsyncThrowingStream<MSSQLStreamElement, Error>.Continuation
     ) async throws {
@@ -790,7 +793,7 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
                     let readout = try self.readSync(
                         queryToRun,
                         call: call,
-                        plan: .stream,
+                        plan: .stream(addsVariantTypes: addsVariantTypes),
                         sink: .stream(continuation),
                         isAborted: isAborted
                     )
@@ -917,6 +920,7 @@ nonisolated private struct FreeTDSReadPlan: Sendable {
     // caller put in front of the batch, such as the declaration that binds its parameters.
     var leadingCountsToSkip = 0
     var byteLimit: Int?
+    var addsVariantTypes = false
 
     static let singleResult = FreeTDSReadPlan(
         keptResultSetLimit: 1,
@@ -925,12 +929,15 @@ nonisolated private struct FreeTDSReadPlan: Sendable {
         rowBudget: MSSQLRowLimits.emergencyMax
     )
 
-    static let stream = FreeTDSReadPlan(
-        keptResultSetLimit: 1,
-        rowCap: nil,
-        endsRequestAtLimit: false,
-        rowBudget: .max
-    )
+    static func stream(addsVariantTypes: Bool) -> FreeTDSReadPlan {
+        FreeTDSReadPlan(
+            keptResultSetLimit: 1,
+            rowCap: nil,
+            endsRequestAtLimit: false,
+            rowBudget: .max,
+            addsVariantTypes: addsVariantTypes
+        )
+    }
 
     static func boundedQuery(rowCap: Int, byteLimit: Int? = nil) -> FreeTDSReadPlan {
         FreeTDSReadPlan(
@@ -969,6 +976,7 @@ nonisolated struct MSSQLSinkReadout: Sendable {
     let rowsAffected: Int
     let isTruncated: Bool
     let resultSetsNotShown: Int
+    let variantTypes: [Int: [String?]]
 }
 
 // Reads one request to its end, or ends it early, so the connection is never left with results nobody will read.
@@ -1024,6 +1032,7 @@ nonisolated private struct FreeTDSBatchReader {
     private var sinkRowCount = 0
     private var sinkTruncated = false
     private var sinkDidBegin = false
+    private var sinkVariantTypes: [Int: [String?]] = [:]
 
     // Set when the read stopped keeping results early in a session that may not be sent an attention, so it reads
     // past the rest of the request instead.
@@ -1120,7 +1129,8 @@ nonisolated private struct FreeTDSBatchReader {
             columns: sinkColumns,
             rowsAffected: sinkColumns.isEmpty ? rowsAffected : sinkRowCount,
             isTruncated: sinkTruncated,
-            resultSetsNotShown: sinkColumns.isEmpty ? 0 : resultSetsReadPast
+            resultSetsNotShown: sinkColumns.isEmpty ? 0 : resultSetsReadPast,
+            variantTypes: sinkVariantTypes
         )
     }
 
@@ -1130,8 +1140,14 @@ nonisolated private struct FreeTDSBatchReader {
         let tokens = described.map(\.token)
         let buffer = UnsafeMutableBufferPointer<BYTE>.allocate(capacity: Self.conversionBufferSize)
         defer { buffer.deallocate() }
+        let variantColumns = descriptors.indices.filter { descriptors[$0].type == .sqlVariant }
+        var variantTypes = MSSQLVariantTypeColumns(columns: variantColumns)
+        let addsTypes = plan.addsVariantTypes && !variantColumns.isEmpty
         if case .stream(let continuation) = sink {
-            _ = PluginRowStream.deliverBlocking(.header(columns: descriptors), to: continuation, stops: readerStopped)
+            let header = addsTypes
+                ? variantTypes.header(addedTo: descriptors)
+                : MSSQLStreamElement.header(columns: descriptors, variantTypes: [:])
+            _ = PluginRowStream.deliverBlocking(header, to: continuation, stops: readerStopped)
             headerStreamed = true
         }
         if case .columnBatch(let batchSink, _) = sink, !sinkDidBegin {
@@ -1181,11 +1197,18 @@ nonisolated private struct FreeTDSBatchReader {
                 // sink holds only the shown rows, as the row path reads to the end then trims.
                 if sinkRowsWritten < (displayCap ?? Int.max) {
                     writeRow(descriptors, tokens: tokens, buffer: buffer, into: batchSink)
+                    variantTypes.append { heldVariantType($0) }
                     _ = batchSink.endRow()
                     sinkRowsWritten += 1
                 }
-            case .buffer, .stream:
+            case .buffer:
                 let row = readRow(descriptors, tokens: tokens, buffer: buffer)
+                variantTypes.append { heldVariantType($0) }
+                budget.keep(row)
+                rows.append(row)
+            case .stream:
+                var row = readRow(descriptors, tokens: tokens, buffer: buffer)
+                if addsTypes { row += variantColumns.map { heldVariantType($0).map(MSSQLRawCell.string) ?? .null } }
                 budget.keep(row)
                 rows.append(row)
             }
@@ -1208,10 +1231,14 @@ nonisolated private struct FreeTDSBatchReader {
         guard errorTotal == errorsBefore else { return end }
         keptCount += 1
         if case .buffer = sink {
-            kept.append(MSSQLRawResult(columns: descriptors, rows: rows, affectedRows: rows.count, isTruncated: isTruncated))
+            kept.append(MSSQLRawResult(
+                columns: descriptors, rows: rows, affectedRows: rows.count, isTruncated: isTruncated,
+                variantTypes: variantTypes.byColumn
+            ))
         }
         if case .columnBatch(_, let displayCap) = sink {
             sinkRowCount = rowCount
+            sinkVariantTypes = variantTypes.byColumn
             sinkTruncated = isTruncated || (displayCap.map { rowCount > $0 } ?? false)
         }
         return end
@@ -1299,6 +1326,18 @@ nonisolated private struct FreeTDSBatchReader {
         let held = heldToken < 0 ? nil : FreeTDSConnection.columnType(fromFreeTDSToken: heldToken)
         let reading = MSSQLCellReading(variantHolding: held, length: Int(length))
         return Cell(reading: reading, pointer: pointer, length: length, type: held ?? type, token: heldToken)
+    }
+
+    // The type a sql_variant cell's value has, as `SQL_VARIANT_PROPERTY` would describe it.
+    private func heldVariantType(_ offset: Int) -> String? {
+        let column = Int32(offset + 1)
+        let token = dbvarianttype(proc, column)
+        guard token >= 0, let pointer = dbdata(proc, column) else { return nil }
+        return MSSQLVariantType.properties(
+            of: FreeTDSConnection.columnType(fromFreeTDSToken: token),
+            isNumeric: token == Int32(SYBNUMERIC),
+            bytes: UnsafeRawBufferPointer(start: pointer, count: Int(dbdatlen(proc, column)))
+        )
     }
 
     private func readCell(

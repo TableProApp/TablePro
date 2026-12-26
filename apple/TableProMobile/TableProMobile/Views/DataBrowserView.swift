@@ -677,11 +677,12 @@ struct DataBrowserView: View {
 
     @ViewBuilder
     private func rowContextMenu(index: Int) -> some View {
-        let cells = viewModel.cells(at: index)
+        let row = viewModel.row(at: index)
+        let cells = row.cells
         if DataBrowserViewModel.canComplete(cells) {
             Section("Row") {
                 CopyShareMenu(databaseType: connection.type, shared: $sharedRow) { format in
-                    try await exportedText([cells], asOneRow: true, format: format)
+                    try await exportedText([row], asOneRow: true, format: format)
                 }
                 .disabled(isCompletingCells)
             }
@@ -700,14 +701,15 @@ struct DataBrowserView: View {
     // The commands of the row's menu, flat: a list of actions has no submenus.
     @ViewBuilder
     private func rowAccessibilityActions(index: Int) -> some View {
-        let cells = viewModel.cells(at: index)
+        let row = viewModel.row(at: index)
+        let cells = row.cells
         if !isCompletingCells, DataBrowserViewModel.canComplete(cells) {
             let formats = ExportFormat.offered(for: connection.type)
             ForEach(formats) { format in
-                Button(format.copyRowTitle) { copyRows([cells], asOneRow: true, format: format) }
+                Button(format.copyRowTitle) { copyRows([row], asOneRow: true, format: format) }
             }
             ForEach(formats) { format in
-                Button(format.shareRowTitle) { shareRow(cells, as: format) }
+                Button(format.shareRowTitle) { shareRow(row, as: format) }
             }
         }
         referencedRowButtons(referencedRows(from: cells))
@@ -733,10 +735,10 @@ struct DataBrowserView: View {
         }
     }
 
-    private func shareRow(_ cells: [Cell], as format: ExportFormat) {
+    private func shareRow(_ row: Row, as format: ExportFormat) {
         guard !isCompletingCells else { return }
         Task {
-            guard let text = try? await exportedText([cells], asOneRow: true, format: format) else { return }
+            guard let text = try? await exportedText([row], asOneRow: true, format: format) else { return }
             sharedRow = SharedText(text: text)
         }
     }
@@ -834,7 +836,7 @@ struct DataBrowserView: View {
                 }
                 Section("Page") {
                     CopyShareMenu(databaseType: connection.type, shared: $sharedRow) { format in
-                        try await exportedText(viewModel.window.rows.map(\.cells), asOneRow: false, format: format)
+                        try await exportedText(viewModel.window.rows, asOneRow: false, format: format)
                     }
                     .disabled(isCompletingCells)
                 }
@@ -878,7 +880,7 @@ struct DataBrowserView: View {
                 Menu {
                     ForEach(ExportFormat.offered(for: connection.type)) { format in
                         Button(format.rawValue) {
-                            copyRows(indices.map(viewModel.cells(at:)), asOneRow: false, format: format)
+                            copyRows(indices.map(viewModel.row(at:)), asOneRow: false, format: format)
                         }
                     }
                 } label: {
@@ -978,7 +980,7 @@ struct DataBrowserView: View {
         )
     }
 
-    private func copyRows(_ rows: [[Cell]], asOneRow: Bool, format: ExportFormat) {
+    private func copyRows(_ rows: [Row], asOneRow: Bool, format: ExportFormat) {
         guard !isCompletingCells else { return }
         Task {
             guard let text = try? await exportedText(rows, asOneRow: asOneRow, format: format) else { return }
@@ -988,7 +990,7 @@ struct DataBrowserView: View {
 
     // Shows why on the screen before it throws. Rows that cannot all be completed skip the reads: the exporter refuses
     // them anyway.
-    private func exportedText(_ pageRows: [[Cell]], asOneRow: Bool, format: ExportFormat) async throws -> String {
+    private func exportedText(_ pageRows: [Row], asOneRow: Bool, format: ExportFormat) async throws -> String {
         let exportColumns = columns
         let driver = session?.driver
         let tableName = table.name
@@ -997,12 +999,12 @@ struct DataBrowserView: View {
         isCompletingCells = true
         defer { isCompletingCells = false }
         do {
-            var completed = pageRows
-            if let driver, pageRows.allSatisfy(DataBrowserViewModel.canComplete) {
-                completed = try await viewModel.completeRows(pageRows, driver: driver)
+            var completed = pageRows.map(\.cells)
+            if let driver, completed.allSatisfy(DataBrowserViewModel.canComplete) {
+                completed = try await viewModel.completeRows(completed, driver: driver)
             }
             return try await Self.exportText(
-                completed, columns: exportColumns, asOneRow: asOneRow, format: format,
+                completed, valueTypes: pageRows.map(\.valueTypes), columns: exportColumns, asOneRow: asOneRow, format: format,
                 tableName: tableName, databaseType: databaseType, driver: driver, columnDetails: columnDetails
             )
         } catch let error as CancellationError {
@@ -1032,6 +1034,7 @@ struct DataBrowserView: View {
     @concurrent
     nonisolated private static func exportText(
         _ rows: [[Cell]],
+        valueTypes: [[Int: String]],
         columns: [ColumnInfo],
         asOneRow: Bool,
         format: ExportFormat,
@@ -1042,12 +1045,12 @@ struct DataBrowserView: View {
     ) async throws -> String {
         if asOneRow, let cells = rows.first {
             return try ClipboardExporter.exportRow(
-                columns: columns, cells: cells, format: format, tableName: tableName,
+                columns: columns, cells: cells, valueTypes: valueTypes.first ?? [:], format: format, tableName: tableName,
                 databaseType: databaseType, driver: driver, columnDetails: columnDetails
             )
         }
         return try ClipboardExporter.exportRows(
-            columns: columns, rows: rows, format: format, tableName: tableName,
+            columns: columns, rows: rows, valueTypes: valueTypes, format: format, tableName: tableName,
             databaseType: databaseType, driver: driver, columnDetails: columnDetails
         )
     }

@@ -30,6 +30,15 @@ struct VisibleColumnProjection: Sendable {
         return indices.map { all.indices.contains($0) ? all[$0] : .null }
     }
 
+    func values(byColumn all: [Int: String]) -> [Int: String] {
+        guard let indices, !all.isEmpty else { return all }
+        var projected: [Int: String] = [:]
+        for (position, index) in indices.enumerated() {
+            projected[position] = all[index]
+        }
+        return projected
+    }
+
     func masks(_ all: ColumnMasks) -> ColumnMasks {
         guard let indices else { return all }
         var styles: [Int: MaskingStyle] = [:]

@@ -62,6 +62,7 @@ extension PluginDriverAdapter {
             ResultColumnMeta(isPrimaryKey: $0.isPrimaryKey, isNullable: $0.isNullable, isAutoIncrement: $0.isIdentity)
         }
         result.columnOrigins = sinked.columnOrigins
+        result.valueTypes = sinked.valueTypes ?? [:]
         return result
     }
 }

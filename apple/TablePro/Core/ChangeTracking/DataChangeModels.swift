@@ -139,6 +139,9 @@ struct RowChange: Identifiable, Equatable {
     /// on each `CellChange`.
     var expressionColumns: Set<Int>
 
+    // An insert's cells copied from a row whose values had types of their own; see `PluginQueryResult.valueTypes`.
+    var valueTypes: [Int: String] = [:]
+
     /// The order the user made this change in.
     ///
     /// Not the array position. `PendingChanges` removes a cancelled change by swapping the last

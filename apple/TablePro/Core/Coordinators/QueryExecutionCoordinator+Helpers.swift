@@ -227,6 +227,7 @@ extension QueryExecutionCoordinator {
         absentCells: [Int: Set<Int>] = [:],
         unloadedCells: [Int: [Int: Int]] = [:],
         columnOrigins: [PluginColumnOrigin?]? = nil,
+        valueTypes: [Int: [String?]] = [:],
         store: StoredResult? = nil,
         prepared: TableRows.PreparedRows? = nil,
         trigger: TableLoadTrigger = .userInitiated
@@ -276,6 +277,7 @@ extension QueryExecutionCoordinator {
             exportDocuments: exportDocuments,
             absentCells: absentCells,
             unloadedCells: unloadedCells,
+            valueTypes: valueTypes,
             shape: shape,
             store: store
         )

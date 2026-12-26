@@ -152,6 +152,7 @@ extension MainContentCoordinator {
         absentCells: [Int: Set<Int>] = [:],
         unloadedCells: [Int: [Int: Int]] = [:],
         columnOrigins: [PluginColumnOrigin?]? = nil,
+        valueTypes: [Int: [String?]] = [:],
         prepared: TableRows.PreparedRows? = nil,
         trigger: TableLoadTrigger = .userInitiated
     ) {
@@ -182,6 +183,7 @@ extension MainContentCoordinator {
             absentCells: absentCells,
             unloadedCells: unloadedCells,
             columnOrigins: columnOrigins,
+            valueTypes: valueTypes,
             prepared: prepared,
             trigger: trigger
         )
@@ -203,6 +205,7 @@ extension MainContentCoordinator {
             exportDocuments: fetchResult.exportDocuments,
             absentCells: fetchResult.absentCells,
             unloadedCells: fetchResult.unloadedCells,
+            valueTypes: fetchResult.valueTypes,
             shape: phase1RowShape(
                 tabId: tabId, tableName: tableName, columns: fetchResult.columns, columnTypes: fetchResult.columnTypes
             ),

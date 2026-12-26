@@ -16,6 +16,9 @@ struct PendingChanges: Equatable {
     private(set) var modifiedCells: [RowID: Set<Int>] = [:]
     private(set) var insertedRowData: [RowID: [PluginCellValue]] = [:]
 
+    // Kept through an undone insert, so the redo needs no copy of it.
+    private var copiedValueTypes: [RowID: [Int: String]] = [:]
+
     // A deleted row's edits, parked so the delete keys on the row as read and undoing it brings them back.
     private(set) var supersededUpdates: [RowID: RowChange] = [:]
 
@@ -181,8 +184,10 @@ struct PendingChanges: Equatable {
         values: [PluginCellValue],
         absentColumns: Set<Int> = [],
         expressionColumns: Set<Int> = [],
+        valueTypes: [Int: String] = [:],
         originalRow: [PluginCellValue]? = nil
     ) {
+        if !valueTypes.isEmpty { copiedValueTypes[rowID] = valueTypes }
         guard !insertedRowIDs.contains(rowID) else {
             insertedRowData[rowID] = values
             if let insertIdx = changeIndex[RowChangeKey(rowID: rowID, type: .insert)] {
@@ -393,6 +398,10 @@ struct PendingChanges: Equatable {
         insertedRowData[rowID]
     }
 
+    func valueTypes(ofNewRow rowID: RowID) -> [Int: String] {
+        copiedValueTypes[rowID] ?? [:]
+    }
+
     // The columns an inserted row has no field for, kept for the same replay.
     func insertedAbsentColumns(forRow rowID: RowID) -> Set<Int> {
         change(forRow: rowID, type: .insert)?.absentColumns ?? []
@@ -416,6 +425,7 @@ struct PendingChanges: Equatable {
         insertedRowIDs.removeAll()
         modifiedCells.removeAll()
         insertedRowData.removeAll()
+        copiedValueTypes.removeAll()
         supersededUpdates.removeAll()
     }
 
@@ -424,6 +434,7 @@ struct PendingChanges: Equatable {
     private mutating func appendChange(_ change: RowChange) {
         var stamped = change
         stamped.sequence = nextSequence
+        if change.type == .insert { stamped.valueTypes = valueTypes(ofNewRow: change.rowID) }
         nextSequence += 1
         changes.append(stamped)
         changeIndex[RowChangeKey(rowID: stamped.rowID, type: stamped.type)] = changes.count - 1

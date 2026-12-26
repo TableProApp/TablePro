@@ -582,6 +582,7 @@ final class RowDetailViewModel {
         do {
             return try ClipboardExporter.exportRow(
                 columns: columns, cells: completeCells(at: currentIndex),
+                valueTypes: rows.indices.contains(currentIndex) ? rows[currentIndex].valueTypes : [:],
                 format: format, tableName: table?.name,
                 databaseType: databaseType, driver: openedSession?.driver,
                 columnDetails: columnDetails
@@ -602,7 +603,7 @@ final class RowDetailViewModel {
         let cells = rows[rowIndex].cells.enumerated().map { index, cell in
             savedCells[index] ?? cell
         }
-        rows[rowIndex] = Row(cells: cells, locator: rows[rowIndex].locator)
+        rows[rowIndex] = Row(cells: cells, locator: rows[rowIndex].locator, valueTypes: rows[rowIndex].valueTypes)
         let overrides = (fullValueOverrides[rowIndex] ?? [:]).filter { savedCells[$0.key] == nil }
         fullValueOverrides[rowIndex] = overrides.isEmpty ? nil : overrides
     }

@@ -110,13 +110,15 @@ final class DataTabSQLExporter: DataGridSQLExporting {
                     identityColumns: Set(rows.columnIdentity.keys),
                     quoteIdentifier: driver?.quoteIdentifier,
                     escapeStringLiteral: driver?.escapeStringLiteral,
+                    typedLiteral: driver?.literal,
                     identifierSpelling: spelling
                 )
                 return converter.generateInserts(rows: rowIDs.lazy.compactMap { rows.row(withID: $0) }.map { row in
                     SQLRowToStatementConverter.SourceRow(
                         values: projection.values(Array(row.values)),
                         defaultedColumns: projection.positions(of: edits.defaults(of: row)),
-                        expressionColumns: projection.positions(of: edits.expressionColumns[row.id] ?? [])
+                        expressionColumns: projection.positions(of: edits.expressionColumns[row.id] ?? []),
+                        valueTypes: projection.values(byColumn: rows.valueTypes(of: row.id))
                     )
                 })
             }
@@ -145,11 +147,14 @@ final class DataTabSQLExporter: DataGridSQLExporting {
                     settableColumns: columns.map(\.name),
                     quoteIdentifier: driver?.quoteIdentifier,
                     escapeStringLiteral: driver?.escapeStringLiteral,
+                    typedLiteral: driver?.literal,
                     identifierSpelling: spelling,
                     rowUpdateStatement: driver?.rowUpdateStatement,
                     matchesEveryColumn: driver?.primaryKeyNamesOneRow == false
                 )
-                return converter.generateUpdates(rows: rowIDs.lazy.compactMap { rows.row(withID: $0) }.map(edits.sourceRow))
+                return converter.generateUpdates(rows: rowIDs.lazy.compactMap { rows.row(withID: $0) }.map { row in
+                    edits.sourceRow(row, valueTypes: rows.valueTypes(of: row.id))
+                })
             }
         }
     }
@@ -226,7 +231,7 @@ private struct StagedEdits: Sendable {
         (expressionColumns[row.id] ?? []).filter { row.values.indices.contains($0) && row.values[$0] == .columnDefault }
     }
 
-    func sourceRow(_ row: Row) -> SQLRowToStatementConverter.SourceRow {
+    func sourceRow(_ row: Row, valueTypes: [Int: String]) -> SQLRowToStatementConverter.SourceRow {
         var stored = Array(row.values)
         for (index, value) in storedValues[row.id] ?? [:] where stored.indices.contains(index) {
             stored[index] = value
@@ -236,7 +241,8 @@ private struct StagedEdits: Sendable {
             storedValues: stored,
             isPendingInsert: insertedRowIDs.contains(row.id),
             defaultedColumns: defaults(of: row),
-            expressionColumns: expressionColumns[row.id] ?? []
+            expressionColumns: expressionColumns[row.id] ?? [],
+            valueTypes: valueTypes
         )
     }
 }

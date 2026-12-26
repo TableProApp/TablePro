@@ -561,11 +561,13 @@ final class DataChangeManager: ObservableObject, ChangeManaging {
         values: [PluginCellValue],
         absentColumns: Set<Int> = [],
         expressionColumns: Set<Int> = [],
+        valueTypes: [Int: String] = [:],
         originalRow: [PluginCellValue]? = nil
     ) {
         objectWillChange.send()
         pending.recordRowInsertion(
             rowID: rowID, values: values, absentColumns: absentColumns, expressionColumns: expressionColumns,
+            valueTypes: valueTypes,
             originalRow: originalRow
         )
         registerUndo(actionName: String(localized: "Insert Row")) { target in
@@ -579,6 +581,7 @@ final class DataChangeManager: ObservableObject, ChangeManaging {
         let values: [PluginCellValue]
         var absentColumns: Set<Int> = []
         var expressionColumns: Set<Int> = []
+        var valueTypes: [Int: String] = [:]
         var originalRow: [PluginCellValue]?
     }
 
@@ -595,6 +598,7 @@ final class DataChangeManager: ObservableObject, ChangeManaging {
                 recordRowInsertion(
                     rowID: row.location.rowID, values: row.values,
                     absentColumns: row.absentColumns, expressionColumns: row.expressionColumns,
+                    valueTypes: row.valueTypes,
                     originalRow: row.originalRow
                 )
             }
@@ -605,6 +609,7 @@ final class DataChangeManager: ObservableObject, ChangeManaging {
             pending.recordRowInsertion(
                 rowID: row.location.rowID, values: row.values,
                 absentColumns: row.absentColumns, expressionColumns: row.expressionColumns,
+                valueTypes: row.valueTypes,
                 originalRow: row.originalRow
             )
         }

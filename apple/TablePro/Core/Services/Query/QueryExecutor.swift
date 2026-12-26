@@ -30,6 +30,8 @@ struct QueryFetchResult {
     var unloadedCells: [Int: [Int: Int]] = [:]
     // See `PluginQueryResult.columnOrigins`.
     var columnOrigins: [PluginColumnOrigin?]?
+    // See `PluginQueryResult.valueTypes`.
+    var valueTypes: [Int: [String?]] = [:]
 
     // The column-batch sink (#4523) filled this store directly, so `rows` is empty. nil on the `[[PluginCellValue]]` path.
     var store: StoredResult?
@@ -207,7 +209,8 @@ final class QueryExecutor {
             rowLocators: result.rowLocators,
             exportDocuments: result.exportDocuments,
             absentCells: result.absentCells,
-            columnOrigins: result.columnOrigins
+            columnOrigins: result.columnOrigins,
+            valueTypes: result.valueTypes
         )
     }
 
@@ -270,7 +273,8 @@ final class QueryExecutor {
             rowLocators: result.rowLocators,
             exportDocuments: result.exportDocuments,
             absentCells: result.absentCells,
-            columnOrigins: result.columnOrigins
+            columnOrigins: result.columnOrigins,
+            valueTypes: result.valueTypes
         )
     }
 
@@ -310,7 +314,8 @@ final class QueryExecutor {
             rowLocators: result.rowLocators,
             exportDocuments: result.exportDocuments,
             absentCells: result.absentCells,
-            columnOrigins: result.columnOrigins
+            columnOrigins: result.columnOrigins,
+            valueTypes: result.valueTypes
         )
     }
 
@@ -346,6 +351,7 @@ final class QueryExecutor {
             resultColumnMeta: result.columnMeta,
             timing: result.timing,
             columnOrigins: result.columnOrigins,
+            valueTypes: result.valueTypes,
             store: stored
         )
     }

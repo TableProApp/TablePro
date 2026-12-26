@@ -76,4 +76,37 @@ struct MSSQLVariantTypeTests {
         #expect(!sql.contains("DATABASEPROPERTYEX"))
         #expect(sql.hasSuffix(" AS SQL_VARIANT)"))
     }
+
+    private func described(_ type: MSSQLColumnType, isNumeric: Bool = false, _ bytes: [UInt8]) -> String? {
+        bytes.withUnsafeBytes { MSSQLVariantType.properties(of: type, isNumeric: isNumeric, bytes: $0) }
+    }
+
+    @Test("A value read through db-lib is described with what its bytes say of the type")
+    func describesReadValues() {
+        #expect(described(.int, [1, 0, 0, 0]) == "int|0|0|4|")
+        #expect(described(.smallMoney, [1, 0, 0, 0]) == "smallmoney|0|0|4|")
+        #expect(described(.decimal, [10, 4, 0, 1]) == "decimal|10|4|0|")
+        #expect(described(.decimal, isNumeric: true, [38, 0, 0, 1]) == "numeric|38|0|0|")
+        let time = [UInt8](repeating: 0, count: 14) + [0x03, 0x80]
+        #expect(described(.time, time) == "time|0|3|0|")
+        #expect(described(.dateTimeOffset, time) == "datetimeoffset|0|3|0|")
+    }
+
+    @Test("A value whose type db-lib does not name whole is described as nothing")
+    func describesNoText() {
+        for type in [MSSQLColumnType.varchar, .nvarchar, .char, .binary, .varbinary, .sqlVariant, .unknown(1)] {
+            #expect(described(type, [65, 66]) == nil)
+        }
+        #expect(described(.decimal, [10]) == nil)
+        #expect(described(.time, [0, 0]) == nil)
+    }
+
+    @Test("A copied value is stored as its type, and one the type does not hold gets no literal")
+    func storesACopy() {
+        #expect(MSSQLVariantType.storing("1", properties: "int|0|0|4|") == "CAST(CAST(N'1' AS INT) AS SQL_VARIANT)")
+        #expect(MSSQLVariantType.storing("1.50", properties: "decimal|5|2|0|")
+            == "CAST(CAST(N'1.50' AS DECIMAL(5,2)) AS SQL_VARIANT)")
+        #expect(MSSQLVariantType.storing("abc", properties: "int|0|0|4|") == nil)
+        #expect(MSSQLVariantType.storing("1", properties: "int") == nil)
+    }
 }

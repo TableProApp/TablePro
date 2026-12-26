@@ -13,6 +13,8 @@ public struct PluginSinkedResult: Sendable {
     public let columnMeta: [PluginColumnInfo]?
     // Per column, where the driver can vouch for what it reads; see `PluginQueryResult.columnOrigins`.
     public var columnOrigins: [PluginColumnOrigin?]?
+    // One entry per row the sink took; see `PluginQueryResult.valueTypes`.
+    public var valueTypes: [Int: [String?]]?
 
     public init(
         columns: [String],
@@ -46,5 +48,6 @@ public struct PluginSinkedResult: Sendable {
             columnMeta: result.columnMeta,
             columnOrigins: result.columnOrigins
         )
+        valueTypes = result.valueTypes
     }
 }

@@ -97,10 +97,13 @@ final class RowOperationsManager {
             let copy = duplicatedRow(of: sourceRow, in: tableRows, uuidKeyForms: uuidKeyForms)
             let rowID = RowID.inserted(UUID())
             let storageIndex = tableRows.count
-            let delta = tableRows.appendInsertedRow(id: rowID, values: copy.values, absentColumns: copy.absentColumns)
+            let delta = tableRows.appendInsertedRow(
+                id: rowID, values: copy.values, absentColumns: copy.absentColumns, valueTypes: copy.valueTypes
+            )
             recorded.append(DataChangeManager.InsertedRow(
                 location: InsertedRowLocation(rowID: rowID, storageIndex: storageIndex),
                 values: copy.values, absentColumns: copy.absentColumns, expressionColumns: copy.expressionColumns,
+                valueTypes: copy.valueTypes,
                 originalRow: changeManager.rowBehind(sourceRow.id, current: Array(sourceRow.values))
             ))
             results.append(AddNewRowResult(
@@ -141,7 +144,8 @@ final class RowOperationsManager {
             }
         }
         return RowCopy(
-            values: newValues, absentColumns: absentColumns, expressionColumns: expressionColumns, prefilledColumns: prefilled
+            values: newValues, absentColumns: absentColumns, expressionColumns: expressionColumns, prefilledColumns: prefilled,
+            valueTypes: tableRows.valueTypes(of: source.id)
         )
     }
 
@@ -150,6 +154,7 @@ final class RowOperationsManager {
         let absentColumns: Set<Int>
         let expressionColumns: Set<Int>
         let prefilledColumns: Set<Int>
+        let valueTypes: [Int: String]
     }
 
     private static func freshUUID(_ form: UUIDCellForm) -> PluginCellValue {
@@ -261,7 +266,8 @@ final class RowOperationsManager {
                 let values = result.restoreRow
                     ?? [PluginCellValue](repeating: .null, count: tableRows.columns.count)
                 let delta = tableRows.appendInsertedRow(
-                    id: rowID, values: values, absentColumns: result.restoreAbsentColumns
+                    id: rowID, values: values, absentColumns: result.restoreAbsentColumns,
+                    valueTypes: changeManager.pending.valueTypes(ofNewRow: rowID)
                 )
                 return UndoApplicationResult(clearsSelection: false, delta: delta)
             }
@@ -300,7 +306,8 @@ final class RowOperationsManager {
         for restored in ascending {
             let index = min(restored.location.storageIndex, tableRows.count)
             guard tableRows.insertInsertedRow(
-                at: index, id: restored.location.rowID, values: restored.values, absentColumns: restored.absent
+                at: index, id: restored.location.rowID, values: restored.values, absentColumns: restored.absent,
+                valueTypes: changeManager.pending.valueTypes(ofNewRow: restored.location.rowID)
             ) != .none else {
                 continue
             }
@@ -353,7 +360,7 @@ final class RowOperationsManager {
         let keepsMissingFields = changeManager.supportsFieldRemoval
         if parser == nil, let payload = clipboardProvider.readGridRows() {
             let parsedRows = Self.reconcileStructuredRows(
-                payload, schema: schema, keepsMissingFields: keepsMissingFields
+                payload, schema: schema, columnTypeNames: tableRows.columnTypeNames, keepsMissingFields: keepsMissingFields
             )
             return insertParsedRows(
                 parsedRows, primaryKeyColumns: primaryKeyColumns, uuidKeyForms: uuidKeyForms, into: &tableRows
@@ -405,15 +412,23 @@ final class RowOperationsManager {
     private static func reconcileStructuredRows(
         _ payload: GridRowsClipboardPayload,
         schema: TableSchema,
+        columnTypeNames: [String: String],
         keepsMissingFields: Bool
     ) -> [ParsedRow] {
         let sourceForDestination = sourceColumnIndices(from: payload.columns, to: schema.columns)
+        // A sql_variant's integer goes into an int column as a plain value: SQL Server converts no sql_variant to it.
+        let takesValueTypes = zip(schema.columns, sourceForDestination).map { column, sourceIndex -> Bool in
+            guard let type = sourceIndex.flatMap({ payload.valueTypeColumns?[$0] }) else { return false }
+            return columnTypeNames[column] == type
+        }
 
         return payload.rows.enumerated().map { index, row in
             let sourceAbsent = payload.absentCells?[index] ?? []
             let sourceExpressions = payload.expressionCells?[index] ?? []
+            let sourceTypes = payload.valueTypes?[index] ?? [:]
             var absentColumns: Set<Int> = []
             var expressionColumns: Set<Int> = []
+            var valueTypes: [Int: String] = [:]
             let values: [PluginCellValue] = sourceForDestination.enumerated().map { destination, sourceIndex in
                 guard let sourceIndex, sourceIndex < row.count else {
                     if keepsMissingFields { absentColumns.insert(destination) }
@@ -423,6 +438,7 @@ final class RowOperationsManager {
                 if sourceExpressions.contains(sourceIndex), case .text = row[sourceIndex] {
                     expressionColumns.insert(destination)
                 }
+                if takesValueTypes[destination] { valueTypes[destination] = sourceTypes[sourceIndex] }
                 return row[sourceIndex]
             }
 
@@ -430,7 +446,8 @@ final class RowOperationsManager {
                 values: values,
                 sourceLineNumber: index + 1,
                 absentColumns: absentColumns,
-                expressionColumns: expressionColumns.subtracting(absentColumns)
+                expressionColumns: expressionColumns.subtracting(absentColumns),
+                valueTypes: valueTypes
             )
         }
     }
@@ -627,10 +644,13 @@ final class RowOperationsManager {
             }
             let rowID = RowID.inserted(UUID())
             let storageIndex = tableRows.count
-            tableRows.appendInsertedRow(id: rowID, values: rowValues, absentColumns: absentColumns)
+            tableRows.appendInsertedRow(
+                id: rowID, values: rowValues, absentColumns: absentColumns, valueTypes: parsedRow.valueTypes
+            )
             recorded.append(DataChangeManager.InsertedRow(
                 location: InsertedRowLocation(rowID: rowID, storageIndex: storageIndex),
                 values: rowValues, absentColumns: absentColumns, expressionColumns: expressionColumns,
+                valueTypes: parsedRow.valueTypes,
                 originalRow: parsedRow.values
             ))
             pastedRowInfo.append(PastedRowInfo(rowID: rowID, values: rowValues))

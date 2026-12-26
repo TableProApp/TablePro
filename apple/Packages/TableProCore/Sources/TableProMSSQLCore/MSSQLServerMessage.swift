@@ -128,7 +128,8 @@ public extension MSSQLBatchReadout {
             rows: first.rows,
             affectedRows: first.rows.count,
             isTruncated: first.isTruncated,
-            resultSetsNotShown: resultSets.count - 1 + resultSetsReadPast
+            resultSetsNotShown: resultSets.count - 1 + resultSetsReadPast,
+            variantTypes: first.variantTypes
         )
     }
 }

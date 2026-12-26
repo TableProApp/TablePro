@@ -14,19 +14,23 @@ internal struct SQLRowToStatementConverter {
         internal let isPendingInsert: Bool
         internal let defaultedColumns: Set<Int>
         internal let expressionColumns: Set<Int>
+        // See `PluginQueryResult.valueTypes`.
+        internal let valueTypes: [Int: String]
 
         internal init(
             values: [PluginCellValue],
             storedValues: [PluginCellValue]? = nil,
             isPendingInsert: Bool = false,
             defaultedColumns: Set<Int> = [],
-            expressionColumns: Set<Int> = []
+            expressionColumns: Set<Int> = [],
+            valueTypes: [Int: String] = [:]
         ) {
             self.values = values
             self.storedValues = storedValues ?? values
             self.isPendingInsert = isPendingInsert
             self.defaultedColumns = defaultedColumns
             self.expressionColumns = expressionColumns
+            self.valueTypes = valueTypes
         }
     }
 
@@ -42,6 +46,7 @@ internal struct SQLRowToStatementConverter {
     private let settableColumns: [String]?
     private let quoteIdentifierFn: (String) -> String
     private let escapeStringFn: (String) -> String
+    private let typedLiteralFn: ((_ value: PluginCellValue, _ type: String) -> String?)?
     private let rowUpdateFn: ((_ table: String, _ assignments: String, _ predicate: String) -> String?)?
     // Rows can share the key, so the row is found by every column while the key still stays out of SET.
     private let matchesEveryColumn: Bool
@@ -59,12 +64,14 @@ internal struct SQLRowToStatementConverter {
         dialect: SQLDialectDescriptor? = nil,
         quoteIdentifier: ((String) -> String)? = nil,
         escapeStringLiteral: ((String) -> String)? = nil,
+        typedLiteral: ((_ value: PluginCellValue, _ type: String) -> String?)? = nil,
         identifierSpelling: SQLIdentifierSpelling? = nil,
         rowUpdateStatement: ((_ table: String, _ assignments: String, _ predicate: String) -> String?)? = nil,
         matchesEveryColumn: Bool = false
     ) throws {
         self.tableName = tableName
         self.rowUpdateFn = rowUpdateStatement
+        self.typedLiteralFn = typedLiteral
         self.matchesEveryColumn = matchesEveryColumn
         self.schemaName = schemaName
         self.columns = columns
@@ -134,7 +141,7 @@ internal struct SQLRowToStatementConverter {
         }
         let columnList = written.map { quoteIdentifierFn($0.1.0) }.joined(separator: ", ")
         let values = written.map { index, cell in
-            formatValue(cell.1, isExpression: row.expressionColumns.contains(index))
+            formatValue(cell.1, at: index, in: row)
         }.joined(separator: ", ")
         return "INSERT INTO \(qualifiedTable) (\(columnList)) VALUES (\(values));"
     }
@@ -175,7 +182,7 @@ internal struct SQLRowToStatementConverter {
         }) else { return nil }
         let assignments = assigned.map { column, index in
             guard !row.defaultedColumns.contains(index) else { return "\(quoteIdentifierFn(column)) = DEFAULT" }
-            return "\(quoteIdentifierFn(column)) = \(formatValue(value(at: index, in: row), isExpression: row.expressionColumns.contains(index)))"
+            return "\(quoteIdentifierFn(column)) = \(formatValue(value(at: index, in: row), at: index, in: row))"
         }.joined(separator: ", ")
         guard !assignments.isEmpty else { return nil }
         let statement = rowUpdateFn?(qualifiedTable, assignments, whereClause)
@@ -236,11 +243,12 @@ internal struct SQLRowToStatementConverter {
     // MARK: - Literals
 
     // A marked cell is written raw only when the engine's vocabulary holds its text exactly.
-    private func formatValue(_ value: PluginCellValue, isExpression: Bool) -> String {
-        if isExpression, case .text(let sql) = value, CellExpressionVocabulary.isCanonical(sql, for: databaseType) {
-            return sql
+    private func formatValue(_ value: PluginCellValue, at index: Int, in row: SourceRow) -> String {
+        guard !row.expressionColumns.contains(index) else {
+            if case .text(let sql) = value, CellExpressionVocabulary.isCanonical(sql, for: databaseType) { return sql }
+            return formatValue(value)
         }
-        return formatValue(value)
+        return row.valueTypes[index].flatMap { typedLiteralFn?(value, $0) } ?? formatValue(value)
     }
 
     private func formatValue(_ value: PluginCellValue) -> String {

@@ -719,13 +719,13 @@ final class DataBrowserViewModel {
         let searchText = hasActiveSearch ? activeSearchText : nil
         let searchColumns = searchableColumns()
         let sortState = sortState
-        return ExportSelect(relation: ExportRelation(table: name, schema: schema)) { driver in
+        return ExportSelect(relation: ExportRelation(table: name, schema: schema)) { driver, added in
             SQLBuilder.buildExportSelect(
                 table: name, schema: schema, database: database, type: type,
                 filters: filters, logicMode: logicMode, columns: columns,
                 session: driver.settledLexicalFacts,
                 searchText: searchText, searchColumns: searchColumns,
-                sortState: sortState
+                sortState: sortState, adding: added
             )
         }
     }
@@ -747,7 +747,8 @@ final class DataBrowserViewModel {
                 ))
             }
         }
-        return .rows(try ExportRowSet(columns: columns, cells: indices.map(cells(at:))))
+        let picked = indices.map(row(at:))
+        return .rows(try ExportRowSet(columns: columns, cells: picked.map(\.cells), valueTypes: picked.map(\.valueTypes)))
     }
 
     // Each key's literal is written with the escaping of the connection that runs the read, so a key like `a\b` names
@@ -760,16 +761,21 @@ final class DataBrowserViewModel {
         keys: [[(column: String, value: String)]],
         columns: [ColumnInfo]
     ) -> ExportSelect {
-        ExportSelect(relation: ExportRelation(table: table, schema: schema)) { driver in
+        ExportSelect(relation: ExportRelation(table: table, schema: schema)) { driver, added in
             SQLBuilder.buildRowsSelect(
-                table: table, schema: schema, database: database, type: type, keys: keys, columns: columns, driver: driver
+                table: table, schema: schema, database: database, type: type, keys: keys, columns: columns, driver: driver,
+                adding: added
             )
         }
     }
 
     func cells(at index: Int) -> [Cell] {
+        row(at: index).cells
+    }
+
+    func row(at index: Int) -> Row {
         let rows = window.rows
-        return rows.indices.contains(index) ? rows[index].cells : []
+        return rows.indices.contains(index) ? rows[index] : Row(cells: [])
     }
 
     func rowLocator(forRowAt index: Int) -> RowLocator? {

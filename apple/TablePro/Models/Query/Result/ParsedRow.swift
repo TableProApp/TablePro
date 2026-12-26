@@ -25,6 +25,9 @@ struct ParsedRow {
     // Pasted text left these cells blank or had no field for them; their values are NULL until a paste fills them.
     var blankColumns: Set<Int> = []
 
+    // Types the values had of their own in the grid they were copied from; see `PluginQueryResult.valueTypes`.
+    var valueTypes: [Int: String] = [:]
+
     /// Check if row has valid data
     var isValid: Bool {
         !values.isEmpty

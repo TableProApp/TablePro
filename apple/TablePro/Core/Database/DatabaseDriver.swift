@@ -537,11 +537,19 @@ protocol DatabaseDriver: AnyObject, Sendable {
     func truncateTableStatements(table: String, schema: String?, cascade: Bool) -> [String]?
     func dropObjectStatement(name: String, objectType: String, schema: String?, cascade: Bool) -> String?
 
-    func streamRows(query: String, safeModeIsReadOnly: Bool) -> AsyncThrowingStream<PluginStreamElement, Error>
+    // `addsValueTypeColumns` is the reader's word that it takes `PluginStreamHeader.valueTypeColumns`.
+    func streamRows(
+        query: String,
+        safeModeIsReadOnly: Bool,
+        addsValueTypeColumns: Bool
+    ) -> AsyncThrowingStream<PluginStreamElement, Error>
     func streamExportRows(query: String, safeModeIsReadOnly: Bool) -> AsyncThrowingStream<PluginExportStreamElement, Error>
 
     /// Quote an identifier (table or column name) using the driver's quoting style
     func quoteIdentifier(_ name: String) -> String
+
+    // See `PluginDatabaseDriver.literal(for:valueType:)`.
+    func literal(for value: PluginCellValue, valueType: String) -> String?
 
     /// Escape a string value for safe use in SQL string literals
     func escapeStringLiteral(_ value: String) -> String
@@ -749,12 +757,22 @@ extension DatabaseDriver {
 
     var plugin: (any PluginDatabaseDriver)? { nil }
 
+    func literal(for value: PluginCellValue, valueType: String) -> String? { nil }
+
     var sessionQueryTimeoutSeconds: Int? { nil }
 
     func truncateTableStatements(table: String, schema: String?, cascade: Bool) -> [String]? { nil }
     func dropObjectStatement(name: String, objectType: String, schema: String?, cascade: Bool) -> String? { nil }
 
     func streamRows(query: String, safeModeIsReadOnly: Bool) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        streamRows(query: query, safeModeIsReadOnly: safeModeIsReadOnly, addsValueTypeColumns: false)
+    }
+
+    func streamRows(
+        query: String,
+        safeModeIsReadOnly: Bool,
+        addsValueTypeColumns: Bool
+    ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         AsyncThrowingStream { $0.finish(throwing: DatabaseError.unsupportedOperation) }
     }
 

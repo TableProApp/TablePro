@@ -35,6 +35,10 @@ public struct PluginExportTable: Sendable {
     /// only when the stream's header does: a source that reads no SQL, or the driver's own export query, leaves them out.
     public var addedSelectItems: [String] = []
 
+    /// The format reads `PluginStreamHeader.valueTypeColumns`, so the rows of a statement or a held result may end with
+    /// them. Set by the format on the copy it streams.
+    public var readsValueTypes = false
+
     public init(
         name: String,
         databaseName: String,

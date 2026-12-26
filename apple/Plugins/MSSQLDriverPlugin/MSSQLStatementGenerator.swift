@@ -37,7 +37,8 @@ struct MSSQLStatementGenerator {
                     values: values,
                     rowIndex: change.rowIndex,
                     expressionColumns: change.expressionColumns ?? [],
-                    defaultColumns: change.defaultColumns ?? []
+                    defaultColumns: change.defaultColumns ?? [],
+                    valueTypes: change.valueTypes ?? [:]
                 )
                 writes.append(PluginRowWrite(statement: statement.statement, parameters: statement.parameters, rowIndices: [change.rowIndex]))
             case .update:
@@ -84,7 +85,8 @@ struct MSSQLStatementGenerator {
         values: [PluginCellValue],
         rowIndex: Int = 0,
         expressionColumns: Set<Int> = [],
-        defaultColumns: Set<Int> = []
+        defaultColumns: Set<Int> = [],
+        valueTypes: [Int: String] = [:]
     ) throws -> (statement: String, parameters: [PluginCellValue]) {
         let written = zip(columns, values).enumerated()
             .filter { !defaultColumns.contains($0.offset) }
@@ -98,6 +100,7 @@ struct MSSQLStatementGenerator {
         var parameters: [PluginCellValue] = []
         let valueList = try written.map { cell -> String in
             if let sql = Self.expression(cell.value, isMarked: expressionColumns.contains(cell.index)) { return sql }
+            if let sql = copiedVariant(cell.value, type: valueTypes[cell.index], column: cell.column) { return sql }
             parameters.append(cell.value)
             return try placeholder(for: cell.column, value: cell.value, rowIndex: rowIndex)
         }
@@ -187,6 +190,13 @@ struct MSSQLStatementGenerator {
             throw PluginRowWriteRefusal(rowIndex: rowIndex, reason: Self.variantTooLongReason(column))
         }
         return placeholder
+    }
+
+    // A bound value is text, so one copied from another row is written as the type it had there.
+    private func copiedVariant(_ value: PluginCellValue, type: String?, column: String) -> String? {
+        guard let type, let text = value.asText, let typeName = typeName(of: column),
+              MSSQLVariantValue.isVariant(typeName: typeName) else { return nil }
+        return MSSQLVariantType.storing(text, properties: type)
     }
 
     // Nil for a value the row's own type has no say in: a NULL, another column type, or a table with no key, where a row

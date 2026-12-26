@@ -1053,31 +1053,33 @@ struct QueryEditorView: View {
     @ViewBuilder
     private func resultCellMenu(columns: [ColumnInfo], rowIndex: Int, column: Int) -> some View {
         let rows = viewModel.window.rows
-        let cells = rows.indices.contains(rowIndex) ? rows[rowIndex].cells : []
+        let row = rows.indices.contains(rowIndex) ? rows[rowIndex] : Row(cells: [])
+        let cells = row.cells
         RowGridCellCommands.buttons(columns: columns, cells: cells, column: column)
         Divider()
-        copyShareRowMenu(columns: columns, cells: cells)
+        copyShareRowMenu(columns: columns, row: row)
     }
 
     @ViewBuilder
     private func resultRowContextMenu(columns: [ColumnInfo], rowIndex: Int) -> some View {
         let rows = viewModel.window.rows
-        let cells = rows.indices.contains(rowIndex) ? rows[rowIndex].cells : []
+        let row = rows.indices.contains(rowIndex) ? rows[rowIndex] : Row(cells: [])
+        let cells = row.cells
         // The value at the top of the card. A card has no value under the finger, so the command names the column.
         if case .text(let value)? = cells.first, let column = columns.first {
             Button(String(format: String(localized: "Copy %@"), column.name), systemImage: "doc.on.doc") {
                 ClipboardExporter.copyToClipboard(value)
             }
         }
-        copyShareRowMenu(columns: columns, cells: cells)
+        copyShareRowMenu(columns: columns, row: row)
     }
 
     @ViewBuilder
-    private func copyShareRowMenu(columns: [ColumnInfo], cells: [Cell]) -> some View {
-        if ClipboardExporter.incompleteColumns(columns: columns, cells: cells).isEmpty {
+    private func copyShareRowMenu(columns: [ColumnInfo], row: Row) -> some View {
+        if ClipboardExporter.incompleteColumns(columns: columns, cells: row.cells).isEmpty {
             Section("Row") {
                 CopyShareMenu(databaseType: databaseType, shared: $sharedRow) { format in
-                    try rowText(columns: columns, cells: cells, as: format)
+                    try rowText(columns: columns, row: row, as: format)
                 }
             }
         }
@@ -1087,26 +1089,27 @@ struct QueryEditorView: View {
     @ViewBuilder
     private func copyShareRowActions(columns: [ColumnInfo], rowIndex: Int) -> some View {
         let rows = viewModel.window.rows
-        let cells = rows.indices.contains(rowIndex) ? rows[rowIndex].cells : []
+        let row = rows.indices.contains(rowIndex) ? rows[rowIndex] : Row(cells: [])
+        let cells = row.cells
         if ClipboardExporter.incompleteColumns(columns: columns, cells: cells).isEmpty {
             let formats = ExportFormat.offered(for: databaseType)
             ForEach(formats) { format in
                 Button(format.copyRowTitle) {
-                    guard let text = try? rowText(columns: columns, cells: cells, as: format) else { return }
+                    guard let text = try? rowText(columns: columns, row: row, as: format) else { return }
                     ClipboardExporter.copyToClipboard(text)
                 }
             }
             ForEach(formats) { format in
                 Button(format.shareRowTitle) {
-                    sharedRow = (try? rowText(columns: columns, cells: cells, as: format)).map { SharedText(text: $0) }
+                    sharedRow = (try? rowText(columns: columns, row: row, as: format)).map { SharedText(text: $0) }
                 }
             }
         }
     }
 
-    private func rowText(columns: [ColumnInfo], cells: [Cell], as format: ExportFormat) throws -> String {
+    private func rowText(columns: [ColumnInfo], row: Row, as format: ExportFormat) throws -> String {
         try ClipboardExporter.exportRow(
-            columns: columns, cells: cells,
+            columns: columns, cells: row.cells, valueTypes: row.valueTypes,
             format: format,
             databaseType: databaseType, driver: coordinator.session?.driver
         )
@@ -1231,7 +1234,7 @@ struct QueryEditorView: View {
     private func copySelection(_ indices: [Int], as format: ExportFormat) {
         guard !isExportingResults else { return }
         let rows = viewModel.window.rows
-        let picked = indices.filter(rows.indices.contains).map { rows[$0].cells }
+        let picked = indices.filter(rows.indices.contains).map { rows[$0] }
         let columns = viewModel.columns
         let databaseType = databaseType
         let driver = coordinator.session?.driver

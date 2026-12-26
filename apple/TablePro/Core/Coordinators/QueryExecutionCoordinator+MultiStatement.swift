@@ -156,6 +156,7 @@ extension QueryExecutionCoordinator {
             result.rows,
             exportDocuments: result.exportDocuments,
             absentCells: result.absentCells,
+            valueTypes: result.valueTypes,
             shape: shape
         )
         return TableRows.from(prepared: prepared, columnTypes: result.columnTypes, columnOrigins: result.columnOrigins)
@@ -192,7 +193,8 @@ extension QueryExecutionCoordinator {
             return StatementRows(
                 tableName: tableName,
                 prepared: TableRows.prepare(
-                    result.rows, exportDocuments: result.exportDocuments, absentCells: result.absentCells, shape: shape
+                    result.rows, exportDocuments: result.exportDocuments, absentCells: result.absentCells,
+                    valueTypes: result.valueTypes, shape: shape
                 )
             )
         })

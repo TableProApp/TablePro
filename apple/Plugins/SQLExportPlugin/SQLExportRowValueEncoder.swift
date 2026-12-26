@@ -64,9 +64,11 @@ nonisolated internal struct SQLExportRowValueEncoder {
         excludedColumnNames: Set<[UInt8]>,
         databaseTypeId: String,
         variantTypes: SQLExportVariantTypes = .none,
+        valueTypeColumns: [Int: Int]? = nil,
         escapeStringLiteral: @escaping (String) -> String
     ) {
-        let typePositions = variantTypes.positions(in: columns)
+        // A table's rows bring the types the export asked for by name, a statement's the ones its driver read.
+        let typePositions = valueTypeColumns ?? variantTypes.positions(in: columns)
         variantTypePositions = typePositions
         let added = Set(typePositions.values)
         includedColumnIndices = columns.enumerated().compactMap { index, name in

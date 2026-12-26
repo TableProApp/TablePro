@@ -1225,10 +1225,6 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         pluginDriver.quoteIdentifier(name)
     }
 
-    func escapeStringLiteral(_ value: String) -> String {
-        pluginDriver.escapeStringLiteral(value)
-    }
-
     // MARK: - Private Helpers
 
     private func qualifiedName(_ name: String, schema: String?) -> String {
@@ -1263,6 +1259,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         }
         result.rowLocators = pluginResult.rowLocators
         result.columnOrigins = pluginResult.columnOrigins
+        result.valueTypes = pluginResult.valueTypes ?? [:]
         result.exportDocuments = pluginResult.exportDocuments
         result.absentCells = pluginResult.absentCells ?? [:]
         return result
