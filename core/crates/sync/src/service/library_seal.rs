@@ -323,7 +323,7 @@ impl ServiceSync {
         Ok(hidden)
     }
 
-    async fn saw_sealed(&self, scope: ScopeName) -> Result<bool, SyncError> {
+    pub(super) async fn saw_sealed(&self, scope: ScopeName) -> Result<bool, SyncError> {
         let mut txn = begin(&self.state).await?;
         if pinned(txn.as_mut(), scope).await? {
             return Ok(true);

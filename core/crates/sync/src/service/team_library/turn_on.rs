@@ -372,7 +372,11 @@ impl ServiceSync {
                 }) else {
                     continue;
                 };
-                if decision.keep && matches!(job.undecided[at].reason, TeamUndecidedReason::Refused { .. }) {
+                let only_remove = matches!(
+                    job.undecided[at].reason,
+                    TeamUndecidedReason::Refused { .. } | TeamUndecidedReason::SameId
+                );
+                if decision.keep && only_remove {
                     continue;
                 }
                 job.undecided.remove(at);

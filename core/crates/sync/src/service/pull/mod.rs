@@ -488,6 +488,7 @@ impl ServiceSync {
                 let sealed_body = record.fields.as_ref().is_some_and(is_sealed_body);
                 let judged = marker
                     || sealed_body
+                    || (record.deleted.is_none() && pull.team.sealed)
                     || (record.deleted.is_some() && (!pull.snapshot || pull.team.waits_for_marker));
                 if pull.snapshot && (judged || pull.team.waits_for_marker) {
                     pull.keep(record)?;
