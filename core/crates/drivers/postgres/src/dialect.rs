@@ -178,7 +178,7 @@ impl SqlDialect for PgDialect {
             EngineRowIdPart::PostgresCtid => Some(self.quote_identifier("ctid")),
             EngineRowIdPart::PostgresTableOid => Some(self.quote_identifier("tableoid")),
             EngineRowIdPart::PostgresXmin => Some(self.quote_identifier("xmin")),
-            EngineRowIdPart::SqliteRowid => None,
+            EngineRowIdPart::SqliteRowid | EngineRowIdPart::OracleRowid | EngineRowIdPart::OracleRowScn => None,
         }
     }
 
@@ -305,10 +305,10 @@ fn row_id_binding(part: EngineRowIdPart, value: &Value) -> Result<Binding, BindE
         (EngineRowIdPart::PostgresTableOid, _) => Binding::server_text(named("oid")),
         (EngineRowIdPart::PostgresCtid, _) => Binding::server_text(named("tid")),
         (EngineRowIdPart::PostgresXmin, _) => Binding::server_text(named("xid")),
-        (EngineRowIdPart::SqliteRowid, _) => {
+        (EngineRowIdPart::SqliteRowid | EngineRowIdPart::OracleRowid | EngineRowIdPart::OracleRowScn, _) => {
             return Err(BindError::Unrepresentable {
                 expected: "a PostgreSQL row address",
-                found: "a SQLite rowid",
+                found: "another engine's row address",
             });
         }
     })

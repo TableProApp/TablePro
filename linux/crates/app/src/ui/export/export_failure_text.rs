@@ -123,7 +123,7 @@ pub(crate) fn dump_warnings(report: &DumpReport) -> Option<String> {
             DumpSkipReason::Encrypted => gettext("its code is encrypted"),
             DumpSkipReason::ClrRoutine => gettext("its code is a .NET assembly"),
             DumpSkipReason::HiddenSecret => gettext("the server hides a secret in its SQL"),
-            DumpSkipReason::SplitsApart => gettext("its code holds a line that is only GO"),
+            DumpSkipReason::SplitsApart => gettext("a line in its definition would run as a command of its own"),
             DumpSkipReason::NotReadable => gettext("this login may not read it"),
             DumpSkipReason::RemoteRows => {
                 gettext("its rows live on another server, which loading the file would write to")

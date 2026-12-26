@@ -38,7 +38,7 @@ pub fn paging_mode(paging: TablePaging, identity: &RowIdentity, sort: &[SortKey]
     match identity {
         RowIdentity::UniqueKey { .. } | RowIdentity::EngineRowId(EngineRowId::SqliteRowid) => PagingMode::Keyset,
         RowIdentity::EngineRowId(EngineRowId::PostgresCtid) => PagingMode::CtidWindow,
-        RowIdentity::EngineRowId(EngineRowId::PostgresTableoidCtid)
+        RowIdentity::EngineRowId(EngineRowId::PostgresTableoidCtid | EngineRowId::OracleRowid)
         | RowIdentity::SortingKey { .. }
         | RowIdentity::Unordered => PagingMode::Offset,
     }

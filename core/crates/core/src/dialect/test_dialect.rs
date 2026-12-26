@@ -310,7 +310,8 @@ impl SqlDialect for TestDialect {
                 EngineRowIdPart::PostgresTableOid => "tableoid",
                 EngineRowIdPart::PostgresCtid => "ctid",
                 EngineRowIdPart::PostgresXmin => "xmin",
-                EngineRowIdPart::SqliteRowid => "rowid",
+                EngineRowIdPart::SqliteRowid | EngineRowIdPart::OracleRowid => "rowid",
+                EngineRowIdPart::OracleRowScn => "ora_rowscn",
             }
             .to_owned(),
         )
@@ -359,13 +360,14 @@ fn row_id_type(part: EngineRowIdPart) -> &'static str {
         EngineRowIdPart::PostgresTableOid => "oid",
         EngineRowIdPart::PostgresCtid => "tid",
         EngineRowIdPart::PostgresXmin => "xid",
-        EngineRowIdPart::SqliteRowid => "Int64",
+        EngineRowIdPart::SqliteRowid | EngineRowIdPart::OracleRowScn => "Int64",
+        EngineRowIdPart::OracleRowid => "rowid",
     }
 }
 
 fn row_id_param_type(part: EngineRowIdPart) -> ParamType {
     match part {
-        EngineRowIdPart::SqliteRowid => ParamType::Int64,
+        EngineRowIdPart::SqliteRowid | EngineRowIdPart::OracleRowScn => ParamType::Int64,
         other => ParamType::ServerText(SqlTypeExpr::from_catalog_text(row_id_type(other))),
     }
 }

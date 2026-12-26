@@ -5,8 +5,8 @@ use tablepro_core::connection_url::ConnectionUrl;
 use tablepro_core::credentials::{SecretKind, SecretSave};
 use tablepro_core::{
     AiPolicy, AuthMode, ClientIdentity, ConfigError, Credentials, DriverCapabilities, ExternalAccess, FileEndpoint,
-    FileKey, NetworkEndpoint, NetworkOption, NetworkOptions, SafeModeLevel, ServerNameOverride, TlsCapabilities,
-    TlsConfig, TlsMode, TransportClass, is_local_socket_host,
+    FileKey, NetworkEndpoint, NetworkOption, NetworkOptions, OracleLogin, SafeModeLevel, ServerNameOverride,
+    TlsCapabilities, TlsConfig, TlsMode, TransportClass, is_local_socket_host,
 };
 use tablepro_session::RequestTarget;
 use tablepro_storage::{
@@ -211,7 +211,7 @@ impl ConnectForm {
             form.host = saved.host.clone();
             form.port_edited = caps.default_port() != Some(saved.port);
             form.port = saved.port;
-            form.database = saved.database.clone();
+            saved.database_to_open().clone_into(&mut form.database);
             form.username = saved.username.clone();
             if caps.supports(saved.auth_mode) {
                 form.auth = saved.auth_mode;
@@ -222,7 +222,10 @@ impl ConnectForm {
                 .as_ref()
                 .filter(|ssh| ssh.enabled)
                 .map(SshFormState::from_saved);
-            form.options = saved.options.clone();
+            form.options = NetworkOptions {
+                oracle: saved.oracle_login(),
+                ..saved.options.clone()
+            };
         }
         if saved.name != form.label(caps) {
             saved.name.clone_into(&mut form.name);
@@ -299,7 +302,7 @@ impl ConnectForm {
         };
 
         let database = self.database.trim();
-        check_database(caps, database, &mut errors);
+        self.check_database(caps, database, &mut errors);
 
         let ssh = match self.ssh.as_ref().map(SshFormState::inputs).transpose() {
             Ok(ssh) => ssh,
@@ -391,6 +394,22 @@ impl ConnectForm {
         }
     }
 
+    fn check_database(&self, caps: &DriverCapabilities, database: &str, errors: &mut FormErrors) {
+        if caps.database_required && database.is_empty() {
+            let message = match (caps.offers(NetworkOption::OracleLogin), self.options.oracle.names_sid) {
+                (true, true) => crate::i18n::gettext("Enter the SID of the database to open."),
+                (true, false) => crate::i18n::gettext("Enter the service name of the database to open."),
+                (false, _) => config_message(&ConfigError::DatabaseRequired),
+            };
+            errors.push(FormField::Database, message, true);
+        }
+        if caps.is_key_value()
+            && let Err(error) = tablepro_core::keyspace::database_number(Some(database))
+        {
+            errors.push(FormField::Database, config_message(&error), false);
+        }
+    }
+
     fn checked_tls(&self, caps: &DriverCapabilities, route: TransportClass, errors: &mut FormErrors) -> TlsConfig {
         match caps.tls.as_ref() {
             // The Security rows are hidden for a socket that takes no TLS.
@@ -433,6 +452,10 @@ impl ConnectForm {
             channel_binding: self.options.channel_binding
                 && self.auth == AuthMode::Password
                 && caps.offers(NetworkOption::ChannelBinding),
+            oracle: match caps.offers(NetworkOption::OracleLogin) {
+                true => self.options.oracle,
+                false => OracleLogin::default(),
+            },
         }
     }
 
@@ -507,6 +530,9 @@ impl ConnectForm {
             form.tls.server_name = url.tls.server_name.unwrap_or_default();
         }
         form.options = url.options;
+        if !is_local_socket_host(&form.host) {
+            form.follow_tls_default(caps);
+        }
         Ok(form)
     }
 
@@ -574,6 +600,7 @@ impl ConnectForm {
                 options.clone(),
             ),
         };
+        let oracle = options.oracle;
         let mut connection = SavedConnection {
             id,
             name: self.display_name(caps),
@@ -613,7 +640,11 @@ impl ConnectForm {
                 (None, Some(LibraryIcon::Symbol(symbol))) => Some(LibraryIcon::Symbol(symbol.clone())),
                 (None, _) => None,
             },
-            options,
+            // The store keeps an Oracle login among the details.
+            options: NetworkOptions {
+                oracle: OracleLogin::default(),
+                ..options
+            },
             // The form shows none of these but file access, so an edit keeps what another device or app set.
             details: existing.map(|saved| saved.details.clone()).unwrap_or_default(),
             device: existing.map(|saved| saved.device.clone()).unwrap_or_default(),
@@ -630,6 +661,7 @@ impl ConnectForm {
                 }
             }
         }
+        connection.set_oracle_login(oracle);
         connection
     }
 
@@ -883,27 +915,10 @@ pub fn tls_field(error: &ConfigError, config: &TlsConfig) -> FormField {
     }
 }
 
-/// A database a connection needs and lacks, or a key-value engine's
-/// database that is not a number.
-fn check_database(caps: &DriverCapabilities, database: &str, errors: &mut FormErrors) {
-    if caps.database_required && database.is_empty() {
-        errors.push(
-            FormField::Database,
-            config_message(&ConfigError::DatabaseRequired),
-            true,
-        );
-    }
-    if caps.is_key_value()
-        && let Err(error) = tablepro_core::keyspace::database_number(Some(database))
-    {
-        errors.push(FormField::Database, config_message(&error), false);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use secrecy::ExposeSecret;
-    use tablepro_core::DatabaseDriver;
+    use tablepro_core::{DatabaseDriver, OracleRole};
     use tablepro_storage::SavedSshAuth;
 
     use super::*;
@@ -939,6 +954,10 @@ mod tests {
 
     fn mongodb() -> &'static DriverCapabilities {
         caps(&tablepro_driver_mongodb::MongoDriver)
+    }
+
+    fn oracle() -> &'static DriverCapabilities {
+        caps(&tablepro_driver_oracle::OracleDriver)
     }
 
     fn clickhouse() -> &'static DriverCapabilities {
@@ -1124,6 +1143,64 @@ mod tests {
         assert_eq!(&restored.options, sent);
         let elsewhere = form.validate(postgres()).expect("PostgreSQL ignores them");
         assert!(options_of(&elsewhere.target).is_default());
+    }
+
+    #[test]
+    fn an_oracle_login_is_sent_and_kept_with_the_fields_the_form_does_not_show() {
+        let login = OracleLogin {
+            names_sid: true,
+            role: OracleRole::SysDba,
+        };
+        let form = ConnectForm {
+            options: NetworkOptions {
+                oracle: login,
+                ..NetworkOptions::default()
+            },
+            ..filled("oracle", oracle())
+        };
+        let encryption = ("oracleNetworkEncryption".to_owned(), "required".to_owned());
+        let mut from_mac = saved_from(&form, oracle());
+        from_mac.details.additional_fields.extend([encryption.clone()]);
+
+        let valid = form.validate(oracle()).expect("a SID and a role");
+        let saved = form.saved_connection(oracle(), &valid, from_mac.id, Some(&from_mac));
+        let restored = ConnectForm::from_saved(&saved, oracle());
+
+        assert_eq!(options_of(&valid.target).oracle, login);
+        assert_eq!(saved.oracle_login(), login);
+        assert_eq!(saved.database_to_open(), "sales");
+        assert_eq!(saved.details.additional_fields.get(&encryption.0), Some(&encryption.1));
+        assert_eq!((restored.options.oracle, restored.database.as_str()), (login, "sales"));
+        let elsewhere = form.validate(postgres()).expect("PostgreSQL has no such login");
+        assert!(options_of(&elsewhere.target).is_default());
+    }
+
+    #[test]
+    fn an_oracle_url_on_the_tls_port_turns_tls_on() {
+        let blank = ConnectForm::new("oracle", oracle());
+        let mode = |url: &str| from_url(url, oracle(), &blank).expect("a form").tls.mode;
+
+        assert_eq!(mode("oracle://app@db.example.com:1521/ORDERS"), TlsMode::Disable);
+        assert_eq!(mode("oracle://app@db.example.com:2484/ORDERS"), TlsMode::VerifyFull);
+    }
+
+    #[test]
+    fn an_oracle_form_without_a_name_says_which_one_is_missing() {
+        for (names_sid, message) in [
+            (false, "Enter the service name of the database to open."),
+            (true, "Enter the SID of the database to open."),
+        ] {
+            let mut form = ConnectForm {
+                database: " ".to_owned(),
+                ..filled("oracle", oracle())
+            };
+            form.options.oracle.names_sid = names_sid;
+
+            let errors = form.validate(oracle()).err().expect("no database");
+
+            assert!(errors.has(FormField::Database), "{errors:?}");
+            assert_eq!(errors.message(), Some(message));
+        }
     }
 
     #[test]

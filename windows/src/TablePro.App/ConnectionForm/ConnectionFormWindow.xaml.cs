@@ -294,6 +294,12 @@ public sealed partial class ConnectionFormWindow : Window
         PasswordInput.PlaceholderText = keepsSecrets ? Strings.Get("PasswordKeptPlaceholder") : string.Empty;
         FileKeyInput.PlaceholderText =
             Strings.Get(keepsSecrets ? "FileKeyKeptPlaceholder" : "DatabaseOptionalPlaceholder");
+        var oracle = draft.OffersOracleLogin ? Visibility.Visible : Visibility.Collapsed;
+        OracleRoleButtons.Visibility = oracle;
+        OracleTypeButtons.Visibility = oracle;
+        OracleRoleButtons.SelectedIndex = (int)draft.OracleRole;
+        OracleTypeButtons.SelectedIndex = draft.NamesSid ? 1 : 0;
+        UpdateDatabaseHeader();
         DatabaseBox.Text = draft.Database;
         DatabaseBox.PlaceholderText = draft.DatabaseRequired ? string.Empty : Strings.Get("DatabaseOptionalPlaceholder");
         FileBox.Text = draft.IsFileEngine ? draft.Database : string.Empty;
@@ -366,6 +372,8 @@ public sealed partial class ConnectionFormWindow : Window
             draft.IntegratedAuth = AuthBox.SelectedIndex == 1;
             draft.Password = PasswordInput.Password;
             draft.Database = DatabaseBox.Text;
+            draft.NamesSid = PicksSid;
+            draft.OracleRole = (OracleRole)Math.Max(0, OracleRoleButtons.SelectedIndex);
             draft.UseSsh = SshSwitch.IsOn;
             draft.SshHost = SshHostBox.Text;
             draft.SshPort = SshPortBox.Text;
@@ -393,6 +401,21 @@ public sealed partial class ConnectionFormWindow : Window
         draft.Color = ColorBox.SelectedItem is ComboBoxItem { Tag: string color } && color.Length > 0 ? color : null;
         draft.GroupId = PickedGroup;
         return draft;
+    }
+
+    private bool PicksSid => OracleTypeButtons.SelectedIndex == 1;
+
+    private void OnOracleTypeChanged(object sender, SelectionChangedEventArgs e) => UpdateDatabaseHeader();
+
+    // Oracle opens a service or a SID, which takes the Database field.
+    private void UpdateDatabaseHeader()
+    {
+        if (_draft is { } draft)
+        {
+            DatabaseBox.Header = Strings.Get(!draft.OffersOracleLogin
+                ? "DatabaseBox/Header"
+                : PicksSid ? "OracleSidHeader" : "OracleServiceNameHeader");
+        }
     }
 
     private bool Validate()

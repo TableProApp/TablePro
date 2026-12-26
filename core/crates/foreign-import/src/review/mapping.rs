@@ -5,7 +5,7 @@ use tablepro_core::credentials::SecretKind;
 use tablepro_core::unicode_blank::is_default_ignorable;
 use tablepro_core::{
     AiPolicy, AuthMode, ClientIdentity, DatabaseDriver, DriverCapabilities, ExternalAccess, NetworkOption,
-    NetworkOptions, SafeModeLevel, TlsCapabilities, TlsConfig, TlsMode,
+    NetworkOptions, OracleLogin, SafeModeLevel, TlsCapabilities, TlsConfig, TlsMode,
 };
 use tablepro_storage::{ConnectionColor, SavedConnection, SavedSshAuth, SavedSshConfig, SshJumpHost};
 use uuid::Uuid;
@@ -22,6 +22,7 @@ const PROMPT_FOR_PASSWORD: &str = "promptForPassword";
 // keeps in NetworkOptions.
 const MONGO_USE_SRV: &str = "mongoUseSrv";
 const MONGO_AUTH_SOURCE: &str = "mongoAuthSource";
+const ORACLE_CONNECTION_TYPE: &str = "oracleConnectionType";
 
 const DRIVER_IDS: &[(&str, &str)] = &[
     ("MySQL", "mysql"),
@@ -35,6 +36,7 @@ const DRIVER_IDS: &[(&str, &str)] = &[
     ("ScyllaDB", "cassandra"),
     ("Redis", "redis"),
     ("MongoDB", "mongodb"),
+    ("Oracle", "oracle"),
 ];
 
 #[derive(Debug, Clone)]
@@ -100,33 +102,15 @@ pub(super) fn map(
             ssh,
         )
     };
-    let seed_list = settings
-        .additional_fields
-        .get(MONGO_USE_SRV)
-        .is_some_and(|value| value == "true")
-        && caps.network_options.contains(&NetworkOption::DnsSeedList);
-    let auth_database = settings
-        .additional_fields
-        .get(MONGO_AUTH_SOURCE)
-        .map(|name| name.trim().to_owned())
-        .filter(|name| !name.is_empty() && caps.network_options.contains(&NetworkOption::AuthDatabase));
     if settings.additional_fields.contains_key(crate::TLS_SETTINGS_UNREAD) {
         notes.push(RowNote::TlsSettingsNotRead);
     }
-    let kept: Vec<&str> = [
-        (seed_list, MONGO_USE_SRV),
-        (auth_database.is_some(), MONGO_AUTH_SOURCE),
-        (true, crate::TLS_SETTINGS_UNREAD),
-        (true, crate::record::TLS_FROM_DRIVER_DEFAULT),
-    ]
-    .into_iter()
-    .filter_map(|(kept, key)| kept.then_some(key))
-    .collect();
+    let EngineFields { options, oracle, kept } = engine_fields(settings, caps);
     let dropped = dropped_fields(settings, &kept);
     if !dropped.is_empty() {
         notes.push(RowNote::FieldsNotKept { fields: dropped });
     }
-    let connection = SavedConnection {
+    let mut connection = SavedConnection {
         id: Uuid::nil(),
         name: connection_name(&settings.name, &host, &database, &settings.engine),
         driver_id: driver.id().to_owned(),
@@ -148,20 +132,57 @@ pub(super) fn map(
         order: 0,
         tags: Vec::new(),
         icon: None,
-        options: NetworkOptions {
-            dns_seed_list: seed_list,
-            auth_database,
-            ..NetworkOptions::default()
-        },
+        options,
         details: Default::default(),
         device: Default::default(),
         unknown: Default::default(),
     };
+    if let Some(oracle) = oracle {
+        connection.set_oracle_login(oracle);
+    }
     let secrets = secrets(&connection, caps, settings, credentials);
     Mapped {
         connection,
         notes,
         secrets,
+    }
+}
+
+struct EngineFields {
+    options: NetworkOptions,
+    oracle: Option<OracleLogin>,
+    // The fields the connection keeps, so no note says they were dropped.
+    kept: Vec<&'static str>,
+}
+
+fn engine_fields(settings: &ForeignConnection, caps: &DriverCapabilities) -> EngineFields {
+    let field = |key: &str| settings.additional_fields.get(key).map(String::as_str);
+    let seed_list = field(MONGO_USE_SRV) == Some("true") && caps.offers(NetworkOption::DnsSeedList);
+    let auth_database = field(MONGO_AUTH_SOURCE)
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty() && caps.offers(NetworkOption::AuthDatabase));
+    let oracle = caps.offers(NetworkOption::OracleLogin).then(|| OracleLogin {
+        names_sid: field(ORACLE_CONNECTION_TYPE) == Some("sid"),
+        ..OracleLogin::default()
+    });
+    let kept = [
+        (oracle.is_some(), ORACLE_CONNECTION_TYPE),
+        (seed_list, MONGO_USE_SRV),
+        (auth_database.is_some(), MONGO_AUTH_SOURCE),
+        (true, crate::TLS_SETTINGS_UNREAD),
+        (true, crate::record::TLS_FROM_DRIVER_DEFAULT),
+    ]
+    .into_iter()
+    .filter_map(|(kept, key)| kept.then_some(key))
+    .collect();
+    EngineFields {
+        options: NetworkOptions {
+            dns_seed_list: seed_list,
+            auth_database,
+            ..NetworkOptions::default()
+        },
+        oracle,
+        kept,
     }
 }
 

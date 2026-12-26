@@ -14,7 +14,7 @@ use super::column_detail::ColumnDetail;
 use super::context::StructureContext;
 use super::draft_column_object::DraftColumnObject;
 use super::fks::build_fk_row;
-use super::foreign_key_dialog::{ForeignKeyDialog, ForeignKeyDialogInit, reference_scope};
+use super::foreign_key_dialog::{ActionChoices, ForeignKeyDialog, ForeignKeyDialogInit, reference_scope};
 use super::foreign_key_object::ForeignKeyObject;
 use super::index_dialog::IndexDialog;
 use super::index_object::IndexObject;
@@ -244,7 +244,7 @@ fn foreign_keys_page(
         let engine = context
             .borrow()
             .ddl()
-            .map(|ddl| (ddl.referential_actions(), reference_scope(ddl, schema.as_deref())));
+            .map(|ddl| (ActionChoices::of(ddl), reference_scope(ddl, schema.as_deref())));
         let (Some(columns), Some(keys), Some((actions, scope))) = (columns.upgrade(), keys.upgrade(), engine) else {
             return;
         };

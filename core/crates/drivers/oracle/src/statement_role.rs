@@ -1,0 +1,201 @@
+use tablepro_core::sql_syntax::SqlGrammar;
+use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
+
+// What a statement does to the session's transaction, read from its first words. The Mac app decides it the same way,
+// in OracleTransactionRole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StatementRole {
+    Query,
+    // SET TRANSACTION, SAVEPOINT and LOCK TABLE only mean something inside a transaction.
+    OpensTransaction,
+    EndsTransaction,
+    // Oracle commits before and after one.
+    Definition,
+    // A block can run a structure change, commit or roll back, so only the server knows what is left open.
+    Block,
+    RowChange,
+    Other,
+}
+
+const HEADER_WORDS: usize = 12;
+
+impl StatementRole {
+    pub(crate) fn of(sql: &str) -> Self {
+        let words = header(sql);
+        let word = |index: usize| words.get(index).map(HeaderWord::keyword).unwrap_or_default();
+        // COMMIT WORK and ROLLBACK WORK say no more than without it.
+        let after_work = if word(1) == "WORK" { word(2) } else { word(1) };
+        match word(0) {
+            "SELECT" | "WITH" | "(" => Self::Query,
+            "BEGIN" | "DECLARE" | "CALL" | "<" | "<<" => Self::Block,
+            "INSERT" | "UPDATE" | "DELETE" | "MERGE" => Self::RowChange,
+            "SAVEPOINT" => Self::OpensTransaction,
+            "SET" if word(1) == "TRANSACTION" => Self::OpensTransaction,
+            "LOCK" if word(1) == "TABLE" => Self::OpensTransaction,
+            // FORCE settles a distributed transaction in doubt, not this session's.
+            "COMMIT" if after_work != "FORCE" => Self::EndsTransaction,
+            "ROLLBACK" if !matches!(after_work, "TO" | "FORCE") => Self::EndsTransaction,
+            "ALTER" if matches!(word(1), "SESSION" | "SYSTEM") => Self::Other,
+            "CREATE" | "ALTER" | "DROP" | "TRUNCATE" | "RENAME" | "GRANT" | "REVOKE" | "COMMENT" | "AUDIT"
+            | "NOAUDIT" | "ANALYZE" | "PURGE" | "FLASHBACK" | "ASSOCIATE" | "DISASSOCIATE" => Self::Definition,
+            _ => Self::Other,
+        }
+    }
+
+    pub(crate) fn may_end_transaction(self) -> bool {
+        matches!(self, Self::EndsTransaction | Self::Definition | Self::Block)
+    }
+}
+
+struct HeaderWord {
+    text: String,
+    quoted: bool,
+}
+
+impl HeaderWord {
+    fn keyword(&self) -> &str {
+        if self.quoted { "" } else { &self.text }
+    }
+}
+
+fn header(sql: &str) -> Vec<HeaderWord> {
+    words(sql, HEADER_WORDS)
+}
+
+fn words(sql: &str, most: usize) -> Vec<HeaderWord> {
+    let plan = ScriptPlan::build(
+        sql,
+        SqlGrammar::Oracle,
+        LexicalSettings::default_for(SqlGrammar::Oracle),
+    );
+    plan.tokens(0..sql.len())
+        .filter(|token| !token.kind.is_trivia())
+        .take(most)
+        .map(|token| {
+            let text = sql.get(token.range).unwrap_or_default();
+            match token.kind {
+                ScriptTokenKind::QuotedIdentifier => HeaderWord {
+                    text: text.trim_matches('"').to_owned(),
+                    quoted: true,
+                },
+                _ => HeaderWord {
+                    text: text.to_uppercase(),
+                    quoted: false,
+                },
+            }
+        })
+        .collect()
+}
+
+// A stored unit the server compiles, as ALL_ERRORS names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompiledUnit {
+    pub(crate) kind: String,
+    pub(crate) schema: Option<String>,
+    pub(crate) name: String,
+}
+
+impl CompiledUnit {
+    pub(crate) fn of(sql: &str) -> Option<Self> {
+        const KINDS: &[&str] = &["FUNCTION", "PROCEDURE", "PACKAGE", "TRIGGER", "TYPE", "VIEW"];
+        let words = header(sql);
+        if !matches!(words.first()?.keyword(), "CREATE" | "ALTER") {
+            return None;
+        }
+        let at = words.iter().position(|word| KINDS.contains(&word.keyword()))?;
+        let mut rest = words.get(at..)?.iter().peekable();
+        let mut kind = rest.next()?.text.clone();
+        if rest.next_if(|word| word.keyword() == "BODY").is_some() {
+            kind.push_str(" BODY");
+        }
+        if rest.next_if(|word| word.keyword() == "IF").is_some() {
+            rest.by_ref().take(2).for_each(drop);
+        }
+        let first = rest.next()?.text.clone();
+        let (schema, name) = match rest.next_if(|word| word.keyword() == ".") {
+            Some(_) => (Some(first), rest.next()?.text.clone()),
+            None => (None, first),
+        };
+        Some(Self { kind, schema, name })
+    }
+}
+
+pub(crate) fn commits(sql: &str) -> bool {
+    header(sql).first().is_some_and(|word| word.keyword() == "COMMIT")
+}
+
+// Whether the query itself ends in FOR UPDATE, which no query around it may hold.
+pub(crate) fn locks_rows(sql: &str) -> bool {
+    let words = words(sql, usize::MAX);
+    let mut depth = 0_i32;
+    words.iter().zip(words.iter().skip(1)).any(|(word, next)| {
+        match word.keyword() {
+            "(" => depth += 1,
+            ")" => depth -= 1,
+            _ => {}
+        }
+        depth == 0 && word.keyword() == "FOR" && next.keyword() == "UPDATE"
+    })
+}
+
+pub(crate) fn opens_with_a_subquery(sql: &str) -> bool {
+    header(sql).first().is_some_and(|word| word.keyword() == "WITH")
+}
+
+// EXPLAIN PLAN and DBMS_SQL take no terminator.
+pub(crate) fn bare(sql: &str) -> &str {
+    sql.trim().trim_end_matches(|c: char| c == ';' || c.is_whitespace())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_lock_of_the_query_itself_counts() {
+        assert!(locks_rows("SELECT a FROM t WHERE (a > 1) FOR UPDATE OF a NOWAIT"));
+        assert!(!locks_rows("SELECT 'for update' FROM t"));
+        assert!(!locks_rows("SELECT (SELECT 1 FROM t FOR UPDATE) FROM t"));
+        assert!(commits("commit work") && !commits("ROLLBACK"));
+    }
+
+    #[test]
+    fn a_statement_is_told_apart_by_its_first_words() {
+        for (sql, role) in [
+            ("/* c */ select 1 from dual", StatementRole::Query),
+            ("(SELECT 1 FROM dual)", StatementRole::Query),
+            ("WITH a AS (SELECT 1 x FROM dual) SELECT * FROM a", StatementRole::Query),
+            ("BEGIN NULL; END;", StatementRole::Block),
+            ("<<outer>> BEGIN NULL; END;", StatementRole::Block),
+            ("merge into t using s on (1=1)", StatementRole::RowChange),
+            ("SET TRANSACTION READ ONLY", StatementRole::OpensTransaction),
+            ("SET ROLE dba", StatementRole::Other),
+            ("lock table t in share mode", StatementRole::OpensTransaction),
+            ("COMMIT WORK", StatementRole::EndsTransaction),
+            ("COMMIT FORCE '1.2.3'", StatementRole::Other),
+            ("ROLLBACK", StatementRole::EndsTransaction),
+            ("ROLLBACK WORK TO SAVEPOINT a", StatementRole::Other),
+            ("ALTER SESSION SET x = 1", StatementRole::Other),
+            ("ALTER TABLE t ADD a NUMBER", StatementRole::Definition),
+            ("", StatementRole::Other),
+        ] {
+            assert_eq!(StatementRole::of(sql), role, "{sql}");
+        }
+    }
+
+    #[test]
+    fn a_compiled_unit_is_named_as_the_catalogue_names_it() {
+        let named = |sql: &str| CompiledUnit::of(sql).map(|unit| (unit.kind, unit.schema, unit.name));
+
+        assert_eq!(
+            named("CREATE OR REPLACE EDITIONABLE PACKAGE BODY hr.\"Pay\" AS END;"),
+            Some(("PACKAGE BODY".to_owned(), Some("HR".to_owned()), "Pay".to_owned()))
+        );
+        assert_eq!(
+            named("CREATE PROCEDURE IF NOT EXISTS p IS BEGIN NULL; END;"),
+            Some(("PROCEDURE".to_owned(), None, "P".to_owned()))
+        );
+        assert_eq!(named("CREATE TABLE t (a NUMBER)"), None);
+        assert_eq!(named("SELECT 1 FROM dual"), None);
+    }
+}

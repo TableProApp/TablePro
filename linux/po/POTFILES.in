@@ -272,6 +272,7 @@ crates/app/src/ui/connect_dialog/form_field.rs
 crates/app/src/ui/connect_dialog/imp.rs
 crates/app/src/ui/connect_dialog/login_secret.rs
 crates/app/src/ui/connect_dialog/mod.rs
+crates/app/src/ui/connect_dialog/oracle_rows.rs
 crates/app/src/ui/connect_dialog/pages.rs
 crates/app/src/ui/connect_dialog/pem_validation.rs
 crates/app/src/ui/connect_dialog/row_problem.rs

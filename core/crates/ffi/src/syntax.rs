@@ -4,7 +4,7 @@ use tablepro_core::sql_syntax::{SqlGrammar, SyntaxKind, syntax_tokens};
 use crate::window_abi::{TpStatementSpan, TpSyntaxToken};
 
 // Indexed by the grammar codes of `tablepro_syntax_tokens`, in `SqlGrammar`'s declaration order.
-const GRAMMARS: [SqlGrammar; 9] = [
+const GRAMMARS: [SqlGrammar; 10] = [
     SqlGrammar::PostgreSql,
     SqlGrammar::MySql,
     SqlGrammar::Sqlite,
@@ -12,6 +12,7 @@ const GRAMMARS: [SqlGrammar; 9] = [
     SqlGrammar::ClickHouse,
     SqlGrammar::DuckDb,
     SqlGrammar::Cql,
+    SqlGrammar::Oracle,
     SqlGrammar::Redis,
     SqlGrammar::Mongo,
 ];
@@ -26,6 +27,7 @@ pub enum SqlGrammarTag {
     ClickHouse,
     DuckDb,
     Cql,
+    Oracle,
     Redis,
     Mongo,
 }
@@ -40,6 +42,7 @@ impl From<SqlGrammarTag> for SqlGrammar {
             SqlGrammarTag::ClickHouse => Self::ClickHouse,
             SqlGrammarTag::DuckDb => Self::DuckDb,
             SqlGrammarTag::Cql => Self::Cql,
+            SqlGrammarTag::Oracle => Self::Oracle,
             SqlGrammarTag::Redis => Self::Redis,
             SqlGrammarTag::Mongo => Self::Mongo,
         }

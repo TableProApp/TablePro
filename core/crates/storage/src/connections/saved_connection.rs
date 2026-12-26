@@ -178,9 +178,10 @@ impl SavedConnection {
         target.push_str(&self.host);
         target.push(':');
         target.push_str(&self.port.to_string());
-        if !self.database.is_empty() {
+        let database = self.database_to_open();
+        if !database.is_empty() {
             target.push('/');
-            target.push_str(&self.database);
+            target.push_str(database);
         }
         target
     }

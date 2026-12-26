@@ -45,6 +45,7 @@ core/crates/
     ├── libsql/                    libSQL servers and Turso, Hrana over hyper
     ├── duckdb/                    duckdb, with DuckDB compiled in
     ├── mssql/                     tiberius
+    ├── oracle/                    oracledb, Oracle's own thin client
     ├── clickhouse/                clickhouse over hyper
     ├── cassandra/                 scylla, Cassandra and ScyllaDB
     ├── redis/                     redis-rs
@@ -63,7 +64,7 @@ core/crates/
 | `ssh` | `core`, `process`, and `net` with its `in-process` feature |
 | `foreign-import` | `core`, `storage` |
 | `records` | `core`, `storage` |
-| `drivers/postgres`, `drivers/mysql`, `drivers/mssql`, `drivers/clickhouse`, `drivers/cassandra`, `drivers/redis`, `drivers/mongodb` | `core`, `net` |
+| `drivers/postgres`, `drivers/mysql`, `drivers/mssql`, `drivers/oracle`, `drivers/clickhouse`, `drivers/cassandra`, `drivers/redis`, `drivers/mongodb` | `core`, `net` |
 | `sqlite-dialect` | `core` |
 | `drivers/libsql` | `core`, `net`, `sqlite-dialect` |
 | `drivers/sqlite` | `core`, `sqlite-dialect`; `sqlcipher-sys` on Linux and Windows |
@@ -199,6 +200,7 @@ A save records each step, so after a lost connection the app can say what reache
 | SQLite, libSQL | `;` | a `CREATE TRIGGER` body, as `sqlite3_complete` reads it | `[name]` and backtick names |
 | DuckDB | `;` | `$tag$ ... $tag$` strings | `E'...'` escapes, nested block comments |
 | SQL Server | a `GO` line, with an optional count | the whole batch, whatever `;` it holds | `[name]` with `]]` inside, nested block comments |
+| Oracle | `;`, and a line that holds only `/`, as SQL*Plus reads one | a PL/SQL block or unit, up to its last `;`, which is sent with it | `q'[...]'` strings, a number that ends at its `f` or `d` |
 | ClickHouse | `;` | heredocs, `$tag$ ... $tag$` | backslash escapes in every quote, `//`, `# ` and `#!` comments, nested block comments |
 | CQL | `;` | `BEGIN ... APPLY BATCH`, as cqlsh keeps it, and `$$ ... $$` function bodies | `''` inside a string and no backslash escapes, `//` comments, a line comment that also ends at a carriage return |
 
@@ -238,6 +240,7 @@ Some libraries open their own sockets, so they can't take a stream from `open()`
 
 - **MySQL** gets the host and port, or the path of the SSH socket.
 - **Cassandra** connects to a relay on `127.0.0.1` ([Linux 0023](../linux/docs/decisions/0023-loopback-relay-for-cql.md)).
+- **Oracle** connects to a relay on `127.0.0.1`, which also does the TLS ([oracle.md](docs/drivers/oracle.md#the-relay)).
 - **MongoDB** gets the host and port, or a private relay when it goes through SSH.
 - **SAP HANA** connects from a helper program, and needs a TCP address.
 
@@ -269,6 +272,7 @@ A CA file works only with `VerifyFull` and `Strict`. With `Require` the connecti
 | MongoDB, direct | The system store and the CA file as one PEM bundle (`ca_bundle_pem`), written to a private file the mongodb crate reads once as its only roots | Yes | The rustls error |
 | MongoDB, through SSH | The system store (rustls-platform-verifier), plus the CA file | Yes | The rustls error |
 | SQL Server | The system store (loaded by tiberius), plus the CA file | No | rustls's message text, because tiberius keeps nothing else |
+| Oracle | The system store (rustls-platform-verifier), plus the CA file, checked against the server name and not the relay's address | Yes, beside the password | The rustls error |
 | Cassandra, ScyllaDB | The system store (rustls-platform-verifier), plus the CA file, checked against the server name and not the relay's address (`FixedNameVerifier`) | Yes, with the password login | The rustls error |
 | SAP HANA | In its helper program (`apple/Native/HanaBridge/internal/hana/tls.go`): the system store, or only the CA file if there is one | Yes | The helper's answer |
 | SQLite | No TLS | | |

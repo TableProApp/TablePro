@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
-use tablepro_core::{AiPolicy, AuthMode, ExternalAccess, SafeModeLevel, TlsMode};
+use tablepro_core::{AiPolicy, AuthMode, ExternalAccess, OracleLogin, OracleRole, SafeModeLevel, TlsMode};
 use tablepro_storage::{
     ConnectionGroup, ConnectionProject, ConnectionTag, LibraryIcon, ProjectMembership, SavedConnection,
     offers_file_access,
@@ -10,9 +10,11 @@ use uuid::Uuid;
 
 use super::ssh::ssh_settings;
 use super::{
-    AiPolicyTag, ConnectionRecord, ExternalAccessTag, GroupRecord, LibraryIconRecord, ProjectRecord, SafeModeTag,
-    TagRecord, TlsModeTag, TlsSettings,
+    AiPolicyTag, ConnectionRecord, ExternalAccessTag, GroupRecord, LibraryIconRecord, OracleLoginRecord, OracleRoleTag,
+    ProjectRecord, SafeModeTag, TagRecord, TlsModeTag, TlsSettings,
 };
+
+const ORACLE: &str = "oracle";
 
 impl From<TlsMode> for TlsModeTag {
     fn from(mode: TlsMode) -> Self {
@@ -108,6 +110,32 @@ impl From<ExternalAccess> for ExternalAccessTag {
     }
 }
 
+impl From<OracleLoginRecord> for OracleLogin {
+    fn from(record: OracleLoginRecord) -> Self {
+        Self {
+            names_sid: record.names_sid,
+            role: match record.role {
+                OracleRoleTag::Normal => OracleRole::Normal,
+                OracleRoleTag::SysDba => OracleRole::SysDba,
+                OracleRoleTag::SysOper => OracleRole::SysOper,
+            },
+        }
+    }
+}
+
+impl From<OracleLogin> for OracleLoginRecord {
+    fn from(login: OracleLogin) -> Self {
+        Self {
+            names_sid: login.names_sid,
+            role: match login.role {
+                OracleRole::Normal => OracleRoleTag::Normal,
+                OracleRole::SysDba => OracleRoleTag::SysDba,
+                OracleRole::SysOper => OracleRoleTag::SysOper,
+            },
+        }
+    }
+}
+
 impl From<&LibraryIcon> for LibraryIconRecord {
     fn from(icon: &LibraryIcon) -> Self {
         match icon {
@@ -133,7 +161,7 @@ impl From<&SavedConnection> for ConnectionRecord {
             driver_id: saved.driver_id.clone(),
             host: saved.host.clone(),
             port: saved.port,
-            database: saved.database.clone(),
+            database: saved.database_to_open().to_owned(),
             username: saved.username.clone(),
             integrated_auth: saved.auth_mode == AuthMode::Kerberos,
             tls: TlsSettings {
@@ -170,6 +198,7 @@ impl From<&SavedConnection> for ConnectionRecord {
             connect_timeout_secs: saved.connect_timeout_secs(),
             allows_file_access: offers_file_access(&saved.driver_id).then(|| saved.allows_file_access()),
             edited_from: None,
+            oracle: (saved.driver_id == ORACLE).then(|| saved.oracle_login().into()),
         }
     }
 }

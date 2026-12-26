@@ -75,6 +75,10 @@ pub struct ConnectDialog {
     #[template_child]
     pub port_row: TemplateChild<adw::SpinRow>,
     #[template_child]
+    pub oracle_type_row: TemplateChild<adw::ActionRow>,
+    #[template_child]
+    pub oracle_type_toggle: TemplateChild<adw::ToggleGroup>,
+    #[template_child]
     pub database_row: TemplateChild<adw::EntryRow>,
     #[template_child]
     pub file_row: TemplateChild<DatabaseFileRow>,
@@ -88,6 +92,8 @@ pub struct ConnectDialog {
     pub username_row: TemplateChild<adw::EntryRow>,
     #[template_child]
     pub password_row: TemplateChild<adw::PasswordEntryRow>,
+    #[template_child]
+    pub oracle_role_row: TemplateChild<adw::ComboRow>,
     #[template_child]
     pub auth_database_row: TemplateChild<adw::EntryRow>,
     #[template_child]

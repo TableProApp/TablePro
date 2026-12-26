@@ -1,7 +1,7 @@
 use super::{
     BuildDdlError, ColumnAlteration, ColumnDefinition, ColumnRename, DdlCapabilities, DdlDialect, DdlOperation,
-    DraftColumn, Permission, PrimaryKeyChange, RefusalReason, TableDefinition, TableOptionsChange, order_renames,
-    primary_key_permission,
+    DraftColumn, Permission, PrimaryKeyChange, ReferentialAction, RefusalReason, TableDefinition, TableOptionsChange,
+    order_renames, primary_key_permission,
 };
 use crate::column::ColumnDefault;
 use crate::foreign_key_info::ForeignKeyInfo;
@@ -296,10 +296,12 @@ pub(super) fn check_new_indexes(ddl: &dyn DdlDialect, indexes: &[IndexInfo]) -> 
 }
 
 pub(super) fn check_actions(ddl: &dyn DdlDialect, keys: &[ForeignKeyInfo]) -> Result<(), BuildDdlError> {
-    let accepted = ddl.referential_actions();
+    let refused = |accepted: &[ReferentialAction], action: Option<ReferentialAction>| {
+        action.filter(|action| !accepted.contains(action))
+    };
     keys.iter()
-        .flat_map(|key| [key.on_delete, key.on_update])
-        .flatten()
-        .find(|action| !accepted.contains(action))
+        .find_map(|key| {
+            refused(ddl.referential_actions(), key.on_delete).or_else(|| refused(ddl.update_actions(), key.on_update))
+        })
         .map_or(Ok(()), |action| Err(BuildDdlError::ReferentialAction(action)))
 }

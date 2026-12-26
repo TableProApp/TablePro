@@ -23,6 +23,7 @@ mod handover;
 mod import_file;
 mod library;
 mod list;
+mod oracle;
 mod placement;
 mod profiles;
 mod projects;

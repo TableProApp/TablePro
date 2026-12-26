@@ -2601,6 +2601,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -10511,6 +10513,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_library_connection_form(RustBuffer @record,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_library_icon_for_symbol(RustBuffer @symbol,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -11975,6 +11988,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_safe_mode_enforced(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_library_connection_form(
     );
 
     #if NET8_0_OR_GREATER
@@ -19167,6 +19191,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_safe_mode_enforced();
             if (checksum != 2231) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_safe_mode_enforced` checksum `2231`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_library_connection_form();
+            if (checksum != 51430) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_library_connection_form` checksum `51430`, library returned `{checksum}`");
             }
         }
         {
@@ -40354,7 +40384,8 @@ internal record ConnectionRecord (
     bool? LocalOnly = null, 
     uint? ConnectTimeoutSecs = null, 
     bool? AllowsFileAccess = null, 
-    string? EditedFrom = null
+    string? EditedFrom = null, 
+    OracleLoginRecord? Oracle = null
 ) {
 }
 
@@ -40387,7 +40418,8 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             LocalOnly: FfiConverterOptionalBoolean.INSTANCE.Read(stream),
             ConnectTimeoutSecs: FfiConverterOptionalUInt32.INSTANCE.Read(stream),
             AllowsFileAccess: FfiConverterOptionalBoolean.INSTANCE.Read(stream),
-            EditedFrom: FfiConverterOptionalString.INSTANCE.Read(stream)
+            EditedFrom: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Oracle: FfiConverterOptionalTypeOracleLoginRecord.INSTANCE.Read(stream)
         );
     }
 
@@ -40417,7 +40449,8 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             + FfiConverterOptionalBoolean.INSTANCE.AllocationSize(value.LocalOnly)
             + FfiConverterOptionalUInt32.INSTANCE.AllocationSize(value.ConnectTimeoutSecs)
             + FfiConverterOptionalBoolean.INSTANCE.AllocationSize(value.AllowsFileAccess)
-            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.EditedFrom);
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.EditedFrom)
+            + FfiConverterOptionalTypeOracleLoginRecord.INSTANCE.AllocationSize(value.Oracle);
     }
 
     public override void Write(ConnectionRecord value, BigEndianStream stream) {
@@ -40446,6 +40479,7 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             FfiConverterOptionalUInt32.INSTANCE.Write(value.ConnectTimeoutSecs, stream);
             FfiConverterOptionalBoolean.INSTANCE.Write(value.AllowsFileAccess, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.EditedFrom, stream);
+            FfiConverterOptionalTypeOracleLoginRecord.INSTANCE.Write(value.Oracle, stream);
     }
 }
 
@@ -41099,6 +41133,7 @@ internal record DesignerAbilities (
     bool AutoIncrementOutsidePrimaryKey, 
     bool DeclaredColumnOrder, 
     ReferentialActionTag[] ReferentialActions, 
+    ReferentialActionTag[] UpdateActions, 
     bool ReferencesOtherSchemas, 
     string DefaultColumnType, 
     string[] TypeSuggestions, 
@@ -41130,6 +41165,7 @@ class FfiConverterTypeDesignerAbilities: FfiConverterRustBuffer<DesignerAbilitie
             AutoIncrementOutsidePrimaryKey: FfiConverterBoolean.INSTANCE.Read(stream),
             DeclaredColumnOrder: FfiConverterBoolean.INSTANCE.Read(stream),
             ReferentialActions: FfiConverterSequenceTypeReferentialActionTag.INSTANCE.Read(stream),
+            UpdateActions: FfiConverterSequenceTypeReferentialActionTag.INSTANCE.Read(stream),
             ReferencesOtherSchemas: FfiConverterBoolean.INSTANCE.Read(stream),
             DefaultColumnType: FfiConverterString.INSTANCE.Read(stream),
             TypeSuggestions: FfiConverterSequenceString.INSTANCE.Read(stream),
@@ -41158,6 +41194,7 @@ class FfiConverterTypeDesignerAbilities: FfiConverterRustBuffer<DesignerAbilitie
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.AutoIncrementOutsidePrimaryKey)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.DeclaredColumnOrder)
             + FfiConverterSequenceTypeReferentialActionTag.INSTANCE.AllocationSize(value.ReferentialActions)
+            + FfiConverterSequenceTypeReferentialActionTag.INSTANCE.AllocationSize(value.UpdateActions)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.ReferencesOtherSchemas)
             + FfiConverterString.INSTANCE.AllocationSize(value.DefaultColumnType)
             + FfiConverterSequenceString.INSTANCE.AllocationSize(value.TypeSuggestions)
@@ -41184,6 +41221,7 @@ class FfiConverterTypeDesignerAbilities: FfiConverterRustBuffer<DesignerAbilitie
             FfiConverterBoolean.INSTANCE.Write(value.AutoIncrementOutsidePrimaryKey, stream);
             FfiConverterBoolean.INSTANCE.Write(value.DeclaredColumnOrder, stream);
             FfiConverterSequenceTypeReferentialActionTag.INSTANCE.Write(value.ReferentialActions, stream);
+            FfiConverterSequenceTypeReferentialActionTag.INSTANCE.Write(value.UpdateActions, stream);
             FfiConverterBoolean.INSTANCE.Write(value.ReferencesOtherSchemas, stream);
             FfiConverterString.INSTANCE.Write(value.DefaultColumnType, stream);
             FfiConverterSequenceString.INSTANCE.Write(value.TypeSuggestions, stream);
@@ -42043,7 +42081,8 @@ internal record DriverInfo (
     bool SupportsIntegratedAuth, 
     bool SupportsClientIdentity, 
     bool OffersFileAccess, 
-    bool DatabaseRequired
+    bool DatabaseRequired, 
+    bool OffersOracleLogin
 ) {
 }
 
@@ -42064,7 +42103,8 @@ class FfiConverterTypeDriverInfo: FfiConverterRustBuffer<DriverInfo> {
             SupportsIntegratedAuth: FfiConverterBoolean.INSTANCE.Read(stream),
             SupportsClientIdentity: FfiConverterBoolean.INSTANCE.Read(stream),
             OffersFileAccess: FfiConverterBoolean.INSTANCE.Read(stream),
-            DatabaseRequired: FfiConverterBoolean.INSTANCE.Read(stream)
+            DatabaseRequired: FfiConverterBoolean.INSTANCE.Read(stream),
+            OffersOracleLogin: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -42082,7 +42122,8 @@ class FfiConverterTypeDriverInfo: FfiConverterRustBuffer<DriverInfo> {
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.SupportsIntegratedAuth)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.SupportsClientIdentity)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.OffersFileAccess)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.DatabaseRequired);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.DatabaseRequired)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.OffersOracleLogin);
     }
 
     public override void Write(DriverInfo value, BigEndianStream stream) {
@@ -42099,6 +42140,7 @@ class FfiConverterTypeDriverInfo: FfiConverterRustBuffer<DriverInfo> {
             FfiConverterBoolean.INSTANCE.Write(value.SupportsClientIdentity, stream);
             FfiConverterBoolean.INSTANCE.Write(value.OffersFileAccess, stream);
             FfiConverterBoolean.INSTANCE.Write(value.DatabaseRequired, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.OffersOracleLogin, stream);
     }
 }
 
@@ -45830,6 +45872,36 @@ class FfiConverterTypeOpenMoveInfo: FfiConverterRustBuffer<OpenMoveInfo> {
     public override void Write(OpenMoveInfo value, BigEndianStream stream) {
             FfiConverterTypeSyncProviderTag.INSTANCE.Write(value.Target, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Done, stream);
+    }
+}
+
+
+
+internal record OracleLoginRecord (
+    bool NamesSid, 
+    OracleRoleTag Role
+) {
+}
+
+class FfiConverterTypeOracleLoginRecord: FfiConverterRustBuffer<OracleLoginRecord> {
+    public static FfiConverterTypeOracleLoginRecord INSTANCE = new FfiConverterTypeOracleLoginRecord();
+
+    public override OracleLoginRecord Read(BigEndianStream stream) {
+        return new OracleLoginRecord(
+            NamesSid: FfiConverterBoolean.INSTANCE.Read(stream),
+            Role: FfiConverterTypeOracleRoleTag.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(OracleLoginRecord value) {
+        return 0
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.NamesSid)
+            + FfiConverterTypeOracleRoleTag.INSTANCE.AllocationSize(value.Role);
+    }
+
+    public override void Write(OracleLoginRecord value, BigEndianStream stream) {
+            FfiConverterBoolean.INSTANCE.Write(value.NamesSid, stream);
+            FfiConverterTypeOracleRoleTag.INSTANCE.Write(value.Role, stream);
     }
 }
 
@@ -55941,6 +56013,7 @@ internal enum DumpObjectKindTag: int {
     Sequence,
     Function,
     Procedure,
+    Package,
     Table,
     Index,
     Constraint,
@@ -55967,17 +56040,18 @@ class FfiConverterTypeDumpObjectKindTag: FfiConverterRustBuffer<DumpObjectKindTa
             case 5: return DumpObjectKindTag.Sequence;
             case 6: return DumpObjectKindTag.Function;
             case 7: return DumpObjectKindTag.Procedure;
-            case 8: return DumpObjectKindTag.Table;
-            case 9: return DumpObjectKindTag.Index;
-            case 10: return DumpObjectKindTag.Constraint;
-            case 11: return DumpObjectKindTag.ForeignKey;
-            case 12: return DumpObjectKindTag.SequenceValue;
-            case 13: return DumpObjectKindTag.Comment;
-            case 14: return DumpObjectKindTag.View;
-            case 15: return DumpObjectKindTag.MaterializedView;
-            case 16: return DumpObjectKindTag.Trigger;
-            case 17: return DumpObjectKindTag.Dictionary;
-            case 18: return DumpObjectKindTag.Other;
+            case 8: return DumpObjectKindTag.Package;
+            case 9: return DumpObjectKindTag.Table;
+            case 10: return DumpObjectKindTag.Index;
+            case 11: return DumpObjectKindTag.Constraint;
+            case 12: return DumpObjectKindTag.ForeignKey;
+            case 13: return DumpObjectKindTag.SequenceValue;
+            case 14: return DumpObjectKindTag.Comment;
+            case 15: return DumpObjectKindTag.View;
+            case 16: return DumpObjectKindTag.MaterializedView;
+            case 17: return DumpObjectKindTag.Trigger;
+            case 18: return DumpObjectKindTag.Dictionary;
+            case 19: return DumpObjectKindTag.Other;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDumpObjectKindTag.Read()", value));
         }
     }
@@ -55995,17 +56069,18 @@ class FfiConverterTypeDumpObjectKindTag: FfiConverterRustBuffer<DumpObjectKindTa
             case DumpObjectKindTag.Sequence: stream.WriteInt(5); break;
             case DumpObjectKindTag.Function: stream.WriteInt(6); break;
             case DumpObjectKindTag.Procedure: stream.WriteInt(7); break;
-            case DumpObjectKindTag.Table: stream.WriteInt(8); break;
-            case DumpObjectKindTag.Index: stream.WriteInt(9); break;
-            case DumpObjectKindTag.Constraint: stream.WriteInt(10); break;
-            case DumpObjectKindTag.ForeignKey: stream.WriteInt(11); break;
-            case DumpObjectKindTag.SequenceValue: stream.WriteInt(12); break;
-            case DumpObjectKindTag.Comment: stream.WriteInt(13); break;
-            case DumpObjectKindTag.View: stream.WriteInt(14); break;
-            case DumpObjectKindTag.MaterializedView: stream.WriteInt(15); break;
-            case DumpObjectKindTag.Trigger: stream.WriteInt(16); break;
-            case DumpObjectKindTag.Dictionary: stream.WriteInt(17); break;
-            case DumpObjectKindTag.Other: stream.WriteInt(18); break;
+            case DumpObjectKindTag.Package: stream.WriteInt(8); break;
+            case DumpObjectKindTag.Table: stream.WriteInt(9); break;
+            case DumpObjectKindTag.Index: stream.WriteInt(10); break;
+            case DumpObjectKindTag.Constraint: stream.WriteInt(11); break;
+            case DumpObjectKindTag.ForeignKey: stream.WriteInt(12); break;
+            case DumpObjectKindTag.SequenceValue: stream.WriteInt(13); break;
+            case DumpObjectKindTag.Comment: stream.WriteInt(14); break;
+            case DumpObjectKindTag.View: stream.WriteInt(15); break;
+            case DumpObjectKindTag.MaterializedView: stream.WriteInt(16); break;
+            case DumpObjectKindTag.Trigger: stream.WriteInt(17); break;
+            case DumpObjectKindTag.Dictionary: stream.WriteInt(18); break;
+            case DumpObjectKindTag.Other: stream.WriteInt(19); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeDumpObjectKindTag.Write()", value));
         }
     }
@@ -60287,6 +60362,45 @@ class FfiConverterTypeOpenConstructTag: FfiConverterRustBuffer<OpenConstructTag>
             case OpenConstructTag.BlockComment: stream.WriteInt(3); break;
             case OpenConstructTag.DollarQuoted: stream.WriteInt(4); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeOpenConstructTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum OracleRoleTag: int {
+    Normal,
+    SysDba,
+    SysOper
+}
+
+class FfiConverterTypeOracleRoleTag: FfiConverterRustBuffer<OracleRoleTag> {
+    public static FfiConverterTypeOracleRoleTag INSTANCE = new FfiConverterTypeOracleRoleTag();
+
+    public override OracleRoleTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return OracleRoleTag.Normal;
+            case 2: return OracleRoleTag.SysDba;
+            case 3: return OracleRoleTag.SysOper;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeOracleRoleTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(OracleRoleTag value) {
+        return 4;
+    }
+
+    public override void Write(OracleRoleTag value, BigEndianStream stream) {
+        switch (value) {
+            case OracleRoleTag.Normal: stream.WriteInt(1); break;
+            case OracleRoleTag.SysDba: stream.WriteInt(2); break;
+            case OracleRoleTag.SysOper: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeOracleRoleTag.Write()", value));
         }
     }
 }
@@ -65274,6 +65388,7 @@ internal enum SqlGrammarTag: int {
     ClickHouse,
     DuckDb,
     Cql,
+    Oracle,
     Redis,
     Mongo
 }
@@ -65291,8 +65406,9 @@ class FfiConverterTypeSqlGrammarTag: FfiConverterRustBuffer<SqlGrammarTag> {
             case 5: return SqlGrammarTag.ClickHouse;
             case 6: return SqlGrammarTag.DuckDb;
             case 7: return SqlGrammarTag.Cql;
-            case 8: return SqlGrammarTag.Redis;
-            case 9: return SqlGrammarTag.Mongo;
+            case 8: return SqlGrammarTag.Oracle;
+            case 9: return SqlGrammarTag.Redis;
+            case 10: return SqlGrammarTag.Mongo;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSqlGrammarTag.Read()", value));
         }
     }
@@ -65310,8 +65426,9 @@ class FfiConverterTypeSqlGrammarTag: FfiConverterRustBuffer<SqlGrammarTag> {
             case SqlGrammarTag.ClickHouse: stream.WriteInt(5); break;
             case SqlGrammarTag.DuckDb: stream.WriteInt(6); break;
             case SqlGrammarTag.Cql: stream.WriteInt(7); break;
-            case SqlGrammarTag.Redis: stream.WriteInt(8); break;
-            case SqlGrammarTag.Mongo: stream.WriteInt(9); break;
+            case SqlGrammarTag.Oracle: stream.WriteInt(8); break;
+            case SqlGrammarTag.Redis: stream.WriteInt(9); break;
+            case SqlGrammarTag.Mongo: stream.WriteInt(10); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSqlGrammarTag.Write()", value));
         }
     }
@@ -72813,6 +72930,37 @@ class FfiConverterOptionalTypeOpenMoveInfo: FfiConverterRustBuffer<OpenMoveInfo?
         } else {
             stream.WriteByte(1);
             FfiConverterTypeOpenMoveInfo.INSTANCE.Write((OpenMoveInfo)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeOracleLoginRecord: FfiConverterRustBuffer<OracleLoginRecord?> {
+    public static FfiConverterOptionalTypeOracleLoginRecord INSTANCE = new FfiConverterOptionalTypeOracleLoginRecord();
+
+    public override OracleLoginRecord? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeOracleLoginRecord.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(OracleLoginRecord? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeOracleLoginRecord.INSTANCE.AllocationSize((OracleLoginRecord)value);
+        }
+    }
+
+    public override void Write(OracleLoginRecord? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeOracleLoginRecord.INSTANCE.Write((OracleLoginRecord)value, stream);
         }
     }
 }
@@ -85119,6 +85267,14 @@ internal static class CoreMethods {
         return FfiConverterTypeSafeModeTag.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_safe_mode_enforced(FfiConverterTypeSafeModeTag.INSTANCE.Lower(@level), ref _status)
+));
+    }
+
+
+    public static ConnectionRecord LibraryConnectionForm(LibraryConnectionRecord @record) {
+        return FfiConverterTypeConnectionRecord.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_library_connection_form(FfiConverterTypeLibraryConnectionRecord.INSTANCE.Lower(@record), ref _status)
 ));
     }
 

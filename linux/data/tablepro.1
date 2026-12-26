@@ -68,7 +68,8 @@ tablepro \- open databases and query saved connections from a shell
 .YS
 .SH DESCRIPTION
 TablePro browses and edits PostgreSQL, MySQL, MariaDB, SQLite, libSQL,
-DuckDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, Redis and MongoDB databases.
+DuckDB, SQL Server, Oracle, ClickHouse, Cassandra, ScyllaDB, Redis and
+MongoDB databases.
 .PP
 Run without a command to open the graphical app.
 Files and connection URLs open there, in the running instance when one exists.
@@ -227,7 +228,7 @@ Safe Mode Read-Only refuses writes regardless of external access.
 A transaction left open by a write is rolled back when that call ends.
 .SH CONNECTION URLS
 The desktop registers these schemes:
-postgresql, postgres, mysql, mariadb, mysqlx, sqlserver, mssql,
+postgresql, postgres, mysql, mariadb, mysqlx, sqlserver, mssql, oracle,
 clickhouse, ch, cassandra, cql, scylla, scylladb, redis, rediss,
 valkey, valkeys, mongodb, mongodb+srv, sqlite, sqlite3, duckdb and libsql.
 A jdbc wrapper around a supported URL also works from the command line.

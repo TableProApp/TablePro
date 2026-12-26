@@ -78,8 +78,8 @@ Support differs by platform. The linked guides own the full lists and limits.
 |---|---|
 | macOS | PostgreSQL, MySQL, MariaDB, SQLite, Redis, MongoDB, SQL Server and more. Built-in drivers and signed plugins; see the [database catalog](https://tablepro.app/databases) and [plugin guide](https://docs.tablepro.app/features/plugins). |
 | iPhone / iPad | Includes PostgreSQL, MySQL, MariaDB, SQLite, DuckDB, Redis, MongoDB and SQL Server. Drivers ship with the app; see [mobile database support](https://docs.tablepro.app/ios#supported-databases). |
-| Linux | 13 engines: PostgreSQL, CockroachDB, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, libSQL, DuckDB, Redis and MongoDB. See [supported servers and versions](linux/README.md#supported-servers). |
-| Windows | PostgreSQL, CockroachDB, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, libSQL, DuckDB, Redis, Valkey, MongoDB and SAP HANA. See [what works with each](https://docs.tablepro.app/windows/connections#which-databases-work). |
+| Linux | 14 engines: PostgreSQL, CockroachDB, MySQL, MariaDB, SQL Server, Oracle, ClickHouse, Cassandra, ScyllaDB, SQLite, libSQL, DuckDB, Redis and MongoDB. See [supported servers and versions](linux/README.md#supported-servers). |
+| Windows | PostgreSQL, CockroachDB, MySQL, MariaDB, SQL Server, Oracle, ClickHouse, Cassandra, ScyllaDB, SQLite, libSQL, DuckDB, Redis, Valkey, MongoDB and SAP HANA. See [what works with each](https://docs.tablepro.app/windows/connections#which-databases-work). |
 
 ## Features
 

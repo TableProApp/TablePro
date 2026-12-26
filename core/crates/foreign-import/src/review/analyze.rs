@@ -150,7 +150,13 @@ fn library_key(saved: &SavedConnection, drivers: &DriverRegistry) -> MatchKey {
 }
 
 fn connection_key(saved: &SavedConnection, key_value: bool) -> MatchKey {
-    MatchKey::new(&saved.host, saved.port, &saved.database, &saved.username, key_value)
+    // A SID and a service of one name may be two databases.
+    let kind = match saved.oracle_login().names_sid {
+        true => "sid:",
+        false => "",
+    };
+    let database = format!("{kind}{}", saved.database_to_open());
+    MatchKey::new(&saved.host, saved.port, &database, &saved.username, key_value)
 }
 
 fn group_path(path: &[String]) -> Vec<String> {

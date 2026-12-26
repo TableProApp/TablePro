@@ -60,6 +60,7 @@ impl CredentialRules {
                 || self.conditional_at(grammar, tokens, at)
                 || self.carrier_at(grammar, tokens, at)
                 || self.secret_parameter_at(tokens, at)
+                || (grammar == SqlGrammar::Oracle && self.oracle_secret_at(tokens, at))
         })
     }
 
@@ -74,6 +75,29 @@ impl CredentialRules {
         self.secret_parameters
             .iter()
             .any(|secret| name.contains(&secret.to_ascii_uppercase()))
+    }
+
+    // `password => 'p'` and `l_password VARCHAR2(30) := 'p'`, and SQL*Plus's `CONNECT u/p`, which the server refuses but
+    // the history would keep.
+    fn oracle_secret_at(&self, tokens: &[StatementToken<'_>], at: usize) -> bool {
+        let punct = |at: usize, sign: char| tokens.get(at).is_some_and(|token| token.is_punct(sign));
+        let logs_in = tokens[at].is_word("CONNECT") || tokens[at].is_word("CONN");
+        if logs_in && punct(at + 2, '/') && !tokens[at + 1].is_word("BY") {
+            return true;
+        }
+        let Some(name) = tokens[at].name().map(str::to_ascii_uppercase) else {
+            return false;
+        };
+        if !self.secret_parameters.iter().any(|secret| name.contains(secret)) {
+            return false;
+        }
+        if punct(at + 1, '=') && punct(at + 2, '>') {
+            return true;
+        }
+        let assigned = tokens[at + 1..]
+            .iter()
+            .position(|token| matches!(token, StatementToken::Punct(sign) if !matches!(sign, '.' | '%' | ',')));
+        assigned.is_some_and(|sign| punct(at + 1 + sign, ':') && punct(at + 2 + sign, '='))
     }
 
     fn prefix_at(&self, tokens: &[StatementToken<'_>], at: usize) -> bool {

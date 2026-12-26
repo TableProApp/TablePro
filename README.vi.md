@@ -78,8 +78,8 @@ Mỗi nền tảng hỗ trợ khác nhau. Danh sách đầy đủ và giới h�
 |---|---|
 | macOS | PostgreSQL, MySQL, MariaDB, SQLite, Redis, MongoDB, SQL Server và nhiều loại khác. Driver tích hợp và plugin có chữ ký; xem [danh sách cơ sở dữ liệu](https://tablepro.app/databases) và [hướng dẫn plugin](https://docs.tablepro.app/features/plugins). |
 | iPhone / iPad | Có PostgreSQL, MySQL, MariaDB, SQLite, DuckDB, Redis, MongoDB và SQL Server. Driver đi kèm ứng dụng; xem [hỗ trợ trên di động](https://docs.tablepro.app/ios#supported-databases). |
-| Linux | 12 hệ quản trị: PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, libSQL, DuckDB, Redis và MongoDB. Xem [máy chủ và phiên bản được hỗ trợ](linux/README.md#supported-servers). |
-| Windows | PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, libSQL, DuckDB, Redis, Valkey, MongoDB và SAP HANA. Xem [giới hạn của từng loại](https://docs.tablepro.app/windows/connections#which-databases-work). |
+| Linux | 13 hệ quản trị: PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, ClickHouse, Cassandra, ScyllaDB, SQLite, libSQL, DuckDB, Redis và MongoDB. Xem [máy chủ và phiên bản được hỗ trợ](linux/README.md#supported-servers). |
+| Windows | PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, ClickHouse, Cassandra, ScyllaDB, SQLite, libSQL, DuckDB, Redis, Valkey, MongoDB và SAP HANA. Xem [giới hạn của từng loại](https://docs.tablepro.app/windows/connections#which-databases-work). |
 
 ## Tính năng
 

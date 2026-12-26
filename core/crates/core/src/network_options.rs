@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{ConfigError, DriverCapabilities, LocalSocket, NetworkEndpoint, TransportClass};
+use crate::{ConfigError, DriverCapabilities, LocalSocket, NetworkEndpoint, OracleLogin, TransportClass};
 
 /// What a network engine reads beyond a host, a port and a database. An
 /// option is offered only where the driver's capabilities list it.
@@ -23,6 +23,9 @@ pub struct NetworkOptions {
     // Refuse a login the server does not bind to the TLS session, as libpq's channel_binding=require.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub channel_binding: bool,
+    // Saved in the fields the Mac syncs it in, never here.
+    #[serde(skip)]
+    pub oracle: OracleLogin,
 }
 
 impl NetworkOptions {
@@ -36,7 +39,8 @@ impl NetworkOptions {
         let unread = (self.dns_seed_list && !capabilities.offers(NetworkOption::DnsSeedList))
             || (self.auth_database().is_some() && !capabilities.offers(NetworkOption::AuthDatabase))
             || (self.uses_host_list() && !capabilities.offers(NetworkOption::HostList))
-            || (self.channel_binding && !capabilities.offers(NetworkOption::ChannelBinding));
+            || (self.channel_binding && !capabilities.offers(NetworkOption::ChannelBinding))
+            || (self.oracle != OracleLogin::default() && !capabilities.offers(NetworkOption::OracleLogin));
         if unread {
             return Err(ConfigError::NetworkOptionUnsupported);
         }
@@ -88,6 +92,8 @@ pub enum NetworkOption {
     // A replica set name and more members to seed it from.
     HostList,
     ChannelBinding,
+    // A SID in place of a service name, and a SYSDBA or SYSOPER login.
+    OracleLogin,
     // A host that is an absolute path names the server's socket, as the engine's client names it.
     LocalSocket(LocalSocket),
 }

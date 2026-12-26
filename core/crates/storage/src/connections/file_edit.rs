@@ -44,6 +44,7 @@ impl SavedConnection {
             return Err(StorageError::ConnectionFileMoved { id: self.id });
         }
         let database = form.database.clone();
+        let oracle = form.oracle_login();
         let left_as_stored = file.is_some()
             && !changed_engine
             && self
@@ -66,6 +67,8 @@ impl SavedConnection {
             Some(edit) => edited.apply_file_edit(edit)?,
             None => edited.set_database_file(database),
         }
+        // The form does show these details, which name the database again.
+        edited.set_oracle_login(oracle);
         // Access given for the local file does not follow it to the SSH host when this save turns that tunnel on.
         if edited.gives_access_on_ssh_host() && !self.gives_access_on_ssh_host() {
             edited.set_allows_file_access(false);

@@ -51,6 +51,17 @@ public enum SshAuthMethod
     KeyboardInteractive,
 }
 
+// What an Oracle connection signs in as.
+public enum OracleRole
+{
+    Normal,
+    SysDba,
+    SysOper,
+}
+
+// NamesSid: the connection's database is a SID, not a service name.
+public sealed record OracleLogin(bool NamesSid, OracleRole Role);
+
 public sealed record TlsSettings(
     TlsMode Mode,
     string? CaFile = null,
@@ -112,6 +123,9 @@ public sealed record SavedConnection(
 
     // On a save, the file an edit was filled with: one still on it keeps the file the connection opens by then.
     public string? EditedFrom { get; init; }
+
+    // Set on an Oracle connection read back, null for another engine; null on a save keeps the stored one.
+    public OracleLogin? Oracle { get; init; }
 }
 
 // A null secret keeps what is stored; an empty one is stored as empty, for a server that takes none.

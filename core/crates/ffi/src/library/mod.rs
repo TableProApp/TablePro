@@ -71,6 +71,21 @@ pub enum ExternalAccessTag {
     ReadWrite,
 }
 
+// How an Oracle connection names its database, and what it signs in as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct OracleLoginRecord {
+    // The database is a SID, not a service name.
+    pub names_sid: bool,
+    pub role: OracleRoleTag,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum OracleRoleTag {
+    Normal,
+    SysDba,
+    SysOper,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct TlsSettings {
     pub mode: TlsModeTag,
@@ -223,6 +238,10 @@ pub struct ConnectionRecord {
     // The file an edit was filled with: a save still on it keeps the one the connection opens by then. None on a read.
     #[uniffi(default = None)]
     pub edited_from: Option<String>,
+    // Set on a record read back for Oracle alone, except in a library's contents, whose details carry it. None on a
+    // save keeps the stored one.
+    #[uniffi(default = None)]
+    pub oracle: Option<OracleLoginRecord>,
 }
 
 // Each secret as the form holds it: None keeps what is stored, an empty string is stored as one.

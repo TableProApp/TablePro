@@ -33,6 +33,12 @@ public sealed class ConnectionDraftTests
         OffersFileAccess = true,
     };
 
+    private static readonly DatabaseEngine Oracle = new("oracle", "Oracle", DataModel.Relational, 1521, [])
+    {
+        DatabaseRequired = true,
+        OffersOracleLogin = true,
+    };
+
     private static string AbsolutePath(string name) =>
         Path.Combine(Path.GetPathRoot(Path.GetTempPath())!, "data", name);
 
@@ -597,6 +603,47 @@ public sealed class ConnectionDraftTests
         Assert.Equal(saved, draft.ToConnection() with { Ssh = null });
         Assert.Null(draft.Secrets().DatabasePassword);
         Assert.Equal("ssh-password", draft.Secrets().SshPassword);
+    }
+
+    [Fact]
+    public void AnOracleConnectionKeepsItsSidAndRoleAndOtherEnginesSendNeither()
+    {
+        var saved = new SavedConnection(
+            Guid.NewGuid(), "orders", "oracle", "db", 1521, "ORCL", "sys", TlsSettings.Disabled)
+        {
+            Oracle = new OracleLogin(NamesSid: true, OracleRole.SysDba),
+        };
+
+        var draft = ConnectionDraft.From(saved, Oracle);
+        var untouched = draft.ToConnection();
+        draft.NamesSid = false;
+        draft.OracleRole = OracleRole.Normal;
+        draft.Database = "orders.example.com";
+        var changed = draft.ToConnection();
+
+        Assert.Equal(saved.Oracle, untouched.Oracle);
+        Assert.Equal("ORCL", untouched.Database);
+        Assert.Equal(new OracleLogin(NamesSid: false, OracleRole.Normal), changed.Oracle);
+        Assert.Equal("orders.example.com", changed.Database);
+        Assert.True(ConnectionDraft.ChangesConnect(untouched, changed));
+        Assert.False(draft.HoldsTheSameAs(ConnectionDraft.From(saved, Oracle)));
+        Assert.Null(ConnectionDraft.New(Postgres).ToConnection().Oracle);
+    }
+
+    [Fact]
+    public void AnOracleConnectionNeedsItsServiceOrSidAndAUrlNamesAService()
+    {
+        var draft = ConnectionDraft.New(Oracle);
+        draft.NamesSid = true;
+        var unnamed = draft.Validate();
+
+        draft.Apply(
+            new ParsedConnectionUrl("oracle", "db.example.com", null, "app", null, "ORDERS", null), Oracle);
+
+        Assert.Equal([new FieldError(FormField.Database, FieldProblem.Required)], unnamed);
+        Assert.False(draft.NamesSid);
+        Assert.Equal("1521", draft.Port);
+        Assert.Empty(draft.Validate());
     }
 
     [Fact]

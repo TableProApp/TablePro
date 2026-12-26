@@ -1214,7 +1214,7 @@ fn a_request_naming_no_database_opens_the_one_the_session_s_connection_opened() 
 }
 
 #[test]
-fn clickhouse_sql_server_and_mongodb_requests_map_to_their_engines_and_oracle_has_none() {
+fn clickhouse_sql_server_and_mongodb_requests_map_to_their_engines() {
     let endpoint = NetworkEndpoint::new("db.example.com", 1433).unwrap();
     let tls = TlsConfig::disabled();
     let login = password("sa");
@@ -1229,5 +1229,4 @@ fn clickhouse_sql_server_and_mongodb_requests_map_to_their_engines_and_oracle_ha
     let integrated = mapped("mssql", &account).unwrap();
     assert_eq!(integrated.engine, CliEngine::SqlServer);
     assert_eq!(integrated.user, "");
-    assert_eq!(mapped("oracle", &login), None);
 }

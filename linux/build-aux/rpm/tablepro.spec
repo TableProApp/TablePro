@@ -49,6 +49,7 @@ License:        %{shrink:
     (Apache-2.0 OR ISC OR MIT-0) AND
     (Apache-2.0 OR MIT) AND
     (Apache-2.0 OR MIT OR Zlib) AND
+    (Apache-2.0 OR UPL-1.0) AND
     blessing AND
     BSD-2-Clause AND
     (BSD-2-Clause OR BSL-1.0) AND
@@ -175,9 +176,9 @@ Provides:       bundled(uucode) = 0.2.0
 
 %description
 TablePro connects to PostgreSQL, MySQL, SQLite, libSQL, DuckDB, SQL Server,
-ClickHouse, Cassandra, ScyllaDB, Redis and MongoDB. Browse tables, edit
-rows in place, run SQL with syntax highlighting, and reach servers behind
-an SSH bastion.
+Oracle, ClickHouse, Cassandra, ScyllaDB, Redis and MongoDB. Browse tables,
+edit rows in place, run SQL with syntax highlighting, and reach servers
+behind an SSH bastion.
 
 %prep
 %autosetup -n %{name}-%{version_no_tilde} -a1

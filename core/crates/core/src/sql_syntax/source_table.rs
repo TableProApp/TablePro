@@ -279,10 +279,10 @@ fn names_the_table(parts: &[&Ident], qualifiers: &[&Ident], schema: Option<&Iden
 }
 
 fn resolved_name(ident: &Ident, grammar: SqlGrammar) -> String {
-    if ident.quote_style.is_none() && matches!(grammar, SqlGrammar::PostgreSql | SqlGrammar::Cql) {
-        ident.value.to_ascii_lowercase()
-    } else {
-        ident.value.clone()
+    match (ident.quote_style, grammar) {
+        (None, SqlGrammar::PostgreSql | SqlGrammar::Cql) => ident.value.to_ascii_lowercase(),
+        (None, SqlGrammar::Oracle) => ident.value.to_uppercase(),
+        _ => ident.value.clone(),
     }
 }
 
@@ -292,9 +292,12 @@ pub fn same_name(left: &str, right: &str, grammar: SqlGrammar) -> bool {
         SqlGrammar::MySql | SqlGrammar::Sqlite | SqlGrammar::DuckDb | SqlGrammar::MsSql => {
             left.eq_ignore_ascii_case(right)
         }
-        SqlGrammar::PostgreSql | SqlGrammar::ClickHouse | SqlGrammar::Cql | SqlGrammar::Redis | SqlGrammar::Mongo => {
-            left == right
-        }
+        SqlGrammar::PostgreSql
+        | SqlGrammar::ClickHouse
+        | SqlGrammar::Cql
+        | SqlGrammar::Oracle
+        | SqlGrammar::Redis
+        | SqlGrammar::Mongo => left == right,
     }
 }
 
@@ -639,6 +642,16 @@ mod tests {
                 Some(vec![Some(0)])
             );
         }
+    }
+
+    #[test]
+    fn an_unquoted_oracle_name_folds_to_upper_case() {
+        let found = source_table("SELECT p.Name, \"Name\" FROM App.People P", SqlGrammar::Oracle).expect("one table");
+        assert_eq!(found.table, TableRef::new(Some("APP".to_owned()), "PEOPLE"));
+        assert_eq!(
+            source_columns(&found, &[info("Name"), info("NAME")], 2),
+            Some(vec![Some(1), Some(0)])
+        );
     }
 
     #[test]

@@ -373,6 +373,7 @@ fn options_from_wire(fields: Option<&Value>) -> NetworkOptions {
             .map(|hosts| hosts.iter().filter_map(Value::as_str).map(str::to_owned).collect())
             .unwrap_or_default(),
         channel_binding: boolean(fields, "channel_binding").unwrap_or(false),
+        ..NetworkOptions::default()
     }
 }
 

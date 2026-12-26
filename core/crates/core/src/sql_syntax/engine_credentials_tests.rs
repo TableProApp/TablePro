@@ -87,6 +87,52 @@ const CASES: &[(SqlGrammar, &[&str], &str)] = &[
         ],
         "CREATE ROLE r WITH LOGIN = true",
     ),
+    (
+        SqlGrammar::Oracle,
+        &[
+            "CREATE USER u IDENTIFIED BY p",
+            "CREATE USER u IDENTIFIED BY VALUES 'S:0123'",
+            "CREATE USER u IDENTFIED BY p",
+            "ALTER USER u IDENTIFIED BY new REPLACE old",
+            "GRANT CREATE SESSION TO u IDENTIFIED BY p",
+            "CREATE ROLE r IDENTIFIED BY p",
+            "ALTER ROLE r IDENTIFIED BY p",
+            "SET ROLE r IDENTIFIED BY p",
+            "CREATE DATABASE LINK l CONNECT TO u IDENTIFIED BY p USING 'tns'",
+            "CREATE SHARED PUBLIC DATABASE LINK l AUTHENTICATED BY u IDENTIFIED BY p",
+            "ALTER DATABASE LINK l CONNECT TO u IDENTIFIED BY p",
+            "ADMINISTER KEY MANAGEMENT SET KEYSTORE OPEN IDENTIFIED BY p",
+            "ADMINISTER KEY MANAGEMENT EXPORT KEYS WITH SECRET \"s\" TO '/tmp/k'",
+            "ALTER SYSTEM SET ENCRYPTION KEY IDENTIFIED BY \"p\"",
+            "ALTER SYSTEM SET ENCRYPTION WALLET OPEN AUTHENTICATED BY \"p\"",
+            "CREATE TABLE t (a NUMBER ENCRYPT USING 'AES256' IDENTIFIED BY p)",
+            "CREATE PLUGGABLE DATABASE d ADMIN USER a IDENTIFIED BY p",
+            "CREATE PLUGGABLE DATABASE d USING '/d.xml' DECRYPT USING s",
+            "BEGIN DBMS_CREDENTIAL.CREATE_CREDENTIAL('c', 'u', 'p'); END;",
+            "BEGIN DBMS_CREDENTIAL.UPDATE_CREDENTIAL('c', 'PASSWORD', 'p'); END;",
+            "CALL DBMS_SCHEDULER.CREATE_CREDENTIAL('c', 'u', 'p')",
+            "BEGIN sys.\"DBMS_CLOUD\".\"CREATE_CREDENTIAL\"('c', 'u', 'p'); END;",
+            "BEGIN DBMS_VECTOR.CREATE_CREDENTIAL('c', JSON('{\"private_key\":\"k\"}')); END;",
+            "BEGIN UTL_HTTP.SET_WALLET('file:/w', 'p'); END;",
+            "BEGIN UTL_HTTP.SET_AUTHENTICATION(r, 'u', 'p'); END;",
+            "SELECT UTL_HTTP.REQUEST('https://h', NULL, 'file:/w', 'p') FROM dual",
+            "BEGIN UTL_SMTP.AUTH(c, 'u', 'p'); END;",
+            "SELECT DBMS_CRYPTO.ENCRYPT(a, 4353, UTL_RAW.CAST_TO_RAW('k')) FROM t",
+            "BEGIN DBMS_DATAPUMP.SET_PARAMETER(h, 'ENCRYPTION_PASSWORD', 'p'); END;",
+            "BEGIN shop.sign_in(p_user => 'u', p_password => 'p'); END;",
+            "DECLARE l_pwd VARCHAR2(30) := 'p'; BEGIN NULL; END;",
+            "BEGIN EXECUTE IMMEDIATE 'CREATE USER u IDENTIFIED BY p'; END;",
+            "BEGIN EXECUTE IMMEDIATE q'[ALTER USER u IDENTIFIED BY \"p\"]'; END;",
+            "BEGIN EXECUTE IMMEDIATE 'GRANT CONNECT TO ' || u || ' IDENTIFIED BY ' || p; END;",
+            "DECLARE c INTEGER; BEGIN DBMS_SQL.PARSE(c, 'ALTER USER u IDENTIFIED BY p', 1); END;",
+            "CREATE PROCEDURE p IS BEGIN EXECUTE IMMEDIATE 'ALTER USER u IDENTIFIED BY p'; END;",
+            "BEGIN run_ddl('ALTER USER u IDENTIFIED BY p'); END;",
+            "CALL run_ddl('ALTER USER u IDENTIFIED BY p')",
+            "CONNECT u/p@db",
+            "SELECT 1 FROM dual;\nBEGIN NULL; END;\n/\nALTER USER u IDENTIFIED BY p",
+        ],
+        "SELECT password, 'IDENTIFIED BY' FROM users WHERE password = :p CONNECT BY PRIOR id = parent / 2",
+    ),
     (SqlGrammar::Redis, &["AUTH s3cret"], "GET k"),
     (
         SqlGrammar::Mongo,
@@ -134,6 +180,7 @@ fn an_engine_is_named_by_its_driver_id_or_by_the_apple_apps_database_type() {
         (&["clickhouse", "ClickHouse"], SqlGrammar::ClickHouse),
         (&["duckdb", "DuckDB"], SqlGrammar::DuckDb),
         (&["cassandra", "Cassandra", "ScyllaDB"], SqlGrammar::Cql),
+        (&["oracle", "Oracle"], SqlGrammar::Oracle),
         (&["redis", "Redis"], SqlGrammar::Redis),
         (&["mongodb", "MongoDB"], SqlGrammar::Mongo),
     ] {
@@ -141,7 +188,7 @@ fn an_engine_is_named_by_its_driver_id_or_by_the_apple_apps_database_type() {
             assert_eq!(SqlGrammar::of_engine(name), Some(grammar), "{name}");
         }
     }
-    for unknown in ["Oracle", "Redshift", "Snowflake", "", "postgresql"] {
+    for unknown in ["Redshift", "Snowflake", "", "postgresql"] {
         assert_eq!(SqlGrammar::of_engine(unknown), None, "{unknown}");
     }
 }

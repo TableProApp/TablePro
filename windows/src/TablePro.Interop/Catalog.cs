@@ -65,6 +65,9 @@ public sealed record DatabaseEngine(
 
     // Whether a connect is refused until a database is named.
     public bool DatabaseRequired { get; init; }
+
+    // Whether a connection names a service or a SID and may sign in as SYSDBA or SYSOPER.
+    public bool OffersOracleLogin { get; init; }
 }
 
 public sealed record SchemaEntry(string Name, bool IsDefault, bool IsSystem);

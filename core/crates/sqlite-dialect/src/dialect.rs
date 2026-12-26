@@ -193,14 +193,14 @@ impl SqlDialect for SqliteDialect {
                 self.engine_row_id_column(EngineRowIdPart::SqliteRowid)?,
                 self.quote_identifier(EngineRowIdPart::SqliteRowid.projection_alias())
             )),
-            EngineRowId::PostgresCtid | EngineRowId::PostgresTableoidCtid => None,
+            EngineRowId::PostgresCtid | EngineRowId::PostgresTableoidCtid | EngineRowId::OracleRowid => None,
         }
     }
 
     fn engine_row_id_column(&self, part: EngineRowIdPart) -> Option<String> {
         match part {
             EngineRowIdPart::SqliteRowid => Some(self.quote_identifier("rowid")),
-            EngineRowIdPart::PostgresCtid | EngineRowIdPart::PostgresTableOid | EngineRowIdPart::PostgresXmin => None,
+            _ => None,
         }
     }
 

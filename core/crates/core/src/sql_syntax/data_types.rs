@@ -202,6 +202,34 @@ const CQL: &[&str] = &[
 // PostgreSQL's serial types make a sequence, so they name a new column's type and never a changed one's.
 const POSTGRESQL_NEW_COLUMN_ONLY: &[&str] = &["BIGSERIAL", "SERIAL", "SMALLSERIAL"];
 
+const ORACLE: &[&str] = &[
+    "BFILE",
+    "BINARY_DOUBLE",
+    "BINARY_FLOAT",
+    "BLOB",
+    "BOOLEAN",
+    "CHAR",
+    "CLOB",
+    "DATE",
+    "FLOAT",
+    "INTEGER",
+    "INTERVAL",
+    "JSON",
+    "LONG",
+    "NCHAR",
+    "NCLOB",
+    "NUMBER",
+    "NVARCHAR2",
+    "RAW",
+    "ROWID",
+    "SDO_GEOMETRY",
+    "TIMESTAMP",
+    "UROWID",
+    "VARCHAR2",
+    "VECTOR",
+    "XMLTYPE",
+];
+
 const SQLITE_STRICT: &[&str] = &["ANY", "BLOB", "INT", "INTEGER", "REAL", "TEXT"];
 
 // Where a column's type goes, and what the statement around it lets the type be.
@@ -256,6 +284,7 @@ impl SqlGrammar {
             Self::ClickHouse => CLICKHOUSE,
             Self::DuckDb => DUCKDB,
             Self::Cql => CQL,
+            Self::Oracle => ORACLE,
             Self::Redis | Self::Mongo => &[],
         }
     }

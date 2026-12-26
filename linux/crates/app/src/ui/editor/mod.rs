@@ -1334,6 +1334,8 @@ fn sample_statement(grammar: SqlGrammar) -> &'static str {
     match grammar {
         SqlGrammar::Redis => "PING",
         SqlGrammar::Mongo => "db.getCollectionNames()",
+        // FROM is optional only from 23ai.
+        SqlGrammar::Oracle => "SELECT 1 FROM DUAL;",
         _ => "SELECT 1;",
     }
 }

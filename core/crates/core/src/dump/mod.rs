@@ -14,7 +14,7 @@ mod sql_transfer;
 pub use dump_catalog::{
     DumpCatalog, DumpObject, DumpObjectKind, DumpScope, DumpSection, DumpSkip, DumpSkipReason, DumpStatement, DumpTable,
 };
-pub use dump_dialect::DumpDialect;
+pub use dump_dialect::{DumpDialect, DumpInsert, DumpValue, DumpVariable};
 pub use dump_writer::{
     DumpError, DumpOutput, DumpOutputClosed, DumpProgress, DumpReport, DumpRequest, OmittedValues, write_dump,
 };

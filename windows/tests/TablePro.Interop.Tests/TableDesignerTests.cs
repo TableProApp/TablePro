@@ -156,6 +156,8 @@ public sealed class TableDesignerTests
         Assert.False(abilities.ColumnComments);
         Assert.IsType<ChangeRefusal.EngineUnsupported>(abilities.Columns[1].AlterComment);
         Assert.NotEmpty(abilities.TypeSuggestions);
+        Assert.Equal(abilities.ReferentialActions, abilities.UpdateActions);
+        Assert.True(abilities.ChoosesUpdateAction);
         Assert.Null(abilities.NextAutoIncrementMaximum);
     }
 

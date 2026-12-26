@@ -145,6 +145,35 @@
                               </object>
                             </child>
                             <child>
+                              <!-- Shown for Oracle, whose database is named by a service or a SID. -->
+                              <object class="AdwActionRow" id="oracle_type_row">
+                                <property name="title" translatable="yes">Connection type</property>
+                                <property name="visible">false</property>
+                                <child type="suffix">
+                                  <object class="AdwToggleGroup" id="oracle_type_toggle">
+                                    <property name="valign">center</property>
+                                    <accessibility>
+                                      <property name="label" translatable="yes">Connection type</property>
+                                    </accessibility>
+                                    <child>
+                                      <object class="AdwToggle">
+                                        <property name="name">service</property>
+                                        <property name="label" translatable="yes">Service _Name</property>
+                                        <property name="use-underline">true</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="AdwToggle">
+                                        <property name="name">sid</property>
+                                        <property name="label" translatable="yes">S_ID</property>
+                                        <property name="use-underline">true</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
                               <object class="AdwEntryRow" id="database_row">
                                 <property name="title" translatable="yes">Database</property>
                                 <property name="activates-default">true</property>
@@ -176,6 +205,21 @@
                               <object class="AdwPasswordEntryRow" id="password_row">
                                 <property name="title" translatable="yes">Password</property>
                                 <property name="activates-default">true</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwComboRow" id="oracle_role_row">
+                                <property name="title" translatable="yes">Role</property>
+                                <property name="visible">false</property>
+                                <property name="model">
+                                  <object class="GtkStringList">
+                                    <items>
+                                      <item translatable="yes">Normal</item>
+                                      <item>SYSDBA</item>
+                                      <item>SYSOPER</item>
+                                    </items>
+                                  </object>
+                                </property>
                               </object>
                             </child>
                             <child>

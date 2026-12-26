@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use secrecy::SecretString;
 use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::{
-    AuthMode, ConfigError, Credentials, DriverError, DriverRegistry, FileEndpoint, NetworkEndpoint, QueryTimeout,
-    WorkspaceSettings,
+    AuthMode, ConfigError, Credentials, DriverError, DriverRegistry, FileEndpoint, NetworkEndpoint, NetworkOptions,
+    QueryTimeout, WorkspaceSettings,
 };
 use tablepro_ssh::{SshAuth, SshConfig, SshDestination};
 use tablepro_storage::{CredentialDemand, SavedConnection, SavedSshAuth, SavedSshConfig, SshJumpAuth, SshJumpHost};
@@ -39,6 +39,9 @@ fn saved_request(saved: &SavedConnection, drivers: &DriverRegistry) -> Result<Co
     if saved.opens_elsewhere() {
         return Err(DriverError::from(ConfigError::DuckDbNotAFile).into());
     }
+    if saved.needs_oracle_encryption() {
+        return Err(DriverError::from(ConfigError::OracleNetworkEncryption).into());
+    }
     let target = if driver.capabilities().is_file_based() {
         let endpoint = FileEndpoint::open_existing(PathBuf::from(&saved.database))
             .map_err(DriverError::from)?
@@ -64,9 +67,12 @@ fn saved_request(saved: &SavedConnection, drivers: &DriverRegistry) -> Result<Co
             endpoint,
             ssh,
             credentials,
-            database: Some(saved.database.clone()).filter(|name| !name.trim().is_empty()),
+            database: Some(saved.database_to_open().to_owned()).filter(|name| !name.trim().is_empty()),
             tls: saved.tls.clone(),
-            options: saved.options.clone(),
+            options: NetworkOptions {
+                oracle: saved.oracle_login(),
+                ..saved.options.clone()
+            },
         }
     };
     // No app on the core asks before a read or for proof yet, so a level that does runs as Read-Only.
@@ -559,6 +565,30 @@ mod tests {
             refused,
             ConnectError::Driver(DriverError::Config(ConfigError::RemoteFileOverSsh))
         );
+    }
+
+    #[test]
+    fn an_oracle_connection_that_requires_encryption_never_opens_without_any() {
+        let mut drivers = DriverRegistry::new();
+        drivers.register(Arc::new(
+            FakeDriver::connecting(&FakeDriver::NETWORK_CAPABILITIES, ConnectionScript::default()).with_id("oracle"),
+        ));
+        let requested = |tls: TlsConfig| {
+            let mut oracle = saved(None);
+            oracle.driver_id = "oracle".to_owned();
+            oracle.tls = tls;
+            let fields = &mut oracle.details.additional_fields;
+            fields.insert("oracleNetworkEncryption".to_owned(), "required".to_owned());
+            saved_request(&oracle, &drivers)
+        };
+
+        assert_eq!(
+            requested(TlsConfig::disabled()).err(),
+            Some(ConnectError::Driver(DriverError::Config(
+                ConfigError::OracleNetworkEncryption
+            )))
+        );
+        assert!(requested(TlsConfig::verify_full()).is_ok());
     }
 
     #[test]

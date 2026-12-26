@@ -36,3 +36,7 @@ the Apache License 2.0:
 These files were ported from the Java Caffeine library and are not dual-licensed.
 
 Please refer to the LICENSE-APACHE file for more details on the Apache License 2.0.
+
+Used by: oracledb 26.0.0-beta.7
+
+Copyright (c) 2026, Oracle and/or its affiliates.

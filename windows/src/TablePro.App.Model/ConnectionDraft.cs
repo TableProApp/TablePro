@@ -66,6 +66,8 @@ public sealed class ConnectionDraft
 
     public bool DatabaseRequired { get; set; }
 
+    public bool OffersOracleLogin { get; set; }
+
     public bool SupportsClientIdentity { get; set; }
 
     public ServerNameOverride ServerNameOverride { get; set; } = ServerNameOverride.Unsupported;
@@ -90,6 +92,11 @@ public sealed class ConnectionDraft
             }
         }
     } = string.Empty;
+
+    // For Oracle, whether the database is a SID rather than a service name.
+    public bool NamesSid { get; set; }
+
+    public OracleRole OracleRole { get; set; } = OracleRole.Normal;
 
     public string UserName { get; set; } = string.Empty;
 
@@ -192,6 +199,7 @@ public sealed class ConnectionDraft
             IsFileEngine = engine.DefaultPort is null,
             OpensEncryptedFiles = engine.OpensEncryptedFiles,
             DatabaseRequired = engine.DatabaseRequired,
+            OffersOracleLogin = engine.OffersOracleLogin,
             SupportsClientIdentity = engine.SupportsClientIdentity,
             ServerNameOverride = engine.ServerNameOverride,
             OffersFileAccess = engine.OffersFileAccess,
@@ -231,6 +239,7 @@ public sealed class ConnectionDraft
             IsFileEngine = engine.DefaultPort is null,
             OpensEncryptedFiles = engine.OpensEncryptedFiles,
             DatabaseRequired = engine.DatabaseRequired,
+            OffersOracleLogin = engine.OffersOracleLogin,
             SupportsClientIdentity = engine.SupportsClientIdentity,
             ServerNameOverride = engine.ServerNameOverride,
             OffersFileAccess = engine.OffersFileAccess,
@@ -238,6 +247,8 @@ public sealed class ConnectionDraft
             Host = connection.Host,
             Port = connection.Port > 0 ? connection.Port.ToString(CultureInfo.InvariantCulture) : string.Empty,
             Database = connection.Database,
+            NamesSid = connection.Oracle?.NamesSid ?? false,
+            OracleRole = connection.Oracle?.Role ?? OracleRole.Normal,
             AllowsFileAccess = connection.AllowsFileAccess ?? false,
             UserName = connection.UserName,
             IntegratedAuth = connection.IntegratedAuth,
@@ -279,6 +290,7 @@ public sealed class ConnectionDraft
         IsFileEngine = engine.DefaultPort is null;
         OpensEncryptedFiles = engine.OpensEncryptedFiles;
         DatabaseRequired = engine.DatabaseRequired;
+        OffersOracleLogin = engine.OffersOracleLogin;
         SupportsClientIdentity = engine.SupportsClientIdentity;
         ServerNameOverride = engine.ServerNameOverride;
         OffersFileAccess = engine.OffersFileAccess;
@@ -286,7 +298,9 @@ public sealed class ConnectionDraft
         Port = (url.Port ?? engine.DefaultPort)?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         UserName = url.UserName;
         Password = url.Password ?? Password;
+        // A URL names a service.
         Database = url.Database;
+        NamesSid = false;
         // A mode the engine lacks, such as sslmode=prefer on SQL Server, leaves the engine's default.
         if (url.TlsMode is { } mode && engine.SupportedTlsModes.Contains(mode))
         {
@@ -402,7 +416,7 @@ public sealed class ConnectionDraft
 
     private object?[] Held() =>
     [
-        Name, Host, Port, Database, UserName, IntegratedAuth, Password,
+        Name, Host, Port, Database, NamesSid, OracleRole, UserName, IntegratedAuth, Password,
         UseSsh, SshHost, SshPort, SshUserName, SshAuth, SshKeyPath, SshPassword, JumpHosts,
         TlsMode, CaFile, ServerName, ClientCertificate, ClientKey,
         SafeMode, AiPolicy, ExternalAccess, LocalOnly, AllowsFileAccess, Timeout, ConnectTimeout, Color,
@@ -481,6 +495,7 @@ public sealed class ConnectionDraft
             ProjectId = ProjectId,
             LocalOnly = ChosenLocalOnly(),
             ConnectTimeoutSeconds = Seconds(ConnectTimeout),
+            Oracle = OffersOracleLogin ? new OracleLogin(NamesSid, OracleRole) : null,
         };
     }
 

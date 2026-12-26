@@ -18,7 +18,7 @@ use tablepro_session::runtime::{TaskFailure, Tasks};
 use tablepro_session::{OperationError, Session};
 
 use super::foreign_key_draft::{ForeignKeyDraft, ForeignKeyDraftError};
-use super::referential_action_label::{action_at, action_labels};
+use super::referential_action_label::{action_at, action_labels, offers_choice};
 use super::table_choice_object::{TableChoiceObject, table_choices};
 use crate::ui::form_dialog::{FormDialog, give_state, mark_invalid};
 
@@ -27,12 +27,27 @@ pub(super) struct ForeignKeyDialogInit {
     pub columns: Vec<String>,
     /// The names the table's foreign keys already take.
     pub existing: Vec<String>,
-    /// The actions the engine takes, in the order it offers them.
-    pub actions: &'static [ReferentialAction],
+    pub actions: ActionChoices,
     /// Where the referenced table can be (`reference_scope`).
     pub scope: ObjectScope,
     pub session: Arc<Session>,
     pub tasks: Tasks,
+}
+
+/// The actions the engine takes, in the order it offers them.
+#[derive(Clone, Copy)]
+pub(super) struct ActionChoices {
+    on_delete: &'static [ReferentialAction],
+    on_update: &'static [ReferentialAction],
+}
+
+impl ActionChoices {
+    pub(super) fn of(ddl: &dyn DdlDialect) -> Self {
+        Self {
+            on_delete: ddl.referential_actions(),
+            on_update: ddl.update_actions(),
+        }
+    }
 }
 
 /// The dialog, which owns the form's state (`give_state`).
@@ -54,6 +69,7 @@ struct Inner {
     tables: gio::ListStore,
     column_checks: Vec<(String, gtk::CheckButton)>,
     pairs_group: adw::PreferencesGroup,
+    action_rows: ActionRows,
     pair_rows: RefCell<Vec<(String, adw::ComboRow)>>,
     shown_pairs: RefCell<Option<PairShape>>,
     columns: Vec<String>,
@@ -102,9 +118,9 @@ impl ForeignKeyDialog {
             .title(crate::i18n::gettext("Referenced Columns"))
             .visible(false)
             .build();
-        let actions_group = ActionRows::new(actions);
+        let action_rows = ActionRows::new(actions);
 
-        for group in [&details, &references, &checklist, &pairs_group, &actions_group.group] {
+        for group in [&details, &references, &checklist, &pairs_group, &action_rows.group] {
             form.page.add(group);
         }
 
@@ -116,6 +132,7 @@ impl ForeignKeyDialog {
             tables,
             column_checks,
             pairs_group,
+            action_rows,
             pair_rows: RefCell::default(),
             shown_pairs: RefCell::default(),
             columns,
@@ -131,7 +148,7 @@ impl ForeignKeyDialog {
             columns_edited: Cell::new(false),
             on_add: Box::new(on_add),
         });
-        inner.follow_edits(&actions_group);
+        inner.follow_edits();
         inner.load_tables();
         inner.refresh();
         give_state(&dialog, inner.clone());
@@ -192,21 +209,22 @@ struct ActionRows {
     group: adw::PreferencesGroup,
     on_delete: adw::ComboRow,
     on_update: adw::ComboRow,
-    actions: &'static [ReferentialAction],
+    choices: ActionChoices,
 }
 
 impl ActionRows {
-    fn new(actions: &'static [ReferentialAction]) -> Self {
-        let labels = action_labels(actions);
-        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let on_delete = adw::ComboRow::builder()
-            .title(crate::i18n::gettext("On delete"))
-            .model(&gtk::StringList::new(&labels))
-            .build();
-        let on_update = adw::ComboRow::builder()
-            .title(crate::i18n::gettext("On update"))
-            .model(&gtk::StringList::new(&labels))
-            .build();
+    fn new(choices: ActionChoices) -> Self {
+        let row = |title: &str, actions: &[ReferentialAction]| {
+            let labels = action_labels(actions);
+            let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+            adw::ComboRow::builder()
+                .title(title)
+                .model(&gtk::StringList::new(&labels))
+                .visible(offers_choice(actions))
+                .build()
+        };
+        let on_delete = row(&crate::i18n::gettext("On delete"), choices.on_delete);
+        let on_update = row(&crate::i18n::gettext("On update"), choices.on_update);
         let group = adw::PreferencesGroup::builder()
             .title(crate::i18n::gettext("Actions"))
             .build();
@@ -216,14 +234,14 @@ impl ActionRows {
             group,
             on_delete,
             on_update,
-            actions,
+            choices,
         }
     }
 }
 
 impl Inner {
     /// Every control writes into the draft, and Add submits it.
-    fn follow_edits(self: &Rc<Self>, action_rows: &ActionRows) {
+    fn follow_edits(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
         self.name_row.connect_changed(move |row| {
             if let Some(inner) = weak.upgrade() {
@@ -246,8 +264,11 @@ impl Inner {
                 }
             });
         }
-        let actions = action_rows.actions;
-        for (row, on_delete) in [(&action_rows.on_delete, true), (&action_rows.on_update, false)] {
+        let rows = &self.action_rows;
+        for (row, actions, on_delete) in [
+            (&rows.on_delete, rows.choices.on_delete, true),
+            (&rows.on_update, rows.choices.on_update, false),
+        ] {
             let weak = Rc::downgrade(self);
             row.connect_selected_notify(move |row| {
                 if let Some(inner) = weak.upgrade() {
@@ -508,6 +529,7 @@ fn settled<T>(read: Result<Result<T, Arc<OperationError>>, TaskFailure>) -> Resu
 #[cfg(test)]
 mod tests {
     use tablepro_core::column::{ColumnDefault, ColumnType};
+    use tablepro_core::dialect::SqlDialect;
     use tablepro_core::meta::{ObjectInfo, ObjectKind};
     use tablepro_core::{ColumnInfo, DriverError};
     use tablepro_test_support::{ConnectionScript, FakeReply};
@@ -526,6 +548,14 @@ mod tests {
 
     impl Harness {
         fn open(script: ConnectionScript) -> Self {
+            let every = ActionChoices {
+                on_delete: &ReferentialAction::ALL,
+                on_update: &ReferentialAction::ALL,
+            };
+            Self::open_with(script, every)
+        }
+
+        fn open_with(script: ConnectionScript, actions: ActionChoices) -> Self {
             let window = window();
             let runtime = crate::test_support::test_runtime();
             let fake = FakeSession::start(script, [], runtime.tasks());
@@ -535,7 +565,7 @@ mod tests {
                 ForeignKeyDialogInit {
                     columns: vec!["id".to_owned(), "account_id".to_owned(), "owner_id".to_owned()],
                     existing: vec!["fk_taken".to_owned()],
-                    actions: &ReferentialAction::ALL,
+                    actions,
                     scope: ObjectScope::AllSchemas,
                     session: fake.session.clone(),
                     tasks: runtime.tasks(),
@@ -704,6 +734,21 @@ mod tests {
             (Some("public"), "accounts")
         );
         assert_eq!((added[0].on_delete, added[0].on_update), (None, None));
+    }
+
+    #[gtk4::test]
+    fn on_update_is_left_out_where_the_engine_takes_no_action() {
+        let oracle = tablepro_driver_oracle::OracleDialect::new(23);
+        let ddl = oracle.ddl().expect("Oracle edits a table's structure");
+
+        let harness = Harness::open_with(catalog(), ActionChoices::of(ddl));
+
+        let rows = &harness.inner().action_rows;
+        assert!(rows.on_delete.is_visible());
+        assert!(!rows.on_update.is_visible());
+        assert_eq!(harness.inner().draft.borrow().on_update, None);
+        drop(harness);
+        assert!(Harness::open(catalog()).inner().action_rows.on_update.is_visible());
     }
 
     #[gtk4::test]

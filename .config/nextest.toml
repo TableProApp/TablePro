@@ -2,6 +2,7 @@
 postgres = { max-threads = 1 }
 mysql = { max-threads = 1 }
 mssql = { max-threads = 1 }
+oracle = { max-threads = 1 }
 clickhouse = { max-threads = 1 }
 cassandra = { max-threads = 1 }
 libsql = { max-threads = 1 }
@@ -40,6 +41,10 @@ test-group = 'mysql'
 [[profile.default.overrides]]
 filter = 'package(tablepro-driver-mssql)'
 test-group = 'mssql'
+
+[[profile.default.overrides]]
+filter = 'package(tablepro-driver-oracle)'
+test-group = 'oracle'
 
 [[profile.default.overrides]]
 filter = 'package(tablepro-driver-clickhouse)'

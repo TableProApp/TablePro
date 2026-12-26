@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use crate::sql_syntax::SqlGrammar;
 use crate::sql_syntax::script::compound_tracker::CompoundTracker;
-use crate::sql_syntax::script::directive_scan::{delimiter_line, go_line};
+use crate::sql_syntax::script::directive_scan::{delimiter_line, go_line, next_slash_line, slash_line};
 use crate::sql_syntax::script::lexer::{LexedToken, Lexer};
 use crate::sql_syntax::script::script_rules::{Boundary, ScriptRules, rules_for};
 use crate::sql_syntax::script::server_reading::{self, ServerReading};
@@ -205,6 +205,10 @@ impl<'a> Builder<'a> {
             if self.reads_directives && self.lexer.at_line_start() && self.accept_directive() {
                 continue;
             }
+            if self.tracker.is_opaque() {
+                self.accept_opaque();
+                continue;
+            }
             let delimiter = (self.rules.boundary == Boundary::DelimiterDirectives).then_some(self.delimiter);
             let Some(token) = self.lexer.next_token(delimiter) else {
                 break;
@@ -287,8 +291,40 @@ impl<'a> Builder<'a> {
                 self.settle(line.end);
                 true
             }
+            Boundary::SlashLine => {
+                let Some(start) = slash_line(self.text, line_start) else {
+                    return false;
+                };
+                self.push_directive(line_start, start, start + 1);
+                self.finish_statement(None, NonZeroU32::MIN);
+                self.settle(start + 1);
+                true
+            }
             Boundary::DelimiterDirectives | Boundary::Semicolon => false,
         }
+    }
+
+    // Source of another language, taken whole up to the `/` line that ends it.
+    fn accept_opaque(&mut self) {
+        let start = self.lexer.position();
+        let line_start = match self.lexer.at_line_start() {
+            true => Some(start),
+            false => self.text[start..].find('\n').map(|offset| start + offset + 1),
+        };
+        let end = line_start
+            .and_then(|line_start| next_slash_line(self.text, line_start))
+            .unwrap_or(self.text.len());
+        let source_end = start + self.text[start..end].trim_end().len();
+        if source_end > start {
+            self.push_token(ScriptTokenKind::DollarQuoted, start..source_end);
+            if let Some(open) = &mut self.open {
+                open.end = source_end;
+            }
+        }
+        if end > source_end {
+            self.push_token(ScriptTokenKind::Whitespace, source_end..end);
+        }
+        self.lexer.skip_to(end);
     }
 
     fn push_directive(&mut self, line_start: usize, start: usize, end: usize) {
@@ -308,10 +344,14 @@ impl<'a> Builder<'a> {
             });
         }
         if !kind.is_trivia() {
+            let keeps_terminator = self.tracker.keeps_terminator();
             let terminates = kind == ScriptTokenKind::Semicolon
                 && self.rules.boundary != Boundary::GoBatch
                 && self.tracker.semicolon_ends_statement();
             if terminates {
+                if keeps_terminator && let Some(open) = &mut self.open {
+                    open.end = range.end;
+                }
                 self.finish_statement(Some(range.end), NonZeroU32::MIN);
                 self.settle(range.end);
             } else {

@@ -52,6 +52,7 @@ enum Engine {
     Redis { tls: bool },
     Clickhouse,
     Libsql,
+    Oracle,
     Cassandra,
     Sqlite,
     Duckdb,
@@ -80,6 +81,7 @@ impl Engine {
             "rediss" | "valkeys" => Self::Redis { tls: true },
             "clickhouse" | "ch" => Self::Clickhouse,
             "libsql" => Self::Libsql,
+            "oracle" => Self::Oracle,
             "cassandra" | "cql" | "scylla" | "scylladb" => Self::Cassandra,
             "sqlite" | "sqlite3" => Self::Sqlite,
             "duckdb" => Self::Duckdb,
@@ -96,6 +98,7 @@ impl Engine {
             Self::Redis { .. } => "redis",
             Self::Clickhouse => "clickhouse",
             Self::Libsql => "libsql",
+            Self::Oracle => "oracle",
             Self::Cassandra => "cassandra",
             Self::Sqlite => "sqlite",
             Self::Duckdb => "duckdb",
@@ -508,7 +511,7 @@ fn finish(engine: Engine, draft: &mut Draft, more: &[HostPort], fragment: &str) 
         }
         // Microsoft's drivers encrypt and check the certificate unless told otherwise.
         Engine::Mssql => draft.tls.by_scheme = Some(Wanted::VerifyFull),
-        Engine::Cassandra | Engine::Sqlite | Engine::Duckdb => {}
+        Engine::Oracle | Engine::Cassandra | Engine::Sqlite | Engine::Duckdb => {}
     }
     if draft.host.is_empty() && !engine.has_local_socket() {
         return Err(ConnectionUrlError::NoHost);

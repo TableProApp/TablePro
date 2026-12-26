@@ -293,7 +293,8 @@ internal static class DesignDialogs
         var pairsHeader = new TextBlock { Text = Strings.Get("DesignForeignKeyColumns"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] };
         var pairs = new StackPanel { Spacing = 8 };
         var onDelete = Action("DesignForeignKeyOnDelete", abilities.ReferentialActions, start?.OnDelete);
-        var onUpdate = Action("DesignForeignKeyOnUpdate", abilities.ReferentialActions, start?.OnUpdate);
+        var onUpdate = Action("DesignForeignKeyOnUpdate", abilities.UpdateActions, start?.OnUpdate);
+        onUpdate.Visibility = abilities.ChoosesUpdateAction ? Visibility.Visible : Visibility.Collapsed;
         var problem = Problem();
         content.Children.Add(name);
         content.Children.Add(schema);

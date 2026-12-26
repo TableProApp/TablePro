@@ -365,6 +365,41 @@ pub(crate) fn changes_state(name: &str) -> bool {
     FAMILIES.iter().any(|(_, names)| lists(names, name))
 }
 
+// Oracle's packages whose functions only answer, and the members of the others that do. A package this list leaves out
+// counts as one that writes: DBMS_LOCK takes locks, DBMS_STATS creates extended statistics from a SELECT, and
+// DBMS_XMLGEN runs the query in its text.
+const ORACLE_READING_PACKAGES: &[&str] = &[
+    "dbms_assert",
+    "dbms_crypto",
+    "dbms_flashback",
+    "dbms_lob",
+    "dbms_metadata",
+    "dbms_obfuscation_toolkit",
+    "dbms_random",
+    "dbms_rowid",
+    "dbms_utility",
+    "dbms_xplan",
+    "utl_call_stack",
+    "utl_compress",
+    "utl_encode",
+    "utl_i18n",
+    "utl_ident",
+    "utl_lms",
+    "utl_match",
+    "utl_raw",
+    "utl_url",
+];
+
+const ORACLE_READING_MEMBERS: &[&str] = &["ash_", "awr_", "display", "get_", "report_"];
+
+const ORACLE_PACKAGE_FAMILIES: &[&str] = &["dbms_", "utl_"];
+
+pub(crate) fn oracle_package_writes(package: &str, member: &str) -> bool {
+    starts_with_any(ORACLE_PACKAGE_FAMILIES, package)
+        && !lists(ORACLE_READING_PACKAGES, package)
+        && !starts_with_any(ORACLE_READING_MEMBERS, member)
+}
+
 pub(crate) fn duckdb_call(name: &str) -> bool {
     lists(DUCKDB_CALLS, name) || starts_with_any(DUCKDB_CALL_FAMILIES, name)
 }

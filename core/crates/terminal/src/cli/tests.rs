@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use tablepro_core::{ClientIdentity, Credentials, FileEndpoint, NetworkEndpoint, NetworkOptions};
+use tablepro_core::{
+    ClientIdentity, Credentials, FileEndpoint, NetworkEndpoint, NetworkOptions, OracleLogin, OracleRole,
+};
 use tablepro_process::ProgramError;
 
 use crate::credentials::CredentialError;
@@ -1502,6 +1504,10 @@ pub(super) static NO_OPTIONS: NetworkOptions = NetworkOptions {
     replica_set: None,
     more_hosts: Vec::new(),
     channel_binding: false,
+    oracle: OracleLogin {
+        names_sid: false,
+        role: OracleRole::Normal,
+    },
 };
 
 #[test]
@@ -1797,6 +1803,46 @@ fn a_request_that_requires_channel_binding_carries_it_to_psql() {
 }
 
 #[test]
+fn an_oracle_request_gives_its_sid_and_its_role() {
+    let endpoint = NetworkEndpoint::new("db.example.com", 1521).unwrap();
+    let login = password("sys");
+    let tls = TlsConfig::disabled();
+    let options = NetworkOptions {
+        oracle: OracleLogin {
+            names_sid: true,
+            role: OracleRole::SysDba,
+        },
+        ..NetworkOptions::default()
+    };
+    let CliSource::Network {
+        ssh_tunnel,
+        credentials,
+        database,
+        default_database,
+        ..
+    } = network(&endpoint, &login, Some("ORCL"), &tls)
+    else {
+        unreachable!("a network source");
+    };
+    let source = CliSource::Network {
+        endpoint: &endpoint,
+        ssh_tunnel,
+        credentials,
+        database,
+        default_database,
+        tls: &tls,
+        options: &options,
+    };
+
+    let (target, route) = target_from_request("oracle", source).unwrap();
+
+    assert_eq!((target.engine, target.database.as_str()), (CliEngine::Oracle, "ORCL"));
+    assert!(target.oracle.sid);
+    assert_eq!(target.oracle.role, CliOracleRole::SysDba);
+    assert_eq!(route, CliRoute::Direct);
+}
+
+#[test]
 fn an_engine_without_a_client_or_a_request_of_the_wrong_kind_maps_to_none() {
     let endpoint = NetworkEndpoint::new("db.example.com", 9042).unwrap();
     let login = password("app");
@@ -1834,7 +1880,7 @@ fn an_engine_without_a_client_or_a_request_of_the_wrong_kind_maps_to_none() {
             Some(CliEngine::MongoDb),
             Some(CliEngine::ClickHouse),
             Some(CliEngine::SqlServer),
-            None,
+            Some(CliEngine::Oracle),
         ]
     );
 }

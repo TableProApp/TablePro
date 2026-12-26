@@ -12,6 +12,7 @@ use crate::sql_syntax::script::ScriptTokenKind;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexStatement<'a> {
     sql: &'a str,
+    grammar: SqlGrammar,
     tokens: Vec<(ScriptTokenKind, Range<usize>)>,
     /// The token `INDEX`. What stands between it and CREATE is the kind.
     keyword: usize,
@@ -36,6 +37,7 @@ impl<'a> IndexStatement<'a> {
         }
         let mut statement = Self {
             sql,
+            grammar,
             tokens,
             keyword: 0,
             table: 0..0,
@@ -115,7 +117,7 @@ impl<'a> IndexStatement<'a> {
             .chain((self.table.end..self.end()).filter(kept))
             .filter_map(|at| {
                 let (kind, range) = &self.tokens[at];
-                Some(spelled(*kind, self.sql.get(range.clone())?, fold))
+                Some(spelled(*kind, self.sql.get(range.clone())?, self.grammar, fold))
             })
             .collect();
         if self.disabled.is_some() {
@@ -138,11 +140,11 @@ impl<'a> IndexStatement<'a> {
             .unwrap_or(self.tokens.len())
     }
 
-    /// PostgreSQL's TABLESPACE clause, or SQL Server's ON after the keys,
+    /// PostgreSQL's and Oracle's TABLESPACE clause, or SQL Server's ON after the keys,
     /// with the partitioning column a scheme takes.
     fn placement_before(&self, end: usize, grammar: SqlGrammar) -> Option<Range<usize>> {
         let word = match grammar {
-            SqlGrammar::PostgreSql => "TABLESPACE",
+            SqlGrammar::PostgreSql | SqlGrammar::Oracle => "TABLESPACE",
             SqlGrammar::MsSql => "ON",
             _ => return None,
         };
@@ -251,6 +253,23 @@ mod tests {
             .as_deref(),
             Some("CREATE NONCLUSTERED INDEX [i] ON [b].[t] ([x]) INCLUDE ([y]);\n\nALTER INDEX [i] ON [b].[t] DISABLE")
         );
+    }
+
+    #[test]
+    fn an_oracle_index_moves_without_its_tablespace_and_reads_the_same_bare_or_quoted() {
+        let sql = "CREATE UNIQUE INDEX \"S\".\"I\" ON \"S\".\"T\" (\"A\") TABLESPACE \"USERS\"";
+        assert_eq!(
+            moved(sql, SqlGrammar::Oracle, "\"L\".\"T\"").as_deref(),
+            Some("CREATE UNIQUE INDEX \"S\".\"I\" ON \"L\".\"T\" (\"A\")")
+        );
+        let signature = |sql| {
+            IndexStatement::read(sql, SqlGrammar::Oracle)
+                .expect("a CREATE INDEX")
+                .signature(false, true)
+        };
+        let bare = signature("CREATE INDEX i ON t (a)");
+        assert_eq!(bare, signature("CREATE INDEX \"I\" ON \"T\" (\"A\")"));
+        assert_ne!(bare, signature("CREATE INDEX i ON t (\"a\")"));
     }
 
     #[test]

@@ -73,7 +73,7 @@ fn fields(saved: &SavedConnection, engine: &str, group: Option<&str>, tags: &[Co
     [
         Some(saved.name.as_str()),
         Some(saved.host.as_str()),
-        Some(saved.database.as_str()),
+        Some(saved.database_to_open()),
         Some(saved.username.as_str()),
         Some(saved.driver_id.as_str()),
         Some(engine),

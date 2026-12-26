@@ -197,6 +197,7 @@ fn exhaustive_connection(connection: SavedConnection) {
         replica_set: _,
         more_hosts: _,
         channel_binding: _,
+        oracle: _,
     } = options;
     if let Some(ssh) = ssh {
         exhaustive_ssh(ssh);

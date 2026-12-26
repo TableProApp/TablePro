@@ -53,6 +53,26 @@ pub(crate) fn delimiter_line(text: &str, line_start: usize) -> Option<DelimiterL
     })
 }
 
+// Where the `/` of a line that holds nothing else starts, which SQL*Plus runs the statement at.
+pub(crate) fn slash_line(text: &str, line_start: usize) -> Option<usize> {
+    let (start, line) = trimmed_line(text, line_start);
+    (line.trim_end_matches(is_line_space) == "/").then_some(start)
+}
+
+// Where the first line from `line_start` on that `slash_line` takes starts.
+pub(crate) fn next_slash_line(text: &str, line_start: usize) -> Option<usize> {
+    let mut at = line_start;
+    loop {
+        if slash_line(text, at).is_some() {
+            return Some(at);
+        }
+        at = line_end(text, at) + 1;
+        if at >= text.len() {
+            return None;
+        }
+    }
+}
+
 fn trimmed_line(text: &str, line_start: usize) -> (usize, &str) {
     let line = &text[line_start..line_end(text, line_start)];
     let trimmed = line.trim_start_matches(is_line_space);
@@ -95,6 +115,16 @@ mod tests {
             })
         );
         assert_eq!(go_line("GO", 0).map(|line| line.repeat), Some(NonZeroU32::MIN));
+    }
+
+    #[test]
+    fn a_slash_line_holds_nothing_else() {
+        assert_eq!(slash_line("END;\n  / \r\nSELECT 1", 5), Some(7));
+        for text in ["/ 2", "/*", "//", "1 /", "/;", ""] {
+            assert_eq!(slash_line(text, 0), None, "{text:?}");
+        }
+        assert_eq!(next_slash_line("a / b\n/ c\n/", 0), Some(10));
+        assert_eq!(next_slash_line("a\n", 0), None);
     }
 
     #[test]

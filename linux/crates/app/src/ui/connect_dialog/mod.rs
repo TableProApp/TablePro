@@ -11,6 +11,7 @@ mod form_errors;
 mod form_field;
 mod imp;
 mod login_secret;
+mod oracle_rows;
 mod pages;
 mod pem_validation;
 mod row_problem;
@@ -608,6 +609,7 @@ impl ConnectDialog {
             }
         });
         self.connect_seed_list_row();
+        self.connect_oracle_rows();
         self.connect_url_row();
         self.connect_socket_rows();
         self.connect_text_rows();
@@ -719,6 +721,7 @@ impl ConnectDialog {
                     .map(str::to_owned)
                     .collect(),
                 channel_binding: imp.binding_row.is_active(),
+                oracle: self.oracle_login(),
             },
         }
     }
@@ -828,6 +831,7 @@ impl ConnectDialog {
             .set_text(form.options.replica_set.as_deref().unwrap_or_default());
         imp.more_hosts_row.set_text(&form.options.more_hosts.join(", "));
         imp.binding_row.set_active(form.options.channel_binding);
+        self.show_oracle_login(form.options.oracle);
         imp.file_access_row.set_active(form.allows_file_access);
         imp.auth_database_row
             .set_text(form.options.auth_database.as_deref().unwrap_or_default());
@@ -875,12 +879,7 @@ impl ConnectDialog {
         imp.host_row.set_visible(!file_based);
         imp.port_row.set_visible(!file_based);
         imp.database_row.set_visible(!file_based);
-        imp.database_row
-            .set_title(&match (caps.is_key_value(), caps.database_required) {
-                (true, _) => crate::i18n::gettext("Database number (optional)"),
-                (false, true) => crate::i18n::gettext("Database"),
-                (false, false) => crate::i18n::gettext("Database (optional)"),
-            });
+        self.show_oracle_rows(caps);
         imp.username_row.set_title(&if caps.username_required {
             crate::i18n::gettext("Username")
         } else {
@@ -1527,6 +1526,11 @@ fn connect_request(
     }
     if saved.opens_elsewhere() {
         return Err(crate::ui::error_text::config_message(&ConfigError::DuckDbNotAFile));
+    }
+    if saved.needs_oracle_encryption() {
+        return Err(crate::ui::error_text::config_message(
+            &ConfigError::OracleNetworkEncryption,
+        ));
     }
     // Access a sync took away since the form was filled stays off, as the save keeps it.
     let target = match &valid.target {

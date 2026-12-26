@@ -433,6 +433,16 @@ public sealed class TableDesignTests
         Assert.Null(design.ExpressionProblem("1=1; DROP TABLE people"));
     }
 
+    [Fact]
+    public async Task OnUpdateIsAChoiceOnlyWhereTheEngineTakesAnAction()
+    {
+        var (design, _, _) = await OpenAsync();
+        var (oracle, _, _) = await OpenAsync(new FakeTableDesigner(People()) { UpdateActions = [ReferentialAction.NoAction] });
+
+        Assert.True(design.Abilities.ChoosesUpdateAction);
+        Assert.False(oracle.Abilities.ChoosesUpdateAction);
+    }
+
     private static TableDraft People() => new(
         null,
         "people",
@@ -480,6 +490,9 @@ internal sealed class FakeTableDesigner(TableDraft start, bool newTable = false)
 
     public bool RefusesRename { get; set; }
 
+    public IReadOnlyList<ReferentialAction> UpdateActions { get; set; } =
+        [ReferentialAction.NoAction, ReferentialAction.Cascade];
+
     public bool TableOptions { get; set; }
 
     public TableSaveOutcome Outcome { get; set; } = TableSaveOutcome.Done.Instance;
@@ -526,7 +539,7 @@ internal sealed class FakeTableDesigner(TableDraft start, bool newTable = false)
         return new DesignerAbilities(
             newTable, true, true, true, columns, [.. draft.Indexes.Select(_ => (ChangeRefusal?)null)], null,
             false, true, false, false, TableOptions, false, true, true, true, NumbersOutsideKey, true,
-            [ReferentialAction.NoAction, ReferentialAction.Cascade], false, "TEXT", ["INTEGER", "TEXT"],
+            [ReferentialAction.NoAction, ReferentialAction.Cascade], UpdateActions, false, "TEXT", ["INTEGER", "TEXT"],
             TableOptions ? 127UL : null);
     }
 

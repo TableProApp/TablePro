@@ -14,6 +14,7 @@ impl LexicalSettings {
             | SqlGrammar::MsSql
             | SqlGrammar::DuckDb
             | SqlGrammar::Cql
+            | SqlGrammar::Oracle
             | SqlGrammar::Redis
             | SqlGrammar::Mongo => false,
         };

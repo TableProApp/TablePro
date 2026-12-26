@@ -1,6 +1,7 @@
 use super::SqlGrammar;
 use super::credential_rules::CredentialRules;
 use super::script::ScriptPlan;
+use super::script::lexer::alternative_closer;
 use super::statement_access::CLIENT_SPLITS;
 use super::statement_tokens::{StatementToken, lex_statements, statements_of};
 
@@ -100,19 +101,16 @@ fn carries_credentials(
     })
 }
 
-/// Whether the script hands the server text to run as a statement:
-/// T-SQL `EXEC ('...')` and `sp_executesql`, MySQL `PREPARE ... FROM`,
-/// MariaDB `EXECUTE IMMEDIATE`, PL/pgSQL `EXECUTE`. The text can reach
-/// them through a variable or a concatenation, so every string of such a
-/// script is read for the statements it holds.
-///
-/// A T-SQL or MySQL script that names an `@` variable counts too, since
-/// the `EXEC` or `PREPARE` that runs the variable can come in a later run.
+// Every string of a script that runs text is read for the statements it holds, since the text can reach its runner
+// through a variable or a concatenation. A T-SQL or MySQL script that names an `@` variable counts too, since the
+// `EXEC` or `PREPARE` that runs the variable can come in a later run.
 fn runs_text_as_sql(grammar: SqlGrammar, statements: &[Vec<StatementToken<'_>>]) -> bool {
     let runners: &[&str] = match grammar {
         SqlGrammar::MsSql => &["EXEC", "EXECUTE", "sp_executesql"],
         SqlGrammar::MySql => &["PREPARE", "EXECUTE"],
         SqlGrammar::PostgreSql => &["EXECUTE"],
+        // Any routine a block or a CALL names may hand its argument to EXECUTE IMMEDIATE.
+        SqlGrammar::Oracle => &["BEGIN", "CALL", "EXEC", "EXECUTE"],
         _ => return false,
     };
     let names_runner = statements.iter().flatten().any(|token| {
@@ -164,11 +162,21 @@ fn defines_routine(tokens: &[StatementToken<'_>]) -> bool {
     })
 }
 
+// Oracle's `q'[it's]'` and `nq'!it's!'`; no other engine's string token starts so.
+fn alternative_value(text: &str) -> Option<&str> {
+    let quoted = text.strip_prefix(['n', 'N']).unwrap_or(text).strip_prefix(['q', 'Q'])?;
+    let (closer, body) = alternative_closer(quoted.strip_prefix('\'')?)?;
+    body.strip_suffix('\'')?.strip_suffix(closer)
+}
+
 /// The text a string literal stands for: `'it''s'` and PostgreSQL's
 /// `E'it\'s'` both give `it's`, and so does MySQL's `"it's"`. A string
 /// continued on the next line, `E'a'` then `'b'`, gives `ab`. MySQL
 /// escapes with a backslash in every string.
-fn string_value(text: &str, grammar: SqlGrammar) -> String {
+pub(super) fn string_value(text: &str, grammar: SqlGrammar) -> String {
+    if let Some(value) = alternative_value(text) {
+        return value.to_owned();
+    }
     let (escapes, quoted) = match text.strip_prefix(['E', 'e']) {
         Some(rest) if rest.starts_with('\'') => (true, rest),
         _ => (grammar == SqlGrammar::MySql, text),

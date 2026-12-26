@@ -35,6 +35,8 @@ pub enum DumpObjectKind {
     Sequence,
     Function,
     Procedure,
+    /// An Oracle package or its body.
+    Package,
     Table,
     Index,
     Constraint,
@@ -58,6 +60,7 @@ impl DumpObjectKind {
             Self::Sequence => "Sequence",
             Self::Function => "Function",
             Self::Procedure => "Procedure",
+            Self::Package => "Package",
             Self::Table => "Table",
             Self::Index => "Index",
             Self::Constraint => "Constraint",

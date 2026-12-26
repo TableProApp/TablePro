@@ -106,6 +106,10 @@ static MONGODB: DriverCapabilities = DriverCapabilities {
     network_options: &[NetworkOption::DnsSeedList, NetworkOption::AuthDatabase],
     ..network(27017, DataModel::Document, Some(FULL_TLS))
 };
+static ORACLE: DriverCapabilities = DriverCapabilities {
+    network_options: &[NetworkOption::OracleLogin],
+    ..network(1521, DataModel::Relational, Some(FULL_TLS))
+};
 static SQLITE: DriverCapabilities = file(&["sqlite"]);
 static DUCKDB: DriverCapabilities = file(&["duckdb"]);
 static VERIFY_ONLY: DriverCapabilities = network(
@@ -177,6 +181,7 @@ fn drivers() -> DriverRegistry {
         ("cassandra", &CASSANDRA),
         ("redis", &REDIS),
         ("mongodb", &MONGODB),
+        ("oracle", &ORACLE),
         ("sqlite", &SQLITE),
         ("duckdb", &DUCKDB),
     ])
@@ -413,6 +418,30 @@ fn another_ssh_server_tls_mode_or_engine_is_not_offered_replace() {
         assert_eq!(row.duplicate.as_ref().map(|duplicate| duplicate.id), Some(local.id));
         assert_eq!(row.resolutions, [Resolution::AddCopy]);
     }
+}
+
+#[test]
+fn an_oracle_connection_matches_the_service_the_mac_keeps_apart_and_not_a_sid_of_its_name() {
+    let oracle = |name: &str| ForeignConnection {
+        name: name.to_owned(),
+        engine: "Oracle".to_owned(),
+        port: 1521,
+        ..settings()
+    };
+    let duplicate = |change: &dyn Fn(&mut SavedConnection)| {
+        let mut local = existing(oracle("Orders"), "Orders").expect("a saved connection");
+        change(&mut local);
+        let imported = collected(vec![connection("c1", oracle("Other"))], Vec::new());
+        review(imported, vec![local]).connections()[0].duplicate.is_some()
+    };
+
+    assert!(duplicate(&|local| local.database = String::new()));
+    assert!(!duplicate(&|local| local.set_oracle_login(
+        tablepro_core::OracleLogin {
+            names_sid: true,
+            ..Default::default()
+        }
+    )));
 }
 
 #[test]

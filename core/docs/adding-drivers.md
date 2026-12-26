@@ -164,6 +164,7 @@ self.calls
 | SQLite | The call's flag, read by a progress handler every 1,000 VM instructions | `OutOfBand(Statement)` |
 | DuckDB | `duckdb_interrupt` on the call's connection, sent every 10 ms until the work returns or holds stops off, since DuckDB clears it as each statement starts | `OutOfBand(Connection)` |
 | SQL Server | TDS attention on the request's own connection (`Client::cancel_query`) | `InBand` |
+| Oracle | A break marker the relay writes on the connection in use, so no second login ([oracle.md](drivers/oracle.md#stops-and-timeouts)) | `OutOfBand(Connection)` |
 | ClickHouse | `KILL QUERY WHERE query_id = ? ASYNC` on a sessionless client | `OutOfBand(Statement)` |
 | libSQL | The call closes its HTTP connection, and the server stops the statement and rolls back its transaction | `InBand` |
 | Cassandra, ScyllaDB | None in the protocol: the call drops its request, and the server runs it to its own timeout | `InBand` |

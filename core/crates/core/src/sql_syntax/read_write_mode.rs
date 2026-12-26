@@ -54,6 +54,8 @@ fn turns(code: &[Code<'_>], grammar: SqlGrammar) -> bool {
             };
             let sets = is(opener.text, &["SET", "RESET"]);
             (is(opener.text, &["SET", "BEGIN", "START"]) && says_read_write(part))
+                // A PL/SQL block can set the transaction after an IF or a LOOP.
+                || (grammar == SqlGrammar::Oracle && says_read_write(part))
                 || (sets && part.iter().any(names_read_only_setting))
                 || (sets && decodes_unicode_names(grammar) && (0..part.len()).any(|at| spelled_in_escapes(part, at)))
         })
@@ -146,6 +148,20 @@ mod tests {
             "SET SESSION `transaction_read_only  ` = 0",
         ] {
             assert!(turns_read_write(sql, SqlGrammar::MySql), "{sql}");
+        }
+    }
+
+    #[test]
+    fn statements_that_turn_an_oracle_transaction_read_write() {
+        for sql in [
+            "SET TRANSACTION READ WRITE",
+            "BEGIN COMMIT; SET TRANSACTION READ WRITE; END;",
+            "BEGIN IF a = 1 THEN SET TRANSACTION READ WRITE; END IF; END;",
+        ] {
+            assert!(turns_read_write(sql, SqlGrammar::Oracle), "{sql}");
+        }
+        for sql in ["SET TRANSACTION READ ONLY", "SELECT 'READ WRITE' FROM dual"] {
+            assert!(!turns_read_write(sql, SqlGrammar::Oracle), "{sql}");
         }
     }
 

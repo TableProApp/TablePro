@@ -41,6 +41,7 @@ public enum DumpObjectKind
     Sequence,
     Function,
     Procedure,
+    Package,
     Table,
     Index,
     Constraint,
@@ -65,7 +66,7 @@ public enum DumpSkipReason
     // Its code is a .NET assembly.
     ClrRoutine,
 
-    // Its code holds a line that is only GO.
+    // A line in its definition, such as GO or /, would run as a command of its own.
     SplitsApart,
     HiddenSecret,
 
@@ -138,6 +139,7 @@ public sealed partial class DatabaseSession
         Native.DumpObjectKindTag.Sequence => DumpObjectKind.Sequence,
         Native.DumpObjectKindTag.Function => DumpObjectKind.Function,
         Native.DumpObjectKindTag.Procedure => DumpObjectKind.Procedure,
+        Native.DumpObjectKindTag.Package => DumpObjectKind.Package,
         Native.DumpObjectKindTag.Table => DumpObjectKind.Table,
         Native.DumpObjectKindTag.Index => DumpObjectKind.Index,
         Native.DumpObjectKindTag.Constraint => DumpObjectKind.Constraint,

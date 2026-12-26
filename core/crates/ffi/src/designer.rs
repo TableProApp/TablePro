@@ -267,6 +267,8 @@ pub struct DesignerAbilities {
     // Whether the table keeps its columns in the order the draft lists them.
     pub declared_column_order: bool,
     pub referential_actions: Vec<ReferentialActionTag>,
+    // What ON UPDATE takes: `referential_actions` but where an engine has no such clause.
+    pub update_actions: Vec<ReferentialActionTag>,
     // Whether a foreign key can reference a table in another schema.
     pub references_other_schemas: bool,
     pub default_column_type: String,
@@ -485,6 +487,9 @@ impl TableDesigner {
             declared_column_order: capabilities.declared_column_order,
             referential_actions: ddl
                 .map(|ddl| ddl.referential_actions().iter().copied().map(action_tag).collect())
+                .unwrap_or_default(),
+            update_actions: ddl
+                .map(|ddl| ddl.update_actions().iter().copied().map(action_tag).collect())
                 .unwrap_or_default(),
             references_other_schemas: ddl.is_some_and(|ddl| ddl.references_other_schemas()),
             default_column_type: abilities.default_column_type().to_owned(),

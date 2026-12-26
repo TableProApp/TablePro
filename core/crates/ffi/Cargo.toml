@@ -22,6 +22,7 @@ engines = [
     "dep:tablepro-driver-mongodb",
     "dep:tablepro-driver-mssql",
     "dep:tablepro-driver-mysql",
+    "dep:tablepro-driver-oracle",
     "dep:tablepro-driver-postgres",
     "dep:tablepro-driver-redis",
     "dep:tablepro-driver-sqlite",
@@ -50,6 +51,7 @@ tablepro-driver-libsql = { workspace = true, optional = true }
 tablepro-driver-mongodb = { workspace = true, optional = true }
 tablepro-driver-mssql = { workspace = true, optional = true }
 tablepro-driver-mysql = { workspace = true, optional = true }
+tablepro-driver-oracle = { workspace = true, optional = true }
 tablepro-driver-postgres = { workspace = true, optional = true }
 tablepro-driver-redis = { workspace = true, optional = true }
 tablepro-driver-sqlite = { workspace = true, optional = true }

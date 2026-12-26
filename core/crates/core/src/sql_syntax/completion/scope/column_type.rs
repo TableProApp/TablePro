@@ -138,6 +138,7 @@ fn starts_table_element(lexeme: &Lexeme<'_>, grammar: SqlGrammar) -> bool {
         SqlGrammar::MySql => &["FULLTEXT", "INDEX", "KEY", "PERIOD", "SPATIAL"],
         SqlGrammar::MsSql => &["INDEX", "PERIOD"],
         SqlGrammar::ClickHouse => &["INDEX", "PROJECTION"],
+        SqlGrammar::Oracle => &["PERIOD", "SUPPLEMENTAL"],
         _ => &[],
     };
     ALL.iter().chain(own).any(|word| lexeme.is_word(word))
@@ -309,6 +310,7 @@ fn column_action(name: &Lexeme<'_>, head: &[Lexeme<'_>], grammar: SqlGrammar, li
         // SQL Server writes ADD and ALTER COLUMN, SAP HANA ADD (...) and ALTER (...).
         SqlGrammar::MsSql => (add && !column) || (alter && column != listed),
         SqlGrammar::Cql => add && !column,
+        SqlGrammar::Oracle => (add || modify) && !column,
         SqlGrammar::Redis | SqlGrammar::Mongo => false,
     };
     // ADD takes a constraint or an index where it takes a column; ADD COLUMN takes only a column.

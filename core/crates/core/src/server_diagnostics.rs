@@ -21,6 +21,10 @@ pub enum ServerCode {
     ClickHouse {
         code: i32,
     },
+    /// The number after `ORA-`.
+    Oracle {
+        number: u32,
+    },
     Sqlite {
         primary: i32,
         extended: i32,
@@ -71,6 +75,7 @@ impl fmt::Display for ServerCode {
             Self::MySql { number, .. } => write!(f, "{number}"),
             Self::Tds { number, .. } => write!(f, "{number}"),
             Self::ClickHouse { code } => write!(f, "{code}"),
+            Self::Oracle { number } => write!(f, "ORA-{number:05}"),
             Self::Sqlite { extended, .. } => write!(f, "{extended}"),
             Self::LibSql { code } => f.write_str(code),
             Self::DuckDb { error_type } => f.write_str(error_type),

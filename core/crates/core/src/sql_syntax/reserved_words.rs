@@ -6,7 +6,9 @@
 //! the words its parser takes as a clause, an operator or a literal
 //! wherever they stand. DuckDB's are the `reserved` and `type_function`
 //! words of its `duckdb_keywords()`. CQL's is `reserved_keywords.txt` from
-//! the Apache Cassandra 5.0 jar.
+//! the Apache Cassandra 5.0 jar. Oracle's were probed on 23ai: the words it
+//! refuses as a bare column or table, and those such as SYSTIMESTAMP that it
+//! reads as something else than the column of that name.
 
 use crate::sql_syntax::SqlGrammar;
 use crate::sql_syntax::mongo;
@@ -120,6 +122,19 @@ const SQLITE_NAMES: &str = "
 // Of DuckDB's listed words, those it takes as a column's or a table's name. Measured on DuckDB 1.5.4.
 const DUCKDB_NAMES: &str = "COLUMNS GENERATED MAP STRUCT TRY_CAST";
 
+const ORACLE: &str = "
+    ACCESS ADD ALL ALTER AND ANY AS ASC AUDIT BETWEEN BINARY_DOUBLE_INFINITY BINARY_DOUBLE_NAN
+    BINARY_FLOAT_INFINITY BINARY_FLOAT_NAN BY CHAR CHECK CLUSTER COLUMN COMMENT COMPRESS CONNECT
+    CONNECT_BY_ISCYCLE CONNECT_BY_ISLEAF CONNECT_BY_ROOT CREATE CURRENT CURRENT_DATE CURRENT_TIMESTAMP
+    DATE DBTIMEZONE DECIMAL DEFAULT DELETE DESC DISTINCT DROP ELSE EXCEPT EXCLUSIVE EXISTS FILE FLOAT
+    FOR FROM GRANT GROUP HAVING IDENTIFIED IMMEDIATE IN INCREMENT INDEX INITIAL INSERT INTEGER INTERSECT
+    INTO IS LEVEL LIKE LOCALTIMESTAMP LOCK LONG MAXEXTENTS MINUS MLSLABEL MODE MODIFY NOAUDIT NOCOMPRESS
+    NOT NOWAIT NULL NUMBER OF OFFLINE ON ONLINE OPTION OR ORA_INVOKING_USER ORA_INVOKING_USERID ORDER
+    PCTFREE PRIOR PUBLIC RAW RENAME RESOURCE REVOKE ROW ROWID ROWNUM ROWS SELECT SESSION SESSIONTIMEZONE
+    SET SHARE SIZE SMALLINT START SUCCESSFUL SYNONYM SYSDATE SYSTIMESTAMP TABLE THEN TO TRIGGER UID
+    UNION UNIQUE UPDATE USER VALIDATE VALUES VARCHAR VARCHAR2 VIEW WHENEVER WHERE WITH
+";
+
 fn listed(names: &str, word: &str) -> bool {
     names
         .split_ascii_whitespace()
@@ -148,19 +163,26 @@ impl SqlGrammar {
             return false;
         };
         let letter = |c: char| match self {
-            Self::ClickHouse | Self::Cql => c.is_ascii_alphabetic(),
+            Self::ClickHouse | Self::Cql | Self::Oracle => c.is_ascii_alphabetic(),
             _ => c.is_alphabetic(),
         };
-        // A CQL name starts with a letter, never an underscore.
-        let start = letter(first) || (first == '_' && self != Self::Cql) || (self == Self::MsSql && first == '#');
+        // A CQL or Oracle name starts with a letter, never an underscore.
+        let start = letter(first)
+            || (first == '_' && !matches!(self, Self::Cql | Self::Oracle))
+            || (self == Self::MsSql && first == '#');
         let part = |c: char| {
             letter(c)
                 || c.is_ascii_digit()
                 || c == '_'
                 || (c == '$' && !matches!(self, Self::ClickHouse | Self::Cql))
                 || (self == Self::MsSql && matches!(c, '#' | '@'))
+                || (self == Self::Oracle && c == '#')
         };
-        let folds = matches!(self, Self::PostgreSql | Self::Cql) && name.chars().any(char::is_uppercase);
+        let folds = match self {
+            Self::PostgreSql | Self::Cql => name.chars().any(char::is_uppercase),
+            Self::Oracle => name.chars().any(char::is_lowercase),
+            _ => false,
+        };
         start && chars.all(part) && !folds && !self.is_reserved(name)
     }
 
@@ -199,6 +221,7 @@ impl SqlGrammar {
             Self::ClickHouse => CLICKHOUSE,
             Self::DuckDb => DUCKDB,
             Self::Cql => CQL,
+            Self::Oracle => ORACLE,
             Self::Redis | Self::Mongo => "",
         }
     }
@@ -272,11 +295,16 @@ mod tests {
     #[test]
     fn plain_names_stay_bare() {
         for grammar in SqlGrammar::SQL {
-            assert!(grammar.is_bare_identifier("users"), "{grammar:?}");
-            assert!(grammar.is_bare_identifier("order_items_2"), "{grammar:?}");
+            // Oracle stores a bare name in upper case.
+            let stored = |name: &str| match grammar {
+                SqlGrammar::Oracle => name.to_uppercase(),
+                _ => name.to_owned(),
+            };
+            assert!(grammar.is_bare_identifier(&stored("users")), "{grammar:?}");
+            assert!(grammar.is_bare_identifier(&stored("order_items_2")), "{grammar:?}");
             assert_eq!(
-                grammar.is_bare_identifier("_draft"),
-                grammar != SqlGrammar::Cql,
+                grammar.is_bare_identifier(&stored("_draft")),
+                !matches!(grammar, SqlGrammar::Cql | SqlGrammar::Oracle),
                 "{grammar:?}"
             );
         }
@@ -287,6 +315,18 @@ mod tests {
             SqlGrammar::DuckDb.is_bare_identifier("Users"),
             "DuckDB matches a name in any case"
         );
+    }
+
+    #[test]
+    fn an_oracle_name_is_bare_only_as_it_is_stored() {
+        for name in ["ORDERS", "A$B#2", "BEGIN", "FUNCTION", "TIMESTAMP"] {
+            assert!(SqlGrammar::Oracle.is_bare_identifier(name), "{name}");
+        }
+        for name in [
+            "orders", "Orders", "$A", "#A", "ĐƠN", "A@B", "NUMBER", "LEVEL", "SYSDATE", "ROWNUM",
+        ] {
+            assert!(!SqlGrammar::Oracle.is_bare_identifier(name), "{name}");
+        }
     }
 
     #[test]
