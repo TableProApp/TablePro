@@ -11,7 +11,7 @@ use tablepro_core::dump::{
 };
 use tablepro_core::meta::TableRef;
 use tablepro_core::sql_syntax::{SqlGrammar, qualify_created_name};
-use tablepro_core::{DriverError, Value};
+use tablepro_core::{DriverError, UnsupportedFeature, Value};
 
 use crate::catalog::{
     Cells, SEQUENCE_COLUMNS, column_definitions, dictionary_sql, indexes, sequence_statement, without_padding,
@@ -455,11 +455,7 @@ impl CatalogRead<'_> {
             views
                 .entry((cells.required_text(0)?, cells.required_text(1)?))
                 .or_default()
-                .push(ViewColumn {
-                    name: cells.required_text(2)?,
-                    invisible: cells.yes(3),
-                    comment: cells.text(4),
-                });
+                .push(view_column(&cells)?);
         }
         Ok(views)
     }
@@ -479,7 +475,7 @@ impl CatalogRead<'_> {
             }
             let target = qualified(&owner, &name);
             let columns = columns.remove(&(owner.clone(), name.clone())).unwrap_or_default();
-            let create = create_view(&target, &columns, cells.is(2, "CURRENT_USER"), &text);
+            let create = create_view(&target, &columns, cells.is(2, "CURRENT_USER"), true, &text);
             let mut statements = vec![DumpStatement::new(create)];
             let comment = cells.text(4);
             statements.extend(comment.map(|comment| comment_on(&format!("TABLE {target}"), &comment)));
@@ -507,16 +503,8 @@ impl CatalogRead<'_> {
                 continue;
             };
             let target = qualified(&owner, &name);
-            let view = MaterializedView {
-                name: target.clone(),
-                columns: columns.remove(&(owner.clone(), container.clone())).unwrap_or_default(),
-                mode: cells.text(3).unwrap_or_default(),
-                method: cells.text(4).unwrap_or_default(),
-                rewrites: cells.yes(5),
-                by_rowid: cells.is(6, "ROWID"),
-                next: cells.text(7).map(|next| next.trim().to_owned()),
-                query,
-            };
+            let columns = columns.remove(&(owner.clone(), container.clone())).unwrap_or_default();
+            let view = materialized_view(&cells, target.clone(), columns, query);
             let relation = Relation {
                 owner: owner.clone(),
                 name: container,
@@ -615,6 +603,81 @@ impl CatalogRead<'_> {
             }
         }
         later
+    }
+}
+
+// The statement that makes one view again, or a materialized view with its rows.
+pub(crate) fn view_definition(
+    session: &Session<'_>,
+    server: &Server,
+    relation: &Relation,
+    materialized: bool,
+) -> Result<Option<String>, DriverError> {
+    let read = |sql: &str, named: &str, name: &str| {
+        let sql = sql.replace("{owner}", &format!("= :1 AND {named} = :2"));
+        let sql = dictionary_sql(&sql, server.info.major);
+        session.rows(&sql, &[text(&relation.owner), text(name)])
+    };
+    let columns = |table: &str| {
+        read(VIEW_COLUMNS_SQL, "c.table_name", table)?
+            .iter()
+            .map(|row| view_column(&Cells::new(row, "ALL_TAB_COLS")))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let target = qualified(&relation.owner, &relation.name);
+    let rows = match materialized {
+        true => read(MATERIALIZED_VIEWS_SQL, "v.mview_name", &relation.name)?,
+        false => read(&views_sql(server), "v.view_name", &relation.name)?,
+    };
+    let Some(row) = rows.first() else {
+        return Ok(None);
+    };
+    if materialized {
+        let cells = Cells::new(row, "ALL_MVIEWS");
+        let Some(query) = cells.text(9) else {
+            return Ok(None);
+        };
+        let columns = columns(&cells.required_text(2)?)?;
+        return Ok(Some(materialized_view(&cells, target, columns, query).create(true)));
+    }
+    let cells = Cells::new(row, "ALL_VIEWS");
+    // Its text says nothing of the objects or documents it gives.
+    if cells.yes(3) {
+        return Err(DriverError::Unsupported {
+            feature: UnsupportedFeature::ObjectDefinitions,
+        });
+    }
+    let Some(text) = cells.text(5) else {
+        return Ok(None);
+    };
+    let invoker = cells.is(2, "CURRENT_USER");
+    Ok(Some(create_view(
+        &target,
+        &columns(&relation.name)?,
+        invoker,
+        false,
+        &text,
+    )))
+}
+
+fn view_column(cells: &Cells<'_>) -> Result<ViewColumn, DriverError> {
+    Ok(ViewColumn {
+        name: cells.required_text(2)?,
+        invisible: cells.yes(3),
+        comment: cells.text(4),
+    })
+}
+
+fn materialized_view(cells: &Cells<'_>, name: String, columns: Vec<ViewColumn>, query: String) -> MaterializedView {
+    MaterializedView {
+        name,
+        columns,
+        mode: cells.text(3).unwrap_or_default(),
+        method: cells.text(4).unwrap_or_default(),
+        rewrites: cells.yes(5),
+        by_rowid: cells.is(6, "ROWID"),
+        next: cells.text(7).map(|next| next.trim().to_owned()),
+        query,
     }
 }
 

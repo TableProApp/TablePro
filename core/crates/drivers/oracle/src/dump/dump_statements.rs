@@ -198,11 +198,12 @@ pub(super) struct ViewColumn {
     pub(super) comment: Option<String>,
 }
 
-// FORCE makes the view whether or not its text compiles, as the one it was read from.
-pub(super) fn create_view(name: &str, columns: &[ViewColumn], invoker: bool, text: &str) -> String {
+// `forced` makes the view whether or not its text compiles, as the one it was read from.
+pub(super) fn create_view(name: &str, columns: &[ViewColumn], invoker: bool, forced: bool, text: &str) -> String {
+    let force = if forced { " FORCE" } else { "" };
     let bequeath = if invoker { " BEQUEATH CURRENT_USER" } else { "" };
     format!(
-        "CREATE OR REPLACE FORCE VIEW {name}{}{bequeath} AS\n{text}",
+        "CREATE OR REPLACE{force} VIEW {name}{}{bequeath} AS\n{text}",
         column_names(columns)
     )
 }
@@ -473,7 +474,7 @@ mod tests {
         ];
 
         assert_eq!(
-            create_view("v", &columns, true, "select 1, 2 from dual"),
+            create_view("v", &columns, true, true, "select 1, 2 from dual"),
             "CREATE OR REPLACE FORCE VIEW v (\n    \"A\",\n    \"B\" INVISIBLE\n) BEQUEATH CURRENT_USER AS\nselect 1, 2 \
              from dual"
         );

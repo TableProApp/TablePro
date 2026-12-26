@@ -10,6 +10,7 @@ mod byte_limited_sink;
 mod call_options;
 mod capabilities;
 mod catalog_budget;
+mod catalog_details;
 mod certificate_file_problem;
 mod client_identity;
 pub mod column;
@@ -140,6 +141,10 @@ pub use capabilities::{
 };
 pub use catalog_budget::CatalogBudget;
 pub use certificate_file_problem::CertificateFileProblem;
+pub use catalog_details::{
+    CatalogDetails, PartitionInfo, RoutineSummary, SchemaSummary, TableColumns, TableForeignKeys, TableSummary,
+    TriggerScope, TriggerSummary, TriggerTarget, TriggerTiming,
+};
 pub use client_identity::ClientIdentity;
 pub use column::ColumnInfo;
 pub use commit::{CommitResolution, CommitToken};

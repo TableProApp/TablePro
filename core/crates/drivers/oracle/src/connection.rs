@@ -13,10 +13,10 @@ use tablepro_core::meta::{
 };
 use tablepro_core::statement::Statement;
 use tablepro_core::{
-    CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LoginTimeout, LossPhase, OwnedCalls,
-    ReadStatement, ResultSink, RowLimit, ServerInfo, SessionFate, StreamSummary, TimeoutPhase, WorkspaceSettings,
-    WriteBatch, WriteKind, WriteLedger, WriteReport, bridged_sink,
+    CallOptions, CatalogDetails, CommitResolution, CommitToken, Connection, ConnectionWarning, DriverError,
+    EditorSession, EditorSessionOptions, ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy,
+    LoginTimeout, LossPhase, OwnedCalls, ReadStatement, ResultSink, RowLimit, ServerInfo, SessionFate, StreamSummary,
+    TimeoutPhase, WorkspaceSettings, WriteBatch, WriteKind, WriteLedger, WriteReport, bridged_sink,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -80,7 +80,7 @@ impl OracleConnection {
     }
 
     // Oracle has no statement timeout of its own, so the workspace's is the call's deadline when it is nearer.
-    async fn read<T, W>(&self, options: CallOptions, work: W) -> Result<T, DriverError>
+    pub(crate) async fn read<T, W>(&self, options: CallOptions, work: W) -> Result<T, DriverError>
     where
         T: Send + 'static,
         W: FnOnce(&Session<'_>, &Server) -> Result<T, DriverError> + Send + 'static,
@@ -192,6 +192,10 @@ impl Connection for OracleConnection {
     async fn probe(&self, options: CallOptions) -> Result<(), DriverError> {
         self.ensure_open()?;
         let deadline = options
+    fn catalog_details(&self) -> Option<&dyn CatalogDetails> {
+        Some(self)
+    }
+
             .deadline()
             .unwrap_or_else(|| Instant::now() + self.liveness().probe_timeout);
         let probing = async {

@@ -8,6 +8,7 @@ mod connection;
 mod ddl;
 mod decode;
 mod describe;
+mod details;
 mod dialect;
 mod driver;
 mod dump;

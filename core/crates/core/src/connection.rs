@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 use crate::call_options::CallOptions;
+use crate::catalog_details::CatalogDetails;
 use crate::column::ColumnInfo;
 use crate::commit::{CommitResolution, CommitToken};
 use crate::connection_warning::ConnectionWarning;
@@ -65,6 +66,10 @@ pub trait Connection: Send + Sync {
     /// Resolves once the link is lost, for a monitor that waits on it
     /// without holding the connection busy.
     fn lost(&self) -> WaitForCancellationFutureOwned;
+
+    fn catalog_details(&self) -> Option<&dyn CatalogDetails> {
+        None
+    }
 
     /// Whether the server answers. Never waits for a pool slot: a busy
     /// pool is not a dead server, so with every slot taken the probe
