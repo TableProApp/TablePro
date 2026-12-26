@@ -95,6 +95,27 @@ struct SQLStatementGeneratorBatchDeleteScaleTests {
         #expect(statements.reduce(0) { $0 + $1.parameters.count } == 150)
     }
 
+    @Test("An OR chain longer than the engine nests is grouped, and stays one statement", arguments: [
+        (DatabaseType.sqlite, 1_000), (.cloudflareD1, 100)
+    ])
+    func longORChainIsGrouped(databaseType: DatabaseType, depthLimit: Int) throws {
+        let generator = try makeGenerator(columns: ["id"], primaryKeyColumns: ["id"], databaseType: databaseType)
+        let changes = deleteChanges(count: depthLimit, columns: ["id"])
+
+        let statements = generator.generateStatements(
+            from: changes,
+            insertedRowData: [:],
+            deletedRowIDs: Set((0..<depthLimit).map(RowID.existing)),
+            insertedRowIDs: []
+        )
+
+        #expect(statements.count == 1)
+        #expect(statements[0].parameters.count == depthLimit)
+        let chains = statements[0].sql.components(separatedBy: ") OR (")
+        #expect(chains.count == 2)
+        #expect(chains.allSatisfy { $0.components(separatedBy: " OR ").count == depthLimit / 2 })
+    }
+
     @Test("Primary-key selection exactly at the cap stays one statement")
     func testPKSelectionExactlyAtCapSingleStatement() throws {
         let generator = try makeGenerator(

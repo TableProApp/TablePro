@@ -26,6 +26,7 @@ struct RewindExecutor {
 
     let connection: DatabaseConnection
     let scope: DatabaseScope
+    let gate: any ExecutionGate
 
     func plan(
         for record: RewindRecord,
@@ -129,7 +130,8 @@ struct RewindExecutor {
                 identityColumns: plan.record.identityColumns,
                 columnTypeNames: plan.record.columnTypeNames,
                 operations: operations,
-                writtenThroughView: plan.record.writtenThroughView
+                writtenThroughView: plan.record.writtenThroughView,
+                viewBaseTable: plan.record.viewBaseTable
             )
         )
     }
@@ -191,7 +193,7 @@ struct RewindExecutor {
 
         let route = DatabaseManager.shared.executionRoute(for: scope)
         let commitMode = DatabaseManager.shared.commitMode(for: connection.id)
-        let run = try await ExecutionGateProvider.shared.authorizing(
+        let run = try await gate.authorizing(
             OperationRequest(
                 connectionId: connection.id,
                 databaseType: connection.type,
