@@ -100,9 +100,12 @@ internal struct TeamEncryptionSheet: View {
             .accessibilityIdentifier("team-encryption-done")
         } else {
             TeamEncryptionProgressView(progress: progress)
-            Text("You can close this. It goes on while TablePro is open, and teammates can keep working.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if model.canPause {
+                Text("You can close this. It goes on while TablePro is open, and teammates can keep working.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("team-encryption-goes-on")
+            }
             if let undecided = progress?.undecided, !undecided.isEmpty {
                 TeamItemDecisionList(model: model, items: undecided) { removal = $0 }
             }

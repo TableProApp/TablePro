@@ -2187,7 +2187,7 @@
         }
       }
     },
-    "“%@” is no longer encrypted on the server" : {
+    "“%@” is no longer encrypted" : {
 
     },
     "“%@” is not a Bigtable instance ID." : {

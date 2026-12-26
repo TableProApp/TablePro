@@ -102,6 +102,45 @@ struct TeamEncryptionSheetTests {
         window.orderOut(nil)
     }
 
+    @Test("Only a conversion that runs on this Mac says it goes on after the sheet closes", arguments: [
+        (TeamEncryptionProgress.Phase.converting, true), (.paused, false),
+    ] as [(TeamEncryptionProgress.Phase, Bool)])
+    func goesOn(phase: TeamEncryptionProgress.Phase, goesOn: Bool) async throws {
+        let (model, _) = try await model(F.status(.sealing)) { $0.progress = F.progress(phase) }
+        await model.refresh()
+
+        let window = try await HostedAccessibility.host(
+            TeamEncryptionSheet(model: model),
+            showing: goesOn ? "team-encryption-pause" : "team-encryption-resume",
+            size: NSSize(width: 560, height: 500)
+        )
+        defer { window.orderOut(nil) }
+
+        #expect((HostedAccessibility.element("team-encryption-goes-on", in: window) != nil) == goesOn)
+    }
+
+    @Test("Long names, every blocker and old computers draw in light and dark")
+    func drawsLongContent() async throws {
+        let long = "Quarterly revenue reconciliation across every regional warehouse"
+        let ana = F.person("acct_ana", name: "Ana, \(long)", reasons: [.noKeys, .oldApp], devices: [
+            TeamEncryptionCheck.Device(name: "Ana's MacBook, \(long)", platform: "macos", appVersion: "0.88.0", lastSeen: nil),
+        ])
+        let checks = [
+            ("blockers", F.check(blockers: [
+                .rotationDue, .unsentEdits(4), .openConflicts(2), .stoppedDevice,
+                .tooLarge([TeamEncryptionItem(kind: .query, id: "q1", name: long)]),
+            ])),
+            ("people", F.check(people: [ana], soleHolder: true)),
+        ]
+        for (part, check) in checks {
+            let (model, _) = try await model { $0.check = check }
+            await model.prepareSheet()
+            try Self.record(AnyView(TeamEncryptionSheet(model: model)), part: part)
+        }
+        let wait = TeamLibraryWaitPresentation(TeamLibraryWait(teamID: "t1", teamName: long, role: .editor, reason: .undone))
+        try Self.record(AnyView(TeamLibraryWaitNoticeRow(notice: wait).frame(width: 250)), part: "sidebar-notice")
+    }
+
     @Test("Every state of the section and the sheet draws in light and dark", arguments: [
         F.status(.unavailable), F.status(.off(requiredAfter: nil)), F.status(.sealing), F.status(.sealed, unreadable: 2),
         F.status(.undone), F.status(.serverTooOld),
@@ -113,14 +152,17 @@ struct TeamEncryptionSheetTests {
         }
         await model.refresh()
         await model.prepareSheet()
+        try Self.record(AnyView(Form { TeamEncryptionSection(model: model) }.formStyle(.grouped)), part: "section")
+        if model.canTurnOn || status.state == .sealing {
+            try Self.record(AnyView(TeamEncryptionSheet(model: model)), part: "sheet")
+        }
+    }
+
+    private static func record(_ view: AnyView, part: String) throws {
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let section = Form { TeamEncryptionSection(model: model) }.formStyle(.grouped)
-            let views: [(String, AnyView)] = [("section", AnyView(section)), ("sheet", AnyView(TeamEncryptionSheet(model: model)))]
-            for (part, view) in views {
-                let png = try Self.render(view, appearance: appearance)
-                #expect(png.count > 1_000, "\(part) drew nothing in \(name)")
-                Attachment.record(png, named: "team-encryption-\(part)-\(name).png")
-            }
+            let png = try render(view, appearance: appearance)
+            #expect(png.count > 1_000, "\(part) drew nothing in \(name)")
+            Attachment.record(png, named: "team-encryption-\(part)-\(name).png")
         }
     }
 

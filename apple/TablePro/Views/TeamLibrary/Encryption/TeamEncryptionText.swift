@@ -227,7 +227,7 @@ internal enum TeamEncryptionText {
             parts.append(platform)
         }
         if let lastSeen = device.lastSeen {
-            let elapsed = Date.RelativeFormatStyle(presentation: .named, unitsStyle: .wide)
+            let elapsed = Date.RelativeFormatStyle(presentation: .numeric, unitsStyle: .wide)
             parts.append(String(format: String(localized: "last seen %@"), lastSeen.formatted(elapsed)))
         }
         return parts.joined(separator: ", ")

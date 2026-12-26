@@ -79,7 +79,7 @@ internal struct TeamLibraryWaitPresentation: Equatable {
             action = team
         case .undone:
             severity = .warning
-            title = Self.format(String(localized: "“%@” is no longer encrypted on the server"), wait)
+            title = Self.format(String(localized: "“%@” is no longer encrypted"), wait)
             detail = wait.role == .owner
                 ? String(localized: "TablePro sends nothing to it. Turn on encryption again to go on.")
                 : String(localized: "TablePro sends nothing to it. Ask the owner to turn on encryption again.")
@@ -111,15 +111,23 @@ internal struct TeamLibraryWaitNoticeBar: View {
 
     var body: some View {
         if let wait = library.waits.first {
-            let notice = TeamLibraryWaitPresentation(wait)
-            NoticeBar(
-                severity: notice.severity,
-                message: notice.title,
-                detail: notice.detail,
-                actions: [PaneAction(notice.action.title, identifier: "team-library-wait-action") { notice.action.perform() }],
-                detailLineLimit: 6
-            )
-            .accessibilityIdentifier("team-library-wait")
+            TeamLibraryWaitNoticeRow(notice: TeamLibraryWaitPresentation(wait))
         }
+    }
+}
+
+internal struct TeamLibraryWaitNoticeRow: View {
+    let notice: TeamLibraryWaitPresentation
+
+    var body: some View {
+        NoticeBar(
+            severity: notice.severity,
+            message: notice.title,
+            detail: notice.detail,
+            actions: [PaneAction(notice.action.title, identifier: "team-library-wait-action") { notice.action.perform() }],
+            detailLineLimit: 6,
+            stacksActions: true
+        )
+        .accessibilityIdentifier("team-library-wait")
     }
 }
