@@ -322,7 +322,8 @@ impl Exchange {
                         let packet = data_packet(flags, &payload, lengths).map_err(stream_error)?;
                         send(&mut client_writes, &packet).await?;
                     }
-                    _ => send(&mut client_writes, packet.bytes()).await?,
+                    _ if packet.goes_unsealed() => send(&mut client_writes, packet.bytes()).await?,
+                    _ => return Err(unsealed()),
                 }
             }
         };
@@ -372,6 +373,7 @@ impl SealedWriter {
                 }
                 Ok(())
             }
+            _ if !packet.goes_unsealed() => Err(unsealed()),
             _ => {
                 send(server, packet.bytes()).await?;
                 match packet.is_reset() {
@@ -390,6 +392,10 @@ async fn send<W: AsyncWriteExt + Unpin>(stream: &mut W, bytes: &[u8]) -> Result<
 
 fn not_followed(target: Option<NetworkEndpoint>, problem: RedirectProblem) -> DriverError {
     DriverError::Transport(TransportError::Redirect { target, problem })
+}
+
+fn unsealed() -> DriverError {
+    DriverError::Protocol("network encryption: a packet that should be sealed is not".to_owned())
 }
 
 fn lost() -> DriverError {

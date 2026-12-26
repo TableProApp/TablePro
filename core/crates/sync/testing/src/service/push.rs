@@ -4,12 +4,12 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tablepro_keys::encoding::WrapPurpose;
+use tablepro_keys::encoding::{AccountId, TeamId, WrapPurpose};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::wrap::Recipient;
 use tablepro_records::{kind as kinds, limits, merge_patch, record_id};
 use tablepro_sync::api::ids::{ChangeTag, KindName, ScopeName};
-use tablepro_sync::api::scopes::Role;
+use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::transport::{
     AppliedStamp, Change, ChangeOp, ChangeOutcome, DeletedReason, Proof, PushAnswer, PushBatch, RejectedCode,
     StoredCopy, StoredStamp, TransportError,
@@ -131,6 +131,9 @@ impl FakeClient {
             }
             state.idempotency.insert(slot, answer);
         }
+        if let ScopeOwner::Team(team) = owner {
+            sealed::complete(&mut state, team);
+        }
         Ok(PushAnswer { outcomes })
     }
 
@@ -163,6 +166,21 @@ impl FakeClient {
 
     // Whole-push refusals: approval, a lapse and the scope's own rules before any change is judged.
     fn gate(&self, state: &State, batch: &PushBatch) -> Result<(), TransportError> {
+        // A build that does not see a sealed team would drop what its rotation owes it (0152, Key rotations from an old
+        // app).
+        if !self.library_header && batch.changes.iter().any(rotates_account) && self.holds_sealed_team(state) {
+            // A 4xx on its first push makes a released build drop a replace's new keys (0102).
+            let status = if batch.changes.iter().any(replaces_recovery_key) {
+                503
+            } else {
+                403
+            };
+            return Err(TransportError::Server {
+                status,
+                code: "library_sealed".to_owned(),
+                retry_after_ms: None,
+            });
+        }
         let approval = self.approval(state, &batch.proof);
         let keyed = |change: &Change| change.kind.is_key() || change.kind.as_str() == "secret_envelope";
         match batch.scope {
@@ -176,7 +194,16 @@ impl FakeClient {
                     return Err(TransportError::DeviceNotApproved);
                 }
             }
-            ScopeName::Team(_) => {
+            ScopeName::Team(team) => {
+                let seals = state.teams.get(&team).is_some_and(super::Team::seals);
+                if seals && batch.changes.iter().any(|change| seals_item(owner_of(team), change)) {
+                    if state.license_key_rows.contains(&self.device_row) {
+                        return Err(TransportError::InteractiveSignInRequired);
+                    }
+                    if approval != Approval::Approved {
+                        return Err(TransportError::DeviceNotApproved);
+                    }
+                }
                 if batch.changes.iter().any(keyed) && approval != Approval::Approved {
                     return Err(TransportError::DeviceNotApproved);
                 }
@@ -186,6 +213,14 @@ impl FakeClient {
             return Err(TransportError::LicenseExpired);
         }
         Ok(())
+    }
+
+    fn holds_sealed_team(&self, state: &State) -> bool {
+        state.teams.iter().any(|(team, data)| {
+            data.seals()
+                && current_version(state, owner_of(*team), "team")
+                    .is_some_and(|version| holds_team_key(state, *team, self.account, version))
+        })
     }
 
     // One change, in the order sent; the flag says whether it wrote.
@@ -251,19 +286,23 @@ impl FakeClient {
 
     fn check(&self, state: &State, owner: ScopeOwner, change: &Change, bind: &Binding<'_>) -> Result<(), RejectedCode> {
         let kind = change.kind.as_str();
-        let reserved = kinds::is_reserved(kind);
-        let id_fits = match change.kind.known() {
-            Some(known) if reserved => record_id::check(known, &change.record_id).is_ok(),
-            _ => record_id::well_formed(&change.record_id),
-        };
-        let personal_data = sealed::is_personal_data(owner, &change.kind);
-        if !id_fits || (personal_data && !sealed::is_wire_id(&change.record_id)) {
+        if !record_id::well_formed(&change.record_id) {
             return Err(RejectedCode::BadRecordId);
         }
         if !kinds::admits(owner.scope().records_scope(), kind) {
             return Err(RejectedCode::KindNotInScope);
         }
+        let reserved = kinds::is_reserved(kind);
+        let id_fits = match change.kind.known() {
+            Some(known) if reserved => record_id::check(known, &change.record_id).is_ok(),
+            _ => true,
+        };
+        let personal_data = sealed::is_personal_data(owner, &change.kind);
+        if !id_fits || (personal_data && !sealed::is_wire_id(&change.record_id)) {
+            return Err(RejectedCode::BadRecordId);
+        }
         self.authorize(state, owner, change, bind)?;
+        self.check_library(state, owner, change)?;
         // A null in a patch removes its member (RFC 7396); the fields it leaves are checked again in `write`.
         if let ChangeOp::Write { patch, .. } = &change.op
             && let Err(refusal) = limits::check(&merge_patch::without_nulls(patch))
@@ -275,6 +314,62 @@ impl FakeClient {
             return Err(RejectedCode::SealedRequired);
         }
         check_case(state, owner, change)
+    }
+
+    // 0152, Checks per change, from the team's state to the writer's hold on its key.
+    fn check_library(&self, state: &State, owner: ScopeOwner, change: &Change) -> Result<(), RejectedCode> {
+        let ScopeOwner::Team(team) = owner else {
+            return Ok(());
+        };
+        let Some(data) = state
+            .teams
+            .get(&team)
+            .filter(|_| sealed::is_team_data(owner, &change.kind))
+        else {
+            return Ok(());
+        };
+        let marker = change.kind.as_str() == "library_state";
+        let body = match &change.op {
+            ChangeOp::Write { patch, .. } if sealed::is_sealed_body(patch) => Some(patch),
+            _ => None,
+        };
+        if !data.seals() {
+            if marker || body.is_some() {
+                return Err(RejectedCode::LibraryNotSealed);
+            }
+            if data.sealed_required && change.op != ChangeOp::Delete {
+                return Err(RejectedCode::SealedRequired);
+            }
+            return Ok(());
+        }
+        let Some(body) = body else {
+            return Err(RejectedCode::SealedRequired);
+        };
+        if marker {
+            let role = self.role(state, owner.scope());
+            let stored = state.scopes.get(&owner).is_some_and(|scope| {
+                scope
+                    .records
+                    .contains_key(&(change.kind.as_str().to_owned(), change.record_id.clone()))
+            });
+            if role != Some(Role::Owner) && (stored || data.library != Some(LibraryState::Sealed)) {
+                return Err(RejectedCode::Role);
+            }
+        }
+        if data.rotation_due {
+            return Err(RejectedCode::RotationDue);
+        }
+        let current = current_version(state, owner, "team");
+        match (body.get("kv").and_then(Value::as_u64), current.map(u64::from)) {
+            (Some(kv), Some(current)) if kv < current => return Err(RejectedCode::KeyVersionStale),
+            (Some(kv), Some(current)) if kv == current => {}
+            _ => return Err(RejectedCode::KeyVersionUnknown),
+        }
+        if current.is_some_and(|version| holds_team_key(state, team, self.account, version)) {
+            Ok(())
+        } else {
+            Err(RejectedCode::Role)
+        }
     }
 
     // What a replay checks again before it answers from the store: the policies, the caller's role and the writer.
@@ -425,8 +520,10 @@ impl FakeClient {
         {
             return rejected(RejectedCode::CreateOnly);
         }
+        // A sealed write replaces the fields whole, so no name of a plaintext row survives in it (0152).
         let base = stored
             .as_ref()
+            .filter(|_| !seals_item(owner, change))
             .and_then(|record| record.fields.clone())
             .unwrap_or_else(|| Value::Object(Default::default()));
         let fields = merge_patch::apply(&base, patch);
@@ -701,6 +798,46 @@ fn check_case(state: &State, owner: ScopeOwner, change: &Change) -> Result<(), R
     } else {
         Ok(())
     }
+}
+
+const fn owner_of(team: TeamId) -> ScopeOwner {
+    ScopeOwner::Team(team)
+}
+
+fn seals_item(owner: ScopeOwner, change: &Change) -> bool {
+    sealed::is_team_data(owner, &change.kind)
+        && matches!(&change.op, ChangeOp::Write { patch, .. } if sealed::is_sealed_body(patch))
+}
+
+// The account has a wrap of the team key at `version`.
+fn holds_team_key(state: &State, team: TeamId, account: AccountId, version: u32) -> bool {
+    state.scopes.get(&owner_of(team)).is_some_and(|data| {
+        data.records.values().any(|record| {
+            record.kind.as_str() == "key.wrap"
+                && matches!(
+                    KeyRecordId::parse(KeyKind::Wrap, &record.record_id),
+                    Ok(KeyRecordId::Wrap(target))
+                        if target.version.get() == version && target.recipient == Recipient::Account(account)
+                )
+        })
+    })
+}
+
+// A replace, a recovery or a rotation, and a reset's activation: any `key.account` but a genesis.
+fn rotates_account(change: &Change) -> bool {
+    let ChangeOp::Write { patch, .. } = &change.op else {
+        return false;
+    };
+    let genesis = matches!(
+        KeyRecordId::parse(KeyKind::Account, &change.record_id),
+        Ok(KeyRecordId::Account { av, .. }) if av.get() == 1
+    ) && patch.get("kind").and_then(Value::as_u64) == Some(0);
+    change.kind.as_str() == "key.account" && !genesis
+}
+
+fn replaces_recovery_key(change: &Change) -> bool {
+    matches!(&change.op, ChangeOp::Write { patch, .. }
+        if change.kind.as_str() == "key.account" && patch.get("kind").and_then(Value::as_u64) == Some(1))
 }
 
 fn named_twice(changes: &[Change]) -> bool {

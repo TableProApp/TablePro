@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use deadpool::managed::{PoolError, TimeoutType};
+use tablepro_core::admin::PrincipalManagement;
 use tablepro_core::column::ColumnInfo;
 use tablepro_core::ddl::{InboundForeignKey, OutboundForeignKey, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
@@ -67,6 +68,10 @@ impl OracleConnection {
             link: LinkWatch::new(),
             closed: AtomicBool::new(false),
         }
+    }
+
+    pub(crate) fn server(&self) -> &Server {
+        &self.server
     }
 
     fn liveness(&self) -> &LivenessPolicy {
@@ -174,6 +179,10 @@ fn bounded(options: &CallOptions, limit: Duration) -> CallOptions {
 impl Connection for OracleConnection {
     fn server_info(&self) -> &ServerInfo {
         &self.server.info
+    }
+
+    fn principals(&self) -> Option<&dyn PrincipalManagement> {
+        Some(self)
     }
 
     fn dialect(&self) -> Arc<dyn SqlDialect> {

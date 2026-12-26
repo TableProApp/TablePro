@@ -34,7 +34,7 @@ Oracle's own encryption, which a server can require in `sqlnet.ora` with no cert
 - **A server with `SQLNET.ALLOW_WEAK_CRYPTO_CLIENTS=FALSE` refuses the login with ORA-12269.** It wants the newer exchange of Oracle's 2021 security patch, which the driver doesn't speak. TLS works there.
 - **It doesn't prove who the server is.** The keys come from a Diffie-Hellman exchange nobody signs, so it stops someone who listens, not someone in between. Only TLS with `VerifyFull` does both.
 - A packet gets longer when it is sealed, so a full one goes out as two.
-- The checksums of each direction follow a stream of masks, which starts again at a reset marker. A packet that fails its check ends the connection.
+- The checksums of each direction follow a stream of masks, which starts again at a reset marker. A packet that fails its check ends the connection, and so does one that came unsealed, other than a marker, a control packet or one with no data.
 - A server takes the login in one packet (23ai) only in the clear, so the relay hides that offer from the library once it has negotiated.
 
 ## Connections
@@ -82,6 +82,17 @@ When the server's end fails, the relay keeps the reason. The client library sees
 | ORA-01456, 16000, 00372 | `ReadOnly(ServerRejected)` |
 | ORA-00018, 00020 | `Busy(NoFreeConnection)` |
 | ORA-00028, 01012, 01033, 01034, 01089, 01090, 01092, 02396, 03113, 03114, 03135 | `ConnectionLost` |
+
+## Users and roles
+
+`principals/` implements `PrincipalManagement`. It reads on the pool and plans changes as SQL, which the app runs.
+
+- A login that can't read every `DBA_` view it needs reads the `ALL_`, `USER_` and `ROLE_` ones, which show what it may see. The driver asks on each read, since a login can be granted one view alone. The refusal is ORA-00942, ORA-01031 or, on 23ai, ORA-41900.
+- Oracle's own accounts aren't listed. Its roles are, since those get granted.
+- One statement can't grant a privilege on a table and on its column (ORA-01711), so the column goes in a second one.
+- A column's privilege can't be revoked alone (ORA-01750), so the driver refuses it. Revoking the table's privilege takes the same privilege on its columns too.
+- A drop has no `CASCADE`. A user who owns objects stays, with ORA-01922.
+- Privileges on a whole schema (23ai) aren't read or granted.
 
 ## Read-only
 

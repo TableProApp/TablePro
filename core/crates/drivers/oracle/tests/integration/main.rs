@@ -10,6 +10,7 @@ mod dump;
 mod encryption;
 mod login;
 mod metadata;
+mod principals;
 mod query_plan;
 mod round_trip;
 mod session_state;

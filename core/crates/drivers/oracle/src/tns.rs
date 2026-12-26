@@ -11,6 +11,7 @@ pub(crate) const DATA_HEADER: usize = 10;
 pub(crate) const RESEND: u8 = 11;
 const MARKER: u8 = 12;
 const MARKER_LENGTH: usize = 11;
+const CONTROL: u8 = 14;
 // The largest packet size Oracle can be set to.
 const LONGEST_PACKET: usize = 2 * 1024 * 1024;
 
@@ -120,6 +121,14 @@ impl Packet {
     pub(crate) fn data(&self) -> Option<([u8; 2], &[u8])> {
         let (flags, payload) = self.0.get(HEADER..)?.split_first_chunk()?;
         (self.kind() == DATA).then_some((*flags, payload))
+    }
+
+    // The packets a sealed connection sends in the clear. Any other type could be someone else's.
+    pub(crate) fn goes_unsealed(&self) -> bool {
+        match self.kind() {
+            MARKER | CONTROL => true,
+            _ => self.data().is_some_and(|(_, payload)| payload.is_empty()),
+        }
     }
 
     // The address a REDIRECT's DATA packet names, and what follows it, which the client connects with.

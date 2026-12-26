@@ -222,6 +222,30 @@ fn a_script_states_every_column_as_the_catalogue_has_it() {
 }
 
 #[test]
+fn an_older_server_is_not_sent_what_12_1_added() {
+    let older = OracleDialect::new(11);
+    let mut hidden = column("HIDDEN", "NUMBER");
+    hidden.attributes.visibility = ColumnVisibility::Invisible;
+    let mut filled = column("FILLED", "NUMBER");
+    filled.info.default = ColumnDefault::Expression(SqlExpression::from_catalog_text("9"));
+    filled.attributes.unmodeled = vec![UnmodeledAttribute::new(DEFAULT_ON_NULL)];
+
+    for column in [hidden, filled] {
+        let column = DraftColumn::from_definition(column);
+        column_definition(&dialect(), &column).unwrap();
+        assert!(matches!(
+            column_definition(&older, &column),
+            Err(BuildDdlError::Refused {
+                reason: RefusalReason::EngineUnsupported,
+                ..
+            })
+        ));
+    }
+    assert!(!older.catalog_capabilities().truncate_cascade);
+    assert!(dialect().catalog_capabilities().truncate_cascade);
+}
+
+#[test]
 fn an_identity_keeps_its_kind_and_a_start_outside_the_usual_limits() {
     let stated = |identity, unmodeled: Option<&str>, seed: (&str, &str)| {
         let mut column = numbered("SEQ", identity);

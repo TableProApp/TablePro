@@ -21,6 +21,7 @@ mod explain;
 mod link;
 mod network_encryption;
 mod pool;
+mod principals;
 mod read_only_guard;
 mod relay;
 mod server;

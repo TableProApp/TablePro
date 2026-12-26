@@ -92,7 +92,7 @@ iCloud sync and iCloud Keychain follow Apple's own model and are out of scope. O
 | Change, move or swap a sealed team's item | The tag fails, or the subkey, the AAD or the plaintext's id does not match, and the copy is held | 0152, The sealed record |
 | Serve an older copy of a sealed team's item | Each device keeps a floor per item and refuses a copy below it. The floors stay when the team leaves the device, so dropping the team and listing it again changes nothing. A new device has none | 0152, Reading; On the device |
 | Delete a sealed team's item | A deletion is a sealed write; a server tombstone deletes only an item the device never saw sealed | 0152, Reading |
-| Say a sealed team is not encrypted, or drop it and list it again, to get plaintext | A device that opened the team's marker sends no plaintext, and keeps that pin when the team goes. A device that never saw the marker can be fooled (Residual risks 19) | 0152, The marker |
+| Say a sealed team is not encrypted, or drop it and list it again, to get plaintext | A device that took or sent anything sealed of the team, its marker or an item, sends no plaintext, and keeps that pin when the team goes and when the person signs in to another account. Any other device can be fooled (Residual risks 19) | 0152, The marker |
 | Put a plaintext item into a sealed team, or into one being sealed | A device that took the marker takes no unsealed item. The owner's conversion seals without asking only a row whose tag and fields both equal what the device took before the marker, and asks about every other row | 0152, The marker; Turning it on |
 | Say a sealed team is off so that the owner turns it on again | Devices keep their sealed copies, which go up again. A plaintext row the server added is sealed only if the owner picks Keep | 0152, Servers without it, and restores |
 | Read names from personal record ids | Wire ids are an HMAC under a key from the root of the personal key chain | 0114, Record ids on the wire |
@@ -238,7 +238,7 @@ On 2026-12-26 the maintainer accepted risk 5 widened to a sealed team's items, w
 16. **A push racing a device removal.** A team or history push that read its device as approved just before the device's removal committed can still land, since the push holds its own scope and the removal holds the account and the personal scope. A member removal takes the team row a team push holds, so it has no such race (0072).
 17. **A secret that never syncs,** an AI key or a password while password sync is off, follows a pulled host or endpoint change from the person's own devices, as on 0.88 (0114).
 18. **Plaintext from before a team was sealed** stays in backups: about 5 weeks in point-in-time backups, 31 days in nightly dumps, 366 days in monthly ones. `manual/` dumps and the old site's archive keep it until they are deleted after the release. Members' computers keep readable copies (0152).
-19. **A device that never saw a team's marker** can be fooled into taking plaintext items and sending plaintext: the server says the team is not sealed, lists no `sealed_library`, or puts a plaintext item into a new team so that it looks like an old one. The app shows "Not encrypted" there (0152).
+19. **A device that never took or sent anything sealed of a team,** or lost its state file, can be fooled into taking plaintext items and sending plaintext: the server says the team is not sealed, lists no `sealed_library`, or puts a plaintext item into a new team so that it looks like an old one. The app shows "Not encrypted" there (0152).
 
 ## Out of scope
 

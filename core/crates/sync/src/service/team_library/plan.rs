@@ -202,7 +202,7 @@ impl<'a> TeamView<'a> {
 }
 
 // The members of the team's copy this build has no place for stay, as the facade keeps every key it does not carry.
-pub(super) fn with_unknown_members(kind: TeamLibraryKind, held: Option<&Value>, fields: Value) -> Value {
+pub(in crate::service) fn with_unknown_members(kind: TeamLibraryKind, held: Option<&Value>, fields: Value) -> Value {
     let (Some(Value::Object(held)), Value::Object(mut fields)) = (held, fields.clone()) else {
         return fields;
     };
