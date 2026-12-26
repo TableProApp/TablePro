@@ -44,7 +44,7 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 
 ### The marker
 
-- **Record.** Kind `library_state`, record id `state`, sealed as above, with `fields` `{"state": "sealing"}` or `{"state": "sealed"}`. The kind is reserved, and goes in a team scope only. A marker with `deleted`, or another `state`, is `keys.encoding`.
+- **Record.** Kind `library_state`, record id `state`, sealed as above, with `fields` `{"state": "sealing"}` or `{"state": "sealed"}`. The kind is reserved: outside a team scope it is `kind_not_in_scope`. A marker with `deleted`, or another `state`, is `keys.encoding`.
 - **The pin.** The marker's `sealed_floors` row is the device's pin. It survives everything that drops the team's other rows: the team leaving the scopes body, a lost seat, Sign Out. Otherwise a server could drop the team, list it again as `off` and get plaintext. The row holds no item.
 - **It never goes back.** A copy that takes `sealed` to `sealing` is refused as `keys.stale`, whatever its revision.
 - **What a pinned device does,** whatever the scopes body says:
