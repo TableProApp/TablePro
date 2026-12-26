@@ -90,6 +90,7 @@ pub(crate) fn edited_table(edit: impl FnOnce(&mut TableDraft)) -> PendingStructu
             dependents: Vec::new(),
         }),
         options: None,
+        partitioning: None,
     };
     let mut draft = TableDraft::from_definition(&original);
     edit(&mut draft);

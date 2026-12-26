@@ -18,6 +18,7 @@ use tablepro_core::{
     ResultSink, RowLimit, ServerInfo, StreamSummary, WorkspaceSettings, WriteAtomicity, WriteBatch, WriteKind,
     WriteLedger, WriteReport,
 };
+use tablepro_net::http::HttpCall;
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
@@ -29,7 +30,6 @@ use crate::dialect::ClickHouseDialect;
 use crate::dump;
 use crate::editor_session::ClickHouseEditorSession;
 use crate::endpoint::ClickHouseEndpoint;
-use crate::http_call::HttpCall;
 use crate::metadata;
 use crate::result_reader::{read_table, stream_table};
 use crate::stream_read::stream;

@@ -17,6 +17,7 @@ members = [
     "core/crates/records",
     "core/crates/session",
     "core/crates/sqlcipher-sys",
+    "core/crates/sqlite-dialect",
     "core/crates/ssh",
     "core/crates/storage",
     "core/crates/sync",
@@ -29,6 +30,7 @@ members = [
     "core/crates/drivers/clickhouse",
     "core/crates/drivers/duckdb",
     "core/crates/drivers/hana",
+    "core/crates/drivers/libsql",
     "core/crates/drivers/mongodb",
     "core/crates/drivers/mssql",
     "core/crates/drivers/mysql",
@@ -55,6 +57,7 @@ tablepro-driver-cassandra = { path = "core/crates/drivers/cassandra" }
 tablepro-driver-clickhouse = { path = "core/crates/drivers/clickhouse" }
 tablepro-driver-duckdb = { path = "core/crates/drivers/duckdb" }
 tablepro-driver-hana = { path = "core/crates/drivers/hana" }
+tablepro-driver-libsql = { path = "core/crates/drivers/libsql" }
 tablepro-driver-mongodb = { path = "core/crates/drivers/mongodb" }
 tablepro-driver-mssql = { path = "core/crates/drivers/mssql" }
 tablepro-driver-mysql = { path = "core/crates/drivers/mysql" }
@@ -69,6 +72,7 @@ tablepro-process = { path = "core/crates/process" }
 tablepro-records = { path = "core/crates/records" }
 tablepro-linux-platform = { path = "linux/crates/platform" }
 tablepro-session = { path = "core/crates/session" }
+tablepro-sqlite-dialect = { path = "core/crates/sqlite-dialect" }
 tablepro-ssh = { path = "core/crates/ssh" }
 tablepro-storage = { path = "core/crates/storage" }
 tablepro-sync = { path = "core/crates/sync" }
@@ -176,6 +180,8 @@ hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "query", "form"] }
 tower-service = "0.3"
 http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 # `Retry-After` as an HTTP date; already in the tree through hyper.
 httpdate = "1"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }

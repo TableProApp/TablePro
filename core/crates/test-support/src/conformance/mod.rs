@@ -63,7 +63,7 @@ pub use dump_engine::{DumpEngine, NativeDump};
 pub use editor_transaction_engine::EditorTransactionEngine;
 pub use keyspace_engine::KeyspaceEngine;
 pub use large_table_engine::LargeTableEngine;
-pub use network_conformance_engine::{NetworkConformanceEngine, ServerStopEngine};
+pub use network_conformance_engine::{NetworkConformanceEngine, ServerStopEngine, StatementListEngine};
 pub use pooled_conformance_engine::PooledConformanceEngine;
 pub use resident_peak::ResidentPeak;
 pub use run_case::{CASE_LIMIT, run_case, run_case_within};

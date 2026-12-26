@@ -17,6 +17,7 @@ ENGINES = {
     "cassandra": "cassandra",
     "clickhouse": "clickhouse",
     "duckdb": "duckdb",
+    "libsql": "libsql",
     "mongodb": "mongodb",
     "mssql": "mssql",
     "mysql": "mysql",

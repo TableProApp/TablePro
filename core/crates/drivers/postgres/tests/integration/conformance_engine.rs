@@ -13,7 +13,7 @@ use tablepro_test_fixtures::{HbaMode, PostgresFixture, PostgresVersion, ServerVe
 use tablepro_test_support::FaultTransport;
 use tablepro_test_support::conformance::{
     BoundedDdlEngine, ConformanceDdlEngine, ConformanceEngine, ConformanceFailure, DumpEngine, EditorTransactionEngine,
-    LargeTableEngine, NativeDump, NetworkConformanceEngine, PooledConformanceEngine, ServerStopEngine,
+    LargeTableEngine, NativeDump, NetworkConformanceEngine, PooledConformanceEngine, StatementListEngine,
     TypedConformanceEngine, UnsupportedTypeCase, test_liveness,
 };
 use tokio_util::sync::CancellationToken;
@@ -98,7 +98,7 @@ impl NetworkConformanceEngine for PgEngine {
     }
 }
 
-impl ServerStopEngine for PgEngine {
+impl StatementListEngine for PgEngine {
     /// An editor run reads a row source through its cursor, so the server
     /// shows the FETCH, not the statement and its marker. A FETCH asleep
     /// in `pg_sleep` is the unbounded statement, since each case has the

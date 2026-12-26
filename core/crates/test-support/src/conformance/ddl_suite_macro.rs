@@ -42,6 +42,12 @@ macro_rules! ddl_conformance_suite {
         $crate::__conformance_case! {
             $docker,
             $engine as ConformanceEngine,
+            a_schema_sync_undoes_drift,
+            $crate::conformance::cases::ddl::a_schema_sync_undoes_drift::<$engine>
+        }
+        $crate::__conformance_case! {
+            $docker,
+            $engine as ConformanceEngine,
             truncate_empties_the_table_and_keeps_it,
             $crate::conformance::cases::ddl::truncate_empties_the_table_and_keeps_it::<$engine>
         }

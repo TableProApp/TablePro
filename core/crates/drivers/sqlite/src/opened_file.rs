@@ -6,11 +6,11 @@ use secrecy::ExposeSecret as _;
 use sqlx::sqlite::{SqlitePool, SqlitePoolOptions};
 use tablepro_core::{BusyReason, DriverError, FileKey, LivenessPolicy, WorkspaceSettings};
 
-use crate::catalog::{SqliteVersion, check_runtime_version};
 use crate::cipher::{self, Access, CipherVersion};
 use crate::driver::{ENGINE, WORKSPACE_POOL_MAX_SIZE};
 use crate::errors::{map_error, map_open_error};
 use crate::open::connect_options;
+use tablepro_sqlite_dialect::{SqliteVersion, check_runtime_version};
 
 /// SQLCipher's smallest page, and so what the size of any file it wrote
 /// is a multiple of.

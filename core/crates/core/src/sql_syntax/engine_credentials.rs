@@ -10,7 +10,7 @@ impl SqlGrammar {
         match engine {
             "postgres" | "PostgreSQL" => Some(Self::PostgreSql),
             "mysql" | "MySQL" | "MariaDB" => Some(Self::MySql),
-            "sqlite" | "SQLite" => Some(Self::Sqlite),
+            "sqlite" | "SQLite" | "libsql" | "libSQL" | "Turso" => Some(Self::Sqlite),
             "mssql" | "SQL Server" => Some(Self::MsSql),
             "clickhouse" | "ClickHouse" => Some(Self::ClickHouse),
             "duckdb" | "DuckDB" => Some(Self::DuckDb),

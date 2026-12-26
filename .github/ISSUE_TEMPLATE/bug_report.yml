@@ -41,6 +41,7 @@ body:
         - PostgreSQL
         - SQLite
         - DuckDB
+        - libSQL / Turso
         - SQL Server
         - MongoDB
         - Redis

@@ -1,4 +1,4 @@
-use super::{ColumnDefinition, InboundForeignKey, PrimaryKeyConstraint, TableOptions, TableSource};
+use super::{ColumnDefinition, InboundForeignKey, PrimaryKeyConstraint, TableOptions, TablePartitioning, TableSource};
 use crate::foreign_key_info::ForeignKeyInfo;
 use crate::meta::{IndexInfo, TableRef};
 
@@ -22,11 +22,34 @@ pub struct TableDefinition {
     /// `None` where the engine keeps no options for the table, and for a
     /// view.
     pub options: Option<TableOptions>,
+    pub partitioning: Option<TablePartitioning>,
 }
 
 impl TableDefinition {
     pub fn column(&self, name: &str) -> Option<&ColumnDefinition> {
         self.columns.iter().find(|column| column.name() == name)
+    }
+
+    /// The primary key's columns in key order, or in column order where
+    /// the catalogue flags the columns and names no constraint.
+    pub fn primary_key_columns(&self) -> Vec<&str> {
+        match &self.primary_key {
+            Some(key) => key.columns.iter().map(String::as_str).collect(),
+            None => self
+                .columns
+                .iter()
+                .filter(|column| column.info.primary_key)
+                .map(ColumnDefinition::name)
+                .collect(),
+        }
+    }
+
+    /// The primary key, without a name where the catalogue gave none.
+    pub fn effective_primary_key(&self) -> Option<PrimaryKeyConstraint> {
+        self.primary_key.clone().or_else(|| {
+            let columns: Vec<String> = self.primary_key_columns().into_iter().map(str::to_owned).collect();
+            (!columns.is_empty()).then_some(PrimaryKeyConstraint { name: None, columns })
+        })
     }
 }
 
@@ -75,6 +98,7 @@ mod tests {
             inbound_foreign_keys: Vec::new(),
             source: None,
             options: None,
+            partitioning: None,
         };
 
         assert_eq!(definition.column("Email").map(ColumnDefinition::name), Some("Email"));

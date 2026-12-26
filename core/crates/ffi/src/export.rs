@@ -712,7 +712,7 @@ pub(crate) fn held_value(set: &ResultSet, row: u64, index: usize, column: &Resul
 
 // The store keeps an array as JSON whose items are each element's text (`value_text`), so each is read back by the
 // element's kind: a number stays a number and a binary value its bytes, as a streamed read gives them.
-fn array_value(text: &str, column: &ColumnType) -> Option<Value> {
+pub(crate) fn array_value(text: &str, column: &ColumnType) -> Option<Value> {
     items(&serde_json::from_str(text).ok()?, &element_of(column))
 }
 

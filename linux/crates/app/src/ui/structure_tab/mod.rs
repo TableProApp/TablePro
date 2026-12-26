@@ -525,6 +525,18 @@ impl StructureModel {
                 .iter()
                 .map(|key| key.info().clone())
                 .collect(),
+            key_order: self
+                .context
+                .borrow()
+                .original()
+                .map(|definition| {
+                    definition
+                        .primary_key_columns()
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
             options: self.options.clone(),
         }
     }

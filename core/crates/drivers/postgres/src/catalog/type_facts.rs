@@ -91,6 +91,11 @@ impl TypeFacts {
         match self.name.as_str() {
             // PostGIS types are extension types with no fixed OID.
             "geometry" | "geography" => ColumnKind::Spatial,
+            // Text that ignores case. It binds under a cast to its own
+            // type, whose `=` and LIKE a cast to text would lose.
+            "citext" => ColumnKind::Text {
+                length: TextLength::Unbounded,
+            },
             _ => ColumnKind::Other,
         }
     }
@@ -243,6 +248,19 @@ mod tests {
 
         assert_eq!(range.kind(), ColumnKind::Other);
         assert_eq!(range.read_form(), ReadForm::ServerText);
+    }
+
+    #[test]
+    fn pg_citext_is_text_the_server_casts() {
+        let citext = base(80_001, -1, "citext");
+
+        assert_eq!(
+            citext.kind(),
+            ColumnKind::Text {
+                length: TextLength::Unbounded
+            }
+        );
+        assert_eq!(citext.read_form(), ReadForm::ServerText);
     }
 
     #[test]

@@ -491,6 +491,7 @@ mod tests {
             ref_columns: vec!["id".to_owned()],
             on_delete: Some(ReferentialAction::Cascade),
             on_update: None,
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         };
         let table = TableRef::new(Some("app".to_owned()), "child");
 
@@ -521,6 +522,7 @@ mod tests {
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         };
 
         assert_eq!(

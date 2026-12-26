@@ -174,7 +174,7 @@ Provides:       bundled(uucode) = 0.2.0
 %endif
 
 %description
-TablePro connects to PostgreSQL, MySQL, SQLite, DuckDB, SQL Server,
+TablePro connects to PostgreSQL, MySQL, SQLite, libSQL, DuckDB, SQL Server,
 ClickHouse, Cassandra, ScyllaDB, Redis and MongoDB. Browse tables, edit
 rows in place, run SQL with syntax highlighting, and reach servers behind
 an SSH bastion.

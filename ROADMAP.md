@@ -131,7 +131,7 @@ Linux paths are under `linux/crates/app/src/`.
 
 ## Phase 4: Advanced tier
 
-- **A-01** Compare & Sync: schema diff and row diff between connections, a sync script, saved comparisons · paid (#3656)
+- **A-01** Compare & Sync: the core compares and plans tables (`schema_diff`). Left are row diff, the other object kinds and CHECK constraints, running or saving the sync in the apps, and saved comparisons · paid (#3656)
 - **A-02** Server Dashboard: metrics, slow queries, locks and blocking chains, replication status, saved-query tiles (#3657)
 - **A-03** Table Health: bloat, unused and redundant indexes, missing keys, XID age, stale statistics, a fix script
 - **A-04** Query Insights: most run, slowest, got slower, failures · paid
@@ -164,7 +164,7 @@ Microsoft's mssql-tds is checked again each release as a SQL Server client. Toda
 - **E-05** Snowflake, over the SQL REST API · STD
 - **E-06** BigQuery, over REST · STD
 - **E-07** Trino and Presto, over HTTP · STD
-- **E-08** libSQL/Turso and Cloudflare D1, over HTTP · ADV
+- **E-08** Cloudflare D1, over HTTP, and sharing libSQL connections with the Mac app through sync and import · ADV
 - **E-09** DynamoDB · ADV
 - **E-10** Elasticsearch and OpenSearch · ADV
 - **E-11** Kafka, Neo4j, InfluxDB, etcd, Typesense and the rest of macOS's registry, on user demand

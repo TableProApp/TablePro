@@ -7686,6 +7686,7 @@ dependencies = [
  "tablepro-driver-cassandra",
  "tablepro-driver-clickhouse",
  "tablepro-driver-duckdb",
+ "tablepro-driver-libsql",
  "tablepro-driver-mongodb",
  "tablepro-driver-mssql",
  "tablepro-driver-mysql",
@@ -7903,11 +7904,8 @@ dependencies = [
  "chrono",
  "clickhouse",
  "clickhouse-types",
- "http",
- "hyper-rustls",
  "hyper-util",
  "rustls",
- "rustls-pki-types",
  "secrecy",
  "serde",
  "serde_json",
@@ -7918,7 +7916,6 @@ dependencies = [
  "tablepro-test-support",
  "tokio",
  "tokio-util",
- "tower-service",
  "tracing",
  "uuid",
 ]
@@ -7954,6 +7951,30 @@ dependencies = [
  "tablepro-process",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "tablepro-driver-libsql"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tablepro-core",
+ "tablepro-net",
+ "tablepro-sqlite-dialect",
+ "tablepro-test-fixtures",
+ "tablepro-test-support",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
@@ -8080,9 +8101,9 @@ dependencies = [
  "libsqlite3-sys",
  "secrecy",
  "sqlcipher-sys",
- "sqlparser",
  "sqlx",
  "tablepro-core",
+ "tablepro-sqlite-dialect",
  "tablepro-test-support",
  "tempfile",
  "tokio",
@@ -8115,6 +8136,7 @@ dependencies = [
  "tablepro-driver-clickhouse",
  "tablepro-driver-duckdb",
  "tablepro-driver-hana",
+ "tablepro-driver-libsql",
  "tablepro-driver-mongodb",
  "tablepro-driver-mssql",
  "tablepro-driver-mysql",
@@ -8339,6 +8361,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tablepro-sqlite-dialect"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "sqlparser",
+ "tablepro-core",
+ "tablepro-test-support",
+ "tracing",
+]
+
+[[package]]
 name = "tablepro-ssh"
 version = "0.0.0"
 dependencies = [
@@ -8482,6 +8515,7 @@ dependencies = [
 name = "tablepro-test-fixtures"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "rcgen",
  "rustls",
  "tablepro-test-support",

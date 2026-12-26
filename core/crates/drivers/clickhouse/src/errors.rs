@@ -1,11 +1,8 @@
-use std::error::Error as StdError;
 use std::io;
 
 use clickhouse::error::Error as ClickHouseError;
-use tablepro_core::{
-    BusyReason, DriverError, LossPhase, ReadOnlyRefusal, ServerCode, ServerDiagnostics, TimeoutPhase, TlsFailure,
-    TransportError,
-};
+use tablepro_core::{BusyReason, DriverError, ReadOnlyRefusal, ServerCode, ServerDiagnostics, TimeoutPhase};
+use tablepro_net::http::{RequestStage, network_error};
 
 /// Codes the app acts on. Everything else is the server's own answer,
 /// passed through with its message.
@@ -27,18 +24,6 @@ pub(crate) mod code {
     pub(crate) const QUERY_WAS_CANCELLED: i32 = 394;
     pub(crate) const ACCESS_DENIED: i32 = 497;
     pub(crate) const AUTHENTICATION_FAILED: i32 = 516;
-}
-
-/// Where an error happened, which decides what a lost stream or an
-/// access refusal means.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ErrorContext {
-    /// The first request of a connect, where a refused access is a login
-    /// the server did not accept.
-    Login {
-        tls_requested: bool,
-    },
-    Statement,
 }
 
 /// The number ClickHouse prints at the start of every exception. The
@@ -69,10 +54,10 @@ pub(crate) fn server_code(error: &DriverError) -> Option<i32> {
 }
 
 pub(crate) fn map_error(error: &ClickHouseError) -> DriverError {
-    map_error_in(error, ErrorContext::Statement)
+    map_error_in(error, RequestStage::Statement)
 }
 
-pub(crate) fn map_error_in(error: &ClickHouseError, context: ErrorContext) -> DriverError {
+pub(crate) fn map_error_in(error: &ClickHouseError, context: RequestStage) -> DriverError {
     match error {
         ClickHouseError::BadResponse(message) => server_error(message, context),
         ClickHouseError::TimedOut => DriverError::Timeout {
@@ -102,10 +87,10 @@ pub(crate) fn map_io_error(error: io::Error) -> DriverError {
     map_error(&ClickHouseError::from(error))
 }
 
-fn server_error(message: &str, context: ErrorContext) -> DriverError {
+fn server_error(message: &str, context: RequestStage) -> DriverError {
     let code = clickhouse_code(message);
     let diagnostics = ServerDiagnostics::new(code.map(|code| ServerCode::ClickHouse { code }), message.trim());
-    let login = matches!(context, ErrorContext::Login { .. });
+    let login = matches!(context, RequestStage::Login { .. });
     match code {
         Some(code::UNKNOWN_USER | code::WRONG_PASSWORD | code::REQUIRED_PASSWORD | code::AUTHENTICATION_FAILED) => {
             DriverError::auth(Some(diagnostics))
@@ -127,67 +112,9 @@ fn server_error(message: &str, context: ErrorContext) -> DriverError {
     }
 }
 
-/// A failure below the HTTP answer, classified by what is in its source
-/// chain rather than by its words: a message can mention a certificate
-/// without being a TLS failure.
-fn network_error(error: &(dyn StdError + 'static), context: ErrorContext) -> DriverError {
-    if let Some(transport) = find::<TransportError>(error) {
-        return DriverError::Transport(transport.clone());
-    }
-    if let Some((failure, detail)) = tablepro_net::tls::classify(error) {
-        return DriverError::Tls { failure, detail };
-    }
-    match context {
-        ErrorContext::Login { tls_requested: true } if connect_phase(error) => DriverError::Tls {
-            failure: TlsFailure::Other,
-            detail: describe(error),
-        },
-        ErrorContext::Login { .. } => DriverError::ConnectionLost {
-            during: LossPhase::Connect,
-        },
-        ErrorContext::Statement => DriverError::ConnectionLost {
-            during: LossPhase::Statement,
-        },
-    }
-}
-
-/// Whether hyper failed while it was still opening the connection, which
-/// with TLS on is the handshake. Nothing of the request was sent then.
-pub(crate) fn connect_phase(error: &(dyn StdError + 'static)) -> bool {
-    find::<hyper_util::client::legacy::Error>(error).is_some_and(hyper_util::client::legacy::Error::is_connect)
-}
-
-/// The first error of type `T` in the chain, looking inside `io::Error`
-/// too, since that is where hyper and tokio-rustls keep the cause.
-fn find<'a, T: StdError + 'static>(error: &'a (dyn StdError + 'static)) -> Option<&'a T> {
-    let mut current = Some(error);
-    while let Some(candidate) = current {
-        if let Some(found) = candidate.downcast_ref::<T>() {
-            return Some(found);
-        }
-        current = match candidate.downcast_ref::<io::Error>() {
-            Some(io_error) => io_error.get_ref().map(|inner| inner as &(dyn StdError + 'static)),
-            None => candidate.source(),
-        };
-    }
-    None
-}
-
-/// The whole chain in one line, for a detail the user can act on.
-fn describe(error: &(dyn StdError + 'static)) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
-}
-
 #[cfg(test)]
 mod tests {
-    use tablepro_core::{ErrorCategory, NetworkEndpoint};
+    use tablepro_core::{ErrorCategory, LossPhase, NetworkEndpoint, TlsFailure, TransportError};
 
     use super::*;
 
@@ -218,7 +145,7 @@ mod tests {
         ));
         let denied = ClickHouseError::BadResponse("Code: 497. DB::Exception: Not enough privileges".to_owned());
         assert!(matches!(
-            map_error_in(&denied, ErrorContext::Login { tls_requested: false }),
+            map_error_in(&denied, RequestStage::Login { tls_requested: false }),
             DriverError::Auth { .. }
         ));
         assert_eq!(map_error(&denied).category(), ErrorCategory::Server);
@@ -229,7 +156,7 @@ mod tests {
         let login = |message: &str| {
             map_error_in(
                 &ClickHouseError::BadResponse(message.to_owned()),
-                ErrorContext::Login { tls_requested: false },
+                RequestStage::Login { tls_requested: false },
             )
         };
         let unknown = "Code: 81. DB::Exception: Database shop does not exist. (UNKNOWN_DATABASE)";
@@ -313,7 +240,7 @@ mod tests {
             }
         );
         assert_eq!(
-            map_error_in(&reset, ErrorContext::Login { tls_requested: false }),
+            map_error_in(&reset, RequestStage::Login { tls_requested: false }),
             DriverError::ConnectionLost {
                 during: LossPhase::Connect
             }

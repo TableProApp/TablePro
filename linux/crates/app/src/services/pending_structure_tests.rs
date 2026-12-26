@@ -84,6 +84,7 @@ fn orders() -> TableDefinition {
         inbound_foreign_keys: Vec::new(),
         source: None,
         options: None,
+        partitioning: None,
     }
 }
 
@@ -153,6 +154,7 @@ fn an_edit_counts_its_changes_and_follows_a_rename() {
         inbound_foreign_keys: Vec::new(),
         source: None,
         options: None,
+        partitioning: None,
     };
     let mut renamed = TableDraft::from_definition(&original);
     renamed.table.name = "purchases".to_owned();
@@ -315,7 +317,9 @@ fn table(engine: &Engine) -> TableDefinition {
             character_set: Some(character_set.to_owned()),
             collation: Some(collation.to_owned()),
             next_auto_increment: None,
+            engine: None,
         }),
+        partitioning: None,
     }
 }
 

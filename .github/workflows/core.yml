@@ -94,6 +94,7 @@ jobs:
             -p tablepro-terminal -p ghostty-vt-sys -p sqlcipher-sys \
             -p tablepro-test-support -p tablepro-test-fixtures -p tablepro-sync-testing \
             -p tablepro-driver-cassandra -p tablepro-driver-clickhouse -p tablepro-driver-duckdb \
+            -p tablepro-sqlite-dialect -p tablepro-driver-libsql \
             -p tablepro-driver-mongodb -p tablepro-driver-mssql -p tablepro-driver-mysql \
             -p tablepro-driver-postgres -p tablepro-driver-redis -p tablepro-driver-sqlite
       # The FFI as the apps link it, with the terminal: windows.yml builds the Windows app's, and build-core.sh the

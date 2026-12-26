@@ -33,6 +33,7 @@ The reference for working on the Linux app. Start with [ARCHITECTURE.md](../ARCH
 | MongoDB | [core/docs/drivers/mongodb.md](../../core/docs/drivers/mongodb.md) |
 | Redis | [core/docs/drivers/redis.md](../../core/docs/drivers/redis.md) |
 | SQLite | [core/docs/drivers/sqlite.md](../../core/docs/drivers/sqlite.md) |
+| libSQL and Turso | [core/docs/drivers/libsql.md](../../core/docs/drivers/libsql.md) |
 | DuckDB | [core/docs/drivers/duckdb.md](../../core/docs/drivers/duckdb.md) |
 
 ## Decisions

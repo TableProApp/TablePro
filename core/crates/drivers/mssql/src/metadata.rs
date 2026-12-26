@@ -3,7 +3,10 @@
 //! which resolves an unqualified name in the login's default schema the
 //! way the server does everywhere else.
 
-use tablepro_core::ddl::{DatabaseChoices, DatabaseDefaults, InboundForeignKey, ReferentialAction, TableDefinition};
+use tablepro_core::ddl::{
+    DatabaseChoices, DatabaseDefaults, ForeignKeyDetails, ForeignKeyEnforcement, InboundForeignKey, ReferentialAction,
+    TableDefinition, TablePartitioning,
+};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{
     EditorRefusal, IndexInfo, IndexKey, ObjectDefinition, ObjectInfo, ObjectKind, ObjectScope, RowCountEstimate,
@@ -17,7 +20,7 @@ use crate::catalog::{
     COLUMNS_SQL, Cells, INBOUND_FOREIGN_KEYS_SQL, MssqlColumnRow, PRIMARY_KEY_SQL, column_definition, column_info,
     inbound_foreign_keys, primary_key,
 };
-use crate::dialect::MssqlDialect;
+use crate::dialect::{MssqlDialect, quote};
 use crate::errors::permission_denied;
 use crate::in_band_request::{Interrupt, Watch};
 use crate::index_statements::fetch_index_statements;
@@ -118,7 +121,8 @@ const INDEXES_SQL: &str = "SELECT i.name, CAST(i.is_unique AS int), CAST(i.is_pr
     ORDER BY i.index_id, ic.key_ordinal";
 
 const FOREIGN_KEYS_SQL: &str = "SELECT fk.name, pc.name, SCHEMA_NAME(rt.schema_id), rt.name, rc.name, \
-        fk.delete_referential_action_desc, fk.update_referential_action_desc \
+        fk.delete_referential_action_desc, fk.update_referential_action_desc, \
+        CAST(fk.is_not_trusted AS int), CAST(fk.is_disabled AS int), CAST(fk.is_not_for_replication AS int) \
     FROM sys.foreign_keys fk \
     JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id \
     JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id \
@@ -461,6 +465,7 @@ fn indexes(rows: &[Vec<Value>]) -> Result<Vec<IndexInfo>, DriverError> {
                 primary: cells.flag(2),
                 predicate: cells.text(5),
                 definition: None,
+                constraint: None,
             }),
         }
     }
@@ -496,6 +501,15 @@ fn foreign_keys(rows: &[Vec<Value>]) -> Result<Vec<ForeignKeyInfo>, DriverError>
                 ref_columns: vec![referenced],
                 on_delete: cells.text(5).as_deref().and_then(referential_action),
                 on_update: cells.text(6).as_deref().and_then(referential_action),
+                details: ForeignKeyDetails {
+                    enforcement: match (cells.flag(8), cells.flag(7)) {
+                        (true, _) => ForeignKeyEnforcement::Off,
+                        (false, true) => ForeignKeyEnforcement::Written,
+                        (false, false) => ForeignKeyEnforcement::Every,
+                    },
+                    unmodeled: cells.flag(9).then(|| "NOT FOR REPLICATION".to_owned()),
+                    ..ForeignKeyDetails::NONE
+                },
             }),
         }
     }
@@ -627,7 +641,35 @@ pub(crate) async fn fetch_table_definition(
         inbound_foreign_keys,
         source: None,
         options: None,
+        partitioning: partitioning(client, watch, relation).await?,
     })
+}
+
+/// The scheme the rows are on and the column it splits them by. The heap
+/// or the clustered index is the table itself.
+const PARTITIONING_SQL: &str = "SELECT ps.name, c.name \
+    FROM sys.indexes i \
+    JOIN sys.partition_schemes ps ON ps.data_space_id = i.data_space_id \
+    JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.partition_ordinal = 1 \
+    JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id \
+    WHERE i.object_id = OBJECT_ID(@P1) AND i.index_id IN (0, 1)";
+
+async fn partitioning(
+    client: &mut MssqlClient,
+    watch: &Watch,
+    relation: &str,
+) -> Result<Option<TablePartitioning>, Interrupt> {
+    let rows = catalogue_rows(client, watch, PARTITIONING_SQL, &[text_param(relation)]).await?;
+    let Some(row) = rows.first() else {
+        return Ok(None);
+    };
+    let cells = Cells::new(row, "sys.partition_schemes");
+    let scheme = format!(
+        "{} ({})",
+        quote(&cells.required_text(0)?),
+        quote(&cells.required_text(1)?)
+    );
+    Ok(Some(TablePartitioning::Parts { scheme }))
 }
 
 pub(crate) async fn fetch_inbound_foreign_keys(

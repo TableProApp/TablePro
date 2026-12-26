@@ -13,6 +13,9 @@ pub struct DraftTableOptions {
     /// than change only the default that columns added later take.
     pub converts_columns: bool,
     pub next_auto_increment: Option<u64>,
+    /// The storage engine a new table is made with. A change to an
+    /// existing table leaves its own.
+    pub engine: Option<String>,
 }
 
 impl DraftTableOptions {
@@ -22,12 +25,16 @@ impl DraftTableOptions {
             collation: options.collation.clone(),
             converts_columns: false,
             next_auto_increment: options.next_auto_increment,
+            engine: options.engine.clone(),
         }
     }
 
     /// Whether the draft asks for anything a new table would be created
     /// with.
     pub fn sets_anything(&self) -> bool {
-        self.character_set.is_some() || self.collation.is_some() || self.next_auto_increment.is_some()
+        self.character_set.is_some()
+            || self.collation.is_some()
+            || self.next_auto_increment.is_some()
+            || self.engine.is_some()
     }
 }

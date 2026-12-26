@@ -22,6 +22,7 @@ mod metadata;
 mod query_plan;
 mod read_only;
 mod round_trip;
+mod schema_sync;
 mod sessions;
 mod single_row_write;
 mod strict;

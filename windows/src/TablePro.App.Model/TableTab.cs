@@ -1402,7 +1402,8 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
         SetEdits(new TableEdits(editor, shown, rows), shown);
     }
 
-    // Each change goes back as if typed on the row its key finds; a lock keeps every one, and the rest wait.
+    // Each change goes back as if typed on the row its key finds; a lock keeps every one, and the rest wait. A copied
+    // row can hold an array or a blob no one can type, so the core says what a new row's cell takes back.
     private void RestoreRecovered()
     {
         if (_recovered is not { } recovered || Edits is not { } edits)
@@ -1418,7 +1419,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
 
         var rows = Rows(edits);
         var (restored, uncertain, waiting) = recovered.RestoreTo(edits, ReadStoredValues, (row, column, edit) =>
-            CellRefusal(edits, row, column) is null && rows.Apply(row, column, edit) is null);
+            (edits.IsAdded(row) || CellRefusal(edits, row, column) is null) && rows.Apply(row, column, edit) is null);
         _recovered = waiting;
         // Changes a save may have written wait for a reload or a discard before the next save, as here after one.
         if (uncertain)

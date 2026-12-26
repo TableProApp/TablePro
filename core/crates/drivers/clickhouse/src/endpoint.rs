@@ -1,10 +1,7 @@
-use std::sync::Arc;
 use std::time::Duration;
 
-use tablepro_core::{
-    ConnectEnvironment, DriverError, LivenessPolicy, NetworkTarget, ServerInfo, TimeoutPhase, TlsFailure, TlsMode,
-    Transport,
-};
+use tablepro_core::{ConnectEnvironment, DriverError, LivenessPolicy, NetworkTarget, ServerInfo, TimeoutPhase};
+use tablepro_net::http::{HttpRoute, RequestStage};
 use tablepro_net::tls::CertificateRequests;
 use uuid::Uuid;
 
@@ -13,7 +10,7 @@ use crate::client_factory::{
     ChangeableSettings, MAX_EXECUTION_TIME, MUTATIONS_SYNC, TIMEOUT_OVERFLOW_MODE, base_client, read_level,
     read_only_settings,
 };
-use crate::errors::{ErrorContext, map_error_in, missing_at_login};
+use crate::errors::{map_error_in, missing_at_login};
 use crate::result_reader::drain;
 
 /// How long the server keeps an editor session's state between runs.
@@ -24,17 +21,15 @@ const IDENTITY_LIMIT: usize = 64 << 10;
 
 /// Everything needed to reach one server: the workspace's client, the
 /// sessionless control client that KILLs and resolves, and the
-/// transport behind both.
+/// route behind both.
 pub(crate) struct ClickHouseEndpoint {
     // Carries no setting, so the login cannot refuse it for one.
     login: clickhouse::Client,
     workspace: clickhouse::Client,
     control: clickhouse::Client,
-    transport: Arc<dyn Transport>,
+    route: HttpRoute,
     liveness: LivenessPolicy,
-    tls_requested: bool,
     certificate_requests: CertificateRequests,
-    tls_server_name: String,
     session_timeout: Duration,
     read_only: bool,
     // The login's own `readonly` level, learned on connect.
@@ -62,16 +57,15 @@ impl ClickHouseEndpoint {
         environment: &ConnectEnvironment,
         read_only: bool,
     ) -> Result<Self, DriverError> {
-        let (login, certificate_requests) = base_client(target, &liveness, environment)?;
+        let route = HttpRoute::new(target, &liveness);
+        let (login, certificate_requests) = base_client(target, &route, &liveness, environment)?;
         let mut endpoint = Self {
             workspace: login.clone(),
             control: login.clone(),
             login,
-            transport: target.transport.clone(),
+            route,
             liveness,
-            tls_requested: target.tls.mode != TlsMode::Disable,
             certificate_requests,
-            tls_server_name: target.tls_server_name().to_owned(),
             session_timeout: SESSION_TIMEOUT,
             read_only,
             login_readonly: 0,
@@ -143,6 +137,8 @@ impl ClickHouseEndpoint {
     #[cfg(test)]
     pub(crate) fn for_fixture(fixture: &tablepro_test_fixtures::ClickHouseFixture, liveness: LivenessPolicy) -> Self {
         use secrecy::SecretString;
+        use std::sync::Arc;
+
         use tablepro_core::{Credentials, NetworkEndpoint, TlsConfig};
         use tablepro_net::DirectTcpTransport;
 
@@ -209,12 +205,12 @@ impl ClickHouseEndpoint {
                 });
             }
             Ok(Err(error)) => {
-                let context = ErrorContext::Login {
-                    tls_requested: self.tls_requested,
+                let context = RequestStage::Login {
+                    tls_requested: self.route.tls_requested(),
                 };
                 let mapped = missing_at_login(map_error_in(&error, context), self.database.as_deref());
                 let failed = attempt.explain(self.explain(mapped).await);
-                return Err(self.refused_in_the_clear(failed).await);
+                return Err(self.route.refused_in_the_clear(failed).await);
             }
             Ok(Ok(body)) => body,
         };
@@ -227,31 +223,8 @@ impl ClickHouseEndpoint {
         ))
     }
 
-    // A server that takes only TLS drops a login in the clear unanswered, which a handshake of its own tells apart.
-    async fn refused_in_the_clear(&self, failed: DriverError) -> DriverError {
-        if self.tls_requested || !matches!(failed, DriverError::ConnectionLost { .. }) {
-            return failed;
-        }
-        let within = self.liveness.login_timeout;
-        if !tablepro_net::tls::serves_tls(self.transport.as_ref(), &self.tls_server_name, within).await {
-            return failed;
-        }
-        DriverError::Tls {
-            failure: TlsFailure::ServerRequiresTls,
-            detail: failed.to_string(),
-        }
-    }
-
-    /// A stream that closed may be the transport's doing, such as an SSH
-    /// master that exited, which says more than "connection lost".
     pub(crate) async fn explain(&self, error: DriverError) -> DriverError {
-        if !matches!(error, DriverError::ConnectionLost { .. }) {
-            return error;
-        }
-        match self.transport.explain_closed_stream().await {
-            Some(transport) => DriverError::Transport(transport),
-            None => error,
-        }
+        self.route.explain(error).await
     }
 
     /// A fresh request of its own, asked one trivial question within
@@ -330,10 +303,10 @@ fn version_numbers(version: &str) -> (u32, u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::{Arc, Mutex, PoisonError};
 
     use secrecy::SecretString;
-    use tablepro_core::{Credentials, NetworkEndpoint, TlsConfig};
+    use tablepro_core::{Credentials, NetworkEndpoint, TlsConfig, TlsFailure};
     use tablepro_net::DirectTcpTransport;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;

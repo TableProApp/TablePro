@@ -6,7 +6,7 @@ use tablepro_core::meta::TableRef;
 use tablepro_core::sql_syntax::{SqlGrammar, source_table};
 
 use crate::autocommit::is_autocommit;
-use crate::catalog::MAIN_SCHEMA;
+use tablepro_sqlite_dialect::MAIN_SCHEMA;
 
 const TEMP_SCHEMA: &str = "temp";
 
