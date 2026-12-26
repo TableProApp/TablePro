@@ -4,8 +4,13 @@
 
 use std::sync::Arc;
 
+use tablepro_keys::encoding::TeamId;
+use tablepro_records::Kind;
 use tablepro_sync::api::error::StateError;
-use tablepro_sync::api::state::{BindingRow, Row, RowKey, StateFiles, StateIdentity, StateStore, StoreRow, Table};
+use tablepro_sync::api::ids::{RecordKey, ScopeName};
+use tablepro_sync::api::state::{
+    BindingRow, Opened, Row, RowKey, SealedFloorRow, StateFiles, StateIdentity, StateStore, StoreRow, Table,
+};
 use tablepro_sync::state::{OLDEST_READER, SCHEMA_VERSION};
 use uuid::Uuid;
 
@@ -172,16 +177,45 @@ async fn a_table_of_no_newer_build_is_refused() {
 
 // 0152: a build before sealed team libraries is format 4 and opens a newer file only when it names a reader of 1 to 4.
 // This build's file names 5, so that build refuses it by name, before it could lose a team's pin and send its items in
-// the clear.
+// the clear. It asks who may read the file only when the file lists a migration it does not have, and its last is
+// 20261202000000.
 #[tokio::test]
 async fn a_build_before_sealed_team_libraries_is_no_reader_of_this_build_s_file() {
     let disk = Disk::new();
     drop(disk.open().await);
 
     let reader = scalar(&disk, &identity(), "PRAGMA user_version").await;
+    let newest = scalar(&disk, &identity(), "SELECT max(version) FROM _sqlx_migrations").await;
 
     assert_eq!((SCHEMA_VERSION, OLDEST_READER), (5, 5));
+    assert!(newest > 20_261_202_000_000);
     assert!(!(1..=4).contains(&reader));
+}
+
+// The reader is outside the MAC, so whatever another build or program wrote there costs the file nothing it holds.
+#[tokio::test]
+async fn a_file_whose_oldest_reader_was_put_back_keeps_a_team_s_pin_and_names_it_again() {
+    let disk = Disk::new();
+    let team = ScopeName::Team(TeamId(Uuid::from_u128(5)));
+    let pin = Row::SealedFloor(SealedFloorRow {
+        key: RecordKey::new(team, Kind::LibraryState, "state"),
+        copy: None,
+        sent: None,
+    });
+    let state = disk.open().await;
+    put(&state, vec![pin.clone()]).await;
+    drop(state);
+    disk.tamper(&identity(), "PRAGMA user_version = 4", Vec::new()).await;
+
+    let state = disk.open().await;
+    let opened = state.opened().clone();
+    let kept = get(&state, pin.key()).await;
+    drop(state);
+    let reader = scalar(&disk, &identity(), "PRAGMA user_version").await;
+
+    assert_eq!(opened, Opened::FRESH);
+    assert_eq!(kept, Some(pin));
+    assert_eq!(reader, i64::from(OLDEST_READER));
 }
 
 #[tokio::test]
