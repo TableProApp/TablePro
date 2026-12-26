@@ -65,7 +65,7 @@ public struct CSVTypeInferrer {
         return Double(text) == nil ? nil : .real
     }
 
-    // Whether a double still gives back every digit written. Excel writes some numbers with 17 digits, one more than
+    // Whether a double still gives back every digit written. Excel writes 17 digits and `%.18e` writes 19, more than
     // the shortest form needs, so the digits are compared at the length the file used.
     private static func survivesDouble(_ text: String) -> Bool {
         guard let number = Double(text) else { return false }
@@ -74,7 +74,7 @@ public struct CSVTypeInferrer {
         guard mantissa.allSatisfy({ isDigit($0) || $0 == "." }) else { return false }
         let digits = significantDigits(mantissa)
         guard !digits.isEmpty else { return true }
-        guard number.isFinite, digits.count <= 17 else { return false }
+        guard number.isFinite else { return false }
         let stored = String(format: "%.\(digits.count - 1)e", number.magnitude)
         return significantDigits(stored.prefix { $0 != "e" }) == digits
     }
