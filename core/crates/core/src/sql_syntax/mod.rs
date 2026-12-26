@@ -25,6 +25,7 @@ pub mod redis;
 mod reserved_words;
 mod runs_while_planned;
 pub mod script;
+mod session_state;
 mod sort_reference;
 mod source_table;
 mod state_changing_functions;
@@ -47,6 +48,7 @@ pub use parse_expression::{MAX_EXPRESSION_LEN, ValidatedExpression, parse_expres
 pub use parse_type::{MAX_TYPE_LEN, TypeShape, ValidatedType, parse_type};
 pub use read_write_mode::turns_read_write;
 pub use runs_while_planned::runs_while_planned;
+pub use session_state::{SessionStateEffect, SessionStateKinds, session_state_effect};
 pub use sort_reference::{SortReference, sort_reference};
 pub use source_table::{
     SourceItem, SourceName, SourceRefusal, SourceTable, same_name, source_columns_for_result, source_table,
