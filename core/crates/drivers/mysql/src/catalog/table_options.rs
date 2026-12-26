@@ -1,10 +1,12 @@
-use tablepro_core::ddl::TableOptions;
+use tablepro_core::ddl::{TableOptions, TablePartitioning};
 
 use crate::flavour::MySqlFlavour;
 
 /// A table's options as one structure read finds them.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ListedOptions<'a> {
+    /// TABLES.ENGINE.
+    pub engine: Option<&'a str>,
     /// TABLES.TABLE_COLLATION, which is live and `None` for a view.
     pub collation: Option<&'a str>,
     /// TABLES.AUTO_INCREMENT.
@@ -30,6 +32,7 @@ pub(crate) fn table_options(listed: ListedOptions<'_>, flavour: MySqlFlavour) ->
         character_set: Some(character_set_of(collation).to_owned()),
         collation: Some(collation.to_owned()),
         next_auto_increment: listed.numbered.then_some(counter.unwrap_or(1)),
+        engine: listed.engine.map(str::to_owned),
     })
 }
 
@@ -50,10 +53,31 @@ fn printed_auto_increment(create_statement: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
-/// The rest of the line that closes the column list. A quoted name or
-/// default can hold a newline and a `)`, so the list is walked with its
-/// quotes rather than by lines.
+/// How the table is partitioned, as SHOW CREATE TABLE prints it after the
+/// options line. MySQL puts it in a version comment and MariaDB does not.
+/// No option before it can hold a line break: a COMMENT prints one as `\n`.
+pub(crate) fn printed_partitioning(create_statement: &str) -> Option<TablePartitioning> {
+    let (_, after) = after_columns(create_statement)?.split_once('\n')?;
+    let text = after.trim();
+    let text = match text.strip_prefix("/*!") {
+        Some(comment) => comment
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .trim_end_matches("*/"),
+        None => text,
+    };
+    let scheme = text.trim().strip_prefix("PARTITION BY ")?.to_owned();
+    Some(TablePartitioning::Parts { scheme })
+}
+
+/// The rest of the line that closes the column list.
 fn options_line(create_statement: &str) -> Option<&str> {
+    after_columns(create_statement)?.split('\n').next()
+}
+
+/// What stands after the column list. A quoted name or default can hold a
+/// newline and a `)`, so the list is walked with its quotes rather than
+/// by lines.
+fn after_columns(create_statement: &str) -> Option<&str> {
     let mut depth = 0usize;
     let mut quote: Option<char> = None;
     let mut chars = create_statement.char_indices().peekable();
@@ -77,8 +101,7 @@ fn options_line(create_statement: &str) -> Option<&str> {
             ')' => {
                 depth = depth.checked_sub(1)?;
                 if depth == 0 {
-                    let rest = create_statement.get(index + 1..)?;
-                    return rest.split('\n').next();
+                    return create_statement.get(index + 1..);
                 }
             }
             _ => {}
@@ -97,6 +120,7 @@ mod tests {
 
     fn listed(create_statement: &str, numbered: bool) -> ListedOptions<'_> {
         ListedOptions {
+            engine: Some("InnoDB"),
             collation: Some("latin1_swedish_ci"),
             auto_increment: Some(4),
             create_statement,
@@ -121,6 +145,25 @@ mod tests {
     }
 
     #[test]
+    fn the_partitioning_is_read_after_the_options_line() {
+        let scheme = |sql| match printed_partitioning(sql) {
+            Some(TablePartitioning::Parts { scheme }) => Some(scheme),
+            _ => None,
+        };
+
+        assert_eq!(scheme(COUNTED).as_deref(), Some("HASH (`id`)\nPARTITIONS 2"));
+        assert_eq!(
+            scheme("CREATE TABLE `t` (\n  `id` int\n) ENGINE=InnoDB\n PARTITION BY HASH (`id`)\nPARTITIONS 2")
+                .as_deref(),
+            Some("HASH (`id`)\nPARTITIONS 2")
+        );
+        assert_eq!(
+            scheme("CREATE TABLE `t` (\n  `id` int\n) ENGINE=InnoDB COMMENT='PARTITION BY HASH (id)'"),
+            None
+        );
+    }
+
+    #[test]
     fn mysql_reads_the_printed_counter_and_mariadb_the_listed_one() {
         let mysql = table_options(listed(COUNTED, true), MySqlFlavour::MySql);
         let mariadb = table_options(listed(COUNTED, true), MySqlFlavour::MariaDb);
@@ -131,6 +174,7 @@ mod tests {
                 character_set: Some("latin1".to_owned()),
                 collation: Some("latin1_swedish_ci".to_owned()),
                 next_auto_increment: Some(42),
+                engine: Some("InnoDB".to_owned()),
             })
         );
         assert_eq!(mariadb.and_then(|options| options.next_auto_increment), Some(4));

@@ -3,7 +3,8 @@
 
 use tablepro_core::column::ColumnDefault;
 use tablepro_core::ddl::{
-    BuildDdlError, ColumnDefinition, DdlOperation, DraftColumn, RefusalReason, TableChanges, TableDefinition,
+    BuildDdlError, ColumnDefinition, DdlOperation, DraftColumn, GeneratedStorage, RefusalReason, TableChanges,
+    TableDefinition,
 };
 use tablepro_core::value::Value;
 
@@ -80,15 +81,21 @@ pub(super) fn first_rebuild_change(
         .map(|column| RebuildChange::new(column.name(), DdlOperation::DropColumn))
 }
 
-/// ADD COLUMN takes no key, no default but a constant one, and NOT NULL
-/// only with a default the rows already there can take.
+/// ADD COLUMN takes no key, no stored generated column, no default but a
+/// constant one, and NOT NULL only with a default the rows already there
+/// can take.
 fn adds_natively(column: &DraftColumn) -> bool {
     let constant = !matches!(column.default, ColumnDefault::Expression(_));
     let has_value = !matches!(
         column.default,
         ColumnDefault::None | ColumnDefault::Literal(Value::Null)
     );
-    !column.primary_key && constant && (column.nullable || has_value)
+    let stored = column
+        .original
+        .as_ref()
+        .and_then(|original| original.attributes.generated.as_ref())
+        .is_some_and(|generated| generated.storage == GeneratedStorage::Stored);
+    !column.primary_key && !stored && constant && (column.nullable || has_value)
 }
 
 /// DROP COLUMN refuses a key or UNIQUE column, which a rebuild can drop

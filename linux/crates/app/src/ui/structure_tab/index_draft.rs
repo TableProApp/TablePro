@@ -66,6 +66,7 @@ impl IndexDraft {
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         })
     }
 

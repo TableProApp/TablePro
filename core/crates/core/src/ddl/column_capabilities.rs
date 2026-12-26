@@ -90,15 +90,7 @@ fn not_generated(column: &ColumnDefinition) -> Permission {
 /// needs CASCADE to drop it, and MySQL, SQL Server and SQLite refuse
 /// the change or leave the reference dangling.
 pub fn primary_key_permission(capabilities: &DdlCapabilities, table: &TableDefinition) -> Permission {
-    let key_columns: Vec<&str> = match &table.primary_key {
-        Some(key) => key.columns.iter().map(String::as_str).collect(),
-        None => table
-            .columns
-            .iter()
-            .filter(|column| column.info.primary_key)
-            .map(ColumnDefinition::name)
-            .collect(),
-    };
+    let key_columns = table.primary_key_columns();
     let referencing: Vec<String> = table
         .inbound_foreign_keys
         .iter()

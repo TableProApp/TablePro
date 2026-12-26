@@ -1,9 +1,11 @@
 use super::catalog_plans::{catalog_name, check_database_draft, named, refuse_drop_options, refuse_options};
+use super::ddl_sql::stated_index_sql;
 use super::maintenance::{MaintenanceInfo, MaintenanceOptions, MaintenanceTarget};
 use super::{
     BuildDdlError, CatalogCapabilities, CatalogOption, ColumnCapabilities, ColumnDefinition, DatabaseDraft,
     DdlCapabilities, DdlOperation, DdlPlan, DropDatabaseOptions, DropSchemaOptions, DropTableOptions, DroppableObject,
-    Permission, ReferentialAction, SchemaDraft, TableChanges, TableDefinition, TableDraft, TruncateTableOptions,
+    IndexStatement, Permission, ReferentialAction, SchemaDraft, TableChanges, TableDefinition, TableDraft,
+    TruncateTableOptions,
 };
 use crate::dialect::SqlDialect;
 use crate::meta::{IndexInfo, TableRef};
@@ -205,7 +207,60 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
     /// server's own text where the engine keeps one, otherwise written
     /// from the definition.
     fn create_table_script(&self, definition: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
-        written_table_script(self, definition)
+        self.plan_copy_table(definition)
+    }
+
+    /// Create `definition.table` with the columns, keys and indexes the
+    /// definition has, which may have been read from another table. Each
+    /// index's own statement already names the new table
+    /// (`restated_index`).
+    fn plan_copy_table(&self, definition: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
+        let mut draft = TableDraft::from_definition(definition);
+        let (stated, written) = stated_indexes(self.sql_dialect(), &definition.table, draft.indexes);
+        draft.indexes = written;
+        let mut plan = self.plan_create_table(&draft)?;
+        plan.statements.extend(DdlPlan::from_sql(stated).statements);
+        Ok(plan)
+    }
+
+    /// `plan_alter_table` for changes that copy another table's indexes.
+    /// Each one goes in as its server stated it (`restated_index`), after
+    /// the rest.
+    fn plan_copy_changes(&self, original: &TableDefinition, changes: &TableChanges) -> Result<DdlPlan, BuildDdlError> {
+        let table = changes.target(&original.table);
+        let (stated, written) = stated_indexes(self.sql_dialect(), &table, changes.added_indexes.clone());
+        let stated = DdlPlan::from_sql(stated);
+        let rest = TableChanges {
+            added_indexes: written,
+            ..changes.clone()
+        };
+        if rest.is_empty() {
+            return Ok(stated);
+        }
+        let mut plan = self.plan_alter_table(original, &rest)?;
+        plan.statements.extend(stated.statements);
+        Ok(plan)
+    }
+
+    /// An index of another table as `table` would have it, its statement
+    /// included. `None` where the statement cannot be read: written from
+    /// its keys, the index would be a different one.
+    fn restated_index(&self, table: &TableRef, index: &IndexInfo) -> Option<IndexInfo> {
+        let dialect = self.sql_dialect();
+        let definition = match &index.definition {
+            Some(sql) => Some(IndexStatement::read(sql, dialect.grammar())?.on_table(&dialect.qualify(table))),
+            None => None,
+        };
+        Some(IndexInfo {
+            definition,
+            ..index.clone()
+        })
+    }
+
+    /// Whether CREATE TABLE takes a foreign key to a table that is not
+    /// there yet. Elsewhere the referenced table comes first.
+    fn declares_missing_parents(&self) -> bool {
+        false
     }
 
     /// The maintenance operations the engine offers, in the order the
@@ -228,19 +283,21 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
     }
 }
 
-/// A table's CREATE TABLE and index statements, written from its
-/// definition.
-pub fn written_table_script<D: DdlDialect + ?Sized>(
-    dialect: &D,
-    definition: &TableDefinition,
-) -> Result<DdlPlan, BuildDdlError> {
-    let mut draft = TableDraft::from_definition(definition);
-    // Keys alone lose an index's method, operator classes and storage.
-    let (stated, written): (Vec<IndexInfo>, Vec<IndexInfo>) =
-        draft.indexes.into_iter().partition(|index| index.definition.is_some());
-    draft.indexes = written;
-    let mut plan = dialect.plan_create_table(&draft)?;
-    let stated = DdlPlan::from_sql(stated.into_iter().filter_map(|index| index.definition));
-    plan.statements.extend(stated.statements);
-    Ok(plan)
+/// The statements of the indexes a server stated, and the indexes only
+/// their keys are known of. Written from its keys, one of the former
+/// would lose its method, operator classes and storage.
+fn stated_indexes(
+    dialect: &dyn SqlDialect,
+    table: &TableRef,
+    indexes: Vec<IndexInfo>,
+) -> (Vec<String>, Vec<IndexInfo>) {
+    let mut stated = Vec::new();
+    let mut written = Vec::new();
+    for index in indexes {
+        match stated_index_sql(dialect, table, &index) {
+            Some(sql) => stated.push(sql),
+            None => written.push(index),
+        }
+    }
+    (stated, written)
 }

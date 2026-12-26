@@ -158,6 +158,7 @@ mod tests {
             primary: false,
             predicate: predicate.map(str::to_owned),
             definition: None,
+            constraint: None,
         }
     }
 

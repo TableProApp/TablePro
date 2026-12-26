@@ -109,7 +109,7 @@ impl DdlPlan {
 }
 
 /// Statements as the user reads them: each ended and set apart.
-pub(super) fn script<'a>(statements: impl IntoIterator<Item = &'a str>) -> String {
+pub(crate) fn script<'a>(statements: impl IntoIterator<Item = &'a str>) -> String {
     statements
         .into_iter()
         .map(|statement| format!("{statement};"))

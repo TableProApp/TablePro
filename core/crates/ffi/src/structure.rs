@@ -165,6 +165,7 @@ mod tests {
             primary: false,
             predicate: Some("deleted_at IS NULL".to_owned()),
             definition: None,
+            constraint: None,
         };
 
         let shown = StructureIndex::from(&index);
@@ -184,6 +185,7 @@ mod tests {
             ref_columns: vec!["id".to_owned()],
             on_delete: Some(ReferentialAction::SetNull),
             on_update: None,
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         };
 
         let shown = StructureForeignKey::from(&key);

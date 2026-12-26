@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::{
     ChangedAttributes, CharacterSetChoice, ColumnAlteration, ColumnRename, DraftTableOptions, PrimaryKeyChange,
-    PrimaryKeyConstraint, TableChanges, TableDefinition, TableDraft, TableOptions, TableOptionsChange,
+    TableChanges, TableDefinition, TableDraft, TableOptions, TableOptionsChange,
 };
 
 /// What the draft changed about the table it started from.
@@ -118,15 +118,7 @@ fn primary_key_change(
         .iter()
         .map(|rename| (rename.from.as_str(), rename.to.as_str()))
         .collect();
-    let from = original.primary_key.clone().or_else(|| {
-        let columns: Vec<String> = original
-            .columns
-            .iter()
-            .filter(|column| column.info.primary_key)
-            .map(|column| column.name().to_owned())
-            .collect();
-        (!columns.is_empty()).then_some(PrimaryKeyConstraint { name: None, columns })
-    });
+    let from = original.effective_primary_key();
     let before: BTreeSet<&str> = from
         .iter()
         .flat_map(|key| key.columns.iter())

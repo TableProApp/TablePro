@@ -339,6 +339,7 @@ fn primary_index(table: &CatalogTable, columns: &[ColumnRow]) -> Option<IndexInf
         primary: true,
         predicate: None,
         definition: None,
+        constraint: None,
     })
 }
 
@@ -350,6 +351,7 @@ fn secondary_index(table: &CatalogTable, index: &IndexRow) -> IndexInfo {
         primary: false,
         predicate: None,
         definition: Some(create_index(table, index)),
+        constraint: None,
     }
 }
 
@@ -518,6 +520,7 @@ pub(crate) async fn fetch_table_definition(
             dependents,
         }),
         options: None,
+        partitioning: None,
     })
 }
 

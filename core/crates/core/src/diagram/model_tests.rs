@@ -24,6 +24,7 @@ fn key(name: &str, columns: &[&str], schema: Option<&str>, table: &str, refs: &[
         ref_columns: refs.iter().map(|&column| column.to_owned()).collect(),
         on_delete: None,
         on_update: None,
+        details: crate::ddl::ForeignKeyDetails::default(),
     }
 }
 
@@ -47,6 +48,7 @@ fn unique_index(name: &str, column: &str) -> IndexInfo {
         primary: false,
         predicate: None,
         definition: None,
+        constraint: None,
     }
 }
 

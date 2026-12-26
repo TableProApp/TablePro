@@ -470,6 +470,7 @@ fn index_info(entry: &Document) -> Option<IndexInfo> {
         keys,
         predicate,
         definition: None,
+        constraint: None,
     })
 }
 

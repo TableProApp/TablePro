@@ -1522,5 +1522,6 @@ fn users_table() -> tablepro_core::ddl::TableDefinition {
         inbound_foreign_keys: Vec::new(),
         source: None,
         options: None,
+        partitioning: None,
     }
 }
