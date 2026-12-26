@@ -24,8 +24,8 @@ enum AppModule: String, CaseIterable, Sendable {
         }
     }
 
-    // Shipped as core before it became a module, so a Mac that ran an earlier build keeps it on.
-    var wasCore: Bool {
+    // Compare & Sync is a Pro feature with no other way in, so a Mac that never touched the switch still offers it.
+    var isOnByDefault: Bool {
         switch self {
         case .compareSync: true
         case .routineDebugger, .liveMessages, .terminal: false
@@ -36,23 +36,8 @@ enum AppModule: String, CaseIterable, Sendable {
         "com.TablePro.modules.\(rawValue).enabled"
     }
 
-    var recordedDefaultKey: String {
-        "com.TablePro.modules.\(rawValue).default"
-    }
-
-    func defaultEnabled(in defaults: UserDefaults) -> Bool {
-        defaults.bool(forKey: recordedDefaultKey)
-    }
-
     static func enabledModules(in defaults: UserDefaults) -> Set<AppModule> {
-        Set(allCases.filter { (defaults.object(forKey: $0.defaultsKey) as? Bool) ?? $0.defaultEnabled(in: defaults) })
-    }
-
-    // Once per Mac and module, at the first launch of a build that knows the module; later launches keep the answer.
-    static func recordDefaults(in defaults: UserDefaults, isExistingInstall: Bool) {
-        for module in allCases where module.wasCore && defaults.object(forKey: module.recordedDefaultKey) == nil {
-            defaults.set(isExistingInstall, forKey: module.recordedDefaultKey)
-        }
+        Set(allCases.filter { (defaults.object(forKey: $0.defaultsKey) as? Bool) ?? $0.isOnByDefault })
     }
 
     // For value types that cannot reach the main actor; reads the same keys `AppModuleSettings` writes.

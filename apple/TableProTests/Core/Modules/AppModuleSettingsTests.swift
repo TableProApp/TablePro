@@ -4,17 +4,31 @@ import Testing
 
 @MainActor
 struct AppModuleSettingsTests {
-    @Test("Every module starts off on a new install")
-    func modulesStartOff() throws {
+    @Test("A new install starts with Compare & Sync on and every other module off")
+    func newInstallDefaults() throws {
         let suite = try EphemeralDefaults()
-        AppModule.recordDefaults(in: suite.defaults, isExistingInstall: false)
         let settings = AppModuleSettings(defaults: suite.defaults, notificationCenter: NotificationCenter())
 
-        for module in AppModule.allCases {
-            #expect(!settings.defaultEnabled(module), "\(module.rawValue)")
-            #expect(!settings.isEnabled(module), "\(module.rawValue)")
-        }
-        #expect(settings.enabledModules.isEmpty)
+        #expect(settings.enabledModules == [.compareSync])
+        #expect(suite.defaults.object(forKey: AppModule.compareSync.defaultsKey) == nil)
+    }
+
+    // Builds from 0.89 to the 0.93 betas recorded this key as false on a new install, whose user never saw the switch.
+    @Test("A Mac whose first build started with Compare & Sync off gets it too")
+    func earlierRecordedDefaultIsIgnored() throws {
+        let suite = try EphemeralDefaults()
+        suite.defaults.set(false, forKey: "com.TablePro.modules.compareSync.default")
+
+        #expect(AppModule.enabledModules(in: suite.defaults) == [.compareSync])
+    }
+
+    @Test("Turning Compare & Sync off survives a relaunch")
+    func turningOffSurvivesRelaunch() throws {
+        let suite = try EphemeralDefaults()
+        AppModuleSettings(defaults: suite.defaults, notificationCenter: NotificationCenter())
+            .setEnabled(false, for: .compareSync)
+
+        #expect(AppModule.enabledModules(in: suite.defaults).isEmpty)
     }
 
     @Test("Turning a module on is stored in the defaults suite and read back by a new instance")
@@ -27,7 +41,7 @@ struct AppModuleSettingsTests {
         #expect(suite.defaults.object(forKey: AppModule.routineDebugger.defaultsKey) as? Bool == true)
         let relaunched = AppModuleSettings(defaults: suite.defaults, notificationCenter: NotificationCenter())
         #expect(relaunched.isEnabled(.routineDebugger))
-        #expect(AppModule.enabledModules(in: suite.defaults) == [.routineDebugger])
+        #expect(AppModule.enabledModules(in: suite.defaults) == [.compareSync, .routineDebugger])
 
         settings.setEnabled(false, for: .routineDebugger)
         #expect(!AppModuleSettings(defaults: suite.defaults, notificationCenter: NotificationCenter())
@@ -39,12 +53,11 @@ struct AppModuleSettingsTests {
         let suite = try EphemeralDefaults()
         let settings = AppModuleSettings(defaults: suite.defaults, notificationCenter: NotificationCenter())
         settings.setEnabled(true, for: .routineDebugger)
+        settings.setEnabled(false, for: .compareSync)
 
         AppModuleActivation.resetToDefaults(settings: settings)
 
-        for module in AppModule.allCases {
-            #expect(settings.isEnabled(module) == settings.defaultEnabled(module), "\(module.rawValue)")
-        }
+        #expect(settings.enabledModules == [.compareSync])
     }
 
     @Test("The change notification names the module and arrives after the new state is stored")
@@ -90,7 +103,7 @@ struct AppModuleSettingsTests {
 
     @Test("The keys are namespaced and per module")
     func keysAreNamespaced() {
-        let keys = AppModule.allCases.flatMap { [$0.defaultsKey, $0.recordedDefaultKey] }
+        let keys = AppModule.allCases.map(\.defaultsKey)
         #expect(Set(keys).count == keys.count)
         for key in keys {
             #expect(key.hasPrefix("com.TablePro.modules."), "\(key)")

@@ -24,8 +24,8 @@ internal enum CompareSyncLauncher {
         return isLicensed() ? .open : .needsLicense
     }
 
-    internal static func open(prefillSource connectionId: UUID? = nil) {
-        let decision = launch(moduleEnabled: AppModuleSettings.shared.isEnabled(.compareSync)) {
+    internal static func open(prefillSource connectionId: UUID? = nil, settings: AppModuleSettings = .shared) {
+        let decision = launch(moduleEnabled: settings.isEnabled(.compareSync)) {
             FeatureAccess.shared.isAvailable(.compareSync)
         }
         switch decision {

@@ -16,11 +16,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         LaunchTracer.shared.mark(.willFinishLaunchingBegan)
         // Before anything opens the core, so its first line reaches the log.
         CoreLogBridge.install()
-        // First: the migration below writes the flag that tells an existing install from a new one.
-        AppModule.recordDefaults(
-            in: AppStorageEnvironment.shared.defaults,
-            isExistingInstall: AppSettingsStorage.shared.hasLaunchedBefore()
-        )
         AppSettingsStorage.shared.migrateStartupBehaviorToReopenLastIfNeeded()
         AppSettingsStorage.shared.removeRetiredFieldHeightKeys()
         AIProviderRegistration.registerAll()

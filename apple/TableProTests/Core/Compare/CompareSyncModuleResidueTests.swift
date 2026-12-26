@@ -123,11 +123,10 @@ struct CompareSyncModuleResidueTests {
         #expect(licenseReads == 0)
     }
 
-    // The host's own module state, which no test turns on, as a new install has it.
     @Test("Off: the launcher the menus call opens no window in the host")
     func offHostOpensNoWindow() throws {
-        try #require(!AppModuleSettings.shared.isEnabled(.compareSync))
-        CompareSyncLauncher.open(prefillSource: UUID())
+        let suite = try EphemeralDefaults()
+        CompareSyncLauncher.open(prefillSource: UUID(), settings: modules(on: false, in: suite))
 
         #expect(!NSApp.windows.contains { $0.identifier?.rawValue == WindowIdentifier.compareSync })
     }
@@ -193,11 +192,12 @@ struct CompareSyncModuleResidueTests {
         #expect(compareItems(in: built.bar).isEmpty)
     }
 
-    // Through the Extensions checkbox's own path; it edits the host's menu bar, so the case ends with the module off.
+    // Through the Extensions checkbox's own path; it edits the host's menu bar, so the case ends with the bar as it was.
     @Test("Turning the module off stops every comparison and closes every Compare & Sync window")
     func turningOffEndsEveryRun() throws {
         let suite = try EphemeralDefaults()
         let settings = modules(on: false, in: suite)
+        defer { AppModuleActivation.setEnabled(AppModuleSettings.shared.isEnabled(.compareSync), for: .compareSync, settings: settings) }
         let running = runningSession()
         let progress = Progress(totalUnitCount: 1)
         running.progress = progress
