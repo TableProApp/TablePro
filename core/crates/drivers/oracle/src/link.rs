@@ -2,10 +2,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use oracledb::{Connection, Error};
-use tablepro_core::{DriverError, LossPhase};
+use tablepro_core::{ConnectionWarning, DriverError, LossPhase};
 
 use crate::decode::RegionNames;
-use crate::errors::{ends_connection, map_error};
+use crate::errors::{ends_connection, map_error, password_expiry};
 use crate::relay::Relay;
 use crate::session::Session;
 use crate::stop::StopGate;
@@ -21,15 +21,23 @@ pub(crate) struct OracleLink {
     client: Option<Arc<Connection>>,
     relay: Option<Arc<Relay>>,
     regions: Arc<RegionNames>,
+    login_warning: Option<ConnectionWarning>,
 }
 
 impl OracleLink {
     pub(crate) fn new(client: Connection, relay: Arc<Relay>, regions: Arc<RegionNames>) -> Self {
+        // Later statements put their own warnings in its place.
+        let login_warning = client.last_warning().ok().flatten();
         Self {
+            login_warning: login_warning.as_deref().and_then(password_expiry),
             client: Some(Arc::new(client)),
             relay: Some(relay),
             regions,
         }
+    }
+
+    pub(crate) fn login_warning(&self) -> Option<ConnectionWarning> {
+        self.login_warning
     }
 
     // Dropping the future leaves the call running until the link is dropped, which closes its socket.
@@ -54,14 +62,6 @@ impl OracleLink {
         self.call(|client| run(client.rollback())).await
     }
 
-    // What one call stops its statement through.
-    pub(crate) fn gate(&self) -> Result<StopGate, DriverError> {
-        self.relay.clone().map(StopGate::new).ok_or(CLOSED)
-    }
-
-    pub(crate) async fn work<T, W>(&self, gate: Arc<StopGate>, work: W) -> Result<T, DriverError>
-    where
-        T: Send + 'static,
     pub(crate) fn is_closed(&self) -> bool {
         self.relay.as_ref().is_none_or(|relay| relay.is_closed())
     }
@@ -73,6 +73,14 @@ impl OracleLink {
             .filter(|failure| !matches!(failure, DriverError::ConnectionLost { .. }))
     }
 
+    // What one call stops its statement through.
+    pub(crate) fn gate(&self) -> Result<StopGate, DriverError> {
+        self.relay.clone().map(StopGate::new).ok_or(CLOSED)
+    }
+
+    pub(crate) async fn work<T, W>(&self, gate: Arc<StopGate>, work: W) -> Result<T, DriverError>
+    where
+        T: Send + 'static,
         W: FnOnce(&Session<'_>) -> Result<T, DriverError> + Send + 'static,
     {
         let regions = self.regions.clone();

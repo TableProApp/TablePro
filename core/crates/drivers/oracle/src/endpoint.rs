@@ -205,5 +205,9 @@ fn tls_plan(target: &NetworkTarget) -> Result<Option<TlsPlan>, DriverError> {
     };
     let server_name = ServerName::try_from(target.tls_server_name().to_owned())
         .map_err(|_| DriverError::Config(ConfigError::InvalidServerName))?;
-    Ok(Some(TlsPlan { config, server_name }))
+    Ok(Some(TlsPlan {
+        config,
+        server_name,
+        name_is_given: target.tls.server_name.is_some(),
+    }))
 }

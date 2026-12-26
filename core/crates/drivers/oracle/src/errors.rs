@@ -1,8 +1,8 @@
 use deadpool::managed::{PoolError, TimeoutType};
 use oracledb::{DbError, Error, ErrorKind};
 use tablepro_core::{
-    BusyReason, DriverError, LossPhase, ReadOnlyRefusal, ServerCode, ServerDiagnostics, TimeoutPhase,
-    UnsupportedFeature,
+    BusyReason, ConnectionWarning, DriverError, LossPhase, ReadOnlyRefusal, ServerCode, ServerDiagnostics,
+    TimeoutPhase, UnsupportedFeature,
 };
 
 const CANCELLED_BY_USER: usize = 1013;
@@ -66,7 +66,8 @@ pub(crate) fn map_login_error(error: &Error, database: &str) -> DriverError {
         ErrorKind::InvalidServiceName(..) | ErrorKind::InvalidSid(..) => DriverError::DatabaseNotFound {
             database: database.to_owned(),
         },
-        ErrorKind::ListenerRefusedConnection(..) | ErrorKind::ServerVersionNotSupported => {
+        ErrorKind::ListenerRefusedConnection(.., number) => listener_refused(*number, error.to_string()),
+        ErrorKind::ServerVersionNotSupported => {
             DriverError::LoginRefused(Box::new(ServerDiagnostics::new(None, error.to_string())))
         }
         _ => map_error(error),
@@ -77,6 +78,28 @@ pub(crate) fn map_login_error(error: &Error, database: &str) -> DriverError {
         },
         other => other,
     }
+}
+
+// The number is the listener's own: no handler (12516, 12519, 12520), blocked (12528) and the like.
+fn listener_refused(number: usize, detail: String) -> DriverError {
+    let code = u32::try_from(number).ok().filter(|number| *number != 0);
+    let code = code.map(|number| ServerCode::Oracle { number });
+    DriverError::LoginRefused(Box::new(ServerDiagnostics::new(code, detail)))
+}
+
+// ORA-28002 names the days left, and ORA-28011 only says it will be soon. The number is in every language's text.
+pub(crate) fn password_expiry(warning: &str) -> Option<ConnectionWarning> {
+    let (_, rest) = warning
+        .split_once("ORA-28002")
+        .or_else(|| warning.split_once("ORA-28011"))?;
+    let digits: String = rest
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(char::is_ascii_digit)
+        .collect();
+    Some(ConnectionWarning::PasswordExpires {
+        days: digits.parse().ok(),
+    })
 }
 
 fn server_error(error: &DbError, position: Option<u32>) -> DriverError {
@@ -194,6 +217,29 @@ mod tests {
         assert!(is_cancel(RECURSIVE_SQL, stopped));
         assert!(!is_cancel(RECURSIVE_SQL, failed));
         assert!(!is_cancel(20001, stopped));
+    }
+
+    #[test]
+    fn a_listener_s_refusal_keeps_its_number() {
+        for number in [12516, 12519, 12520, 12528] {
+            let refused = listener_refused(number, "the listener refused".to_owned());
+            assert_eq!(oracle_number(&refused).map(|number| number as usize), Some(number));
+        }
+        assert_eq!(oracle_number(&listener_refused(0, String::new())), None);
+    }
+
+    #[test]
+    fn a_password_in_its_last_days_is_a_warning() {
+        let days = |text| password_expiry(text);
+        assert_eq!(
+            days("ORA-28002: the password will expire within 7 days"),
+            Some(ConnectionWarning::PasswordExpires { days: Some(7) })
+        );
+        assert_eq!(
+            days("ORA-28011: the account will expire soon; change your password now"),
+            Some(ConnectionWarning::PasswordExpires { days: None })
+        );
+        assert_eq!(days("ORA-24344: success with compilation error"), None);
     }
 
     #[test]

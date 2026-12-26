@@ -44,6 +44,7 @@ pub(crate) struct OracleConnection {
     server: Arc<Server>,
     dialect: Arc<OracleDialect>,
     link: LinkWatch,
+    warnings: Vec<ConnectionWarning>,
     closed: AtomicBool,
 }
 
@@ -53,8 +54,10 @@ impl OracleConnection {
         pool: OraclePool,
         settings: WorkspaceSettings,
         server: Server,
+        warnings: Vec<ConnectionWarning>,
     ) -> Self {
         Self {
+            warnings,
             calls: OwnedCalls::new(endpoint.liveness().cancel_grace),
             endpoint,
             pool,
@@ -189,13 +192,13 @@ impl Connection for OracleConnection {
         self.link.lost()
     }
 
-    async fn probe(&self, options: CallOptions) -> Result<(), DriverError> {
-        self.ensure_open()?;
-        let deadline = options
     fn catalog_details(&self) -> Option<&dyn CatalogDetails> {
         Some(self)
     }
 
+    async fn probe(&self, options: CallOptions) -> Result<(), DriverError> {
+        self.ensure_open()?;
+        let deadline = options
             .deadline()
             .unwrap_or_else(|| Instant::now() + self.liveness().probe_timeout);
         let probing = async {
@@ -440,6 +443,10 @@ impl Connection for OracleConnection {
     ) -> Result<CommitResolution, DriverError> {
         self.ensure_open()?;
         Ok(CommitResolution::Unresolvable)
+    }
+
+    fn warnings(&self) -> Vec<ConnectionWarning> {
+        self.warnings.clone()
     }
 
     async fn open_editor_session(

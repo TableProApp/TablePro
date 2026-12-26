@@ -16,9 +16,19 @@ type Raw = Box<dyn TransportStream>;
 pub(crate) struct TlsPlan {
     pub(crate) config: Arc<ClientConfig>,
     pub(crate) server_name: ServerName<'static>,
+    // A name the person gave stands for every server a redirect leads to.
+    pub(crate) name_is_given: bool,
 }
 
 impl TlsPlan {
+    pub(crate) fn follow(&mut self, host: &str) {
+        if !self.name_is_given
+            && let Ok(name) = ServerName::try_from(host.to_owned())
+        {
+            self.server_name = name;
+        }
+    }
+
     async fn handshake(&self, stream: Raw) -> io::Result<Upstream> {
         let connector = TlsConnector::from(self.config.clone());
         let stream = connector.connect(self.server_name.clone(), stream).await?;

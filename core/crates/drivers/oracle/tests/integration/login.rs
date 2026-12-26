@@ -1,10 +1,11 @@
 use tablepro_core::{
-    ConnectOptions, ConnectTarget, DriverError, ErrorCategory, OracleLogin, OracleRole, TlsConfig, WorkspaceSettings,
+    ConnectOptions, ConnectTarget, ConnectionWarning, DriverError, ErrorCategory, OracleLogin, OracleRole, ServerCode,
+    TlsConfig, TlsMode, WorkspaceSettings,
 };
 use tablepro_test_fixtures::{FixtureCredentials, OracleFixture};
 use tablepro_test_support::conformance::test_liveness;
 
-use crate::support::{dial, direct, options_over, password, run, scalar, session, start, text};
+use crate::support::{dial, direct, options_over, password, run, scalar, session, setup, start, text};
 
 fn login(
     fixture: &OracleFixture,
@@ -116,4 +117,83 @@ async fn a_login_with_no_grants_still_lists_its_schema() {
     let session = session(connection.as_ref()).await;
     let (refused, _) = run(session.as_ref(), "SELECT * FROM TABLEPRO.nothing").await;
     assert!(!refused.succeeded());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_that_opened_still_says_what_is_wrong() {
+    let fixture = start().await;
+    let service = fixture.service();
+    let admin = dial(login(
+        &fixture,
+        &fixture.admin_credentials(),
+        service,
+        OracleLogin::default(),
+    ))
+    .await
+    .expect("an administrator's connection");
+    assert_eq!(admin.warnings(), []);
+    setup(
+        admin.as_ref(),
+        &[
+            "CREATE PROFILE short_lived LIMIT PASSWORD_LIFE_TIME 1/86400 PASSWORD_GRACE_TIME 7",
+            "CREATE USER leaving IDENTIFIED BY \"l-3aving\" PROFILE short_lived",
+            "GRANT CREATE SESSION TO leaving",
+        ],
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let leaving = FixtureCredentials {
+        username: "leaving".to_owned(),
+        password: "l-3aving".to_owned(),
+    };
+    let mut options = login(&fixture, &leaving, service, OracleLogin::default());
+    if let ConnectTarget::Network(target) = &mut options.target {
+        target.tls.mode = TlsMode::Prefer;
+    }
+
+    let connection = dial(options).await.expect("a login in its last days");
+
+    assert_eq!(
+        connection.warnings(),
+        [
+            ConnectionWarning::TlsNotUsed,
+            ConnectionWarning::PasswordExpires { days: Some(7) }
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_listener_that_turns_a_login_away_gives_its_number() {
+    let fixture = start().await;
+    let admin = dial(login(
+        &fixture,
+        &fixture.admin_credentials(),
+        fixture.service(),
+        OracleLogin::default(),
+    ))
+    .await
+    .expect("an administrator's connection");
+    setup(
+        admin.as_ref(),
+        &["ALTER SYSTEM ENABLE RESTRICTED SESSION", "ALTER SYSTEM REGISTER"],
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+
+    let refused = dial(login(
+        &fixture,
+        &fixture.password_credentials(),
+        fixture.service(),
+        OracleLogin::default(),
+    ))
+    .await
+    .err()
+    .expect("a refusal");
+
+    let DriverError::LoginRefused(diagnostics) = refused else {
+        unreachable!("{refused:?}");
+    };
+    assert_eq!(diagnostics.code, Some(ServerCode::Oracle { number: 12526 }));
 }

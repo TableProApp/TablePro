@@ -123,14 +123,26 @@ impl Packet {
     }
 
     // The address a REDIRECT's DATA packet names, and what follows it, which the client connects with.
-    pub(crate) fn redirect_target(&self) -> Option<(NetworkEndpoint, &[u8])> {
+    pub(crate) fn redirect_target(&self) -> Option<Redirect<'_>> {
         let payload = self.0.get(DATA_HEADER..)?;
         let split = payload.iter().position(|byte| *byte == 0)?;
         let address = std::str::from_utf8(&payload[..split]).ok()?;
         let port = descriptor_value(address, "PORT")?.parse().ok()?;
         let endpoint = NetworkEndpoint::new(descriptor_value(address, "HOST")?, port).ok()?;
-        Some((endpoint, &payload[split..]))
+        Some(Redirect {
+            endpoint,
+            over_tls: descriptor_value(address, "PROTOCOL")
+                .is_some_and(|protocol| protocol.eq_ignore_ascii_case("TCPS")),
+            connect_data: &payload[split..],
+        })
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Redirect<'a> {
+    pub(crate) endpoint: NetworkEndpoint,
+    pub(crate) over_tls: bool,
+    pub(crate) connect_data: &'a [u8],
 }
 
 // The REDIRECT and DATA packets that send the client to `port` on this machine.
@@ -317,7 +329,9 @@ pub(crate) mod tests {
         body.extend_from_slice(b"(ADDRESS=(PROTOCOL=TCP)(Host = node2.example.com)(PORT=1522))\0(DESCRIPTION=(X=1))");
         let sent = Packet(narrow(DATA, 0, &body));
 
-        let (endpoint, connect_data) = sent.redirect_target().unwrap();
+        let Redirect {
+            endpoint, connect_data, ..
+        } = sent.redirect_target().unwrap();
 
         assert_eq!(endpoint, NetworkEndpoint::new("node2.example.com", 1522).unwrap());
         assert_eq!(connect_data, b"\0(DESCRIPTION=(X=1))");
@@ -326,7 +340,9 @@ pub(crate) mod tests {
         let length = u16::from_be_bytes([redirect.bytes()[8], redirect.bytes()[9]]);
         assert_eq!(redirect.kind(), REDIRECT);
         assert_eq!(usize::from(length), data.bytes().len() - 10);
-        let (endpoint, connect_data) = data.redirect_target().unwrap();
+        let Redirect {
+            endpoint, connect_data, ..
+        } = data.redirect_target().unwrap();
         assert_eq!(endpoint, NetworkEndpoint::new("127.0.0.1", 4000).unwrap());
         assert_eq!(connect_data, b"\0(DESCRIPTION=(X=1))");
     }

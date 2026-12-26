@@ -11,7 +11,8 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tablepro_core::{
-    ConfigError, DriverError, LossPhase, OracleEncryption, Transport, TransportError, TransportStream,
+    ConfigError, DriverError, LossPhase, NetworkEndpoint, OracleEncryption, RedirectProblem, Transport, TransportError,
+    TransportStream,
 };
 use tablepro_net::LoopbackListener;
 use tablepro_net::tls::classify;
@@ -24,6 +25,9 @@ use crate::tns::{
     ACCEPT, DATA, DATA_HEADER, Lengths, Packet, PacketReader, REDIRECT, break_packet, data_packet, redirect_to,
 };
 use crate::upstream::{TlsPlan, Upstream};
+
+// A listener sends a login to a server, or to another listener that does. More than a few is a circle.
+const MAX_REDIRECTS: usize = 8;
 
 const COPY_BUFFER: usize = 64 * 1024;
 // What Oracle uses when neither end asks for another size.
@@ -88,13 +92,13 @@ impl Relay {
         self.breaks.send(()).is_ok()
     }
 
-    pub(crate) fn sever(&self) {
-        self.stop.cancel();
-    }
-
     // Whether the connection ended, which an idle session hears of only here.
     pub(crate) fn is_closed(&self) -> bool {
         self.breaks.is_closed()
+    }
+
+    pub(crate) fn sever(&self) {
+        self.stop.cancel();
     }
 
     // Why the relay closed, which says more than the closed socket the client library saw.
@@ -114,13 +118,17 @@ async fn carry(
     mut transport: Arc<dyn Transport>,
     mut exchange: Exchange,
 ) -> Result<(), DriverError> {
-    loop {
+    for _ in 0..=MAX_REDIRECTS {
         let client = listener.accept().await.map_err(|_| lost())?;
         match exchange.run(client, transport.as_ref()).await? {
             Some(rerouted) => transport = rerouted,
             None => return Ok(()),
         }
     }
+    Err(not_followed(
+        Some(transport.service_endpoint().clone()),
+        RedirectProblem::TooMany,
+    ))
 }
 
 struct Exchange {
@@ -155,13 +163,19 @@ impl Exchange {
                 ACCEPT => break packet,
                 REDIRECT => {
                     let data = from_server.next(&mut upstream).await.map_err(stream_error)?;
-                    let (endpoint, connect_data) = data
+                    let redirect = data
                         .as_ref()
                         .filter(|data| data.kind() == DATA)
                         .and_then(|data| data.redirect_target())
-                        .ok_or_else(|| DriverError::Protocol("the listener's redirect names no address".to_owned()))?;
-                    let rerouted = transport.reroute(endpoint).await?;
-                    for packet in redirect_to(self.port, connect_data).map_err(stream_error)? {
+                        .ok_or_else(|| not_followed(None, RedirectProblem::Unreadable))?;
+                    if redirect.over_tls && self.tls.is_none() {
+                        return Err(not_followed(Some(redirect.endpoint), RedirectProblem::NeedsTls));
+                    }
+                    if let Some(tls) = &mut self.tls {
+                        tls.follow(redirect.endpoint.host());
+                    }
+                    let rerouted = transport.reroute(redirect.endpoint).await?;
+                    for packet in redirect_to(self.port, redirect.connect_data).map_err(stream_error)? {
                         send(&mut client, packet.bytes()).await?;
                     }
                     return Ok(Some(rerouted));
@@ -372,6 +386,10 @@ impl SealedWriter {
 async fn send<W: AsyncWriteExt + Unpin>(stream: &mut W, bytes: &[u8]) -> Result<(), DriverError> {
     stream.write_all(bytes).await.map_err(stream_error)?;
     stream.flush().await.map_err(stream_error)
+}
+
+fn not_followed(target: Option<NetworkEndpoint>, problem: RedirectProblem) -> DriverError {
+    DriverError::Transport(TransportError::Redirect { target, problem })
 }
 
 fn lost() -> DriverError {

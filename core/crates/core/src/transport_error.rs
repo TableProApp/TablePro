@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
-use crate::{ErrorCategory, InstanceProblem, LocalSocketProblem, NetworkEndpoint, SshFailure, TimeoutPhase};
+use crate::{
+    ErrorCategory, InstanceProblem, LocalSocketProblem, NetworkEndpoint, RedirectProblem, SshFailure, TimeoutPhase,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
@@ -29,6 +31,14 @@ pub enum TransportError {
         problem: InstanceProblem,
     },
 
+    /// The listener sent the login to `target`, which is `None` where it
+    /// could not be read.
+    #[error("the listener redirected the login{}: {problem}", .target.as_ref().map(|target| format!(" to {target}")).unwrap_or_default())]
+    Redirect {
+        target: Option<NetworkEndpoint>,
+        problem: RedirectProblem,
+    },
+
     #[error(transparent)]
     Ssh(#[from] SshFailure),
 }
@@ -44,6 +54,7 @@ impl TransportError {
             Self::Timeout { .. } => "transport.timeout",
             Self::LocalSocket { .. } => "transport.local_socket",
             Self::NamedInstance { .. } => "transport.named_instance",
+            Self::Redirect { .. } => "transport.redirect",
             Self::Ssh(..) => "transport.ssh",
         }
     }
@@ -56,7 +67,8 @@ impl TransportError {
             | Self::Refused { .. }
             | Self::Unreachable { .. }
             | Self::LocalSocket { .. }
-            | Self::NamedInstance { .. } => ErrorCategory::Network,
+            | Self::NamedInstance { .. }
+            | Self::Redirect { .. } => ErrorCategory::Network,
             Self::Timeout { .. } => ErrorCategory::Timeout,
             Self::Ssh(failure) => failure.category(),
         }

@@ -30,6 +30,7 @@ mod session_state;
 mod settings;
 mod statement_role;
 mod stop;
+mod tls_modes;
 mod tns;
 mod upstream;
 mod write_batch;

@@ -77,6 +77,7 @@ pub mod quick_open;
 mod read_emitter;
 mod read_only_refusal;
 mod read_statement;
+mod redirect_problem;
 mod registry;
 mod result_batch;
 mod result_event;
@@ -140,11 +141,11 @@ pub use capabilities::{
     ScriptExecution, StatementStop,
 };
 pub use catalog_budget::CatalogBudget;
-pub use certificate_file_problem::CertificateFileProblem;
 pub use catalog_details::{
     CatalogDetails, PartitionInfo, RoutineSummary, SchemaSummary, TableColumns, TableForeignKeys, TableSummary,
     TriggerScope, TriggerSummary, TriggerTarget, TriggerTiming,
 };
+pub use certificate_file_problem::CertificateFileProblem;
 pub use client_identity::ClientIdentity;
 pub use column::ColumnInfo;
 pub use commit::{CommitResolution, CommitToken};
@@ -198,6 +199,7 @@ pub use query_timeout::QueryTimeout;
 pub use read_emitter::ReadEmitter;
 pub use read_only_refusal::ReadOnlyRefusal;
 pub use read_statement::ReadStatement;
+pub use redirect_problem::RedirectProblem;
 pub use registry::DriverRegistry;
 pub use result_batch::ResultBatch;
 pub use result_event::{ResultEvent, RunEnd, RunSummary, ServerNotice, Truncation};
