@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use super::classic::{socket_host, split_port};
-use super::{DEFAULT_HOST, DEFAULT_PORT, PIPE_ENGINE};
+use super::{DEFAULT_HOST, DEFAULT_PORT, Endpoint, KERBEROS_ENGINE, LDAP_ENGINE, PIPE_ENGINE, locations};
 use crate::apps::resolve_key_path;
 use crate::apps::sqlite::Database;
 use crate::{
@@ -16,14 +16,13 @@ use crate::{
 const ROOT_FOLDER: i64 = 1;
 const MAX_FOLDER_DEPTH: usize = 16;
 // Far above what the connection editor writes, so a crafted row is not held in memory.
-const MAX_OPTIONS_BYTES: usize = 64 * 1024;
-// Named in `additional_fields`, so the review lists it as not kept.
-const SSH_CONFIG_FILE: &str = "sshConfigFile";
+const MAX_JSON_BYTES: usize = 64 * 1024;
 
 // One connection Workbench 26 saved. Its passwords stay in MySQL Shell's own store.
 pub(super) struct ShellConnection {
     pub(super) id: i64,
     pub(super) settings: ForeignConnection,
+    pub(super) endpoint: Endpoint,
     pub(super) group_path: Vec<String>,
 }
 
@@ -34,7 +33,8 @@ pub(super) fn read(path: &Path, dirs: &ForeignAppDirs) -> Result<Vec<ShellConnec
     let folders = folders(&database).ok_or_else(unreadable)?;
     let sql = format!(
         "SELECT c.id, c.db_type, c.caption, \
-         CASE WHEN length(CAST(c.options AS BLOB)) <= {MAX_OPTIONS_BYTES} THEN c.options END, p.folder_path_id \
+         CASE WHEN length(CAST(c.options AS BLOB)) <= {MAX_JSON_BYTES} THEN c.options END, p.folder_path_id, \
+         CASE WHEN length(CAST(c.settings AS BLOB)) <= {MAX_JSON_BYTES} THEN c.settings END \
          FROM db_connection c JOIN profile_has_db_connection p ON p.db_connection_id = c.id \
          ORDER BY p.profile_id, p.folder_path_id, p.\"index\", c.id"
     );
@@ -49,17 +49,25 @@ pub(super) fn read(path: &Path, dirs: &ForeignAppDirs) -> Result<Vec<ShellConnec
         }
         let options = row
             .text(3)
-            .and_then(|options| serde_json::from_str::<Map<String, Value>>(&options).ok());
+            .and_then(|options| serde_json::from_str::<BTreeMap<String, Value>>(&options).ok());
         let Some(options) = options else {
             tracing::warn!("skipping a MySQL Workbench connection whose options could not be read");
             continue;
         };
+        let options = Options(options);
+        let sign_in = row.text(5).and_then(|settings| unsupported_sign_in(&settings));
         connections.push(ShellConnection {
             id,
+            endpoint: Endpoint::new(
+                &options.filled("host").unwrap_or_default(),
+                &options.filled("port").unwrap_or_default(),
+                &options.filled("socket").unwrap_or_default(),
+            ),
             settings: connection(
                 row.text(1).unwrap_or_default(),
                 row.text(2).unwrap_or_default().trim().to_owned(),
-                &Options(options),
+                &options,
+                sign_in,
                 dirs,
             ),
             group_path: folder_path(&folders, row.int64(4)),
@@ -108,7 +116,7 @@ fn folder_path(folders: &HashMap<i64, Folder>, id: i64) -> Vec<String> {
 }
 
 // MySQL Shell's connection options, as the connection editor saves them.
-struct Options(Map<String, Value>);
+struct Options(BTreeMap<String, Value>);
 
 impl Options {
     fn filled(&self, key: &str) -> Option<String> {
@@ -121,7 +129,35 @@ impl Options {
     }
 }
 
-fn connection(db_type: String, name: String, options: &Options, dirs: &ForeignAppDirs) -> ForeignConnection {
+// The editor saves how a connection signs in beside its options, one entry per factor.
+fn unsupported_sign_in(settings: &str) -> Option<String> {
+    let settings: Value = serde_json::from_str(settings).ok()?;
+    let factors = settings.get("authenticationHints")?.get("factors")?.as_array()?;
+    factors.iter().filter_map(Value::as_str).find_map(|factor| {
+        Some(match factor {
+            // The server checks the user behind `auth_socket`, so the client has nothing to add.
+            "password" | "caching_sha2_password" | "mysql_native_password" | "sha256_password" | "auth_socket" => {
+                return None;
+            }
+            "authentication_ldap_sasl" | "authentication_ldap_simple" => LDAP_ENGINE.to_owned(),
+            "authentication_kerberos" => KERBEROS_ENGINE.to_owned(),
+            "authentication_oci" => "MySQL OCI".to_owned(),
+            "authentication_openid_connect" => "MySQL OpenID Connect".to_owned(),
+            "authentication_pam" => "MySQL PAM".to_owned(),
+            "authentication_webauthn" => "MySQL WebAuthn".to_owned(),
+            "authentication_windows" => "MySQL Windows sign-in".to_owned(),
+            other => format!("MySQL {other}"),
+        })
+    })
+}
+
+fn connection(
+    db_type: String,
+    name: String,
+    options: &Options,
+    sign_in: Option<String>,
+    dirs: &ForeignAppDirs,
+) -> ForeignConnection {
     if db_type.eq_ignore_ascii_case("sqlite") {
         return ForeignConnection {
             name,
@@ -137,17 +173,27 @@ fn connection(db_type: String, name: String, options: &Options, dirs: &ForeignAp
         };
     }
     let host = options.filled("host");
-    // The editor clears one of the two, and MySQL Shell takes a socket only with no host or `localhost`.
-    let socket = options.filled("socket").filter(|_| {
-        host.as_deref()
-            .is_none_or(|host| host.eq_ignore_ascii_case(DEFAULT_HOST))
-    });
+    let port = options.filled("port");
+    // MySQL Shell takes a socket only with no host or `localhost`, and dials the default one when a port is missing too.
+    let is_local = host
+        .as_deref()
+        .is_none_or(|host| host.eq_ignore_ascii_case(DEFAULT_HOST));
+    let socket = options
+        .filled("socket")
+        .or_else(|| {
+            let default =
+                locations::default_socket(dirs.platform).filter(|_| port.is_none() && options.filled("ssh").is_none());
+            default.map(str::to_owned)
+        })
+        .filter(|_| is_local);
     let engine = if !db_type.eq_ignore_ascii_case("mysql") {
         db_type
     } else if options.filled("bastion-id").is_some() || options.filled("mysql-db-system-id").is_some() {
         "MySQL OCI Bastion".to_owned()
     } else if options.filled("scheme").as_deref() == Some("mysqlx") {
         "MySQL X Protocol".to_owned()
+    } else if let Some(sign_in) = sign_in {
+        sign_in
     } else if socket.is_some() && dirs.platform == ForeignPlatform::Windows {
         PIPE_ENGINE.to_owned()
     } else {
@@ -156,7 +202,7 @@ fn connection(db_type: String, name: String, options: &Options, dirs: &ForeignAp
     let mut additional_fields = BTreeMap::new();
     let ssh = options.filled("ssh").map(|address| {
         if let Some(file) = options.filled("ssh-config-file") {
-            additional_fields.insert(SSH_CONFIG_FILE.to_owned(), file);
+            additional_fields.insert(crate::record::SSH_CONFIG_FILE.to_owned(), file);
         }
         ssh(&address, options.filled("ssh-identity-file"))
     });
@@ -168,10 +214,7 @@ fn connection(db_type: String, name: String, options: &Options, dirs: &ForeignAp
             (None, Some(host)) => host,
             (None, None) => DEFAULT_HOST.to_owned(),
         },
-        port: options
-            .filled("port")
-            .and_then(|port| port.parse().ok())
-            .unwrap_or(DEFAULT_PORT),
+        port: port.and_then(|port| port.parse().ok()).unwrap_or(DEFAULT_PORT),
         database: options.filled("schema").unwrap_or_default(),
         username: options.filled("user").unwrap_or_default(),
         engine,

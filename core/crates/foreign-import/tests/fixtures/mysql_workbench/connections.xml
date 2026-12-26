@@ -122,5 +122,30 @@
       </value>
       <value type="string" key="name">Newer TLS mode</value>
     </value>
+    <value type="object" struct-name="db.mgmt.Connection" id="00000000-0000-4000-8000-000000000009" struct-checksum="0x96ba47d8">
+      <link type="object" struct-name="db.mgmt.Driver" key="driver">com.mysql.rdbms.mysql.driver.native_socket</link>
+      <value type="string" key="hostIdentifier">Mysql@local:</value>
+      <value type="int" key="isDefault">1</value>
+      <value _ptr_="0x600000c1a0a0" type="dict" key="modules"/>
+      <value _ptr_="0x600000c1a100" type="dict" key="parameterValues">
+        <value type="string" key="hostName"></value>
+        <value type="string" key="socket"></value>
+        <value type="int" key="useSSL">0</value>
+        <value type="string" key="userName">root</value>
+      </value>
+      <value type="string" key="name">Default socket</value>
+    </value>
+    <value type="object" struct-name="db.mgmt.Connection" id="00000000-0000-4000-8000-000000000010" struct-checksum="0x96ba47d8">
+      <link type="object" struct-name="db.mgmt.Driver" key="driver">com.mysql.rdbms.mysql.driver.native</link>
+      <value type="string" key="hostIdentifier">Mysql@db.example.com:3307</value>
+      <value type="int" key="isDefault">1</value>
+      <value _ptr_="0x600000c1a0a0" type="dict" key="modules"/>
+      <value _ptr_="0x600000c1a100" type="dict" key="parameterValues">
+        <value type="string" key="hostName">elsewhere.example.com</value>
+        <value type="int" key="port">3306</value>
+        <value type="string" key="userName">app</value>
+      </value>
+      <value type="string" key="name">Borrowed identifier</value>
+    </value>
   </value>
 </data>

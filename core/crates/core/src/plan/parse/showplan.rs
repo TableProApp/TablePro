@@ -4,6 +4,7 @@ use roxmltree::{Document, Node, ParsingOptions};
 
 use super::tree;
 use crate::plan::{QueryPlan, QueryPlanMissingIndex, QueryPlanNode};
+use crate::xml_nesting::nests_deeper_than;
 
 // A plan over this many bytes is left to the raw view.
 const MAX_INPUT_BYTES: usize = 16_000_000;
@@ -18,6 +19,10 @@ pub(super) fn parse(raw_text: &str) -> Option<QueryPlan> {
     }
     let mut statements = Vec::new();
     for document in documents(raw_text) {
+        // `walk` drops a document this deep, and the parse would overflow the stack on a deeper one.
+        if nests_deeper_than(document, MAXIMUM_DEPTH) {
+            continue;
+        }
         let options = ParsingOptions {
             allow_dtd: false,
             ..ParsingOptions::default()

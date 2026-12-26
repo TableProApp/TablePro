@@ -23,6 +23,9 @@ const DEFAULT_HOST: &str = "localhost";
 const DEFAULT_PORT: u16 = 3306;
 // No driver here dials a named pipe, so the review says so.
 const PIPE_ENGINE: &str = "MySQL named pipe";
+// Sign-ins TablePro has no way to make, named so the review says which one keeps the connection out.
+const LDAP_ENGINE: &str = "MySQL LDAP";
+const KERBEROS_ENGINE: &str = "MySQL Kerberos";
 
 // Workbench 8.0 and 26 keep separate stores, and 26 copies the 8.0 connections into its own on first start.
 pub(crate) struct MySqlWorkbench {
@@ -35,6 +38,26 @@ pub(crate) struct MySqlWorkbench {
 struct Saved {
     classic: Vec<ClassicConnection>,
     shell: Vec<ShellConnection>,
+    store_unread: bool,
+}
+
+// Where a connection points as its store wrote it, which 26 copies from 8.0 unchanged: a socket with no path arrives
+// there as a server with no name.
+#[derive(Debug, PartialEq, Eq)]
+struct Endpoint {
+    host: String,
+    port: String,
+    socket: String,
+}
+
+impl Endpoint {
+    fn new(host: &str, port: &str, socket: &str) -> Self {
+        Self {
+            host: host.trim().to_lowercase(),
+            port: port.trim().to_owned(),
+            socket: socket.trim().to_owned(),
+        }
+    }
 }
 
 impl MySqlWorkbench {
@@ -57,7 +80,7 @@ impl MySqlWorkbench {
                 path: self.classic_file.clone(),
                 source,
             })?;
-        let document = classic::parse(&text)?;
+        let document = crate::apps::xml::parse(&text)?;
         Ok(classic::connection_elements(&document)?
             .into_iter()
             .map(|element| classic::connection(element, &self.dirs))
@@ -74,52 +97,60 @@ impl MySqlWorkbench {
 
     // One store that cannot be read is an error only when the other brings nothing.
     fn read(&self) -> Result<Saved, ForeignImportError> {
-        let (mut classic, mut shell) = match (self.read_classic(), self.read_shell()) {
-            (Ok(classic), Ok(shell)) => (classic, shell),
+        let (mut classic, mut shell, store_unread) = match (self.read_classic(), self.read_shell()) {
+            (Ok(classic), Ok(shell)) => (classic, shell, false),
             (Ok(classic), Err(error)) if !classic.is_empty() => {
                 tracing::warn!(
                     code = error.code(),
                     "MySQL Workbench 26's connections could not be read"
                 );
-                (classic, Vec::new())
+                (classic, Vec::new(), true)
             }
             (Err(error), Ok(shell)) if !shell.is_empty() => {
                 tracing::warn!(
                     code = error.code(),
                     "MySQL Workbench 8.0's connections could not be read"
                 );
-                (Vec::new(), shell)
+                (Vec::new(), shell, true)
             }
             (Err(error), _) | (_, Err(error)) => return Err(error),
         };
-        // The 8.0 copy is kept, since only it has readable passwords, with the stricter TLS of the two.
+        // The 8.0 copy is kept, since only it has readable passwords, with 26's schema and the stricter TLS of the two.
         shell.retain(|copy| {
-            let original = classic
-                .iter_mut()
-                .find(|original| same_connection(&original.settings, &copy.settings));
+            let original = classic.iter_mut().find(|original| same_connection(original, copy));
             let Some(original) = original else {
                 return true;
             };
+            original.settings.database.clone_from(&copy.settings.database);
             let mode = |settings: &ForeignConnection| settings.ssl.as_ref().map(|ssl| ssl.mode);
             if mode(&copy.settings) > mode(&original.settings) {
                 original.settings.ssl.clone_from(&copy.settings.ssl);
             }
             false
         });
-        Ok(Saved { classic, shell })
+        Ok(Saved {
+            classic,
+            shell,
+            store_unread,
+        })
     }
 }
 
-fn same_connection(left: &ForeignConnection, right: &ForeignConnection) -> bool {
+fn same_connection(classic: &ClassicConnection, shell: &ShellConnection) -> bool {
+    let (left, right) = (&classic.settings, &shell.settings);
     let tunnel = |settings: &ForeignConnection| {
         settings
             .ssh
             .as_ref()
             .map(|ssh| (ssh.host.to_lowercase(), ssh.port.unwrap_or(22), ssh.username.clone()))
     };
+    // 26 has one driver for all three, so a different name is a way in that 8.0's copy lacks.
+    let plain = |engine: &str| matches!(engine, "MySQL" | "MariaDB" | PIPE_ENGINE);
+    let same_way_in = left.engine == right.engine || (plain(&left.engine) && plain(&right.engine));
+    let same_server = left.host.eq_ignore_ascii_case(&right.host) && left.port == right.port;
     left.name == right.name
-        && left.host.eq_ignore_ascii_case(&right.host)
-        && left.port == right.port
+        && (same_server || classic.endpoint == shell.endpoint)
+        && same_way_in
         && left.username == right.username
         && tunnel(left) == tunnel(right)
 }
@@ -178,6 +209,8 @@ impl AppReader for MySqlWorkbench {
             Some(passwords) if passwords.stopped || has_shell => PasswordOutcome::Stopped,
             Some(_) => PasswordOutcome::Read,
         };
-        assemble(APP, records, Vec::new(), outcome)
+        let mut collected = assemble(APP, records, Vec::new(), outcome)?;
+        collected.connections_missing = saved.store_unread;
+        Ok(collected)
     }
 }

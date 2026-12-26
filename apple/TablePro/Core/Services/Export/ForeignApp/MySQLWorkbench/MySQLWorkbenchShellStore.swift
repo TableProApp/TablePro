@@ -17,7 +17,7 @@ enum MySQLWorkbenchShellStore {
     private static let rootFolder = 1
     private static let maximumFolderDepth = 16
     // Far above what the connection editor writes, so a crafted row is not held in memory.
-    private static let maximumOptionsByteCount = 64 * 1_024
+    private static let maximumJSONByteCount = 64 * 1_024
 
     private struct Folder {
         let parent: Int?
@@ -38,8 +38,9 @@ enum MySQLWorkbenchShellStore {
         var statement: OpaquePointer?
         let sql = """
             SELECT c.id, c.db_type, c.caption,
-                   CASE WHEN length(CAST(c.options AS BLOB)) <= \(maximumOptionsByteCount) THEN c.options END,
-                   p.folder_path_id
+                   CASE WHEN length(CAST(c.options AS BLOB)) <= \(maximumJSONByteCount) THEN c.options END,
+                   p.folder_path_id,
+                   CASE WHEN length(CAST(c.settings AS BLOB)) <= \(maximumJSONByteCount) THEN c.settings END
             FROM db_connection c JOIN profile_has_db_connection p ON p.db_connection_id = c.id
             ORDER BY p.profile_id, p.folder_path_id, p."index", c.id
             """
@@ -61,6 +62,7 @@ enum MySQLWorkbenchShellStore {
                         type: text(statement, 1) ?? "",
                         name: (text(statement, 2) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
                         options: Options(values: options),
+                        signIn: text(statement, 5).flatMap(unsupportedSignIn),
                         groupPath: path(to: Int(sqlite3_column_int64(statement, 4)), in: folders)
                     ))
                 } else {
@@ -135,9 +137,15 @@ enum MySQLWorkbenchShellStore {
         type: String,
         name: String,
         options: Options,
+        signIn: String?,
         groupPath: [String]
     ) -> MySQLWorkbenchConnection {
         let sourceId = "mysqlsh-\(id)"
+        let endpoint = MySQLWorkbenchConnection.Endpoint(
+            host: options.filled("host"),
+            port: options.filled("port"),
+            socket: options.filled("socket")
+        )
         guard type.lowercased() != "sqlite" else {
             return MySQLWorkbenchConnection(
                 sourceId: sourceId,
@@ -149,14 +157,16 @@ enum MySQLWorkbenchShellStore {
                     username: "",
                     type: "SQLite"
                 ),
+                endpoint: endpoint,
                 groupPath: groupPath
             )
         }
         let host = options.filled("host")
-        // The editor clears one of the two, and MySQL Shell takes a socket only with no host or `localhost`.
+        // MySQL Shell takes a socket only with no host or `localhost`, and dials the default one when a port is missing too.
         let isLocal = host.map { $0.lowercased() == MySQLWorkbenchConnection.defaultHost } ?? true
-        let socket = isLocal ? options.filled("socket") : nil
         let ssh = options.filled("ssh").map { ssh($0, keyFile: options.filled("ssh-identity-file")) }
+        let defaultSocket = options.filled("port") == nil && ssh == nil ? MySQLWorkbenchConnection.defaultSocket : nil
+        let socket = isLocal ? options.filled("socket") ?? defaultSocket : nil
 
         var connection = MySQLWorkbenchConnection(
             sourceId: sourceId,
@@ -166,13 +176,14 @@ enum MySQLWorkbenchShellStore {
                 port: options.filled("port").flatMap { UInt16($0) }.map(Int.init) ?? MySQLWorkbenchConnection.defaultPort,
                 database: options.filled("schema") ?? "",
                 username: options.filled("user") ?? "",
-                type: serverType(type, options: options),
+                type: serverType(type, options: options, signIn: signIn),
                 sshConfig: ssh,
                 sslConfig: ssl(options),
                 additionalFields: socket.map {
                     [MySQLWorkbenchConnection.socketPathField: ($0 as NSString).expandingTildeInPath]
                 }
             ),
+            endpoint: endpoint,
             groupPath: groupPath
         )
         if ssh != nil, let configFile = options.filled("ssh-config-file") {
@@ -182,12 +193,42 @@ enum MySQLWorkbenchShellStore {
     }
 
     // A way in that TablePro lacks keeps its own name, so the review says why the row is unchecked.
-    private static func serverType(_ type: String, options: Options) -> String {
+    private static func serverType(_ type: String, options: Options, signIn: String?) -> String {
         guard type.lowercased() == "mysql" else { return type.isEmpty ? "unknown" : type }
         if options.filled("bastion-id") != nil || options.filled("mysql-db-system-id") != nil {
             return "MySQL OCI Bastion"
         }
-        return options.filled("scheme") == "mysqlx" ? "MySQL X Protocol" : "MySQL"
+        return options.filled("scheme") == "mysqlx" ? "MySQL X Protocol" : signIn ?? "MySQL"
+    }
+
+    // The editor saves how a connection signs in beside its options, one entry per factor.
+    private static func unsupportedSignIn(in settings: String) -> String? {
+        let object = try? JSONSerialization.jsonObject(with: Data(settings.utf8)) as? [String: Any]
+        let hints = object?["authenticationHints"] as? [String: Any]
+        let factors = (hints?["factors"] as? [Any])?.compactMap { $0 as? String } ?? []
+        return factors.lazy.compactMap { factor -> String? in
+            switch factor {
+            // The server checks the user behind `auth_socket`, so the client has nothing to add.
+            case "password", "caching_sha2_password", "mysql_native_password", "sha256_password", "auth_socket":
+                nil
+            case "authentication_ldap_sasl", "authentication_ldap_simple":
+                MySQLWorkbenchConnection.ldapType
+            case "authentication_kerberos":
+                MySQLWorkbenchConnection.kerberosType
+            case "authentication_oci":
+                "MySQL OCI"
+            case "authentication_openid_connect":
+                "MySQL OpenID Connect"
+            case "authentication_pam":
+                "MySQL PAM"
+            case "authentication_webauthn":
+                "MySQL WebAuthn"
+            case "authentication_windows":
+                "MySQL Windows sign-in"
+            default:
+                "MySQL \(factor)"
+            }
+        }.first
     }
 
     // `user@host[:port]`, where the user may hold an `@` of its own.

@@ -651,6 +651,8 @@ internal sealed class FakeReview : IForeignReview
 
     public ForeignPasswordOutcome Passwords => ForeignPasswordOutcome.Read;
 
+    public bool ConnectionsMissing { get; init; }
+
     public IReadOnlyList<ForeignConnectionRow> Connections { get; }
 
     public IReadOnlyList<ForeignQueryRow> SavedQueries { get; }

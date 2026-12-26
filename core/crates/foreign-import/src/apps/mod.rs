@@ -9,6 +9,7 @@ pub(crate) mod navicat;
 pub(crate) mod sequel_ace;
 pub(crate) mod sqlite;
 pub(crate) mod tableplus;
+pub(crate) mod xml;
 
 use crate::ForeignColor;
 

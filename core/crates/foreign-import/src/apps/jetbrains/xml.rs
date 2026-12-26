@@ -1,9 +1,8 @@
 use roxmltree::{Document, Node};
 
-// The IDE writes its XML as UTF-8. roxmltree refuses a DTD, so no entity is ever loaded.
+// The IDE writes its XML as UTF-8.
 pub(crate) fn document(data: &[u8]) -> Option<Document<'_>> {
-    let text = std::str::from_utf8(data).ok()?;
-    Document::parse(text.strip_prefix('\u{FEFF}').unwrap_or(text)).ok()
+    crate::apps::xml::parse(std::str::from_utf8(data).ok()?).ok()
 }
 
 pub(crate) fn elements<'a, 'input>(
@@ -49,5 +48,10 @@ mod tests {
     fn a_document_with_a_dtd_or_bad_bytes_is_not_read() {
         assert!(document(b"<!DOCTYPE a [<!ENTITY e \"x\">]><a>&e;</a>").is_none());
         assert!(document(&[0xff, 0xfe, b'<']).is_none());
+    }
+
+    #[test]
+    fn a_document_nested_past_the_stack_is_not_read() {
+        assert!(document("<a>".repeat(200_000).as_bytes()).is_none());
     }
 }

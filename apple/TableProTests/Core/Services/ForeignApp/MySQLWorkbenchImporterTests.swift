@@ -195,7 +195,8 @@ struct MySQLWorkbenchImporterTests {
         let result = try importer.collect(.withPasswords)
 
         #expect(result.connections.map { $0.name } == [
-            "Local", "X", "HeatWave", "Notes", "Warehouse", "Orders", "Staging", "Staging tunnel"
+            "Local", "X", "HeatWave", "Notes", "LDAP in 26", "Kerberos in 26", "Warehouse", "Default socket",
+            "Local socket", "Orders", "Staging", "Staging tunnel"
         ])
         #expect(result.credentialsAborted)
         #expect(result.bundle.credentials.isEmpty)
@@ -227,20 +228,63 @@ struct MySQLWorkbenchImporterTests {
 
         let result = try importer.collect(.connectionsOnly)
 
-        #expect(result.connections.count == 14)
-        #expect(try importer.inventory().connections == 14)
-        #expect(result.connections.count { $0.name == "Orders" } == 1)
+        #expect(result.connections.count == 18)
+        #expect(try importer.inventory().connections == 18)
+        for name in ["Orders", "Default socket", "Local socket"] {
+            #expect(result.connections.count { $0.name == name } == 1)
+        }
+        #expect(try connection("Orders", in: result).database == "orders_2026")
+        #expect(!result.connectionsMissing)
         #expect(try groupPath("Orders", in: result) == ["Shop"])
         let warehouse = try connection("Warehouse", in: result)
         #expect(warehouse.type == "MariaDB")
         #expect(warehouse.sslConfig?.portableMode == .required)
     }
 
-    @Test("A store that cannot be read does not hide the other, and is an error on its own")
+    @Test("A sign-in Workbench 26 saved is named, and a password is not")
+    func shellSignIns() throws {
+        try writeShell()
+
+        let result = try importer.collect(.connectionsOnly)
+
+        #expect(try connection("LDAP in 26", in: result).type == "MySQL LDAP")
+        #expect(try connection("Kerberos in 26", in: result).type == "MySQL Kerberos")
+        #expect(try connection("Staging", in: result).type == "MySQL")
+    }
+
+    @Test("A sign-in changed in Workbench 26 is listed beside the older copy")
+    func changedSignIn() throws {
+        var sql = try Self.fixture("shell.sql")
+        let settings = try #require(sql.range(of: "'{}'"))
+        sql.replaceSubrange(settings, with: #"'{"authenticationHints":{"factors":["authentication_ldap_sasl"]}}'"#)
+        try writeClassic()
+        try writeShell(sql)
+
+        let result = try importer.collect(.connectionsOnly)
+
+        #expect(result.connections.filter { $0.name == "Orders" }.map(\.type) == ["MySQL", "MySQL LDAP"])
+    }
+
+    @Test("A socket with no path is the default one in either version")
+    func defaultSocket() throws {
+        try writeClassic()
+        let classic = try connection("Default socket", in: importer.collect(.connectionsOnly))
+        #expect(classic.additionalFields == ["localSocketPath": "/tmp/mysql.sock"])
+
+        try FileManager.default.removeItem(at: support.appendingPathComponent("MySQL"))
+        try writeShell()
+        let shell = try connection("Default socket", in: importer.collect(.connectionsOnly))
+        #expect(shell.additionalFields == classic.additionalFields)
+        #expect(shell.host == classic.host)
+    }
+
+    @Test("A store that cannot be read does not hide the other and is reported, and is an error on its own")
     func unreadableStore() throws {
         try writeClassic("<data")
         try writeShell()
-        #expect(try importer.collect(.connectionsOnly).connections.count == 8)
+        let result = try importer.collect(.connectionsOnly)
+        #expect(result.connections.count == 12)
+        #expect(result.connectionsMissing)
 
         try FileManager.default.removeItem(at: support.appendingPathComponent("MySQL Workbench"))
         #expect(throws: ForeignAppImportError.self) { try importer.inventory() }
@@ -276,6 +320,7 @@ struct MySQLWorkbenchImporterTests {
         #expect(credentials("Tunnel by password", in: result)?.sshPassword == "edge-password")
         #expect(credentials("Tunnel by key", in: result)?.keyPassphrase == "key-passphrase")
         #expect(credentials("Newer TLS mode", in: result)?.password == "found-by-template")
+        #expect(credentials("Borrowed identifier", in: result) == nil)
         #expect(!result.credentialsAborted)
         #expect(try importer.inventory().keychainPrompts == keychain.reads.count)
     }
@@ -289,7 +334,7 @@ struct MySQLWorkbenchImporterTests {
         let result = try importer.collect(.withPasswords)
 
         #expect(result.credentialsAborted)
-        #expect(result.connections.count == 8)
+        #expect(result.connections.count == 10)
         #expect(keychain.reads.count == 2)
     }
 

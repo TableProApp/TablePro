@@ -106,9 +106,29 @@ public sealed class ForeignImportTests : IDisposable
         var workbench = sources.Single(source => source.App == ForeignApp.MySqlWorkbench);
         Assert.Equal(("MySQL Workbench", 2L), (workbench.Name, workbench.Connections));
         Assert.Equal([true, false], selected);
+        Assert.False(review.ConnectionsMissing);
         Assert.Contains(new ForeignRowNote.UnsupportedEngine("MySQL LDAP"), review.Connections[1].Notes);
         var saved = Assert.Single((await _core.Library.GetSnapshotAsync()).Connections);
         Assert.Equal(("Orders", "db.example.com", "mysql"), (saved.Name, saved.Host, saved.DriverId));
+    }
+
+    [Fact]
+    public async Task ADamagedWorkbenchStoreIsReportedBesideTheConnectionsTheOtherHolds()
+    {
+        WriteMySqlWorkbench();
+        var folder = Path.Combine(_dirs.Config, "MySQL Workbench", "mysqlsh", "plugin_data", "gui_plugin");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "mysqlsh_gui_backend.sqlite3"), "not a database");
+
+        using var review = await _core.ReadForeignAsync(
+            ForeignApp.MySqlWorkbench,
+            _dirs,
+            null,
+            new ForeignImportRequest(false, false),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(review.ConnectionsMissing);
+        Assert.Equal(2, review.Connections.Count);
     }
 
     [Fact]

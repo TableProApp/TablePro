@@ -268,6 +268,7 @@ pub enum RowNoteInfo {
     JumpHostPasswordNotKept { host: String },
     JumpHostKeyNotKept { host: String, path: String },
     FieldsNotKept { fields: Vec<String> },
+    SshConfigFileNotKept { path: String },
 }
 
 impl From<&RowNote> for RowNoteInfo {
@@ -297,6 +298,7 @@ impl From<&RowNote> for RowNoteInfo {
             RowNote::JumpHostPasswordNotKept { host } => Self::JumpHostPasswordNotKept { host },
             RowNote::JumpHostKeyNotKept { host, path } => Self::JumpHostKeyNotKept { host, path },
             RowNote::FieldsNotKept { fields } => Self::FieldsNotKept { fields },
+            RowNote::SshConfigFileNotKept { path } => Self::SshConfigFileNotKept { path },
         }
     }
 }
@@ -488,6 +490,11 @@ impl ForeignImportReview {
 
     pub fn passwords(&self) -> PasswordOutcomeTag {
         self.review.passwords().into()
+    }
+
+    // One of the app's stores could not be read, so the list lacks its connections.
+    pub fn connections_missing(&self) -> bool {
+        self.review.connections_missing()
     }
 
     pub fn connections(&self) -> Vec<ForeignConnectionRow> {

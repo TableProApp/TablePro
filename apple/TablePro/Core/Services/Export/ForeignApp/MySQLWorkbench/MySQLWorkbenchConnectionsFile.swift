@@ -11,7 +11,6 @@ import TableProPluginKit
 enum MySQLWorkbenchConnectionsFile {
     private static let connectionStruct = "db.mgmt.Connection"
     private static let driverPrefix = "com.mysql.rdbms.mysql.driver."
-    private static let defaultSocket = "/tmp/mysql.sock"
     private static let sslModes: [SSLMode] = [.disabled, .preferred, .required, .verifyCa, .verifyIdentity]
 
     static func connections(in data: Data) throws -> [MySQLWorkbenchConnection] {
@@ -19,12 +18,7 @@ enum MySQLWorkbenchConnectionsFile {
         guard let text = String(data: data, encoding: .utf8), !text.contains("<!DOCTYPE") else {
             throw ForeignAppImportError.parseError("connections.xml is not a Workbench file")
         }
-        let document: XMLDocument
-        do {
-            document = try XMLDocument(data: data, options: [.nodeLoadExternalEntitiesNever])
-        } catch {
-            throw ForeignAppImportError.parseError(error.localizedDescription)
-        }
+        let document = try ForeignAppXML.document(data)
         guard document.dtd == nil, let root = document.rootElement(),
               let list = values(of: root).first(where: { attribute($0, "content-struct-name") == connectionStruct }) else {
             throw ForeignAppImportError.unsupportedFormat("connections.xml has no connection list")
@@ -49,7 +43,6 @@ enum MySQLWorkbenchConnectionsFile {
         let host = parameters.filled("hostName") ?? MySQLWorkbenchConnection.defaultHost
         let port = parameters.filled("port").flatMap { UInt16($0) }.map(Int.init) ?? MySQLWorkbenchConnection.defaultPort
         let username = parameters.text("userName")
-        let socket = parameters.filled("socket")
         let sshHost = parameters.text("sshHost")
 
         let settings = ExportableConnection(
@@ -62,23 +55,22 @@ enum MySQLWorkbenchConnectionsFile {
             sshConfig: driver == "native_sshtun" ? ssh(parameters, address: sshHost) : nil,
             sslConfig: ssl(parameters),
             additionalFields: isSocket
-                ? [MySQLWorkbenchConnection.socketPathField: expandingTilde(socket ?? defaultSocket)]
+                ? [MySQLWorkbenchConnection.socketPathField: expandingTilde(
+                    parameters.filled("socket") ?? MySQLWorkbenchConnection.defaultSocket
+                )]
                 : nil
         )
 
-        var identifier = keyed(element, "hostIdentifier")?.stringValue ?? ""
-        if identifier.isEmpty {
-            identifier = switch driver {
-            case "native_socket": "Mysql@local:\(socket ?? "")"
-            case "native_sshtun": "Mysql@\(host):\(port)@\(sshHost)"
-            default: "Mysql@\(host):\(port)"
-            }
-        }
         var connection = MySQLWorkbenchConnection(
             sourceId: attribute(element, "id"),
             settings: settings,
+            endpoint: .init(
+                host: parameters.filled("hostName"),
+                port: parameters.filled("port"),
+                socket: parameters.filled("socket")
+            ),
             groupPath: group.map { [$0] } ?? [],
-            password: .init(service: identifier, account: username)
+            password: .init(service: hostIdentifier(driver: driver, parameters: parameters), account: username)
         )
         if let ssh = settings.sshConfig {
             if let keyFile = parameters.filled("sshKeyFile") {
@@ -90,6 +82,20 @@ enum MySQLWorkbenchConnectionsFile {
         return connection
     }
 
+    // The name Workbench files a password under: its driver's template, where a parameter the connection lacks keeps its
+    // placeholder. The copy in the file is not read, since a crafted one could name another server's password.
+    private static func hostIdentifier(driver: String, parameters: Parameters) -> String {
+        func part(_ key: String) -> String {
+            parameters.written(key) ?? "%\(key)%"
+        }
+        guard driver != "native_socket" else { return "Mysql@local:\(part("socket"))" }
+        // A port that is no number dials the default one, and could spell a socket's name after the host `local`.
+        let isDialed = parameters.text("port").utf8.allSatisfy { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
+        let port = isDialed ? part("port") : String(MySQLWorkbenchConnection.defaultPort)
+        let server = "Mysql@\(part("hostName")):\(port)"
+        return driver == "native_sshtun" ? "\(server)@\(part("sshHost"))" : server
+    }
+
     // Workbench has one MySQL driver and saves the version text of the server it last reached, which MariaDB signs.
     // A sign-in or driver TablePro lacks keeps its own name, so the review says why the row is unchecked.
     private static func type(of driver: String, isWorkbenchDriver: Bool, parameters: Parameters) -> String {
@@ -98,9 +104,9 @@ enum MySQLWorkbenchConnectionsFile {
         case "native", "native_socket", "native_sshtun":
             return parameters.text("serverVersion").lowercased().contains("mariadb") ? "MariaDB" : "MySQL"
         case "ldap_user_password", "ldap_sasl_kerberos":
-            return "MySQL LDAP"
+            return MySQLWorkbenchConnection.ldapType
         case "ldap_kerberos":
-            return "MySQL Kerberos"
+            return MySQLWorkbenchConnection.kerberosType
         default:
             return driverPrefix + driver
         }
@@ -143,8 +149,12 @@ enum MySQLWorkbenchConnectionsFile {
         let element: XMLElement?
 
         // A number is typed int or string depending on which form saved it, so every value is read as text.
+        func written(_ key: String) -> String? {
+            element.flatMap { keyed($0, key) }.map { $0.stringValue ?? "" }
+        }
+
         func text(_ key: String) -> String {
-            element.flatMap { keyed($0, key) }?.stringValue ?? ""
+            written(key) ?? ""
         }
 
         func filled(_ key: String) -> String? {

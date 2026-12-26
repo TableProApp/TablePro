@@ -90,6 +90,7 @@ pub(super) fn map(
             .ssh
             .as_ref()
             .map(|ssh| map_ssh(ssh, credentials, dirs, &mut notes));
+        notes.extend(ssh_config_file_note(settings));
         (
             settings.host.trim().to_owned(),
             port,
@@ -113,15 +114,10 @@ pub(super) fn map(
     if settings.additional_fields.contains_key(crate::TLS_SETTINGS_UNREAD) {
         notes.push(RowNote::TlsSettingsNotRead);
     }
-    let kept: Vec<&str> = [
-        (seed_list, MONGO_USE_SRV),
-        (auth_database.is_some(), MONGO_AUTH_SOURCE),
-        (true, crate::TLS_SETTINGS_UNREAD),
-        (true, crate::record::TLS_FROM_DRIVER_DEFAULT),
-    ]
-    .into_iter()
-    .filter_map(|(kept, key)| kept.then_some(key))
-    .collect();
+    let kept: Vec<&str> = [(seed_list, MONGO_USE_SRV), (auth_database.is_some(), MONGO_AUTH_SOURCE)]
+        .into_iter()
+        .filter_map(|(kept, key)| kept.then_some(key))
+        .collect();
     let dropped = dropped_fields(settings, &kept);
     if !dropped.is_empty() {
         notes.push(RowNote::FieldsNotKept { fields: dropped });
@@ -177,6 +173,18 @@ fn file_path(settings: &ForeignConnection) -> &str {
         .unwrap_or(&settings.database)
 }
 
+// Each has a note of its own.
+const NOTED_FIELDS: [&str; 3] = [
+    crate::TLS_SETTINGS_UNREAD,
+    crate::record::TLS_FROM_DRIVER_DEFAULT,
+    crate::record::SSH_CONFIG_FILE,
+];
+
+fn ssh_config_file_note(settings: &ForeignConnection) -> Option<RowNote> {
+    let path = settings.additional_fields.get(crate::record::SSH_CONFIG_FILE)?.clone();
+    Some(RowNote::SshConfigFileNotKept { path })
+}
+
 fn dropped_fields(settings: &ForeignConnection, kept: &[&str]) -> Vec<String> {
     let path_field = match engine::local_file_path_field(&settings.engine) {
         Some(LocalFilePathField::AdditionalField(key)) => Some(key),
@@ -186,7 +194,7 @@ fn dropped_fields(settings: &ForeignConnection, kept: &[&str]) -> Vec<String> {
         .additional_fields
         .keys()
         .filter(|key| key.as_str() != PROMPT_FOR_PASSWORD && Some(key.as_str()) != path_field)
-        .filter(|key| !kept.contains(&key.as_str()))
+        .filter(|key| !kept.contains(&key.as_str()) && !NOTED_FIELDS.contains(&key.as_str()))
         .cloned()
         .collect()
 }

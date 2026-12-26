@@ -102,6 +102,7 @@ struct Widgets {
     failed_status: adw::StatusPage,
     failed_continue: gtk::Button,
     review: adw::NavigationPage,
+    missing_banner: adw::Banner,
     passwords_banner: adw::Banner,
     connections_group: adw::PreferencesGroup,
     queries_group: adw::PreferencesGroup,
@@ -215,6 +216,7 @@ fn sources_page() -> SourcesPage {
 
 struct ReviewPage {
     page: adw::NavigationPage,
+    missing_banner: adw::Banner,
     passwords_banner: adw::Banner,
     connections_group: adw::PreferencesGroup,
     queries_group: adw::PreferencesGroup,
@@ -223,6 +225,7 @@ struct ReviewPage {
 }
 
 fn review_page() -> ReviewPage {
+    let missing_banner = adw::Banner::new("");
     let passwords_banner = adw::Banner::new("");
     let connections_group = adw::PreferencesGroup::builder().title(gettext("Connections")).build();
     let queries_group = adw::PreferencesGroup::builder()
@@ -240,6 +243,7 @@ fn review_page() -> ReviewPage {
     actions.pack_end(&import_button);
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
+    toolbar.add_top_bar(&missing_banner);
     toolbar.add_top_bar(&passwords_banner);
     toolbar.set_content(Some(&review_list));
     toolbar.add_bottom_bar(&actions);
@@ -250,6 +254,7 @@ fn review_page() -> ReviewPage {
         .build();
     ReviewPage {
         page,
+        missing_banner,
         passwords_banner,
         connections_group,
         queries_group,
@@ -302,6 +307,7 @@ impl Widgets {
             failed_status,
             failed_continue,
             review: review.page,
+            missing_banner: review.missing_banner,
             passwords_banner: review.passwords_banner,
             connections_group: review.connections_group,
             queries_group: review.queries_group,
@@ -734,6 +740,8 @@ impl ImportPages {
         widgets
             .review
             .set_title(&gettext_f("Import from {app}", &[("app", app.display_name())]));
+        widgets.missing_banner.set_title(&wording::missing_banner(app));
+        widgets.missing_banner.set_revealed(review.connections_missing());
         match wording::password_banner(app, review.passwords()) {
             Some(text) => {
                 widgets.passwords_banner.set_title(&text);

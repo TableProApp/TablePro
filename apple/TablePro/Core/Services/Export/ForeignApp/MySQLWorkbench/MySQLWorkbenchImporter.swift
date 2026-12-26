@@ -13,6 +13,12 @@ struct MySQLWorkbenchImporter: ForeignAppImporter {
     private static let logger = Logger(subsystem: "com.TablePro", category: "MySQLWorkbenchImporter")
     private static let classicBundleIdentifier = "com.oracle.workbench.MySQLWorkbench"
 
+    private struct Saved {
+        let classic: [MySQLWorkbenchConnection]
+        let shell: [MySQLWorkbenchConnection]
+        let isStoreUnread: Bool
+    }
+
     let id = "mysqlworkbench"
     let displayName = "MySQL Workbench"
     let symbolName = "wrench.and.screwdriver"
@@ -50,7 +56,7 @@ struct MySQLWorkbenchImporter: ForeignAppImporter {
     }
 
     func inventory() throws -> ForeignAppInventory {
-        let saved: (classic: [MySQLWorkbenchConnection], shell: [MySQLWorkbenchConnection])
+        let saved: Saved
         do {
             saved = try readConnections()
         } catch ForeignAppImportError.parseError, ForeignAppImportError.unsupportedFormat {
@@ -83,31 +89,34 @@ struct MySQLWorkbenchImporter: ForeignAppImporter {
             appName: displayName,
             connections: records,
             savedQueries: [],
-            credentialsAborted: credentialsAborted || leavesPasswords
+            credentialsAborted: credentialsAborted || leavesPasswords,
+            connectionsMissing: saved.isStoreUnread
         )
     }
 
     // MARK: - Private
 
     // One store that cannot be read is an error only when the other brings nothing.
-    private func readConnections() throws -> (classic: [MySQLWorkbenchConnection], shell: [MySQLWorkbenchConnection]) {
+    private func readConnections() throws -> Saved {
         let classicRead = Result { try readClassicConnections() }
         let shellRead = Result { try readShellConnections() }
         try Task.checkCancellation()
+        var isStoreUnread = false
         for (read, other) in [(classicRead, shellRead), (shellRead, classicRead)] {
             guard case .failure(let error) = read else { continue }
             guard let readable = try? other.get(), !readable.isEmpty else { throw error }
+            isStoreUnread = true
             Self.logger.warning("One MySQL Workbench store could not be read: \(error.publicLogShape, privacy: .public)")
         }
 
         var classic = (try? classicRead.get()) ?? []
-        // The 8.0 copy is kept, since only it has readable passwords, with the stricter TLS of the two.
+        // The 8.0 copy is kept, since only it has readable passwords.
         let shell = ((try? shellRead.get()) ?? []).filter { copy in
             guard let index = classic.firstIndex(where: { $0.isSameConnection(as: copy) }) else { return true }
-            classic[index].keepStricterTLS(of: copy)
+            classic[index].takeChanges(of: copy)
             return false
         }
-        return (classic, shell)
+        return Saved(classic: classic, shell: shell, isStoreUnread: isStoreUnread)
     }
 
     private func readClassicConnections() throws -> [MySQLWorkbenchConnection] {

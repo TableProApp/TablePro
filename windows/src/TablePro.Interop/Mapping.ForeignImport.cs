@@ -143,6 +143,7 @@ internal static partial class Mapping
         Native.RowNoteInfo.JumpHostKeyNotKept dropped =>
             new ForeignRowNote.JumpHostKeyNotKept(dropped.Host, dropped.Path),
         Native.RowNoteInfo.FieldsNotKept dropped => new ForeignRowNote.FieldsNotKept([.. dropped.Fields]),
+        Native.RowNoteInfo.SshConfigFileNotKept dropped => new ForeignRowNote.SshConfigFileNotKept(dropped.Path),
         _ => throw new InvalidOperationException("The core reported a note this build does not know."),
     };
 

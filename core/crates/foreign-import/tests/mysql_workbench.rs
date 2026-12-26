@@ -191,6 +191,30 @@ fn a_socket_becomes_the_host_and_a_windows_pipe_is_named_as_unsupported() {
 }
 
 #[test]
+fn a_socket_with_no_path_is_the_default_one_in_either_version() {
+    let host = |home: Home| {
+        settings(&home.collect(&CONNECTIONS_ONLY), "Default socket")
+            .host
+            .clone()
+    };
+    let classic = host(Home::linux().with_classic(CONNECTIONS));
+    assert!(classic.starts_with('/'), "{classic}");
+    assert_eq!(host(Home::linux().with_shell(SHELL_STORE)), classic);
+}
+
+#[test]
+fn a_windows_pipe_both_versions_have_is_listed_once_as_unsupported() {
+    let collected = Home::new(ForeignPlatform::Windows, Arc::new(PlainHost))
+        .with_classic(CONNECTIONS)
+        .with_shell(SHELL_STORE)
+        .collect(&CONNECTIONS_ONLY);
+    for name in ["Default socket", "Local socket"] {
+        assert_eq!(names(&collected).iter().filter(|other| **other == name).count(), 1);
+        assert_eq!(settings(&collected, name).engine, "MySQL named pipe");
+    }
+}
+
+#[test]
 fn a_tunnel_signs_in_with_its_key_file_or_else_a_password() {
     let collected = Home::linux().with_classic(CONNECTIONS).collect(&CONNECTIONS_ONLY);
 
@@ -225,6 +249,35 @@ fn sign_ins_no_driver_has_and_an_unknown_tls_mode_are_named() {
     let newer = settings(&collected, "Newer TLS mode");
     assert_eq!(newer.ssl, None);
     assert!(newer.additional_fields.contains_key(TLS_SETTINGS_UNREAD));
+}
+
+#[test]
+fn a_sign_in_workbench_26_saved_is_named_and_a_password_is_not() {
+    let collected = Home::linux().with_shell(SHELL_STORE).collect(&CONNECTIONS_ONLY);
+
+    assert_eq!(settings(&collected, "LDAP in 26").engine, "MySQL LDAP");
+    assert_eq!(settings(&collected, "Kerberos in 26").engine, "MySQL Kerberos");
+    assert_eq!(settings(&collected, "Staging").engine, "MySQL");
+}
+
+#[test]
+fn a_sign_in_changed_in_workbench_26_is_listed_beside_the_older_copy() {
+    let changed = SHELL_STORE.replacen(
+        "'{}'",
+        "'{\"authenticationHints\":{\"factors\":[\"authentication_ldap_sasl\"]}}'",
+        1,
+    );
+    let collected = Home::linux()
+        .with_classic(CONNECTIONS)
+        .with_shell(&changed)
+        .collect(&CONNECTIONS_ONLY);
+    let engines: Vec<&str> = collected
+        .connections
+        .iter()
+        .filter(|connection| connection.settings.name == "Orders")
+        .map(|connection| connection.settings.engine.as_str())
+        .collect();
+    assert_eq!(engines, ["MySQL", "MySQL LDAP"]);
 }
 
 #[test]
@@ -266,6 +319,17 @@ fn a_document_type_or_a_foreign_document_is_refused() {
 }
 
 #[test]
+fn a_file_nested_past_the_stack_is_refused() {
+    let depth = 200_000;
+    let nested = format!("<data>{}{}</data>", "<value>".repeat(depth), "</value>".repeat(depth));
+    let home = Home::linux().with_classic(&nested);
+    assert!(matches!(
+        home.try_collect(&CONNECTIONS_ONLY),
+        Err(ForeignImportError::Parse { .. })
+    ));
+}
+
+#[test]
 fn no_file_is_not_found_and_counts_as_empty() {
     let home = Home::linux();
     assert!(!home.importer.is_available_blocking());
@@ -297,7 +361,11 @@ fn a_connection_only_workbench_26_has_imports_with_its_folder_and_no_password() 
             "X",
             "HeatWave",
             "Notes",
+            "LDAP in 26",
+            "Kerberos in 26",
             "Warehouse",
+            "Default socket",
+            "Local socket",
             "Orders",
             "Staging",
             "Staging tunnel"
@@ -337,7 +405,7 @@ fn a_connection_both_versions_have_imports_once_with_the_stricter_tls() {
     let home = Home::linux().with_classic(CONNECTIONS).with_shell(SHELL_STORE);
     let collected = home.collect(&CONNECTIONS_ONLY);
 
-    for name in ["Orders", "Warehouse"] {
+    for name in ["Orders", "Warehouse", "Default socket", "Local socket"] {
         assert_eq!(
             names(&collected).iter().filter(|other| **other == name).count(),
             1,
@@ -345,23 +413,27 @@ fn a_connection_both_versions_have_imports_once_with_the_stricter_tls() {
         );
     }
     assert_eq!(named(&collected, "Orders").group_path, ["Shop"]);
+    assert_eq!(settings(&collected, "Orders").database, "orders_2026");
+    assert!(!collected.connections_missing);
     let warehouse = settings(&collected, "Warehouse");
     assert_eq!(warehouse.engine, "MariaDB");
     assert_eq!(ssl_mode(warehouse), Some(ForeignSslMode::Required));
-    assert_eq!(collected.connections.len(), 14);
+    assert_eq!(collected.connections.len(), 18);
     let inventory = home.importer.inventory_blocking().expect("a count");
-    assert_eq!(inventory.connections, 14);
+    assert_eq!(inventory.connections, 18);
 }
 
 #[test]
-fn a_store_that_cannot_be_read_does_not_hide_the_other() {
-    let home = Home::linux().with_classic("<data").with_shell(SHELL_STORE);
-    assert_eq!(home.collect(&CONNECTIONS_ONLY).connections.len(), 8);
-
-    let home = Home::linux()
-        .with_classic(CONNECTIONS)
-        .with_shell("CREATE TABLE other (x);");
-    assert_eq!(home.collect(&CONNECTIONS_ONLY).connections.len(), 8);
+fn a_store_that_cannot_be_read_does_not_hide_the_other_and_is_reported() {
+    let damaged = "CREATE TABLE other (x);";
+    for (home, count) in [
+        (Home::linux().with_classic("<data").with_shell(SHELL_STORE), 12),
+        (Home::linux().with_classic(CONNECTIONS).with_shell(damaged), 10),
+    ] {
+        let collected = home.collect(&CONNECTIONS_ONLY);
+        assert_eq!(collected.connections.len(), count);
+        assert!(collected.connections_missing);
+    }
 
     let home = Home::linux().with_shell("CREATE TABLE other (x);");
     assert!(matches!(
@@ -457,6 +529,7 @@ fn macos_reads_the_items_workbench_files_under_the_server_and_the_tunnel() {
         passwords(&collected, "Newer TLS mode"),
         [Some("found-by-template"), None, None]
     );
+    assert_eq!(passwords(&collected, "Borrowed identifier"), [None, None, None]);
 }
 
 #[test]
@@ -468,7 +541,7 @@ fn a_refused_keychain_prompt_stops_the_rest() {
     let collected = home.collect(&WITH_PASSWORDS);
 
     assert_eq!(collected.passwords, PasswordOutcome::Stopped);
-    assert_eq!(collected.connections.len(), 8);
+    assert_eq!(collected.connections.len(), 10);
     assert_eq!(keychain.asked.lock().expect("a lock").len(), 2);
 }
 

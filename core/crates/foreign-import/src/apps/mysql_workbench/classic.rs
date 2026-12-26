@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use roxmltree::{Document, Node};
 
-use super::{DEFAULT_HOST, DEFAULT_PORT, PIPE_ENGINE, locations};
+use super::{DEFAULT_HOST, DEFAULT_PORT, Endpoint, KERBEROS_ENGINE, LDAP_ENGINE, PIPE_ENGINE, locations};
 use crate::apps::jetbrains::xml::text;
 use crate::apps::resolve_key_path;
 use crate::{
@@ -14,14 +14,11 @@ const CONNECTION_STRUCT: &str = "db.mgmt.Connection";
 const DRIVER_PREFIX: &str = "com.mysql.rdbms.mysql.driver.";
 const DEFAULT_SSH_PORT: u16 = 22;
 
-// Sign-ins TablePro has no way to make, named so the review says which one keeps the connection out.
-const LDAP_ENGINE: &str = "MySQL LDAP";
-const KERBEROS_ENGINE: &str = "MySQL Kerberos";
-
 // One connection Workbench 8.0 saved, with the names its passwords are filed under.
 pub(super) struct ClassicConnection {
     pub(super) id: Option<String>,
     pub(super) settings: ForeignConnection,
+    pub(super) endpoint: Endpoint,
     pub(super) group: Option<String>,
     pub(super) password: SecretName,
     pub(super) ssh_password: Option<SecretName>,
@@ -57,12 +54,6 @@ impl<'a> Driver<'a> {
     }
 }
 
-// The default options refuse a document type, so no entity of any kind is expanded.
-pub(super) fn parse(text: &str) -> Result<Document<'_>, ForeignImportError> {
-    Document::parse(text.strip_prefix('\u{FEFF}').unwrap_or(text))
-        .map_err(|error| ForeignImportError::parse(error.to_string()))
-}
-
 pub(super) fn connection_elements<'a, 'input>(
     document: &'a Document<'input>,
 ) -> Result<Vec<Node<'a, 'input>>, ForeignImportError> {
@@ -87,11 +78,12 @@ struct Parameters<'a, 'input>(Option<Node<'a, 'input>>);
 
 impl Parameters<'_, '_> {
     // A number is typed int or string depending on which form saved it, so every value is read as text.
+    fn written(&self, key: &str) -> Option<String> {
+        self.0.and_then(|parameters| keyed(parameters, key)).map(text)
+    }
+
     fn text(&self, key: &str) -> String {
-        self.0
-            .and_then(|parameters| keyed(parameters, key))
-            .map(text)
-            .unwrap_or_default()
+        self.written(key).unwrap_or_default()
     }
 
     fn filled(&self, key: &str) -> Option<String> {
@@ -109,10 +101,8 @@ pub(super) fn connection(element: Node<'_, '_>, dirs: &ForeignAppDirs) -> Classi
     let driver = Driver::named(driver_id.trim());
     let (group, name) = split_group(&keyed(element, "name").map(text).unwrap_or_default());
 
-    let server = parameters.filled("hostName").unwrap_or_else(|| DEFAULT_HOST.to_owned());
     let port = parameters.text("port").trim().parse().unwrap_or(DEFAULT_PORT);
     let username = parameters.text("userName");
-    let socket = parameters.filled("socket");
     let ssh_host = parameters.text("sshHost");
 
     let engine = match driver {
@@ -125,21 +115,13 @@ pub(super) fn connection(element: Node<'_, '_>, dirs: &ForeignAppDirs) -> Classi
         Driver::Other(id) => id.to_owned(),
     };
     let host = match (driver, locations::default_socket(dirs.platform)) {
-        (Driver::Socket, Some(default)) => socket_host(socket.as_deref().unwrap_or(default), dirs),
-        _ => server.clone(),
+        (Driver::Socket, Some(default)) => socket_host(parameters.filled("socket").as_deref().unwrap_or(default), dirs),
+        _ => parameters.filled("hostName").unwrap_or_else(|| DEFAULT_HOST.to_owned()),
     };
 
     let mut additional_fields = BTreeMap::new();
     let ssl = ssl(&parameters, &mut additional_fields);
     let ssh = (driver == Driver::SshTunnel).then(|| ssh(&parameters, &ssh_host));
-    let identifier = keyed(element, "hostIdentifier")
-        .map(text)
-        .filter(|identifier| !identifier.is_empty())
-        .unwrap_or_else(|| match driver {
-            Driver::Socket => format!("Mysql@local:{}", socket.unwrap_or_default()),
-            Driver::SshTunnel => format!("Mysql@{server}:{port}@{ssh_host}"),
-            _ => format!("Mysql@{server}:{port}"),
-        });
     let secret = |service: String, account: &str| SecretName {
         service,
         account: account.to_owned(),
@@ -148,7 +130,7 @@ pub(super) fn connection(element: Node<'_, '_>, dirs: &ForeignAppDirs) -> Classi
     ClassicConnection {
         id: element.attribute("id").map(str::to_owned),
         group,
-        password: secret(identifier, &username),
+        password: secret(host_identifier(driver, &parameters), &username),
         ssh_password: ssh
             .as_ref()
             .filter(|ssh| ssh.auth == ForeignSshAuth::Password)
@@ -163,6 +145,11 @@ pub(super) fn connection(element: Node<'_, '_>, dirs: &ForeignAppDirs) -> Classi
                 let path = dirs.expand_home(&parameters.filled("sshKeyFile").unwrap_or_default());
                 secret(format!("ssh_keyfile@{}", path.display()), &ssh.username)
             }),
+        endpoint: Endpoint::new(
+            &parameters.text("hostName"),
+            &parameters.text("port"),
+            &parameters.text("socket"),
+        ),
         settings: ForeignConnection {
             name,
             host,
@@ -175,6 +162,25 @@ pub(super) fn connection(element: Node<'_, '_>, dirs: &ForeignAppDirs) -> Classi
             color: None,
             additional_fields,
         },
+    }
+}
+
+// The name Workbench files a password under: its driver's template, where a parameter the connection lacks keeps its
+// placeholder. The copy in the file is not read, since a crafted one could name another server's password.
+fn host_identifier(driver: Driver<'_>, parameters: &Parameters<'_, '_>) -> String {
+    let part = |key: &str| parameters.written(key).unwrap_or_else(|| format!("%{key}%"));
+    // A port that is no number dials the default one, and could spell a socket's name after the host `local`.
+    let is_dialed = parameters.text("port").bytes().all(|byte| byte.is_ascii_digit());
+    let port = if is_dialed {
+        part("port")
+    } else {
+        DEFAULT_PORT.to_string()
+    };
+    let server = || format!("Mysql@{}:{port}", part("hostName"));
+    match driver {
+        Driver::Socket => format!("Mysql@local:{}", part("socket")),
+        Driver::SshTunnel => format!("{}@{}", server(), part("sshHost")),
+        _ => server(),
     }
 }
 

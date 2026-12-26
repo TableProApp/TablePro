@@ -277,7 +277,7 @@ struct DataGripImporter: ForeignAppImporter {
     private func recentProjectPaths(configDir: URL) -> [String] {
         let url = configDir.appendingPathComponent("options/recentProjects.xml")
         guard let data = try? ForeignAppFile.read(url),
-              let document = try? XMLDocument(data: data, options: [.nodeLoadExternalEntitiesNever]),
+              let document = try? ForeignAppXML.document(data),
               let nodes = try? document.nodes(forXPath: "//entry/@key") else { return [] }
 
         return nodes.compactMap { node in

@@ -403245,6 +403245,9 @@
         }
       }
     },
+    "Some %@ connections could not be read, so they are not listed." : {
+
+    },
     "Some bulk operations failed." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
