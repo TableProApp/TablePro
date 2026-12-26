@@ -1544,8 +1544,9 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             logger.warning("Result set truncated at \(outcome.keptRows) rows")
             rows.removeLast(rows.count - outcome.keptRows)
         }
+        let endsAtCap = stoppedEarly && mysqlMayStopAtRowCap(query, flavor: sessionFlavor)
         if stoppedEarly {
-            if !sessionFlavor.dropsIdleSessionOnKillQuery {
+            if endsAtCap, !sessionFlavor.dropsIdleSessionOnKillQuery {
                 killStatementOnServer(on: mysql, generation: generation)
             }
             while mysql_fetch_row(resultPtr) != nil {}
@@ -1560,7 +1561,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         let fetchErrno = mysql_errno(mysql)
         if fetchErrno != 0 {
             let error = noting(getError(), generation: generation)
-            if !isExpectedInterruption(errno: fetchErrno, message: error.message, wasTruncated: stoppedEarly) {
+            if !isExpectedInterruption(errno: fetchErrno, message: error.message, wasTruncated: endsAtCap) {
                 mysql_free_result(resultPtr)
                 throw error
             }
@@ -1571,9 +1572,9 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         do {
             resultSetsNotShown = try consumeTrailingResults(on: mysql, generation: generation)
         } catch let error as MariaDBPluginError where isExpectedInterruption(
-            errno: error.code, message: error.message, wasTruncated: stoppedEarly
+            errno: error.code, message: error.message, wasTruncated: endsAtCap
         ) {
-            // The row cap's own kill stopped the routine after its first result set, the truncation already reported.
+            // The row cap's own kill, the truncation already reported.
         }
 
         if sessionFlavor.isDatabend, let affected = DatabendResultShape.affectedRowCount(columns: columns.names, rows: rows) {
@@ -1717,8 +1718,9 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         if truncated {
             logger.warning("Result set truncated at \(outcome.keptRows) rows")
         }
+        let endsAtCap = stoppedEarly && mysqlMayStopAtRowCap(query, flavor: sessionFlavor)
         if stoppedEarly {
-            if !sessionFlavor.dropsIdleSessionOnKillQuery {
+            if endsAtCap, !sessionFlavor.dropsIdleSessionOnKillQuery {
                 killStatementOnServer(on: mysql, generation: generation)
             }
             while mysql_fetch_row(resultPtr) != nil {}
@@ -1733,7 +1735,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         let fetchErrno = mysql_errno(mysql)
         if fetchErrno != 0 {
             let error = noting(getError(), generation: generation)
-            if !isExpectedInterruption(errno: fetchErrno, message: error.message, wasTruncated: stoppedEarly) {
+            if !isExpectedInterruption(errno: fetchErrno, message: error.message, wasTruncated: endsAtCap) {
                 mysql_free_result(resultPtr)
                 throw error
             }
@@ -1744,9 +1746,9 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         do {
             resultSetsNotShown = try consumeTrailingResults(on: mysql, generation: generation)
         } catch let error as MariaDBPluginError where isExpectedInterruption(
-            errno: error.code, message: error.message, wasTruncated: stoppedEarly
+            errno: error.code, message: error.message, wasTruncated: endsAtCap
         ) {
-            // The row cap's own kill stopped the routine after its first result set, the truncation already reported.
+            // The row cap's own kill, the truncation already reported.
         }
 
         return MariaDBSinkedQueryResult(

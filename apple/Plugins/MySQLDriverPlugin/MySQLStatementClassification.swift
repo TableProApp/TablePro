@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProMySQLCore
 import TableProSQLGrammar
 import TableProSQLVocabulary
 
@@ -113,8 +114,7 @@ internal func mysqlStatementIsSafeToReplay(
     flavor: MySQLServerFlavor = .mysql
 ) -> Bool {
     guard mysqlStatementIsReadOnly(query) else { return false }
-    let engine = flavor.databaseTypeId
-    let readings = SQLLexicalReadings.resolve(databaseTypeId: engine, declared: nil, session: nil)
+    let readings = SQLLexicalReadings.resolve(databaseTypeId: flavor.databaseTypeId, declared: nil, session: nil)
     guard let lexings = readings.lexings(of: query) else { return false }
     let statements = lexings.lazy.flatMap { lexing in
         SQLStatementClassifier.statements(of: lexing.text, grammar: lexing.grammar)
@@ -123,13 +123,7 @@ internal func mysqlStatementIsSafeToReplay(
     guard statements.allSatisfy({ mysqlReadsWithoutMarker($0, flavor: flavor) }) else { return false }
     guard outcome == .unknown else { return true }
 
-    let functionsCanWrite = SQLReadOnlyFunctionCalls.queryFunctionsCanWrite.contains(engine)
-    func callsUnlistedFunction(_ sql: String) -> Bool {
-        functionsCanWrite && SQLReadOnlyFunctionCalls.callsUnlistedFunction(
-            sql, databaseTypeId: engine, readings: readings, typeNames: SQLEngineVocabulary.mySQL.dataTypes
-        )
-    }
-    guard !callsUnlistedFunction(query) else { return false }
+    guard !mysqlCallsUnlistedFunction(query, flavor: flavor) else { return false }
     return statements.allSatisfy { statement in
         switch SQLExplainStatement.read(statement.text, grammar: statement.grammar)?.reading {
         case .describesObject, nil:
@@ -140,8 +134,30 @@ internal func mysqlStatementIsSafeToReplay(
         case .explains(let start, let runs):
             let explained = (statement.text as NSString).substring(from: start)
             let isRead = mysqlStatementIsReadOnly(mysqlCodeAndNames(of: explained, grammar: statement.grammar))
-            return (isRead || !runs) && !callsUnlistedFunction(explained)
+            return (isRead || !runs) && !mysqlCallsUnlistedFunction(explained, flavor: flavor)
         }
+    }
+}
+
+private func mysqlCallsUnlistedFunction(_ sql: String, flavor: MySQLServerFlavor) -> Bool {
+    let engine = flavor.databaseTypeId
+    return SQLReadOnlyFunctionCalls.queryFunctionsCanWrite.contains(engine) && SQLReadOnlyFunctionCalls.callsUnlistedFunction(
+        sql,
+        databaseTypeId: engine,
+        readings: SQLLexicalReadings.resolve(databaseTypeId: engine, declared: nil, session: nil),
+        typeNames: SQLEngineVocabulary.mySQL.dataTypes
+    )
+}
+
+// Whether the server may be told to stop a statement whose rows passed the cap. A kill also ends what the statement has
+// left to do: the rest of a `CALL`, or a write that answers with `RETURNING`. Those rows are read and dropped instead.
+internal func mysqlMayStopAtRowCap(_ query: String, flavor: MySQLServerFlavor) -> Bool {
+    let opened = String(query.drop { $0 == "(" || $0.isWhitespace })
+    switch mysqlLeadingKeyword(opened) {
+    case "SELECT", "WITH", "TABLE", "VALUES", "SHOW", "DESCRIBE", "DESC", "EXPLAIN":
+        return !mysqlCallsUnlistedFunction(query, flavor: flavor)
+    default:
+        return false
     }
 }
 

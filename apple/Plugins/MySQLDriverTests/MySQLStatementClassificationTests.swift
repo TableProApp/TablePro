@@ -46,6 +46,31 @@ struct MySQLStatementClassificationTests {
     }
 }
 
+struct MySQLStopAtRowCapTests {
+    @Test("A read whose rows pass the cap may be stopped on the server", arguments: [
+        "SELECT * FROM orders LIMIT 100000",
+        "-- all of them\nSELECT COUNT(*), region FROM orders GROUP BY region",
+        "(SELECT id FROM a) UNION ALL (SELECT id FROM b)",
+        "WITH recent AS (SELECT * FROM orders) SELECT * FROM recent",
+        "SHOW TABLES",
+    ])
+    func readsMayStop(_ statement: String) {
+        #expect(mysqlMayStopAtRowCap(statement, flavor: .mysql))
+    }
+
+    @Test("A statement with work left after its rows runs to its end", arguments: [
+        "CALL monthly_report()",
+        "/* nightly */ call shop.monthly_report()",
+        "DELETE FROM orders WHERE paid RETURNING id",
+        "INSERT INTO archive SELECT * FROM orders RETURNING id",
+        "EXECUTE statement_from_text",
+        "SELECT archive_order(id) FROM orders LIMIT 100000",
+    ])
+    func writesRunToTheEnd(_ statement: String) {
+        #expect(!mysqlMayStopAtRowCap(statement, flavor: .mariadb))
+    }
+}
+
 struct MySQLOpenSessionFailureTests {
     @Test("A socket lost under TLS is the loss it is without TLS")
     func tlsLoss() {
