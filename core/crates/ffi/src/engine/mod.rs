@@ -6,6 +6,7 @@
 mod browse;
 mod catalog;
 mod connect;
+mod principals;
 mod rows;
 mod run;
 mod session;
@@ -15,6 +16,11 @@ mod value;
 
 pub use browse::{EngineBrowse, EngineColumnKind, EngineFilterOp, EngineFilterRule, EngineScript, EngineSort};
 pub use connect::{EngineOptions, connect_engine};
+pub use principals::{
+    EngineGrant, EngineGrantsOf, EnginePrincipal, EnginePrincipalChange, EnginePrincipalPlan, EnginePrincipalRef,
+    EnginePrincipalRefusal, EnginePrincipalStatement, EnginePrivilege, EnginePrivilegeCatalog, EnginePrivilegeCategory,
+    EnginePrivilegeScope, EngineRoleMembership,
+};
 pub use rows::{EngineCell, EngineCellEdit, EngineColumn, EngineRowChange, EngineRowRefusal, EngineRowWrite};
 pub use session::EngineSession;
 pub use structure::{EngineColumnDefinition, EngineIdentity, EnginePlan, EngineTableChange};

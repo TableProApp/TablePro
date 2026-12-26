@@ -7,6 +7,7 @@
 
 mod catalog;
 mod connect;
+mod principals;
 mod run;
 mod sql;
 mod support;

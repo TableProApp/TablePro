@@ -136,9 +136,11 @@ pub use dump::{
 pub use editor::{QueryEditor, RunSettings};
 pub use engine::{
     EngineBrowse, EngineCell, EngineCellEdit, EngineColumn, EngineColumnDefinition, EngineColumnKind, EngineFilterOp,
-    EngineFilterRule, EngineIdentity, EngineOptions, EngineParameter, EnginePlan, EngineRowChange, EngineRowRefusal,
-    EngineRowWrite, EngineScript, EngineSession, EngineSort, EngineTableChange, EngineValue, EngineValueKind,
-    connect_engine,
+    EngineFilterRule, EngineGrant, EngineGrantsOf, EngineIdentity, EngineOptions, EngineParameter, EnginePlan,
+    EnginePrincipal, EnginePrincipalChange, EnginePrincipalPlan, EnginePrincipalRef, EnginePrincipalRefusal,
+    EnginePrincipalStatement, EnginePrivilege, EnginePrivilegeCatalog, EnginePrivilegeCategory, EnginePrivilegeScope,
+    EngineRoleMembership, EngineRowChange, EngineRowRefusal, EngineRowWrite, EngineScript, EngineSession, EngineSort,
+    EngineTableChange, EngineValue, EngineValueKind, connect_engine,
 };
 pub use error::{
     BoxedErrorInfo, CertificateFileInfo, CoreError, ErrorCategoryTag, ErrorInfo, FileIoErrorTag, HostKeyFailure,
