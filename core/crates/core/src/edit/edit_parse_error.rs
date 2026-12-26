@@ -39,6 +39,8 @@ pub enum EditParseError {
     TimeOutOfRange,
     #[error("enter a date and time as YYYY-MM-DD HH:MM:SS")]
     InvalidTimestamp,
+    #[error("enter a date, time and time zone offset as YYYY-MM-DD HH:MM:SS+00:00")]
+    InvalidOffsetTimestamp,
     #[error("this column needs a time zone offset")]
     OffsetRequired,
     #[error("enter an interval")]
@@ -86,6 +88,7 @@ impl EditParseError {
             Self::InvalidTime => "edit.invalid_time",
             Self::TimeOutOfRange => "edit.time_out_of_range",
             Self::InvalidTimestamp => "edit.invalid_timestamp",
+            Self::InvalidOffsetTimestamp => "edit.invalid_offset_timestamp",
             Self::OffsetRequired => "edit.offset_required",
             Self::InvalidInterval => "edit.invalid_interval",
             Self::InvalidBits => "edit.invalid_bits",

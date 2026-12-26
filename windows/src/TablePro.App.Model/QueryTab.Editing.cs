@@ -101,7 +101,11 @@ public sealed partial class QueryTab : IRowsClipboard, IRowEditHost
     public EditRefusal? StartEdit(int row, int column, out string text) =>
         _rowEditing.StartEdit(row, column, out text);
 
-    public EditRefusal? CommitEdit(int row, int column, string text) => _rowEditing.CommitEdit(row, column, text);
+    public EditRefusal? CommitEdit(int row, int column, string text) =>
+        CommitEdit(row, column, new CellEdit.Text(text));
+
+    // What a type's editor picked.
+    public EditRefusal? CommitEdit(int row, int column, CellEdit edit) => _rowEditing.CommitEdit(row, column, edit);
 
     public bool CanSetValue(int row, int column, CellValueKind kind) => _rowEditing.CanSetValue(row, column, kind);
 

@@ -107,10 +107,10 @@ internal sealed class EditedRows(ITableEditor editor, TableEdits edits, ResultSe
     }
 
     // Read as the save will read it, so a cell the user leaves says why it would not save.
-    public EditRefusal? CommitEdit(int row, int column, string text)
+    public EditRefusal? CommitEdit(int row, int column, CellEdit edit)
     {
-        ArgumentNullException.ThrowIfNull(text);
-        return CellRefusal(edits, row, column) ?? Apply(row, column, new CellEdit.Text(text));
+        ArgumentNullException.ThrowIfNull(edit);
+        return CellRefusal(edits, row, column) ?? Apply(row, column, edit);
     }
 
     // One value pasted into a cell is an edit as if typed there; a NULL is one as Set value puts it.
