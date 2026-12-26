@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
-use crate::{ErrorCategory, LocalSocketProblem, NetworkEndpoint, SshFailure, TimeoutPhase};
+use crate::{ErrorCategory, InstanceProblem, LocalSocketProblem, NetworkEndpoint, SshFailure, TimeoutPhase};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
@@ -22,6 +22,13 @@ pub enum TransportError {
     #[error("could not connect to the socket {}: {problem}", .path.display())]
     LocalSocket { path: PathBuf, problem: LocalSocketProblem },
 
+    #[error("could not find the port of {host}\\{instance}: {problem}")]
+    NamedInstance {
+        host: String,
+        instance: String,
+        problem: InstanceProblem,
+    },
+
     #[error(transparent)]
     Ssh(#[from] SshFailure),
 }
@@ -36,6 +43,7 @@ impl TransportError {
             Self::Unreachable { .. } => "transport.unreachable",
             Self::Timeout { .. } => "transport.timeout",
             Self::LocalSocket { .. } => "transport.local_socket",
+            Self::NamedInstance { .. } => "transport.named_instance",
             Self::Ssh(..) => "transport.ssh",
         }
     }
@@ -47,7 +55,8 @@ impl TransportError {
             Self::NameResolution { .. }
             | Self::Refused { .. }
             | Self::Unreachable { .. }
-            | Self::LocalSocket { .. } => ErrorCategory::Network,
+            | Self::LocalSocket { .. }
+            | Self::NamedInstance { .. } => ErrorCategory::Network,
             Self::Timeout { .. } => ErrorCategory::Timeout,
             Self::Ssh(failure) => failure.category(),
         }

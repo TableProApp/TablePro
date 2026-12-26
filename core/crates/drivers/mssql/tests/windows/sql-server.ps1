@@ -1,10 +1,12 @@
 # SQL Server 2022 Express CU1 for tests/integration/windows_server.rs and windows/ci/live-servers.ps1. -Install: TCP 1433,
 # Windows logins, the current account as sysadmin, a self-signed certificate written as PEM to
 # TABLEPRO_TEST_MSSQL_WINDOWS_CA and trusted by no Windows store; -SaPassword adds SQL logins, sa with that password.
+# -NamedInstance: a second server, .\TABLEPRO, on a port Windows picks and SQL Server Browser gives. Needs -Install first.
 # -ForceStrict: only TDS 8.0 logins get in.
 param(
     [switch]$Install,
     [string]$SaPassword,
+    [switch]$NamedInstance,
     [switch]$ForceStrict
 )
 
@@ -85,6 +87,27 @@ if ($Install) {
     "-----BEGIN CERTIFICATE-----`n$body`n-----END CERTIFICATE-----`n" | Set-Content -Path $pem -Encoding ascii -NoNewline
     "TABLEPRO_TEST_MSSQL_WINDOWS_CA=$pem" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
     Restart-SqlServer
+}
+
+if ($NamedInstance) {
+    $account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $setup = @(
+        '/Q', '/ACTION=Install', '/FEATURES=SQLEngine', '/INSTANCENAME=TABLEPRO',
+        "/SQLSYSADMINACCOUNTS=$account", '/TCPENABLED=1', '/BROWSERSVCSTARTUPTYPE=Automatic', '/UPDATEENABLED=0',
+        '/IACCEPTSQLSERVERLICENSETERMS', '/SUPPRESSPRIVACYSTATEMENTNOTICE'
+    )
+    $process = Start-Process (Join-Path $env:RUNNER_TEMP 'sqlexpr\setup.exe') -ArgumentList $setup -Wait -PassThru -NoNewWindow
+    if ($process.ExitCode -notin @(0, 3010)) {
+        Get-Content 'C:\Program Files\Microsoft SQL Server\160\Setup Bootstrap\Log\Summary.txt'
+        throw "SQL Server setup exited $($process.ExitCode)"
+    }
+    # Browser reads the instances when it starts.
+    Restart-Service SQLBrowser -Force
+    $deadline = (Get-Date).AddMinutes(1)
+    while (-not (Get-NetUDPEndpoint -LocalPort 1434 -ErrorAction SilentlyContinue)) {
+        if ((Get-Date) -gt $deadline) { throw 'SQL Server Browser is not listening on UDP 1434' }
+        Start-Sleep -Seconds 1
+    }
 }
 
 if ($ForceStrict) {

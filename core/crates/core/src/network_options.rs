@@ -88,6 +88,8 @@ pub enum NetworkOption {
     // A replica set name and more members to seed it from.
     HostList,
     ChannelBinding,
+    // `HOST\NAME`, whose port SQL Server Browser gives.
+    NamedInstance,
     // A host that is an absolute path names the server's socket, as the engine's client names it.
     LocalSocket(LocalSocket),
 }

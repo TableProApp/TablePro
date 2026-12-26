@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProCoreTypes
 import TableProPluginKit
 import TableProRedisCore
 
@@ -161,7 +162,11 @@ struct ConnectionURLParser {
             }
         }
 
-        let httpURL = "http://" + String(trimmed[schemeEnd.upperBound...])
+        var afterScheme = String(trimmed[schemeEnd.upperBound...])
+        if dbType == .mssql {
+            afterScheme = escapingInstanceSeparator(in: afterScheme)
+        }
+        let httpURL = "http://" + afterScheme
         guard let components = URLComponents(string: httpURL) else {
             return .failure(.invalidURL)
         }
@@ -361,8 +366,28 @@ struct ConnectionURLParser {
             guard let host = components.host, !host.isEmpty else {
                 return .failure(.missingHost)
             }
-            return .success((bareHost(host), [:], nil))
+            guard !holdsJDBCProperties(host, type: type) else { return .failure(.invalidURL) }
+            return .success((instanceHost(bareHost(host), port: components.port, type: type), [:], nil))
         }
+    }
+
+    // `HOST\NAME` is how SQL Server names an instance, and URLComponents refuses the bare backslash.
+    private static func escapingInstanceSeparator(in afterScheme: String) -> String {
+        let end = afterScheme.firstIndex { "/?#".contains($0) } ?? afterScheme.endIndex
+        let start = afterScheme[..<end].lastIndex(of: "@") ?? afterScheme.startIndex
+        guard let separator = afterScheme[start..<end].firstIndex(of: "\\") else { return afterScheme }
+        return afterScheme.replacingCharacters(in: separator...separator, with: "%5C")
+    }
+
+    // A written port goes straight to the instance, 1433 too, so its name says nothing more.
+    private static func instanceHost(_ host: String, port: Int?, type: DatabaseType) -> String {
+        guard type == .mssql, port != nil else { return host }
+        return ServerInstanceName(host).host
+    }
+
+    // `;databaseName=...` after a SQL Server's host, which URLComponents reads as part of it.
+    private static func holdsJDBCProperties(_ host: String, type: DatabaseType) -> Bool {
+        type == .mssql && host.contains(";")
     }
 
     // URLComponents keeps an IPv6 literal's brackets, which are URL syntax: a driver dials the bare address,
@@ -597,6 +622,10 @@ struct ConnectionURLParser {
             host = dbHostPort
         }
 
+        if dbType == .mssql {
+            host = instanceHost(host.removingPercentEncoding ?? host, port: port, type: dbType)
+        }
+        guard !holdsJDBCProperties(host, type: dbType) else { return .failure(.invalidURL) }
         if host.isEmpty {
             host = "127.0.0.1"
         }

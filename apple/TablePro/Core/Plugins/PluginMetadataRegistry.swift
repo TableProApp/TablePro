@@ -198,6 +198,9 @@ struct PluginMetadataSnapshot: Sendable {
         // server rewrites the clause into another shape, or where the driver fills `allowedValues` itself.
         var readsCheckListsFromDDL: Bool = true
 
+        // Whether the host may be `HOST\NAME`, whose port the driver looks up with SQL Server Browser.
+        var hostNamesInstance: Bool = false
+
         var readOnlyEnforcement: ReadOnlyEnforcement = .loginPrivileges
 
         // The driver is what refuses a destructive or server-code effect for an external caller, because the host
@@ -910,6 +913,7 @@ final class PluginMetadataRegistry: @unchecked Sendable {
                 supportsRoleLogin: existingSnapshot?.capabilities.supportsRoleLogin ?? true,
                 largeValueFunctions: existingSnapshot?.capabilities.largeValueFunctions,
                 readsCheckListsFromDDL: existingSnapshot?.capabilities.readsCheckListsFromDDL ?? true,
+                hostNamesInstance: existingSnapshot?.capabilities.hostNamesInstance ?? false,
                 readOnlyEnforcement: existingSnapshot?.capabilities.readOnlyEnforcement ?? .loginPrivileges,
                 statementPolicyInDriver: existingSnapshot?.capabilities.statementPolicyInDriver ?? false,
                 dataCommands: existingSnapshot?.capabilities.dataCommands

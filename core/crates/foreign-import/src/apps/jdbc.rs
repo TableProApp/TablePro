@@ -270,10 +270,37 @@ fn parse_sql_server(body: &str) -> Option<Endpoint> {
     let (before_properties, properties) = split_once(remainder, ';');
     let properties = semicolon_properties(properties.unwrap_or_default());
     let (authority, database) = split_once(before_properties, '/');
-    // `host\instance:port` names its port after the instance, which the macOS port dropped with it.
-    let (host, port) = match authority.split_once('\\') {
-        Some((host, instance)) => (host, instance.rsplit_once(':').and_then(|(_, port)| port.parse().ok())),
-        None => parse_host_port(authority),
+    // `host\instance:port` names its port after the instance.
+    let (host, named, port) = match authority.split_once('\\') {
+        Some((host, rest)) => {
+            let (instance, port) = split_once(rest, ':');
+            (host, instance, port.and_then(|port| port.parse().ok()))
+        }
+        None => {
+            let (host, port) = parse_host_port(authority);
+            (host, "", port)
+        }
+    };
+    // Read over the authority's, as the connection URL reader does.
+    let port = properties
+        .get("portnumber")
+        .or_else(|| properties.get("port"))
+        .and_then(|port| port.trim().parse().ok())
+        .filter(|port| *port != 0)
+        .or(port);
+    let instance = Some(named)
+        .filter(|name| !name.is_empty())
+        .or_else(|| {
+            properties
+                .get("instancename")
+                .or_else(|| properties.get("instance"))
+                .map(String::as_str)
+        })
+        .filter(|name| port.is_none() && !name.is_empty() && !host.is_empty());
+    // A port reaches the instance directly, and only a name without one is looked up.
+    let host = &match instance {
+        Some(instance) => format!("{host}\\{instance}"),
+        None => host.to_owned(),
     };
     let mut database = database.unwrap_or_default().to_owned();
     if database.is_empty() {
@@ -471,10 +498,28 @@ mod tests {
     }
 
     #[test]
-    fn sql_server_drops_the_named_instance() {
-        let endpoint = parsed("jdbc:sqlserver://host\\SQLEXPRESS;databaseName=db", "sqlserver");
-        assert_eq!(endpoint.host, "host");
-        assert_eq!(endpoint.database, "db");
+    fn sql_server_keeps_a_named_instance_only_without_a_port() {
+        for url in [
+            "jdbc:sqlserver://host\\SQLEXPRESS;databaseName=db",
+            "jdbc:sqlserver://host;instanceName=SQLEXPRESS;databaseName=db",
+            "jdbc:jtds:sqlserver://host/db;instance=SQLEXPRESS",
+        ] {
+            let endpoint = parsed(url, "sqlserver");
+            assert_eq!(
+                (endpoint.host.as_str(), endpoint.port),
+                ("host\\SQLEXPRESS", None),
+                "{url}"
+            );
+            assert_eq!(endpoint.database, "db");
+        }
+        for url in [
+            "jdbc:sqlserver://host\\SQLEXPRESS:1433;databaseName=db",
+            "jdbc:sqlserver://host:1433;instanceName=SQLEXPRESS",
+            "jdbc:sqlserver://host;instanceName=SQLEXPRESS;portNumber=1433",
+        ] {
+            let endpoint = parsed(url, "sqlserver");
+            assert_eq!((endpoint.host.as_str(), endpoint.port), ("host", Some(1433)), "{url}");
+        }
     }
 
     #[test]
@@ -661,14 +706,26 @@ mod tests {
     }
 
     #[test]
-    fn a_sql_server_instance_keeps_the_port_named_after_it() {
+    fn a_sql_server_instance_is_kept_until_a_port_names_the_listener() {
         let endpoint = parse("jdbc:sqlserver://db\\SALES:1444;databaseName=app", "sqlserver").expect("an endpoint");
         assert_eq!(
             (endpoint.host.as_str(), endpoint.port, endpoint.database.as_str()),
             ("db", Some(1444), "app")
         );
         let bare = parse("jdbc:sqlserver://db\\SALES;databaseName=app", "sqlserver").expect("an endpoint");
-        assert_eq!((bare.host.as_str(), bare.port), ("db", None));
+        assert_eq!((bare.host.as_str(), bare.port), ("db\\SALES", None));
+    }
+
+    #[test]
+    fn a_sql_server_port_property_reaches_the_instance_directly() {
+        for (url, port) in [
+            ("jdbc:sqlserver://db;instanceName=SALES;portNumber=1444", 1444),
+            ("jdbc:sqlserver://db\\SALES;portNumber=1433", 1433),
+            ("jdbc:sqlserver://db;port=1444", 1444),
+        ] {
+            let endpoint = parse(url, "sqlserver").expect("an endpoint");
+            assert_eq!((endpoint.host.as_str(), endpoint.port), ("db", Some(port)), "{url}");
+        }
     }
 
     #[test]

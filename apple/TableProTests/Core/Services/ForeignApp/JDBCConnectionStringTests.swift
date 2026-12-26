@@ -63,14 +63,26 @@ struct JDBCConnectionStringTests {
         #expect(endpoint?.database == "Sales")
     }
 
-    @Test("SQL Server strips named instance")
+    @Test("SQL Server keeps a named instance only without a port")
     func sqlServerInstance() {
         let endpoint = JDBCConnectionString.parse(
             url: "jdbc:sqlserver://host\\SQLEXPRESS;databaseName=db",
             subprotocol: "sqlserver"
         )
-        #expect(endpoint?.host == "host")
+        #expect(endpoint?.host == "host\\SQLEXPRESS")
+        #expect(endpoint?.port == nil)
         #expect(endpoint?.database == "db")
+        let property = JDBCConnectionString.parse(
+            url: "jdbc:sqlserver://host;instanceName=SQLEXPRESS",
+            subprotocol: "sqlserver"
+        )
+        #expect(property?.host == "host\\SQLEXPRESS")
+        let onDefaultPort = JDBCConnectionString.parse(
+            url: "jdbc:sqlserver://host\\SQLEXPRESS:1433;databaseName=db",
+            subprotocol: "sqlserver"
+        )
+        #expect(onDefaultPort?.host == "host")
+        #expect(onDefaultPort?.port == 1_433)
     }
 
     @Test("jTDS SQL Server path form")
@@ -228,8 +240,19 @@ struct JDBCConnectionStringTests {
         #expect(endpoint?.port == 1_444)
         #expect(endpoint?.database == "app")
         let bare = JDBCConnectionString.parse(url: "jdbc:sqlserver://db\\SALES;databaseName=app", subprotocol: "sqlserver")
-        #expect(bare?.host == "db")
+        #expect(bare?.host == "db\\SALES")
         #expect(bare?.port == nil)
+    }
+
+    @Test("A SQL Server port property reaches the instance directly", arguments: [
+        ("jdbc:sqlserver://db;instanceName=SALES;portNumber=1444", 1_444),
+        ("jdbc:sqlserver://db\\SALES;portNumber=1433", 1_433),
+        ("jdbc:sqlserver://db;port=1444", 1_444)
+    ])
+    func sqlServerPortProperty(url: String, port: Int) {
+        let endpoint = JDBCConnectionString.parse(url: url, subprotocol: "sqlserver")
+        #expect(endpoint?.host == "db")
+        #expect(endpoint?.port == port)
     }
 
     @Test("An escaped database name is decoded")

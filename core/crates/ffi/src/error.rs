@@ -358,6 +358,7 @@ fn driver_codes(error: &DriverError, codes: &mut Vec<String>) {
             match transport {
                 TransportError::Ssh(failure) => codes.push(failure.code().to_owned()),
                 TransportError::LocalSocket { problem, .. } => codes.push(problem.code().to_owned()),
+                TransportError::NamedInstance { problem, .. } => codes.push(problem.code().to_owned()),
                 _ => {}
             }
         }

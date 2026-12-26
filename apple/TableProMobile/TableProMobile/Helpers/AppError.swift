@@ -67,7 +67,7 @@ nonisolated extension AppError {
     var canRetry: Bool {
         switch underlying as? ConnectionError {
         case .driverNotFound?, .localSocketNotSupported?, .kerberosNotSupported?, .sslModeNotSupported?,
-             .connectionTypeNotSupported?:
+             .connectionTypeNotSupported?, .instancePortUnknownOverSSH?:
             return false
         default:
             return true
@@ -309,6 +309,14 @@ nonisolated enum ErrorClassifier {
                 title: String(localized: "Kerberos Unavailable"),
                 message: error.localizedDescription,
                 recovery: String(localized: "Open it on the Mac, or change it there to sign in with a password."),
+                underlying: error
+            )
+        case .instancePortUnknownOverSSH:
+            return AppError(
+                category: .config,
+                title: String(localized: "Port Needed"),
+                message: error.localizedDescription,
+                recovery: nil,
                 underlying: error
             )
         case .connectionTypeNotSupported:

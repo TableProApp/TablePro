@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProCoreTypes
 
 enum AppSettingsJsonExtractor {
     static func extract(data: Data, relativePath: String) -> [ScannedConnectionCandidate] {
@@ -99,8 +100,19 @@ enum AppSettingsJsonExtractor {
         return nil
     }
 
+    // `tcp:HOST\NAME,port`. A port reaches the instance directly, so its name says nothing more.
+    private static func sqlServerAddress(_ value: String) -> (host: String, port: Int?) {
+        let address = value.lowercased().hasPrefix("tcp:") ? String(value.dropFirst(4)) : value
+        let parts = address.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2, let port = Int(parts[1].trimmingCharacters(in: .whitespaces)) else {
+            return (address, nil)
+        }
+        return (ServerInstanceName(String(parts[0])).host, port)
+    }
+
     private static func splitHostPort(_ value: String, type: DatabaseType) -> (host: String, port: Int?) {
-        let separator: Character = type == .mssql ? "," : ":"
+        if type == .mssql { return sqlServerAddress(value) }
+        let separator: Character = ":"
         guard let index = value.firstIndex(of: separator) else {
             return (value, nil)
         }

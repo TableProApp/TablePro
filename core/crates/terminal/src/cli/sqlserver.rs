@@ -6,10 +6,12 @@
 use std::ffi::OsString;
 use std::net::Ipv6Addr;
 
-use tablepro_core::TlsMode;
+use tablepro_core::{NetworkEndpoint, TlsMode};
 use zeroize::Zeroizing;
 
 use super::{CliClient, CliEnvValue, CliEnvVar, CliField, CliFlavour, CliPlan, CliRefusal, CliTarget, Inputs, plain};
+
+const DEFAULT_PORT: u16 = 1433;
 
 // Never written: the client's home, where it finds no config of the user's.
 const NO_HOME: &str = "home";
@@ -20,11 +22,16 @@ const HOME: &str = "USERPROFILE";
 const HOME: &str = "HOME";
 
 pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
-    let target = inputs.target;
+    let (target, instance) = &instance_apart(inputs.target);
     let (host, port) = target.dialled();
-    let server = match host.parse::<Ipv6Addr>() {
-        Ok(address) => format!("tcp:[{address}],{port}"),
-        Err(_) => format!("tcp:{host},{port}"),
+    let host = match host.parse::<Ipv6Addr>() {
+        Ok(address) => format!("[{address}]"),
+        Err(_) => host.to_owned(),
+    };
+    // Both builds ask SQL Server Browser for the port of an instance named without one.
+    let server = match instance.as_ref().filter(|_| target.relay_port.is_none()) {
+        Some(name) => format!("tcp:{host}\\{name}"),
+        None => format!("tcp:{host},{port}"),
     };
     let mut args: Vec<OsString> = vec!["-S".into(), server.into()];
     // No user is the account's own login, as the core's integrated login is.
@@ -71,6 +78,7 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
 }
 
 pub(super) fn check(target: &CliTarget, flavour: CliFlavour) -> Result<(), CliRefusal> {
+    let (target, _) = &instance_apart(target);
     let client = client(flavour);
     mode_flags(target.tls.mode, flavour)?;
     let tls = &target.tls;
@@ -90,6 +98,16 @@ pub(super) fn check(target: &CliTarget, flavour: CliFlavour) -> Result<(), CliRe
         return Err(CliRefusal::ControlCharacter { field: CliField::Host });
     }
     Ok(())
+}
+
+// `HOST\NAME` as the core reads it: the server's host alone, and the instance whose port is not known.
+fn instance_apart(target: &CliTarget) -> (CliTarget, Option<String>) {
+    let mut target = target.clone();
+    let Ok(endpoint) = NetworkEndpoint::with_instance(&target.host, target.port, DEFAULT_PORT) else {
+        return (target, None);
+    };
+    target.host = endpoint.host().to_owned();
+    (target, endpoint.instance_to_find().map(str::to_owned))
 }
 
 fn checks_name(mode: TlsMode) -> bool {
