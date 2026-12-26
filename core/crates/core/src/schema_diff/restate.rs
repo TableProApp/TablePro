@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use super::SchemaDiffNote;
 use crate::column::{ColumnDefault, ColumnType, SqlExpression, SqlTypeExpr};
-use crate::ddl::{ColumnDefinition, DdlDialect, TableDefinition};
+use crate::ddl::{ColumnDefinition, DdlDialect, TableDefinition, TablePartitioning};
 use crate::foreign_key_info::ForeignKeyInfo;
 use crate::meta::{IndexInfo, IndexKey, TableRef};
 use crate::sql_syntax::catalog_text::{moved_to_schema, with_names};
@@ -96,11 +96,15 @@ impl Restatement<'_> {
             inbound_foreign_keys: Vec::new(),
             source: source.source.clone(),
             options: source.options.clone(),
+            partitioning: source
+                .partitioning
+                .as_ref()
+                .map(|split| self.partitioning(split, &names)),
         };
         (restated, notes)
     }
 
-    fn target_names(&self, table: &TableRef) -> TargetNames {
+    pub(super) fn target_names(&self, table: &TableRef) -> TargetNames {
         let key = TableKey::of(table, self.source_schema);
         let known = self
             .names
@@ -168,6 +172,7 @@ impl Restatement<'_> {
             primary: index.primary,
             predicate: index.predicate.as_ref().map(sql),
             definition: index.definition.as_ref().map(sql),
+            constraint: index.constraint.as_ref().map(sql),
         }
     }
 
@@ -185,6 +190,19 @@ impl Restatement<'_> {
             ref_schema: referenced.table.schema,
             ref_table: referenced.table.name,
             ..key.clone()
+        }
+    }
+
+    fn partitioning(&self, partitioning: &TablePartitioning, names: &TargetNames) -> TablePartitioning {
+        let sql = |scheme: &String| self.sql(scheme, names);
+        match partitioning {
+            TablePartitioning::Parts { scheme } => TablePartitioning::Parts { scheme: sql(scheme) },
+            TablePartitioning::Parent { scheme } => TablePartitioning::Parent { scheme: sql(scheme) },
+            TablePartitioning::Partition { parent, bound, scheme } => TablePartitioning::Partition {
+                parent: self.target_names(parent).table,
+                bound: sql(bound),
+                scheme: scheme.as_ref().map(sql),
+            },
         }
     }
 

@@ -16,6 +16,10 @@ pub struct IndexInfo {
     pub predicate: Option<String>,
     // Guaranteed only from fetch_table_definition; None for an index a constraint owns.
     pub definition: Option<String>,
+    /// What stands after the name of the constraint that owns the index,
+    /// as the server prints it: `EXCLUDE USING gist (during WITH &&)`.
+    /// Read with `definition`, and only from PostgreSQL.
+    pub constraint: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +76,7 @@ mod tests {
             primary: false,
             predicate: predicate.map(str::to_owned),
             definition: None,
+            constraint: None,
         }
     }
 

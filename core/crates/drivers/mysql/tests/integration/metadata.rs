@@ -160,6 +160,7 @@ fn options(character_set: &str, collation: &str, next_auto_increment: Option<u64
         character_set: Some(character_set.to_owned()),
         collation: Some(collation.to_owned()),
         next_auto_increment,
+        engine: Some("InnoDB".to_owned()),
     })
 }
 

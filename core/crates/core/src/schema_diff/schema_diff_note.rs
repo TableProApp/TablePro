@@ -11,6 +11,11 @@ pub enum SchemaDiffNote {
         source: String,
         target: String,
     },
+    /// One side never checked the key against the rows it already had.
+    ForeignKeyValidationDiffers(String),
+    /// The primary keys have the same columns and other options, such as
+    /// DEFERRABLE or INCLUDE. A sync writes the columns alone.
+    PrimaryKeyOptionsDiffer,
     /// The source's statement for the index could not be read, so the
     /// index is left out rather than made again as another one.
     IndexUnreadable(String),
@@ -20,6 +25,13 @@ pub enum SchemaDiffNote {
     },
     /// Columns both sides have stand in another order.
     ColumnOrderDiffers,
+    /// The rows are split into other partitions, or on one side only.
+    PartitioningDiffers,
+    /// The storage engines of a MySQL table.
+    EngineDiffers {
+        source: String,
+        target: String,
+    },
 }
 
 /// A part of a column that a sync compares and does not change.

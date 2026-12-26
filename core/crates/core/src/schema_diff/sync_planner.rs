@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use super::{RefusedTable, SchemaDiff, SchemaSyncPlan, SyncAction, SyncRefusal, SyncStep, TableDiff, TableDiffStatus};
 use crate::ddl::{
     ChangeReview, DdlDialect, DdlPlan, DropTableOptions, InboundForeignKey, TableChanges, TableDefinition,
+    TablePartitioning,
 };
 use crate::foreign_key_info::ForeignKeyInfo;
 use crate::meta::{IndexInfo, TableRef};
@@ -104,6 +105,11 @@ impl<'a> Round<'a> {
     }
 
     fn plan(mut self) -> Self {
+        self.refuse_unwritable();
+        if !self.refused.is_empty() {
+            // What needs them is refused in the next round.
+            return self;
+        }
         self.refuse_dependents();
         if self.keys_apart {
             self.set_keys_apart();
@@ -124,6 +130,37 @@ impl<'a> Round<'a> {
         self
     }
 
+    /// Refuse what a definition cannot say in full: partitions, and a
+    /// foreign key with a clause this build does not model.
+    fn refuse_unwritable(&mut self) {
+        for &at in self.creates.iter().chain(&self.alters).chain(&self.drops) {
+            let table = &self.diff.tables[at];
+            let new = table.status == TableDiffStatus::OnlyInSource;
+            let partitioned = [&table.wanted, &table.current]
+                .into_iter()
+                .flatten()
+                .filter_map(|table| table.partitioning.as_ref())
+                .any(|partitioning| new || partitioning.spans_tables());
+            if partitioned {
+                self.refused.insert(at, SyncRefusal::Partitioned);
+                continue;
+            }
+            if let Some(refusal) = self.added_keys(at).iter().find_map(unwritable) {
+                self.refused.insert(at, refusal);
+            }
+        }
+    }
+
+    /// The foreign keys the source has and the target's table does not.
+    fn added_keys(&self, at: usize) -> &'a [ForeignKeyInfo] {
+        let table = &self.diff.tables[at];
+        match (&table.changes, &table.wanted) {
+            (Some(changes), _) => &changes.added_foreign_keys,
+            (None, Some(wanted)) if table.status == TableDiffStatus::OnlyInSource => &wanted.foreign_keys,
+            _ => &[],
+        }
+    }
+
     /// A foreign key the sync adds needs its table to be there, and as
     /// the source has it.
     fn refuse_dependents(&mut self) {
@@ -131,35 +168,26 @@ impl<'a> Round<'a> {
             let Some(table) = self.wanted_table(at) else {
                 continue;
             };
-            let added = match &self.diff.tables[at].changes {
-                Some(changes) => &changes.added_foreign_keys,
-                None => &table.foreign_keys,
-            };
-            let needed = added
-                .iter()
-                .find_map(|key| Some((key, *self.wanted.get(&referenced(table, key))?)))
-                .filter(|(key, parent)| *parent != at && self.lacks(*parent, &key.ref_columns))
-                .and_then(|(_, parent)| self.diff.tables[parent].table());
+            let needed = self.added_keys(at).iter().find_map(|key| self.missing(at, table, key));
             if let Some(parent) = needed {
-                self.refused.insert(at, SyncRefusal::DependsOn(parent.clone()));
+                self.refused.insert(at, SyncRefusal::DependsOn(parent));
             }
         }
     }
 
-    /// Whether `columns` of a table stay other than the source has them.
-    fn lacks(&self, at: usize, columns: &[String]) -> bool {
-        self.left_out.contains_key(&at)
-            && match &self.diff.tables[at].changes {
-                None => true,
-                Some(changes) => {
-                    touches(changes, columns)
-                        || changes.primary_key.is_some()
-                        || changes
-                            .added_columns
-                            .iter()
-                            .any(|column| columns.contains(&column.name))
-                }
-            }
+    /// The table `key` points at, when it will not have what the key needs.
+    fn missing(&self, at: usize, table: &TableDefinition, key: &ForeignKeyInfo) -> Option<TableRef> {
+        let parent = referenced(table, key);
+        let synced = self
+            .wanted
+            .get(&parent)
+            .is_some_and(|known| *known == at || !self.left_out.contains_key(known));
+        if synced {
+            return None;
+        }
+        let (_, changes) = self.diff.behind.iter().find(|(behind, _)| *behind == parent)?;
+        let lacks = changes.as_ref().is_none_or(|changes| brings(changes, &key.ref_columns));
+        lacks.then_some(parent)
     }
 
     fn set_keys_apart(&mut self) {
@@ -174,30 +202,71 @@ impl<'a> Round<'a> {
                 self.added.insert(at, table.foreign_keys.clone());
             }
         }
-        // A key holds the type of its columns and the key it points at
+        // A key holds the type of its columns and the index it points at
         // in place, so one that stays is made again around the change.
         let diff = self.diff;
         for (at, table) in diff.tables.iter().enumerate() {
             let Some(current) = table.current.as_ref().filter(|_| !self.drops.contains(&at)) else {
                 continue;
             };
+            // A refused table keeps its keys, and a partitioned one shares
+            // them with its partitions.
+            let kept = self.left_out.contains_key(&at)
+                || current
+                    .partitioning
+                    .as_ref()
+                    .is_some_and(TablePartitioning::spans_tables);
             for key in &current.foreign_keys {
-                let own = self.changes(at).is_some_and(|changes| touches(changes, &key.columns));
-                let parent = self.current.get(&referenced(current, key)).copied().filter(|parent| {
-                    self.changes(*parent)
-                        .is_some_and(|changes| touches(changes, &key.ref_columns) || changes.primary_key.is_some())
-                });
-                // A refused table keeps its keys, and they hold the parent.
-                if let Some(parent) = parent.filter(|_| self.left_out.contains_key(&at)) {
-                    self.refused
-                        .insert(parent, SyncRefusal::ReferencedBy(vec![key.name.clone()]));
+                if self.released.get(&at).is_some_and(|released| released.contains(key)) {
                     continue;
                 }
-                let released = self.released.entry(at).or_default();
-                if (own || parent.is_some()) && !released.contains(key) {
-                    released.push(key.clone());
-                    self.added.entry(at).or_default().push(key.clone());
+                let own = self.changes(at).is_some_and(|changes| touches(changes, &key.columns));
+                let parent = self.current.get(&referenced(current, key)).copied().filter(|parent| {
+                    self.changes(*parent).is_some_and(|changes| {
+                        touches(changes, &key.ref_columns)
+                            || changes.primary_key.is_some()
+                            || diff.tables[*parent]
+                                .current
+                                .as_ref()
+                                .is_some_and(|table| loses_index(table, changes, &key.ref_columns))
+                    })
+                });
+                let refusal = unwritable(key);
+                match (parent, refusal) {
+                    (Some(parent), refusal) if kept || refusal.is_some() => {
+                        self.refused
+                            .insert(parent, SyncRefusal::ReferencedBy(vec![key.name.clone()]));
+                    }
+                    (None, Some(refusal)) if own => {
+                        self.refused.insert(at, refusal);
+                    }
+                    (parent, _) if own || parent.is_some() => {
+                        self.released.entry(at).or_default().push(key.clone());
+                        self.added.entry(at).or_default().push(key.clone());
+                    }
+                    _ => {}
                 }
+            }
+        }
+        self.refuse_held_indexes();
+    }
+
+    /// Refuse to drop an index a foreign key of a table outside the diff
+    /// points at. The sync cannot make that key again.
+    fn refuse_held_indexes(&mut self) {
+        for &at in &self.alters {
+            let (Some(current), Some(changes)) = (&self.diff.tables[at].current, self.changes(at)) else {
+                continue;
+            };
+            let keys: Vec<String> = current
+                .inbound_foreign_keys
+                .iter()
+                .filter(|key| !self.current.contains_key(&key.table))
+                .filter(|key| loses_index(current, changes, &key.referenced_columns))
+                .map(|key| key.name.clone())
+                .collect();
+            if !keys.is_empty() {
+                self.refused.insert(at, SyncRefusal::ReferencedBy(keys));
             }
         }
     }
@@ -374,32 +443,11 @@ impl<'a> Round<'a> {
         }
     }
 
-    /// One alter step. An index the source's server spelled out goes in
-    /// as spelled, after the rest.
     fn alter(&mut self, at: usize, action: SyncAction, original: &TableDefinition, changes: &TableChanges) {
         if changes.is_empty() {
             return;
         }
-        let (stated, written): (Vec<IndexInfo>, Vec<IndexInfo>) = changes
-            .added_indexes
-            .iter()
-            .cloned()
-            .partition(|index| index.definition.is_some());
-        let rest = TableChanges {
-            added_indexes: written,
-            ..changes.clone()
-        };
-        let stated = DdlPlan::from_sql(stated.into_iter().filter_map(|index| index.definition));
-        let plan = match rest.is_empty() {
-            true => Ok(stated),
-            false => self
-                .ddl
-                .plan_alter_table(&self.as_it_stands(original), &rest)
-                .map(|mut plan| {
-                    plan.statements.extend(stated.statements);
-                    plan
-                }),
-        };
+        let plan = self.ddl.plan_copy_changes(&self.as_it_stands(original), changes);
         match plan {
             Ok(plan) => {
                 let review = ChangeReview::review(changes, &plan);
@@ -502,6 +550,46 @@ fn touches(changes: &TableChanges, columns: &[String]) -> bool {
     changes.altered_columns.iter().any(|alteration| {
         (alteration.changed.column_type || alteration.changed.collation) && named(alteration.original.name())
     }) || changes.dropped_columns.iter().any(|column| named(column.name()))
+}
+
+/// Whether a foreign key to `columns` needs the changes made first.
+fn brings(changes: &TableChanges, columns: &[String]) -> bool {
+    touches(changes, columns)
+        || changes.primary_key.is_some()
+        || changes
+            .added_columns
+            .iter()
+            .any(|column| columns.contains(&column.name))
+        || changes.added_indexes.iter().any(|index| identifies(index, columns))
+}
+
+/// Whether a foreign key to `columns` can point at the index.
+fn identifies(index: &IndexInfo, columns: &[String]) -> bool {
+    let keys = index.key_columns();
+    index.unique && keys.len() == columns.len() && columns.iter().all(|column| keys.contains(column))
+}
+
+/// Whether the changes drop the index a foreign key to `columns` of
+/// `table` rests on. MySQL takes any index that starts with them, and is
+/// content with another such index.
+fn loses_index(table: &TableDefinition, changes: &TableChanges, columns: &[String]) -> bool {
+    let leads = |index: &IndexInfo| {
+        let keys = index.key_columns();
+        keys.get(..columns.len())
+            .is_some_and(|keys| columns.iter().all(|column| keys.contains(column)))
+    };
+    let kept = |index: &&IndexInfo| !changes.dropped_indexes.contains(index);
+    changes
+        .dropped_indexes
+        .iter()
+        .any(|index| identifies(index, columns) || (leads(index) && !table.indexes.iter().filter(kept).any(leads)))
+}
+
+fn unwritable(key: &ForeignKeyInfo) -> Option<SyncRefusal> {
+    Some(SyncRefusal::ForeignKeyClause {
+        key: key.name.clone(),
+        clause: key.details.unmodeled.clone()?,
+    })
 }
 
 fn without_keys(table: &TableDefinition) -> TableDefinition {

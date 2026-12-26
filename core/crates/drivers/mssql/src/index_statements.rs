@@ -255,6 +255,7 @@ mod tests {
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         }
     }
 

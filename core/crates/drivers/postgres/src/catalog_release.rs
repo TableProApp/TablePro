@@ -78,6 +78,25 @@ const FRAGMENTS: &[Fragment] = &[
         current: "c.reltuples < 0::pg_catalog.float4",
         before: "(c.reltuples = 0::pg_catalog.float4 AND c.relpages = 0)",
     },
+    // ON DELETE SET NULL (columns) came in 15, NOT ENFORCED and PERIOD in 18.
+    Fragment {
+        placeholder: "{c.confdelsetcols}",
+        since: 15,
+        current: "c.confdelsetcols IS NOT NULL",
+        before: "false",
+    },
+    Fragment {
+        placeholder: "{c.conenforced}",
+        since: 18,
+        current: "c.conenforced",
+        before: "true",
+    },
+    Fragment {
+        placeholder: "{c.conperiod}",
+        since: 18,
+        current: "c.conperiod",
+        before: "false",
+    },
     // A body in standard SQL came in 14 and names the tables it reads.
     Fragment {
         placeholder: "{p.sql_body_reads_a_table}",

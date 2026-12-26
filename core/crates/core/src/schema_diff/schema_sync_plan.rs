@@ -34,9 +34,18 @@ pub enum SyncRefusal {
     /// Foreign keys the sync does not drop still point at the table.
     #[error("the table is referenced by foreign keys {}", .0.join(", "))]
     ReferencedBy(Vec<String>),
-    /// A foreign key of the table needs another one that is refused.
+    /// A foreign key of the table needs another one that is refused, left
+    /// out or unreadable.
     #[error("the table needs {}, which the sync leaves as it is", .0.name)]
     DependsOn(TableRef),
+    /// The table is new and partitioned, or it and its partitions are
+    /// tables apart, where a change to one changes the others.
+    #[error("the table is partitioned")]
+    Partitioned,
+    /// The sync would have to make a foreign key again and cannot write
+    /// all it says.
+    #[error("foreign key {key} has {clause}, which cannot be written again")]
+    ForeignKeyClause { key: String, clause: String },
 }
 
 /// A table that differs and gets no step.

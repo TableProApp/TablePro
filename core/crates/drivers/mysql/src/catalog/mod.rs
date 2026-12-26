@@ -24,7 +24,7 @@ pub(crate) use table_definition::{
     MARIADB_GEOMETRY_SRIDS_SQL, column_checks, geometry_srids, has_mode, hides_index_options, inbound_foreign_keys,
     index_statement, place_column_checks, printed_names, quoted_default, without_backslash_escapes,
 };
-pub(crate) use table_options::{ListedOptions, table_options};
+pub(crate) use table_options::{ListedOptions, printed_partitioning, table_options};
 
 use sqlx::mysql::{MySql, MySqlColumn};
 use sqlx::{Column as _, Type, TypeInfo as _};

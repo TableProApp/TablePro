@@ -1,8 +1,9 @@
 use super::{ColumnFacet, SchemaDiffNote, SchemaDiffOptions};
 use crate::column::{ColumnDefault, ColumnKind, ColumnType, SqlExpression};
 use crate::ddl::{
-    ColumnDefinition, DdlDialect, DraftColumn, DraftTableOptions, DraftType, IdentityStyle, IndexStatement,
-    PrimaryKeyChange, ReferentialAction, TableChanges, TableDefinition, TableDraft, diff_table,
+    ColumnDefinition, DdlDialect, DraftColumn, DraftTableOptions, DraftType, ForeignKeyEnforcement, IdentityStyle,
+    IndexStatement, PrimaryKeyChange, ReferentialAction, TableChanges, TableDefinition, TableDraft, TablePartitioning,
+    ddl_sql, diff_table,
 };
 use crate::foreign_key_info::ForeignKeyInfo;
 use crate::meta::{IndexInfo, IndexKey};
@@ -20,13 +21,17 @@ pub(super) fn compare(
     options: &SchemaDiffOptions,
     ddl: &dyn DdlDialect,
 ) -> (TableChanges, Vec<SchemaDiffNote>) {
-    let comparison = Comparison {
-        options,
-        ddl,
-        grammar: ddl.sql_dialect().grammar(),
-        notes: Vec::new(),
-    };
-    comparison.run(wanted, target, unread)
+    Comparison::new(options, ddl).run(wanted, target, unread)
+}
+
+/// What a table made from `wanted` still lacks.
+pub(super) fn left_out(
+    wanted: &TableDefinition,
+    options: &SchemaDiffOptions,
+    ddl: &dyn DdlDialect,
+) -> Option<SchemaDiffNote> {
+    let said = Comparison::new(options, ddl).key_options(wanted);
+    said.map(|_| SchemaDiffNote::PrimaryKeyOptionsDiffer)
 }
 
 struct Comparison<'a> {
@@ -36,7 +41,16 @@ struct Comparison<'a> {
     notes: Vec<SchemaDiffNote>,
 }
 
-impl Comparison<'_> {
+impl<'a> Comparison<'a> {
+    fn new(options: &'a SchemaDiffOptions, ddl: &'a dyn DdlDialect) -> Self {
+        Self {
+            options,
+            ddl,
+            grammar: ddl.sql_dialect().grammar(),
+            notes: Vec::new(),
+        }
+    }
+
     fn run(
         mut self,
         wanted: &TableDefinition,
@@ -74,6 +88,11 @@ impl Comparison<'_> {
             // the expression, the collation and the seed.
             column.original = wanted.column(&column.name).cloned();
         }
+        // A UNIQUE whose index cannot be dropped alone goes with its columns.
+        changes.dropped_indexes.retain(|index| {
+            let dropped = |name: &String| changes.dropped_columns.iter().any(|column| column.name() == name);
+            self.ddl.index_removal(target, index).is_allowed() || !index.key_columns().iter().all(dropped)
+        });
         // A user who only flags the columns leaves the key's order be. Two
         // tables whose keys have another order differ.
         let key = wanted.primary_key_columns();
@@ -84,7 +103,49 @@ impl Comparison<'_> {
         if !self.options.ignore_column_order && shared_order(wanted, target) != shared_order(target, wanted) {
             self.notes.push(SchemaDiffNote::ColumnOrderDiffers);
         }
+        if self.key_options(wanted) != self.key_options(target) {
+            self.notes.push(SchemaDiffNote::PrimaryKeyOptionsDiffer);
+        }
+        if !self.same_partitioning(wanted.partitioning.as_ref(), target.partitioning.as_ref()) {
+            self.notes.push(SchemaDiffNote::PartitioningDiffers);
+        }
+        self.notes.extend(engines_differ(wanted, target));
         (changes, self.notes)
+    }
+
+    /// What the primary key says beyond its columns, `None` for nothing.
+    fn key_options(&self, table: &TableDefinition) -> Option<String> {
+        let index = table.indexes.iter().find(|index| index.primary)?;
+        let columns = ddl_sql::column_list(self.ddl.sql_dialect(), &index.key_columns());
+        let text = self.normal(index.constraint.as_deref()?);
+        let plain = self.normal(&format!("PRIMARY KEY ({columns})"));
+        (text != plain).then_some(text)
+    }
+
+    fn same_partitioning(&self, left: Option<&TablePartitioning>, right: Option<&TablePartitioning>) -> bool {
+        let same = |left: &String, right: &String| self.normal(left) == self.normal(right);
+        match (left, right) {
+            (Some(TablePartitioning::Parts { scheme: left }), Some(TablePartitioning::Parts { scheme: right }))
+            | (Some(TablePartitioning::Parent { scheme: left }), Some(TablePartitioning::Parent { scheme: right })) => {
+                same(left, right)
+            }
+            (
+                Some(TablePartitioning::Partition { parent, bound, scheme }),
+                Some(TablePartitioning::Partition {
+                    parent: other_parent,
+                    bound: other_bound,
+                    scheme: other_scheme,
+                }),
+            ) => {
+                parent == other_parent
+                    && same(bound, other_bound)
+                    && match (scheme, other_scheme) {
+                        (Some(scheme), Some(other)) => same(scheme, other),
+                        (scheme, other) => scheme == other,
+                    }
+            }
+            (left, right) => left.is_none() && right.is_none(),
+        }
     }
 
     fn kept_column(&mut self, wanted: &ColumnDefinition, target: &ColumnDefinition) -> DraftColumn {
@@ -209,7 +270,7 @@ impl Comparison<'_> {
         let matched = matched(
             &wanted,
             &target,
-            |index| &index.name,
+            |index| Some(&index.name),
             |left, right| self.same_index(left, right),
         );
         for (index, kept) in wanted.iter().zip(&matched) {
@@ -226,13 +287,18 @@ impl Comparison<'_> {
         aligned(wanted, &target, &matched)
     }
 
-    /// Both statements say all there is to an index. With one missing, as
-    /// for an index a UNIQUE constraint owns, only the keys are left.
+    /// Both statements say all there is to an index, and a constraint as
+    /// much of the one it owns. With one missing, only the keys are left.
     fn same_index(&self, left: &IndexInfo, right: &IndexInfo) -> bool {
         let fold = self.options.ignore_identifier_case;
-        let signature = |index: &IndexInfo| {
-            let statement = IndexStatement::read(index.definition.as_deref()?, self.grammar)?;
-            Some(statement.signature(fold))
+        let comments = !self.options.ignore_comments;
+        let signature = |index: &IndexInfo| match (&index.constraint, &index.definition) {
+            (Some(constraint), _) => Some(self.normal(constraint)),
+            (None, Some(sql)) => {
+                let statement = IndexStatement::read(sql, self.grammar)?;
+                Some(statement.signature(fold, comments).join(" "))
+            }
+            (None, None) => None,
         };
         if let (Some(left), Some(right)) = (signature(left), signature(right)) {
             return left == right;
@@ -256,24 +322,30 @@ impl Comparison<'_> {
         let matched = matched(
             &wanted.foreign_keys,
             &target.foreign_keys,
-            |key| &key.name,
+            |key| (!key.details.unnamed).then_some(&key.name),
             |left, right| self.same_foreign_key(left, right, schema),
         );
         for (key, kept) in wanted.foreign_keys.iter().zip(&matched) {
-            if let Some(kept) = kept
-                .map(|at| &target.foreign_keys[at])
-                .filter(|kept| !self.same_name(&kept.name, &key.name))
-            {
+            let Some(kept) = kept.map(|at| &target.foreign_keys[at]) else {
+                continue;
+            };
+            let named = !kept.details.unnamed && !key.details.unnamed;
+            if named && !self.same_name(&kept.name, &key.name) {
                 self.notes.push(SchemaDiffNote::ForeignKeyNameDiffers {
                     source: key.name.clone(),
                     target: kept.name.clone(),
                 });
             }
+            if kept.details.enforcement != key.details.enforcement {
+                self.notes
+                    .push(SchemaDiffNote::ForeignKeyValidationDiffers(kept.name.clone()));
+            }
         }
         aligned(wanted.foreign_keys.clone(), &target.foreign_keys, &matched)
     }
 
-    /// A key with no schema of its own references the table's.
+    /// A key with no schema of its own references the table's. Whether the
+    /// rows already there were checked is about them and not the key.
     fn same_foreign_key(&self, left: &ForeignKeyInfo, right: &ForeignKeyInfo, own: Option<&str>) -> bool {
         let schema = |key: &ForeignKeyInfo| {
             key.ref_schema
@@ -286,7 +358,13 @@ impl Comparison<'_> {
         let same_names = |left: &[String], right: &[String]| {
             left.len() == right.len() && left.iter().zip(right).all(|(left, right)| self.same_name(left, right))
         };
+        let details = |key: &ForeignKeyInfo| {
+            let details = &key.details;
+            let off = details.enforcement == ForeignKeyEnforcement::Off;
+            (details.match_full, details.deferral, off, details.unmodeled.clone())
+        };
         same_names(&left.columns, &right.columns)
+            && details(left) == details(right)
             && same_names(&left.ref_columns, &right.ref_columns)
             && self.same_name(&left.ref_table, &right.ref_table)
             && schema(left) == schema(right)
@@ -318,13 +396,20 @@ impl Comparison<'_> {
     }
 }
 
+fn engines_differ(wanted: &TableDefinition, target: &TableDefinition) -> Option<SchemaDiffNote> {
+    let engine = |table: &TableDefinition| table.options.as_ref()?.engine.clone();
+    let (source, target) = (engine(wanted)?, engine(target)?);
+    (!source.eq_ignore_ascii_case(&target)).then_some(SchemaDiffNote::EngineDiffers { source, target })
+}
+
 /// The target member each wanted one is: the same one under its own name
 /// first, then the same under another. A target whose name another
-/// wanted member has is not taken, since that one needs the name.
+/// wanted member has is not taken, since that one needs the name. A
+/// member without a name is matched by what it is alone.
 fn matched<T>(
     wanted: &[T],
     target: &[T],
-    name: impl Fn(&T) -> &String,
+    name: impl Fn(&T) -> Option<&String>,
     same: impl Fn(&T, &T) -> bool,
 ) -> Vec<Option<usize>> {
     let mut free = vec![true; target.len()];
@@ -333,14 +418,15 @@ fn matched<T>(
         .map(|member| {
             let at = target
                 .iter()
-                .position(|other| name(other) == name(member) && same(member, other))?;
+                .position(|other| name(member).is_some() && name(other) == name(member) && same(member, other))?;
             free[at] = false;
             Some(at)
         })
         .collect();
     for (member, slot) in wanted.iter().zip(&mut matched).filter(|(_, slot)| slot.is_none()) {
         *slot = (0..target.len()).find(|&at| {
-            let needed = wanted.iter().any(|other| name(other) == name(&target[at]));
+            let taken = name(&target[at]);
+            let needed = taken.is_some() && wanted.iter().any(|other| name(other) == taken);
             free[at] && !needed && same(member, &target[at])
         });
         if let Some(at) = *slot {

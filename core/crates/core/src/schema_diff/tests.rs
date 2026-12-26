@@ -5,8 +5,9 @@ use crate::column::{
 };
 use crate::ddl::{
     BuildDdlError, CollationName, ColumnAttributes, ColumnDefinition, DdlCapabilities, DdlDialect, DdlOperation,
-    DdlPlan, DestructiveChange, DropTableOptions, GeneratedColumn, GeneratedStorage, IdentityStyle, InboundForeignKey,
-    PrimaryKeyConstraint, ReferentialAction, TableChanges, TableDefinition, TableDraft, TableOptions, ddl_sql,
+    DdlPlan, DestructiveChange, DropTableOptions, ForeignKeyDeferral, ForeignKeyDetails, ForeignKeyEnforcement,
+    GeneratedColumn, GeneratedStorage, IdentityStyle, InboundForeignKey, PrimaryKeyConstraint, ReferentialAction,
+    TableChanges, TableDefinition, TableDraft, TableOptions, TablePartitioning, ddl_sql,
 };
 use crate::dialect::{
     BindError, BindTarget, DialectCapabilities, KeysetDirection, LiteralError, Placeholder, SqlDialect, TestDialect,
@@ -321,6 +322,7 @@ fn index(name: &str, columns: &[&str], unique: bool, definition: Option<&str>) -
         primary: false,
         predicate: None,
         definition: definition.map(str::to_owned),
+        constraint: None,
     }
 }
 
@@ -333,6 +335,7 @@ fn fk(name: &str, col: &str, ref_schema: Option<&str>, ref_table: &str, ref_col:
         ref_columns: vec![ref_col.to_owned()],
         on_delete: Some(ReferentialAction::Cascade),
         on_update: Some(ReferentialAction::NoAction),
+        details: ForeignKeyDetails::NONE,
     }
 }
 
@@ -361,6 +364,7 @@ fn table(
         inbound_foreign_keys: Vec::new(),
         source: None,
         options: None,
+        partitioning: None,
     }
 }
 
@@ -818,6 +822,7 @@ fn drift_counts_only_when_it_is_asked_for() {
             character_set: None,
             collation: None,
             next_auto_increment: Some(next),
+            engine: None,
         });
         table
     };
@@ -1143,4 +1148,397 @@ fn two_statements_need_agreement_where_the_first_cannot_be_undone() {
 
     assert!(!plan.requires_confirmation(WriteAtomicity::Transactional));
     assert!(plan.requires_confirmation(WriteAtomicity::StatementByStatement));
+}
+
+fn public(name: &str) -> TableRef {
+    TableRef::new(Some("public".to_owned()), name)
+}
+
+fn refusals(plan: &SchemaSyncPlan) -> Vec<(&str, &SyncRefusal)> {
+    plan.refused
+        .iter()
+        .map(|refused| (refused.table.name.as_str(), &refused.refusal))
+        .collect()
+}
+
+#[test]
+fn a_constraint_is_copied_and_compared_as_the_server_states_it() {
+    let bookings = |schema: &str, constraint: Option<&str>, definition: Option<&str>| {
+        let mut owned = index("bookings_room", &["room"], true, definition);
+        owned.constraint = constraint.map(str::to_owned);
+        let columns = vec![id_column(), column("room", int_type(), true, false)];
+        table(Some(schema), "bookings", columns, vec![owned], Vec::new())
+    };
+    let exclude = Some("EXCLUDE USING gist (room WITH =) WHERE ((room > 0))");
+    let unique = "CREATE UNIQUE INDEX bookings_room ON live.bookings USING btree (room)";
+    let stated = "ALTER TABLE \"live\".\"bookings\" ADD CONSTRAINT \"bookings_room\" EXCLUDE USING gist (room WITH =) \
+                  WHERE ((room > 0))";
+    let status = |source: Option<&str>, target: TableDefinition| {
+        moved(&[bookings("staging", source, None)], &[target]).tables[0].status
+    };
+
+    let created = planned(&moved(&[bookings("staging", exclude, None)], &[]));
+    let replaced = planned(&moved(
+        &[bookings("staging", exclude, None)],
+        &[bookings("live", None, Some(unique))],
+    ));
+
+    assert_eq!(sql(&created)[1], stated);
+    assert_eq!(sql(&replaced), ["DROP INDEX \"bookings_room\"", stated]);
+    assert_eq!(
+        status(exclude, bookings("live", exclude, None)),
+        TableDiffStatus::Identical
+    );
+    assert_eq!(
+        status(Some("UNIQUE (room)"), bookings("live", None, Some(unique))),
+        TableDiffStatus::Identical
+    );
+    assert_eq!(
+        status(
+            Some("UNIQUE NULLS NOT DISTINCT (room)"),
+            bookings("live", Some("UNIQUE (room)"), None)
+        ),
+        TableDiffStatus::Differs
+    );
+}
+
+#[test]
+fn a_primary_key_that_says_more_than_its_columns_is_noted() {
+    let with = |constraint: &str| {
+        let mut key = index("users_pkey", &["id"], true, None);
+        key.primary = true;
+        key.constraint = Some(constraint.to_owned());
+        table(Some("public"), "users", vec![id_column()], vec![key], Vec::new())
+    };
+    let deferred = || with("PRIMARY KEY (id) DEFERRABLE");
+
+    let differs = diffed(&[deferred()], &[with("PRIMARY KEY (id)")]);
+    let new = diffed(&[deferred()], &[]);
+
+    assert_eq!(differs.tables[0].notes, [SchemaDiffNote::PrimaryKeyOptionsDiffer]);
+    assert_eq!(new.tables[0].notes, [SchemaDiffNote::PrimaryKeyOptionsDiffer]);
+    assert_eq!(
+        diffed(&[deferred()], &[deferred()]).tables[0].status,
+        TableDiffStatus::Identical
+    );
+}
+
+#[test]
+fn a_partitioned_table_is_refused_whole() {
+    let logs = |partitioning: Option<TablePartitioning>, extra: bool| {
+        let mut logs = plain("logs");
+        if extra {
+            logs.columns.push(column("note", text_type(), true, false));
+        }
+        logs.partitioning = partitioning;
+        logs
+    };
+    let parent = || {
+        Some(TablePartitioning::Parent {
+            scheme: "RANGE (id)".to_owned(),
+        })
+    };
+    let partition = || {
+        Some(TablePartitioning::Partition {
+            parent: public("logs_all"),
+            bound: "FOR VALUES FROM (1) TO (9)".to_owned(),
+            scheme: None,
+        })
+    };
+    let parts = || {
+        Some(TablePartitioning::Parts {
+            scheme: "HASH (`id`)".to_owned(),
+        })
+    };
+    let refused = [("logs", &SyncRefusal::Partitioned)];
+
+    for diff in [
+        diffed(&[logs(parent(), false)], &[]),
+        diffed(&[logs(partition(), false)], &[]),
+        diffed(&[logs(parts(), false)], &[]),
+        diffed(&[logs(parent(), true)], &[logs(parent(), false)]),
+        diffed(&[logs(None, true)], &[logs(partition(), false)]),
+        diffed(&[], &[logs(parent(), false)]),
+        diffed(&[], &[logs(partition(), false)]),
+    ] {
+        let plan = planned(&diff);
+        assert_eq!(plan.steps, []);
+        assert_eq!(refusals(&plan), refused);
+    }
+
+    let altered = planned(&diffed(&[logs(parts(), true)], &[logs(parts(), false)]));
+    let dropped = planned(&diffed(&[], &[logs(parts(), false)]));
+    assert_eq!(steps(&altered), [(SyncAction::Alter, "logs")]);
+    assert_eq!(steps(&dropped), [(SyncAction::Drop, "logs")]);
+
+    let split = diffed(&[logs(parts(), false)], &[logs(None, false)]);
+    assert_eq!(split.tables[0].notes, [SchemaDiffNote::PartitioningDiffers]);
+}
+
+#[test]
+fn an_engine_that_differs_is_noted() {
+    let with = |engine: &str| {
+        let mut users = plain("users");
+        users.options = Some(TableOptions {
+            engine: Some(engine.to_owned()),
+            ..TableOptions::default()
+        });
+        users
+    };
+
+    let diff = diffed(&[with("MyISAM")], &[with("InnoDB")]);
+
+    assert_eq!(
+        diff.tables[0].notes,
+        [SchemaDiffNote::EngineDiffers {
+            source: "MyISAM".to_owned(),
+            target: "InnoDB".to_owned(),
+        }]
+    );
+    assert_eq!(
+        diffed(&[with("InnoDB")], &[with("innodb")]).tables[0].status,
+        TableDiffStatus::Identical
+    );
+}
+
+fn detailed(details: ForeignKeyDetails) -> TableDefinition {
+    let mut orders = child_of("orders", "customers", int_type());
+    orders.foreign_keys[0].details = details;
+    orders
+}
+
+#[test]
+fn when_a_key_is_checked_is_part_of_the_key() {
+    let deferred = || ForeignKeyDetails {
+        match_full: true,
+        deferral: ForeignKeyDeferral::InitiallyDeferred,
+        ..ForeignKeyDetails::NONE
+    };
+    let plan = planned(&diffed(
+        &[plain("customers"), detailed(deferred())],
+        &[plain("customers"), detailed(ForeignKeyDetails::NONE)],
+    ));
+
+    assert_eq!(
+        steps(&plan),
+        [
+            (SyncAction::DropForeignKeys, "orders"),
+            (SyncAction::AddForeignKeys, "orders")
+        ]
+    );
+    assert!(
+        sql(&plan)[1].contains("MATCH FULL ON DELETE CASCADE")
+            && sql(&plan)[1].ends_with("DEFERRABLE INITIALLY DEFERRED"),
+        "{:?}",
+        sql(&plan)
+    );
+}
+
+#[test]
+fn rows_a_key_never_checked_are_noted_and_not_a_reason_to_make_it_again() {
+    let written = ForeignKeyDetails {
+        enforcement: ForeignKeyEnforcement::Written,
+        ..ForeignKeyDetails::NONE
+    };
+
+    let diff = diffed(
+        &[plain("customers"), detailed(ForeignKeyDetails::NONE)],
+        &[plain("customers"), detailed(written)],
+    );
+
+    assert_eq!(
+        diff.tables[1].notes,
+        [SchemaDiffNote::ForeignKeyValidationDiffers("orders_fk".to_owned())]
+    );
+    assert_eq!(planned(&diff), SchemaSyncPlan::default());
+}
+
+#[test]
+fn a_key_that_cannot_be_written_again_is_not_dropped() {
+    let period = || ForeignKeyDetails {
+        unmodeled: Some("PERIOD".to_owned()),
+        ..ForeignKeyDetails::NONE
+    };
+    let mut wider = plain("customers");
+    wider.columns = vec![column("id", bigint_type(), false, true)];
+
+    let new = planned(&diffed(
+        &[plain("customers"), detailed(period())],
+        &[plain("customers")],
+    ));
+    let around = planned(&diffed(
+        &[wider, detailed(period())],
+        &[plain("customers"), detailed(period())],
+    ));
+
+    let clause = SyncRefusal::ForeignKeyClause {
+        key: "orders_fk".to_owned(),
+        clause: "PERIOD".to_owned(),
+    };
+    assert_eq!(new.steps, []);
+    assert_eq!(refusals(&new), [("orders", &clause)]);
+    assert_eq!(around.steps, []);
+    assert_eq!(
+        refusals(&around),
+        [("customers", &SyncRefusal::ReferencedBy(vec!["orders_fk".to_owned()]))]
+    );
+}
+
+#[test]
+fn a_key_is_made_again_around_the_index_it_points_at() {
+    let customers = |indexes: Vec<IndexInfo>| {
+        let columns = vec![id_column(), column("code", int_type(), false, false)];
+        table(Some("public"), "customers", columns, indexes, Vec::new())
+    };
+    let mut orders = child_of("orders", "customers", int_type());
+    orders.foreign_keys[0].ref_columns = vec!["code".to_owned()];
+    let unique = || index("customers_code", &["code"], true, None);
+    let wider = |name| index(name, &["code", "id"], true, None);
+
+    let source = [
+        customers(vec![wider("customers_code"), index("code_only", &["code"], true, None)]),
+        orders.clone(),
+    ];
+    let plan = planned(&diffed(
+        &source,
+        &[customers(vec![unique(), wider("old")]), orders.clone()],
+    ));
+    assert_eq!(
+        steps(&plan),
+        [
+            (SyncAction::DropForeignKeys, "orders"),
+            (SyncAction::Alter, "customers"),
+            (SyncAction::AddForeignKeys, "orders"),
+        ]
+    );
+
+    // The same key from a table outside the diff cannot be made again.
+    let mut held = customers(vec![unique()]);
+    held.inbound_foreign_keys = vec![InboundForeignKey {
+        name: "audit_fk".to_owned(),
+        table: TableRef::new(Some("audit".to_owned()), "log"),
+        columns: vec!["code".to_owned()],
+        referenced_columns: vec!["code".to_owned()],
+        child_compares_alike: true,
+    }];
+    let plan = planned(&diffed(&[customers(Vec::new())], &[held]));
+    assert_eq!(
+        refusals(&plan),
+        [("customers", &SyncRefusal::ReferencedBy(vec!["audit_fk".to_owned()]))]
+    );
+}
+
+/// The second of two foreign keys needs a table the sync will not make:
+/// one it refuses, one the source could not read, or one left out.
+#[test]
+fn every_key_of_a_table_needs_its_parent() {
+    let orders = || {
+        let mut orders = child_of("orders", "regions", int_type());
+        orders
+            .foreign_keys
+            .push(fk("orders_customer", "parent_id", Some("public"), "customers", "id"));
+        orders
+    };
+    let depends = SyncRefusal::DependsOn(public("customers"));
+
+    let mut broken = plain("customers");
+    broken.columns[0].info.comment = Some("a comment this engine has no place for".to_owned());
+    let mut ddl = StubDdlDialect::pg_like();
+    ddl.capabilities.column_comments = false;
+    let refused = plan_schema_sync(&diffed(&[broken, orders(), plain("regions")], &[]), &ddl);
+    assert_eq!(steps(&refused), [(SyncAction::Create, "regions")]);
+    assert_eq!(refusals(&refused)[1], ("orders", &depends));
+
+    let source = [orders(), plain("regions")];
+    let unreadable = [public("customers")];
+    let unread = diff_schemas(
+        SchemaSide {
+            unreadable: &unreadable,
+            ..side("public", &source)
+        },
+        side("public", &[]),
+        &SchemaDiffOptions::default(),
+        &StubDdlDialect::pg_like(),
+    );
+    let mut left_out = diffed(&[plain("customers"), orders(), plain("regions")], &[]);
+    left_out.tables.remove(0);
+    for diff in [unread, left_out] {
+        let plan = planned(&diff);
+        assert_eq!(steps(&plan), [(SyncAction::Create, "regions")]);
+        assert_eq!(refusals(&plan), [("orders", &depends)]);
+    }
+}
+
+/// The target has the parent, without the column the key points at.
+#[test]
+fn a_key_to_a_column_that_was_left_out_is_refused() {
+    let mut customers = plain("customers");
+    customers.columns.push(column("code", int_type(), false, false));
+    let mut orders = child_of("orders", "customers", int_type());
+    orders.foreign_keys[0].ref_columns = vec!["code".to_owned()];
+
+    let mut diff = diffed(&[customers, orders], &[plain("customers")]);
+    diff.tables.remove(0);
+
+    let depends = SyncRefusal::DependsOn(public("customers"));
+    assert_eq!(refusals(&planned(&diff)), [("orders", &depends)]);
+}
+
+#[test]
+fn a_key_without_a_name_is_known_by_what_it_is() {
+    let unnamed = |name: &str, column: &str, parent: &str| {
+        let mut key = fk(name, column, None, parent, "id");
+        key.details.unnamed = true;
+        key
+    };
+    let orders = |keys: Vec<ForeignKeyInfo>| {
+        let columns = vec![
+            column("a", int_type(), true, false),
+            column("b", int_type(), true, false),
+        ];
+        table(Some("public"), "orders", columns, Vec::new(), keys)
+    };
+    let source = [orders(vec![
+        unnamed("fk_orders_0", "a", "x"),
+        unnamed("fk_orders_1", "b", "y"),
+    ])];
+    let swapped = [orders(vec![
+        unnamed("fk_orders_0", "b", "y"),
+        unnamed("fk_orders_1", "a", "x"),
+    ])];
+    let fewer = [orders(vec![unnamed("fk_orders_0", "b", "y")])];
+
+    assert_eq!(diffed(&source, &swapped).tables[0].status, TableDiffStatus::Identical);
+    let diff = diffed(&source, &fewer);
+    let changes = diff.tables[0].changes.as_ref().expect("one key is new");
+    assert_eq!(changes.dropped_foreign_keys, []);
+    let added: Vec<_> = changes.added_foreign_keys.iter().map(|key| &key.columns).collect();
+    assert_eq!(added, [&["a"]]);
+    assert_eq!(diff.tables[0].notes, []);
+}
+
+#[test]
+fn an_index_comment_counts_only_when_comments_do() {
+    let users = |comment: &str| {
+        let sql = format!("CREATE INDEX `idx` ON `users` (`id`){comment}");
+        table(
+            Some("public"),
+            "users",
+            vec![id_column()],
+            vec![index("idx", &["id"], false, Some(&sql))],
+            Vec::new(),
+        )
+    };
+    let (source, target) = ([users(" COMMENT 'new'")], [users("")]);
+    let status = |ignore_comments: bool| {
+        let options = SchemaDiffOptions {
+            ignore_comments,
+            ..SchemaDiffOptions::default()
+        };
+        let ddl = StubDdlDialect::mysql_like();
+        diff_schemas(side("public", &source), side("public", &target), &options, &ddl).tables[0].status
+    };
+
+    assert_eq!(status(true), TableDiffStatus::Identical);
+    assert_eq!(status(false), TableDiffStatus::Differs);
 }

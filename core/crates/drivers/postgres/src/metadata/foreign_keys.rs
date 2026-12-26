@@ -1,4 +1,6 @@
-use tablepro_core::ddl::{OutboundForeignKey, ReferentialAction};
+use tablepro_core::ddl::{
+    ForeignKeyDeferral, ForeignKeyDetails, ForeignKeyEnforcement, OutboundForeignKey, ReferentialAction,
+};
 use tablepro_core::{DriverError, ForeignKeyInfo};
 use tokio_postgres::{Client, Row};
 
@@ -24,7 +26,13 @@ SELECT c.conname::text,
               ORDER BY k.ord),
        c.confdeltype::text,
        c.confupdtype::text,
-       {parent_compares_alike}
+       {parent_compares_alike},
+       c.confmatchtype = 'f',
+       c.condeferrable,
+       c.condeferred,
+       c.convalidated,
+       {c.conenforced},
+       CASE WHEN {c.conperiod} THEN 'PERIOD' WHEN {c.confdelsetcols} THEN 'ON DELETE SET (columns)' END
 FROM pg_catalog.pg_constraint c
 JOIN pg_catalog.pg_class t ON t.oid = c.confrelid
 JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace
@@ -74,8 +82,31 @@ fn outbound_foreign_key(row: &Row) -> Result<OutboundForeignKey, DriverError> {
             ref_columns: row.try_get::<_, TextArray>(4).map_err(&field)?.0,
             on_delete: referential_action(&on_delete),
             on_update: referential_action(&on_update),
+            details: details(row)?,
         },
         parent_compares_alike: row.try_get(7).map_err(&field)?,
+    })
+}
+
+fn details(row: &Row) -> Result<ForeignKeyDetails, DriverError> {
+    let field = decode_error("pg_constraint");
+    let [match_full, deferrable, deferred, validated, enforced] =
+        [8, 9, 10, 11, 12].map(|at| row.try_get::<_, bool>(at));
+    let clause: Option<String> = row.try_get(13).map_err(&field)?;
+    Ok(ForeignKeyDetails {
+        unnamed: false,
+        match_full: match_full.map_err(&field)?,
+        deferral: match (deferrable.map_err(&field)?, deferred.map_err(&field)?) {
+            (false, _) => ForeignKeyDeferral::NotDeferrable,
+            (true, false) => ForeignKeyDeferral::InitiallyImmediate,
+            (true, true) => ForeignKeyDeferral::InitiallyDeferred,
+        },
+        enforcement: match (enforced.map_err(&field)?, validated.map_err(&field)?) {
+            (false, _) => ForeignKeyEnforcement::Off,
+            (true, false) => ForeignKeyEnforcement::Written,
+            (true, true) => ForeignKeyEnforcement::Every,
+        },
+        unmodeled: clause,
     })
 }
 

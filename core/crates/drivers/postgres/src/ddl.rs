@@ -1,12 +1,13 @@
+use tablepro_core::ForeignKeyInfo;
 use tablepro_core::column::{ColumnKind, ColumnType, IntegerKind, IntegerWidth, NetworkFamily, TextLength};
 use tablepro_core::ddl::ddl_sql::{column_list, create_index_sql, default_sql, foreign_key_sql};
 use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, CatalogOption, CollationName, ColumnAlteration, ColumnAttributes,
     ColumnCapabilities, ColumnCompression, ColumnDefinition, ColumnStorage, DatabaseDraft, DatabaseFields,
     DatabaseNoun, DdlCapabilities, DdlDialect, DdlOperation, DdlPlan, DraftColumn, DropDatabaseOptions,
-    GeneratedStorage, IdentityStyle, MaintenanceInfo, MaintenanceOptions, MaintenanceTarget, NameLimit, Permission,
-    RefusalReason, ResolvedType, TableChanges, TableDefinition, TableDraft, catalog_name, check_database_draft, named,
-    refuse_drop_options,
+    ForeignKeyEnforcement, GeneratedStorage, IdentityStyle, MaintenanceInfo, MaintenanceOptions, MaintenanceTarget,
+    NameLimit, Permission, RefusalReason, ResolvedType, TableChanges, TableDefinition, TableDraft, catalog_name,
+    check_database_draft, named, refuse_drop_options,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::TableRef;
@@ -113,7 +114,7 @@ impl DdlDialect for PgDialect {
         if !key.is_empty() {
             definitions.push(format!("PRIMARY KEY ({})", column_list(self, &key)));
         }
-        definitions.extend(draft.foreign_keys.iter().map(|key| foreign_key_sql(self, &table, key)));
+        definitions.extend(draft.foreign_keys.iter().map(|key| self.foreign_key(&table, key)));
         let mut statements = vec![format!(
             "CREATE TABLE {} (\n  {}\n)",
             self.qualify(&table),
@@ -203,7 +204,7 @@ impl DdlDialect for PgDialect {
             actions.push(format!("ADD PRIMARY KEY ({})", column_list(self, &change.to)));
         }
         for key in &changes.added_foreign_keys {
-            actions.push(format!("ADD {}", foreign_key_sql(self, &table, key)));
+            actions.push(format!("ADD {}", self.foreign_key(&table, key)));
         }
         if !actions.is_empty() {
             statements.push(format!("ALTER TABLE {qualified} {}", actions.join(", ")));
@@ -380,6 +381,15 @@ fn unlimited_cast(original: &ColumnKind, target: &ColumnKind) -> Option<String> 
 }
 
 impl PgDialect {
+    fn foreign_key(&self, table: &TableRef, key: &ForeignKeyInfo) -> String {
+        let rows = match key.details.enforcement {
+            ForeignKeyEnforcement::Every => "",
+            ForeignKeyEnforcement::Written => " NOT VALID",
+            ForeignKeyEnforcement::Off => " NOT ENFORCED",
+        };
+        format!("{}{rows}", foreign_key_sql(self, table, key))
+    }
+
     /// The ALTER TABLE actions that change one column, and the sequence
     /// restart an identity it gains needs after them.
     fn alter_column(
@@ -817,6 +827,7 @@ mod tests {
             inbound_foreign_keys: Vec::new(),
             source: None,
             options: None,
+            partitioning: None,
         }
     }
 
@@ -899,6 +910,7 @@ mod tests {
             primary: false,
             predicate: None,
             definition: definition.map(str::to_owned),
+            constraint: None,
         };
         table.indexes = vec![
             index(
@@ -937,6 +949,7 @@ mod tests {
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         }];
         draft.foreign_keys = vec![ForeignKeyInfo {
             name: "lines_order_fk".to_owned(),
@@ -946,6 +959,7 @@ mod tests {
             ref_columns: vec!["id".to_owned()],
             on_delete: Some(ReferentialAction::Cascade),
             on_update: Some(ReferentialAction::NoAction),
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         }];
 
         assert_eq!(
@@ -1187,6 +1201,7 @@ mod tests {
             primary: false,
             predicate: None,
             definition: Some("CREATE INDEX by_email ON app.users USING btree (email)".to_owned()),
+            constraint: None,
         }];
 
         let plan = alter(&original, |draft| {
@@ -1203,6 +1218,7 @@ mod tests {
                 primary: false,
                 predicate: Some("nickname IS NOT NULL".to_owned()),
                 definition: None,
+                constraint: None,
             });
         });
 
@@ -1230,6 +1246,7 @@ mod tests {
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         }];
 
         let plan = alter(&original, |draft| draft.indexes.clear());

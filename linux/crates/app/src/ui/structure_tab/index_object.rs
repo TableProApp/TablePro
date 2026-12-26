@@ -37,6 +37,7 @@ static UNSET: IndexInfo = IndexInfo {
     primary: false,
     predicate: None,
     definition: None,
+    constraint: None,
 };
 
 impl IndexObject {

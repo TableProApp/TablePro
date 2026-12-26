@@ -169,3 +169,64 @@ async fn a_unique_the_source_lacks_is_refused() {
     assert_eq!(plan.steps, []);
     assert!(matches!(plan.refused[0].refusal, SyncRefusal::Build(_)));
 }
+
+/// SQLite numbers the keys it lists, and most tables name none of them.
+#[tokio::test]
+async fn keys_without_names_match_in_any_order() {
+    let parents = [
+        "CREATE TABLE a (id INTEGER PRIMARY KEY)",
+        "CREATE TABLE b (id INTEGER PRIMARY KEY)",
+    ];
+    let with = |child: &'static str| [parents[0], parents[1], child];
+    let (source, target) = both(
+        &with(
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, a_id INTEGER REFERENCES a (id), b_id INTEGER REFERENCES b (id))",
+        ),
+        &with(
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, b_id INTEGER REFERENCES b (id), a_id INTEGER REFERENCES a (id))",
+        ),
+    )
+    .await;
+    assert!(
+        synced(source.open().await.as_ref(), target.open().await.as_ref())
+            .await
+            .is_empty()
+    );
+
+    let (source, target) = both(
+        &with(
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, a_id INTEGER REFERENCES a (id), \
+             b_id INTEGER REFERENCES b (id) DEFERRABLE INITIALLY DEFERRED)",
+        ),
+        &with("CREATE TABLE t (id INTEGER PRIMARY KEY, a_id INTEGER REFERENCES a (id), b_id INTEGER)"),
+    )
+    .await;
+    let target = target.open().await;
+    synced(source.open().await.as_ref(), target.as_ref()).await;
+
+    let tables = read(target.as_ref()).await;
+    let create = &tables[2].source.as_ref().unwrap().create_statement;
+    assert!(
+        !create.contains("CONSTRAINT") && create.contains("DEFERRABLE INITIALLY DEFERRED"),
+        "{create}"
+    );
+}
+
+/// The UNIQUE of a column goes with the column.
+#[tokio::test]
+async fn a_unique_column_the_source_lacks_is_dropped() {
+    let (source, target) = both(
+        &["CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT)"],
+        &[
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, b TEXT UNIQUE)",
+            "INSERT INTO t VALUES (1, 'x', 'y')",
+        ],
+    )
+    .await;
+    let target = target.open().await;
+
+    synced(source.open().await.as_ref(), target.as_ref()).await;
+
+    let rows = query(target.as_ref(), "SELECT a FROM t").await.rows;
+    assert_eq!(rows, [[tablepro_core::Value::Text("x".to_owned())]]);
+}

@@ -10,8 +10,9 @@ use sqlx::mysql::{MySqlConnection, MySqlDatabaseError};
 use sqlx::{AssertSqlSafe, Executor as _, Row as _};
 use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnKind, SqlExpression, TemporalZone};
 use tablepro_core::ddl::{
-    CharacterSet, ColumnDefinition, DatabaseChoices, DatabaseDefaults, InboundForeignKey, OutboundForeignKey,
-    PrimaryKeyConstraint, ReferentialAction, TableDefinition, TableOptions, TableSource, UnmodeledAttribute,
+    CharacterSet, ColumnDefinition, DatabaseChoices, DatabaseDefaults, ForeignKeyDetails, InboundForeignKey,
+    OutboundForeignKey, PrimaryKeyConstraint, ReferentialAction, TableDefinition, TableOptions, TableSource,
+    UnmodeledAttribute,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{
@@ -26,8 +27,8 @@ use crate::catalog::{
     ColumnCheck, FULL_COLLATION_NAMES_SQL, FULL_COLLATIONS_SQL, INBOUND_FOREIGN_KEYS_SQL, ListedOptions, ListedSrid,
     MARIADB_COLUMN_CHECKS_SQL, MARIADB_GEOMETRY_SRIDS_SQL, MySqlColumnRow, TableComparisons, character_sets,
     column_checks, column_comparisons, column_definition, column_info, columns_sql, compares_alike, geometry_srids,
-    has_mode, hides_index_options, inbound_foreign_keys, index_statement, place_column_checks, quoted_default,
-    table_options, without_backslash_escapes,
+    has_mode, hides_index_options, inbound_foreign_keys, index_statement, place_column_checks, printed_partitioning,
+    quoted_default, table_options, without_backslash_escapes,
 };
 use crate::decode::decode_row;
 use crate::dialect::MySqlDialect;
@@ -366,6 +367,7 @@ pub(crate) async fn fetch_indexes(
                 keys: vec![key],
                 predicate: None,
                 definition: None,
+                constraint: None,
             }),
         }
     }
@@ -413,6 +415,7 @@ pub(crate) async fn fetch_foreign_keys(
             ref_columns: vec![referenced],
             on_delete: row.text(5)?.as_deref().and_then(referential_action),
             on_update: row.text(6)?.as_deref().and_then(referential_action),
+            details: ForeignKeyDetails::NONE,
         });
     }
     Ok(keys)
@@ -675,6 +678,7 @@ pub(crate) async fn fetch_table_definition(
         });
     let foreign_keys = fetch_foreign_keys(connection, flavour, table).await?;
     let inbound_foreign_keys = fetch_inbound_foreign_keys(connection, flavour, table).await?;
+    let partitioning = printed_partitioning(&create_statement);
     let options = definition_options(&engine, flavour, &create_statement, &columns);
     Ok(TableDefinition {
         table: table.clone(),
@@ -688,6 +692,7 @@ pub(crate) async fn fetch_table_definition(
             dependents: Vec::new(),
         }),
         options,
+        partitioning,
     })
 }
 
@@ -702,6 +707,7 @@ fn definition_options(
         return None;
     }
     let listed = ListedOptions {
+        engine: engine.engine.as_deref(),
         collation: engine.collation.as_deref(),
         auto_increment: engine.auto_increment,
         create_statement,
@@ -969,6 +975,7 @@ mod tests {
             primary: name == "PRIMARY",
             predicate: None,
             definition: None,
+            constraint: None,
         }
     }
 

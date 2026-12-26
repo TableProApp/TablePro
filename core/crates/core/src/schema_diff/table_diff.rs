@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::compare::compare;
+use super::compare::{compare, left_out};
 use super::pair::pair;
 use super::restate::{Restatement, TableKey, TargetNames};
 use super::{SchemaDiffNote, SchemaDiffOptions, SchemaSide};
@@ -64,6 +64,11 @@ impl TableDiff {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SchemaDiff {
     pub tables: Vec<TableDiff>,
+    /// The source's tables the target lacks or has otherwise, as the
+    /// target names them, with what each one lacks: `None` for all of it.
+    /// A foreign key may need one that was left out of `tables`, or that
+    /// could not be read.
+    pub(super) behind: Vec<(TableRef, Option<TableChanges>)>,
 }
 
 impl SchemaDiff {
@@ -116,10 +121,15 @@ pub fn diff_schemas(
     };
 
     let mut tables: Vec<(TableKey, TableDiff)> = Vec::with_capacity(from.len().max(to.len()));
+    let mut behind = Vec::new();
     for (entry, pair) in from.iter().zip(&pairs) {
         let target = pair.map(|at| &to[at]);
         let key = target.map_or(&entry.key, |target| &target.key).clone();
-        tables.push((key, table_diff(entry, target, options, &restatement)));
+        let diff = table_diff(entry, target, options, &restatement);
+        if target.is_none() || diff.changes.is_some() {
+            behind.push((restatement.target_names(entry.table).table, diff.changes.clone()));
+        }
+        tables.push((key, diff));
     }
     for (at, entry) in to.iter().enumerate() {
         if !pairs.contains(&Some(at)) {
@@ -129,6 +139,7 @@ pub fn diff_schemas(
     tables.sort_by(|(left, _), (right, _)| left.cmp(right));
     SchemaDiff {
         tables: tables.into_iter().map(|(_, table)| table).collect(),
+        behind,
     }
 }
 
@@ -214,6 +225,7 @@ fn table_diff(
             if let Some(table_options) = wanted.options.as_mut().filter(|_| options.ignore_auto_increment_seed) {
                 table_options.next_auto_increment = None;
             }
+            diff.notes.extend(left_out(&wanted, options, restatement.ddl));
             diff.status = TableDiffStatus::OnlyInSource;
         }
         (Some(_), None) => diff.status = TableDiffStatus::Unreadable(UnreadableSide::Target),

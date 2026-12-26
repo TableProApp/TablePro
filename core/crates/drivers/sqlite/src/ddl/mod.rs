@@ -27,8 +27,8 @@ use tablepro_core::{ForeignKeyInfo, Value};
 
 use self::create_table_source::CreateTableSource;
 pub(crate) use self::create_table_source::{
-    DeclaredComparisons, declared_descending_key, declared_foreign_key_names, foreign_key_list_bytes,
-    generated_expression_texts,
+    DeclaredComparisons, declared_descending_key, declared_foreign_key_names, declared_foreign_keys,
+    foreign_key_list_bytes, generated_expression_texts,
 };
 use self::declared_shape::readable;
 use crate::catalog::MAIN_SCHEMA;
@@ -447,9 +447,12 @@ fn constraint_index(index: &IndexInfo) -> bool {
 /// refuses a qualified name, and a key with no parent columns points at
 /// the parent's primary key.
 fn foreign_key_constraint(dialect: &SqliteDialect, key: &ForeignKeyInfo, columns: &[String]) -> String {
+    let name = match key.details.unnamed {
+        true => String::new(),
+        false => format!("CONSTRAINT {} ", dialect.quote_identifier(&key.name)),
+    };
     let mut sql = format!(
-        "CONSTRAINT {} FOREIGN KEY ({}) REFERENCES {}",
-        dialect.quote_identifier(&key.name),
+        "{name}FOREIGN KEY ({}) REFERENCES {}",
         column_list(dialect, columns),
         dialect.quote_identifier(&key.ref_table)
     );
@@ -460,6 +463,9 @@ fn foreign_key_constraint(dialect: &SqliteDialect, key: &ForeignKeyInfo, columns
         if let Some(action) = action.filter(|action| !action.is_default()) {
             sql.push_str(&format!(" {clause} {}", action.as_sql()));
         }
+    }
+    if let Some(deferral) = key.details.deferral.as_sql() {
+        sql.push_str(&format!(" {deferral}"));
     }
     sql
 }

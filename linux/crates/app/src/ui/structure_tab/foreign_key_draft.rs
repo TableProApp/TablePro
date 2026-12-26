@@ -2,7 +2,7 @@
 //! every change.
 
 use tablepro_core::ForeignKeyInfo;
-use tablepro_core::ddl::ReferentialAction;
+use tablepro_core::ddl::{ForeignKeyDetails, ReferentialAction};
 use tablepro_core::meta::TableRef;
 
 use super::index_draft::same_name;
@@ -82,6 +82,7 @@ impl ForeignKeyDraft {
                 .collect(),
             on_delete: self.on_delete,
             on_update: self.on_update,
+            details: ForeignKeyDetails::NONE,
         })
     }
 

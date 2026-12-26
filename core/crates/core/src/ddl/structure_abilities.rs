@@ -347,6 +347,7 @@ mod tests {
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         };
         let table = TableDefinition {
             table: crate::meta::TableRef::new(None, "people"),
@@ -357,6 +358,7 @@ mod tests {
             inbound_foreign_keys: Vec::new(),
             source: None,
             options: None,
+            partitioning: None,
         };
         let abilities = StructureAbilities::new(None, Some(&table), false);
         let added = IndexInfo {

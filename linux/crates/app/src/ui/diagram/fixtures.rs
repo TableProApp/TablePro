@@ -26,6 +26,7 @@ pub(crate) fn key(name: &str, columns: &[&str], schema: Option<&str>, table: &st
         ref_columns: refs.iter().map(|&column| column.to_owned()).collect(),
         on_delete: None,
         on_update: None,
+        details: tablepro_core::ddl::ForeignKeyDetails::default(),
     }
 }
 

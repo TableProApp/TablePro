@@ -26,6 +26,7 @@ fn name_key() -> OutboundForeignKey {
             ref_columns: vec!["name".to_owned()],
             on_delete: None,
             on_update: None,
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         },
         parent_compares_alike: true,
     }

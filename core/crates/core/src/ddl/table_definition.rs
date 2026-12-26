@@ -1,4 +1,4 @@
-use super::{ColumnDefinition, InboundForeignKey, PrimaryKeyConstraint, TableOptions, TableSource};
+use super::{ColumnDefinition, InboundForeignKey, PrimaryKeyConstraint, TableOptions, TablePartitioning, TableSource};
 use crate::foreign_key_info::ForeignKeyInfo;
 use crate::meta::{IndexInfo, TableRef};
 
@@ -22,6 +22,7 @@ pub struct TableDefinition {
     /// `None` where the engine keeps no options for the table, and for a
     /// view.
     pub options: Option<TableOptions>,
+    pub partitioning: Option<TablePartitioning>,
 }
 
 impl TableDefinition {
@@ -97,6 +98,7 @@ mod tests {
             inbound_foreign_keys: Vec::new(),
             source: None,
             options: None,
+            partitioning: None,
         };
 
         assert_eq!(definition.column("Email").map(ColumnDefinition::name), Some("Email"));

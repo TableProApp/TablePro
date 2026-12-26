@@ -86,14 +86,29 @@ impl<'a> IndexStatement<'a> {
         sql
     }
 
+    /// The index as a MySQL `ALTER TABLE ... ADD` takes it. `None` for a
+    /// kind other than UNIQUE: the server makes one FULLTEXT index at a
+    /// time (error 1795).
+    pub fn add_clause(&self) -> Option<String> {
+        let plain = self.keyword == 1 || (self.keyword == 2 && self.is_word(1, "UNIQUE"));
+        if !plain {
+            return None;
+        }
+        let head = self.sql.get(self.bytes(&(1..self.table.start - 1)))?;
+        let rest = self.sql.get(self.bytes(&(self.table.end..self.end())))?;
+        Some(format!("{head} {rest}"))
+    }
+
     /// What the index is apart from its name, its table and where it is
-    /// stored. Two indexes with one signature do the same.
-    pub fn signature(&self, fold: bool) -> Vec<String> {
+    /// stored. Two indexes with one signature do the same. MySQL's COMMENT
+    /// counts only with `comments`.
+    pub fn signature(&self, fold: bool, comments: bool) -> Vec<String> {
         // Ascending is the default order, and btree PostgreSQL's method.
         let plain = |at: usize| {
             self.is_word(at, "ASC")
                 || (self.is_word(at, "USING") && self.is_word(at + 1, "btree"))
                 || (at > 0 && self.is_word(at, "btree") && self.is_word(at - 1, "USING"))
+                || (!comments && (self.is_comment(at) || (at > 0 && self.is_comment(at - 1))))
         };
         let kept = |at: &usize| !self.placement.as_ref().is_some_and(|placement| placement.contains(at)) && !plain(*at);
         let mut signature: Vec<String> = (1..self.keyword)
@@ -107,6 +122,12 @@ impl<'a> IndexStatement<'a> {
             signature.push("disabled".to_owned());
         }
         signature
+    }
+
+    /// Whether the token starts a `COMMENT 'text'`.
+    fn is_comment(&self, at: usize) -> bool {
+        let text = self.tokens.get(at + 1).map(|(kind, _)| *kind);
+        self.is_word(at, "COMMENT") && text == Some(ScriptTokenKind::StringLiteral)
     }
 
     /// The token after the statement's last one.
@@ -191,7 +212,7 @@ mod tests {
         let signature = |sql| {
             IndexStatement::read(sql, grammar)
                 .expect("a CREATE INDEX")
-                .signature(true)
+                .signature(true, true)
         };
         signature(left) == signature(right)
     }
@@ -229,6 +250,36 @@ mod tests {
             )
             .as_deref(),
             Some("CREATE NONCLUSTERED INDEX [i] ON [b].[t] ([x]) INCLUDE ([y]);\n\nALTER INDEX [i] ON [b].[t] DISABLE")
+        );
+    }
+
+    #[test]
+    fn a_mysql_index_is_added_inside_an_alter_table() {
+        let clause = |sql| IndexStatement::read(sql, SqlGrammar::MySql).and_then(|index| index.add_clause());
+
+        assert_eq!(
+            clause("CREATE UNIQUE INDEX `on` ON `a`.`t` (`x`(10) DESC) USING BTREE COMMENT 'on t'").as_deref(),
+            Some("UNIQUE INDEX `on` (`x`(10) DESC) USING BTREE COMMENT 'on t'")
+        );
+        assert_eq!(clause("CREATE INDEX i ON t (x)").as_deref(), Some("INDEX i (x)"));
+        assert_eq!(clause("CREATE FULLTEXT INDEX `ft` ON `t` (`body`)"), None);
+    }
+
+    #[test]
+    fn a_comment_counts_only_when_it_is_asked_for() {
+        let signature = |sql, comments| {
+            IndexStatement::read(sql, SqlGrammar::MySql)
+                .expect("a CREATE INDEX")
+                .signature(true, comments)
+        };
+        let plain = "CREATE INDEX i ON `t` (`comment`)";
+        let commented = "CREATE INDEX i ON `t` (`comment`) COMMENT 'new'";
+
+        assert_eq!(signature(plain, false), signature(commented, false));
+        assert_ne!(signature(plain, true), signature(commented, true));
+        assert_ne!(
+            signature(plain, false),
+            signature("CREATE INDEX i ON `t` (`x`) COMMENT 'new'", false)
         );
     }
 

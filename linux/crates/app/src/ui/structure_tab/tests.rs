@@ -186,6 +186,7 @@ fn definition(column: &str) -> TableDefinition {
         inbound_foreign_keys: Vec::new(),
         source: None,
         options: None,
+        partitioning: None,
     }
 }
 
@@ -779,6 +780,7 @@ fn index_fetch_failure_keeps_loaded_indexes() {
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         }],
         ..definition("id")
     };
@@ -977,6 +979,7 @@ fn referenced_primary_key_switch_is_insensitive_with_foreign_key_names() {
         }],
         source: None,
         options: None,
+        partitioning: None,
     };
     let mut script = postgres_script();
     script.fetch_table_definition.always(FakeReply::ok(users));
@@ -2307,6 +2310,7 @@ fn icon_buttons_are_labelled_without_accelerator_hints() {
             primary: false,
             predicate: None,
             definition: Some("CREATE INDEX users_team_idx ON public.users USING btree (team_id)".to_owned()),
+            constraint: None,
         }],
         foreign_keys: vec![tablepro_core::ForeignKeyInfo {
             name: "users_team_fk".to_owned(),
@@ -2316,10 +2320,12 @@ fn icon_buttons_are_labelled_without_accelerator_hints() {
             ref_columns: vec!["id".to_owned()],
             on_delete: None,
             on_update: None,
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         }],
         inbound_foreign_keys: Vec::new(),
         source: None,
         options: None,
+        partitioning: None,
     };
     let mut script = postgres_script();
     script.fetch_table_definition.always(FakeReply::ok(table));
@@ -2372,6 +2378,7 @@ fn mysql_users() -> TableDefinition {
             character_set: Some("utf8mb4".to_owned()),
             collation: Some("utf8mb4_0900_ai_ci".to_owned()),
             next_auto_increment: Some(7),
+            engine: None,
         }),
         ..definition("id")
     }
@@ -2545,6 +2552,7 @@ fn discard_restores_the_table_options() {
             collation: Some("utf8mb4_0900_ai_ci".to_owned()),
             converts_columns: false,
             next_auto_increment: Some(7),
+            engine: None,
         }
     );
     assert_eq!(picked(&imp.character_set_row).as_deref(), Some("utf8mb4"));
@@ -2706,6 +2714,7 @@ fn email_index(name: &str, definition: Option<&str>) -> tablepro_core::IndexInfo
         primary: false,
         predicate: None,
         definition: definition.map(str::to_owned),
+        constraint: None,
     }
 }
 

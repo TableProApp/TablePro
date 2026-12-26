@@ -1,4 +1,5 @@
 use super::catalog_plans::{catalog_name, check_database_draft, named, refuse_drop_options, refuse_options};
+use super::ddl_sql::stated_index_sql;
 use super::maintenance::{MaintenanceInfo, MaintenanceOptions, MaintenanceTarget};
 use super::{
     BuildDdlError, CatalogCapabilities, CatalogOption, ColumnCapabilities, ColumnDefinition, DatabaseDraft,
@@ -207,12 +208,28 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
     /// (`restated_index`).
     fn plan_copy_table(&self, definition: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
         let mut draft = TableDraft::from_definition(definition);
-        // Keys alone lose an index's method, operator classes and storage.
-        let (stated, written): (Vec<IndexInfo>, Vec<IndexInfo>) =
-            draft.indexes.into_iter().partition(|index| index.definition.is_some());
+        let (stated, written) = stated_indexes(self.sql_dialect(), &definition.table, draft.indexes);
         draft.indexes = written;
         let mut plan = self.plan_create_table(&draft)?;
-        let stated = DdlPlan::from_sql(stated.into_iter().filter_map(|index| index.definition));
+        plan.statements.extend(DdlPlan::from_sql(stated).statements);
+        Ok(plan)
+    }
+
+    /// `plan_alter_table` for changes that copy another table's indexes.
+    /// Each one goes in as its server stated it (`restated_index`), after
+    /// the rest.
+    fn plan_copy_changes(&self, original: &TableDefinition, changes: &TableChanges) -> Result<DdlPlan, BuildDdlError> {
+        let table = changes.target(&original.table);
+        let (stated, written) = stated_indexes(self.sql_dialect(), &table, changes.added_indexes.clone());
+        let stated = DdlPlan::from_sql(stated);
+        let rest = TableChanges {
+            added_indexes: written,
+            ..changes.clone()
+        };
+        if rest.is_empty() {
+            return Ok(stated);
+        }
+        let mut plan = self.plan_alter_table(original, &rest)?;
         plan.statements.extend(stated.statements);
         Ok(plan)
     }
@@ -256,4 +273,23 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
     ) -> Result<DdlPlan, BuildDdlError> {
         Err(BuildDdlError::Unsupported(operation))
     }
+}
+
+/// The statements of the indexes a server stated, and the indexes only
+/// their keys are known of. Written from its keys, one of the former
+/// would lose its method, operator classes and storage.
+fn stated_indexes(
+    dialect: &dyn SqlDialect,
+    table: &TableRef,
+    indexes: Vec<IndexInfo>,
+) -> (Vec<String>, Vec<IndexInfo>) {
+    let mut stated = Vec::new();
+    let mut written = Vec::new();
+    for index in indexes {
+        match stated_index_sql(dialect, table, &index) {
+            Some(sql) => stated.push(sql),
+            None => written.push(index),
+        }
+    }
+    (stated, written)
 }

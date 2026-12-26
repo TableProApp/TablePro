@@ -192,6 +192,7 @@ pub async fn create_table_script_recreates_the_table<E: ConformanceDdlEngine>(
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         };
         let step = Step {
             case,
@@ -261,6 +262,7 @@ pub async fn structure_changes_keep_rows_and_indexes<E: ConformanceDdlEngine>(
         primary: false,
         predicate: None,
         definition: None,
+        constraint: None,
     };
     let permission = table_permission(ddl.table_capabilities(&table).create_index);
     step.apply(&mut table, "create index", permission, |draft| {
@@ -353,6 +355,7 @@ pub async fn index_statement_recreates_the_index<E: ConformanceDdlEngine>(engine
                 primary: false,
                 predicate: None,
                 definition: None,
+                constraint: None,
             });
         })
         .await?;
@@ -843,6 +846,7 @@ impl Step<'_> {
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         };
         let permission = table_permission(self.ddl.table_capabilities(table).create_index);
         self.apply(table, "create index", permission, |draft| draft.indexes.push(index))
@@ -868,6 +872,7 @@ impl Step<'_> {
             ref_columns: vec!["id".to_owned()],
             on_delete: None,
             on_update: None,
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         };
         let key_name = key.name.clone();
         let permission = table_permission(self.ddl.table_capabilities(&child_table).add_foreign_key);

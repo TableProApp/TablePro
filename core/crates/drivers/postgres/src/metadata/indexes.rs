@@ -53,6 +53,7 @@ pub(crate) async fn fetch_indexes(
                 primary: row.try_get(2).map_err(&field)?,
                 predicate: row.try_get(3).map_err(&field)?,
                 definition: None,
+                constraint: None,
             }),
         }
     }
@@ -78,6 +79,25 @@ WHERE i.indrelid = $1::text::oid
       SELECT 1 FROM pg_catalog.pg_constraint c
       WHERE c.conindid = i.indexrelid AND c.conrelid = i.indrelid AND c.contype IN ('p', 'u', 'x'))
   AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_inherits h WHERE h.inhrelid = i.indexrelid)";
+
+/// The PRIMARY KEY, UNIQUE and EXCLUDE constraints as the server prints
+/// them, each by the name it shares with its index.
+pub(super) const INDEX_CONSTRAINTS_SQL: &str = "\
+SELECT c.conname::text, pg_catalog.pg_get_constraintdef(c.oid)::text
+FROM pg_catalog.pg_constraint c
+WHERE c.conrelid = $1::text::oid AND c.contype IN ('p', 'u', 'x')";
+
+pub(super) async fn fetch_index_constraints(
+    client: &Client,
+    relation: &str,
+) -> Result<HashMap<String, String>, DriverError> {
+    let field = decode_error("pg_constraint");
+    text_rows(client, INDEX_CONSTRAINTS_SQL, &[relation])
+        .await?
+        .iter()
+        .map(|row| Ok((row.try_get(0).map_err(&field)?, row.try_get(1).map_err(&field)?)))
+        .collect()
+}
 
 pub(super) async fn fetch_index_statements(
     client: &Client,

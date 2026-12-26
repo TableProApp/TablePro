@@ -6,12 +6,12 @@ use tablepro_core::ddl::ddl_sql::{column_list, create_index_sql, foreign_key_sql
 use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, CatalogOption, ChangedAttributes, ColumnAlteration, ColumnCapabilities,
     ColumnDefinition, DatabaseDraft, DatabaseFields, DdlCapabilities, DdlDialect, DdlOperation, DdlPlan,
-    DraftTableOptions, MaintenanceInfo, MaintenanceOptions, MaintenanceTarget, NameLimit, Permission,
+    DraftTableOptions, IndexStatement, MaintenanceInfo, MaintenanceOptions, MaintenanceTarget, NameLimit, Permission,
     ReferentialAction, RefusalReason, TableChanges, TableDefinition, TableDraft, TableOptionsChange, bare_word,
     check_database_draft, named,
 };
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::meta::TableRef;
+use tablepro_core::meta::{IndexInfo, TableRef};
 
 use crate::catalog::printed_names;
 use crate::dialect::MySqlDialect;
@@ -191,78 +191,31 @@ impl DdlDialect for MySqlDialect {
     }
 
     fn plan_alter_table(&self, original: &TableDefinition, changes: &TableChanges) -> Result<DdlPlan, BuildDdlError> {
-        changes.check(self, original)?;
-        for alteration in changes
-            .altered_columns
-            .iter()
-            .filter(|alteration| restates(alteration.changed))
-        {
-            refuse_renamed_names(alteration, changes)?;
-        }
-        let mut statements = Vec::new();
-        let table = changes.target(&original.table);
-        // The new name is qualified too: a bare one resolves against the
-        // session's default database and would move the table there.
-        if changes.renamed_table.is_some() {
-            statements.push(format!(
-                "RENAME TABLE {} TO {}",
-                self.qualify(&original.table),
-                self.qualify(&table)
-            ));
-        }
-        let qualified = self.qualify(&table);
-        if !changes.dropped_foreign_keys.is_empty() {
-            let drops: Vec<String> = changes
-                .dropped_foreign_keys
-                .iter()
-                .map(|key| format!("DROP FOREIGN KEY {}", self.quote_identifier(&key.name)))
-                .collect();
-            statements.push(format!("ALTER TABLE {qualified} {}", drops.join(", ")));
-        }
+        DdlPlan::for_changes(changes, alter_statements(self, original, changes, Vec::new())?)
+    }
 
-        let convert = changes
-            .options
-            .as_ref()
-            .filter(|options| options.converts_columns)
-            .and_then(|options| options.character_set.as_ref());
-        let mut actions = drop_clauses(self, changes);
-        if let Some(choice) = convert {
-            let drops = std::mem::take(&mut actions);
-            if !drops.is_empty() {
-                statements.push(format!("ALTER TABLE {qualified} {}", drops.join(", ")));
-            }
-            statements.push(format!(
-                "ALTER TABLE {qualified} CONVERT TO CHARACTER SET {} COLLATE {}",
-                self.quote_identifier(&choice.character_set),
-                self.quote_identifier(&choice.collation)
-            ));
-        }
-        actions.extend(column_clauses(self, changes)?);
-        if let Some(change) = changes.primary_key.as_ref().filter(|change| !change.to.is_empty()) {
-            actions.push(format!("ADD PRIMARY KEY ({})", column_list(self, &change.to)));
-        }
+    /// A foreign key needs an index on its columns at every moment (error
+    /// 1553), so a copied index goes in with the ALTER that drops the one
+    /// before it.
+    fn plan_copy_changes(&self, original: &TableDefinition, changes: &TableChanges) -> Result<DdlPlan, BuildDdlError> {
+        let clause = |index: &IndexInfo| {
+            let statement = IndexStatement::read(index.definition.as_deref()?, self.grammar())?;
+            statement.add_clause()
+        };
+        let (mut inside, mut after, mut written) = (Vec::new(), Vec::new(), Vec::new());
         for index in &changes.added_indexes {
-            let unique = if index.unique { "UNIQUE " } else { "" };
-            actions.push(format!(
-                "ADD {unique}INDEX {} ({})",
-                self.quote_identifier(&index.name),
-                index_keys_sql(self, index)
-            ));
+            match (clause(index), &index.definition) {
+                (Some(clause), _) => inside.push(format!("ADD {clause}")),
+                (None, Some(statement)) => after.push(statement.clone()),
+                (None, None) => written.push(index.clone()),
+            }
         }
-        if let Some(options) = &changes.options {
-            actions.extend(option_clauses(self, options));
-        }
-        if !actions.is_empty() {
-            statements.push(format!("ALTER TABLE {qualified} {}", actions.join(", ")));
-        }
-        if !changes.added_foreign_keys.is_empty() {
-            let adds: Vec<String> = changes
-                .added_foreign_keys
-                .iter()
-                .map(|key| format!("ADD {}", foreign_key_sql(self, &table, key)))
-                .collect();
-            statements.push(format!("ALTER TABLE {qualified} {}", adds.join(", ")));
-        }
+        let rest = TableChanges {
+            added_indexes: written,
+            ..changes.clone()
+        };
+        let mut statements = alter_statements(self, original, &rest, inside)?;
+        statements.extend(after);
         DdlPlan::for_changes(changes, statements)
     }
 
@@ -336,6 +289,89 @@ impl DdlDialect for MySqlDialect {
     ) -> Result<DdlPlan, BuildDdlError> {
         maintenance::plan(self, operation, options, target)
     }
+}
+
+/// `copied` are the clauses of indexes another table's server stated.
+fn alter_statements(
+    dialect: &MySqlDialect,
+    original: &TableDefinition,
+    changes: &TableChanges,
+    copied: Vec<String>,
+) -> Result<Vec<String>, BuildDdlError> {
+    changes.check(dialect, original)?;
+    for alteration in changes
+        .altered_columns
+        .iter()
+        .filter(|alteration| restates(alteration.changed))
+    {
+        refuse_renamed_names(alteration, changes)?;
+    }
+    let mut statements = Vec::new();
+    let table = changes.target(&original.table);
+    // The new name is qualified too: a bare one resolves against the
+    // session's default database and would move the table there.
+    if changes.renamed_table.is_some() {
+        statements.push(format!(
+            "RENAME TABLE {} TO {}",
+            dialect.qualify(&original.table),
+            dialect.qualify(&table)
+        ));
+    }
+    let qualified = dialect.qualify(&table);
+    if !changes.dropped_foreign_keys.is_empty() {
+        let drops: Vec<String> = changes
+            .dropped_foreign_keys
+            .iter()
+            .map(|key| format!("DROP FOREIGN KEY {}", dialect.quote_identifier(&key.name)))
+            .collect();
+        statements.push(format!("ALTER TABLE {qualified} {}", drops.join(", ")));
+    }
+
+    let convert = changes
+        .options
+        .as_ref()
+        .filter(|options| options.converts_columns)
+        .and_then(|options| options.character_set.as_ref());
+    let mut actions = drop_clauses(dialect, changes);
+    if let Some(choice) = convert {
+        let drops = std::mem::take(&mut actions);
+        if !drops.is_empty() {
+            statements.push(format!("ALTER TABLE {qualified} {}", drops.join(", ")));
+        }
+        statements.push(format!(
+            "ALTER TABLE {qualified} CONVERT TO CHARACTER SET {} COLLATE {}",
+            dialect.quote_identifier(&choice.character_set),
+            dialect.quote_identifier(&choice.collation)
+        ));
+    }
+    actions.extend(column_clauses(dialect, changes)?);
+    if let Some(change) = changes.primary_key.as_ref().filter(|change| !change.to.is_empty()) {
+        actions.push(format!("ADD PRIMARY KEY ({})", column_list(dialect, &change.to)));
+    }
+    for index in &changes.added_indexes {
+        let unique = if index.unique { "UNIQUE " } else { "" };
+        actions.push(format!(
+            "ADD {unique}INDEX {} ({})",
+            dialect.quote_identifier(&index.name),
+            index_keys_sql(dialect, index)
+        ));
+    }
+    actions.extend(copied);
+    if let Some(options) = &changes.options {
+        actions.extend(option_clauses(dialect, options));
+    }
+    if !actions.is_empty() {
+        statements.push(format!("ALTER TABLE {qualified} {}", actions.join(", ")));
+    }
+    if !changes.added_foreign_keys.is_empty() {
+        let adds: Vec<String> = changes
+            .added_foreign_keys
+            .iter()
+            .map(|key| format!("ADD {}", foreign_key_sql(dialect, &table, key)))
+            .collect();
+        statements.push(format!("ALTER TABLE {qualified} {}", adds.join(", ")));
+    }
+    Ok(statements)
 }
 
 /// Whether an alteration needs the column's definition restated. A
@@ -428,6 +464,9 @@ fn option_clauses(dialect: &MySqlDialect, options: &TableOptionsChange) -> Vec<S
 /// parenthesis.
 fn create_options(dialect: &MySqlDialect, options: &DraftTableOptions) -> String {
     let mut clauses = Vec::new();
+    if let Some(engine) = &options.engine {
+        clauses.push(format!("ENGINE = {}", dialect.quote_identifier(engine)));
+    }
     if let Some(character_set) = &options.character_set {
         clauses.push(format!(
             "DEFAULT CHARACTER SET = {}",
@@ -539,6 +578,7 @@ mod tests {
             inbound_foreign_keys: Vec::new(),
             source: None,
             options: None,
+            partitioning: None,
         }
     }
 
@@ -551,6 +591,7 @@ mod tests {
             ref_columns: vec!["id".to_owned()],
             on_delete: Some(ReferentialAction::Cascade),
             on_update: None,
+            details: tablepro_core::ddl::ForeignKeyDetails::default(),
         }
     }
 
@@ -626,6 +667,7 @@ mod tests {
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         }];
         draft.foreign_keys = vec![ForeignKeyInfo {
             ref_schema: None,
@@ -1127,6 +1169,7 @@ mod tests {
             character_set: Some("utf8mb4".to_owned()),
             collation: Some("utf8mb4_0900_ai_ci".to_owned()),
             next_auto_increment,
+            engine: None,
         });
         table
     }
@@ -1195,6 +1238,7 @@ mod tests {
             primary: false,
             predicate: None,
             definition: None,
+            constraint: None,
         }];
 
         let plan = alter(&table, |draft| {
@@ -1312,6 +1356,7 @@ mod tests {
             collation: Some("utf8mb4_bin".to_owned()),
             converts_columns: false,
             next_auto_increment: Some(100),
+            engine: None,
         });
 
         assert_eq!(
@@ -1686,6 +1731,44 @@ mod tests {
         assert_eq!(
             plan_drop_object(&dialect(), DroppableObject::View, &name, cascade),
             Err(BuildDdlError::Unsupported(DdlOperation::DropObjectCascade))
+        );
+    }
+
+    /// The server refuses to drop the index a foreign key uses until
+    /// there is another one (error 1553).
+    #[test]
+    fn a_copied_index_goes_in_with_the_drop_of_the_one_before_it() {
+        let index = |name: &str, definition: &str| IndexInfo {
+            name: name.to_owned(),
+            keys: vec![tablepro_core::meta::IndexKey::Column {
+                name: "id".to_owned(),
+                descending: false,
+            }],
+            unique: false,
+            primary: false,
+            predicate: None,
+            definition: Some(definition.to_owned()),
+            constraint: None,
+        };
+        let changes = TableChanges {
+            dropped_indexes: vec![index("by_id", "CREATE INDEX `by_id` ON `t` (`id`)")],
+            added_indexes: vec![
+                index("by_id", "CREATE INDEX `by_id` ON `t` (`id` DESC) COMMENT 'newest'"),
+                index("words", "CREATE FULLTEXT INDEX `words` ON `t` (`note`)"),
+            ],
+            ..TableChanges::default()
+        };
+        let table = TableDefinition {
+            table: TableRef::unqualified("t"),
+            ..optioned(None)
+        };
+
+        assert_eq!(
+            sql(dialect().plan_copy_changes(&table, &changes)),
+            [
+                "ALTER TABLE `t` DROP INDEX `by_id`, ADD INDEX `by_id` (`id` DESC) COMMENT 'newest'",
+                "CREATE FULLTEXT INDEX `words` ON `t` (`note`)",
+            ]
         );
     }
 }

@@ -72,6 +72,7 @@ fn table(name: &str, columns: Vec<ColumnDefinition>, create: &str) -> TableDefin
             dependents: Vec::new(),
         }),
         options: None,
+        partitioning: None,
     }
 }
 
@@ -95,6 +96,7 @@ fn index(name: &str, column: &str) -> IndexInfo {
         primary: false,
         predicate: None,
         definition: None,
+        constraint: None,
     }
 }
 
@@ -107,6 +109,7 @@ fn foreign_key(name: &str, column: &str, parent: &str, parent_column: &str) -> F
         ref_columns: vec![parent_column.to_owned()],
         on_delete: Some(ReferentialAction::NoAction),
         on_update: Some(ReferentialAction::NoAction),
+        details: tablepro_core::ddl::ForeignKeyDetails::default(),
     }
 }
 
@@ -268,6 +271,7 @@ fn plan_create_table_composite_key_index_and_foreign_key() {
         primary: false,
         predicate: Some("sku IS NOT NULL".to_owned()),
         definition: None,
+        constraint: None,
     }];
     draft.foreign_keys = vec![ForeignKeyInfo {
         on_delete: Some(ReferentialAction::Cascade),

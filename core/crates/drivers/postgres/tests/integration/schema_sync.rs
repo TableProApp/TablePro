@@ -5,8 +5,9 @@ use tablepro_core::Connection;
 use tablepro_core::ddl::TableDefinition;
 use tablepro_core::meta::TableRef;
 use tablepro_core::schema_diff::{
-    SchemaDiff, SchemaDiffOptions, SchemaSide, SyncStep, TableDiffStatus, diff_schemas, plan_schema_sync,
+    SchemaDiff, SchemaDiffOptions, SchemaSide, SyncRefusal, SyncStep, TableDiffStatus, diff_schemas, plan_schema_sync,
 };
+use tablepro_test_fixtures::{PostgresVersion, ServerVersion};
 
 use crate::support::{CALL, connect, rows, scalar, setup, start, text, within};
 
@@ -149,4 +150,132 @@ async fn tables_the_source_lacks_go_though_they_reference_each_other() {
     synced(connection.as_ref()).await;
 
     assert_eq!(read(connection.as_ref(), "live").await, []);
+}
+
+/// What a constraint or a foreign key says beyond its columns.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn constraints_keep_their_clauses() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    // NULLS NOT DISTINCT came in 15, INCLUDE in 11.
+    let unique = match PostgresVersion::selected().is_ok_and(|version| version.major() < 15) {
+        true => "UNIQUE (code) DEFERRABLE",
+        false => "UNIQUE NULLS NOT DISTINCT (code) INCLUDE (floor) DEFERRABLE",
+    };
+    let rooms =
+        format!("CREATE TABLE staging.rooms (id int PRIMARY KEY, code int, floor int, CONSTRAINT rooms_code {unique})");
+    setup(
+        connection.as_ref(),
+        &[
+            "CREATE SCHEMA staging",
+            "CREATE SCHEMA live",
+            rooms.as_str(),
+            "CREATE TABLE staging.bookings (id int PRIMARY KEY, during int4range, \
+             CONSTRAINT bookings_apart EXCLUDE USING gist (during WITH &&) WHERE (id > 0))",
+            "CREATE TABLE staging.beds (id int PRIMARY KEY, room_id bigint, \
+             CONSTRAINT beds_room FOREIGN KEY (room_id) REFERENCES staging.rooms (id) MATCH FULL \
+             ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED)",
+            // The key is the same and its column is retyped.
+            "CREATE TABLE live.rooms (id int PRIMARY KEY, code int, floor int, \
+             CONSTRAINT rooms_code UNIQUE (code))",
+            "CREATE TABLE live.beds (id int PRIMARY KEY, room_id int, \
+             CONSTRAINT beds_room FOREIGN KEY (room_id) REFERENCES live.rooms (id) MATCH FULL \
+             ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED)",
+        ],
+    )
+    .await;
+
+    synced(connection.as_ref()).await;
+
+    let stated = rows(
+        connection.as_ref(),
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace = 'live'::regnamespace \
+         AND conname IN ('rooms_code', 'bookings_apart', 'beds_room') ORDER BY conname",
+    )
+    .await;
+    let stated: Vec<String> = stated.iter().map(|row| text(&row[0])).collect();
+    assert_eq!(
+        stated,
+        [
+            "FOREIGN KEY (room_id) REFERENCES live.rooms(id) MATCH FULL ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED",
+            "EXCLUDE USING gist (during WITH &&) WHERE ((id > 0))",
+            unique,
+        ]
+    );
+}
+
+/// The server will not drop a UNIQUE a foreign key points at (2BP01).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_unique_a_foreign_key_points_at_is_replaced() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &[
+            "CREATE SCHEMA staging",
+            "CREATE SCHEMA live",
+            "CREATE TABLE staging.rooms (id int PRIMARY KEY, code int, floor int, \
+             CONSTRAINT rooms_code UNIQUE (floor), CONSTRAINT rooms_only UNIQUE (code))",
+            "CREATE TABLE staging.beds (id int PRIMARY KEY, code int CONSTRAINT beds_room REFERENCES staging.rooms (code))",
+            "CREATE TABLE live.rooms (id int PRIMARY KEY, code int, floor int, CONSTRAINT rooms_code UNIQUE (code))",
+            "CREATE TABLE live.beds (id int PRIMARY KEY, code int CONSTRAINT beds_room REFERENCES live.rooms (code))",
+        ],
+    )
+    .await;
+
+    synced(connection.as_ref()).await;
+}
+
+/// A partition is a table of its own, so neither side of the family is
+/// made, changed or dropped, and nothing fails partway.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn partitioned_tables_are_refused() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let logs = |schema: &str, columns: &str| {
+        [
+            format!("CREATE TABLE {schema} ({columns}) PARTITION BY RANGE (id)"),
+            format!("CREATE TABLE {schema}_low PARTITION OF {schema} FOR VALUES FROM (0) TO (10)"),
+        ]
+    };
+    let mut statements = vec!["CREATE SCHEMA staging".to_owned(), "CREATE SCHEMA live".to_owned()];
+    statements.extend(logs("staging.created", "id int"));
+    statements.extend(logs("staging.altered", "id int, note text"));
+    statements.extend(logs("staging.same", "id int"));
+    statements.extend(logs("live.altered", "id int"));
+    statements.extend(logs("live.dropped", "id int"));
+    statements.extend(logs("live.same", "id int"));
+    let statements: Vec<&str> = statements.iter().map(String::as_str).collect();
+    setup(connection.as_ref(), &statements).await;
+
+    let source = read(connection.as_ref(), "staging").await;
+    let diff = compared(&source, &read(connection.as_ref(), "live").await, connection.as_ref());
+    let plan = plan_schema_sync(&diff, connection.dialect().ddl().expect("PostgreSQL plans its DDL"));
+
+    assert_eq!(plan.steps, []);
+    let refused: Vec<&str> = plan.refused.iter().map(|refused| refused.table.name.as_str()).collect();
+    assert_eq!(
+        refused,
+        [
+            "altered",
+            "altered_low",
+            "created",
+            "created_low",
+            "dropped",
+            "dropped_low"
+        ]
+    );
+    assert!(
+        plan.refused
+            .iter()
+            .all(|table| table.refusal == SyncRefusal::Partitioned)
+    );
+    let same = diff
+        .tables
+        .iter()
+        .filter(|table| table.status == TableDiffStatus::Identical);
+    assert_eq!(same.count(), 2);
 }

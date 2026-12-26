@@ -79,6 +79,7 @@ pub(crate) async fn fetch_indexes(calls: &CallClient, table: &CatalogTable) -> R
             primary: true,
             predicate: None,
             definition: None,
+            constraint: None,
         });
     }
     let sql = "SELECT name, expr, type_full, granularity FROM system.data_skipping_indices \
@@ -104,6 +105,7 @@ pub(crate) async fn fetch_indexes(calls: &CallClient, table: &CatalogTable) -> R
             primary: false,
             predicate: None,
             definition: Some(definition),
+            constraint: None,
         });
     }
     Ok(indexes)

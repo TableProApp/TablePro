@@ -5,6 +5,7 @@ use std::cell::OnceCell;
 use gtk4::glib;
 use gtk4::subclass::prelude::*;
 use tablepro_core::ForeignKeyInfo;
+use tablepro_core::ddl::ForeignKeyDetails;
 
 mod imp {
     use super::*;
@@ -38,6 +39,7 @@ static UNSET: ForeignKeyInfo = ForeignKeyInfo {
     ref_columns: Vec::new(),
     on_delete: None,
     on_update: None,
+    details: ForeignKeyDetails::NONE,
 };
 
 impl ForeignKeyObject {
