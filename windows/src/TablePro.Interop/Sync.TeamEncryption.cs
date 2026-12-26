@@ -177,8 +177,9 @@ public sealed partial class TableProSync
 
     public Task RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId) => NotYetAsync<bool>(owner, teamId);
 
-    private static Task<T> NotYetAsync<T>(TeamLibraryOwner owner, string teamId)
+    private Task<T> NotYetAsync<T>(TeamLibraryOwner owner, string teamId)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentException.ThrowIfNullOrEmpty(teamId);
         return Task.FromException<T>(new TableProException(NotInCore));
