@@ -45,7 +45,7 @@ impl DebugFailure {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DebugStopOutcome {
-    // The routine's call ended, so its uncommitted work is rolled back and its locks are gone.
+    // The routine's call ended and its uncommitted work rolls back. The server may take seconds more to free the locks.
     Ended,
     // Nothing confirmed the end in time. The session may still run and hold locks.
     Unconfirmed { session: Option<DebugServerSession> },

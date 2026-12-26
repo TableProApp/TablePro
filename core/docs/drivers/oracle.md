@@ -126,8 +126,11 @@ Behind the cargo feature `debugger`, off by default. `OracleConnection` is the `
 - The listener takes only the addresses the database host resolves to, and this computer's own behind SSH. The first peer that sends the JDWP greeting is kept.
 - A routine that ends is committed. One that raises, or is stopped, is rolled back.
 - A stop answers within 3 seconds: `Ended` only when the server answered for the routine's own call, else `Unconfirmed` with the session's number and the statement that ends it.
+- After ORA-30687 the server keeps the session's transaction and locks until its client goes, so a JDWP stop closes the target's connection. The server then took 1 to 4 seconds to free them.
+- A wait of the `DBMS_DEBUG` supervisor lasts 1 second, so that a stop is seen between two. A question to a paused target gets 10: 11.2 took over 2 now and then, and a late answer leaves the two out of step.
 - JDWP bytes come from whoever connects, so every length and count is checked against what was sent. Every loop over the server's answers has a limit.
 - `DBMS_DEBUG` tells no variable's name, so `declaration_scan` reads the declarations a line sees from the source.
+- A plan compiles a package's body alone, so the specification's own variables show only once it is compiled for debugging too.
 - The driver writes no variable, as in the Mac app.
 
 ## Values
