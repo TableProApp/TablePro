@@ -22,11 +22,13 @@ engines = [
     "dep:tablepro-driver-mongodb",
     "dep:tablepro-driver-mssql",
     "dep:tablepro-driver-mysql",
-    "dep:tablepro-driver-oracle",
     "dep:tablepro-driver-postgres",
     "dep:tablepro-driver-redis",
     "dep:tablepro-driver-sqlite",
+    "oracle",
 ]
+# On its own for the Apple build, which runs Oracle on the core (docs/decisions/0010-macos-on-the-core.md).
+oracle = ["dep:tablepro-driver-oracle"]
 # The terminal, on libghostty-vt built with Zig (core ADR 0132). Without it the same API answers terminal.unavailable.
 terminal = ["dep:tablepro-terminal"]
 
