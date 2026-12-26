@@ -1521,7 +1521,7 @@ async fn a_store_that_refills_takes_no_destination_that_waits_for_approval() {
 async fn a_library_file_put_back_from_a_backup_takes_no_destination_that_waits_for_approval() {
     let world = sealed_world().await;
     let first = world.port_waiting().await;
-    let folder = world._dir.path().join("dev_viewer");
+    let folder = world.dir.path().join("dev_viewer");
     let backup = tempfile::tempdir().unwrap();
     copy_files(&folder, backup.path());
     world.change_port().await;
