@@ -24,7 +24,7 @@ impl RunListener for Quiet {
 fn column(dialect: &ClickHouseDialect, name: &str, type_text: &str, primary_key: bool) -> ColumnInfo {
     ColumnInfo {
         name: name.to_owned(),
-        column_type: dialect.parse_type(type_text).unwrap(),
+        column_type: dialect.parse_type(type_text).expect("a ClickHouse type"),
         nullable: false,
         primary_key,
         is_auto_increment: false,
