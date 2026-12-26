@@ -52069,7 +52069,8 @@ internal record TeamLibraryTeamInfo (
     bool SyncsPasswords = true, 
     TeamEncryptionTag? Encryption = null, 
     TeamAccessTag? Access = null, 
-    uint UnreadableItems = 0u
+    uint UnreadableItems = 0u, 
+    uint WaitingItems = 0u
 ) {
 }
 
@@ -52086,7 +52087,8 @@ class FfiConverterTypeTeamLibraryTeamInfo: FfiConverterRustBuffer<TeamLibraryTea
             SyncsPasswords: FfiConverterBoolean.INSTANCE.Read(stream),
             Encryption: FfiConverterOptionalTypeTeamEncryptionTag.INSTANCE.Read(stream),
             Access: FfiConverterOptionalTypeTeamAccessTag.INSTANCE.Read(stream),
-            UnreadableItems: FfiConverterUInt32.INSTANCE.Read(stream)
+            UnreadableItems: FfiConverterUInt32.INSTANCE.Read(stream),
+            WaitingItems: FfiConverterUInt32.INSTANCE.Read(stream)
         );
     }
 
@@ -52100,7 +52102,8 @@ class FfiConverterTypeTeamLibraryTeamInfo: FfiConverterRustBuffer<TeamLibraryTea
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.SyncsPasswords)
             + FfiConverterOptionalTypeTeamEncryptionTag.INSTANCE.AllocationSize(value.Encryption)
             + FfiConverterOptionalTypeTeamAccessTag.INSTANCE.AllocationSize(value.Access)
-            + FfiConverterUInt32.INSTANCE.AllocationSize(value.UnreadableItems);
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.UnreadableItems)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.WaitingItems);
     }
 
     public override void Write(TeamLibraryTeamInfo value, BigEndianStream stream) {
@@ -52113,6 +52116,7 @@ class FfiConverterTypeTeamLibraryTeamInfo: FfiConverterRustBuffer<TeamLibraryTea
             FfiConverterOptionalTypeTeamEncryptionTag.INSTANCE.Write(value.Encryption, stream);
             FfiConverterOptionalTypeTeamAccessTag.INSTANCE.Write(value.Access, stream);
             FfiConverterUInt32.INSTANCE.Write(value.UnreadableItems, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.WaitingItems, stream);
     }
 }
 
@@ -52533,6 +52537,7 @@ internal record TeamUndecidedItemInfo (
     TeamConnectionShownInfo? Connection, 
     string? Query, 
     TeamMemberShownInfo[] Others, 
+    bool DestinationChanged, 
     TeamUndecidedReasonTag Reason
 ) {
 }
@@ -52550,6 +52555,7 @@ class FfiConverterTypeTeamUndecidedItemInfo: FfiConverterRustBuffer<TeamUndecide
             Connection: FfiConverterOptionalTypeTeamConnectionShownInfo.INSTANCE.Read(stream),
             Query: FfiConverterOptionalString.INSTANCE.Read(stream),
             Others: FfiConverterSequenceTypeTeamMemberShownInfo.INSTANCE.Read(stream),
+            DestinationChanged: FfiConverterBoolean.INSTANCE.Read(stream),
             Reason: FfiConverterTypeTeamUndecidedReasonTag.INSTANCE.Read(stream)
         );
     }
@@ -52564,6 +52570,7 @@ class FfiConverterTypeTeamUndecidedItemInfo: FfiConverterRustBuffer<TeamUndecide
             + FfiConverterOptionalTypeTeamConnectionShownInfo.INSTANCE.AllocationSize(value.Connection)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Query)
             + FfiConverterSequenceTypeTeamMemberShownInfo.INSTANCE.AllocationSize(value.Others)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.DestinationChanged)
             + FfiConverterTypeTeamUndecidedReasonTag.INSTANCE.AllocationSize(value.Reason);
     }
 
@@ -52576,6 +52583,7 @@ class FfiConverterTypeTeamUndecidedItemInfo: FfiConverterRustBuffer<TeamUndecide
             FfiConverterOptionalTypeTeamConnectionShownInfo.INSTANCE.Write(value.Connection, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Query, stream);
             FfiConverterSequenceTypeTeamMemberShownInfo.INSTANCE.Write(value.Others, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.DestinationChanged, stream);
             FfiConverterTypeTeamUndecidedReasonTag.INSTANCE.Write(value.Reason, stream);
     }
 }
@@ -68379,6 +68387,18 @@ class FfiConverterTypeTeamRoleTag: FfiConverterRustBuffer<TeamRoleTag> {
 
 internal record TeamUndecidedReasonTag {
     
+    public record SameId: TeamUndecidedReasonTag {}
+    
+    
+    public record NotApplied: TeamUndecidedReasonTag {}
+    
+    
+    public record WaitingForApproval: TeamUndecidedReasonTag {}
+    
+    
+    public record NewDestination: TeamUndecidedReasonTag {}
+    
+    
     public record Changed: TeamUndecidedReasonTag {}
     
     
@@ -68406,18 +68426,30 @@ class FfiConverterTypeTeamUndecidedReasonTag : FfiConverterRustBuffer<TeamUndeci
         var value = stream.ReadInt();
         switch (value) {
             case 1:
-                return new TeamUndecidedReasonTag.Changed(
+                return new TeamUndecidedReasonTag.SameId(
                 );
             case 2:
-                return new TeamUndecidedReasonTag.NotOnThisDevice(
+                return new TeamUndecidedReasonTag.NotApplied(
                 );
             case 3:
-                return new TeamUndecidedReasonTag.NoLocalCopy(
+                return new TeamUndecidedReasonTag.WaitingForApproval(
                 );
             case 4:
-                return new TeamUndecidedReasonTag.Unreadable(
+                return new TeamUndecidedReasonTag.NewDestination(
                 );
             case 5:
+                return new TeamUndecidedReasonTag.Changed(
+                );
+            case 6:
+                return new TeamUndecidedReasonTag.NotOnThisDevice(
+                );
+            case 7:
+                return new TeamUndecidedReasonTag.NoLocalCopy(
+                );
+            case 8:
+                return new TeamUndecidedReasonTag.Unreadable(
+                );
+            case 9:
                 return new TeamUndecidedReasonTag.Refused(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
@@ -68428,6 +68460,14 @@ class FfiConverterTypeTeamUndecidedReasonTag : FfiConverterRustBuffer<TeamUndeci
 
     public override int AllocationSize(TeamUndecidedReasonTag value) {
         switch (value) {
+            case TeamUndecidedReasonTag.SameId variant_value:
+                return 4;
+            case TeamUndecidedReasonTag.NotApplied variant_value:
+                return 4;
+            case TeamUndecidedReasonTag.WaitingForApproval variant_value:
+                return 4;
+            case TeamUndecidedReasonTag.NewDestination variant_value:
+                return 4;
             case TeamUndecidedReasonTag.Changed variant_value:
                 return 4;
             case TeamUndecidedReasonTag.NotOnThisDevice variant_value:
@@ -68446,20 +68486,32 @@ class FfiConverterTypeTeamUndecidedReasonTag : FfiConverterRustBuffer<TeamUndeci
 
     public override void Write(TeamUndecidedReasonTag value, BigEndianStream stream) {
         switch (value) {
-            case TeamUndecidedReasonTag.Changed variant_value:
+            case TeamUndecidedReasonTag.SameId variant_value:
                 stream.WriteInt(1);
                 break;
-            case TeamUndecidedReasonTag.NotOnThisDevice variant_value:
+            case TeamUndecidedReasonTag.NotApplied variant_value:
                 stream.WriteInt(2);
                 break;
-            case TeamUndecidedReasonTag.NoLocalCopy variant_value:
+            case TeamUndecidedReasonTag.WaitingForApproval variant_value:
                 stream.WriteInt(3);
                 break;
-            case TeamUndecidedReasonTag.Unreadable variant_value:
+            case TeamUndecidedReasonTag.NewDestination variant_value:
                 stream.WriteInt(4);
                 break;
-            case TeamUndecidedReasonTag.Refused variant_value:
+            case TeamUndecidedReasonTag.Changed variant_value:
                 stream.WriteInt(5);
+                break;
+            case TeamUndecidedReasonTag.NotOnThisDevice variant_value:
+                stream.WriteInt(6);
+                break;
+            case TeamUndecidedReasonTag.NoLocalCopy variant_value:
+                stream.WriteInt(7);
+                break;
+            case TeamUndecidedReasonTag.Unreadable variant_value:
+                stream.WriteInt(8);
+                break;
+            case TeamUndecidedReasonTag.Refused variant_value:
+                stream.WriteInt(9);
                 FfiConverterString.INSTANCE.Write(variant_value.Code, stream);
                 break;
             default:

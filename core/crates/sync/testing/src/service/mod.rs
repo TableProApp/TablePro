@@ -626,6 +626,14 @@ impl FakeServer {
         keep(&mut state, owner, record);
     }
 
+    // A record of a kind this build does not know.
+    pub fn plant_kind(&self, owner: ScopeOwner, kind: KindName, record_id: &str, fields: Value) {
+        let mut state = self.lock();
+        let mut record = planted(&mut state, tablepro_records::Kind::LibraryQuery, record_id, fields);
+        record.kind = kind;
+        keep(&mut state, owner, record);
+    }
+
     // A server that deletes a record itself, with `user` as the person's own deletion would carry.
     pub fn delete_as_user(&self, owner: ScopeOwner, kind: &str, record_id: &str) {
         let mut state = self.lock();

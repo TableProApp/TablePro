@@ -149,7 +149,7 @@ impl Wake {
 
     // One pass covers every reason asked for since the last take. A journal pass, which pulls every scope, runs only
     // when no reason that covers all asked, and an approval poll only when nothing else did.
-    fn take(&self) -> Option<PassReason> {
+    pub fn take(&self) -> Option<PassReason> {
         let mut reasons = self.reasons();
         let why = reasons
             .iter()

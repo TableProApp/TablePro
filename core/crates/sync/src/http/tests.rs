@@ -351,7 +351,7 @@ async fn a_team_s_encryption_reads_starts_and_converts_as_the_server_words_it() 
         ),
     });
     let (transport, _) = transport(&api).await;
-    let marker = serde_json::json!({"suite": "tp1", "kv": 3, "nonce": "n", "ct": "c"});
+    let marker: Value = serde_json::from_str(r#"{"suite": "tp1", "kv": 3, "nonce": "n", "ct": "c"}"#).unwrap();
 
     let off = transport.library(team, key()).await.unwrap();
     let person = off.people[0].account;
@@ -370,7 +370,7 @@ async fn a_team_s_encryption_reads_starts_and_converts_as_the_server_words_it() 
         .push(PushBatch {
             scope: ScopeName::Team(team),
             epoch: Some(epoch().0),
-            idempotency_key: None,
+            idempotency_key: Some(IdempotencyKey::parse("6F1C2A9E-0B4D-4C8E-9A51-3D7E2B1F0C44").unwrap()),
             changes: vec![convert],
             proof: Proof::Dpop(key()),
         })

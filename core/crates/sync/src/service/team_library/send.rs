@@ -70,9 +70,19 @@ pub(super) fn row_key(scope: ScopeName, record: &PulledRecord) -> RecordKey {
     RecordKey::new(scope, record.kind.clone(), record.record_id.clone())
 }
 
-// The live envelopes of a connection's secrets, by the ids the server holds them under.
+// The live envelopes of a connection's secrets, by the ids the server holds them under. Those name the connection without
+// case, so with another row of the same id in other case they are that one's too, and stay.
 pub(super) fn envelopes_of(rows: &Rows, key: &RecordKey) -> Vec<(String, ChangeTag)> {
     if key.kind.known() != Some(Kind::LibraryConnection) {
+        return Vec::new();
+    }
+    let shared = rows.values().any(|record| {
+        record.kind == key.kind
+            && record.deleted.is_none()
+            && record.record_id != key.record_id
+            && library_ids_match(&record.record_id, &key.record_id)
+    });
+    if shared {
         return Vec::new();
     }
     let kind = KindName::of(Kind::SecretEnvelope);

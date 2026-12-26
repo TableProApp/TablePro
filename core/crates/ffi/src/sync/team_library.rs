@@ -82,6 +82,10 @@ pub struct TeamLibraryTeamInfo {
     // Items no key opens after a team key restart, for `remove_unreadable_team_items`.
     #[uniffi(default = 0)]
     pub unreadable_items: u32,
+    // While `Sealing` or `Sealed`, for every role: items this computer lacks, or shows an older copy of, until the owner's
+    // computer has encrypted them.
+    #[uniffi(default = 0)]
+    pub waiting_items: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -301,6 +305,7 @@ fn team_info(team: TeamLibraryTeam, names: DriverNames) -> TeamLibraryTeamInfo {
         encryption: team.encryption.map(TeamEncryptionTag::from),
         access: team.access.map(TeamAccessTag::from),
         unreadable_items: team.unreadable_items,
+        waiting_items: team.waiting_items,
         items: team.items.into_iter().map(|item| item_info(item, names)).collect(),
     }
 }
@@ -1021,6 +1026,7 @@ mod tests {
                 encryption: Some(TeamEncryption::Sealed),
                 access: Some(TeamAccess::RotationDue),
                 unreadable_items: 2,
+                waiting_items: 3,
                 items: vec![TeamItem {
                     item: TeamLibraryItem {
                         kind: TeamLibraryKind::Folder,
@@ -1039,6 +1045,7 @@ mod tests {
         assert_eq!(info.encryption, Some(TeamEncryptionTag::Sealed));
         assert_eq!(info.access, Some(TeamAccessTag::RotationDue));
         assert_eq!(info.unreadable_items, 2);
+        assert_eq!(info.waiting_items, 3);
         assert_eq!(info.items[0].kind, TeamLibraryKindTag::Folder);
         assert_eq!(info.items[0].updated_by.as_deref(), Some("Ada"));
         assert_eq!(info.items[0].updated_at_ms, Some(1_700_000_000_000));

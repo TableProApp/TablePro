@@ -494,6 +494,7 @@ impl ServiceSync {
 
     // A decision changed the stores and the counts: the app reads them again, and the record goes up soon.
     fn decided(&self, key: &RecordKey) {
+        self.conversion_looks_again(key.scope);
         if let Some(kind) = key.kind.known() {
             self.journal.changed(&[JournalEntry {
                 kind,

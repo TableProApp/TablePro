@@ -365,6 +365,13 @@ impl Held {
             .collect()
     }
 
+    // Whether the person refused a value of the record; None when nothing of it was ever asked and not approved.
+    pub fn refused(&self, kind: &KindName, record_id: &str) -> Option<bool> {
+        let mut rows = self.rows(kind, record_id).peekable();
+        rows.peek()?;
+        Some(rows.any(|row| matches!(row.decision, ApprovalDecision::Rejected { .. })))
+    }
+
     // Every member a row waits on or was refused for, whatever the store holds now.
     pub fn asked(&self, kind: &KindName, record_id: &str) -> BTreeSet<String> {
         self.rows(kind, record_id).map(|row| row.field.clone()).collect()
