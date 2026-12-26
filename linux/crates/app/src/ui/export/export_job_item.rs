@@ -7,6 +7,19 @@ use tokio_util::sync::CancellationToken;
 
 use super::ExpectedRows;
 
+/// What a running job writes, which is what the popover and the close
+/// prompts call it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ExportJobKind {
+    #[default]
+    Rows,
+    /// A file made whole before it is written, such as an image, so it has
+    /// no rows to count.
+    WholeFile,
+    /// A copy of a database, written by the engine.
+    Backup,
+}
+
 mod imp {
     use super::*;
 
@@ -21,9 +34,7 @@ mod imp {
         pub rows: Cell<u64>,
         pub expected: Cell<Option<ExpectedRows>>,
         pub cancel: OnceCell<CancellationToken>,
-        /// The file is made whole before it is written, so it has no rows
-        /// to count.
-        pub whole: Cell<bool>,
+        pub(crate) kind: Cell<ExportJobKind>,
         /// A database export's tables written, and how many it has.
         pub tables: Cell<Option<(usize, usize)>>,
     }
@@ -54,12 +65,18 @@ impl ExportJobItem {
     /// A job that writes a file made whole first, such as an image.
     pub(crate) fn whole_file(title: &str, cancel: CancellationToken) -> Self {
         let item = Self::new(title, None, cancel);
-        item.imp().whole.set(true);
+        item.imp().kind.set(ExportJobKind::WholeFile);
         item
     }
 
-    pub(crate) fn is_whole_file(&self) -> bool {
-        self.imp().whole.get()
+    pub(crate) fn backup(title: &str, cancel: CancellationToken) -> Self {
+        let item = Self::new(title, None, cancel);
+        item.imp().kind.set(ExportJobKind::Backup);
+        item
+    }
+
+    pub(crate) fn kind(&self) -> ExportJobKind {
+        self.imp().kind.get()
     }
 
     /// A database export, which counts its tables. The rows that follow

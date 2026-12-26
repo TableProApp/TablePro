@@ -137,6 +137,34 @@ class AggregateProblemsTests(unittest.TestCase):
         project = edited("  RegistryPlugins:\n    targets: [OracleDriver]\n    scheme: {}\n", "")
         self.assertEqual(problems(project), ["project.yml has no RegistryPlugins aggregate target"])
 
+    def test_embedded_dock_tile_plugin_is_ignored_outside_aggregates(self):
+        project = edited(
+            "      - target: RedisDriver\n        embed: true\n        copy:\n          destination: plugins\n",
+            "      - target: RedisDriver\n        embed: true\n        copy:\n          destination: plugins\n"
+            "      - target: TableProDockTile\n        embed: true\n        copy: { destination: plugins }\n",
+        )
+        project = project.replace(
+            "  MySQLDriverTests:\n",
+            "  TableProDockTile:\n"
+            "    type: bundle\n"
+            "    settings:\n"
+            "      base:\n"
+            "        WRAPPER_EXTENSION: docktileplugin\n"
+            "  MySQLDriverTests:\n",
+            1,
+        )
+        self.assertEqual(problems(project), [])
+
+        in_aggregate = project.replace(
+            "      - RedisDriver\n",
+            "      - RedisDriver\n      - TableProDockTile\n",
+            1,
+        )
+        self.assertIn(
+            "TableProDockTile is in a plugin aggregate but is not a DriverPlugin target",
+            problems(in_aggregate),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

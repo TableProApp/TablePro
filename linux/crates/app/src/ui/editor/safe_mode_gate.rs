@@ -1,4 +1,5 @@
 use tablepro_core::SafeModeLevel;
+use tablepro_core::plan::{ExplainVariant, RunGate, gate_explain};
 use tablepro_core::script_run::{BatchGate, gate_batches};
 use tablepro_core::sql_syntax::SqlGrammar;
 
@@ -13,14 +14,43 @@ pub(super) struct GatedRun {
     pub destructive: bool,
 }
 
-// The core judges each batch (`tablepro_core::script_run::gate_batches`).
-pub(super) fn gate(mut batches: Vec<RunBatch>, grammar: SqlGrammar, level: SafeModeLevel) -> GatedRun {
-    let BatchGate { confirm, destructive } = gate_batches(&mut batches, grammar, level);
+// The core judges each batch: `script_run::gate_batches` one to run, `plan::gate_explain` one to explain, by what
+// asking for its plan runs.
+pub(super) fn gate(
+    mut batches: Vec<RunBatch>,
+    explain: Option<&ExplainVariant>,
+    grammar: SqlGrammar,
+    level: SafeModeLevel,
+) -> GatedRun {
+    let BatchGate { confirm, destructive } = match explain {
+        Some(variant) => gate_plans(&mut batches, variant, grammar, level),
+        None => gate_batches(&mut batches, grammar, level),
+    };
     GatedRun {
         batches,
         confirm,
         destructive,
     }
+}
+
+fn gate_plans(
+    batches: &mut [RunBatch],
+    variant: &ExplainVariant,
+    grammar: SqlGrammar,
+    level: SafeModeLevel,
+) -> BatchGate {
+    let mut gate = BatchGate::default();
+    for batch in batches {
+        let RunGate {
+            refused,
+            confirm,
+            destructive,
+        } = gate_explain(&batch.text, Some(variant), grammar, level);
+        batch.refused = refused;
+        gate.confirm.extend(confirm);
+        gate.destructive |= destructive;
+    }
+    gate
 }
 
 #[cfg(test)]
@@ -34,7 +64,7 @@ mod tests {
             text: text.to_owned(),
             base_char: 0,
         };
-        gate(plan_batches(&scoped, grammar, 0).0, grammar, level)
+        gate(plan_batches(&scoped, grammar, 0).0, None, grammar, level)
     }
 
     #[test]

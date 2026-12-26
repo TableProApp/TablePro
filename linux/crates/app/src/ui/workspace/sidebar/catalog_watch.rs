@@ -63,15 +63,37 @@ pub(in crate::ui::workspace) fn reconnect_watch(
     )
 }
 
+/// Deliver each time a reconnect replaces the connection. The one the
+/// watch starts on is no change: opening the sidebar reads what it shows.
+pub(in crate::ui::workspace) fn link_watch(
+    session: &Arc<Session>,
+    mut replaced: impl FnMut() + 'static,
+) -> WatchForwarder {
+    let links = session.link_changes();
+    let mut seen = *links.borrow();
+    WatchForwarder::new(
+        links,
+        move |generation| {
+            if generation != seen {
+                seen = generation;
+                replaced();
+            }
+        },
+        spawn_local,
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::VecDeque;
     use std::rc::Rc;
     use std::time::Duration;
 
     use tablepro_core::DriverError;
     use tablepro_core::meta::{ObjectInfo, ObjectKind};
+    use tablepro_session::fakes::FakeEstablish;
+    use tablepro_session::{LinkGeneration, MonitorSignal};
     use tablepro_test_support::{CallCounters, ConnectionScript, FakeReply};
 
     use super::*;
@@ -143,6 +165,27 @@ mod tests {
             "the late list never landed, so the test proved nothing"
         );
         assert!(queue.borrow().is_empty(), "a dropped watch still delivered");
+    }
+
+    /// Delivering the connection it starts on would read the server's
+    /// databases twice on every connect.
+    #[gtk4::test]
+    fn only_a_replaced_connection_is_delivered() {
+        let runtime = crate::test_support::test_runtime();
+        let again = FakeEstablish::Connect(ConnectionScript::default());
+        let fake = FakeSession::start(ConnectionScript::default(), [again], runtime.tasks());
+        let replaced = Rc::new(Cell::new(0));
+        let count = replaced.clone();
+        let _watching = link_watch(&fake.session, move || count.set(count.get() + 1));
+        crate::test_support::drain_main_context();
+        assert_eq!(replaced.get(), 0, "the first connection was delivered as a new one");
+
+        fake.session.signal(MonitorSignal::ConnectionLost {
+            generation: LinkGeneration::FIRST,
+        });
+
+        crate::test_support::wait_until(Duration::from_secs(5), || replaced.get() == 1)
+            .expect("the reconnect was delivered");
     }
 
     #[gtk4::test]

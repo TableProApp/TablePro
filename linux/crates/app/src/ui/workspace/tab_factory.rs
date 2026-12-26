@@ -191,6 +191,9 @@ impl TabFactory {
         } = opening;
         // Such a tab shows the editor's sample query, which names nothing, and a restored one shows it again.
         let opened_empty = initial_query.is_none() || untitled;
+        let explain_variant = parts.context.active.get().and_then(|session| {
+            crate::ui::editor::query_plan::explain_variant(&parts.context.drivers, &session.metadata().driver_id)
+        });
         let editor = SqlEditor::new(SqlEditorInit {
             initial_query,
             settings: parts.settings.clone(),
@@ -200,6 +203,7 @@ impl TabFactory {
             hold: parts.context.hold.clone(),
             close_timeout: parts.context.close_timeout(),
             snippets: parts.snippets.clone(),
+            explain_variant,
         });
         let moved = database.is_some();
         if let Some(database) = database {
@@ -742,6 +746,7 @@ mod tests {
             hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
             close_timeout: std::time::Duration::from_secs(5),
             snippets: crate::test_support::builtin_snippets_only(),
+            explain_variant: None,
         });
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&editor));

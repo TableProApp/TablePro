@@ -17,6 +17,8 @@ pub(crate) enum ExportOutcome {
     Saved,
     /// A whole database or schema, with what it could not carry.
     Dumped(Box<tablepro_core::dump::DumpReport>),
+    BackedUp,
+    StoppedBackup,
     Stopped(AbortOutcome),
     /// `file` says what became of the file, when the export had opened
     /// it.
@@ -29,8 +31,11 @@ pub(crate) enum ExportOutcome {
 impl From<&ExportOutcome> for WorkOutcome {
     fn from(outcome: &ExportOutcome) -> Self {
         match outcome {
-            ExportOutcome::Exported { .. } | ExportOutcome::Saved | ExportOutcome::Dumped(_) => Self::Succeeded,
-            ExportOutcome::Stopped(_) => Self::Cancelled,
+            ExportOutcome::Exported { .. }
+            | ExportOutcome::Saved
+            | ExportOutcome::Dumped(_)
+            | ExportOutcome::BackedUp => Self::Succeeded,
+            ExportOutcome::Stopped(_) | ExportOutcome::StoppedBackup => Self::Cancelled,
             ExportOutcome::Failed { .. } => Self::Failed,
         }
     }
@@ -62,6 +67,14 @@ pub(crate) enum ExportFailure {
     /// The session the dump read through failed.
     #[error("the database could not be read: {0}")]
     DumpSession(OperationError),
+    /// `path` is where the backup was to go.
+    #[error("the database could not be backed up: {error}")]
+    Backup {
+        path: std::path::PathBuf,
+        error: Box<OperationError>,
+    },
+    #[error("the backup stopped unexpectedly: {0}")]
+    BackupTask(TaskFailure),
 }
 
 impl From<OpenError> for ExportFailure {

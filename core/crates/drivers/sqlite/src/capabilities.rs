@@ -16,6 +16,7 @@ pub(crate) const FILE_FORMAT: FileFormat = FileFormat {
     mime_types: &["application/vnd.sqlite3", "application/x-sqlite3"],
     empty_file_is_database: true,
     opens_encrypted_files: crate::cipher::SUPPORTED,
+    backs_up_to_file: true,
 };
 
 /// A file with no login and no TLS. A read-only connection is opened

@@ -50,6 +50,67 @@ struct PluginExportDocumentTests {
         #expect(old.exportDocuments == nil)
     }
 
+    // Fails the test if anything asks for the values a name check has no use for.
+    private struct NamesOnly: PluginExportFieldSource {
+        let fieldNames: [String]
+
+        func makeFields() -> [PluginExportField] {
+            Issue.record("The fields were built")
+            return []
+        }
+    }
+
+    private struct Stored: PluginExportFieldSource {
+        let text: String
+
+        var fieldNames: [String] { ["v"] }
+
+        func makeFields() -> [PluginExportField] {
+            [PluginExportField(name: "v", canonicalJSON: "\"\(text)\"", typeName: "VARCHAR", cellValue: .text(text))]
+        }
+    }
+
+    @Test("A document built on demand reads, compares and encodes as one holding its fields")
+    func sourcedDocument() throws {
+        let sourced = PluginExportDocument(source: Stored(text: "a"), bsonSizeUpperBound: 14)
+        let held = PluginExportDocument(fields: Stored(text: "a").makeFields(), bsonSizeUpperBound: 14)
+        #expect(sourced == held)
+        #expect(sourced.canonicalJSON == #"{"v":"a"}"#)
+        #expect(sourced.fieldNames == held.fieldNames)
+        #expect(sourced != PluginExportDocument(source: Stored(text: "b"), bsonSizeUpperBound: 14))
+        #expect(sourced != PluginExportDocument(source: Stored(text: "a"), bsonSizeUpperBound: nil))
+        #expect(try JSONDecoder().decode(PluginExportDocument.self, from: JSONEncoder().encode(sourced)) == held)
+    }
+
+    @Test("Two documents of one source are equal without building their fields")
+    func sameSourceIsEqual() {
+        let document = PluginExportDocument(source: NamesOnly(fieldNames: ["v"]), bsonSizeUpperBound: 5)
+        let copy = document
+        #expect(document == copy)
+    }
+
+    @Test("The cell stream checks a document's names, a late field included, without building its values")
+    func cellsCheckNamesOnly() async throws {
+        func stream(_ names: [String]) -> AsyncThrowingStream<PluginStreamElement, Error> {
+            PluginExportStreamElement.cells(AsyncThrowingStream { continuation in
+                continuation.yield(.header(PluginStreamHeader(columns: ["v", "\u{00E9}"], columnTypeNames: [])))
+                let document = PluginExportDocument(source: NamesOnly(fieldNames: names), bsonSizeUpperBound: nil)
+                continuation.yield(.rows([["1", .null]], documents: [document]))
+                continuation.finish()
+            })
+        }
+        var rows = 0
+        for try await element in stream(["v", "\u{00E9}"]) {
+            if case .rows(let batch) = element { rows += batch.count }
+        }
+        #expect(rows == 1)
+        for late in ["late", "e\u{0301}"] {
+            await #expect(throws: PluginExportError.self) {
+                for try await _ in stream(["v", late]) {}
+            }
+        }
+    }
+
     @Test("Legacy stream adapts without claiming document types")
     func legacyStream() async throws {
         let old = AsyncThrowingStream<PluginStreamElement, Error> { continuation in

@@ -16,7 +16,7 @@ struct SupportView: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            appIcon
+            AppIconImage(size: 64)
 
             VStack(spacing: 12) {
                 Text(title)
@@ -43,14 +43,6 @@ struct SupportView: View {
         case .supporter: String(localized: "Thanks for Your License")
         case .prospect: String(localized: "Licenses Pay for TablePro")
         }
-    }
-
-    private var appIcon: some View {
-        Image(nsImage: NSApp.applicationIconImage)
-            .resizable()
-            .scaledToFit()
-            .frame(width: 64, height: 64)
-            .accessibilityHidden(true)
     }
 
     private var paragraphs: [String] {

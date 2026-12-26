@@ -562,8 +562,17 @@ struct SQLStatementGenerator {
             return isCompound ? "(\(joined))" : joined
         }
 
-        let whereClause = rowClauses.joined(separator: " OR ")
-        let sql = "DELETE FROM \(qualifiedTableName) WHERE \(whereClause)"
+        let sql = "DELETE FROM \(qualifiedTableName) WHERE \(anyRow(rowClauses))"
         return statement(sql, parameters)
+    }
+
+    // Grouped rather than split into statements: SQLite checks foreign keys after each one, so rows that reference each
+    // other have to go together.
+    private func anyRow(_ conditions: [String]) -> String {
+        let limit = SQLImportStatements.maxChainedRowConditions(forDatabaseTypeId: databaseType.rawValue)
+        guard conditions.count > limit else { return conditions.joined(separator: " OR ") }
+        return stride(from: 0, to: conditions.count, by: limit).map { start in
+            "(\(conditions[start...].prefix(limit).joined(separator: " OR ")))"
+        }.joined(separator: " OR ")
     }
 }

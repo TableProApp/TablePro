@@ -520,7 +520,7 @@ nonisolated struct MongoDBStatementGenerator {
             return "{\"$oid\": \"\(idValue)\"}"
         }
         if Int64(idValue) != nil {
-            return integerJson(idValue)
+            return MongoDBFilterValue.integerJson(idValue)
         }
         return "\"\(escapeJsonString(idValue))\""
     }
@@ -607,7 +607,7 @@ nonisolated struct MongoDBStatementGenerator {
             return typed
         }
         if MongoDBJsonNumber.isValid(value) {
-            return Int64(value) != nil ? integerJson(value) : value
+            return MongoDBFilterValue.integerJson(value)
         }
         if let binary = MongoDBUuidCodec.extendedJsonFromWrapper(value) {
             return binary
@@ -688,15 +688,6 @@ nonisolated struct MongoDBStatementGenerator {
             return nil
         }
     }
-
-    /// JavaScript numbers are doubles, so an integer past 2^53 written bare reaches the server
-    /// already rounded.
-    private func integerJson(_ value: String) -> String {
-        guard let parsed = Int64(value), parsed.magnitude > Self.largestExactDouble else { return value }
-        return "{\"$numberLong\": \"\(value)\"}"
-    }
-
-    private static let largestExactDouble: UInt64 = 1 << 53
 
     /// A nested document or array, spelled so the shell stores the types its text shows, or nil for
     /// text that is written as a string.

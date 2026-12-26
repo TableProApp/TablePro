@@ -41,7 +41,10 @@ pub(super) fn key_predicate(
             continue;
         }
         let marker = builder.bind(dialect, value.clone(), target)?;
-        clauses.push(format!("{column_sql} = {marker}"));
+        clauses.push(match component {
+            KeyComponent::Column(column) => dialect.key_condition(column, value, &marker),
+            KeyComponent::EngineRowId(_) => format!("{column_sql} = {marker}"),
+        });
     }
     Ok(clauses.join(" AND "))
 }

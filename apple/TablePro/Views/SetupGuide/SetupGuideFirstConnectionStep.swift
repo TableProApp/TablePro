@@ -17,7 +17,7 @@ internal struct SetupGuideFirstConnectionStep: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "When you finish"))
         .accessibilityIdentifier("setup-guide-first-connection")
-        .modifier(SetupGuideArrowKeys(move: move))
+        .modifier(ArrowKeys(move: move))
     }
 
     private func card(_ choice: SetupGuideFirstConnection?) -> some View {
@@ -44,7 +44,7 @@ internal struct SetupGuideFirstConnectionStep: View {
         model.recorded = choice
     }
 
-    private func move(_ direction: SetupGuideArrowKeys.Direction) -> Bool {
+    private func move(_ direction: ArrowKeys.Direction) -> Bool {
         guard direction == .up || direction == .down else { return false }
         let current = focused ?? model.recorded
         guard let index = Self.choices.firstIndex(of: current) else { return false }

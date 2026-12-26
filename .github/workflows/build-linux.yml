@@ -608,8 +608,9 @@ jobs:
             apt: openssh-client
             features: tablepro-ssh/in-process
           - package: tablepro-driver-postgres
-            release: postgres-14
+            release: postgres-14-cockroach-25.4
             postgres: "14"
+            cockroach: "25.4"
           - package: tablepro-driver-postgres
             release: postgres-15
             postgres: "15"
@@ -659,6 +660,7 @@ jobs:
         env:
           PACKAGE: ${{ matrix.package }}
           TABLEPRO_TEST_POSTGRES: ${{ matrix.postgres }}
+          TABLEPRO_TEST_COCKROACH: ${{ matrix.cockroach }}
           TABLEPRO_TEST_MYSQL: ${{ matrix.mysql }}
           TABLEPRO_TEST_MARIADB: ${{ matrix.mariadb }}
           TABLEPRO_TEST_MSSQL: ${{ matrix.mssql }}

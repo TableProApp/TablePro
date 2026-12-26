@@ -102,8 +102,8 @@ impl WorkspaceModel {
             return;
         };
         let cancel = keys.start_listing();
-        self.sidebar_read += 1;
-        let read = self.sidebar_read;
+        self.sidebar_reads.objects += 1;
+        let read = self.sidebar_reads.objects;
         let pattern = KeyScan::search(&self.sidebar.key_search());
         let searched = pattern.is_some();
         let heading = database_heading(&session);
@@ -133,7 +133,7 @@ impl WorkspaceModel {
             searched,
             outcome,
         } = listed;
-        if read != self.sidebar_read {
+        if read != self.sidebar_reads.objects {
             return;
         }
         match outcome {

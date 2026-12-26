@@ -220,7 +220,7 @@ internal enum TransferResults {
             ) + (report.stopResult.map { $0.completionNotes.isEmpty ? "" : "\n" + $0.completionNotes } ?? "")
         case .failed(let index):
             if let result = report.stopResult {
-                return [result.completionNotes,
+                return [result.completionNotes, sparedTables(in: report),
                         String(localized: "Each file below reports what happened to its changes."),
                         String(localized: "Changes a rollback cannot undo stay either way."), result.failureText]
                     .filter { !$0.isEmpty }.joined(separator: "\n")
@@ -242,6 +242,14 @@ internal enum TransferResults {
                 : String(localized: "Stopped at %@. Every file was rolled back.")
             return String(format: template, report.files[index].sourceName)
         }
+    }
+
+    private static func sparedTables(in report: RowImportBatchReport) -> String {
+        guard !report.tablesSpared.isEmpty else { return "" }
+        return String(
+            format: String(localized: "Everything was rolled back, because a commit would have left these tables empty: %@."),
+            ListFormatter.localizedString(byJoining: report.tablesSpared)
+        )
     }
 
     internal static func batchImportLines(_ report: RowImportBatchReport) -> [String] {

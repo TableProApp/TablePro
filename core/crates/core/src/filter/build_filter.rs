@@ -173,7 +173,8 @@ fn bind_typed(
         column: column.name.clone(),
         source,
     })?;
-    Ok(builder.bind(dialect, value, BindTarget::Column(column))?)
+    let marker = builder.bind(dialect, value, BindTarget::Column(column))?;
+    Ok(dialect.compared_marker(column, marker))
 }
 
 /// What `=` looks for: the text as a value of the column, and the number

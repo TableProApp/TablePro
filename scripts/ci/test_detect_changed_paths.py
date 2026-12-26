@@ -398,6 +398,7 @@ class DetectChangedPathsTests(unittest.TestCase):
     def test_release_runs_on_what_the_release_build_reads(self):
         for path in [
             "apple/TablePro/App.swift",
+            "apple/TableProDockTile/TableProDockTile.swift",
             "apple/Plugins/OracleDriverPlugin/OraclePlugin.swift",
             "apple/Plugins/TableProPluginKit/PluginKit.swift",
             "apple/Packages/TableProCore/Sources/Core.swift",
@@ -449,6 +450,8 @@ class DetectChangedPathsTests(unittest.TestCase):
     def test_macos_keeps_its_test_folders_and_ignores_the_release_workflow(self):
         self.assertEqual(self.verdict_after("macos", "apple/TableProTests/AppTests.swift"), "true")
         self.assertEqual(self.verdict_after("macos", "apple/Plugins/MySQLDriverTests/MySQLTests.swift"), "true")
+        self.assertEqual(self.verdict_after("macos", "apple/TableProDockTile/TableProDockTile.swift"), "true")
+        self.assertEqual(self.verdict_after("macos-ui", "apple/TableProDockTile/TableProDockTile.swift"), "true")
         self.assertEqual(self.verdict_after("macos", ".github/workflows/nightly.yml"), "false")
         self.assertEqual(self.verdict_after("macos", "apple/scripts/release/build.sh"), "false")
 
@@ -756,6 +759,7 @@ class DetectChangedPathsTests(unittest.TestCase):
     def test_shipped_is_the_release_build_without_its_ci(self):
         for path in [
             "apple/TablePro/App.swift",
+            "apple/TableProDockTile/TableProDockTile.swift",
             "apple/Plugins/OracleDriverPlugin/OraclePlugin.swift",
             "apple/Packages/TableProCore/Sources/Core.swift",
             "apple/project.yml",

@@ -24,6 +24,10 @@ nonisolated enum MongoDBFilterValue {
         case .decimal128:
             guard MongoDBJsonNumber.isValid(value) else { return untypedJson(value) }
             return "{\"$numberDecimal\": \"\(MongoDBQueryBuilder.escapeJsonString(value))\"}"
+        case .double where isPastExactDouble(value) && MongoDBDoubleText.isExact(value):
+            // The digits a double shows are its shortest, not the exact integer it holds, so they are read as a double.
+            // Digits no double shows, such as 9007199254740993, belong to an integer beside the doubles.
+            return "{\"$numberDouble\": \"\(value)\"}"
         case .string:
             return "\"\(MongoDBQueryBuilder.escapeJsonString(value))\""
         default:
@@ -35,9 +39,21 @@ nonisolated enum MongoDBFilterValue {
     static func untypedJson(_ value: String) -> String {
         if value == "true" || value == "false" { return value }
         if value == "null" { return value }
-        if MongoDBJsonNumber.isValid(value) { return value }
+        if MongoDBJsonNumber.isValid(value) { return integerJson(value) }
         if let binary = MongoDBUuidCodec.extendedJsonFromWrapper(value) { return binary }
         return "\"\(MongoDBQueryBuilder.escapeJsonString(value))\""
+    }
+
+    /// JavaScript numbers are doubles, so an integer past 2^53 written bare reaches the server
+    /// already rounded. Any other text comes back as written.
+    static func integerJson(_ value: String) -> String {
+        isPastExactDouble(value) ? "{\"$numberLong\": \"\(value)\"}" : value
+    }
+
+    private static let largestExactDouble: UInt64 = 1 << 53
+
+    private static func isPastExactDouble(_ value: String) -> Bool {
+        Int64(value).map { $0.magnitude > largestExactDouble } ?? false
     }
 
     static func objectIdJson(_ value: String) -> String? {

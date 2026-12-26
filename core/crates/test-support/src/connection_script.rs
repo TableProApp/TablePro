@@ -50,6 +50,7 @@ pub struct ConnectionScript {
     pub stream_read: Replies<FakeReply<Vec<ResultEvent>>>,
     /// How each read ends once its events are sent.
     pub stream_end: StreamEnd,
+    pub backup_to_file: Replies<FakeReply<()>>,
     pub write_batch: Replies<FakeReply<WriteReport>>,
     pub resolve_commit: Replies<FakeReply<CommitResolution>>,
     pub open_editor_session: Replies<FakeReply<Arc<dyn EditorSession>>>,
@@ -88,6 +89,7 @@ impl Default for ConnectionScript {
             count_rows: Replies::default(),
             stream_read: Replies::default(),
             stream_end: StreamEnd::default(),
+            backup_to_file: Replies::default(),
             write_batch: Replies::default(),
             resolve_commit: Replies::default(),
             open_editor_session: Replies::default(),

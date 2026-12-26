@@ -147,6 +147,7 @@ The schema id is the application id and the path follows it: `app.tablepro.Table
 | `null-display` | `s` | `NULL` | Displayed as at most 20 characters, without control characters; blank uses NULL |
 | `confirm-bulk-delete` | `b` | `true` | |
 | `restore-session` | `b` | `true` | |
+| `show-system-databases` | `b` | `false` | Whether the sidebar lists the databases a server keeps for itself ([ADR 0060](decisions/0060-a-servers-databases-are-listed-under-its-connection.md)) |
 | `active-project` | `s` | empty | The id of the project the lists show; empty, or an id no project has, is All Connections ([core ADR 0067](../../core/docs/decisions/0067-connection-projects.md)). Per device, never in `connections.json` |
 | `last-seen-version` | `s` | empty | |
 | `snippets-moved` | `b` | `false` | Set once the snippets folder's files are saved queries ([ADR 0050](decisions/0050-snippets-move-into-keyword-saved-queries.md)) |

@@ -75,6 +75,24 @@ impl ExplainVariant {
         }
     }
 
+    /// The text the server gets for `statement`. A driver variant sends the
+    /// statement as it is and asks for the plan its own way.
+    pub fn sent_text(&self, statement: &str) -> String {
+        match self.step {
+            ExplainStep::SqlPrefix => format!("{} {statement}", self.sql_prefix),
+            ExplainStep::Driver { .. } => statement.to_owned(),
+        }
+    }
+
+    /// How many characters [`Self::sent_text`] puts before the statement, which
+    /// a position the server reports counts too.
+    pub fn chars_before_statement(&self) -> usize {
+        match self.step {
+            ExplainStep::SqlPrefix => self.sql_prefix.chars().count() + 1,
+            ExplainStep::Driver { .. } => 0,
+        }
+    }
+
     /// Whether running this variant executes the user's statement, so it needs the
     /// Safe-Mode / manual-commit gate. A prefix variant runs the statement only when
     /// it carries ANALYZE.
@@ -106,6 +124,17 @@ mod tests {
         );
         assert!(!explain.runs_statement());
         assert!(analyze.runs_statement());
+    }
+
+    #[test]
+    fn the_sent_text_counts_what_it_puts_before_the_statement() {
+        let prefix = ExplainVariant::prefix("e", "EXPLAIN", "EXPLAIN", ExplainPlanFormat::PLAIN_TEXT);
+        let driver = ExplainVariant::driver("p", "Plan", ExplainPlanFormat::PLAIN_TEXT, false);
+
+        assert_eq!(prefix.sent_text("SELECT 1"), "EXPLAIN SELECT 1");
+        assert_eq!(prefix.chars_before_statement(), 8);
+        assert_eq!(driver.sent_text("SELECT 1"), "SELECT 1");
+        assert_eq!(driver.chars_before_statement(), 0);
     }
 
     #[test]

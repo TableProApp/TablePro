@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import os
@@ -30,6 +31,7 @@ private final class PublishCounter {
 
 @MainActor
 private final class OutsideEffects {
+    var dockIcons: [DockIcon] = []
     var historyRetentionApplies = 0
     var outsideResets = 0
 }
@@ -83,8 +85,11 @@ private final class ManagerFixture {
 
     var storage: AppSettingsStorage { AppSettingsStorage(userDefaults: storageSuite.defaults) }
 
-    init() throws {
+    init(savedDockIcon: String? = nil) throws {
         storageSuite = try EphemeralDefaults()
+        if let savedDockIcon {
+            storageSuite.defaults.set(savedDockIcon, forKey: DockIcon.preferenceKey)
+        }
         localSuite = try EphemeralDefaults()
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("SettingsSliceTests-\(UUID().uuidString)", isDirectory: true)
@@ -104,6 +109,7 @@ private final class ManagerFixture {
             appEvents: AppEvents(),
             connectionListPreferences: ConnectionListPreferences(defaults: localSuite.defaults, appEvents: AppEvents()),
             passwordSyncDefaults: localSuite.defaults,
+            applyDockIcon: { effects.dockIcons.append($0) },
             switchSync: { _ in },
             changeSyncCategories: {},
             applyHistoryRetention: { effects.historyRetentionApplies += 1 },
@@ -118,6 +124,81 @@ private final class ManagerFixture {
 
 @MainActor
 struct SettingsSliceTests {
+    @Test("The saved Dock icon applies at launch, changes immediately and resets without syncing")
+    func dockIconStaysLocal() throws {
+        let fixture = try ManagerFixture(savedDockIcon: "white")
+        let selection = fixture.manager.dockIconSlice
+        #expect(selection.value == .white)
+        #expect(fixture.effects.dockIcons == [.white])
+
+        selection.value = .black
+        selection.value = .black
+        #expect(fixture.storage.loadDockIcon() == .black)
+        #expect(fixture.effects.dockIcons == [.white, .black])
+
+        fixture.manager.resetToDefaults()
+        #expect(selection.value == .system)
+        #expect(fixture.storage.loadDockIcon() == .system)
+        #expect(fixture.effects.dockIcons == [.white, .black, .system])
+        #expect(fixture.tracker.dirtyIds(for: .settings).isEmpty)
+    }
+
+    @Test("An unknown icon leaves the system in control without overwriting the saved choice")
+    func unknownDockIcon() throws {
+        let fixture = try ManagerFixture(savedDockIcon: "future")
+        #expect(fixture.manager.dockIconSlice.value == .system)
+        #expect(fixture.effects.dockIcons.isEmpty)
+        #expect(fixture.storageSuite.defaults.string(forKey: DockIcon.preferenceKey) == "future")
+    }
+
+    @Test("Every Dock icon ships sharp at the largest size the Dock draws")
+    func dockIconResources() throws {
+        #expect(DockIcon.system.overrideImage(in: .main) == nil)
+        for icon in DockIcon.allCases where icon != .system {
+            let image = try #require(icon.overrideImage(in: .main))
+            for side in [16, 32, 128, 256] {
+                for scale in 1...2 {
+                    let hasSize = image.representations.contains {
+                        $0.size == NSSize(width: side, height: side) && $0.pixelsWide == side * scale
+                    }
+                    #expect(hasSize, "Missing \(side) pt @\(scale)x for \(icon.rawValue)")
+                }
+            }
+        }
+    }
+
+    @Test("The Dock plug-in shows the choice, ignores an unknown one and hands the default back to macOS")
+    func dockTilePlugin() throws {
+        let name = try #require(Bundle.main.object(forInfoDictionaryKey: "NSDockTilePlugIn") as? String)
+        let url = try #require(Bundle.main.builtInPlugInsURL).appendingPathComponent(name)
+        let principal = try #require(Bundle(url: url)?.principalClass as? NSObject.Type)
+        let instance = principal.init()
+        let plugin = try #require(instance as? NSDockTilePlugIn)
+        let tile = NSApp.dockTile
+        // Handed over directly: a posted one would reach the Dock and change the icon of an installed TablePro.
+        func announce(_ rawValue: String) {
+            let notification = NSNotification(name: DockIcon.didChange, object: nil, userInfo: [DockIcon.preferenceKey: rawValue])
+            instance.perform(NSSelectorFromString("iconChanged:"), with: notification)
+        }
+        defer {
+            plugin.setDockTile(nil)
+            tile.contentView = nil
+        }
+
+        plugin.setDockTile(tile)
+        announce("black")
+        let shown = try #require(tile.contentView as? NSImageView)
+        #expect(shown.image != nil)
+        announce("future")
+        #expect(tile.contentView === shown)
+        announce("system")
+        #expect(tile.contentView == nil)
+
+        plugin.setDockTile(nil)
+        announce("white")
+        #expect(tile.contentView == nil)
+    }
+
     nonisolated private static func clampingMaxEntries(_ settings: HistorySettings) -> HistorySettings {
         var clamped = settings
         clamped.maxEntries = max(0, settings.maxEntries)

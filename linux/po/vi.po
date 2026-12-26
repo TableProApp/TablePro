@@ -5496,6 +5496,16 @@ msgstr "Đổi _mã hóa"
 
 #: crates/app/src/ui/error_text/transfer.rs
 #, rust-format
+msgid "The folder for {path} does not exist."
+msgstr "Thư mục của {path} không tồn tại."
+
+#: crates/app/src/ui/error_text/transfer.rs
+#, rust-format
+msgid "{path} is open in TablePro. Choose another file."
+msgstr "{path} đang mở trong TablePro. Hãy chọn một tệp khác."
+
+#: crates/app/src/ui/error_text/transfer.rs
+#, rust-format
 msgid "A table cannot be read: {reason}."
 msgstr "Không đọc được một bảng: {reason}."
 
@@ -5694,6 +5704,11 @@ msgstr ""
 #: crates/app/src/ui/workspace/database_transfer.rs
 msgid "This database cannot be exported as a SQL file."
 msgstr "Không thể xuất cơ sở dữ liệu này thành tệp SQL."
+
+#: crates/app/src/ui/error_text/unsupported.rs
+#: crates/app/src/ui/workspace/database_transfer.rs
+msgid "This database cannot be backed up to a file."
+msgstr "Không thể sao lưu cơ sở dữ liệu này ra tệp."
 
 #: crates/app/src/ui/error_text/unsupported.rs
 msgid "There is no query plan for this statement on this connection."
@@ -5996,6 +6011,10 @@ msgid "The image couldn’t be drawn."
 msgstr "Không vẽ được ảnh."
 
 #: crates/app/src/ui/export/export_failure_text.rs
+msgid "The backup stopped unexpectedly."
+msgstr "Việc sao lưu đã dừng đột ngột."
+
+#: crates/app/src/ui/export/export_failure_text.rs
 msgid "The export stopped unexpectedly."
 msgstr "Việc xuất đã dừng đột ngột."
 
@@ -6071,8 +6090,27 @@ msgstr "Đã xuất kèm cảnh báo"
 
 #: crates/app/src/ui/export/export_failure_text.rs
 #, rust-format
+msgid "Backed up to {name}"
+msgstr "Đã sao lưu ra {name}"
+
+#: crates/app/src/ui/export/export_failure_text.rs
+#, rust-format
 msgid "Exported {name}"
 msgstr "Đã xuất {name}"
+
+#: crates/app/src/ui/export/export_failure_text.rs
+msgid "Backup stopped"
+msgstr "Đã dừng sao lưu"
+
+#: crates/app/src/ui/export/export_failure_text.rs
+#, rust-format
+msgid "Could not back up to {name}"
+msgstr "Không sao lưu được ra {name}"
+
+#: crates/app/src/ui/export/export_failure_text.rs
+#: crates/app/src/ui/workspace/database_transfer.rs
+msgid "Could Not Back Up"
+msgstr "Không sao lưu được"
 
 #: crates/app/src/ui/export/export_failure_text.rs
 #, rust-format
@@ -6106,13 +6144,62 @@ msgstr "_Tiếp tục xuất"
 msgid "_Stop Exports"
 msgstr "_Dừng xuất"
 
+#: crates/app/src/ui/export/export_ledger/mod.rs
+msgid "Stop Backups?"
+msgstr "Dừng sao lưu?"
+
+#: crates/app/src/ui/export/export_ledger/mod.rs
+#, rust-format
+msgid "{n} backup is still running. Stopping it saves no new backup."
+msgid_plural ""
+"{n} backups are still running. Stopping them saves no new backups."
+msgstr[0] ""
+"{n} bản sao lưu vẫn đang chạy. Nếu dừng, sẽ không có bản sao lưu mới nào được "
+"lưu."
+
+#: crates/app/src/ui/export/export_ledger/mod.rs
+msgid "_Keep Backing Up"
+msgstr "_Tiếp tục sao lưu"
+
+#: crates/app/src/ui/export/export_ledger/mod.rs
+msgid "_Stop Backups"
+msgstr "_Dừng sao lưu"
+
+#: crates/app/src/ui/export/export_ledger/mod.rs
+msgid "Stop Exports and Backups?"
+msgstr "Dừng xuất và sao lưu?"
+
+#: crates/app/src/ui/export/export_ledger/mod.rs
+msgid ""
+"Exports and backups are still running. Stopping them leaves exported files "
+"unfinished and saves no new backup."
+msgstr ""
+"Vẫn còn bản xuất và bản sao lưu đang chạy. Nếu dừng, các tệp xuất sẽ dở dang "
+"và sẽ không có bản sao lưu mới nào được lưu."
+
+#: crates/app/src/ui/export/export_ledger/mod.rs
+msgid "_Keep Running"
+msgstr "_Tiếp tục chạy"
+
+#: crates/app/src/ui/export/export_ledger/mod.rs
+msgid "_Stop All"
+msgstr "_Dừng tất cả"
+
 #: crates/app/src/ui/export/export_operations_button.rs
 msgid "Stop Export"
 msgstr "Dừng xuất"
 
 #: crates/app/src/ui/export/export_operations_button.rs
+msgid "Stop Backup"
+msgstr "Dừng sao lưu"
+
+#: crates/app/src/ui/export/export_operations_button.rs
 msgid "Writing the file…"
 msgstr "Đang ghi tệp…"
+
+#: crates/app/src/ui/export/export_operations_button.rs
+msgid "Writing the backup…"
+msgstr "Đang ghi bản sao lưu…"
 
 #: crates/app/src/ui/export/export_scope.rs
 msgid "filters apply"
@@ -10619,6 +10706,10 @@ msgstr "Chọn tệp trên máy tính này."
 msgid "The window is closing."
 msgstr "Cửa sổ đang đóng."
 
+#: crates/app/src/ui/workspace/database_transfer.rs
+msgid "Back Up Database"
+msgstr "Sao lưu cơ sở dữ liệu"
+
 #: crates/app/src/ui/workspace/definitions.rs
 msgid "Could Not Show Definition"
 msgstr "Không hiển thị được định nghĩa"
@@ -10950,6 +11041,17 @@ msgstr "Kết quả tìm kiếm"
 msgid "{schema} ({connection})"
 msgstr "{schema} ({connection})"
 
+#. Translators: the databases the search found on a connection's server.
+#: crates/app/src/ui/workspace/sidebar/connection_tree/layout.rs
+#, rust-format
+msgid "Databases ({connection})"
+msgstr "Cơ sở dữ liệu ({connection})"
+
+#. Translators: the database a connection opened, until the server says which one it is.
+#: crates/app/src/ui/workspace/sidebar/connection_tree/databases.rs
+msgid "Default Database"
+msgstr "Cơ sở dữ liệu mặc định"
+
 #: crates/app/src/ui/workspace/sidebar/connection_tree.rs
 #: data/resources/ui/welcome-view.ui
 msgid "No Results Found"
@@ -11254,6 +11356,10 @@ msgid "_New"
 msgstr "Mớ_i"
 
 #: crates/app/src/ui/workspace/sidebar/tree_menu.rs
+msgid "Show S_ystem Databases"
+msgstr "_Hiện cơ sở dữ liệu hệ thống"
+
+#: crates/app/src/ui/workspace/sidebar/tree_menu.rs
 #, rust-format
 msgid "Open _in {client}"
 msgstr "Mở t_rong {client}"
@@ -11283,6 +11389,28 @@ msgstr "Kết nối, đã kết nối"
 #, rust-format
 msgid "Connection, could not connect. {problem}"
 msgstr "Kết nối, không kết nối được. {problem}"
+
+#: crates/app/src/ui/workspace/sidebar/tree_row.rs
+msgid "Database, active"
+msgstr "Cơ sở dữ liệu, đang hoạt động"
+
+#: crates/app/src/ui/workspace/sidebar/tree_row.rs
+msgid "Database, opening"
+msgstr "Cơ sở dữ liệu, đang mở"
+
+#: crates/app/src/ui/workspace/sidebar/tree_row.rs
+#, rust-format
+msgid "Database, connected. {problem}"
+msgstr "Cơ sở dữ liệu, đã kết nối. {problem}"
+
+#: crates/app/src/ui/workspace/sidebar/tree_row.rs
+msgid "Database, connected"
+msgstr "Cơ sở dữ liệu, đã kết nối"
+
+#. Translators: a database the server keeps for itself, such as postgres or master.
+#: crates/app/src/ui/workspace/sidebar/tree_row.rs
+msgid "System database"
+msgstr "Cơ sở dữ liệu hệ thống"
 
 #: crates/app/src/ui/workspace/sidebar/tree_row.rs
 #, rust-format
@@ -12260,6 +12388,20 @@ msgstr ""
 "hay không."
 
 #: data/app.tablepro.TablePro.gschema.xml.in
+msgid "Show system databases"
+msgstr "Hiện cơ sở dữ liệu hệ thống"
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid ""
+"Whether the sidebar lists the databases a server keeps for itself, such as "
+"postgres or master, under a connection. One that is open is listed either "
+"way."
+msgstr ""
+"Thanh bên có liệt kê các cơ sở dữ liệu mà máy chủ giữ cho riêng nó, như "
+"postgres hoặc master, bên dưới kết nối hay không. Cơ sở dữ liệu đang mở thì "
+"luôn được liệt kê."
+
+#: data/app.tablepro.TablePro.gschema.xml.in
 msgid "Newest version launched"
 msgstr "Phiên bản mới nhất đã chạy"
 
@@ -12776,6 +12918,10 @@ msgstr "Truy _vấn đã lưu"
 #: data/resources/gtk/menus.ui
 msgid "E_xport Database…"
 msgstr "_Xuất cơ sở dữ liệu…"
+
+#: data/resources/gtk/menus.ui
+msgid "_Back Up Database…"
+msgstr "_Sao lưu cơ sở dữ liệu…"
 
 #: data/resources/gtk/menus.ui
 msgid "Import SQL _File…"
@@ -13952,6 +14098,22 @@ msgstr "Khôi phục phiên làm việc"
 #: data/resources/ui/preferences-general-page.ui
 msgid "Reopen the connections that were open when TablePro quit"
 msgstr "Mở lại các kết nối đang mở khi thoát TablePro"
+
+#: data/resources/ui/preferences-general-page.ui
+msgid "Sidebar"
+msgstr "Thanh bên"
+
+#: data/resources/ui/preferences-general-page.ui
+msgid "System Databases"
+msgstr "Cơ sở dữ liệu hệ thống"
+
+#: data/resources/ui/preferences-general-page.ui
+msgid ""
+"List the databases a PostgreSQL or SQL Server server keeps for itself, such "
+"as postgres and master"
+msgstr ""
+"Liệt kê các cơ sở dữ liệu mà máy chủ PostgreSQL hoặc SQL Server giữ cho "
+"riêng nó, như postgres và master"
 
 #: data/resources/ui/preferences-general-page.ui
 msgid "Privacy"

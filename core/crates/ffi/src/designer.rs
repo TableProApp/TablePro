@@ -332,6 +332,11 @@ impl DatabaseSession {
             .map_or(WriteAtomicity::StatementByStatement, |driver| {
                 driver.capabilities().ddl_writes
             });
+        // The server knows better where a product answers another one's driver, as CockroachDB does PostgreSQL's.
+        let ddl_writes = session
+            .current_dialect()
+            .and_then(|dialect| Some(dialect.ddl()?.ddl_writes(ddl_writes)))
+            .unwrap_or(ddl_writes);
         on_runtime(self.tasks(), async move {
             let original = match table {
                 Some(table) => {

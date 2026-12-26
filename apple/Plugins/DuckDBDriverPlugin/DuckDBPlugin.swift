@@ -1616,6 +1616,8 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         newColumn: PluginColumnDefinition
     ) -> [String]? {
         guard duckdbColumnTextRefusal(for: newColumn) == nil else { return nil }
+        // DuckDB cannot change what a column is generated from, and writing the rest would leave the old expression.
+        guard oldColumn.generationExpression?.nilIfEmpty == newColumn.generationExpression?.nilIfEmpty else { return nil }
         let qt = qualifiedTableName(table, schema: schema)
         var stmts: [String] = []
 

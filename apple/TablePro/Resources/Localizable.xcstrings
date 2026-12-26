@@ -90135,6 +90135,46 @@
         }
       }
     },
+    "Black" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noir"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검은색"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siyah"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "黑色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "黑色"
+          }
+        }
+      }
+    },
     "Black Friday: %lld%% off Pro until %@" : {
       "localizations" : {
         "en" : {
@@ -173032,6 +173072,46 @@
         }
       }
     },
+    "Dock icon" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icône du Dock"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock 아이콘"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock simgesi"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biểu tượng trên Dock"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "程序坞图标"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock 圖像"
+          }
+        }
+      }
+    },
     "Document" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -194119,6 +194199,9 @@
           }
         }
       }
+    },
+    "Everything was rolled back, because a commit would have left these tables empty: %@." : {
+
     },
     "Evictions" : {
       "localizations" : {
@@ -306380,6 +306463,46 @@
         }
       }
     },
+    "Only Default follows the icon style you set in macOS. Applies to this Mac." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seul Par défaut suit le style d’icône choisi dans macOS. S’applique à ce Mac."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본값만 macOS에서 설정한 아이콘 스타일을 따릅니다. 이 Mac에 적용됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca Varsayılan, macOS'te ayarladığınız simge stilini izler. Bu Mac'e uygulanır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chỉ Mặc định thay đổi theo kiểu biểu tượng bạn đặt trong macOS. Áp dụng cho máy Mac này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有“默认”会遵循你在 macOS 中设置的图标样式。仅适用于这台 Mac。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有「預設」會依循你在 macOS 中設定的圖像樣式。套用於這台 Mac。"
+          }
+        }
+      }
+    },
     "Only folders available in all connections can hold a global query." : {
       "localizations" : {
         "fr" : {
@@ -357879,6 +358002,9 @@
         }
       }
     },
+    "Restoring previous values reloads the rows." : {
+
+    },
     "Restrict" : {
       "localizations" : {
         "fr" : {
@@ -364139,6 +364265,9 @@
           }
         }
       }
+    },
+    "Rows already transferred stay. Tables linked by foreign keys were emptied first, so the ones not copied yet stay empty." : {
+
     },
     "Rows are copied from one schema at a time." : {
       "localizations" : {
@@ -432459,6 +432588,9 @@
         }
       }
     },
+    "Tables already transferred stay, except the ones linked to this table by foreign keys." : {
+
+    },
     "Tables already transferred stay." : {
       "localizations" : {
         "fr" : {
@@ -487041,6 +487173,9 @@
         }
       }
     },
+    "These tables were emptied and have no new rows yet, so a commit leaves them empty: %@." : {
+
+    },
     "These theme keys need theme format %1$d: %2$@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -504877,6 +505012,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此列沒有任何值，而 %@ 無法插入只含預設值的列。"
+          }
+        }
+      }
+    },
+    "This row holds binary entries the grid shows as Base64, so adding it would store that text. Copy the key with a command in the query editor." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette ligne contient des entrées binaires que la grille affiche en Base64 : l’ajouter stockerait ce texte. Copiez la clé avec une commande dans l’éditeur de requêtes."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 행에는 그리드가 Base64로 표시하는 바이너리 항목이 있어 추가하면 그 텍스트가 저장됩니다. 쿼리 편집기에서 명령으로 키를 복사하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu satır, tablonun Base64 olarak gösterdiği ikili öğeler içeriyor, bu nedenle eklemek o metni saklar. Anahtarı sorgu düzenleyicide bir komutla kopyalayın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dòng này chứa các phần tử nhị phân mà lưới hiển thị dạng Base64, nên nếu thêm sẽ lưu chính đoạn chữ đó. Hãy sao chép khóa bằng lệnh trong trình soạn truy vấn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此行包含网格以 Base64 显示的二进制条目，因此添加它会存储该文本。请在查询编辑器中使用命令复制该键。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此列包含網格以 Base64 顯示的二進位項目，因此新增它會儲存該文字。請在查詢編輯器中使用指令複製該鍵。"
           }
         }
       }
@@ -540929,6 +541106,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "哪些表格沒有主鍵？"
+          }
+        }
+      }
+    },
+    "White" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blanc"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "흰색"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beyaz"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trắng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "白色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "白色"
           }
         }
       }

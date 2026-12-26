@@ -26,6 +26,7 @@ fn template_classes() -> Vec<glib::Type> {
         data_grid::DataGrid::static_type(),
         data_grid::RowDetailPane::static_type(),
         diagram::DiagramTab::static_type(),
+        editor::query_plan::QueryPlanView::static_type(),
         editor::SqlEditor::static_type(),
         export::ExportOperationsButton::static_type(),
         filter_strip::FilterRuleRow::static_type(),

@@ -63,6 +63,7 @@ pub(super) fn unsupported_message(feature: UnsupportedFeature) -> String {
             "This account logs in with an authentication plugin TablePro does not support, such as ed25519. Log in with an account that uses a password or the socket.",
         ),
         UnsupportedFeature::SqlDump => gettext("This database cannot be exported as a SQL file."),
+        UnsupportedFeature::FileBackup => gettext("This database cannot be backed up to a file."),
         UnsupportedFeature::QueryPlan => gettext("There is no query plan for this statement on this connection."),
     }
 }
@@ -105,6 +106,7 @@ mod tests {
             UnsupportedFeature::EditorCommand { command: "MONITOR" },
             UnsupportedFeature::AuthPlugin,
             UnsupportedFeature::SqlDump,
+            UnsupportedFeature::FileBackup,
             UnsupportedFeature::QueryPlan,
             UnsupportedFeature::CopyFromStdin,
         ];

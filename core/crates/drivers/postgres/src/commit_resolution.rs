@@ -1,11 +1,13 @@
 use tablepro_core::{CommitResolution, CommitToken, DriverError};
 
 use crate::metadata::{decode_error, text_rows};
+use crate::server_product::ServerProduct;
 use crate::workspace_call::{ReadOp, read_op};
 
 /// Ask the server what became of the transaction a lost COMMIT named.
-pub(crate) fn resolve_op(token: &CommitToken) -> Result<ReadOp<CommitResolution>, DriverError> {
-    let CommitToken::PostgresXid { xid, legacy_txid } = token else {
+/// CockroachDB keeps no record of one, so there it stays unknown.
+pub(crate) fn resolve_op(token: &CommitToken, product: ServerProduct) -> Result<ReadOp<CommitResolution>, DriverError> {
+    let (CommitToken::PostgresXid { xid, legacy_txid }, ServerProduct::PostgreSql) = (token, product) else {
         return Ok(read_op(|_| Box::pin(async { Ok(CommitResolution::Unresolvable) })));
     };
     let sql = if *legacy_txid {

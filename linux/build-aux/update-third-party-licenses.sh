@@ -25,12 +25,28 @@ cargo fetch --locked --manifest-path "$workspace/Cargo.toml"
 # dependencies stay out: tablepro-ssh, which builds the askpass helper,
 # is one of the app's own dependencies. Not --offline: the git entries
 # in about.toml fetch a license file from the crate's repository.
+# When that fetch fails, cargo-about only warns and writes the SPDX template
+# text instead, which would read as drift. So a failed fetch is tried again.
 generate() {
-    cargo about generate --locked --fail \
-        --config "$root/about.toml" \
-        --manifest-path "$root/crates/app/Cargo.toml" \
-        --output-file "$2" \
-        "$1"
+    attempt=1
+    while :; do
+        status=0
+        cargo about generate --locked --fail \
+            --config "$root/about.toml" \
+            --manifest-path "$root/crates/app/Cargo.toml" \
+            --output-file "$2" \
+            "$1" 2> "$log" || status=$?
+        cat "$log" >&2
+        if ! grep -q 'unable to retrieve' "$log"; then
+            return "$status"
+        fi
+        if [ "$attempt" -ge 4 ]; then
+            echo "update-third-party-licenses.sh: could not fetch the license files named above" >&2
+            exit 1
+        fi
+        sleep $((attempt * 15))
+        attempt=$((attempt + 1))
+    done
 }
 
 # A crate with no license file cargo-about can read gets the SPDX template
@@ -40,7 +56,8 @@ generate() {
 # 0.9.2 cannot fetch its repository's: the manifest's URL ends in .git.
 fallbacks="$(mktemp)"
 metadata="$(mktemp)"
-trap 'rm -f "$fallbacks" "$metadata"' EXIT
+log="$(mktemp)"
+trap 'rm -f "$fallbacks" "$metadata" "$log"' EXIT
 generate "$root/build-aux/about/fallbacks.hbs" "$fallbacks"
 if grep -v ': MPL-2.0$' "$fallbacks" | grep -q '[^[:space:]]'; then
     echo "update-third-party-licenses.sh: no license file read for these crates; add or fix their [<crate>.clarify] entry in about.toml:" >&2
