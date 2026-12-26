@@ -5,7 +5,7 @@ const USERS_BEFORE_12: &str = "(SELECT username, CASE WHEN username IN ('ANONYMO
         'ASMSNMP', 'CTXSYS', 'DBSNMP', 'DIP', 'DVF', 'DVSYS', 'EXFSYS', 'FLOWS_FILES', 'LBACSYS', 'MDDATA', 'MDSYS', \
         'MGMT_VIEW', 'OLAPSYS', 'ORACLE_OCM', 'ORDDATA', 'ORDPLUGINS', 'ORDSYS', 'OUTLN', 'OWBSYS', 'OWBSYS_AUDIT', \
         'SI_INFORMTN_SCHEMA', 'SPATIAL_CSW_ADMIN_USR', 'SPATIAL_WFS_ADMIN_USR', 'SYS', 'SYSMAN', 'SYSTEM', 'WKPROXY', \
-        'WKSYS', 'WK_TEST', 'WMSYS', 'XDB', 'XS$NULL') OR REGEXP_LIKE(username, '^(APEX|FLOWS)_[0-9]+$') \
+        'WKSYS', 'WK_TEST', 'WMSYS', 'XDB', 'XS$NULL') OR REGEXP_LIKE(username, '^(APEX|FLOWS)_\\d\\d\\d\\d\\d\\d$') \
         THEN 'Y' ELSE 'N' END AS oracle_maintained FROM sys.all_users)";
 
 const NO_IDENTITIES: &str = "(SELECT NULL AS owner, NULL AS table_name, NULL AS column_name, NULL AS sequence_name, \

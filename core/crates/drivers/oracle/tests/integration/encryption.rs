@@ -218,7 +218,10 @@ async fn a_save_of_many_rows_is_stopped_on_an_encrypted_connection() {
         stopping
     );
 
-    assert!(stopped.is_err(), "{stopped:?}");
+    assert!(
+        matches!(&stopped, Err(DriverError::RolledBack { source, .. }) if **source == DriverError::Cancelled),
+        "{stopped:?}"
+    );
     assert_eq!(
         text(&scalar(connection.as_ref(), "SELECT COUNT(*) FROM slow").await),
         "0"

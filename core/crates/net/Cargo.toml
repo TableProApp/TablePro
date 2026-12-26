@@ -28,7 +28,7 @@ tracing.workspace = true
 rustix = { workspace = true, features = ["fs", "process"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
-rustix = { workspace = true, features = ["net"] }
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
