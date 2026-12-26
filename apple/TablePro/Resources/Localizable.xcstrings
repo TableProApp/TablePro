@@ -54422,45 +54422,8 @@
         }
       }
     },
-    "A small query on each open connection catches a drop early. For a database that sleeps when idle or bills per query, pick Only when used: it checks when you next use the connection." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Une petite requête sur chaque connexion ouverte détecte tôt une coupure. Pour une base de données qui se met en veille quand elle est inactive ou qui facture à la requête, choisissez Uniquement à l’utilisation : la vérification a lieu à la prochaine utilisation de la connexion."
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "열린 각 연결에 작은 쿼리를 보내 연결 끊김을 일찍 감지합니다. 유휴 시 절전하거나 쿼리마다 요금이 부과되는 데이터베이스에는 ‘사용할 때만’을 선택하십시오. 다음에 연결을 사용할 때 확인합니다."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Her açık bağlantıda çalışan küçük bir sorgu, kopmaları erkenden yakalar. Boştayken uyuyan veya sorgu başına ücretlendiren bir veritabanı için Yalnızca kullanıldığında seçeneğini seçin: bağlantıyı bir sonraki kullanışınızda denetler."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Một truy vấn nhỏ trên mỗi kết nối đang mở giúp phát hiện sớm khi mất kết nối. Với cơ sở dữ liệu tự ngủ khi rảnh hoặc tính phí theo truy vấn, hãy chọn Chỉ khi dùng: TablePro sẽ kiểm tra vào lần tới bạn dùng kết nối."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在每个打开的连接上运行一个小查询，可以及早发现断开。对于空闲时休眠或按查询计费的数据库，请选择“仅在使用时”：它会在你下次使用该连接时检查。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "對每個已開啟的連線執行小型查詢，可及早發現連線中斷。若資料庫閒置時會休眠或按查詢計費，請選擇「僅在使用時」：會在你下次使用該連線時檢查。"
-          }
-        }
-      }
+    "A small query on each open connection catches a drop early. Automatic sends one every 30 seconds, except to Neon and ClickHouse Cloud, which sleep when idle: those are checked when you next use them. For another database that sleeps or bills per query, pick Only when used." : {
+
     },
     "A Specific Value" : {
       "localizations" : {
@@ -230015,6 +229978,9 @@
           }
         }
       }
+    },
+    "In the Supabase dashboard, check that the project isn't paused. Then click Connect, choose Session pooler, and use the host, port and username it shows." : {
+
     },
     "In-memory data store and cache" : {
       "localizations" : {
@@ -428578,6 +428544,9 @@
           }
         }
       }
+    },
+    "TablePro couldn't reach %@. Supabase gives this host only an IPv6 address unless the project has the IPv4 add-on, and this network may not support IPv6. The same happens when the project is paused, the host name is mistyped, or this Mac is offline." : {
+
     },
     "TablePro couldn't reach the plugin registry to update this plugin. Check your connection and reopen TablePro." : {
       "localizations" : {
