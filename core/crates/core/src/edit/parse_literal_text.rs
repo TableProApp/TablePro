@@ -91,12 +91,12 @@ fn parse_as_sampled(input: &str, read: &Value, column: &ColumnType) -> Option<Va
 }
 
 /// Whether text a column can also keep as text is meant as a number: a
-/// postcode typed over 2500 as `02500` would lose its zero as one.
+/// postcode typed over 2500 as `02500` would lose its zero as one, and a
+/// phone number its `+`.
 fn is_plain_number(trimmed: &str) -> bool {
-    let digits = trimmed.strip_prefix('-').unwrap_or(trimmed).as_bytes();
-    match digits {
+    match trimmed.strip_prefix('-').unwrap_or(trimmed).as_bytes() {
         [b'0', next, ..] => !next.is_ascii_digit(),
-        [first, ..] => first.is_ascii_digit(),
+        [b'.', next, ..] | [next, ..] => next.is_ascii_digit(),
         [] => false,
     }
 }
@@ -104,11 +104,15 @@ fn is_plain_number(trimmed: &str) -> bool {
 /// A BSON date counts milliseconds.
 const BSON_DATE_DIGITS: u8 = 3;
 
-/// The text as a number, of the type `read` is when it is exactly one.
+/// The text as a number, of the type `read` is when it is one.
 fn parse_as_number(trimmed: &str, read: &Value) -> Option<Value> {
     let integer = || trimmed.parse::<i64>().ok().map(Value::Int);
+    // A fraction is the nearest double, as SQLite and mongosh read one. A whole number that no type here holds is none:
+    // it can be an identifier, whose digits all matter.
+    let fraction = || trimmed.contains(['.', 'e', 'E']).then(|| trimmed.parse::<f64>().ok())?;
     let double = || {
         exact_double(trimmed)
+            .or_else(fraction)
             .filter(|double| double.is_finite())
             .map(Value::Float64)
     };

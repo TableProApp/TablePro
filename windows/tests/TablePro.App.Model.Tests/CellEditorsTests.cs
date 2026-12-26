@@ -38,24 +38,24 @@ public sealed class CellEditorsTests
     }
 
     [Theory]
-    [InlineData("", "true")]
-    [InlineData("1", "0")]
-    [InlineData("0", "1")]
-    [InlineData("00", "1")]
-    [InlineData("2", "0")]
-    [InlineData("-1", "0")]
-    [InlineData("+0", "1")]
-    [InlineData("true", "false")]
-    [InlineData("TRUE", "false")]
-    [InlineData(" t ", "false")]
-    [InlineData("Yes", "false")]
-    [InlineData("on", "false")]
-    [InlineData("f", "true")]
-    [InlineData("no", "true")]
-    [InlineData("OFF", "true")]
-    [InlineData("maybe", "true")]
-    public void ABooleanTogglesInTheSpellingItWasStoredIn(string stored, string toggled) =>
-        Assert.Equal(toggled, CellEditors.Toggled(stored));
+    [InlineData("", true)]
+    [InlineData("1", false)]
+    [InlineData("0", true)]
+    [InlineData("00", true)]
+    [InlineData("2", false)]
+    [InlineData("-1", false)]
+    [InlineData("+0", true)]
+    [InlineData("true", false)]
+    [InlineData("TRUE", false)]
+    [InlineData(" t ", false)]
+    [InlineData("Yes", false)]
+    [InlineData("on", false)]
+    [InlineData("f", true)]
+    [InlineData("no", true)]
+    [InlineData("OFF", true)]
+    [InlineData("maybe", true)]
+    public void ABooleanTogglesFromWhatItWasStoredAs(string stored, bool toggled) =>
+        Assert.Equal(new CellEdit.Toggle(toggled), CellEditors.Toggled(stored));
 
     [Theory]
     [InlineData("y", true)]

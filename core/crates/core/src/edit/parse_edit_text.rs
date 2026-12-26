@@ -378,6 +378,13 @@ mod tests {
             (Value::Int32(5), "3000000000", Value::Int(3_000_000_000)),
             (Value::Int32(5), "2.5", Value::Float64(2.5)),
             (Value::Float64(2.5), "4", Value::Float64(4.0)),
+            (Value::Float64(2.5), ".5", Value::Float64(0.5)),
+            (
+                Value::Float64(2.5),
+                "3.14159265358979323846",
+                Value::Float64(std::f64::consts::PI),
+            ),
+            (Value::Int32(5), "+84901234567", text("+84901234567")),
             (Value::Int32(5), "six", text("six")),
             (Value::Int32(2500), "02500", text("02500")),
             (Value::Bool(true), "false", Value::Bool(false)),
@@ -434,6 +441,20 @@ mod tests {
             (Value::Int(2500), "02500", typed("02500")),
             (Value::Int(10), "0", Value::Int(0)),
             (Value::Float64(1.5), "-0.5", Value::Float64(-0.5)),
+            (Value::Float64(1.5), ".5", Value::Float64(0.5)),
+            (Value::Int(10), "-.5", Value::Float64(-0.5)),
+            (Value::Int(10), "1e3", Value::Float64(1000.0)),
+            (
+                Value::Float64(1.5),
+                "3.14159265358979323846",
+                Value::Float64(std::f64::consts::PI),
+            ),
+            (Value::Int(10), "0.10000000000000000001", Value::Float64(0.1)),
+            (Value::Int(10), "99999999999999999999", typed("99999999999999999999")),
+            (Value::Int(10), "+84901234567", typed("+84901234567")),
+            (Value::Int(10), "1.2.3", typed("1.2.3")),
+            (Value::Int(10), ".", typed(".")),
+            (Value::Int(10), "1e999", typed("1e999")),
             (Value::Text("10".to_owned()), "11", typed("11")),
             (Value::Null, "11", typed("11")),
         ] {
@@ -460,6 +481,14 @@ mod tests {
             edited("8.99", &whole, Value::Float64(9.99)),
             Ok(CellInput::Value(Value::Float64(8.99)))
         );
+        assert_eq!(
+            edited(".5", &whole, Value::Float64(9.99)),
+            Ok(CellInput::Value(Value::Float64(0.5)))
+        );
+        assert!(matches!(
+            edited("99999999999999999999", &whole, Value::Float64(9.99)),
+            Err(EditParseError::IntegerOutOfRange { .. })
+        ));
         assert_eq!(
             edited("1710037801", &moment, Value::Int(1_710_037_800)),
             Ok(CellInput::Value(Value::Int(1_710_037_801)))
