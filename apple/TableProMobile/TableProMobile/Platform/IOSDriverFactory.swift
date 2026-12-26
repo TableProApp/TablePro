@@ -347,6 +347,7 @@ nonisolated final class IOSDriverFactory: DriverFactory {
         guard connection.macSocketPath == nil else { return .localSocketNotSupported }
         guard !KerberosAuthFields.isSelected(in: connection.additionalFields) else { return .kerberosNotSupported }
         if let refusal = duckDBModeRefusal(for: connection) { return refusal }
+        guard !connection.forwardNeedsInstancePort else { return .instancePortUnknownOverSSH }
         let sslMode = storedSSLMode(of: connection)
         // A file engine dials nothing, and an API engine always reaches its API over HTTPS: neither reads the SSL mode.
         guard !connection.type.dialsServer || supportedSSLModes(for: connection.type).contains(sslMode) else {

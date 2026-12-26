@@ -22604,6 +22604,10 @@
         }
       }
     },
+    "%1$@ did not say which port %2$@ uses. Check the instance name, that the SQL Server Browser service is running, and that the firewall allows UDP port 1434. You can also enter the instance's real port, or remove the backslash and the name if it listens on 1433." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%1$@ does not apply to a %2$@." : {
       "localizations" : {
         "fr" : {
@@ -24895,6 +24899,10 @@
           }
         }
       }
+    },
+    "%1$@ on %2$@ does not accept TCP/IP connections. Turn on TCP/IP for it in SQL Server Configuration Manager, then restart the instance." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "%1$@ reclaimable, %2$@ of the table's size on disk." : {
       "localizations" : {
@@ -56609,6 +56617,9 @@
         }
       }
     },
+    "A tunnel or proxy can't carry the lookup of a SQL Server instance's port. Enter the instance's port, or remove the backslash and the name if it is 1433." : {
+
+    },
     "A type name is too long." : {
       "localizations" : {
         "fr" : {
@@ -72055,6 +72066,10 @@
           }
         }
       }
+    },
+    "An SSH tunnel can't carry the lookup of a SQL Server instance's port. Enter the instance's port, or remove the backslash and the name if it is 1433." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "An SSM target is required, such as i-0123456789abcdef0" : {
       "localizations" : {
@@ -456428,6 +456443,10 @@
         }
       }
     },
+    "The host %@ could not be found." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The host cannot be passed to FreeTDS. Use a host name or an IP address, without spaces, brackets, “=”, “;” or “#”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -460871,6 +460890,10 @@
           }
         }
       }
+    },
+    "The name after the backslash is not a SQL Server instance name. Correct it, enter the instance's real port, or remove the backslash and the name if it listens on 1433." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The name of a DIRECTORY object, not a path. The DBA who created it chose where it points." : {
       "extractionState" : "stale",

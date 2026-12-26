@@ -1,4 +1,5 @@
 import Foundation
+import TableProCoreTypes
 import TableProSSHTransport
 
 public extension SSHConfiguration {
@@ -59,6 +60,13 @@ public extension DatabaseConnection {
     }
 
     var sshForwardDestination: SSHForwardDestination {
-        sshForwardUnixSocketPath.map { .unixSocket(path: $0) } ?? .tcp(host: host, port: port)
+        sshForwardUnixSocketPath.map { .unixSocket(path: $0) }
+            ?? .tcp(host: type == .mssql ? ServerInstanceName(host).host : host, port: port)
+    }
+
+    // SQL Server Browser gives a named instance's port over UDP, which no SSH forward carries.
+    var forwardNeedsInstancePort: Bool {
+        type == .mssql && sshEnabled && sshForwardUnixSocketPath == nil
+            && ServerInstanceName(host).instanceToFind(port: port) != nil
     }
 }

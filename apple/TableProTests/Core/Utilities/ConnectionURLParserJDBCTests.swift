@@ -72,6 +72,32 @@ struct ConnectionURLParserJDBCTests {
         #expect(try parse("jdbc:trino://trino.example.com:8443/hive?SSL=true").sslMode == .verifyIdentity)
     }
 
+    @Test("A SQL Server URL keeps an instance name only without a port", arguments: [
+        ("sqlserver://sa:pw@db\\SALES/app", "db\\SALES", nil),
+        ("sqlserver://sa:pw@db%5CSALES/app", "db\\SALES", nil),
+        ("jdbc:sqlserver://db\\SALES/app", "db\\SALES", nil),
+        ("sqlserver://sa:pw@db\\SALES:1433/app", "db", nil),
+        ("sqlserver://sa:pw@db\\SALES:1444/app", "db", 1_444),
+        ("sqlserver+ssh://me@bastion/sa:pw@db%5CSALES:1433/app", "db", nil),
+        ("sqlserver+ssh://me@bastion/sa:pw@db%5CSALES:1444/app", "db", 1_444)
+    ] as [(String, String, Int?)])
+    func sqlServerInstance(url: String, host: String, port: Int?) throws {
+        let parsed = try parse(url)
+        #expect(parsed.host == host)
+        #expect(parsed.port == port)
+        #expect(parsed.database == "app")
+    }
+
+    @Test("A SQL Server URL with semicolon properties is refused, not read as a host", arguments: [
+        "jdbc:sqlserver://db\\SALES;databaseName=app",
+        "jdbc:sqlserver://db;databaseName=app",
+        "jdbc:sqlserver://db:1433;databaseName=app",
+        "sqlserver+ssh://me@bastion/sa:pw@db;databaseName=app"
+    ])
+    func sqlServerProperties(url: String) {
+        #expect(throws: ConnectionURLParseError.self) { try ConnectionURLParser.parse(url).get() }
+    }
+
     @Test("jdbc:sqlserver and jdbc:oracle:thin keep their own parsing")
     func jdbcSpecialCasesStay() throws {
         #expect(try parse("jdbc:sqlserver://sql.example.com:1433/Sales").type == .mssql)

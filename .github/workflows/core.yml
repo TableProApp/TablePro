@@ -206,6 +206,13 @@ jobs:
         run: |
           cargo test --locked -p tablepro-driver-mssql --test integration -- --ignored windows_server::sspi:: 2>&1 | tee sspi.log
           grep "test result: ok. 2 passed" sspi.log
+      - name: Install a named instance and SQL Server Browser
+        shell: pwsh
+        run: core/crates/drivers/mssql/tests/windows/sql-server.ps1 -NamedInstance
+      - name: Named instance through SQL Server Browser
+        run: |
+          cargo test --locked -p tablepro-driver-mssql --test integration -- --ignored windows_server::named_instance:: 2>&1 | tee named-instance.log
+          grep "test result: ok. 2 passed" named-instance.log
       - name: Turn on Force Strict Encryption
         shell: pwsh
         run: core/crates/drivers/mssql/tests/windows/sql-server.ps1 -ForceStrict

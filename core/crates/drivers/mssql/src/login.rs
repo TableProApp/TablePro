@@ -1,17 +1,19 @@
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_core::{
-    APPLICATION_NAME, Credentials, DriverError, LivenessPolicy, LossPhase, NetworkEndpoint, NetworkTarget,
-    TimeoutPhase, TlsMode, Transport, TransportError,
+    APPLICATION_NAME, ConfigError, Credentials, DriverError, LivenessPolicy, LossPhase, NetworkEndpoint, NetworkTarget,
+    TimeoutPhase, TlsMode, Transport, TransportError, TransportKind,
 };
 use tiberius::error::Error;
 use tiberius::{AuthMethod, Client, Config};
 use tokio_util::compat::TokioAsyncWriteCompatExt;
 use tokio_util::sync::CancellationToken;
 
+use crate::browser::Browser;
 use crate::physical::{MssqlClient, MssqlLink, MssqlStream};
 use crate::probe;
 use crate::tls_config::{TlsPlan, hung_up};
@@ -33,12 +35,23 @@ enum LoginCredentials {
 /// Everything one target's logins share.
 #[derive(Debug, Clone)]
 pub(crate) struct LoginPlan {
-    service: NetworkEndpoint,
+    browser: Browser,
+    /// The port the last lookup found, 0 before the first.
+    found: Arc<AtomicU16>,
     database: Option<String>,
     credentials: LoginCredentials,
     tls: TlsPlan,
     connect_timeout: Duration,
     login_timeout: Duration,
+}
+
+/// Which port a login to a named instance dials.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InstancePort {
+    Ask,
+    /// The one the last lookup found, which the connections already open
+    /// use. A probe of theirs says nothing about SQL Server Browser.
+    LastFound,
 }
 
 /// How one login attempt ended.
@@ -64,11 +77,12 @@ impl LoginPlan {
             Credentials::Integrated => LoginCredentials::Integrated,
             #[cfg(not(any(all(unix, feature = "kerberos"), windows)))]
             Credentials::Integrated => {
-                return Err(DriverError::Config(tablepro_core::ConfigError::AuthModeUnsupported));
+                return Err(DriverError::Config(ConfigError::AuthModeUnsupported));
             }
         };
         Ok(Self {
-            service: target.transport.service_endpoint().clone(),
+            browser: Browser::default(),
+            found: Arc::default(),
             database: target.database.clone().filter(|name| !name.is_empty()),
             credentials,
             tls: TlsPlan::new(&target.tls)?,
@@ -178,14 +192,44 @@ fn server_host(host: &str) -> &str {
 pub(crate) async fn login(
     plan: &LoginPlan,
     transport: Arc<dyn Transport>,
+    port: InstancePort,
     cancel: &CancellationToken,
 ) -> Result<MssqlLink, DriverError> {
-    let logging_in = follow_routing(plan, transport, |config, transport| attempt(plan, config, transport));
+    let logging_in = async {
+        let transport = reach_instance(plan, transport, port).await?;
+        follow_routing(plan, transport, |config, transport| attempt(plan, config, transport)).await
+    };
     tokio::select! {
         biased;
         () = cancel.cancelled() => Err(DriverError::Cancelled),
         done = logging_in => done,
     }
+}
+
+/// The transport to the port a named instance listens on now. A dynamic port
+/// may change when the instance restarts, so every login but a probe asks
+/// again.
+async fn reach_instance(
+    plan: &LoginPlan,
+    transport: Arc<dyn Transport>,
+    port: InstancePort,
+) -> Result<Arc<dyn Transport>, DriverError> {
+    let service = transport.service_endpoint();
+    let Some(instance) = service.instance_to_find() else {
+        return Ok(transport);
+    };
+    if transport.kind() != TransportKind::DirectTcp {
+        return Err(ConfigError::NamedInstanceOverSsh.into());
+    }
+    let port = match (port, plan.found.load(Ordering::Relaxed)) {
+        (InstancePort::LastFound, found) if found != 0 => found,
+        _ => {
+            let found = plan.browser.find_port(service.host(), instance).await?;
+            plan.found.store(found, Ordering::Relaxed);
+            found
+        }
+    };
+    Ok(transport.reroute(service.at_port(port)?).await?)
 }
 
 /// Run `attempt` against the service, and once more against wherever
@@ -201,8 +245,8 @@ where
     Fut: Future<Output = Result<T, Attempted>>,
 {
     let mut transport = transport;
-    let mut host = plan.service.host().to_owned();
-    let mut port = plan.service.port();
+    let mut host = transport.service_endpoint().host().to_owned();
+    let mut port = transport.service_endpoint().port();
     let mut rerouted = false;
     loop {
         match attempt(plan.config(&host, port), transport.clone()).await {
@@ -292,13 +336,16 @@ mod tests {
     use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use tablepro_core::{TlsConfig, TransportKind, TransportRoute, TransportStream};
+    use tablepro_core::{TlsConfig, TransportRoute, TransportStream};
+    use tablepro_net::DirectTcpTransport;
 
     use super::*;
+    use crate::browser::tests::{answer, responder};
 
     #[derive(Debug)]
     struct Recorded {
         service: NetworkEndpoint,
+        kind: TransportKind,
         reroutes: Arc<Mutex<Vec<NetworkEndpoint>>>,
     }
 
@@ -309,7 +356,7 @@ mod tests {
         }
 
         fn kind(&self) -> TransportKind {
-            TransportKind::DirectTcp
+            self.kind.clone()
         }
 
         fn route(&self) -> TransportRoute {
@@ -325,6 +372,7 @@ mod tests {
             self.reroutes.lock().unwrap().push(endpoint.clone());
             Ok(Arc::new(Self {
                 service: endpoint,
+                kind: self.kind.clone(),
                 reroutes: self.reroutes.clone(),
             }))
         }
@@ -338,6 +386,7 @@ mod tests {
         let reroutes = Arc::new(Mutex::new(Vec::new()));
         let transport = Recorded {
             service: NetworkEndpoint::new(host, 1433).unwrap(),
+            kind: TransportKind::DirectTcp,
             reroutes: reroutes.clone(),
         };
         let target = NetworkTarget {
@@ -357,6 +406,106 @@ mod tests {
         let (target, reroutes) = target(host);
         let plan = LoginPlan::new(&target, &LivenessPolicy::DESKTOP).unwrap();
         (plan, target.transport, reroutes)
+    }
+
+    /// `localhost\SALES`, whose Browser answers with `port`.
+    async fn named_instance(port: u16) -> (LoginPlan, Arc<dyn Transport>, tokio::task::JoinHandle<Vec<Vec<u8>>>) {
+        let data = format!("ServerName;EVIL;InstanceName;SALES;IsClustered;No;Version;16.0.1000.6;tcp;{port};;");
+        let (browser, asked) = responder("127.0.0.1", vec![vec![answer(&data)]]).await;
+        let (mut plan, _, _) = plan("localhost");
+        plan.browser = Browser::at(browser);
+        let endpoint = NetworkEndpoint::with_instance("localhost\\SALES", 1433, 1433).unwrap();
+        let transport = DirectTcpTransport::new(endpoint, &LivenessPolicy::DESKTOP);
+        (plan, Arc::new(transport), asked)
+    }
+
+    #[tokio::test]
+    async fn a_named_instance_is_reached_on_its_port_under_the_host_the_user_named() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = server.local_addr().unwrap().port();
+        let (plan, transport, _asked) = named_instance(port).await;
+
+        let found = reach_instance(&plan, transport, InstancePort::Ask).await.unwrap();
+
+        let endpoint = found.service_endpoint();
+        assert_eq!((endpoint.host(), endpoint.port()), ("localhost", port));
+        assert_eq!(plan.tls.server_name(endpoint.host()), "localhost");
+        let (opened, accepted) = tokio::join!(found.open(), server.accept());
+        assert!(opened.is_ok() && accepted.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_port_of_its_own_asks_no_browser() {
+        let (plan, _, asked) = named_instance(1).await;
+        let endpoint = NetworkEndpoint::with_instance("localhost\\SALES", 51433, 1433).unwrap();
+        let transport = DirectTcpTransport::new(endpoint, &LivenessPolicy::DESKTOP);
+
+        let reached = reach_instance(&plan, Arc::new(transport), InstancePort::Ask)
+            .await
+            .unwrap();
+
+        assert_eq!(reached.service_endpoint().port(), 51433);
+        assert!(!asked.is_finished(), "Browser was asked");
+        asked.abort();
+    }
+
+    #[tokio::test]
+    async fn a_probe_dials_the_port_last_found_without_asking_again() {
+        let (plan, transport, asked) = named_instance(51433).await;
+        reach_instance(&plan, transport.clone(), InstancePort::Ask)
+            .await
+            .unwrap();
+        // Browser answered once and is gone.
+        assert_eq!(asked.await.unwrap().len(), 1);
+
+        let probed = reach_instance(&plan, transport.clone(), InstancePort::LastFound)
+            .await
+            .unwrap();
+        assert_eq!(probed.service_endpoint().port(), 51433);
+
+        let login = reach_instance(&plan, transport, InstancePort::Ask).await;
+        assert!(matches!(
+            login,
+            Err(DriverError::Transport(TransportError::NamedInstance { .. }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_cancel_ends_the_lookup() {
+        let silent = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let (mut plan, transport, _asked) = named_instance(1).await;
+        plan.browser = Browser::at(silent.local_addr().unwrap().port());
+        let cancel = CancellationToken::new();
+        let asking = login(&plan, transport, InstancePort::Ask, &cancel);
+        let cancelling = async {
+            let mut request = [0u8; 64];
+            silent.recv(&mut request).await.unwrap();
+            cancel.cancel();
+        };
+
+        let (outcome, ()) = tokio::join!(asking, cancelling);
+
+        assert!(matches!(outcome, Err(DriverError::Cancelled)), "{:?}", outcome.err());
+    }
+
+    #[tokio::test]
+    async fn a_forward_carries_no_lookup() {
+        let endpoint = NetworkEndpoint::with_instance("db.example\\SALES", 1433, 1433).unwrap();
+        let transport = Recorded {
+            service: endpoint,
+            kind: TransportKind::SshForward {
+                destination: "bastion".to_owned(),
+            },
+            reroutes: Arc::default(),
+        };
+        let (plan, _, _) = plan("db.example");
+
+        let refused = reach_instance(&plan, Arc::new(transport), InstancePort::Ask).await;
+
+        assert!(matches!(
+            refused,
+            Err(DriverError::Config(ConfigError::NamedInstanceOverSsh))
+        ));
     }
 
     #[tokio::test]
@@ -467,7 +616,7 @@ mod tests {
 
         assert!(matches!(
             LoginPlan::new(&target, &LivenessPolicy::DESKTOP),
-            Err(DriverError::Config(tablepro_core::ConfigError::AuthModeUnsupported))
+            Err(DriverError::Config(ConfigError::AuthModeUnsupported))
         ));
     }
 

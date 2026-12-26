@@ -350,7 +350,8 @@ extension PluginMetadataRegistry {
                     supportsClientCertificates: false,
                     supportsPrincipalConnectionLimit: false,
                     supportsRoleLogin: false,
-                    readsCheckListsFromDDL: false
+                    readsCheckListsFromDDL: false,
+                    hostNamesInstance: true
                 ),
                 schema: PluginMetadataSnapshot.SchemaInfo(
                     defaultSchemaName: "dbo",

@@ -94,6 +94,8 @@ pub enum NetworkOption {
     ChannelBinding,
     // A SID in place of a service name, and a SYSDBA or SYSOPER login.
     OracleLogin,
+    // `HOST\NAME`, whose port SQL Server Browser gives.
+    NamedInstance,
     // A host that is an absolute path names the server's socket, as the engine's client names it.
     LocalSocket(LocalSocket),
 }

@@ -274,7 +274,7 @@ impl ConnectForm {
         }
         let mut errors = FormErrors::default();
 
-        let endpoint = self.checked_endpoint(&mut errors);
+        let endpoint = self.checked_endpoint(caps, &mut errors);
 
         if !caps.supports(self.auth) {
             errors.push(
@@ -319,6 +319,15 @@ impl ConnectForm {
         let tls = self.checked_tls(caps, route, &mut errors);
         if let Err(error) = caps.check_socket_host(&self.host, self.ssh.is_some(), tls.mode) {
             errors.push(FormField::Host, config_message(&error), false);
+        }
+
+        let instance = endpoint.as_ref().and_then(NetworkEndpoint::instance_to_find);
+        if self.ssh.is_some() && instance.is_some() {
+            errors.push(
+                FormField::Port,
+                config_message(&ConfigError::NamedInstanceOverSsh),
+                false,
+            );
         }
 
         let options = self.offered_options(caps);
@@ -379,8 +388,8 @@ impl ConnectForm {
         })
     }
 
-    fn checked_endpoint(&self, errors: &mut FormErrors) -> Option<NetworkEndpoint> {
-        match NetworkEndpoint::new(&self.host, self.port) {
+    fn checked_endpoint(&self, caps: &DriverCapabilities, errors: &mut FormErrors) -> Option<NetworkEndpoint> {
+        match caps.network_endpoint(&self.host, self.port) {
             Ok(endpoint) => Some(endpoint),
             Err(error) => {
                 let (field, missing) = match error {
@@ -589,7 +598,7 @@ impl ConnectForm {
                 options,
                 ..
             } => (
-                endpoint.host().to_owned(),
+                endpoint.named_host().into_owned(),
                 endpoint.port(),
                 database.clone().unwrap_or_default(),
                 match credentials {
@@ -1113,6 +1122,29 @@ mod tests {
         };
         let valid = kerberos.validate(mssql()).expect("SQL Server takes Kerberos");
         assert!(matches!(network(&valid.target).1, Credentials::Integrated));
+    }
+
+    #[test]
+    fn a_named_instance_keeps_its_name_and_needs_a_port_over_ssh() {
+        let mut form = ConnectForm {
+            host: "sql01\\SALES".to_owned(),
+            ..filled("mssql", mssql())
+        };
+        let valid = form.validate(mssql()).expect("a named instance");
+        assert_eq!(network(&valid.target).0.instance_to_find(), Some("SALES"));
+        let entry = form.saved_connection(mssql(), &valid, Uuid::new_v4(), None);
+        assert_eq!((entry.host.as_str(), entry.port), ("sql01\\SALES", 1433));
+
+        form.ssh = Some(SshFormState {
+            host: "bastion".to_owned(),
+            auth: SshAuthChoice::Agent,
+            ..SshFormState::new(&SshEnvironment::default())
+        });
+        let errors = form.validate(mssql()).err().expect("no port to forward to");
+        assert!(errors.has(FormField::Port), "{errors:?}");
+
+        form.port = 51433;
+        assert!(form.validate(mssql()).is_ok());
     }
 
     fn options_of(target: &RequestTarget) -> &NetworkOptions {

@@ -1156,6 +1156,20 @@ struct NativeDumpRegistryTests {
         #expect(!direct.contains("tlsAllowInvalidHostnames"))
     }
 
+    @Test("sqlpackage gets a named instance by its name, or by a port of its own", arguments: [
+        (NativeDumpKind.backup, "sql01\\SALES", 1_433, #"Server="sql01\SALES";"#),
+        (.restore, "sql01\\SALES", 1_433, #"Server="sql01\SALES";"#),
+        (.restore, "sql01\\SALES", 51_433, #"Server="sql01,51433";"#),
+        (.restore, "sql01\\MSSQLSERVER", 1_433, #"Server="sql01,1433";"#)
+    ])
+    func sqlServerNamedInstance(kind: NativeDumpKind, host: String, port: Int, server: String) throws {
+        var named = connection(type: .mssql, port: port)
+        named.host = host
+        let arguments = try command(.mssql, kind: kind, connection: named).arguments
+        let connectionString = try #require(arguments.first { $0.contains("ConnectionString:") })
+        #expect(connectionString.contains(server))
+    }
+
     @MainActor
     @Test("Through a tunnel sqlpackage refuses the verify modes and keeps Required", arguments: [
         NativeDumpKind.backup, .restore

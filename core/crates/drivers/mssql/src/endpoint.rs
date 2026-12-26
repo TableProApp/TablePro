@@ -4,7 +4,7 @@ use std::time::Duration;
 use tablepro_core::{DriverError, LivenessPolicy, NetworkTarget, TimeoutPhase, Transport, WorkspaceSettings};
 use tokio_util::sync::CancellationToken;
 
-use crate::login::{LoginPlan, login};
+use crate::login::{InstancePort, LoginPlan, login};
 use crate::physical::MssqlLink;
 
 /// Everything needed to open a physical connection to one server.
@@ -39,7 +39,7 @@ impl MssqlEndpoint {
     /// A connection for the workspace pool, with the session settings
     /// every driver-owned statement relies on.
     pub(crate) async fn open_workspace(&self, cancel: &CancellationToken) -> Result<MssqlLink, DriverError> {
-        let mut link = self.open(cancel).await?;
+        let mut link = self.open(InstancePort::Ask, cancel).await?;
         let setting_up = link.batch(&self.workspace_setup);
         let set_up = tokio::select! {
             biased;
@@ -57,11 +57,11 @@ impl MssqlEndpoint {
     /// A connection for an editor tab, left at the server's defaults
     /// because whatever the user sets on it is theirs.
     pub(crate) async fn open_editor(&self, cancel: &CancellationToken) -> Result<MssqlLink, DriverError> {
-        self.open(cancel).await
+        self.open(InstancePort::Ask, cancel).await
     }
 
-    async fn open(&self, cancel: &CancellationToken) -> Result<MssqlLink, DriverError> {
-        match login(&self.plan, self.transport.clone(), cancel).await {
+    async fn open(&self, port: InstancePort, cancel: &CancellationToken) -> Result<MssqlLink, DriverError> {
+        match login(&self.plan, self.transport.clone(), port, cancel).await {
             Ok(link) => Ok(link),
             Err(error) => Err(self.explain(error).await),
         }
@@ -83,7 +83,7 @@ impl MssqlEndpoint {
     /// within `bound`. This is the probe that never waits for a pool.
     pub(crate) async fn check(&self, bound: Duration) -> Result<(), DriverError> {
         let checking = async {
-            let mut link = self.open(&CancellationToken::new()).await?;
+            let mut link = self.open(InstancePort::LastFound, &CancellationToken::new()).await?;
             link.batch("SELECT 1").await
         };
         match tokio::time::timeout(bound, checking).await {

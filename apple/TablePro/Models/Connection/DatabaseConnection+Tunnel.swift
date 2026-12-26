@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProConnectionLibrary
+import TableProCoreTypes
 import TableProPluginKit
 
 extension DatabaseConnection {
@@ -97,7 +98,27 @@ extension DatabaseConnection {
     }
 
     var tunnelForwardEndpoint: (host: String, port: Int) {
-        serverEndpoint
+        hostNamesInstance ? (networkHost, port) : serverEndpoint
+    }
+
+    // The host a resolver knows: `HOST` for a named instance typed as `HOST\NAME`.
+    var networkHost: String {
+        hostNamesInstance ? ServerInstanceName(host).host : host
+    }
+
+    // SQL Server Browser gives a named instance's port over UDP, which no forward carries.
+    var forwardNeedsInstancePort: Bool {
+        guard hostNamesInstance,
+              ServerInstanceName(host).instanceToFind(port: port) != nil
+        else { return false }
+        if enabledTunnelKinds.contains(.socksProxy) { return true }
+        if enabledTunnelKinds.contains(.ssh) { return sshForwardUnixSocketPath == nil }
+        guard enabledTunnelKinds.contains(.tunnelCommand), let config = resolvedTunnelCommandConfig else { return false }
+        return config.method != .custom || config.command.contains(TunnelCommandLine.remotePortPlaceholder)
+    }
+
+    private var hostNamesInstance: Bool {
+        PluginMetadataRegistry.shared.snapshot(for: type)?.capabilities.hostNamesInstance ?? false
     }
 
     /// Whether the server's port field holds a port the driver would dial: empty, which means the

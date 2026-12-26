@@ -21,8 +21,10 @@ public struct HostListEndpoint: Equatable, Sendable {
     /// A host as a URL or a `host:port` pair writes it. An IPv6 address is all colons, so written bare its
     /// last group reads back as the port and names another server.
     public static func urlHost(_ host: String) -> String {
-        guard host.contains(":"), !host.hasPrefix("[") else { return host }
-        return "[\(host)]"
+        // `HOST\NAME`, a SQL Server instance: a URL takes no bare backslash.
+        let escaped = host.replacingOccurrences(of: "\\", with: "%5C", options: .literal)
+        guard host.contains(":"), !host.hasPrefix("[") else { return escaped }
+        return "[\(escaped)]"
     }
 
     /// Takes `host`, `host:port`, `[address]:port`, a bare IPv6 address, or a pasted `http://` or

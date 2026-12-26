@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProCoreTypes
 import TableProPluginKit
 import TableProSQLQuoting
 import TableProTLSClientIdentity
@@ -582,8 +583,12 @@ enum NativeDumpRegistry {
     // promise otherwise. Anything better needs Entra or integrated auth, which have no password.
     private static func sqlServerConnectionString(_ request: NativeDumpDescriptor.Request) throws -> String {
         let quoted = NativeDumpArgumentQuoting.sqlServerConnectionStringValue
+        let port = request.connection.port
+        let server = ServerInstanceName(request.host)
+        // A written port wins over the name, so beside one the default instance would answer for the named one.
+        let address = server.instanceToFind(port: port).map { "\(server.host)\\\($0)" } ?? "\(server.host),\(port)"
         var parts = try [
-            "Server=\(quoted("\(request.host),\(request.connection.port)"))",
+            "Server=\(quoted(address))",
             "Database=\(quoted(request.database))"
         ]
         if request.connection.username.isEmpty {

@@ -1,6 +1,6 @@
 use tablepro_core::{
-    BusyReason, ConfigError, DriverError, ErrorCategory, LocalSocketProblem, ReadOnlyRefusal, ServerCode,
-    ServerDiagnostics, TimeoutPhase, TransportError,
+    BusyReason, ConfigError, DriverError, ErrorCategory, InstanceProblem, LocalSocketProblem, ReadOnlyRefusal,
+    ServerCode, ServerDiagnostics, TimeoutPhase, TransportError,
 };
 
 use super::files::{certificate_problem_text, file_io_message};
@@ -113,6 +113,12 @@ pub fn config_message(error: &ConfigError) -> String {
         ConfigError::HostListWithSeedList => crate::i18n::gettext(
             "A DNS seed list names the servers itself. Remove the other hosts, or turn the seed list off.",
         ),
+        ConfigError::InvalidInstanceName => crate::i18n::gettext(
+            "The name after the backslash is not a SQL Server instance name. Correct it, enter the instance’s real port, or remove the backslash and the name if it listens on 1433.",
+        ),
+        ConfigError::NamedInstanceOverSsh => crate::i18n::gettext(
+            "An SSH tunnel cannot carry the lookup of a SQL Server instance’s port. Enter the instance’s port, or remove the backslash and the name if it is 1433.",
+        ),
         ConfigError::LocalSocketUnsupported => {
             crate::i18n::gettext("This database does not connect through a socket. Enter the server’s host name.")
         }
@@ -148,7 +154,26 @@ fn network_message(error: &DriverError) -> String {
             &[("host", endpoint.host()), ("port", &endpoint.port().to_string())],
         ),
         DriverError::Transport(TransportError::LocalSocket { path, problem }) => local_socket_message(path, problem),
+        DriverError::Transport(TransportError::NamedInstance {
+            host,
+            instance,
+            problem,
+        }) => named_instance_message(host, instance, *problem),
         _ => crate::i18n::gettext("The server could not be reached."),
+    }
+}
+
+fn named_instance_message(host: &str, instance: &str, problem: InstanceProblem) -> String {
+    let named = [("host", host), ("instance", instance)];
+    match problem {
+        InstanceProblem::NoAnswer => crate::i18n::gettext_f(
+            "{host} did not say which port {instance} uses. Check the instance name, that the SQL Server Browser service is running, and that the firewall allows UDP port 1434. You can also enter the instance’s real port, or remove the backslash and the name if it listens on 1433.",
+            &named,
+        ),
+        InstanceProblem::TcpDisabled => crate::i18n::gettext_f(
+            "{instance} on {host} does not accept TCP/IP connections. Turn on TCP/IP for it in SQL Server Configuration Manager, then restart the instance.",
+            &named,
+        ),
     }
 }
 

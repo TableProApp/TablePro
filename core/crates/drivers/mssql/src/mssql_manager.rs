@@ -6,6 +6,7 @@ use deadpool::managed::{Manager, Metrics, Pool, RecycleError, RecycleResult, Tim
 use tablepro_core::{DriverError, LivenessPolicy};
 use tokio_util::sync::CancellationToken;
 
+use crate::browser::LOOKUP_TIMEOUT;
 use crate::endpoint::MssqlEndpoint;
 use crate::physical::MssqlLink;
 
@@ -56,7 +57,7 @@ pub(crate) fn build_pool(endpoint: Arc<MssqlEndpoint>) -> Result<MssqlPool, Driv
 pub(crate) fn workspace_timeouts(liveness: &LivenessPolicy) -> Timeouts {
     Timeouts {
         wait: Some(liveness.pool_wait),
-        create: Some(liveness.connect_timeout + liveness.login_timeout),
+        create: Some(LOOKUP_TIMEOUT + liveness.connect_timeout + liveness.login_timeout),
         recycle: Some(liveness.probe_timeout),
     }
 }

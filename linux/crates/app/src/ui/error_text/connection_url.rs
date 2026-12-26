@@ -19,9 +19,6 @@ pub fn connection_url_message(error: &ConnectionUrlError) -> String {
         ConnectionUrlError::RelativePath => {
             crate::i18n::gettext("A path in the URL must be a full path, starting with /.")
         }
-        ConnectionUrlError::InstanceName => crate::i18n::gettext(
-            "SQL Server instance names are not supported. Put the instance’s port in the URL instead.",
-        ),
         ConnectionUrlError::DirectConnection => crate::i18n::gettext(
             "directConnection=true takes one host and no DNS seed list, and false takes a replicaSet or several hosts.",
         ),

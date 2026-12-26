@@ -284,6 +284,9 @@ fn validate(request: &ConnectRequest) -> Result<(), ConnectError> {
             capabilities
                 .check_socket_host(endpoint.host(), ssh.is_some(), tls.mode)
                 .map_err(DriverError::from)?;
+            if ssh.is_some() && endpoint.instance_to_find().is_some() {
+                return refuse(ConfigError::NamedInstanceOverSsh.into());
+            }
             match (&capabilities.tls, request.target.transport_class()) {
                 (Some(caps), Some(route)) => tls.validate(caps, route).map_err(DriverError::from)?,
                 _ if tls.mode != TlsMode::Disable => return refuse(ConfigError::UnsupportedTlsMode.into()),
@@ -338,7 +341,7 @@ mod tests {
         ConnectEnvironment, Credentials, DriverCapabilities, FileEndpoint, LivenessPolicy, NetworkEndpoint, TlsConfig,
         TransportKind, WorkspaceSettings,
     };
-    use tablepro_ssh::{SshRuntimeCell, SshServices};
+    use tablepro_ssh::{SshAuth, SshConfig, SshDestination, SshRuntimeCell, SshServices};
     use tablepro_test_support::{ConnectionScript, FakeDriver, FakeReply};
     use uuid::Uuid;
 
@@ -438,6 +441,30 @@ mod tests {
         assert_eq!(pending.objects()[0].name, "orders");
         assert_eq!(pending.metadata().name, "Fake");
         assert!(matches!(driver.requests()[0].target, ConnectTarget::File(_)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_named_instance_with_no_port_is_refused_before_a_tunnel_opens() {
+        let driver = Arc::new(FakeDriver::connecting(&FakeDriver::NETWORK_CAPABILITIES, cataloguing()));
+        let mut target = network(password(), TlsConfig::verify_full(), Some("shop"));
+        if let RequestTarget::Network { endpoint, ssh, .. } = &mut target {
+            *endpoint = NetworkEndpoint::with_instance("sql01\\SALES", 1433, 1433).unwrap();
+            *ssh = Some(SshConfig {
+                destination: SshDestination::new("bastion", None, None).unwrap(),
+                jump_hosts: Vec::new(),
+                auth: SshAuth::Agent,
+            });
+        }
+
+        let refused = establish(request(driver.clone(), target), CancellationToken::new()).await;
+
+        assert!(matches!(
+            refused.err(),
+            Some(ConnectError::Driver(DriverError::Config(
+                ConfigError::NamedInstanceOverSsh
+            )))
+        ));
+        assert!(driver.requests().is_empty());
     }
 
     fn within(budget: u64, driver: Arc<FakeDriver>) -> ConnectRequest {
