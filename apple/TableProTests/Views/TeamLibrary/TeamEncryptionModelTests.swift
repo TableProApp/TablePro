@@ -3,6 +3,7 @@
 //  TableProTests
 //
 
+import Combine
 import Foundation
 @testable import TablePro
 import TableProFFI
@@ -67,7 +68,7 @@ struct TeamEncryptionModelTests {
         (.sealing, false),
         (.sealed, false),
         (.serverTooOld, false),
-    ])
+    ] as [(TeamEncryptionState, Bool)])
     func whoTurnsItOn(state: TeamEncryptionState, offered: Bool) async throws {
         #expect(try await rig(F.status(state)).model.canTurnOn == offered)
         #expect(try await !rig(F.status(state), role: .admin).model.canTurnOn)
@@ -320,7 +321,7 @@ struct TeamEncryptionModelTests {
         (.paused, false, true),
         (.failed(code: "sync.server"), false, true),
         (.done, false, false),
-    ])
+    ] as [(TeamEncryptionProgress.Phase, Bool, Bool)])
     func pauseAndResumeOffers(phase: TeamEncryptionProgress.Phase, pauses: Bool, resumes: Bool) async throws {
         let rig = try await rig(F.status(.sealing)) { $0.progress = F.progress(phase) }
         await rig.model.refresh()
@@ -417,7 +418,7 @@ struct TeamEncryptionModelTests {
             (F.status(.sealed), .editor, false),
             (F.status(.sealing), .owner, false),
             (F.status(.sealed, access: .rotationDue), .owner, false),
-        ] {
+        ] as [(TeamEncryptionStatus, TeamRoleTag, Bool)] {
             let rig = try await rig(status, role: role) { $0.itemsToSendAgain = [item] }
             await rig.model.refresh()
             #expect(rig.model.itemsToSendAgain.isEmpty == !listed)

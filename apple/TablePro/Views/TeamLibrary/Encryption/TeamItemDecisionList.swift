@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import TableProFFI
 
 // Items the owner's Mac can't vouch for, each shown as the server has it. Nothing is preselected and there is no
 // answer for all of them: a dishonest server could add items so that the owner encrypts them for everyone.
