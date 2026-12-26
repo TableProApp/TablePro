@@ -28,19 +28,10 @@ pub(super) fn drop_program(
     Ok(DdlPlan::from_sql([drop]))
 }
 
-pub(super) fn rename_object(
-    dialect: &OracleDialect,
-    kind: ObjectKind,
-    name: &TableRef,
-    to: &str,
-) -> Result<DdlPlan, BuildDdlError> {
+pub(super) fn rename_object(kind: ObjectKind, name: &TableRef, to: &str) -> Result<DdlPlan, BuildDdlError> {
     match kind {
         ObjectKind::View => Ok(rename_view(name, to)),
-        ObjectKind::MaterializedView => Ok(DdlPlan::from_sql([format!(
-            "ALTER MATERIALIZED VIEW {} RENAME TO {}",
-            dialect.qualify(name),
-            quote(to)
-        )])),
+        // The server renames no materialized view (ORA-32318).
         _ => Err(BuildDdlError::Unsupported(DdlOperation::RenameObject)),
     }
 }
@@ -214,8 +205,8 @@ mod tests {
             "SELECT COUNT(*) FROM sys.user_views WHERE view_name = 'it''s' AND USER = 'SHOP'"
         );
         assert_eq!(
-            sql(V23.plan_rename_object(ObjectKind::MaterializedView, &table("M"), "N")),
-            ["ALTER MATERIALIZED VIEW \"SHOP\".\"M\" RENAME TO \"N\""]
+            V23.plan_rename_object(ObjectKind::MaterializedView, &table("M"), "N"),
+            Err(BuildDdlError::Unsupported(DdlOperation::RenameObject))
         );
     }
 

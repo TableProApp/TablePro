@@ -326,12 +326,6 @@ async fn views_are_renamed(connection: &dyn Connection, ddl: &dyn DdlDialect) {
         text(&scalar(connection, "SELECT COUNT(*) FROM \"Low Price\"").await),
         "1"
     );
-    apply(
-        connection,
-        rename(ObjectKind::MaterializedView, owned("GOODS_COPY"), "GOODS_COPY_2"),
-    )
-    .await
-    .expect("the materialized view's new name");
     let elsewhere = TableRef::new(Some("SYSTEM".to_owned()), "Low Price");
     for refused in [owned("GOODS"), elsewhere] {
         let outcome = apply(connection, rename(ObjectKind::View, refused, "OTHER")).await;

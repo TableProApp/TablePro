@@ -209,7 +209,7 @@ impl DdlDialect for OracleDialect {
     }
 
     fn plan_rename_object(&self, kind: ObjectKind, name: &TableRef, to: &str) -> Result<DdlPlan, BuildDdlError> {
-        objects::rename_object(self, kind, name, to)
+        objects::rename_object(kind, name, to)
     }
 
     fn plan_comment_on(&self, kind: ObjectKind, name: &TableRef, comment: &str) -> Result<DdlPlan, BuildDdlError> {

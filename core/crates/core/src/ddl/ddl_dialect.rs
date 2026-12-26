@@ -128,7 +128,7 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
         Err(BuildDdlError::Unsupported(DdlOperation::DropProgram))
     }
 
-    // A view or a materialized view. A table is renamed by `plan_alter_table`.
+    // A view, and a materialized view where the engine renames one. A table is renamed by `plan_alter_table`.
     fn plan_rename_object(&self, _kind: ObjectKind, _name: &TableRef, _to: &str) -> Result<DdlPlan, BuildDdlError> {
         Err(BuildDdlError::Unsupported(DdlOperation::RenameObject))
     }
