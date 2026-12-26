@@ -1,4 +1,5 @@
 use crate::admin::ActivityDialect;
+use crate::app_sql::AppScript;
 use crate::column::{ColumnInfo, ColumnType, SqlExpression};
 use crate::ddl::DdlDialect;
 use crate::dump::DumpDialect;
@@ -69,6 +70,32 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// returns a literal and no parameter.
     fn placeholder(&self, ordinal: usize, value: Value, target: BindTarget<'_>) -> Result<Placeholder, BindError>;
 
+    fn regex_predicate(&self, _column_sql: &str, _pattern_sql: &str, _ignores_case: bool) -> Option<String> {
+        None
+    }
+
+    // The condition of an UPDATE or DELETE that may match rows alike and is to change one of them.
+    fn one_row_matching(&self, predicate: String) -> String {
+        predicate
+    }
+
+    fn app_script(&self, _script: &AppScript) -> Option<String> {
+        None
+    }
+
+    fn empty_text_is_null(&self) -> bool {
+        false
+    }
+
+    // Whether the server takes parameters in this statement. Some parse them in reads and row changes alone.
+    fn takes_parameters(&self, _sql: &str) -> bool {
+        true
+    }
+
+    fn has_boolean_type(&self) -> bool {
+        true
+    }
+
     /// A value written into SQL directly, for the places a parameter
     /// cannot go.
     fn literal(&self, value: &Value, column: &ColumnType) -> Result<String, LiteralError>;
@@ -87,6 +114,23 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// engine that can only number the rows of a query around it.
     fn page_read(&self, read: &str, _names: &[String], order_by: Option<&str>, limit: u64, offset: u64) -> String {
         format!("{read}{}", self.row_window(order_by, limit, offset))
+    }
+
+    // Whether a page after the first can only be read by naming its columns.
+    fn later_pages_need_names(&self) -> bool {
+        false
+    }
+
+    // Such a page of a table whose columns nobody could read.
+    fn page_by_row_address(
+        &self,
+        _table_sql: &str,
+        _condition: Option<&str>,
+        _order_by: Option<&str>,
+        _limit: u64,
+        _offset: u64,
+    ) -> Option<String> {
+        None
     }
 
     /// The comparison that reads the page after (or before) a row,

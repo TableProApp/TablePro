@@ -8261,6 +8261,7 @@ dependencies = [
  "tablepro-sync-host",
  "tablepro-sync-testing",
  "tablepro-terminal",
+ "tablepro-test-fixtures",
  "tablepro-test-support",
  "tempfile",
  "thiserror 2.0.20",

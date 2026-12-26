@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use tablepro_account::AccountError;
 use tablepro_ai::AiError;
+use tablepro_core::app_sql::AppSqlError;
 use tablepro_core::{
     CertificateFileProblem, ConfigError, DriverError, ErrorCategory, Recovery, ServerDiagnostics, SshFailure,
     TlsFailure, TransportError,
@@ -425,6 +426,12 @@ impl From<DriverError> for CoreError {
                 info: ErrorInfo::from_driver(&error).into(),
             },
         }
+    }
+}
+
+impl From<AppSqlError> for CoreError {
+    fn from(error: AppSqlError) -> Self {
+        Self::failed(error.code(), error.to_string())
     }
 }
 

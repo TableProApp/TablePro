@@ -7,7 +7,8 @@ use std::collections::HashMap;
 
 use tablepro_core::ddl::{ColumnDefinition, IdentityStyle};
 use tablepro_core::dump::{
-    DumpCatalog, DumpObject, DumpObjectKind, DumpScope, DumpSection, DumpSkip, DumpSkipReason, DumpStatement, DumpTable,
+    DumpCatalog, DumpObject, DumpObjectKind, DumpScope, DumpSection, DumpSkip, DumpSkipReason, DumpStatement,
+    DumpTable, TableScript,
 };
 use tablepro_core::meta::TableRef;
 use tablepro_core::sql_syntax::{SqlGrammar, qualify_created_name};
@@ -28,7 +29,7 @@ use dump_statements::{
 };
 pub(crate) use oracle_dump::OracleDump;
 
-// `{owner}` in each query is what its owner has to be. An identity's sequence comes with its column, and its name is one
+// `{owner}` in each query is what its owner has to be, and `{table}` its table. An identity's sequence comes with its column, and its name is one
 // Oracle generated.
 const SEQUENCES_SQL: &str = "SELECT s.sequence_owner, s.sequence_name, {columns} \
     FROM sys.all_sequences s \
@@ -39,7 +40,7 @@ const SEQUENCES_SQL: &str = "SELECT s.sequence_owner, s.sequence_name, {columns}
 const IDENTITIES_SQL: &str = "SELECT i.owner, i.table_name, i.column_name, {columns} \
     FROM {identities} i \
     JOIN sys.all_sequences s ON s.sequence_owner = i.owner AND s.sequence_name = i.sequence_name \
-    WHERE i.owner {owner}";
+    WHERE i.owner {owner} AND i.table_name {table}";
 
 // What another object makes is left out: a materialized view's own table and its logs, a nested table's storage, an
 // index-organized table's overflow and the tables behind an index of another kind.
@@ -55,7 +56,7 @@ const TABLES_SQL: &str = "SELECT t.owner, t.table_name, t.temporary, t.duration,
             SELECT v.owner, v.container_name FROM sys.all_mviews v \
             UNION ALL SELECT l.log_owner, l.log_table FROM sys.all_mview_logs l \
             UNION ALL SELECT l.log_owner, 'RUPD$_' || SUBSTR(l.log_table, 7) FROM sys.all_mview_logs l) \
-        AND t.owner {owner} \
+        AND t.owner {owner} AND t.table_name {table} \
     ORDER BY t.owner, t.table_name";
 
 // A view's constraints are part of its text. The condition is a LONG, which a query may name only on its own.
@@ -65,7 +66,7 @@ const CONSTRAINTS_SQL: &str = "SELECT k.owner, k.table_name, k.constraint_name, 
     FROM sys.all_constraints k \
     LEFT JOIN sys.all_cons_columns c ON k.constraint_type <> 'C' AND c.owner = k.owner \
         AND c.constraint_name = k.constraint_name \
-    WHERE k.constraint_type IN ('P', 'U', 'C', 'R') AND k.owner {owner} \
+    WHERE k.constraint_type IN ('P', 'U', 'C', 'R') AND k.owner {owner} AND k.table_name {table} \
     ORDER BY k.owner, k.table_name, DECODE(k.constraint_type, 'P', 1, 'U', 2, 3), k.constraint_name, c.position";
 
 // The keys the foreign keys point at, some in other schemas. Asking for each foreign key's in turn takes the server 40 ms
@@ -75,7 +76,7 @@ const REFERENCED_KEYS_SQL: &str = "SELECT r.owner, r.constraint_name, r.table_na
     JOIN sys.all_cons_columns c ON c.owner = r.owner AND c.constraint_name = r.constraint_name \
     WHERE r.constraint_type IN ('P', 'U') AND (r.owner, r.constraint_name) IN ( \
         SELECT f.r_owner, f.r_constraint_name FROM sys.all_constraints f \
-        WHERE f.constraint_type = 'R' AND f.owner {owner}) \
+        WHERE f.constraint_type = 'R' AND f.owner {owner} AND f.table_name {table}) \
     ORDER BY r.owner, r.constraint_name, c.position";
 
 const VIEWS_SQL: &str = "SELECT v.owner, v.view_name, {bequeath}, {unsupported}, m.comments, v.text \
@@ -128,6 +129,7 @@ pub(crate) fn read_dump_catalog(
         server,
         dialect,
         scope,
+        table: None,
         catalog: DumpCatalog::default(),
     };
     let sources = read.sources()?;
@@ -141,6 +143,37 @@ pub(crate) fn read_dump_catalog(
     read.materialized_views(&mut views)?;
     read.catalog.objects.append(&mut later.triggers);
     Ok(without_client_commands(read.catalog))
+}
+
+pub(crate) fn read_table_script(
+    session: &Session<'_>,
+    server: &Server,
+    dialect: &OracleDialect,
+    relation: Relation,
+) -> Result<Option<TableScript>, DriverError> {
+    let mut read = CatalogRead {
+        session,
+        server,
+        dialect,
+        scope: &DumpScope::Schema(relation.owner),
+        table: Some(&relation.name),
+        catalog: DumpCatalog::default(),
+    };
+    let after = read.tables()?;
+    read.catalog.objects.extend(after.in_order());
+    let (created, after): (Vec<_>, Vec<_>) = without_client_commands(read.catalog)
+        .objects
+        .into_iter()
+        .partition(|object| object.kind == DumpObjectKind::Table);
+    let (foreign_keys, after): (Vec<_>, Vec<_>) = after
+        .into_iter()
+        .partition(|object| object.kind == DumpObjectKind::ForeignKey);
+    let statements = |objects: Vec<DumpObject>| objects.into_iter().flat_map(|object| object.statements).collect();
+    Ok((!created.is_empty()).then(|| TableScript {
+        create: statements(created),
+        after_rows: statements(after),
+        foreign_keys: statements(foreign_keys),
+    }))
 }
 
 // Names and texts come from the server, and the file is read by someone else's SQL*Plus.
@@ -175,6 +208,7 @@ struct CatalogRead<'a> {
     server: &'a Server,
     dialect: &'a OracleDialect,
     scope: &'a DumpScope,
+    table: Option<&'a str>,
     catalog: DumpCatalog,
 }
 
@@ -219,8 +253,11 @@ struct Source {
 
 impl CatalogRead<'_> {
     fn rows(&self, sql: &str) -> Result<Vec<Vec<Value>>, DriverError> {
-        let (owner, binds) = scope_condition(self.scope);
-        let sql = dictionary_sql(&sql.replace("{owner}", owner), self.server.info.major);
+        let (owner, mut binds) = scope_condition(self.scope);
+        binds.extend(self.table.map(text));
+        let table = self.table.map_or("IS NOT NULL", |_| "= :2");
+        let sql = sql.replace("{owner}", owner).replace("{table}", table);
+        let sql = dictionary_sql(&sql, self.server.info.major);
         self.session.rows(&sql, &binds)
     }
 
@@ -792,6 +829,9 @@ mod tests {
             SOURCES_SQL,
         ] {
             assert_eq!(query.matches("{owner}").count(), 1, "a bind is given once: {query}");
+        }
+        for query in [IDENTITIES_SQL, TABLES_SQL, CONSTRAINTS_SQL, REFERENCED_KEYS_SQL] {
+            assert_eq!(query.matches("{table}").count(), 1, "a bind is given once: {query}");
         }
     }
 

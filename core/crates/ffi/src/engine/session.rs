@@ -1,0 +1,166 @@
+use std::future::Future;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use tablepro_core::{
+    CallOptions, Connection, DatabaseDriver, DriverError, EditorSession, EditorSessionOptions, EditorSessionState,
+    LinkState,
+};
+use tablepro_session::runtime::Tasks;
+use tokio::sync::{OnceCell, Semaphore};
+use tokio_util::sync::CancellationToken;
+
+use crate::cancel_token::{CancelToken, token};
+use crate::error::CoreError;
+use crate::runtime::on_runtime;
+use crate::session::{ConnectionWarningTag, ServerIdentity};
+
+// One signed-in session, as an app that shows one session per connection sees it. What the person runs goes to one
+// session on the server, which keeps their transaction and settings; the catalog is read on a connection beside it.
+#[derive(uniffi::Object)]
+pub struct EngineSession {
+    pub(super) shared: Arc<Shared>,
+    pub(super) tasks: Tasks,
+}
+
+pub(super) struct Shared {
+    pub(super) driver: Arc<dyn DatabaseDriver>,
+    pub(super) connection: Arc<dyn Connection>,
+    editor: OnceCell<Arc<dyn EditorSession>>,
+    // The pool would open more for calls that overlap, and a server counts its sessions.
+    catalog: Semaphore,
+    statement_timeout: Mutex<Option<Duration>>,
+}
+
+impl EngineSession {
+    pub(super) fn new(
+        driver: Arc<dyn DatabaseDriver>,
+        connection: Arc<dyn Connection>,
+        tasks: Tasks,
+        statement_timeout: Option<Duration>,
+    ) -> Self {
+        Self {
+            shared: Arc::new(Shared {
+                driver,
+                connection,
+                editor: OnceCell::new(),
+                catalog: Semaphore::new(1),
+                statement_timeout: Mutex::new(statement_timeout),
+            }),
+            tasks,
+        }
+    }
+
+    pub(super) async fn on_catalog<T, Work, Running>(
+        &self,
+        cancel: Option<Arc<CancelToken>>,
+        work: Work,
+    ) -> Result<T, CoreError>
+    where
+        T: Send + 'static,
+        Work: FnOnce(Arc<dyn Connection>, CallOptions) -> Running + Send + 'static,
+        Running: Future<Output = Result<T, CoreError>> + Send + 'static,
+    {
+        let shared = self.shared.clone();
+        let cancel = token(cancel);
+        on_runtime(&self.tasks, async move {
+            let turn = tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(CoreError::Cancelled),
+                turn = shared.catalog.acquire() => turn,
+            };
+            let _turn = turn.map_err(|_| CoreError::Cancelled)?;
+            work(shared.connection.clone(), CallOptions::new(None, cancel)).await
+        })
+        .await
+    }
+}
+
+impl Shared {
+    pub(super) async fn editor(&self, cancel: &CancellationToken) -> Result<Arc<dyn EditorSession>, DriverError> {
+        let opened = self
+            .editor
+            .get_or_try_init(|| {
+                self.connection
+                    .open_editor_session(EditorSessionOptions::default(), cancel.clone())
+            })
+            .await?;
+        Ok(opened.clone())
+    }
+
+    pub(super) fn opened_editor(&self) -> Option<&Arc<dyn EditorSession>> {
+        self.editor.get()
+    }
+
+    pub(super) fn statement_timeout(&self) -> Option<Duration> {
+        *self.statement_timeout.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn set_statement_timeout(&self, limit: Option<Duration>) {
+        *self.statement_timeout.lock().unwrap_or_else(PoisonError::into_inner) = limit;
+    }
+
+    // A call that is still running waits for its own answer, so it is not what says the server is gone.
+    async fn ping(&self, options: CallOptions) -> Result<(), DriverError> {
+        if let Some(editor) = self.editor.get()
+            && let Some(control) = editor.control()
+        {
+            return match control.probe(options).await {
+                Err(DriverError::EditorSessionBusy) => Ok(()),
+                answer => answer,
+            };
+        }
+        match self.catalog.try_acquire() {
+            Ok(_turn) => self.connection.probe(options).await,
+            Err(_) => Ok(()),
+        }
+    }
+}
+
+#[uniffi::export]
+impl EngineSession {
+    pub fn server(&self) -> ServerIdentity {
+        ServerIdentity::from(self.shared.connection.server_info())
+    }
+
+    pub fn warnings(&self) -> Vec<ConnectionWarningTag> {
+        self.shared.connection.warnings().into_iter().map(Into::into).collect()
+    }
+
+    // It is never opened again by itself: the person's transaction and settings would not come back with it.
+    pub fn is_lost(&self) -> bool {
+        match self.shared.editor.get() {
+            Some(editor) => editor.state() == EditorSessionState::Lost,
+            None => self.shared.connection.link_state() == LinkState::Lost,
+        }
+    }
+
+    pub async fn ping(&self, cancel: Option<Arc<CancelToken>>) -> Result<(), CoreError> {
+        let shared = self.shared.clone();
+        let cancel = token(cancel);
+        on_runtime(&self.tasks, async move {
+            Ok(shared.ping(CallOptions::new(None, cancel)).await?)
+        })
+        .await
+    }
+
+    // Stops what runs, and rolls back a transaction left open.
+    pub async fn close(&self) -> Result<(), CoreError> {
+        let shared = self.shared.clone();
+        on_runtime(&self.tasks, async move {
+            if let Some(editor) = shared.editor.get() {
+                editor.close().await;
+            }
+            Ok(shared.connection.close().await?)
+        })
+        .await
+    }
+}
+
+impl std::fmt::Debug for EngineSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EngineSession")
+            .field("driver", &self.shared.driver.id())
+            .finish_non_exhaustive()
+    }
+}

@@ -115,6 +115,15 @@ impl From<ObjectKind> for ObjectKindTag {
     }
 }
 
+impl From<TableRef> for TableName {
+    fn from(table: TableRef) -> Self {
+        Self {
+            schema: table.schema,
+            name: table.name,
+        }
+    }
+}
+
 impl From<TableName> for TableRef {
     fn from(table: TableName) -> Self {
         Self::new(table.schema, table.name)

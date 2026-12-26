@@ -193,6 +193,12 @@ async fn a_lost_session_comes_back_only_after_plain_reads() {
         assert_eq!(changed.state(), EditorSessionState::Lost, "{held}");
     }
 
+    let begun = session(connection.as_ref()).await;
+    let control = begun.control().expect("the session's control");
+    control.begin(within(CALL)).await.expect("a transaction");
+    cut(admin.as_ref(), begun.as_ref()).await;
+    assert!(!begun.reopen(within(CALL)).await.expect("an answer"));
+
     reader.close().await;
     assert!(!reader.reopen(within(CALL)).await.expect("an answer"));
 }

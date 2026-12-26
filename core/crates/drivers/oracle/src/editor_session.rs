@@ -4,12 +4,13 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use tablepro_core::plan::ExplainVariant;
+use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState, LossPhase,
-    ResultSink, RunEnd, RunOptions, RunSummary, SessionHeldState, StopReason, StopRequest, TimeoutPhase,
-    TransactionState, UnsupportedFeature, UserSql, deadline_elapsed,
+    ResultEvent, ResultSink, RunEnd, RunOptions, RunSummary, SessionControl, SessionHeldState, SinkFlow, StopReason,
+    StopRequest, TimeoutPhase, TransactionState, UnsupportedFeature, UserSql, deadline_elapsed,
 };
-use tokio::sync::{OwnedMutexGuard, mpsc};
+use tokio::sync::{MutexGuard, OwnedMutexGuard, mpsc};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -63,10 +64,12 @@ struct Shared {
     // and may answer at the second look.
     break_grace: Duration,
     close_timeout: Duration,
+    probe_timeout: Duration,
 }
 
 enum Work {
     Script(UserSql),
+    Bound(Statement),
     Plan(PlanKind, UserSql),
 }
 
@@ -115,6 +118,7 @@ impl OracleEditorSession {
                 cancel_grace: liveness.cancel_grace,
                 break_grace: liveness.cancel_grace * 2,
                 close_timeout: liveness.close_timeout,
+                probe_timeout: liveness.probe_timeout,
             }),
         }))
     }
@@ -140,9 +144,48 @@ impl OracleEditorSession {
         drop(cancel_on_drop.disarm());
         outcome
     }
+
+    async fn end_transaction(&self, sql: &str, options: CallOptions) -> Result<(), DriverError> {
+        let limit = options
+            .deadline()
+            .map(|at| at.saturating_duration_since(Instant::now()));
+        let run = RunOptions::new(options.cancel().clone()).with_deadline(limit);
+        let ended = self
+            .start(Work::Script(UserSql::new(sql)), run, Box::new(Unheard))
+            .await?;
+        match ended.end {
+            RunEnd::Completed => Ok(()),
+            RunEnd::Failed(error) => Err(error),
+            RunEnd::Cancelled => Err(DriverError::Cancelled),
+            RunEnd::TimedOut { server_cancelled } => Err(DriverError::Timeout {
+                phase: TimeoutPhase::Statement,
+                server_cancelled,
+            }),
+        }
+    }
+}
+
+// Drops what a statement with no rows says.
+struct Unheard;
+
+#[async_trait]
+impl ResultSink for Unheard {
+    async fn accept(&mut self, _event: ResultEvent) -> SinkFlow {
+        SinkFlow::Continue
+    }
 }
 
 impl Shared {
+    // Waits for the statement that runs now.
+    async fn turn(&self, options: &CallOptions) -> Result<MutexGuard<'_, Option<Held>>, DriverError> {
+        tokio::select! {
+            biased;
+            () = options.cancel().cancelled() => Err(DriverError::Cancelled),
+            () = deadline_elapsed(options.deadline()) => Err(TOO_LONG),
+            held = self.held.lock() => Ok(held),
+        }
+    }
+
     async fn run_held(
         &self,
         mut held: OwnedMutexGuard<Option<Held>>,
@@ -198,6 +241,7 @@ impl Shared {
         let mut ran = self.ran.lock().unwrap_or_else(PoisonError::into_inner);
         match work {
             Work::Script(sql) => statements(sql.as_str()).iter().for_each(|(_, text)| ran.note(text)),
+            Work::Bound(statement) => statements(statement.sql()).iter().for_each(|(_, text)| ran.note(text)),
             Work::Plan(PlanKind::Actual, sql) => ran.note(sql.as_str()),
             Work::Plan(PlanKind::Estimated, _) => {}
         }
@@ -249,7 +293,7 @@ impl Shared {
         T: Send + 'static,
         W: FnOnce(&Session<'_>) -> Result<T, DriverError> + Send + 'static,
     {
-        let mut held = self.wait(options).await?;
+        let mut held = self.turn(options).await?;
         let Some(session) = held.as_ref().filter(|_| !self.lost.load(Ordering::SeqCst)) else {
             return Err(LOST_IDLE);
         };
@@ -288,15 +332,6 @@ impl Shared {
         }
     }
 
-    async fn wait(&self, options: &CallOptions) -> Result<tokio::sync::MutexGuard<'_, Option<Held>>, DriverError> {
-        tokio::select! {
-            biased;
-            () = options.cancel().cancelled() => Err(DriverError::Cancelled),
-            () = deadline_elapsed(options.deadline()) => Err(TOO_LONG),
-            held = self.held.lock() => Ok(held),
-        }
-    }
-
     // Stops the run on a cancel or at the deadline, and gives it the cancel grace to end. None once that passed.
     async fn supervise(
         &self,
@@ -321,16 +356,17 @@ impl Shared {
         let running = async {
             let working = held.link.work(gate.clone(), move |session: &Session<'_>| {
                 let events = &Events::new(sender);
+                let run = EditorRun {
+                    session,
+                    events,
+                    request: &run_request,
+                    limit,
+                    open,
+                    queried: false,
+                };
                 match work {
-                    Work::Script(sql) => EditorRun {
-                        session,
-                        events,
-                        request: &run_request,
-                        limit,
-                        open,
-                        queried: false,
-                    }
-                    .script(sql.as_str()),
+                    Work::Script(sql) => run.script(sql.as_str()),
+                    Work::Bound(statement) => run.bound(&statement),
                     Work::Plan(kind, sql) => PlanRun {
                         session,
                         events,
@@ -404,7 +440,7 @@ impl EditorSession for OracleEditorSession {
 
     // Every run ends by asking the server, and nothing else uses this connection.
     async fn transaction_state(&self, options: CallOptions) -> Result<TransactionState, DriverError> {
-        let held = self.shared.wait(&options).await?;
+        let held = self.shared.turn(&options).await?;
         held.as_ref().map(|held| held.transaction).ok_or(LOST_IDLE)
     }
 
@@ -432,7 +468,7 @@ impl EditorSession for OracleEditorSession {
 
     async fn reopen(&self, options: CallOptions) -> Result<bool, DriverError> {
         let shared = &self.shared;
-        let mut held = shared.wait(&options).await?;
+        let mut held = shared.turn(&options).await?;
         let alive = held.as_ref().is_some_and(|held| !held.link.is_closed());
         if alive && !shared.lost.load(Ordering::SeqCst) {
             return Ok(true);
@@ -452,6 +488,10 @@ impl EditorSession for OracleEditorSession {
         Ok(true)
     }
 
+    fn control(&self) -> Option<&dyn SessionControl> {
+        Some(self)
+    }
+
     async fn close(&self) {
         let shared = &self.shared;
         shared.closed.store(true, Ordering::SeqCst);
@@ -467,5 +507,58 @@ impl EditorSession for OracleEditorSession {
         if let Some(held) = held.take() {
             let _ = tokio::time::timeout(shared.close_timeout, held.link.roll_back()).await;
         }
+    }
+}
+
+#[async_trait]
+impl SessionControl for OracleEditorSession {
+    async fn probe(&self, options: CallOptions) -> Result<(), DriverError> {
+        let shared = &self.shared;
+        let Ok(mut held) = shared.held.try_lock() else {
+            return Err(DriverError::EditorSessionBusy);
+        };
+        let Some(session) = held.as_mut().filter(|_| !shared.lost.load(Ordering::SeqCst)) else {
+            return Err(LOST_IDLE);
+        };
+        let deadline = options
+            .deadline()
+            .unwrap_or_else(|| Instant::now() + shared.probe_timeout);
+        let answer = tokio::time::timeout_at(deadline, session.link.ping()).await;
+        let outcome = answer.unwrap_or(Err(DriverError::Timeout {
+            phase: TimeoutPhase::Probe,
+            server_cancelled: false,
+        }));
+        // An answer that comes later would be read as the next statement's.
+        if outcome.is_err() {
+            shared.lost.store(true, Ordering::SeqCst);
+            *held = None;
+        }
+        outcome
+    }
+
+    async fn run_statement(
+        &self,
+        statement: Statement,
+        options: RunOptions,
+        sink: Box<dyn ResultSink>,
+    ) -> Result<RunSummary, DriverError> {
+        self.start(Work::Bound(statement), options, sink).await
+    }
+
+    // Oracle opens a transaction at the first write and has no statement for it.
+    async fn begin(&self, options: CallOptions) -> Result<(), DriverError> {
+        let mut held = self.shared.turn(&options).await?;
+        held.as_mut().ok_or(LOST_IDLE)?.transaction = TransactionState::InTransaction;
+        let mut ran = self.shared.ran.lock().unwrap_or_else(PoisonError::into_inner);
+        ran.begin_transaction();
+        Ok(())
+    }
+
+    async fn commit(&self, options: CallOptions) -> Result<(), DriverError> {
+        self.end_transaction("COMMIT", options).await
+    }
+
+    async fn roll_back(&self, options: CallOptions) -> Result<(), DriverError> {
+        self.end_transaction("ROLLBACK", options).await
     }
 }

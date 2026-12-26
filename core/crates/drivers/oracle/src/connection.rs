@@ -8,7 +8,7 @@ use tablepro_core::admin::PrincipalManagement;
 use tablepro_core::column::ColumnInfo;
 use tablepro_core::ddl::{InboundForeignKey, OutboundForeignKey, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::dump::{DumpCatalog, DumpScope};
+use tablepro_core::dump::{DumpCatalog, DumpScope, TableScript};
 use tablepro_core::meta::{
     IndexInfo, ObjectDefinition, ObjectInfo, ObjectScope, RowIdentity, SchemaInfo, TableEstimate, TableInfo, TableRef,
 };
@@ -280,6 +280,19 @@ impl Connection for OracleConnection {
         let dialect = *self.dialect;
         self.read(options, move |session, server| {
             dump::read_dump_catalog(session, server, &dialect, &scope)
+        })
+        .await
+    }
+
+    async fn fetch_table_script(
+        &self,
+        table: &TableRef,
+        options: CallOptions,
+    ) -> Result<Option<TableScript>, DriverError> {
+        let relation = self.server.relation(table);
+        let dialect = *self.dialect;
+        self.read(options, move |session, server| {
+            dump::read_table_script(session, server, &dialect, relation)
         })
         .await
     }

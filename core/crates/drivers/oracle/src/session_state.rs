@@ -58,6 +58,12 @@ impl Ran {
         }
     }
 
+    // The server hears nothing of it, and a connection in this one's place would save each statement as it ends.
+    pub(crate) fn begin_transaction(&mut self) {
+        self.beyond_reads = true;
+        self.names.clear();
+    }
+
     pub(crate) fn is_beyond_reads(&self) -> bool {
         self.beyond_reads
     }
@@ -176,6 +182,13 @@ mod tests {
             assert!(read.names.contains(name), "{name}");
         }
         assert!(!read.names.contains("PAY") && !read.names.contains("MIXED"));
+    }
+
+    #[test]
+    fn a_transaction_the_app_opened_is_not_a_plain_read() {
+        let mut opened = ran(&["SELECT 1 FROM dual"]);
+        opened.begin_transaction();
+        assert!(opened.is_beyond_reads());
     }
 
     #[test]

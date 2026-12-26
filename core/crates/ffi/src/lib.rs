@@ -23,6 +23,7 @@ mod diagram;
 mod drivers;
 mod dump;
 mod editor;
+mod engine;
 mod error;
 mod export;
 mod favourites;
@@ -133,6 +134,21 @@ pub use dump::{
     DumpSkipRecord,
 };
 pub use editor::{QueryEditor, RunSettings};
+pub use engine::{
+    EngineBrowse, EngineCell, EngineCellEdit, EngineColumn, EngineColumnDefinition, EngineColumnKind,
+    EngineConnectBackFailure, EngineDebugArgument, EngineDebugArgumentValue, EngineDebugBreakpoint, EngineDebugCommand,
+    EngineDebugEntryPoint, EngineDebugError, EngineDebugFailure, EngineDebugFrame, EngineDebugLocation,
+    EngineDebugMechanism, EngineDebugMechanismReason, EngineDebugMember, EngineDebugNotice, EngineDebugOption,
+    EngineDebugOptionRule, EngineDebugParameter, EngineDebugParameterMode, EngineDebugPlan, EngineDebugPreparation,
+    EngineDebugPreparationReason, EngineDebugRequest, EngineDebugResultValue, EngineDebugServerSession,
+    EngineDebugSession, EngineDebugStop, EngineDebugStopOutcome, EngineDebugUnit, EngineDebugUnitKind,
+    EngineDebugValue, EngineDebugVariable, EngineDebugVariableKind, EngineFilterOp, EngineFilterRule, EngineGrant,
+    EngineGrantsOf, EngineIdentity, EngineOptions, EngineParameter, EnginePlan, EnginePrincipal, EnginePrincipalChange,
+    EnginePrincipalPlan, EnginePrincipalRef, EnginePrincipalRefusal, EnginePrincipalStatement, EnginePrivilege,
+    EnginePrivilegeCatalog, EnginePrivilegeCategory, EnginePrivilegeScope, EngineRoleMembership, EngineRowChange,
+    EngineRowRefusal, EngineRowWrite, EngineScript, EngineScriptStatement, EngineSession, EngineSort,
+    EngineTableChange, EngineTableScript, EngineValue, EngineValueKind, connect_engine,
+};
 pub use error::{
     BoxedErrorInfo, CertificateFileInfo, CoreError, ErrorCategoryTag, ErrorInfo, FileIoErrorTag, HostKeyFailure,
     RecoveryTag, ServerMessage, TlsFailureTag,

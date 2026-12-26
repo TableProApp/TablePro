@@ -1,13 +1,14 @@
 use super::catalog_plans::{catalog_name, check_database_draft, named, refuse_drop_options, refuse_options};
-use super::ddl_sql::stated_index_sql;
+use super::ddl_sql::{foreign_key_sql, stated_index_sql};
 use super::maintenance::{MaintenanceInfo, MaintenanceOptions, MaintenanceTarget};
 use super::{
     BuildDdlError, CatalogCapabilities, CatalogOption, ColumnCapabilities, ColumnDefinition, ColumnReorder,
-    DatabaseDraft, DdlCapabilities, DdlOperation, DdlPlan, DropDatabaseOptions, DropSchemaOptions, DropTableOptions,
-    DroppableObject, IndexStatement, Permission, ReferentialAction, SchemaDraft, TableChanges, TableDefinition,
-    TableDraft, TruncateTableOptions,
+    DatabaseDraft, DdlCapabilities, DdlOperation, DdlPlan, DraftColumn, DropDatabaseOptions, DropSchemaOptions,
+    DropTableOptions, DroppableObject, IndexStatement, Permission, ReferentialAction, SchemaDraft, TableChanges,
+    TableDefinition, TableDraft, TruncateTableOptions,
 };
 use crate::dialect::SqlDialect;
+use crate::foreign_key_info::ForeignKeyInfo;
 use crate::meta::{IndexInfo, ObjectKind, TableRef};
 use crate::write_ledger::WriteAtomicity;
 
@@ -75,6 +76,15 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
     /// Where it cannot, a key is offered only the tables of its own.
     fn references_other_schemas(&self) -> bool {
         true
+    }
+
+    // One column as CREATE TABLE writes it.
+    fn column_definition(&self, _column: &DraftColumn) -> Result<String, BuildDdlError> {
+        Err(BuildDdlError::Unsupported(DdlOperation::AddColumn))
+    }
+
+    fn foreign_key_definition(&self, table: &TableRef, key: &ForeignKeyInfo) -> String {
+        foreign_key_sql(self.sql_dialect(), table, key)
     }
 
     fn plan_create_table(&self, draft: &TableDraft) -> Result<DdlPlan, BuildDdlError>;

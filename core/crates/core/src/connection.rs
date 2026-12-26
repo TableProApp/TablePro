@@ -13,7 +13,7 @@ use crate::connection_warning::ConnectionWarning;
 use crate::ddl::{CharacterSet, DatabaseChoices, InboundForeignKey, OutboundForeignKey, TableDefinition};
 use crate::debug::RoutineDebugger;
 use crate::dialect::SqlDialect;
-use crate::dump::{DumpCatalog, DumpScope};
+use crate::dump::{DumpCatalog, DumpScope, TableScript};
 use crate::editor_session::{EditorSession, EditorSessionOptions};
 use crate::error::DriverError;
 use crate::foreign_key_info::ForeignKeyInfo;
@@ -163,6 +163,17 @@ pub trait Connection: Send + Sync {
     /// own text where the engine keeps one, and the tables whose rows go
     /// in. Read as one operation, so it has the call's whole deadline.
     async fn read_dump_catalog(&self, _scope: &DumpScope, _options: CallOptions) -> Result<DumpCatalog, DriverError> {
+        Err(DriverError::Unsupported {
+            feature: UnsupportedFeature::SqlDump,
+        })
+    }
+
+    // None for what no file can carry: no table of that name, or one of a kind a dump leaves out.
+    async fn fetch_table_script(
+        &self,
+        _table: &TableRef,
+        _options: CallOptions,
+    ) -> Result<Option<TableScript>, DriverError> {
         Err(DriverError::Unsupported {
             feature: UnsupportedFeature::SqlDump,
         })
