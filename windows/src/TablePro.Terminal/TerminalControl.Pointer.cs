@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using TablePro.Graphics;
+using TablePro.Graphics.Input;
 using TablePro.Interop;
 using TablePro.Terminal.Model;
 using Windows.Foundation;
@@ -545,15 +546,6 @@ public sealed partial class TerminalControl
     }
 
     // The system's wheel setting: lines a notch, none when the user turned wheel scrolling off, or a screen at a time.
-    private unsafe int WheelLines()
-    {
-        const uint PageAtATime = uint.MaxValue;
-        uint lines = 3;
-        if (!SystemParametersInfoW(TerraFX.Interop.Windows.SPI.SPI_GETWHEELSCROLLLINES, 0, &lines, 0))
-        {
-            return 3;
-        }
-
-        return lines == PageAtATime ? Math.Max(1, Rows - 1) : (int)Math.Min(lines, 100);
-    }
+    private int WheelLines() =>
+        Wheel.LinesPerNotch() is var lines and not Wheel.OneScreen ? (int)Math.Min(lines, 100) : Math.Max(1, Rows - 1);
 }
