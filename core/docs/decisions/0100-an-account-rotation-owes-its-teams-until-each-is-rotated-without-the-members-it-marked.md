@@ -1,6 +1,6 @@
 # 0100: An account rotation owes its teams until each is rotated without the members it marked
 
-- **Status**: Accepted; amends 0054, 0056 and 0081
+- **Status**: Accepted; amends 0054, 0056 and 0081; a team the app cannot see because it is sealed amended by 0152
 - **Date**: 2026-11-29
 
 ## Context

@@ -30,7 +30,7 @@ iCloud sync and iCloud Keychain follow Apple's own model and are out of scope. O
 | Account, personal, history and team keys | On an honest server, reach only the account's approved devices and confirmed members, through wraps the server cannot make. A server's split view can also bring a later team key to a removed device or member (Residual risks 2 and 3) |
 | The account's identity | Derived from the recovery key, which never leaves the person. Pinned by teammates |
 | Personal records: connections, groups, tags, SSH profiles, credential profiles, saved queries and folders, favorites, table folders, connection projects, settings | Sealed whole under the personal key (0114): confidential against the server, bound to their kind, wire id, account and key version, and never older than the copy a device holds. Their ids on the wire are keyed and name nothing. On an honest server, readable only by the account's approved devices (D8) |
-| A sealed team's items: connections, folders, queries | Sealed whole under the team key (0152): confidential against the server, bound to their kind, id, team and key version, and never older than the copy a device holds. Not signed by their writer. Readable by every member who holds the team key |
+| A sealed team's items: connections, folders, queries | Sealed whole under the team key (0152): confidential against the server, bound to their kind, id, team and key version, and never older than the newest copy a device took, also after the team left the device and came back. Not signed by their writer. Readable by every member who holds the team key |
 | Team plaintext records: the items of a team that is not sealed | Readable by the operator and by every member the server's roles allow |
 
 ## Assumptions
@@ -90,9 +90,11 @@ iCloud sync and iCloud Keychain follow Apple's own model and are out of scope. O
 | Settle two devices' edits | The field merge runs on the plaintext against the device's last authenticated copy; the server only orders concurrent writes, and a fork is a split view (Residual risk 2) | 0114, Reading |
 | Pair a stored password with a pulled destination | The device takes the synced secret out before the new destination lands, and the core checks a secret's sealed destination at connect | 0114, Secrets and history |
 | Change, move or swap a sealed team's item | The tag fails, or the subkey, the AAD or the plaintext's id does not match, and the copy is held | 0152, The sealed record |
-| Serve an older copy of a sealed team's item | Each device keeps a floor per item and refuses a copy below it. A new device has none | 0152, Reading |
+| Serve an older copy of a sealed team's item | Each device keeps a floor per item and refuses a copy below it. The floors stay when the team leaves the device, so dropping the team and listing it again changes nothing. A new device has none | 0152, Reading; On the device |
 | Delete a sealed team's item | A deletion is a sealed write; a server tombstone deletes only an item the device never saw sealed | 0152, Reading |
 | Say a sealed team is not encrypted, or drop it and list it again, to get plaintext | A device that opened the team's marker sends no plaintext, and keeps that pin when the team goes. A device that never saw the marker can be fooled (Residual risks 19) | 0152, The marker |
+| Put a plaintext item into a sealed team, or into one being sealed | A device that took the marker takes no unsealed item. The owner's conversion seals without asking only a row whose tag and fields both equal what the device took before the marker, and asks about every other row | 0152, The marker; Turning it on |
+| Say a sealed team is off so that the owner turns it on again | Devices keep their sealed copies, which go up again. A plaintext row the server added is sealed only if the owner picks Keep | 0152, Servers without it, and restores |
 | Read names from personal record ids | Wire ids are an HMAC under a key from the root of the personal key chain | 0114, Record ids on the wire |
 | Downgrade the suite | Clients accept `tp1` only, and the suite is in every signed message, `info` and AAD | Suite and encoding |
 | Replay an object from another account or install | The origin is in every derivation, signature and AAD but `kid` and the recovery checksum, and each one that belongs to an account or a team names it | Suite and encoding |
@@ -105,7 +107,7 @@ iCloud sync and iCloud Keychain follow Apple's own model and are out of scope. O
 
 **What it still gets.**
 
-- Every team plaintext record in full, and the metadata below. While a team is being sealed, that includes the items not converted yet, which it can also still change.
+- Every team plaintext record in full, and the metadata below. While a team is being sealed, that includes the items not converted yet. It can change those only for devices that have not taken the marker, or if the owner picks Keep.
 - Substitution at first contact, until someone compares words.
 - Withholding: a missing record looks the same as no change.
 - Split views: two groups of devices on two consistent views until they compare.
@@ -180,6 +182,7 @@ ePrint 2026/058 calls rollback an open problem for clients that keep no state. H
 - **Rollback within a version.** A server can serve an older envelope under the current version, or withhold a deletion. Personal records and sealed team items have floors instead; a state file restored without them judges copies as a new device does.
 - **A snapshot,** a device's first or a refill a server can force, accepts every version up to the newest for a record the device does not hold, since old envelopes and records stay under old keys. A removed device with the server's help can plant such an envelope or personal record under a version it held. A sealed team's items are not resealed after a rotation, so a member removed since can also replace an item the device holds, if nobody edited it after the rotation (0152). History entries are taken under any version for the same reason.
 - **A device recovered with the recovery key** pins teammates on first use and can be shown an older view of its teams.
+- **A refused item with nothing to show in its place.** A device that left a team and came back keeps the floors and not the items, so an older copy is refused and the item is missing until a teammate's device writes it back (0152).
 - **A restore of the state file together with its anchor,** such as a whole-machine image, cannot be told apart locally from the moment it came from (0054). Deleted history ids live in the file only.
 - **An anchor restored without its file,** such as a Linux keyring or Windows Credential Manager restore, is older than the file. The file opens stale and rebuilds on the older checkpoint (0066).
 - **Split views** last until devices or people compare.
@@ -220,7 +223,7 @@ On 2026-12-26 the maintainer accepted risk 5 widened to a sealed team's items, w
 1. **Trust on first use** at a genesis, for a team's creator, for each member an admin confirms without comparing, for teammates on a device recovered with the recovery key, and for a re-confirmation after a reset.
 2. **Withholding and split views** go undetected until devices or people compare. A server that withholds a member's rotation from a teammate gets the next team key wrapped to the member's old key, which a stolen device of that member opens. The member's app raises an alarm if that wrap reaches it, which does not stop the split. The same server can keep showing teammates a member that a stolen device confirmed and the person removed. Its own-account form: before any approval, a device of the person that the server keeps on the old account key version writes personal secrets, records and history under keys the removed device holds. A fork of one personal record, two writes over one copy, lets the server decide which device's edits stand (0114).
 3. **A removed member with the server's help** can sign a new team key version, since it holds the previous one, and show it to members whose view missed the removal.
-4. **A stolen device before the recovery key is typed** can be given new data by a compromised server.
+4. **A stolen device before the recovery key is typed** can be given new data by a compromised server. The same holds from the removal until the person updates, when they started it on an app that cannot read a sealed team they are in (0152).
 5. **A confirmed member with the server's help** can replace a team secret's value, or forge a sealed team's item, whatever its role.
 6. **Rollback within a version,** and records a removed device with the server's help plants under a version it held: in a snapshot, which the server can force, and in history. Since 0114 this covers personal records: one lands, with no approval, on a device that holds no floor for it or has not taken the rotation, can take a device-only secret along, and can reach the person's other devices through that device's writes. With the server's help a removed device can also test names against personal wire ids until a kind 3 reset. In a sealed team it covers items, one a device holds included if it was not edited since the rotation (0152).
 7. **Full rollback** for a state file restored with its anchor, and back to the anchor's checkpoint for an anchor restored without its file (0066). A restored state file, with its anchor or without it, can also bring back history the person deleted, since deleted history ids live in the file and not in the anchor (0054). These are limits of local state, not among the risks accepted above.
@@ -235,7 +238,7 @@ On 2026-12-26 the maintainer accepted risk 5 widened to a sealed team's items, w
 16. **A push racing a device removal.** A team or history push that read its device as approved just before the device's removal committed can still land, since the push holds its own scope and the removal holds the account and the personal scope. A member removal takes the team row a team push holds, so it has no such race (0072).
 17. **A secret that never syncs,** an AI key or a password while password sync is off, follows a pulled host or endpoint change from the person's own devices, as on 0.88 (0114).
 18. **Plaintext from before a team was sealed** stays in backups: about 5 weeks in point-in-time backups, 31 days in nightly dumps, 366 days in monthly ones. `manual/` dumps and the old site's archive keep it until they are deleted after the release. Members' computers keep readable copies (0152).
-19. **A device that never saw a team's marker** can be fooled into sending plaintext: the server says the team is not sealed, lists no `sealed_library`, or puts a plaintext item into a new team so that it looks like an old one. The app shows "Not encrypted" there (0152).
+19. **A device that never saw a team's marker** can be fooled into taking plaintext items and sending plaintext: the server says the team is not sealed, lists no `sealed_library`, or puts a plaintext item into a new team so that it looks like an old one. The app shows "Not encrypted" there (0152).
 
 ## Out of scope
 
