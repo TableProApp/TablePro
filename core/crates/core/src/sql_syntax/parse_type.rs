@@ -1,6 +1,7 @@
 use sqlparser::ast::DataType;
+use sqlparser::keywords::Keyword;
 use sqlparser::parser::Parser;
-use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
+use sqlparser::tokenizer::{Token, TokenWithSpan, Tokenizer, Whitespace};
 
 use super::errors::TypeSyntaxError;
 use super::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
@@ -61,10 +62,15 @@ pub fn parse_type(grammar: SqlGrammar, text: &str, max_len: usize) -> Result<Val
         return oracle_type::parse(text).ok_or(TypeSyntaxError::Invalid);
     }
 
+    let mut tokens = Tokenizer::new(dialect, text)
+        .tokenize_with_location()
+        .map_err(|_| TypeSyntaxError::Invalid)?;
+    if grammar == SqlGrammar::ClickHouse {
+        drop_datetime_time_zones(&mut tokens);
+    }
     let mut parser = Parser::new(dialect)
         .with_recursion_limit(RECURSION_LIMIT)
-        .try_with_sql(text)
-        .map_err(|_| TypeSyntaxError::Invalid)?;
+        .with_tokens_with_locations(tokens);
     let parsed = parser.parse_data_type().map_err(|_| TypeSyntaxError::Invalid)?;
     // Without this, `INT; DROP TABLE x` parses as INT and the rest is
     // spliced into whatever DDL the caller builds.
@@ -78,6 +84,38 @@ pub fn parse_type(grammar: SqlGrammar, text: &str, max_len: usize) -> Result<Val
 }
 
 pub(crate) const RECURSION_LIMIT: usize = 64;
+
+/// ClickHouse writes `DateTime('UTC')`, but the parser reads only a number
+/// in `DateTime`'s brackets. The time zone doesn't change the type's shape,
+/// so it's left out of what the parser sees; the text we keep is unchanged.
+fn drop_datetime_time_zones(tokens: &mut Vec<TokenWithSpan>) {
+    let mut i = 0;
+    while i < tokens.len() {
+        if matches!(&tokens[i].token, Token::Word(word) if word.keyword == Keyword::DATETIME)
+            && let Some(close) = time_zone_group_end(tokens, i + 1)
+        {
+            tokens.drain(i + 1..=close);
+        }
+        i += 1;
+    }
+}
+
+/// The index of the `)` when `( 'zone' )` starts at `from`, whitespace
+/// allowed between the three tokens.
+fn time_zone_group_end(tokens: &[TokenWithSpan], from: usize) -> Option<usize> {
+    let mut significant = tokens
+        .iter()
+        .enumerate()
+        .skip(from)
+        .filter(|(_, token)| !matches!(token.token, Token::Whitespace(_)));
+    let (_, open) = significant.next()?;
+    let (_, zone) = significant.next()?;
+    let (close, end) = significant.next()?;
+    let shape = matches!(open.token, Token::LParen)
+        && matches!(zone.token, Token::SingleQuotedString(_))
+        && matches!(end.token, Token::RParen);
+    shape.then_some(close)
+}
 
 /// A comment, MySQL's `#` included, swallows every clause after it.
 /// Text the tokenizer refuses is left to the parser's message unless it
@@ -178,6 +216,12 @@ mod tests {
             (SqlGrammar::MsSql, "nvarchar(max)"),
             (SqlGrammar::ClickHouse, "Nullable(Int64)"),
             (SqlGrammar::ClickHouse, "DateTime64(3, 'UTC')"),
+            (SqlGrammar::ClickHouse, "DateTime"),
+            (SqlGrammar::ClickHouse, "DateTime('UTC')"),
+            (SqlGrammar::ClickHouse, "DateTime('Asia/Ho_Chi_Minh')"),
+            (SqlGrammar::ClickHouse, "DateTime ( 'UTC' )"),
+            (SqlGrammar::ClickHouse, "Nullable(DateTime('UTC'))"),
+            (SqlGrammar::ClickHouse, "Array(DateTime('Europe/Berlin'))"),
         ];
 
         for (grammar, text) in cases {
@@ -325,6 +369,37 @@ mod tests {
             let error = parse(SqlGrammar::PostgreSql, text).expect_err(text);
             assert_eq!(error, TypeSyntaxError::Invalid, "{text}");
         }
+    }
+
+    #[test]
+    fn a_clickhouse_datetime_time_zone_holds_no_other_clause() {
+        for text in [
+            "DateTime('UTC'); DROP TABLE x",
+            "DateTime('UTC') DEFAULT now()",
+            "DateTime('UTC'",
+            "DateTime('UTC', 'x')",
+            "DateTime(x)",
+        ] {
+            assert_eq!(
+                parse(SqlGrammar::ClickHouse, text),
+                Err(TypeSyntaxError::Invalid),
+                "{text}"
+            );
+        }
+        assert_eq!(
+            parse(SqlGrammar::ClickHouse, "Array(DateTime('UTC'))")
+                .expect("array")
+                .shape,
+            TypeShape::Array
+        );
+    }
+
+    #[test]
+    fn only_clickhouse_drops_a_datetime_time_zone() {
+        assert_eq!(
+            parse(SqlGrammar::MySql, "DATETIME('UTC')"),
+            Err(TypeSyntaxError::Invalid)
+        );
     }
 
     #[test]
