@@ -62,21 +62,23 @@ pub(crate) enum Description {
     NotRead,
 }
 
-// Every type a column has and every one a query can make, since nothing says which of them this one reads.
-const OBJECT_TYPES_SQL: &str = "SELECT c.data_type_owner, c.data_type FROM sys.all_tab_cols c \
+// Every type a column has and every one a query can make, since nothing says which of them this one reads. Oracle's own
+// are thousands, so one of those has to be named.
+const OBJECT_TYPES_SQL: &str = "SELECT c.data_type_owner, c.data_type, 'Y' FROM sys.all_tab_cols c \
     WHERE c.data_type_owner IS NOT NULL AND c.data_type <> 'XMLTYPE' \
         AND c.owner IN (SELECT username FROM sys.all_users WHERE oracle_maintained = 'N') \
-    UNION SELECT t.owner, t.type_name FROM sys.all_types t \
-    WHERE t.owner IN (SELECT username FROM sys.all_users WHERE oracle_maintained = 'N')";
+    UNION SELECT t.owner, t.type_name, DECODE(u.oracle_maintained, 'N', 'Y', 'N') FROM sys.all_types t \
+    JOIN sys.all_users u ON u.username = t.owner WHERE t.type_name <> 'XMLTYPE'";
 
-pub(crate) fn load_every_object_type(session: &Session<'_>) -> Result<(), DriverError> {
+pub(crate) fn load_object_types(session: &Session<'_>, sql: &str) -> Result<(), DriverError> {
+    let sql = sql.to_uppercase();
     for row in session.rows(OBJECT_TYPES_SQL, &[])? {
         let cells = Cells::new(&row, "ALL_TYPES");
-        let name = format!(
-            "{}.{}",
-            quote(&cells.required_text(0)?),
-            quote(&cells.required_text(1)?)
-        );
+        let (owner, name) = (cells.required_text(0)?, cells.required_text(1)?);
+        if cells.required_text(2)? != "Y" && !sql.contains(&name) {
+            continue;
+        }
+        let name = format!("{}.{}", quote(&owner), quote(&name));
         match session.load_type(&name) {
             Err(error) if ends_connection(&error) || error == DriverError::Cancelled => return Err(error),
             _ => {}

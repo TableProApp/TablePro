@@ -304,7 +304,7 @@ fn is_oracle_tcps(url: &str) -> bool {
     subprotocol(url).eq_ignore_ascii_case("oracle")
         && url
             .split_once('@')
-            .is_some_and(|(_, descriptor)| strip_prefix_ignoring_case(descriptor, "tcps:").is_some())
+            .is_some_and(|(_, descriptor)| strip_prefix_ignoring_case(descriptor, "tcps://").is_some())
 }
 
 // Easy Connect Plus names the protocol before the host.
@@ -563,6 +563,7 @@ mod tests {
             assert_eq!(endpoint.database, "PRODSVC", "{url}");
             assert_eq!(url_tls(url), tls, "{url}");
         }
+        assert_eq!(url_tls("jdbc:oracle:thin:@tcps:1521:ORCL"), UrlTls::None);
     }
 
     #[test]

@@ -123,6 +123,14 @@ async fn printed_lines_and_compile_errors_arrive_as_notices() {
         [("NOTICE".to_owned(), "one\n\nGrüße 東京".to_owned())]
     );
 
+    let long = run_ok(
+        session.as_ref(),
+        "BEGIN DBMS_OUTPUT.PUT_LINE(RPAD('x', 32000, 'x')); DBMS_OUTPUT.PUT_LINE(''); DBMS_OUTPUT.PUT_LINE('tail'); END;\n/",
+    )
+    .await;
+    let long: Vec<String> = notices(&long).into_iter().map(|(_, message)| message).collect();
+    assert_eq!(long.join("\n"), format!("{}\n\ntail", "x".repeat(32_000)));
+
     let flooded = run_ok(
         session.as_ref(),
         "BEGIN FOR i IN 1..10005 LOOP DBMS_OUTPUT.PUT_LINE(i); END LOOP; END;\n/",
@@ -418,20 +426,11 @@ async fn a_unit_that_compiles_again_brings_no_old_warning() {
     let connection = connect(&fixture, false).await;
     let session = session(connection.as_ref()).await;
 
-    let broken = run_ok(
-        session.as_ref(),
-        "CREATE OR REPLACE PROCEDURE p IS BEGIN nothing_here; END;\n/",
-    )
-    .await;
-    let fixed = run_ok(session.as_ref(), "CREATE OR REPLACE PROCEDURE p IS BEGIN NULL; END;\n/").await;
-
-    assert!(notices(&broken).len() > 1, "{:?}", notices(&broken));
-    assert!(notices(&fixed).is_empty(), "{:?}", notices(&fixed));
-
     let warned = run_ok(
         session.as_ref(),
         "ALTER SESSION SET PLSQL_WARNINGS = 'ENABLE:ALL';\n\
-         CREATE OR REPLACE PROCEDURE p IS BEGIN RETURN; NULL; END;\n/",
+         CREATE OR REPLACE PROCEDURE p IS BEGIN RETURN; NULL; END;\n/\n\
+         ALTER SESSION SET PLSQL_WARNINGS = 'DISABLE:ALL';",
     )
     .await;
     let warned = notices(&warned);
@@ -442,6 +441,16 @@ async fn a_unit_that_compiles_again_brings_no_old_warning() {
             .all(|(severity, message)| severity == "WARNING" && message.contains("PLW-")),
         "{warned:?}"
     );
+
+    let broken = run_ok(
+        session.as_ref(),
+        "CREATE OR REPLACE PROCEDURE p IS BEGIN nothing_here; END;\n/",
+    )
+    .await;
+    let fixed = run_ok(session.as_ref(), "CREATE OR REPLACE PROCEDURE p IS BEGIN NULL; END;\n/").await;
+
+    assert!(notices(&broken).len() > 1, "{:?}", notices(&broken));
+    assert!(notices(&fixed).is_empty(), "{:?}", notices(&fixed));
 }
 
 // As on a server whose administrator took the packages from PUBLIC.
@@ -492,9 +501,35 @@ async fn a_login_without_the_packages_still_reads_and_lets_go_of_its_locks() {
 
     assert_eq!(crate::support::text(&read.rows()[0][1]), "here");
     // No column has this type, so only the query names it.
-    let made = run_ok(fresh.as_ref(), "SELECT loose_t(1), TO_CLOB('note') FROM dual").await;
-    assert_eq!(crate::support::text(&made.rows()[0][1]), "note");
+    for made in ["loose_t(1)", "sys.odcinumberlist(1, 2)"] {
+        let read = run_ok(fresh.as_ref(), &format!("SELECT {made}, TO_CLOB('note') FROM dual")).await;
+        assert_eq!(crate::support::text(&read.rows()[0][1]), "note", "{made}");
+    }
     assert_eq!(fresh.transaction_state(within(CALL)).await, Ok(TransactionState::Idle));
     // ORA-00054 where the lock is still held.
     run_ok(making.as_ref(), "SELECT id FROM marked FOR UPDATE NOWAIT").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_private_temporary_table_leaves_the_transaction_open() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let session = session(connection.as_ref()).await;
+    run_ok(session.as_ref(), "CREATE TABLE kept (id NUMBER(5))").await;
+
+    run_ok(
+        session.as_ref(),
+        "SAVEPOINT here; INSERT INTO kept VALUES (1); \
+         CREATE PRIVATE TEMPORARY TABLE ora$ptt_t (id NUMBER) ON COMMIT DROP DEFINITION",
+    )
+    .await;
+
+    assert_eq!(
+        session.transaction_state(within(CALL)).await,
+        Ok(TransactionState::InTransaction)
+    );
+    run_ok(session.as_ref(), "ROLLBACK").await;
+    let left = scalar(connection.as_ref(), "SELECT COUNT(*) FROM kept").await;
+    assert_eq!(crate::support::text(&left), "0");
 }

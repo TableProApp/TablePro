@@ -94,18 +94,18 @@ impl EditorRun<'_> {
                 StatementRole::Query => self.queried = true,
                 StatementRole::OpensTransaction => self.open = true,
                 StatementRole::Definition => {
-                    // Committed before it and after it.
-                    self.open = false;
+                    // Only a private temporary table commits nothing.
+                    self.open = self.open && self.in_transaction()?.unwrap_or(false);
                     notices.compile_errors(self.session, text, self.events)?;
                 }
-                StatementRole::Block if self.open => self.open = self.in_transaction()?,
+                StatementRole::Block if self.open => self.open = self.may_be_in_transaction()?,
                 StatementRole::Block | StatementRole::RowChange | StatementRole::Other if !self.open => self.save()?,
                 _ => {}
             },
             Err(Halt::Failed(error)) if ends_connection(error) => {}
             Err(_) if self.open => {
                 if role.may_end_transaction() {
-                    self.open = self.in_transaction()?;
+                    self.open = self.may_be_in_transaction()?;
                 }
             }
             Err(_) => self.session.roll_back()?,
@@ -157,7 +157,7 @@ impl EditorRun<'_> {
             Ok(_) => self.open = false,
             // A COMMIT the server refuses may have rolled back.
             Err(error) if !ends_connection(&error) => {
-                self.open = self.open && self.in_transaction()?;
+                self.open = self.open && self.may_be_in_transaction()?;
                 return Err(error.into());
             }
             Err(error) => return Err(error.into()),
@@ -169,13 +169,17 @@ impl EditorRun<'_> {
     }
 
     // Where the server will not say, a transaction that was open counts as open still.
-    fn in_transaction(&self) -> Result<bool, DriverError> {
+    fn may_be_in_transaction(&self) -> Result<bool, DriverError> {
+        Ok(self.in_transaction()?.unwrap_or(true))
+    }
+
+    fn in_transaction(&self) -> Result<Option<bool>, DriverError> {
         // A stop that came meanwhile is seen before the next statement.
         self.session.gate().hold();
         self.session.settle()?;
         let open = holds_transaction(self.session);
         self.session.gate().allow();
-        Ok(open?.unwrap_or(true))
+        open
     }
 
     // Prints what is left, and lets go of the locks the last query took outside a transaction.

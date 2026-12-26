@@ -530,7 +530,8 @@ impl ConnectForm {
             form.tls.server_name = url.tls.server_name.unwrap_or_default();
         }
         form.options = url.options;
-        if !is_local_socket_host(&form.host) {
+        // A mode the engine lacks leaves the strict start of a new form.
+        if url.tls.mode.is_none() && !is_local_socket_host(&form.host) {
             form.follow_tls_default(caps);
         }
         Ok(form)
@@ -1182,6 +1183,17 @@ mod tests {
 
         assert_eq!(mode("oracle://app@db.example.com:1521/ORDERS"), TlsMode::Disable);
         assert_eq!(mode("oracle://app@db.example.com:2484/ORDERS"), TlsMode::VerifyFull);
+    }
+
+    #[test]
+    fn a_url_whose_mode_the_engine_lacks_never_weakens_tls() {
+        let libsql = caps(&tablepro_driver_libsql::LibsqlDriver);
+        let blank = ConnectForm::new("libsql", libsql);
+
+        let form = from_url("libsql://db.example.com:8443?sslmode=prefer", libsql, &blank).expect("a form");
+
+        assert_eq!(form.tls.mode, blank.tls.mode);
+        assert_ne!(form.tls.mode, TlsMode::Disable);
     }
 
     #[test]

@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 use crate::catalog::column_type;
 use crate::column_type::result_column;
 use crate::decode::decode_row;
-use crate::describe::{Described, Description, load_every_object_type};
+use crate::describe::{Described, Description, load_object_types};
 use crate::encode::{Bind, as_binds, encode_params};
 use crate::errors::{ends_connection, map_error, map_statement_error};
 use crate::server::Version;
@@ -117,7 +117,7 @@ impl<'a> Session<'a> {
             Description::Columns(described) => Some(described),
             Description::Unknown => None,
             Description::NotRead => {
-                load_every_object_type(self)?;
+                load_object_types(self, sql)?;
                 None
             }
         };

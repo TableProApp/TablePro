@@ -12,14 +12,14 @@ const TRANSACTION: &str = "sys.DBMS_TRANSACTION.LOCAL_TRANSACTION_ID";
 // A VARCHAR2 holds 32,767 bytes, and so may one line: the line that no longer fits goes on its own.
 fn read_sql(transaction: &str) -> String {
     format!(
-        "DECLARE l VARCHAR2(32767); r VARCHAR2(32767); o VARCHAR2(32767); s INTEGER; BEGIN \
+        "DECLARE l VARCHAR2(32767); r VARCHAR2(32767); o VARCHAR2(32767); s INTEGER; f VARCHAR2(1); BEGIN \
             LOOP \
                 sys.DBMS_OUTPUT.GET_LINE(l, s); \
                 EXIT WHEN s <> 0; \
-                IF NVL(LENGTHB(o), 0) + NVL(LENGTHB(l), 0) > 32000 THEN r := l; EXIT; END IF; \
+                IF NVL(LENGTHB(o), 0) + NVL(LENGTHB(l), 0) > 32000 THEN r := l; f := 'Y'; EXIT; END IF; \
                 o := o || l || CHR(10); \
             END LOOP; \
-            :1 := o; :2 := r; :3 := {transaction}; \
+            :1 := o; :2 := r; :3 := f; :4 := {transaction}; \
         END;"
     )
 }
@@ -84,7 +84,7 @@ impl Notices {
     // None when the login may not run it.
     fn read(&mut self, session: &Session<'_>, events: &Events, sql: &str) -> Result<Option<bool>, DriverError> {
         loop {
-            let binds: [&dyn oracledb::ToDbValue; 3] = [&DB_TYPE_VARCHAR, &DB_TYPE_VARCHAR, &DB_TYPE_VARCHAR];
+            let binds: [&dyn oracledb::ToDbValue; 4] = [&DB_TYPE_VARCHAR; 4];
             let mut done = match session.client().execute(sql, &binds).map_err(|error| map_error(&error)) {
                 Ok(done) => done,
                 Err(DriverError::Cancelled) => {
@@ -96,12 +96,13 @@ impl Notices {
             };
             let row = done.out_bind_data();
             let text = |index: usize| row.get::<Option<String>>(index).map_err(|error| map_error(&error));
-            let (lines, line, transaction) = (text(0)?, text(1)?, text(2)?);
+            let (lines, line, more, transaction) = (text(0)?, text(1)?, text(2)?, text(3)?);
             if let Some(lines) = lines {
                 self.print(&lines, events);
             }
-            match line {
-                Some(line) => self.send("NOTICE", line, events),
+            // An empty line is NULL too, so the line alone does not say whether there was one.
+            match more {
+                Some(_) => self.send("NOTICE", line.unwrap_or_default(), events),
                 None => return Ok(Some(transaction.is_some())),
             }
         }
@@ -114,10 +115,6 @@ impl Notices {
         sql: &str,
         events: &Events,
     ) -> Result<(), DriverError> {
-        let warning = session.client().last_warning().map_err(|error| map_error(&error))?;
-        let Some(warning) = warning else {
-            return Ok(());
-        };
         let Some(unit) = CompiledUnit::of(sql) else {
             return Ok(());
         };
@@ -143,7 +140,9 @@ impl Notices {
             })
             .collect();
         // The crate keeps the last warning after the statement that raised it, and only a unit with errors raises one.
-        if reasons.iter().any(|(severity, _)| *severity == "ERROR") {
+        if reasons.iter().any(|(severity, _)| *severity == "ERROR")
+            && let Some(warning) = session.client().last_warning().map_err(|error| map_error(&error))?
+        {
             self.send("WARNING", warning, events);
         }
         for (severity, message) in reasons {
