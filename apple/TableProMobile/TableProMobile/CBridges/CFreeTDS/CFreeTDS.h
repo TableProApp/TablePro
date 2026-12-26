@@ -14,6 +14,10 @@ extern DBINT dbcount(DBPROCESS *dbproc);
 // carries every connection's encryption level with it, because dbsetlname has no field for one.
 extern void dbsetifile(char *filename);
 
+// The session's database as the server last announced it, missing from the same header. `_dbname` is in
+// libsybdb_ios-*.a (checked with nm).
+extern char *dbname(DBPROCESS *dbproc);
+
 // The interrupt handler a Stop reaches the reading thread through, missing from the trimmed header in the same way.
 // `_dbsetinterrupt` is in libsybdb_ios-*.a (checked with nm). Values match FreeTDS 1.4.22 sybdb.h.
 #define INT_TIMEOUT 3

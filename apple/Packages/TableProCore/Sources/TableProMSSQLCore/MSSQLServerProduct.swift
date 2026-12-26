@@ -3,10 +3,12 @@ import Foundation
 // What the server is and which release it runs, from SERVERPROPERTY instead of the banner, as Microsoft advises.
 // `@@VERSION` still comes first: the version gates read it.
 public enum MSSQLServerProduct {
+    // The session's default schema rides along, so a connect asks the server once.
     public static let query = """
         SELECT @@VERSION,
             CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128)),
-            CAST(SERVERPROPERTY('EngineEdition') AS nvarchar(16))
+            CAST(SERVERPROPERTY('EngineEdition') AS nvarchar(16)),
+            SCHEMA_NAME()
         """
 
     // SERVERPROPERTY('EngineEdition'). 1 to 4 are SQL Server's own editions, and 11 is either a Synapse serverless

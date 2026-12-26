@@ -39,10 +39,11 @@ struct MSSQLServerProductTests {
         #expect(MSSQLServerProduct.version(productVersion: nil, banner: nil) == nil)
     }
 
-    @Test("The connect reads the banner first, then the product's own properties")
+    @Test("The connect reads the banner first, then the product's own properties, then the schema")
     func queryShape() {
         #expect(MSSQLServerProduct.query.hasPrefix("SELECT @@VERSION,"))
         #expect(MSSQLServerProduct.query.contains("SERVERPROPERTY('ProductVersion')"))
         #expect(MSSQLServerProduct.query.contains("SERVERPROPERTY('EngineEdition')"))
+        #expect(MSSQLServerProduct.query.hasSuffix("SCHEMA_NAME()"))
     }
 }
