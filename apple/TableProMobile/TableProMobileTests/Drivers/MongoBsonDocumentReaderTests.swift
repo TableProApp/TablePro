@@ -213,7 +213,7 @@ struct MongoBsonDocumentReaderTests {
         #expect(document.fieldNames == ["b", "a"])
     }
 
-    @Test("A column holding as many values of one type as of another takes the type read first, on every read")
+    @Test("A column or nested field holding as many values of one type as of another takes the type read first, on every read")
     func tiedColumnTakesTheFirstType() {
         let values: [(Any, BsonValueKind)] = [
             ("text", .string), (Int32(1), .int32), (1.5, .double), (Date(), .date),
@@ -226,6 +226,11 @@ struct MongoBsonDocumentReaderTests {
                 for: ["v"], documents: rotated.map { ["v": $0.0] }, representation: .unspecified
             )
             #expect(kinds == [values[start].1])
+
+            let pathKinds = BsonDocumentFlattener.fieldPathKinds(
+                from: rotated.map { ["meta": ["code": $0.0]] }, representation: .unspecified
+            )
+            #expect(pathKinds == ["meta": .document, "meta.code": values[start].1])
         }
     }
 }
