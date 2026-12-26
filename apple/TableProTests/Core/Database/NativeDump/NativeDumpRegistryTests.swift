@@ -379,8 +379,47 @@ struct NativeDumpRegistryTests {
         #expect(backup.arguments == ["-safe", "/tmp/app.sqlite", ".dump"])
 
         let restore = try command(.sqlite, kind: .restore, connection: file)
-        #expect(restore.arguments == ["-safe", "-bail", "/tmp/app.sqlite"])
+        #expect(restore.arguments == ["-cmd", ".dbconfig defensive off", "-safe", "-bail", "/tmp/app.sqlite"])
         #expect(restore.isRestore)
+    }
+
+    // Homebrew's sqlite3 3.54.1 stops here with "table sqlite_master may not be modified" unless defensive mode is off.
+    @Test("A SQLite backup that holds a full-text table restores, and the table can be searched")
+    func sqliteRestoresAFullTextTable() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("sqlite-fts-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("source.sqlite").path
+        let target = directory.appendingPathComponent("target.sqlite").path
+        let dump = directory.appendingPathComponent("dump.sql")
+        try runSQLite([source, "CREATE VIRTUAL TABLE docs USING fts5(body); INSERT INTO docs VALUES('hello world');"])
+
+        let backup = try command(
+            .sqlite, connection: connection(type: .sqlite, host: "", port: 0, database: source, username: "")
+        )
+        try runSQLite(backup.arguments).write(to: dump)
+        let restore = try command(
+            .sqlite, kind: .restore, connection: connection(type: .sqlite, host: "", port: 0, database: target, username: "")
+        )
+        try runSQLite(restore.arguments, input: dump)
+
+        let found = try runSQLite([target, "SELECT body FROM docs WHERE docs MATCH 'hello';"])
+        #expect(String(data: found, encoding: .utf8) == "hello world\n")
+    }
+
+    @discardableResult
+    private func runSQLite(_ arguments: [String], input: URL? = nil) throws -> Data {
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        process.arguments = arguments
+        process.standardInput = try input.map { try FileHandle(forReadingFrom: $0) } ?? FileHandle.nullDevice
+        process.standardOutput = output
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        try #require(process.terminationStatus == 0)
+        return data
     }
 
     @Test("A SQLite restore refuses a dump's shell commands and stops at its first error")
@@ -431,15 +470,15 @@ struct NativeDumpRegistryTests {
         let dashed = try command(
             .sqlite, kind: kind, connection: connection(type: .sqlite, host: "", port: 0, database: "-cmd", username: "")
         )
-        let dashedPath = try #require(dashed.arguments.first { $0 != "-safe" && $0 != "-bail" })
+        let dashedPath = try #require(dashed.arguments.first { $0.hasPrefix("/") })
         #expect(dashedPath == URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("-cmd").path)
-        #expect(dashedPath.hasPrefix("/"))
+        #expect(!dashed.arguments.dropFirst().contains("-cmd"))
         #expect(!dashed.arguments.contains("--"))
 
         let home = try command(
             .sqlite, kind: kind, connection: connection(type: .sqlite, host: "", port: 0, database: "~/x.db", username: "")
         )
-        let homePath = try #require(home.arguments.first { $0 != "-safe" && $0 != "-bail" })
+        let homePath = try #require(home.arguments.first { $0.hasPrefix("/") })
         #expect(homePath == URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("x.db").path)
 
         let dotted = try command(
@@ -754,6 +793,18 @@ struct NativeDumpRegistryTests {
             serverVersion: "12.3.3-MariaDB"
         )
         #expect(!mariaTool.arguments.contains("--skip-column-statistics"))
+    }
+
+    // Without it, restoring into the server the dump came from stops with error 3546 when GTIDs are on.
+    @Test("Only a backup with MySQL's own dump tool leaves the server's GTID history out")
+    func gtidHistoryIsLeftOutByMySQLsTool() throws {
+        let flag = "--set-gtid-purged=OFF"
+        for type in [DatabaseType.mysql, .mariadb] {
+            #expect(try command(type, flavor: .mysql).arguments.contains(flag))
+            #expect(try !command(type, flavor: .mariadb).arguments.contains(flag))
+            #expect(try !command(type, flavor: .unidentified).arguments.contains(flag))
+            #expect(try !command(type, kind: .restore, flavor: .mysql).arguments.contains(flag))
+        }
     }
 
     // `my_getopt` parses past a positional argument, so a database named `--no-data` was read as
