@@ -14,6 +14,7 @@ use tablepro_core::dump::DumpDialect;
 use tablepro_core::edit::{CellExpression, MomentKind};
 use tablepro_core::export::value_to_text;
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart};
+use tablepro_core::plan::ExplainVariant;
 use tablepro_core::server_settings::ServerSettingsDialect;
 use tablepro_core::sql_syntax::{
     ExpressionSyntaxError, HistoryRecording, MAX_EXPRESSION_LEN, MAX_TYPE_LEN, SqlGrammar, TypeSyntaxError,
@@ -23,6 +24,7 @@ use tablepro_core::statement::{BoundParam, ParamType};
 use tablepro_core::value::{Temporal, Value};
 
 use crate::codec::{array_text, high_char};
+use crate::driver::COCKROACH_EXPLAIN_VARIANTS;
 use crate::dump::{CockroachImport, PgDump};
 use crate::server_product::ServerProduct;
 
@@ -228,6 +230,10 @@ impl SqlDialect for PgDialect {
 
     fn settings(&self) -> Option<&dyn ServerSettingsDialect> {
         Some(self)
+    }
+
+    fn explain_variants(&self) -> Option<&'static [ExplainVariant]> {
+        self.is_cockroach().then_some(COCKROACH_EXPLAIN_VARIANTS)
     }
 
     /// A column without a binary decoder is read as the server's text,
@@ -908,5 +914,32 @@ mod tests {
         assert_eq!(ten.insert_overriding_clause(), Some("OVERRIDING SYSTEM VALUE"));
         assert_eq!(dialect().insert_overriding_clause(), Some("OVERRIDING SYSTEM VALUE"));
         assert_eq!(dialect().identity_insert("\"t\"", true), None);
+    }
+
+    #[test]
+    fn cockroach_dialect_supplies_text_explain_variants() {
+        let cockroach = PgDialect::new(&crate::server_product::cockroach_info(
+            "CockroachDB CCL v26.4.3 (aarch64-unknown-linux-gnu)",
+        ));
+        let variants = cockroach
+            .explain_variants()
+            .expect("cockroach overrides explain variants");
+        assert_eq!(variants.len(), 2);
+        assert_eq!(variants[0].id, "explain");
+        assert_eq!(variants[0].sql_prefix, "EXPLAIN");
+        assert_eq!(
+            variants[0].format,
+            tablepro_core::plan::ExplainPlanFormat::COCKROACH_TEXT
+        );
+        assert!(!variants[0].runs_statement());
+        assert_eq!(variants[1].id, "analyze");
+        assert_eq!(variants[1].sql_prefix, "EXPLAIN ANALYZE");
+        assert_eq!(
+            variants[1].format,
+            tablepro_core::plan::ExplainPlanFormat::COCKROACH_TEXT
+        );
+        assert!(variants[1].runs_statement());
+
+        assert!(dialect().explain_variants().is_none());
     }
 }
