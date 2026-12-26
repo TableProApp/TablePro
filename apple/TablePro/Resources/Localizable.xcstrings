@@ -56654,6 +56654,9 @@
         }
       }
     },
+    "A tunnel or proxy can't carry the lookup of a SQL Server instance's port. Enter the instance's port, or remove the backslash and the name if it is 1433." : {
+
+    },
     "A type name is too long." : {
       "localizations" : {
         "fr" : {

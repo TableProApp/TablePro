@@ -46602,6 +46602,9 @@
         }
       }
     },
+    "Port Needed" : {
+
+    },
     "PostgreSQL has no %@ index type." : {
       "localizations" : {
         "ko" : {
