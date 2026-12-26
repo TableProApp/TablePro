@@ -704,12 +704,22 @@ fn connect_error_text_covers_every_variant() {
         ConnectError::UnknownDriver("oracle".to_owned()),
         ConnectError::Cancelled,
         ConnectError::Panicked(TaskPanic::from_payload(Box::new("boom"))),
+        ConnectError::SupabaseDirectHost {
+            host: "db.abcdefghijklmnopqrst.supabase.co".to_owned(),
+            source: Box::new(DriverError::Transport(TransportError::Timeout {
+                phase: TimeoutPhase::Connect,
+            })),
+        },
     ];
 
     let messages: std::collections::HashSet<String> = errors.iter().map(connect_error_message).collect();
 
     assert_eq!(messages.len(), errors.len(), "two connect errors share a message");
     assert!(connect_error_message(&errors[3]).contains("oracle"));
+    let supabase = connect_error_message(&errors[6]);
+    assert!(supabase.contains("db.abcdefghijklmnopqrst.supabase.co"), "{supabase}");
+    assert!(supabase.contains("Session pooler"), "{supabase}");
+    assert!(supabase.contains("paused"), "{supabase}");
 }
 
 #[test]

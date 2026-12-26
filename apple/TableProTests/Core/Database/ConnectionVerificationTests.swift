@@ -342,13 +342,19 @@ extension GlobalStateSuites {
     @Suite("Health monitor scheduling")
     @MainActor
     struct HealthMonitorSchedulingTests {
-        private func makeSession() -> DatabaseConnection {
+        private static let neonHost = "ep-cool-darkness-123456.us-east-2.aws.neon.tech"
+
+        private func makeSession(
+            host: String = "db.example.com",
+            driver: MockDatabaseDriver = MockDatabaseDriver()
+        ) -> DatabaseConnection {
             FakeMSSQLPluginRegistration.registerIfNeeded()
             var connection = TestFixtures.makeConnection(name: "Prod")
             connection.type = DatabaseType(rawValue: FakeMSSQLPlugin.databaseTypeId)
+            connection.host = host
             var session = ConnectionSession(connection: connection)
             session.status = .connected
-            session.driver = MockDatabaseDriver()
+            session.driver = driver
             DatabaseManager.shared.injectSession(session, for: connection.id)
             return connection
         }
@@ -371,6 +377,73 @@ extension GlobalStateSuites {
 
             #expect(DatabaseManager.shared.healthMonitors[connection.id] == nil)
             await DatabaseManager.shared.stopHealthMonitor(for: connection.id)
+        }
+
+        @Test("automatic starts no monitor for a server that suspends when idle, and a chosen interval does")
+        func automaticLeavesASuspendingServerAlone() async {
+            let neon = makeSession(host: Self.neonHost)
+            let other = makeSession()
+            defer {
+                DatabaseManager.shared.removeSession(for: neon.id)
+                DatabaseManager.shared.removeSession(for: other.id)
+            }
+
+            await withHealthCheck(.automatic) {
+                await DatabaseManager.shared.startHealthMonitor(for: neon.id)
+                await DatabaseManager.shared.startHealthMonitor(for: other.id)
+            }
+            #expect(DatabaseManager.shared.healthMonitors[neon.id] == nil)
+            #expect(DatabaseManager.shared.healthMonitors[other.id] != nil)
+
+            await withHealthCheck(.every30Seconds) {
+                await DatabaseManager.shared.startHealthMonitor(for: neon.id)
+            }
+            #expect(DatabaseManager.shared.healthMonitors[neon.id] != nil)
+
+            await DatabaseManager.shared.stopHealthMonitor(for: neon.id)
+            await DatabaseManager.shared.stopHealthMonitor(for: other.id)
+        }
+
+        @Test("waking the Mac asks nothing of a server that suspends until its next use")
+        func wakeLeavesASuspendingServerAlone() async {
+            let neonDriver = MockDatabaseDriver()
+            let otherDriver = MockDatabaseDriver()
+            let neon = makeSession(host: Self.neonHost, driver: neonDriver)
+            let other = makeSession(driver: otherDriver)
+            defer {
+                DatabaseManager.shared.removeSession(for: neon.id)
+                DatabaseManager.shared.removeSession(for: other.id)
+            }
+
+            await withHealthCheck(.automatic) {
+                DatabaseManager.shared.forgetAllVerifications()
+                await DatabaseManager.shared.verifyLiveSessions()
+            }
+            #expect(neonDriver.pingCallCount == 0)
+            #expect(otherDriver.pingCallCount == 1)
+
+            await DatabaseManager.shared.verifyBeforeUse(neon.id)
+            #expect(neonDriver.pingCallCount == 1)
+        }
+
+        @Test("a server that suspended after a minute is checked before the next use")
+        func aSuspendingServerIsAskedAgainAfterAMinute() async {
+            let neonDriver = MockDatabaseDriver()
+            let otherDriver = MockDatabaseDriver()
+            let neon = makeSession(host: Self.neonHost, driver: neonDriver)
+            let other = makeSession(driver: otherDriver)
+            defer {
+                DatabaseManager.shared.removeSession(for: neon.id)
+                DatabaseManager.shared.removeSession(for: other.id)
+            }
+
+            for id in [neon.id, other.id] {
+                DatabaseManager.shared.markSessionVerified(id, at: Date(timeIntervalSinceNow: -61))
+                await DatabaseManager.shared.verifyBeforeUse(id)
+            }
+
+            #expect(neonDriver.pingCallCount == 1)
+            #expect(otherDriver.pingCallCount == 0)
         }
 
         @Test("a polling setting starts a monitor")

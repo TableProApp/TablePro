@@ -1,5 +1,6 @@
 use tablepro_core::{
     Credentials, FileEndpoint, NetworkEndpoint, NetworkOptions, TlsConfig, TransportClass, is_local_socket_host,
+    is_supabase_direct_host,
 };
 use tablepro_ssh::SshConfig;
 
@@ -28,6 +29,17 @@ impl RequestTarget {
         match self {
             Self::File(endpoint) => Self::File(endpoint.for_reopen()),
             network @ Self::Network { .. } => network.clone(),
+        }
+    }
+
+    /// The Supabase direct host this dials from here. One behind SSH is
+    /// dialled from the SSH server, on a network of its own.
+    pub fn supabase_direct_host(&self) -> Option<&str> {
+        match self {
+            Self::Network {
+                endpoint, ssh: None, ..
+            } if is_supabase_direct_host(endpoint.host()) => Some(endpoint.host()),
+            _ => None,
         }
     }
 

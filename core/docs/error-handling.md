@@ -12,7 +12,7 @@ Errors are typed enums, built with `thiserror` wherever they cross a crate bound
 | `drivers/<engine>` | `DriverError` only | The client library's error never leaves the crate. |
 | `tablepro-storage` | `StorageError`, `KeyringError`, `CredentialError` | `KeyringError::Secret` wraps core's `SecretError`. |
 | `tablepro-linux-platform` | `SettingsError` | GSettings. The Secret Service's errors map to core's `SecretError`. |
-| `tablepro-session` | `ConnectError`, `OperationError`, `ClaimError` | `ConnectError::Driver` and `OperationError::Driver` carry the driver's error unchanged. |
+| `tablepro-session` | `ConnectError`, `OperationError`, `ClaimError` | `ConnectError::Driver` and `OperationError::Driver` carry the driver's error unchanged. `ConnectError::SupabaseDirectHost` wraps it when a direct Supabase host could not be looked up or reached. |
 | `tablepro` (the app) | Small enums per module (`StartupError`, `LoggingError`, `AcquireError`, ...) | User-facing text comes from `linux/crates/app/src/ui/error_text/`. |
 
 ## `DriverError`

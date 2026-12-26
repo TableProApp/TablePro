@@ -841,11 +841,11 @@ struct SessionLanesTests {
         let driver = MockDatabaseDriver()
         let lanes = SessionLanes(opener: { _ in driver })
         lanes.markVerified(driver)
-        #expect(lanes.isFresh(driver))
+        #expect(lanes.isFresh(driver, within: ConnectionHealthCheck.freshness))
 
         driver.hasLostConnection = true
 
-        #expect(!lanes.isFresh(driver))
+        #expect(!lanes.isFresh(driver, within: ConnectionHealthCheck.freshness))
     }
 
     @Test("Switching database saves the schema of the database switched to")
