@@ -2,7 +2,7 @@ use tablepro_core::DriverError;
 use tablepro_core::meta::{RowCountEstimate, TableEstimate};
 use tokio_postgres::Client;
 
-use super::{decode_error, text_rows};
+use super::{cockroach, decode_error, text_rows};
 use crate::catalog_release::CatalogRelease;
 
 /// The planner's row count summed over the table and every descendant,
@@ -28,6 +28,9 @@ pub(crate) async fn table_estimate(
     release: CatalogRelease,
     relation: &str,
 ) -> Result<TableEstimate, DriverError> {
+    if release.is_cockroach() {
+        return cockroach::table_estimate(client, relation).await;
+    }
     let field = decode_error("pg_class");
     let rows = text_rows(client, &release.render(ESTIMATE_SQL), &[relation]).await?;
     let Some(row) = rows.first() else {

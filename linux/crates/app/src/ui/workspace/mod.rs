@@ -380,7 +380,7 @@ fn build_tabs(shell: &WorkspaceShell, init: TabsInit<'_>, input: &WorkspaceSende
         structures: structure_trackers.clone(),
         directory: window_tabs,
         events: Rc::new(move |event| events.deliver(WorkspaceInput::Workspace(event))),
-        engine: crate::workspace::EngineProfile::of(&context.drivers, &session.metadata().driver_id),
+        engine: crate::workspace::EngineProfile::of_session(&context.drivers, session),
     });
     let saves = input.clone();
     workspace_handle

@@ -77,6 +77,16 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn cockroachdb_offers_no_session_list() {
+        use tablepro_core::dialect::SqlDialect;
+
+        let cockroach = PgDialect::new(&ServerInfo::new("CockroachDB", "CockroachDB CCL v26.4.3", 26, 4, 3));
+
+        assert!(cockroach.activity().is_none());
+        assert!(SqlDialect::activity(&dialect()).is_some());
+    }
+
     fn dialect() -> PgDialect {
         PgDialect::new(&ServerInfo::new("PostgreSQL", "16.2", 16, 2, 0))
     }

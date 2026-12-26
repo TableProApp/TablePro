@@ -4,10 +4,13 @@
 
 use tablepro_core::ServerInfo;
 
+use crate::server_product::ServerProduct;
+
 /// The release a catalog read is rendered for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct CatalogRelease {
     major: u32,
+    product: ServerProduct,
 }
 
 /// One placeholder: the text from the release that added it on, and
@@ -18,6 +21,29 @@ struct Fragment {
     current: &'static str,
     before: &'static str,
 }
+
+/// One placeholder the two products fill in differently.
+struct ProductFragment {
+    placeholder: &'static str,
+    postgres: &'static str,
+    cockroach: &'static str,
+}
+
+const PRODUCT_FRAGMENTS: &[ProductFragment] = &[
+    ProductFragment {
+        placeholder: "{n.is_system}",
+        postgres: "(n.nspname = 'information_schema' OR pg_catalog.left(n.nspname::text, 3) = 'pg_')",
+        cockroach: "(n.nspname IN ('information_schema', 'crdb_internal') \
+                    OR pg_catalog.left(n.nspname::text, 3) = 'pg_')",
+    },
+    // CockroachDB marks no database as a template and keeps its own
+    // tables in `system`.
+    ProductFragment {
+        placeholder: "{d.is_system}",
+        postgres: "(d.datistemplate OR d.datname = 'postgres')",
+        cockroach: "(d.datname IN ('postgres', 'system'))",
+    },
+];
 
 const FRAGMENTS: &[Fragment] = &[
     // 11 split procedures out of functions; before it an aggregate and a
@@ -90,16 +116,40 @@ const FRAGMENTS: &[Fragment] = &[
 ];
 
 impl CatalogRelease {
+    /// CockroachDB 25.4 says it is PostgreSQL 13 and 26.4 that it is 18.
+    /// Both have the catalog columns of 13, and 25.4 has none added since.
+    pub(crate) const COCKROACH: Self = Self {
+        major: 13,
+        product: ServerProduct::CockroachDb,
+    };
+
     pub(crate) const fn new(major: u32) -> Self {
-        Self { major }
+        Self {
+            major,
+            product: ServerProduct::PostgreSql,
+        }
     }
 
     pub(crate) fn of(server: &ServerInfo) -> Self {
-        Self::new(server.major)
+        match ServerProduct::of(server) {
+            ServerProduct::PostgreSql => Self::new(server.major),
+            ServerProduct::CockroachDb => Self::COCKROACH,
+        }
+    }
+
+    pub(crate) fn is_cockroach(self) -> bool {
+        self.product.is_cockroach()
     }
 
     pub(crate) fn render(self, sql: &str) -> String {
-        FRAGMENTS.iter().fold(sql.to_owned(), |sql, fragment| {
+        let sql = PRODUCT_FRAGMENTS.iter().fold(sql.to_owned(), |sql, fragment| {
+            let text = match self.product {
+                ServerProduct::PostgreSql => fragment.postgres,
+                ServerProduct::CockroachDb => fragment.cockroach,
+            };
+            sql.replace(fragment.placeholder, text)
+        });
+        FRAGMENTS.iter().fold(sql, |sql, fragment| {
             let text = match self.major >= fragment.since {
                 true => fragment.current,
                 false => fragment.before,
@@ -110,7 +160,7 @@ impl CatalogRelease {
 }
 
 #[cfg(test)]
-pub(crate) const SUPPORTED: [CatalogRelease; 9] = [
+pub(crate) const SUPPORTED: [CatalogRelease; 10] = [
     CatalogRelease::new(10),
     CatalogRelease::new(11),
     CatalogRelease::new(12),
@@ -120,6 +170,7 @@ pub(crate) const SUPPORTED: [CatalogRelease; 9] = [
     CatalogRelease::new(16),
     CatalogRelease::new(17),
     CatalogRelease::new(18),
+    CatalogRelease::COCKROACH,
 ];
 
 #[cfg(test)]
@@ -145,16 +196,32 @@ mod tests {
     }
 
     #[test]
+    fn cockroachdb_reads_the_catalog_of_13_whatever_it_says_it_is() {
+        let server = ServerInfo::new("CockroachDB", "CockroachDB CCL v26.4.3 (x86_64)", 26, 4, 3);
+        let release = CatalogRelease::of(&server);
+
+        assert_eq!(release, CatalogRelease::COCKROACH);
+        assert_eq!(release.render("{t.tgparentid}, {a.attcompression}"), "t.tgparentid, ''");
+        assert!(release.render("{n.is_system}").contains("crdb_internal"));
+        assert!(
+            !CatalogRelease::new(18)
+                .render("{n.is_system}")
+                .contains("crdb_internal")
+        );
+        assert!(release.render("{d.is_system}").contains("'system'"));
+        assert!(!CatalogRelease::new(18).render("{d.is_system}").contains("'system'"));
+    }
+
+    #[test]
     fn every_fragment_is_a_distinct_placeholder() {
-        for (index, fragment) in FRAGMENTS.iter().enumerate() {
-            assert!(fragment.placeholder.starts_with('{') && fragment.placeholder.ends_with('}'));
-            assert!(
-                FRAGMENTS[index + 1..]
-                    .iter()
-                    .all(|other| other.placeholder != fragment.placeholder),
-                "{}",
-                fragment.placeholder
-            );
+        let placeholders: Vec<&str> = FRAGMENTS
+            .iter()
+            .map(|fragment| fragment.placeholder)
+            .chain(PRODUCT_FRAGMENTS.iter().map(|fragment| fragment.placeholder))
+            .collect();
+        for (index, placeholder) in placeholders.iter().enumerate() {
+            assert!(placeholder.starts_with('{') && placeholder.ends_with('}'));
+            assert!(!placeholders[index + 1..].contains(placeholder), "{placeholder}");
         }
     }
 }

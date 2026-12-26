@@ -39,6 +39,14 @@ impl FixtureImage {
         name: "postgres",
         tag: "18-alpine",
     };
+    pub const COCKROACH: Self = Self {
+        name: "cockroachdb/cockroach",
+        tag: "latest-v26.4",
+    };
+    pub const COCKROACH_25_4: Self = Self {
+        name: "cockroachdb/cockroach",
+        tag: "latest-v25.4",
+    };
     pub const MYSQL: Self = Self {
         name: "mysql",
         tag: "8.4",

@@ -22,7 +22,8 @@ use tablepro_core::sql_syntax::{
 use tablepro_core::statement::{BoundParam, ParamType};
 use tablepro_core::value::{Temporal, Value};
 
-use crate::dump::PgDump;
+use crate::dump::{CockroachImport, PgDump};
+use crate::server_product::ServerProduct;
 
 /// The type a bit string is cast to. A cast to the column's own `bit`
 /// would silently truncate to one bit, while `varbit` keeps every bit and
@@ -33,17 +34,25 @@ const BIT_CAST: &str = "varbit";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PgDialect {
     server_version_num: u32,
+    product: ServerProduct,
 }
 
 impl PgDialect {
     pub fn new(server: &ServerInfo) -> Self {
         Self {
             server_version_num: server.major * 10_000 + server.minor,
+            product: ServerProduct::of(server),
         }
     }
 
+    /// The server's own version, which on CockroachDB is no PostgreSQL
+    /// release: ask `is_cockroach` before comparing it.
     pub fn server_version_num(&self) -> u32 {
         self.server_version_num
+    }
+
+    pub(crate) fn is_cockroach(&self) -> bool {
+        self.product.is_cockroach()
     }
 }
 
@@ -188,12 +197,17 @@ impl SqlDialect for PgDialect {
         Some(self)
     }
 
+    /// CockroachDB leaves `pg_stat_activity` empty and has no
+    /// `pg_cancel_backend`.
     fn activity(&self) -> Option<&dyn ActivityDialect> {
-        Some(self)
+        (!self.is_cockroach()).then_some(self as &dyn ActivityDialect)
     }
 
     fn dump(&self) -> Option<&dyn DumpDialect> {
-        Some(&PgDump)
+        match self.product {
+            ServerProduct::PostgreSql => Some(&PgDump),
+            ServerProduct::CockroachDb => Some(&CockroachImport),
+        }
     }
 
     fn settings(&self) -> Option<&dyn ServerSettingsDialect> {

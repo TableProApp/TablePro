@@ -159,7 +159,7 @@ Each engine is a core crate on a client library that meets [adding-drivers.md, T
 Microsoft's mssql-tds is checked again each release as a SQL Server client. Today its TLS on Linux goes through OpenSSL and it takes no outside pull requests, so tiberius stays.
 
 - **E-01** MariaDB as its own entry · Windows
-- **E-02** Test and list Redshift, CockroachDB, YugabyteDB, TiDB, OceanBase, Databend and Valkey
+- **E-02** Test and list Redshift, YugabyteDB, TiDB, OceanBase, Databend and Valkey
 - **E-03** MongoDB sharded clusters and Amazon Keyspaces tested · core
 - **E-04** Oracle · STD · blocked: the oracle crate has one maintainer, no release since 2025-01-02, and needs the proprietary Oracle client; checked again each release
 - **E-05** Snowflake, over the SQL REST API · STD

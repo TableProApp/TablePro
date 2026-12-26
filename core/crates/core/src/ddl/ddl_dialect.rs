@@ -7,6 +7,7 @@ use super::{
 };
 use crate::dialect::SqlDialect;
 use crate::meta::{IndexInfo, TableRef};
+use crate::write_ledger::WriteAtomicity;
 
 /// How one engine plans structure changes.
 ///
@@ -20,6 +21,13 @@ use crate::meta::{IndexInfo, TableRef};
 /// refuse, with the same reasons the structure tab shows.
 pub trait DdlDialect: Send + Sync + std::fmt::Debug {
     fn capabilities(&self) -> &DdlCapabilities;
+
+    /// Whether a failed structure change on this server is undone. It is
+    /// what the driver declares, unless a product behind the same driver
+    /// differs: CockroachDB does behind PostgreSQL's.
+    fn ddl_writes(&self, driver: WriteAtomicity) -> WriteAtomicity {
+        driver
+    }
 
     /// The dialect that quotes, binds and parses for this engine.
     fn sql_dialect(&self) -> &dyn SqlDialect;
@@ -197,15 +205,7 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
     /// server's own text where the engine keeps one, otherwise written
     /// from the definition.
     fn create_table_script(&self, definition: &TableDefinition) -> Result<DdlPlan, BuildDdlError> {
-        let mut draft = TableDraft::from_definition(definition);
-        // Keys alone lose an index's method, operator classes and storage.
-        let (stated, written): (Vec<IndexInfo>, Vec<IndexInfo>) =
-            draft.indexes.into_iter().partition(|index| index.definition.is_some());
-        draft.indexes = written;
-        let mut plan = self.plan_create_table(&draft)?;
-        let stated = DdlPlan::from_sql(stated.into_iter().filter_map(|index| index.definition));
-        plan.statements.extend(stated.statements);
-        Ok(plan)
+        written_table_script(self, definition)
     }
 
     /// The maintenance operations the engine offers, in the order the
@@ -226,4 +226,21 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
     ) -> Result<DdlPlan, BuildDdlError> {
         Err(BuildDdlError::Unsupported(operation))
     }
+}
+
+/// A table's CREATE TABLE and index statements, written from its
+/// definition.
+pub fn written_table_script<D: DdlDialect + ?Sized>(
+    dialect: &D,
+    definition: &TableDefinition,
+) -> Result<DdlPlan, BuildDdlError> {
+    let mut draft = TableDraft::from_definition(definition);
+    // Keys alone lose an index's method, operator classes and storage.
+    let (stated, written): (Vec<IndexInfo>, Vec<IndexInfo>) =
+        draft.indexes.into_iter().partition(|index| index.definition.is_some());
+    draft.indexes = written;
+    let mut plan = dialect.plan_create_table(&draft)?;
+    let stated = DdlPlan::from_sql(stated.into_iter().filter_map(|index| index.definition));
+    plan.statements.extend(stated.statements);
+    Ok(plan)
 }
