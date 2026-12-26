@@ -194,7 +194,8 @@ enum ForeignAppImporterRegistry {
         DBeaverImporter(),
         DataGripImporter(),
         BeekeeperStudioImporter(),
-        NavicatImporter()
+        NavicatImporter(),
+        MySQLWorkbenchImporter()
     ]
 }
 

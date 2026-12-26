@@ -58,6 +58,8 @@ impl ForeignApp {
             (_, PasswordSource::AppFiles) => PasswordOffer::DecryptedWhileReading,
             (Self::DataGrip, _) => PasswordOffer::PasswordFile,
             (Self::Dbx, _) if host.credential_manager().is_some() => PasswordOffer::KeyInCredentialManager,
+            // Workbench 8.0 seals its password file to the Windows user, and keeps a system store elsewhere.
+            (Self::MySqlWorkbench, _) if host.data_protection().is_some() => PasswordOffer::DecryptedWhileReading,
             _ => PasswordOffer::SystemStore,
         }
     }

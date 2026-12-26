@@ -62,7 +62,8 @@ pub struct ForeignSsl {
     pub client_key_path: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Weakest first, so two modes compare by how much they check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ForeignSslMode {
     Disabled,
     Preferred,

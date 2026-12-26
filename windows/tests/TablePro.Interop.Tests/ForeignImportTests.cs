@@ -89,6 +89,29 @@ public sealed class ForeignImportTests : IDisposable
     }
 
     [Fact]
+    public async Task AMySqlWorkbenchConnectionLandsAndASignInWithNoDriverStaysUnchecked()
+    {
+        WriteMySqlWorkbench();
+
+        var sources = await _core.GetForeignSourcesAsync(_dirs);
+        using var review = await _core.ReadForeignAsync(
+            ForeignApp.MySqlWorkbench,
+            _dirs,
+            null,
+            new ForeignImportRequest(false, false),
+            TestContext.Current.CancellationToken);
+        var selected = review.Choices().Connections.Select(choice => choice.Selected);
+        await review.ApplyAsync();
+
+        var workbench = sources.Single(source => source.App == ForeignApp.MySqlWorkbench);
+        Assert.Equal(("MySQL Workbench", 2L), (workbench.Name, workbench.Connections));
+        Assert.Equal([true, false], selected);
+        Assert.Contains(new ForeignRowNote.UnsupportedEngine("MySQL LDAP"), review.Connections[1].Notes);
+        var saved = Assert.Single((await _core.Library.GetSnapshotAsync()).Connections);
+        Assert.Equal(("Orders", "db.example.com", "mysql"), (saved.Name, saved.Host, saved.DriverId));
+    }
+
+    [Fact]
     public async Task ASecondReadMatchesTheSavedConnectionAndAnUncheckedRowWritesNothing()
     {
         WriteDBeaver();
@@ -199,6 +222,32 @@ public sealed class ForeignImportTests : IDisposable
             Path.Combine(metadata, "project-metadata.json"),
             """{"resources":{"Scripts/Report.sql":{"default-datasource":"windows"}}}""");
         File.WriteAllText(Path.Combine(project, "Scripts", "Report.sql"), "select 42;");
+    }
+
+    private void WriteMySqlWorkbench()
+    {
+        var folder = OperatingSystem.IsLinux()
+            ? Path.Combine(_directory, ".mysql", "workbench")
+            : Path.Combine(_dirs.Config, "MySQL", "Workbench");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "connections.xml"), """
+            <?xml version="1.0"?>
+            <data grt_format="2.0">
+              <value type="list" content-type="object" content-struct-name="db.mgmt.Connection">
+                <value type="object" struct-name="db.mgmt.Connection" id="one">
+                  <link type="object" key="driver">com.mysql.rdbms.mysql.driver.native</link>
+                  <value type="dict" key="parameterValues">
+                    <value type="string" key="hostName">db.example.com</value>
+                  </value>
+                  <value type="string" key="name">Shop/Orders</value>
+                </value>
+                <value type="object" struct-name="db.mgmt.Connection" id="two">
+                  <link type="object" key="driver">com.mysql.rdbms.mysql.driver.ldap_user_password</link>
+                  <value type="string" key="name">Directory</value>
+                </value>
+              </value>
+            </data>
+            """);
     }
 
     private static byte[] Encrypt(string json)

@@ -12,6 +12,7 @@ public sealed class ForeignImportFormTests
     [InlineData(ForeignApp.Dbx, true, ForeignPasswordNote.KeyInCredentialManager, true)]
     [InlineData(ForeignApp.TablePlus, false, ForeignPasswordNote.SystemStore, false)]
     [InlineData(ForeignApp.Navicat, true, ForeignPasswordNote.DecryptedWhileReading, false)]
+    [InlineData(ForeignApp.MySqlWorkbench, true, ForeignPasswordNote.DecryptedWhileReading, false)]
     public async Task TheOptionsFollowWhereTheChosenAppKeepsItsPasswordsAndQueries(
         ForeignApp app, bool passwords, ForeignPasswordNote note, bool queries)
     {
@@ -514,6 +515,7 @@ public sealed class ForeignImportFormTests
             false,
             false),
         Source(ForeignApp.Dbx, true, ForeignPasswordSource.Keychain, ForeignSavedQuerySupport.Scripts),
+        Source(ForeignApp.MySqlWorkbench, true, ForeignPasswordSource.Keychain, ForeignSavedQuerySupport.GlobalFolder),
     ];
 
     private static ForeignSource Source(
@@ -536,6 +538,7 @@ public sealed class ForeignImportFormTests
                 _ when passwords == ForeignPasswordSource.AppFiles => ForeignPasswordOffer.DecryptedWhileReading,
                 ForeignApp.DataGrip => ForeignPasswordOffer.PasswordFile,
                 ForeignApp.Dbx => ForeignPasswordOffer.KeyInCredentialManager,
+                ForeignApp.MySqlWorkbench => ForeignPasswordOffer.DecryptedWhileReading,
                 _ => ForeignPasswordOffer.SystemStore,
             },
             queries is ForeignSavedQuerySupport.Scripts or ForeignSavedQuerySupport.Consoles,

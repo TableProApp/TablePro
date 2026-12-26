@@ -1,0 +1,126 @@
+<?xml version="1.0"?>
+<data grt_format="2.0">
+  <value _ptr_="0x600000c1a040" type="list" content-type="object" content-struct-name="db.mgmt.Connection">
+    <value type="object" struct-name="db.mgmt.Connection" id="00000000-0000-4000-8000-000000000001" struct-checksum="0x96ba47d8">
+      <link type="object" struct-name="db.mgmt.Driver" key="driver">com.mysql.rdbms.mysql.driver.native</link>
+      <value type="string" key="hostIdentifier">Mysql@db.example.com:3307</value>
+      <value type="int" key="isDefault">1</value>
+      <value _ptr_="0x600000c1a0a0" type="dict" key="modules"/>
+      <value _ptr_="0x600000c1a100" type="dict" key="parameterValues">
+        <value type="string" key="SQL_MODE"></value>
+        <value type="string" key="hostName">db.example.com</value>
+        <value type="int" key="lastConnected">1790000000</value>
+        <value type="string" key="password"></value>
+        <value type="int" key="port">3307</value>
+        <value type="string" key="schema">orders</value>
+        <value type="string" key="serverVersion">8.4.2</value>
+        <value type="string" key="sslCA">/certs/ca.pem</value>
+        <value type="string" key="sslCert">/certs/client.pem</value>
+        <value type="string" key="sslKey">/certs/client.key</value>
+        <value type="string" key="sslCipher"></value>
+        <value type="int" key="useSSL">4</value>
+        <value type="string" key="userName">app</value>
+      </value>
+      <value type="string" key="name">Shop/Orders</value>
+    </value>
+    <value type="object" struct-name="db.mgmt.Connection" id="00000000-0000-4000-8000-000000000002" struct-checksum="0x96ba47d8">
+      <link type="object" struct-name="GrtObject" key="owner">00000000-0000-4000-8000-0000000000ff</link>
+      <link type="object" struct-name="db.mgmt.Driver" key="driver">com.mysql.rdbms.mysql.driver.native</link>
+      <value type="string" key="hostIdentifier">Mysql@maria.example.com:3306</value>
+      <value type="int" key="isDefault">1</value>
+      <value _ptr_="0x600000c1a0a0" type="dict" key="modules"/>
+      <value _ptr_="0x600000c1a100" type="dict" key="parameterValues">
+        <value type="string" key="hostName">maria.example.com</value>
+        <value type="string" key="port">3306</value>
+        <value type="string" key="serverVersion">10.11.8-MariaDB-0+deb12u1</value>
+        <value type="string" key="useSSL">1</value>
+        <value type="string" key="userName">stock</value>
+      </value>
+      <value type="string" key="name">Warehouse</value>
+    </value>
+    <value type="object" struct-name="db.mgmt.Connection" id="00000000-0000-4000-8000-000000000003" struct-checksum="0x96ba47d8">
+      <link type="object" struct-name="db.mgmt.Driver" key="driver">com.mysql.rdbms.mysql.driver.native_socket</link>
+      <value type="string" key="hostIdentifier">Mysql@local:/run/mysqld/mysqld.sock</value>
+      <value type="int" key="isDefault">1</value>
+      <value _ptr_="0x600000c1a0a0" type="dict" key="modules"/>
+      <value _ptr_="0x600000c1a100" type="dict" key="parameterValues">
+        <value type="string" key="hostName"></value>
+        <value type="string" key="socket">/run/mysqld/mysqld.sock</value>
+        <value type="int" key="useSSL">0</value>
+        <value type="string" key="userName">root</value>
+      </value>
+      <value type="string" key="name">Local socket</value>
+    </value>
+    <value type="object" struct-name="db.mgmt.Connection" id="00000000-0000-4000-8000-000000000004" struct-checksum="0x96ba47d8">
+      <link type="object" struct-name="db.mgmt.Driver" key="driver">com.mysql.rdbms.mysql.driver.native_sshtun</link>
+      <value type="string" key="hostIdentifier">Mysql@10.0.0.5:3306@bastion.example.com:2222</value>
+      <value type="int" key="isDefault">1</value>
+      <value _ptr_="0x600000c1a0a0" type="dict" key="modules"/>
+      <value _ptr_="0x600000c1a100" type="dict" key="parameterValues">
+        <value type="string" key="hostName">10.0.0.5</value>
+        <value type="int" key="port">3306</value>
+        <value type="string" key="sshHost">bastion.example.com:2222</value>
+        <value type="string" key="sshKeyFile">~/.ssh/id_ed25519</value>
+        <value type="string" key="sshPassword"></value>
+        <value type="string" key="sshUserName">jump</value>
+        <value type="int" key="useSSL">2</value>
+        <value type="string" key="userName">app</value>
+      </value>
+      <value type="string" key="name">Shop/Tunnel by key</value>
+    </value>
+    <value type="object" struct-name="db.mgmt.Connection" id="00000000-0000-4000-8000-000000000005" struct-checksum="0x96ba47d8">
+      <link type="object" struct-name="db.mgmt.Driver" key="driver">com.mysql.rdbms.mysql.driver.native_sshtun</link>
+      <value type="string" key="hostIdentifier">Mysql@10.0.0.6:3306@edge.example.com</value>
+      <value type="int" key="isDefault">1</value>
+      <value _ptr_="0x600000c1a0a0" type="dict" key="modules"/>
+      <value _ptr_="0x600000c1a100" type="dict" key="parameterValues">
+        <value type="string" key="hostName">10.0.0.6</value>
+        <value type="int" key="port">3306</value>
+        <value type="string" key="sshHost">edge.example.com</value>
+        <value type="string" key="sshKeyFile"></value>
+        <value type="string" key="sshUserName">ops</value>
+        <value type="string" key="userName">app</value>
+      </value>
+      <value type="string" key="name">Tunnel by password</value>
+    </value>
+    <value type="object" struct-name="db.mgmt.Connection" id="00000000-0000-4000-8000-000000000006" struct-checksum="0x96ba47d8">
+      <link type="object" struct-name="db.mgmt.Driver" key="driver">com.mysql.rdbms.mysql.driver.ldap_user_password</link>
+      <value type="string" key="hostIdentifier">Mysql@ldap.example.com:3306</value>
+      <value type="int" key="isDefault">1</value>
+      <value _ptr_="0x600000c1a0a0" type="dict" key="modules"/>
+      <value _ptr_="0x600000c1a100" type="dict" key="parameterValues">
+        <value type="string" key="hostName">ldap.example.com</value>
+        <value type="int" key="port">3306</value>
+        <value type="string" key="userName">alice</value>
+      </value>
+      <value type="string" key="name">Directory sign-in</value>
+    </value>
+    <value type="object" struct-name="db.mgmt.Connection" id="00000000-0000-4000-8000-000000000007" struct-checksum="0x96ba47d8">
+      <link type="object" struct-name="db.mgmt.Driver" key="driver">com.mysql.rdbms.mysql.driver.ldap_kerberos</link>
+      <value type="string" key="hostIdentifier">Mysql@krb.example.com:3306</value>
+      <value type="int" key="isDefault">1</value>
+      <value _ptr_="0x600000c1a0a0" type="dict" key="modules"/>
+      <value _ptr_="0x600000c1a100" type="dict" key="parameterValues">
+        <value type="string" key="hostName">krb.example.com</value>
+        <value type="int" key="port">3306</value>
+        <value type="string" key="krb5">/etc/krb5.conf</value>
+        <value type="string" key="mysqlplugindir">/tmp/plugins</value>
+        <value type="string" key="userName">bob</value>
+      </value>
+      <value type="string" key="name">Kerberos sign-in</value>
+    </value>
+    <value type="object" struct-name="db.mgmt.Connection" id="00000000-0000-4000-8000-000000000008" struct-checksum="0x96ba47d8">
+      <link type="object" struct-name="db.mgmt.Driver" key="driver">com.mysql.rdbms.mysql.driver.native</link>
+      <value type="string" key="hostIdentifier"></value>
+      <value type="int" key="isDefault">1</value>
+      <value _ptr_="0x600000c1a0a0" type="dict" key="modules"/>
+      <value _ptr_="0x600000c1a100" type="dict" key="parameterValues">
+        <value type="string" key="hostName">new.example.com</value>
+        <value type="int" key="port">3306</value>
+        <value type="int" key="useSSL">9</value>
+        <value type="string" key="userName">app</value>
+      </value>
+      <value type="string" key="name">Newer TLS mode</value>
+    </value>
+  </value>
+</data>

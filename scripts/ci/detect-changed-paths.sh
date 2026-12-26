@@ -43,9 +43,9 @@ case "$SUITE" in
             'core/' 'Cargo\.(toml|lock)$' 'rust-toolchain\.toml$' 'apple/scripts/build-core\.sh$'
             '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch|build-prefix)\.sh$')
         # No driver, test or doc of the core is in the app's library. The app's tests run the script corpus, the
-        # model merge cases and the source list cases the core's tests run.
+        # model merge cases, the source list cases and the MySQL Workbench files the core's tests run.
         SKIP="core/crates/drivers/|core/crates/[^/]+/tests/|core/.*\\.md\$|$CORE_TEST_ONLY"
-        KEEP='core/crates/core/tests/fixtures/sql_script_corpus\.json$|core/crates/ai/tests/model-merge-cases\.json$|core/crates/foreign-import/tests/fixtures/source_list\.json$'
+        KEEP='core/crates/core/tests/fixtures/sql_script_corpus\.json$|core/crates/ai/tests/model-merge-cases\.json$|core/crates/foreign-import/tests/fixtures/(source_list\.json|mysql_workbench/[^/]+)$'
         # A pull request that changes the core alone still builds the app and runs its Unit plan. The UI plan waits for
         # the push to main.
         if [ "$SUITE" = macos-ui ]; then

@@ -39,7 +39,7 @@ public sealed class KeymapTests
         var presets = TableProCore.KeymapPresets(KeymapPlatform.Windows);
 
         Assert.Equal(
-            ["tableplus", "dbeaver", "datagrip", "beekeeperstudio", "navicat", "dbx"],
+            ["tableplus", "dbeaver", "datagrip", "beekeeperstudio", "navicat", "dbx", "mysqlworkbench"],
             presets.Select(preset => preset.Id));
         Assert.Equal(new KeymapPresetInfo("tableplus", "TablePlus"), presets[0]);
     }

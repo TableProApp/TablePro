@@ -31,6 +31,7 @@ pub enum ForeignAppTag {
     BeekeeperStudio,
     Navicat,
     Dbx,
+    MySqlWorkbench,
 }
 
 impl From<ForeignApp> for ForeignAppTag {
@@ -43,6 +44,7 @@ impl From<ForeignApp> for ForeignAppTag {
             ForeignApp::BeekeeperStudio => Self::BeekeeperStudio,
             ForeignApp::Navicat => Self::Navicat,
             ForeignApp::Dbx => Self::Dbx,
+            ForeignApp::MySqlWorkbench => Self::MySqlWorkbench,
         }
     }
 }
@@ -57,6 +59,7 @@ impl From<ForeignAppTag> for ForeignApp {
             ForeignAppTag::BeekeeperStudio => Self::BeekeeperStudio,
             ForeignAppTag::Navicat => Self::Navicat,
             ForeignAppTag::Dbx => Self::Dbx,
+            ForeignAppTag::MySqlWorkbench => Self::MySqlWorkbench,
         }
     }
 }

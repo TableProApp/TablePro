@@ -12,6 +12,7 @@ internal static partial class Mapping
         Native.ForeignAppTag.DataGrip => Interop.ForeignApp.DataGrip,
         Native.ForeignAppTag.BeekeeperStudio => Interop.ForeignApp.BeekeeperStudio,
         Native.ForeignAppTag.Navicat => Interop.ForeignApp.Navicat,
+        Native.ForeignAppTag.MySqlWorkbench => Interop.ForeignApp.MySqlWorkbench,
         _ => Interop.ForeignApp.Dbx,
     };
 
@@ -23,6 +24,7 @@ internal static partial class Mapping
         Interop.ForeignApp.DataGrip => Native.ForeignAppTag.DataGrip,
         Interop.ForeignApp.BeekeeperStudio => Native.ForeignAppTag.BeekeeperStudio,
         Interop.ForeignApp.Navicat => Native.ForeignAppTag.Navicat,
+        Interop.ForeignApp.MySqlWorkbench => Native.ForeignAppTag.MySqlWorkbench,
         _ => Native.ForeignAppTag.Dbx,
     };
 

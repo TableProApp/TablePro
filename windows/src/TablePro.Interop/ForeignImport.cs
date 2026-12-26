@@ -11,6 +11,7 @@ public enum ForeignApp
     BeekeeperStudio,
     Navicat,
     Dbx,
+    MySqlWorkbench,
 }
 
 // Where other apps keep their files: the profile folder, %APPDATA% and %LOCALAPPDATA%.
