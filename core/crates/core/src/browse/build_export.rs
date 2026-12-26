@@ -47,7 +47,11 @@ fn export_with(
     let order = match (dialect.table_paging(), user.is_empty() && sorts_the_table) {
         (TablePaging::ServerState, _) if !user.is_empty() => return Err(BrowseSqlError::SortUnsupported),
         (TablePaging::ServerState, _) | (TablePaging::InStatement, true) => Vec::new(),
-        (TablePaging::InStatement, false) => with_tiebreak(user, &identity_order(dialect, request.table, &components)?),
+        (TablePaging::InStatement, false) => with_tiebreak(
+            user,
+            &identity_order(dialect, request.table, &components)?,
+            request.sort,
+        ),
     };
 
     let mut conditions = Vec::new();

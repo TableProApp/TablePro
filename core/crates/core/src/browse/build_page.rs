@@ -51,7 +51,11 @@ pub fn build_page(dialect: &dyn SqlDialect, request: &PageRequest<'_>) -> Result
     let walk = match mode {
         PagingMode::Keyset => keyset_walk(&mut builder, dialect, request, &components, &identity_sql)?,
         PagingMode::CtidWindow => ctid_walk(&mut builder, dialect, request.position)?,
-        PagingMode::Offset => offset_walk(request.position, request.identity, with_tiebreak(user, &identity_sql))?,
+        PagingMode::Offset => offset_walk(
+            request.position,
+            request.identity,
+            with_tiebreak(user, &identity_sql, request.sort),
+        )?,
         PagingMode::ServerPaging => server_walk(request)?,
     };
     conditions.extend(walk.condition);

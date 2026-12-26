@@ -74,15 +74,17 @@ pub(super) fn identity_order(
 /// The user's order with the identity appended as a tiebreak, so equal
 /// sort values still come back in one order every time. An expression
 /// the user already sorts by is not repeated: SQL Server refuses a
-/// column named twice in ORDER BY.
-pub(super) fn with_tiebreak(user: Vec<String>, identity: &[String]) -> Vec<String> {
+/// column named twice in ORDER BY. Follow the last sort direction so
+/// an index that carries the key can also be read backwards.
+pub(super) fn with_tiebreak(user: Vec<String>, identity: &[String], sort: &[SortKey]) -> Vec<String> {
+    let ascending = sort.last().is_none_or(|key| key.ascending);
     let mut terms = user;
     for expression in identity {
         let already = terms
             .iter()
             .any(|term| term.rsplit_once(' ').is_some_and(|(sorted, _)| sorted == expression));
         if !already {
-            terms.push(format!("{expression} {}", direction(true)));
+            terms.push(format!("{expression} {}", direction(ascending)));
         }
     }
     terms
