@@ -12,7 +12,7 @@ use tokio_postgres::Client;
 
 use crate::cancel::{PgStop, acknowledges_stop};
 use crate::codec::{RawCell, typed};
-use crate::errors::map_error;
+use crate::errors::{QUERY_CANCELED, map_error};
 use crate::pg_call::PgCall;
 use crate::server_product::ServerProduct;
 use crate::workspace_call::{Access, Preamble};
@@ -53,6 +53,7 @@ pub(crate) struct WritePlan {
     pub(crate) settings: WorkspaceSettings,
     pub(crate) ledger: Arc<WriteLedger>,
     pub(crate) atomicity: WriteAtomicity,
+    pub(crate) product: ServerProduct,
     pub(crate) commit_record: CommitRecord,
 }
 
@@ -188,7 +189,8 @@ fn outcome_unknown_code(code: &str) -> bool {
 /// sent together in one simple query form one, so each goes out alone
 /// and lands on its own. No bound is set: SET LOCAL needs a transaction,
 /// and a session setting would stay on a server connection a pooler
-/// hands to other clients. The call's deadline and cancel still stop it.
+/// hands to other clients. The call's deadline and cancel still stop it,
+/// and so does a statement_timeout the login's role or database sets.
 async fn statement_by_statement(
     call: &PgCall,
     plan: &WritePlan,
@@ -212,8 +214,16 @@ async fn statement_by_statement(
     Ok(WriteReport::new(report))
 }
 
-/// A statement the server answered with an error did not apply. One
-/// whose answer was lost may have, so its outcome is left unknown.
+/// Whether the statement may still take effect after this answer. A
+/// schema change on CockroachDB is a job, which goes on in the background
+/// when the statement that waits for it is cancelled.
+fn may_still_apply(code: &str, product: ServerProduct) -> bool {
+    outcome_unknown_code(code) || (product.is_cockroach() && code == QUERY_CANCELED)
+}
+
+/// A statement the server answered with an error did not apply, unless
+/// the error leaves that open. One whose answer was lost may have, so its
+/// outcome is left unknown.
 fn statement_failed(
     call: &PgCall,
     plan: &WritePlan,
@@ -222,7 +232,9 @@ fn statement_failed(
     request: &StopRequest,
     stop: &PgStop,
 ) -> DriverError {
-    let known = error.as_db_error().is_some() && !leaves_outcome_unknown(error);
+    let known = error
+        .as_db_error()
+        .is_some_and(|refusal| !may_still_apply(refusal.code().code(), plan.product));
     let error = map_error(error);
     if !known {
         call.taint();
@@ -356,6 +368,16 @@ mod tests {
         assert!(outcome_unknown_code("XXA00"));
         for known in ["40001", "23505", "57000"] {
             assert!(!outcome_unknown_code(known), "{known}");
+        }
+    }
+
+    #[test]
+    fn a_cancelled_schema_change_goes_on_only_on_cockroachdb() {
+        assert!(may_still_apply(QUERY_CANCELED, ServerProduct::CockroachDb));
+        assert!(!may_still_apply(QUERY_CANCELED, ServerProduct::PostgreSql));
+        for product in [ServerProduct::CockroachDb, ServerProduct::PostgreSql] {
+            assert!(may_still_apply("40003", product));
+            assert!(!may_still_apply("23505", product));
         }
     }
 

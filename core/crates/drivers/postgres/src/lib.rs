@@ -25,6 +25,7 @@ mod metadata;
 mod pg_call;
 mod physical;
 mod pool;
+mod read_only;
 mod server_product;
 mod settings;
 mod standalone;

@@ -1,11 +1,12 @@
+use std::path::Path;
 use std::time::Duration;
 
-use testcontainers::core::IntoContainerPort;
+use testcontainers::core::{IntoContainerPort, Mount};
 use testcontainers::{ContainerAsync, ContainerRequest, GenericImage, ImageExt};
 use tokio::time::Instant;
 
 use crate::container_start::start_container;
-use crate::{CockroachVersion, ExecOutput, FixtureCredentials, FixtureError, ServerVersion};
+use crate::{CockroachVersion, ExecOutput, FixtureCredentials, FixtureError, ServerVersion, TestNetwork};
 
 const PORT: u16 = 26257;
 const DATABASE: &str = "defaultdb";
@@ -26,23 +27,54 @@ pub struct CockroachFixture {
 }
 
 impl CockroachFixture {
+    pub const PORT: u16 = PORT;
+    pub const NETWORK_ROLE: &'static str = "cockroach";
+    const SOCKET_DIR: &'static str = "/socket";
+
     pub async fn start() -> Result<Self, FixtureError> {
+        Self::launch(None, None).await
+    }
+
+    pub async fn start_in(network: &TestNetwork) -> Result<Self, FixtureError> {
+        Self::launch(Some(network), None).await
+    }
+
+    /// A server whose socket folder is `dir` on this machine, for a client
+    /// that connects through the socket.
+    pub async fn start_with_socket_dir(dir: &Path) -> Result<Self, FixtureError> {
+        Self::launch(None, Some(dir)).await
+    }
+
+    async fn launch(network: Option<&TestNetwork>, socket_dir: Option<&Path>) -> Result<Self, FixtureError> {
         let version = CockroachVersion::selected()?;
         // The image's own start script makes a database once the node is up
         // and stops the container when the node made it first.
         let container = start_container(|| -> ContainerRequest<GenericImage> {
-            version
+            let mut command = vec![
+                "start-single-node".to_owned(),
+                "--insecure".to_owned(),
+                "--store=type=mem,size=640MiB".to_owned(),
+                "--cache=64MiB".to_owned(),
+                "--max-sql-memory=128MiB".to_owned(),
+            ];
+            if socket_dir.is_some() {
+                command.push(format!("--socket-dir={}", Self::SOCKET_DIR));
+            }
+            let mut request = version
                 .image()
                 .generic()
                 .with_exposed_port(PORT.tcp())
                 .with_entrypoint("/cockroach/cockroach")
-                .with_cmd([
-                    "start-single-node",
-                    "--insecure",
-                    "--store=type=mem,size=640MiB",
-                    "--cache=64MiB",
-                    "--max-sql-memory=128MiB",
-                ])
+                .with_cmd(command);
+            if let Some(network) = network {
+                request = request
+                    .with_network(network.name())
+                    .with_container_name(network.container_name(Self::NETWORK_ROLE));
+            }
+            if let Some(dir) = socket_dir {
+                request = request.with_mount(Mount::bind_mount(dir.display().to_string(), Self::SOCKET_DIR));
+            }
+            request
         })
         .await?;
         let host = container.get_host().await?.to_string();
@@ -54,6 +86,14 @@ impl CockroachFixture {
             port,
         };
         fixture.wait_ready().await?;
+        if socket_dir.is_some() {
+            // The server runs as root and lets only its own group in.
+            let socket = format!("{}/.s.PGSQL.{PORT}", Self::SOCKET_DIR);
+            let opened = ExecOutput::run(&fixture.container, &["chmod", "777", &socket]).await?;
+            if !opened.succeeded() {
+                return Err(fixture.not_ready("the socket did not open to every user").await);
+            }
+        }
         Ok(fixture)
     }
 

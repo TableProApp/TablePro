@@ -5,83 +5,51 @@
 //! request does not reach a cursor's query while its DECLARE waits for
 //! the first row.
 
-use std::future::poll_fn;
-use std::task::Poll;
-
-use tablepro_core::{DriverError, LossPhase};
-use tokio_postgres::{Client, SimpleQueryMessage};
+use tokio::sync::watch;
 
 use super::statement_class::StatementClass;
 use super::transaction_tracker::KnownState;
-use crate::errors::map_error;
-use crate::physical::PgRawConnection;
 
 /// Answers inside an aborted transaction too.
 pub(super) const TRANSACTION_STATUS: &str = "SHOW TRANSACTION STATUS";
 
-/// Makes a schema change fail inside a read-only transaction, as it does
-/// on PostgreSQL. Without it the change commits that transaction and runs
-/// in one of its own. A release before the setting needs nothing.
-const KEEP_TRANSACTION_SQL: &str = "\
-SELECT pg_catalog.set_config('autocommit_before_ddl', 'off', false)
-FROM pg_catalog.pg_settings WHERE name = 'autocommit_before_ddl'";
+/// Sent with the statement that opens a cursor's transaction. Behind a
+/// pooler the server connection, and so the session, is known only for as
+/// long as the transaction lasts.
+pub(super) const SESSION_ID: &str = "SHOW session_id";
 
-const SESSION_SQL: &str = "SELECT session_id FROM [SHOW session_id]";
+/// The session a cursor is declared in, named once the server has opened
+/// the cursor's transaction.
+#[derive(Debug, Clone)]
+pub(crate) struct CursorSession(watch::Receiver<Option<String>>);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CockroachSession {
-    id: String,
+impl CursorSession {
+    pub(super) fn unnamed() -> (watch::Sender<Option<String>>, Self) {
+        let (name, named) = watch::channel(None);
+        (name, Self(named))
+    }
+
+    /// The statement that stops the query behind the cursor, or `None`
+    /// when the transaction never opened.
+    pub(super) async fn cancel_sql(mut self) -> Option<String> {
+        let id = self.0.wait_for(Option::is_some).await.ok()?.clone()?;
+        Some(cancel_sql(&id))
+    }
 }
 
-impl CockroachSession {
-    /// Asked on a connection nothing drives yet.
-    pub(crate) async fn read(
-        client: &Client,
-        connection: &mut PgRawConnection,
-        read_only: bool,
-    ) -> Result<Self, DriverError> {
-        let asking = async {
-            if read_only {
-                client.simple_query(KEEP_TRANSACTION_SQL).await?;
-            }
-            client.simple_query(SESSION_SQL).await
-        };
-        let driving = poll_fn(|cx| {
-            loop {
-                match connection.poll_message(cx) {
-                    Poll::Pending => return Poll::Pending,
-                    Poll::Ready(Some(Ok(_))) => {}
-                    Poll::Ready(Some(Err(_)) | None) => return Poll::Ready(()),
-                }
-            }
-        });
-        let answer = tokio::select! {
-            biased;
-            answer = asking => answer.map_err(|error| map_error(&error))?,
-            () = driving => {
-                return Err(DriverError::ConnectionLost {
-                    during: LossPhase::Idle,
-                });
-            }
-        };
-        let id = answer.iter().find_map(|message| match message {
-            SimpleQueryMessage::Row(row) => row.get(0),
-            _ => None,
-        });
-        id.map(|id| Self { id: id.to_owned() })
-            .ok_or_else(|| DriverError::Protocol("the server returned no session id".to_owned()))
-    }
-
-    /// The query behind a cursor runs in a session of its own, which
-    /// shares only the client's address with the one that declared it.
-    pub(crate) fn cancel_sql(&self) -> String {
-        let id: String = self.id.chars().filter(char::is_ascii_alphanumeric).collect();
-        format!(
-            "CANCEL QUERIES IF EXISTS (SELECT query_id FROM [SHOW CLUSTER STATEMENTS] \
-             WHERE session_id <> '{id}' AND client_address = \
-             (SELECT client_address FROM [SHOW CLUSTER SESSIONS] WHERE session_id = '{id}'))"
-        )
-    }
+/// The query runs in a session of its own, on the node and in the
+/// goroutine of the session that declared the cursor. No other session has
+/// both, while the client's address is the same for every session on a
+/// Unix socket.
+fn cancel_sql(id: &str) -> String {
+    let id: String = id.chars().filter(char::is_ascii_alphanumeric).collect();
+    format!(
+        "CANCEL QUERIES IF EXISTS (SELECT running.query_id FROM [SHOW CLUSTER STATEMENTS] AS running \
+         JOIN [SHOW CLUSTER SESSIONS] AS behind ON behind.session_id = running.session_id \
+         JOIN [SHOW CLUSTER SESSIONS] AS own \
+         ON own.node_id = behind.node_id AND own.goroutine_id = behind.goroutine_id \
+         WHERE own.session_id = '{id}' AND behind.session_id <> '{id}')"
+    )
 }
 
 /// Whether the statement may have ended the transaction it ran in, which
@@ -124,10 +92,24 @@ mod tests {
 
     #[test]
     fn the_session_id_goes_into_the_cancel_as_letters_and_digits_only() {
-        let session = CockroachSession {
-            id: "18f4'a2".to_owned(),
-        };
+        assert!(cancel_sql("18f4'a2").contains("behind.session_id <> '18f4a2'"));
+    }
 
-        assert!(session.cancel_sql().contains("session_id <> '18f4a2'"));
+    #[tokio::test]
+    async fn a_stop_waits_for_the_session_to_be_named() {
+        let (name, session) = CursorSession::unnamed();
+        let stopping = tokio::spawn(session.cancel_sql());
+        name.send_replace(Some("18f4a2".to_owned()));
+
+        let sql = stopping.await.expect("the stop").expect("a statement");
+        assert!(sql.contains("own.session_id = '18f4a2'"), "{sql}");
+    }
+
+    #[tokio::test]
+    async fn a_transaction_that_never_opened_has_no_query_to_stop() {
+        let (name, session) = CursorSession::unnamed();
+        drop(name);
+
+        assert_eq!(session.cancel_sql().await, None);
     }
 }

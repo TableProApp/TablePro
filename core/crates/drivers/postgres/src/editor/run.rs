@@ -6,10 +6,11 @@ use tablepro_core::sql_syntax::{SourceTable, SqlGrammar, turns_read_write};
 use tablepro_core::{
     DriverError, ReadOnlyRefusal, ResultBatch, ResultEvent, ResultSink, RowLimit, RunEnd, SinkFlow, Truncation, Value,
 };
+use tokio::sync::watch;
 use tokio_postgres::{SimpleQueryMessage, SimpleQueryStream};
 use tracing::debug;
 
-use super::cockroach_session::{TRANSACTION_STATUS, known_state, may_end_transaction};
+use super::cockroach_session::{CursorSession, SESSION_ID, TRANSACTION_STATUS, known_state, may_end_transaction};
 use super::cursor_flight::{
     CLOSE, RELEASE_SAVEPOINT, ROLLBACK_TO_SAVEPOINT, SAVEPOINT, correct_position, declare, fetch,
     needs_plain_statement, rebase_position,
@@ -23,6 +24,8 @@ use super::transaction_tracker::{KnownState, Next, PROBE_RELEASE, PROBE_SAVEPOIN
 use crate::cancel::acknowledges_stop;
 use crate::catalog::text_column;
 use crate::errors::{map_error, read_only_refusal, sqlstate};
+use crate::read_only;
+use crate::server_product::ServerProduct;
 
 /// What a message is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,11 +143,36 @@ impl<'a> Run<'a> {
         if self.core.read_only && turns_read_write(text, SqlGrammar::PostgreSql) {
             return Ok(Some(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard)));
         }
+        if !class.is_transaction_control()
+            && let Some(error) = self.hold_read_only().await?
+        {
+            return Ok(Some(error));
+        }
         match plan(class, self.core.tracker.state(), self.core.read_only) {
             Flight::Refuse(error) => Ok(Some(error)),
             Flight::Simple(wrap) => self.simple(text, class, wrap).await,
-            Flight::Cursor(owner) => self.cursor(text, class, owner).await,
+            Flight::Cursor(owner) => {
+                let outcome = self.cursor(text, class, owner).await;
+                self.core.cursor_session = None;
+                outcome
+            }
         }
+    }
+
+    /// Keep the user's own transaction read-only, where the server lets a
+    /// statement they ran in it have changed that.
+    pub(super) async fn hold_read_only(&mut self) -> Result<Option<DriverError>, Lost> {
+        if !self.core.read_only || self.core.tracker.state() != KnownState::InTransaction {
+            return Ok(None);
+        }
+        let Some(hold) = read_only::hold(self.core.product) else {
+            return Ok(None);
+        };
+        let refused = self.control(hold).await?;
+        if refused.is_some() {
+            self.core.tracker.set(KnownState::Failed);
+        }
+        Ok(refused)
     }
 
     async fn simple(&mut self, text: &str, class: StatementClass, wrap: Wrap) -> Result<Option<DriverError>, Lost> {
@@ -156,7 +184,8 @@ impl<'a> Run<'a> {
                 Ok(error)
             }
             Wrap::ReadOnlyTransaction => {
-                if let Some(error) = self.exchange("START TRANSACTION READ ONLY", Role::Control).await? {
+                let start = read_only::start(self.core.product);
+                if let Some(error) = self.exchange(start, Role::Control).await? {
                     return Ok(Some(error));
                 }
                 let error = self.exchange(text, user).await?;
@@ -201,6 +230,7 @@ impl<'a> Run<'a> {
             // The statement raises the same notices again when it goes plain.
             self.core.discard_notices();
             self.abandon_cursor(owner, true).await?;
+            self.core.cursor_session = None;
             return self.simple(text, class, fallback(owner)).await;
         }
         self.forward_notices().await;
@@ -229,12 +259,20 @@ impl<'a> Run<'a> {
         traced: Option<SourceTable>,
     ) -> Result<Opening, Lost> {
         let open = match owner {
-            CursorOwner::Driver { read_only: true } => "START TRANSACTION READ ONLY",
+            // A schema change cannot stand in a DECLARE.
+            CursorOwner::Driver { read_only: true } => read_only::START,
             CursorOwner::Driver { read_only: false } => "BEGIN",
             CursorOwner::Savepoint => SAVEPOINT,
         };
         self.watch.settle().await;
-        let opening = self.queue(open).await?;
+        let (opening, name) = match self.core.product {
+            ServerProduct::PostgreSql => (self.queue(open).await?, None),
+            ServerProduct::CockroachDb => {
+                let (name, session) = CursorSession::unnamed();
+                self.core.cursor_session = Some(session);
+                (self.queue(&format!("{open}; {SESSION_ID}")).await?, Some(name))
+            }
+        };
         let declaring = self.queue(&declare(text)).await?;
         let client = &self.core.client;
         let mut flight = std::pin::pin!(async move {
@@ -248,7 +286,7 @@ impl<'a> Run<'a> {
                     None => None,
                 }
             };
-            futures_util::join!(answer(opening), answer(declaring), trace)
+            futures_util::join!(answer(opening, name), answer(declaring, None), trace)
         });
         let (opened, declared, trace) = loop {
             tokio::select! {
@@ -350,7 +388,7 @@ impl<'a> Run<'a> {
     }
 
     async fn track(&mut self, class: StatementClass, succeeded: bool) -> Result<(), Lost> {
-        if self.core.cockroach.is_some() && may_end_transaction(class, self.core.tracker.state()) {
+        if self.core.product.is_cockroach() && may_end_transaction(class, self.core.tracker.state()) {
             return self.probe().await;
         }
         match self.core.tracker.after(class, succeeded) {
@@ -365,7 +403,7 @@ impl<'a> Run<'a> {
     /// Ask the server where the session stands: SAVEPOINT succeeds only
     /// inside a healthy block, and its two errors name the other states.
     pub(crate) async fn probe(&mut self) -> Result<(), Lost> {
-        if self.core.cockroach.is_some() {
+        if self.core.product.is_cockroach() {
             return self.probe_cockroach().await;
         }
         for _ in 0..2 {
@@ -583,12 +621,21 @@ type TraceAnswers = (
     Result<(), tokio_postgres::Error>,
 );
 
-/// The first error of a driver message that returns no rows.
-async fn answer(stream: SimpleQueryStream) -> Result<Option<DriverError>, Lost> {
+/// The first error of a driver message. The one row it may return goes to
+/// `row` as it arrives.
+async fn answer(
+    stream: SimpleQueryStream,
+    row: Option<watch::Sender<Option<String>>>,
+) -> Result<Option<DriverError>, Lost> {
     let mut stream = std::pin::pin!(stream);
     let mut first_error = None;
     while let Some(message) = stream.next().await {
         match message {
+            Ok(SimpleQueryMessage::Row(answered)) => {
+                if let Some(row) = &row {
+                    row.send_replace(answered.get(0).map(str::to_owned));
+                }
+            }
             Ok(_) => {}
             Err(error) if error.as_db_error().is_none() => return Err(Lost),
             Err(error) => {

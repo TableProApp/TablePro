@@ -64,20 +64,6 @@ impl PgEndpoint {
     pub(crate) fn in_database(&self, database: &str) -> Self {
         let mut config = self.config.clone();
         config.dbname(database);
-        self.with_config(config)
-    }
-
-    /// The same server, opening sessions whose transactions are read-only
-    /// unless they say otherwise. It goes in the startup message, so RESET
-    /// ALL goes back to it. For CockroachDB: a pooler in front of
-    /// PostgreSQL may refuse the parameter.
-    pub(crate) fn read_only_by_default(&self) -> Self {
-        let mut config = self.config.clone();
-        config.options("-c default_transaction_read_only=on");
-        self.with_config(config)
-    }
-
-    fn with_config(&self, config: Config) -> Self {
         Self {
             transport: self.transport.clone(),
             config,

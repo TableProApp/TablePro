@@ -2,6 +2,7 @@
 //! saves without a transaction id, structure changes outside a
 //! transaction, and what only its SHOW statements answer.
 
+use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,15 +10,19 @@ use tablepro_core::ddl::{TableDraft, diff_table};
 use tablepro_core::meta::{IndexInfo, IndexKey, ObjectScope, RowCountEstimate, TableInfo};
 use tablepro_core::statement::GuardedStatement;
 use tablepro_core::{
-    Connection, DriverError, ErrorCategory, NetworkEndpoint, RunEnd, StatementOutcome, TableRef, TlsConfig,
-    TransactionState, Transport, Value, WorkspaceSettings, WriteKind,
+    Connection, Credentials, DriverError, EditorSession, ErrorCategory, NetworkEndpoint, ReadStatement, RunEnd,
+    RunOptions, StatementOutcome, TableRef, TlsConfig, TransactionState, Transport, UserSql, Value, WorkspaceSettings,
+    WriteKind,
 };
-use tablepro_test_fixtures::CockroachFixture;
+use tablepro_net::LocalSocketTransport;
+use tablepro_test_fixtures::{CockroachFixture, CockroachPoolerFixture};
 use tablepro_test_support::FaultTransport;
 use tablepro_test_support::conformance::test_liveness;
+use tokio_util::sync::CancellationToken;
 
 use crate::support::{
-    CALL, apply, batch, connect_with, direct, options_over, password, run, scalar, session, setup, statement, within,
+    CALL, EventSink, Events, apply, batch, connect_with, direct, options_over, password, run, run_ok, run_with, scalar,
+    session, setup, statement, text, within,
 };
 
 async fn start() -> CockroachFixture {
@@ -29,9 +34,18 @@ async fn connect_over(
     transport: Arc<dyn Transport>,
     read_only: bool,
 ) -> Arc<dyn Connection> {
+    connect_as(fixture, password(&fixture.password_credentials()), transport, read_only).await
+}
+
+async fn connect_as(
+    fixture: &CockroachFixture,
+    login: Credentials,
+    transport: Arc<dyn Transport>,
+    read_only: bool,
+) -> Arc<dyn Connection> {
     connect_with(options_over(
         transport,
-        password(&fixture.password_credentials()),
+        login,
         fixture.database(),
         TlsConfig::disabled(),
         WorkspaceSettings::workspace(read_only),
@@ -216,12 +230,69 @@ async fn a_failed_structure_change_reports_the_statements_it_kept() {
         .expect("the columns");
     let columns: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
     assert_eq!(columns, ["id", "v", "w"]);
+    assert_eq!(index_names(connection, "t").await, ["t_pkey"]);
+}
+
+/// The statement only waits for a job the server runs, and the timeout
+/// ends the wait. The user's open transaction holds the job back, as a
+/// large table would.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_structure_change_the_logins_timeout_cuts_short_is_unknown() {
+    let fixture = start().await;
+    let owner = connect(&fixture, false).await;
+    setup(
+        owner.as_ref(),
+        &[
+            "CREATE TABLE t (id int PRIMARY KEY, v int)",
+            "CREATE USER hurried",
+            "ALTER TABLE t OWNER TO hurried",
+            "ALTER ROLE hurried SET statement_timeout = '2s'",
+        ],
+    )
+    .await;
+    let login = Credentials::Password {
+        username: "hurried".to_owned(),
+        password: String::new().into(),
+    };
+    let transport = direct(fixture.host(), fixture.port(), &test_liveness());
+    let hurried = connect_as(&fixture, login, transport, false).await;
+    let holder = session(owner.as_ref()).await;
+    run_ok(holder.as_ref(), "BEGIN; INSERT INTO t VALUES (1, 1)").await;
+
+    let outcome = apply(
+        hurried.as_ref(),
+        WriteKind::SchemaChanges,
+        &["CREATE INDEX t_v ON t (v)"],
+    )
+    .await;
+
+    assert!(
+        matches!(&outcome, Err(DriverError::CommitOutcomeUnknown { token: None, .. })),
+        "{outcome:?}"
+    );
+    // The table still opens while the index is being built.
+    assert_eq!(index_names(owner.as_ref(), "t").await, ["t_pkey"]);
+    let definition = owner.fetch_table_definition(&public("t"), within(CALL)).await;
+    assert!(definition.is_ok(), "{definition:?}");
+
+    run_ok(holder.as_ref(), "ROLLBACK").await;
+    let built = async {
+        while index_names(owner.as_ref(), "t").await != ["t_pkey", "t_v"] {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    };
+    tokio::time::timeout(CALL, built)
+        .await
+        .expect("the server finished the index it had reported as cancelled");
+}
+
+async fn index_names(connection: &dyn Connection, table: &str) -> Vec<String> {
     let indexes = connection
-        .fetch_indexes(&public("t"), within(CALL))
+        .fetch_indexes(&public(table), within(CALL))
         .await
         .expect("the indexes");
-    let indexes: Vec<&str> = indexes.iter().map(|index| index.name.as_str()).collect();
-    assert_eq!(indexes, ["t_pkey"]);
+    indexes.into_iter().map(|index| index.name).collect()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -384,6 +455,8 @@ async fn a_read_only_session_refuses_every_schema_change() {
         "BEGIN; CREATE TABLE slipped (id int PRIMARY KEY)",
         "ROLLBACK; RESET ALL; CREATE TABLE slipped (id int PRIMARY KEY)",
         "SELECT set_config('default_transaction_read_only', 'off', false); CREATE TABLE slipped (id int PRIMARY KEY)",
+        "BEGIN; SELECT set_config('autocommit_before_ddl', 'on', true); CREATE TABLE slipped (id int PRIMARY KEY)",
+        "ROLLBACK; BEGIN; SELECT set_config('transaction_read_only', 'off', true); CREATE SEQUENCE slipped",
     ] {
         let (summary, _) = run(editor.as_ref(), sql).await;
         assert!(
@@ -397,6 +470,159 @@ async fn a_read_only_session_refuses_every_schema_change() {
         .await
         .expect("the objects");
     assert_eq!(objects, []);
+}
+
+/// The server takes the setting at any point of a transaction, where
+/// PostgreSQL refuses it once a query has run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_read_only_transaction_a_function_call_made_writable_still_refuses_a_row() {
+    let fixture = start().await;
+    let owner = connect(&fixture, false).await;
+    setup(owner.as_ref(), &["CREATE TABLE t (id int PRIMARY KEY)"]).await;
+    let reader = connect(&fixture, true).await;
+    let editor = session(reader.as_ref()).await;
+
+    let (summary, _) = run(
+        editor.as_ref(),
+        "BEGIN; SELECT set_config('transaction_read_only', 'off', true); INSERT INTO t VALUES (1); COMMIT",
+    )
+    .await;
+
+    assert!(
+        matches!(&summary.end, RunEnd::Failed(error) if error.category() == ErrorCategory::ReadOnly),
+        "{:?}",
+        summary.end
+    );
+    run_ok(editor.as_ref(), "ROLLBACK").await;
+    assert_eq!(scalar(owner.as_ref(), "SELECT count(*) FROM t").await, Value::Int(0));
+}
+
+/// Stop `sql` once the server runs the query behind its cursor.
+async fn stop_before_the_first_row(watcher: &dyn Connection, editor: &dyn EditorSession, marker: &str) -> RunEnd {
+    let cancel = CancellationToken::new();
+    let stopping = async {
+        while running(watcher, marker).await < 2 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        cancel.cancel();
+    };
+    let sql = format!("SELECT pg_sleep(60), '{marker}'");
+    let ((summary, _), ()) = tokio::join!(run_with(editor, &sql, RunOptions::new(cancel.clone())), async {
+        tokio::time::timeout(CALL, stopping).await.expect("the query started");
+    });
+    summary.end
+}
+
+/// How many statements run with `marker` in them: a cursor's DECLARE and
+/// the query behind it are two.
+async fn running(watcher: &dyn Connection, marker: &str) -> i64 {
+    let (left, right) = marker.split_at(1);
+    let counted = scalar(
+        watcher,
+        &format!("SELECT count(*) FROM [SHOW CLUSTER STATEMENTS] WHERE query LIKE '%{left}' || '{right}%'"),
+    )
+    .await;
+    match counted {
+        Value::Int(count) => count,
+        other => panic!("a count, not {other:?}"),
+    }
+}
+
+/// Every session on a Unix socket has the same client address.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_stop_over_the_servers_socket_leaves_the_other_tabs_query_running() {
+    // Docker Desktop on macOS does not carry a Unix socket from a container to the host.
+    let base = std::env::var_os("CARGO_TARGET_TMPDIR").unwrap_or_else(|| std::env::temp_dir().into_os_string());
+    let dir = tempfile::Builder::new()
+        .prefix("crdb")
+        .tempdir_in(base)
+        .expect("a socket folder");
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o777)).expect("an open folder");
+    let fixture = CockroachFixture::start_with_socket_dir(dir.path())
+        .await
+        .expect("a CockroachDB container");
+    let transport = Arc::new(LocalSocketTransport::new(
+        dir.path().join(format!(".s.PGSQL.{}", CockroachFixture::PORT)),
+        NetworkEndpoint::new(dir.path().display().to_string(), CockroachFixture::PORT).expect("a socket host"),
+        &test_liveness(),
+    ));
+
+    stop_one_of_two(connect_over(&fixture, transport, false).await.as_ref()).await;
+}
+
+async fn stop_one_of_two(connection: &dyn Connection) {
+    let stopped = session(connection).await;
+    let kept = session(connection).await;
+    let waiting = async {
+        while running(connection, "bystander").await < 2 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        stop_before_the_first_row(connection, stopped.as_ref(), "stopped").await
+    };
+
+    let ((bystander, events), end) = tokio::join!(run(kept.as_ref(), "SELECT pg_sleep(8), 'bystander'"), async {
+        tokio::time::timeout(CALL, waiting).await.expect("the stop")
+    });
+
+    assert_eq!(end, RunEnd::Cancelled);
+    assert_eq!(bystander.end, RunEnd::Completed);
+    assert_eq!(text(&events.rows()[0][1]), "bystander");
+    run_ok(stopped.as_ref(), "SELECT 1").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_transaction_pooler_carries_an_export_a_stop_and_a_read_only_editor() {
+    let pooler = CockroachPoolerFixture::start().await.expect("PgBouncer");
+    let through = |read_only| {
+        let transport = direct(pooler.host(), pooler.port(), &test_liveness());
+        connect_over(pooler.upstream(), transport, read_only)
+    };
+    let owner = through(false).await;
+    setup(
+        owner.as_ref(),
+        &["CREATE TABLE t (id int PRIMARY KEY)", "INSERT INTO t VALUES (1), (2)"],
+    )
+    .await;
+
+    let events = Events::default();
+    let exported = owner
+        .stream_read(
+            &ReadStatement::User(UserSql::new("SELECT id FROM t ORDER BY id")),
+            Box::new(EventSink::new(&events)),
+            within(CALL),
+        )
+        .await;
+    assert!(exported.is_ok(), "{exported:?}");
+    assert_eq!(events.rows().len(), 2);
+
+    let reader = through(true).await;
+    let editor = session(reader.as_ref()).await;
+    for sql in [
+        "CREATE TABLE slipped (id int PRIMARY KEY)",
+        "INSERT INTO t VALUES (3)",
+        "BEGIN; CREATE TABLE slipped (id int PRIMARY KEY)",
+    ] {
+        let (summary, _) = run(editor.as_ref(), sql).await;
+        assert!(
+            matches!(&summary.end, RunEnd::Failed(error) if error.category() == ErrorCategory::ReadOnly),
+            "{sql}: {:?}",
+            summary.end
+        );
+    }
+    run_ok(editor.as_ref(), "ROLLBACK").await;
+
+    stop_one_of_two(owner.as_ref()).await;
+    // Nothing the reader needed is left on a server connection the owner gets.
+    let written = apply(
+        owner.as_ref(),
+        WriteKind::SchemaChanges,
+        &["CREATE TABLE made (id int PRIMARY KEY)"],
+    )
+    .await;
+    assert!(written.is_ok(), "{written:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

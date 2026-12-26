@@ -12,6 +12,7 @@ use super::session_core::Lost;
 use super::stop_watch::StopWatch;
 use super::transaction_tracker::KnownState;
 use crate::errors::map_error;
+use crate::read_only;
 
 /// How a copy ended.
 pub(crate) struct Copied {
@@ -47,10 +48,14 @@ impl Run<'_> {
         }
         self.watch.begin_statement(self.core.statement_timeout());
         let begin = match copy_plan(self.core.tracker.state(), self.core.read_only) {
-            CopyFlight::Wrapped { read_only: true } => Some("START TRANSACTION READ ONLY"),
+            // A COPY is no schema change, so READ ONLY alone refuses it.
+            CopyFlight::Wrapped { read_only: true } => Some(read_only::START),
             CopyFlight::Wrapped { read_only: false } => Some("BEGIN"),
             CopyFlight::Plain => None,
         };
+        if let Some(error) = self.hold_read_only().await? {
+            return Ok(Copied::ended(self.failed_end(error)));
+        }
         let wrapped = begin.is_some();
         if let Some(begin) = begin
             && let Some(error) = self.control(begin).await?

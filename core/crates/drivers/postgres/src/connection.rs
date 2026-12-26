@@ -93,14 +93,8 @@ impl PgConnection {
         Ok(())
     }
 
-    /// Where a session that only reads opens. A schema change on
-    /// CockroachDB commits the read-only transaction it is sent in and runs
-    /// in one of its own, which only the session's default makes read-only.
-    fn reading(&self, endpoint: Arc<PgEndpoint>) -> Arc<PgEndpoint> {
-        match ServerProduct::of(&self.server).is_cockroach() {
-            true => Arc::new(endpoint.read_only_by_default()),
-            false => endpoint,
-        }
+    fn product(&self) -> ServerProduct {
+        ServerProduct::of(&self.server)
     }
 
     /// The table's name as `::regclass` resolves it.
@@ -528,7 +522,8 @@ impl Connection for PgConnection {
     ) -> Result<StreamSummary, DriverError> {
         self.ensure_open()?;
         let stop = Arc::new(PgStop::new(self.endpoint.clone()));
-        let endpoint = self.reading(self.endpoint.clone());
+        let endpoint = self.endpoint.clone();
+        let product = self.product();
         let tracker = self.tracker.clone();
         let read = read.clone();
         let work_stop = stop.clone();
@@ -543,7 +538,10 @@ impl Connection for PgConnection {
                         return (link, Err(error));
                     }
                     let result = match link.client() {
-                        Ok(client) => stream(client, link.standard_conforming_strings(), &read, sink.as_mut()).await,
+                        Ok(client) => {
+                            let conforming = link.standard_conforming_strings();
+                            stream(client, product, conforming, &read, sink.as_mut()).await
+                        }
                         Err(error) => Err(error),
                     };
                     (link, result)
@@ -555,7 +553,8 @@ impl Connection for PgConnection {
 
     async fn write_batch(&self, batch: &WriteBatch, options: CallOptions) -> Result<WriteReport, DriverError> {
         self.ensure_open()?;
-        let atomicity = atomicity(batch.kind, ServerProduct::of(&self.server));
+        let product = self.product();
+        let atomicity = atomicity(batch.kind, product);
         precheck(batch, atomicity, self.settings.read_only)?;
         let stop = Arc::new(PgStop::new(self.endpoint.clone()));
         let ledger = Arc::new(WriteLedger::new(atomicity));
@@ -566,6 +565,7 @@ impl Connection for PgConnection {
             settings: self.settings,
             ledger: ledger.clone(),
             atomicity,
+            product,
             commit_record: CommitRecord::of(&self.server),
         };
         let work_stop = stop.clone();
@@ -593,8 +593,7 @@ impl Connection for PgConnection {
     }
 
     async fn resolve_commit(&self, token: &CommitToken, options: CallOptions) -> Result<CommitResolution, DriverError> {
-        self.catalog_read(options, resolve_op(token, ServerProduct::of(&self.server))?)
-            .await
+        self.catalog_read(options, resolve_op(token, self.product())?).await
     }
 
     async fn open_editor_session(
@@ -609,13 +608,7 @@ impl Connection for PgConnection {
             Some(database) => Arc::new(self.endpoint.in_database(database)),
             None => self.endpoint.clone(),
         };
-        let product = ServerProduct::of(&self.server);
-        let read_only = self.settings.read_only;
-        let endpoint = match read_only {
-            true => self.reading(endpoint),
-            false => endpoint,
-        };
-        let session = PgEditorSession::open(endpoint, product, read_only, options, cancel).await?;
+        let session = PgEditorSession::open(endpoint, self.product(), self.settings.read_only, options, cancel).await?;
         Ok(session)
     }
 

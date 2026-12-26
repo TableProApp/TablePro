@@ -11,6 +11,8 @@ use crate::catalog_release::CatalogRelease;
 /// out. Attribute number 0 marks an expression, which only
 /// `pg_get_indexdef` can print. A key column's first option bit is DESC,
 /// which CockroachDB has too, without `pg_index_column_has_property`.
+/// CockroachDB lists an index it is still building, and a placeholder
+/// beside it, with no definition to print.
 pub(super) const INDEXES_SQL: &str = "\
 SELECT ic.relname::text,
        i.indisunique,
@@ -25,6 +27,7 @@ CROSS JOIN LATERAL ROWS FROM (pg_catalog.unnest(i.indkey::int2[]), pg_catalog.un
      WITH ORDINALITY AS k(attnum, option, ord)
 LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum AND k.attnum > 0
 WHERE i.indrelid = $1::text::oid AND k.ord <= {i.indnkeyatts}
+  AND pg_catalog.pg_get_indexdef(i.indexrelid) IS NOT NULL
 ORDER BY ic.relname, k.ord";
 
 pub(crate) async fn fetch_indexes(
