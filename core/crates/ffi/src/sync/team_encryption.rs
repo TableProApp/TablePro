@@ -180,7 +180,7 @@ pub enum TeamUndecidedReasonTag {
     // It looks encrypted and does not open.
     Unreadable,
     // Refused once encrypted, as one too large. Keep does nothing: Resume tries it again, and an edit of the item or Remove
-    // settles it. Only Remove settles a `secret_key`, which no device takes on pull and so none can edit.
+    // settles it. Only Remove settles a `secret_key`: an edit keeps the member, which no app knows.
     Refused { code: String },
 }
 

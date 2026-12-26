@@ -1110,6 +1110,38 @@ async fn an_edit_settles_an_item_that_was_refused() {
     }
 }
 
+// A teammate has the item once they approved the member no app knows, and their edit keeps it, so it is refused as well.
+#[tokio::test]
+async fn an_edit_does_not_settle_an_item_with_a_secret_the_apps_don_t_know() {
+    let world = plain_world().await;
+    world.plant(THIRD, json!({"name": "Old", "query": "select 3", "password": "s3cret"}));
+    world.editor.pass().await;
+    assert_eq!(sql(&world.editor, world.team, THIRD), None);
+    approve_all(&world.editor).await;
+    world.editor.pass().await;
+    assert_eq!(sql(&world.editor, world.team, THIRD).as_deref(), Some("select 3"));
+    turn_on(&world).await;
+    world.owner.pass().await;
+
+    let edited = [query(SECOND, "Orders", "select 2"), query(THIRD, "Old", "select 4")];
+    let published = publish(&world.editor, world.team, edited.to_vec()).await;
+    assert_eq!(
+        (published.unsent, published.problem.as_deref()),
+        (1, Some("secret_key"))
+    );
+    world.owner.pass().await;
+
+    let asks = asked(&world).await;
+    assert_eq!(asks.undecided.len(), 1, "{asks:?}");
+    let secret = TeamUndecidedReason::Refused {
+        code: "secret_key".to_owned(),
+    };
+    assert_eq!(asks.undecided[0].reason, secret);
+    answer_all(&world, false).await;
+    world.owner.pass().await;
+    assert_eq!(state(&world), Some(LibraryState::Sealed));
+}
+
 #[tokio::test]
 async fn an_answer_counts_for_the_copy_that_was_shown_and_no_other() {
     let world = world_with_a_row_not_here().await;
