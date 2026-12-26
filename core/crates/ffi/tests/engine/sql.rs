@@ -325,11 +325,11 @@ fn table_changes(numbered: Option<EngineColumnDefinition>) -> Vec<EngineTableCha
         column("THING", "NUMBER(9)"),
     ];
     columns.extend(numbered);
-    let index = |name: &str, column: &str| IndexInput {
+    let index = |name: &str, column: &str, descending: bool| IndexInput {
         name: name.to_owned(),
         keys: vec![IndexKeyInput::Column {
             name: column.to_owned(),
-            descending: true,
+            descending,
         }],
         unique: false,
         primary: false,
@@ -349,7 +349,8 @@ fn table_changes(numbered: Option<EngineColumnDefinition>) -> Vec<EngineTableCha
         EngineTableChange::Create {
             columns,
             key: vec!["ID".to_owned()],
-            indexes: vec![index("By note", "Note")],
+            // A column under a descending index cannot be renamed: ORA-00900.
+            indexes: vec![index("By note", "Note", false)],
             foreign_keys: vec![key("")],
         },
         EngineTableChange::AddColumn {
@@ -370,7 +371,7 @@ fn table_changes(numbered: Option<EngineColumnDefinition>) -> Vec<EngineTableCha
             },
         },
         EngineTableChange::AddIndex {
-            index: index("BY_THING", "THING"),
+            index: index("BY_THING", "THING", true),
         },
         EngineTableChange::DropIndex {
             name: "By note".to_owned(),

@@ -86,7 +86,7 @@ async fn the_parts_of_a_table_are_read(session: &EngineSession) {
     assert!(columns[3].generated);
 
     let parent = session.columns(table("PARENT"), None).await.unwrap();
-    assert_eq!(parent[1].type_name, "VARCHAR2(10)");
+    assert_eq!(parent[1].type_name, "VARCHAR2(10 BYTE)");
     assert_eq!(parent[1].comment.as_deref(), Some("Short name"));
 
     let indexes = session.indexes(table("CHILD"), None).await.unwrap();

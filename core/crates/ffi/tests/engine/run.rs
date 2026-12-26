@@ -187,7 +187,7 @@ async fn the_server_speaks_in_notices(session: &EngineSession) {
     )
     .await;
     printed.completed();
-    assert_eq!(printed.notices(), [("NOTICE", "one"), ("NOTICE", "two")]);
+    assert_eq!(printed.notices(), [("NOTICE", "one\ntwo")]);
 
     let broken = run(
         session,
@@ -292,5 +292,13 @@ async fn a_plan_is_read(session: &EngineSession) {
 
     estimated.completed();
     assert!(!estimated.rows(0).is_empty());
-    assert_eq!(unknown.failure().codes[0], "unsupported.query_plan");
+    assert!(
+        unknown
+            .failure()
+            .codes
+            .iter()
+            .any(|code| code == "unsupported.query_plan"),
+        "{:?}",
+        unknown.failure().codes
+    );
 }

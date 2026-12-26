@@ -117,12 +117,14 @@ impl Ended {
         }
     }
 
+    #[track_caller]
     pub fn completed(&self) -> TransactionStateTag {
         let (outcome, transaction) = self.outcome();
         assert!(matches!(outcome, RunOutcome::Completed { .. }), "{outcome:?}");
         transaction
     }
 
+    #[track_caller]
     pub fn failure(&self) -> &ErrorInfo {
         match self.outcome().0 {
             RunOutcome::Failed { info } => info,
