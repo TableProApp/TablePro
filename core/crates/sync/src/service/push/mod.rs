@@ -14,7 +14,7 @@ use tablepro_records::Kind;
 use tablepro_records::record_id::{library_ids_match, parse_envelope_id, parse_uuid};
 use uuid::Uuid;
 
-use super::library_seal::{self, TeamPush, is_team_data};
+use super::library_seal::{self, TeamPush, is_marker, is_team_data};
 use super::scopes::kind_off;
 use super::sealed::{Sealing, SentPlain};
 use super::team_library::{colliding_ids, library_kind};
@@ -1172,6 +1172,10 @@ impl ServiceSync {
                         ctx.awaiting_copies.insert(pending.key.clone());
                     }
                 }
+                // Another device's marker landed first, which the next pull brings.
+                ChangeOutcome::Rejected {
+                    code: RejectedCode::Role,
+                } if is_marker(scope, &pending.key.kind) => again = true,
                 ChangeOutcome::Rejected { code }
                     if is_team_data(scope, &pending.key.kind) && team::asks_again(&code) =>
                 {
@@ -1184,8 +1188,6 @@ impl ServiceSync {
                     ctx.report.team_problems.insert(scope, code.to_owned());
                 }
                 ChangeOutcome::Rejected { code } => {
-                    // Another device's marker landed first, which the next pull brings.
-                    again |= team::refused_marker(scope, pending, &code);
                     let code = code.as_str().to_owned();
                     ctx.report.refused.push((pending.key.clone(), code.clone()));
                     let print = ctx

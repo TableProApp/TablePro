@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use tablepro_keys::encoding::{TeamId, Version};
 
-use super::super::library_seal::{has_copy, is_marker, is_team_data, marker_fields, marker_key, writes_back};
+use super::super::library_seal::{has_copy, is_team_data, marker_fields, marker_key, writes_back};
 use super::super::scopes::kind_off;
 use super::super::sealed::{self, SentPlain, store_fields};
 use super::super::team_library::{UnsentState, library_kind, writes};
@@ -357,8 +357,4 @@ impl ServiceSync {
         }
         Ok(Some(kept))
     }
-}
-
-pub(super) fn refused_marker(scope: ScopeName, pending: &Pending, code: &RejectedCode) -> bool {
-    is_marker(scope, &pending.key.kind) && *code == RejectedCode::Role
 }

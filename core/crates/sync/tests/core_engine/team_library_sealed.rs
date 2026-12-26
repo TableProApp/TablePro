@@ -254,6 +254,11 @@ async fn held(device: &Device, team: TeamId) -> Vec<HeldRow> {
         .collect()
 }
 
+async fn refusals(device: &Device, team: TeamId) -> Vec<Row> {
+    let range = RowRange::Scope(Table::Refused, ScopeName::Team(team));
+    device.state.begin().await.unwrap().scan(&range).await.unwrap()
+}
+
 async fn holds(device: &Device, team: TeamId, query: u128) -> Option<HeldReason> {
     held(device, team)
         .await
@@ -955,6 +960,30 @@ async fn a_device_that_writes_and_finds_no_marker_sends_it_once() {
 
     assert_eq!(world.marker().unwrap(), marker);
     assert!(floor(&world.owner, marker_key(world.team)).await.is_some());
+}
+
+// The server takes a second marker only from the owner, and one that lost the race is no refusal of the person's edit.
+#[tokio::test]
+async fn two_devices_that_publish_first_at_once_leave_one_marker_and_both_items() {
+    let world = sealed_world().await;
+    let (reached, release) = world.editor.wire.hold_next_push();
+
+    let edit = publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 1")]);
+    let (published, ()) = tokio::join!(edit, async {
+        reached.notified().await;
+        publish(&world.owner, world.team, vec![query(SECOND, "Orders", "select 2")]).await;
+        release.notify_one();
+    });
+    let marker = world.marker().unwrap();
+    let after = world.editor.pass().await;
+    world.viewer.pass().await;
+
+    assert_eq!((published.unsent, published.problem), (0, None));
+    assert!(after.refused.is_empty(), "{:?}", after.refused);
+    assert_eq!(world.marker().unwrap(), marker);
+    assert!(refusals(&world.editor, world.team).await.is_empty());
+    assert_eq!(sql(&world.viewer, world.team, FIRST).as_deref(), Some("select 1"));
+    assert_eq!(sql(&world.viewer, world.team, SECOND).as_deref(), Some("select 2"));
 }
 
 #[tokio::test]
