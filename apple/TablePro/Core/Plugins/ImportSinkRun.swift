@@ -265,6 +265,16 @@ internal final class ImportSinkRun: @unchecked Sendable {
         }
     }
 
+    // True for a table the run emptied ahead of this file, which starts to fill it now.
+    internal func startsOnEmptiedTable() async throws -> Bool {
+        try await admitted(.data) {
+            guard let fileIndex = self.fileIndex, let effect = self.run.snapshot.effects[fileIndex],
+                  effect.deletedRows, effect.emptiedAhead else { return false }
+            self.run.record { $0.effects[fileIndex]?.emptiedAhead = false }
+            return true
+        }
+    }
+
     internal func checkpoint() async throws {
         try await admitted(.data) {}
     }

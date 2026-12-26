@@ -37,8 +37,8 @@ internal struct RowImportBatchPolicy: Sendable, Equatable {
 internal struct RowImportFileOrder: Equatable, Sendable {
     // Positions in the chosen files. The files stay in the order they were listed where no key links their tables.
     internal let files: [Int]
-    // The files whose tables are emptied before any row goes in, children first. A table no key links is left to its
-    // own file, so a file that cannot run leaves it as it was.
+    // The files whose tables have to be emptied before any row goes in, children first. A table no key links is left
+    // to its own file, so a file that cannot run leaves it as it was.
     internal let emptiedFirst: [Int]
 
     internal init(files: [Int], emptiedFirst: [Int] = []) {
@@ -89,6 +89,8 @@ internal struct RowImportBatchReport: Sendable {
     internal let transaction: ImportTransactionOutcome
     internal let executionTime: TimeInterval
     internal var stopResult: ImportStopResult?
+    // Rolled back under Stop and Commit, since the commit would have left these tables empty.
+    internal var tablesSpared: [String] = []
 
     internal var rowsKept: Bool {
         switch transaction {

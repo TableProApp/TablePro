@@ -51,8 +51,7 @@ struct TableTransferState {
     var currentTableIndex = 0
     var totalTables = 0
     var transferredRows = 0
-    // The current table is written in one transaction with the tables its foreign keys link it to.
-    var sharesTransaction = false
+    var linkedTables = TransferLinkedTables.none
     var errorMessage: String?
     var warnings: [String] = []
 }
@@ -274,6 +273,7 @@ final class TableTransferService: ObservableObject {
         var tablesBefore = 0
         for unit in order.units(emptyingFirst: request.deleteExistingRows) {
             var writes: [TableWrite] = []
+            state.linkedTables = .none
             for member in unit.members {
                 try checkCancellation()
                 state.currentTable = rowObjects[member].name
@@ -283,7 +283,6 @@ final class TableTransferService: ObservableObject {
                     identityInsert: identityInsert))
             }
             guard let owner = writes.first?.sink else { continue }
-            state.sharesTransaction = request.wrapInTransaction && writes.count > 1
             // A Stop during those reads must land before "Delete existing rows first" empties the target.
             try checkCancellation()
             do {
@@ -498,6 +497,11 @@ final class TableTransferService: ObservableObject {
                 // A Stop during BEGIN, which the owner rolled back: the sheet reports it as a stop.
                 throw PluginImportCancellationError()
             }
+        }
+        // Only the transaction this run opened takes the tables back, and the checkbox alone does not open one.
+        if writes.count > 1 {
+            state.linkedTables = owner.holdsOwnTransaction ? .takenBackTogether
+                : request.deleteExistingRows ? .emptiedFirst : .none
         }
         let written = TransferRowCount()
         let startingCount = state.transferredRows

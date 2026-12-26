@@ -454,31 +454,22 @@ final class ImportService: ObservableObject {
             files = order.files.map { chosenFiles[$0] }
             plugins = order.files.map { chosenPlugins[$0] }
             if policy.usesTransaction { try await owner.beginTransaction() }
-            // Where each file whose table is emptied up front runs, children first.
-            let emptied = order.emptiedFirst.compactMap { order.files.firstIndex(of: $0) }
-            var emptyingFailures: [Int: any Error] = [:]
-            for index in emptied {
-                currentIndex = index
-                try await owner.importCheckpoint()
-                do {
+            // Only where a rollback can bring the rows back, as nothing has read the files yet. Elsewhere each file
+            // empties its own table once it has been read, and the server refuses that for a parent still in use.
+            if policy.usesTransaction, run.snapshot.holder != .none {
+                for index in order.emptiedFirst.compactMap({ order.files.firstIndex(of: $0) }) {
+                    currentIndex = index
+                    try await owner.importCheckpoint()
                     try await emptyTable(of: files[index], index: index, driver: driver, schema: schema)
-                } catch where policy.errorHandling == .skipAndContinue
-                    && !(error is PluginImportCancellationError) && !(error is CancellationError) {
-                    await owner.recordImportError(error)
-                    emptyingFailures[index] = error
                 }
             }
             for (index, file) in files.enumerated() {
                 currentIndex = index
                 try await owner.importCheckpoint()
-                let outcome: RowImportBatchReport.FileOutcome = if let error = emptyingFailures[index] {
-                    .failed(error, rowsBefore: 0)
-                } else {
-                    await runFile(
-                        file, plugin: plugins[index], index: index, driver: driver, schema: schema,
-                        identityInsert: identityInsert, targetIsEmptied: emptied.contains(index)
-                    )
-                }
+                let outcome = await runFile(
+                    file, plugin: plugins[index], index: index, driver: driver, schema: schema,
+                    identityInsert: identityInsert
+                )
                 outcomes[index] = outcome
                 switch outcome {
                 case .stopped:
@@ -502,9 +493,12 @@ final class ImportService: ObservableObject {
             }
         }
         let commits: Bool
+        var leftEmpty: [String] = []
         switch ending {
         case .completed: commits = true
-        case .failed: commits = policy.errorHandling == .stopAndCommit
+        case .failed:
+            if policy.errorHandling == .stopAndCommit { leftEmpty = run.snapshot.tablesLeftEmpty }
+            commits = policy.errorHandling == .stopAndCommit && leftEmpty.isEmpty
         case .stopped: commits = false
         }
         if let error = await finishOwner(owner, commit: commits), ending == .completed, !files.isEmpty {
@@ -525,7 +519,8 @@ final class ImportService: ObservableObject {
         if run.stopChoice != nil { ending = .stopped(file: currentIndex) }
         let report = RowImportBatchReport(
             files: files, outcomes: outcomes, ending: ending, transaction: transaction,
-            executionTime: Date().timeIntervalSince(started), stopResult: stopResult
+            executionTime: Date().timeIntervalSince(started), stopResult: stopResult,
+            tablesSpared: transaction == .rolledBack ? leftEmpty : []
         )
         return report
     }
@@ -569,6 +564,8 @@ final class ImportService: ObservableObject {
             isCancelled: { control.stopChoice != nil }
         )
         try await sink.prepareImportRun()
+        // Before the delete, so a Stop asked while it runs already knows the table waits for its file.
+        run.record { $0.effects[index]?.emptiedAhead = true }
         try await sink.deleteAllRowsFromTargetTable()
     }
 
@@ -583,8 +580,7 @@ final class ImportService: ObservableObject {
         index: Int,
         driver: DatabaseDriver,
         schema: String?,
-        identityInsert: IdentityInsertSession?,
-        targetIsEmptied: Bool
+        identityInsert: IdentityInsertSession?
     ) async -> RowImportBatchReport.FileOutcome {
         state.fileIndex = index
         state.fileName = file.sourceName
@@ -613,7 +609,6 @@ final class ImportService: ObservableObject {
             importRun: run,
             fileIndex: index,
             identityInsert: identityInsert,
-            targetIsEmptied: targetIsEmptied,
             isCancelled: { progress.isCancelled }
         )
         do {

@@ -207,7 +207,7 @@ private struct TableTransferProgressSheet: View {
 
     private var progress: TransferProgress {
         TransferProgress(
-            job: .tableTransfer(wrapsEachTable: wrapsEachTable, linksTables: service.state.sharesTransaction),
+            job: .tableTransfer(wrapsEachTable: wrapsEachTable, linkedTables: service.state.linkedTables),
             item: service.state.currentTable,
             step: TransferProgress.Step(index: service.state.currentTableIndex, count: service.state.totalTables),
             completed: Int64(service.state.transferredRows),

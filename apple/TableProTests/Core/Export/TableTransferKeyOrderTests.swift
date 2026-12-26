@@ -29,8 +29,10 @@ private final class KeyedDriver: PluginDriverStub, @unchecked Sendable {
         // What each count of a key's broken rows answers, in turn. The last one repeats.
         brokenRowCounts: [Int] = [0],
         refusesInsertsInto: String? = nil,
-        inUserTransaction: Bool = false
+        inUserTransaction: Bool = false,
+        supportsTransactions: Bool = true
     ) {
+        self.supportsTransactions = supportsTransactions
         self.keys = keys
         self.relaxes = relaxes
         self.brokenRowCounts = brokenRowCounts
@@ -39,7 +41,7 @@ private final class KeyedDriver: PluginDriverStub, @unchecked Sendable {
     }
 
     var events: [String] { lock.withLock { log } }
-    var supportsTransactions: Bool { true }
+    let supportsTransactions: Bool
 
     private func record(_ event: String, isInTransaction isOpen: Bool? = nil) {
         lock.withLock {
@@ -150,7 +152,7 @@ struct TableTransferKeyOrderTests {
 
         #expect(destination.events == ["begin", "insert Artist", "commit", "begin", "insert Album", "commit"])
         #expect(service.state.transferredRows == 2)
-        #expect(!service.state.sharesTransaction)
+        #expect(service.state.linkedTables == .none)
     }
 
     @Test("Children are emptied before their parents, in the transaction that fills them again")
@@ -171,6 +173,21 @@ struct TableTransferKeyOrderTests {
             ["Album", "Artist"], into: destination, deleteExistingRows: true, wrapInTransaction: false)
 
         #expect(destination.events == ["delete Album", "delete Artist", "insert Artist", "insert Album"])
+    }
+
+    @Test("The Stop question knows whether a rollback brings the emptied linked tables back")
+    func linkedTablesFollowTheTransaction() async throws {
+        let keys = ["Album": ["Artist"]]
+        func linkedTables(_ destination: KeyedDriver, wrap: Bool = true) async throws -> TransferLinkedTables {
+            try await transfer(
+                ["Album", "Artist"], into: destination, deleteExistingRows: true, wrapInTransaction: wrap
+            ).state.linkedTables
+        }
+
+        #expect(try await linkedTables(KeyedDriver(keys: keys)) == .takenBackTogether)
+        #expect(try await linkedTables(KeyedDriver(keys: keys), wrap: false) == .emptiedFirst)
+        #expect(try await linkedTables(KeyedDriver(keys: keys, supportsTransactions: false)) == .emptiedFirst)
+        #expect(try await linkedTables(KeyedDriver(keys: keys, inUserTransaction: true)) == .emptiedFirst)
     }
 
     @Test("A linked table that fails takes back the tables emptied with it")

@@ -194120,6 +194120,9 @@
         }
       }
     },
+    "Everything was rolled back, because a commit would have left these tables empty: %@." : {
+
+    },
     "Evictions" : {
       "localizations" : {
         "fr" : {
@@ -364140,6 +364143,9 @@
         }
       }
     },
+    "Rows already transferred stay. Tables linked by foreign keys were emptied first, so the ones not copied yet stay empty." : {
+
+    },
     "Rows are copied from one schema at a time." : {
       "localizations" : {
         "fr" : {
@@ -487043,6 +487049,9 @@
           }
         }
       }
+    },
+    "These tables were emptied and have no new rows yet, so a commit leaves them empty: %@." : {
+
     },
     "These theme keys need theme format %1$d: %2$@." : {
       "extractionState" : "manual",
