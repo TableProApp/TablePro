@@ -223,10 +223,11 @@ The body of an old app's write still reaches the server before it is refused.
 
 **Key rotations from an old app.** A device removal, a recovery or a replace rotates the account's keys, and then owes each team a rotation without the members the person marked ([0100](0100-an-account-rotation-owes-its-teams-until-each-is-rotated-without-the-members-it-marked.md)). An old app cannot see a sealed team: its step reads `not_found` as "left the team" and drops the marks, while the server has set `rotation_due`, which holds every item write. So:
 
-- **The server refuses that rotation.** A change set with a `key.account` of kind 1, or a next version of kind 0, from a caller with no `TablePro-Sealed-Library` header is 403 `library_sealed` for the whole push, while the account holds the current key of a team that is `sealing` or `sealed`. A reset's activation, `key.account` of kind 2 or 3, is refused the same way: it marks the same teams `rotation_due`, and an old app cannot send them its new `key.member`. A genesis, a reset's proposal, a cancel and an approval are not refused.
-- **It must refuse the whole request.** Released builds read a refused change as final and throw the rotation away. A whole-request error keeps the flow, its marks included, and sends it again on each pass. After the update the same flow applies and rotates the teams. An activation stays built the same way, and has 7 days after `held_until` to apply (0056, Reset).
+- **The server refuses that rotation.** A change set with a `key.account` of kind 1, or a next version of kind 0, from a caller with no `TablePro-Sealed-Library` header is refused with `library_sealed` for the whole push, while the account holds the current key of a team that is `sealing` or `sealed`: 503 for a set with a `key.account` of kind 1, a recovery key replace, and 403 for the rest. A reset's activation, `key.account` of kind 2 or 3, is refused the same way: it marks the same teams `rotation_due`, and an old app cannot send them its new `key.member`. A genesis, a reset's proposal, a cancel and an approval are not refused.
+- **It must refuse the whole request.** Released builds read a refused change as final and throw the rotation away. A whole-request error keeps a removal, a recovery or an activation, its marks included, and sends it again on each pass. After the update the same flow applies and rotates the teams. An activation stays built the same way, and has 7 days after `held_until` to apply (0056, Reset).
+- **A replace needs the 503.** On a first push refused with a 4xx the app drops the new keys ([0102](0102-a-removal-reads-the-server-s-rows-and-an-unanswered-key-change-is-queued.md)), and the person would hold a recovery key that never applies. A 5xx reads as unanswered: the replace is queued, and each pass sends the same objects until they apply. Until then the old recovery key stays the account's.
 - **The stolen computer is cut off anyway.** Removing its device row is a call of its own that comes first (0056, Removing a device, step 1). It is never refused for this, and from then on the honest server answers that computer `device_removed`. Until the rotation applies, a dishonest server could still give it what is written meanwhile, as before the recovery key is typed.
-- **Telling the person.** An old app shows only that the server refused and that it will try again. So the server mails them "Update TablePro to finish changing your keys", once per change set, and the portal's device page says the same.
+- **Telling the person.** An old app shows only that the server refused and that it will try again, or that a new recovery key takes effect later. So the server mails them "Update TablePro to finish changing your keys", once per change set, and the portal's device page says the same.
 - This holds on every platform. A build from before this ADR is an old app here, on an iPhone too, although it has no Team Library to lose.
 
 ### New teams
@@ -296,7 +297,7 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
 | `sealed_required` | server, per change | An item delete or a body that is not sealed in a `sealing` or `sealed` team, or after `required_after` |
 | `library_not_sealed` | server, per change | A sealed body, marker or `convert` in an `off` team |
 | `library_not_ready` | server, 409 | The start call with a blocker or a person not acknowledged |
-| `library_sealed` | server, 403, 409, 410 or 503 | The old paths, the portal's item calls, and an account rotation or a reset's activation from an app with no header |
+| `library_sealed` | server, 403, 409, 410 or 503 | The old paths, the portal's item calls, and an account rotation or a reset's activation from an app with no header: 503 for a recovery key replace, else 403 |
 
 ## Tests that pin it
 
@@ -321,7 +322,7 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
   - every row of the check table, and that no old key survives a sealed write;
   - each readiness reason, with iOS and Linux devices not counted; only the owner starts and converts; a conversion keeps author and time;
   - completion clears tombstone fields and audit names, and leaves another action's `name`;
-  - an account rotation, and a reset's activation, with no header is refused whole while the account holds a sealed team's key, and applies when sent again with it; the device row removal before it applies;
+  - an account rotation, and a reset's activation, with no header is refused whole while the account holds a sealed team's key, a replace with 503 and the rest with 403, and applies when sent again with it; the device row removal before it applies;
   - `required_after` refuses plaintext writes and takes deletes;
   - the recorded 0.88 and `/v1` answers; `off` teams unchanged; a setting never changes a sealed team.
 
@@ -352,6 +353,7 @@ Their Status lines say so.
 - A removed member with the server's help can plant an item in a forced snapshot, under any version they held. It can replace an item that was not edited since the rotation, also on a device that holds it, since nothing is resealed. A changed destination waits for approval; changed SQL does not.
 - "Last changed by" is the server's word.
 - Someone on an old app who removes a computer has to update before the keys change. The computer loses access at once.
+- Someone who replaces their recovery key on an old app has to update before the new one works. They keep the old one until then.
 - An old app can still owe a team a rotation from before the team was sealed, when someone else rotated it since. It drops those marks.
 - A device that comes back to a team misses an item the server serves older, until a teammate's device writes it back.
 - Turning "Encrypt new teams" off helps teams on old apps only, since a current app starts no plaintext library.

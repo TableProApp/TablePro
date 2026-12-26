@@ -1869,17 +1869,18 @@ async fn a_sealed_item_needs_an_approved_device_and_a_build_with_no_header_sees_
         .unwrap();
     let pulled = older.pull(ScopeName::Team(team()), None).await;
     let pushed = older.push(ScopeName::Team(team()), vec![folder(None, body(2))]).await;
-    let rotated = older
-        .push(
+    let account_push = |kind: u8| {
+        older.push(
             ScopeName::Personal,
             vec![write(
                 "key.account",
                 &member(2),
                 None,
-                json!({"suite": "tp1", "kind": 1}),
+                json!({"suite": "tp1", "kind": kind}),
             )],
         )
-        .await;
+    };
+    let refused = [account_push(0).await, account_push(1).await, account_push(2).await];
     let ScopesAnswer::Body { body: seen, .. } = older.client.scopes(None, older.proof()).await.unwrap() else {
         panic!("a body");
     };
@@ -1888,9 +1889,13 @@ async fn a_sealed_item_needs_an_approved_device_and_a_build_with_no_header_sees_
     assert_eq!(rejected(&plain[0]), RejectedCode::SealedRequired);
     assert_eq!(pulled.unwrap_err(), TransportError::NotFound);
     assert_eq!(pushed.unwrap_err(), TransportError::NotFound);
-    assert!(
-        matches!(&rotated, Err(TransportError::Server { status: 403, code, .. }) if code == "library_sealed"),
-        "{rotated:?}"
+    let refused = refused.map(|answer| match answer {
+        Err(TransportError::Server { status, code, .. }) => (status, code),
+        other => panic!("a whole refusal, not {other:?}"),
+    });
+    assert_eq!(
+        refused,
+        [403, 503, 403].map(|status| (status, "library_sealed".to_owned()))
     );
     assert!(seen.scopes.iter().all(|scope| scope.scope != ScopeName::Team(team())));
 }

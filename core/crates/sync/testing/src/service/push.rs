@@ -169,8 +169,14 @@ impl FakeClient {
         // A build that does not see a sealed team would drop what its rotation owes it (0152, Key rotations from an old
         // app).
         if !self.library_header && batch.changes.iter().any(rotates_account) && self.holds_sealed_team(state) {
+            // A 4xx on its first push makes a released build drop a replace's new keys (0102).
+            let status = if batch.changes.iter().any(replaces_recovery_key) {
+                503
+            } else {
+                403
+            };
             return Err(TransportError::Server {
-                status: 403,
+                status,
                 code: "library_sealed".to_owned(),
                 retry_after_ms: None,
             });
@@ -827,6 +833,11 @@ fn rotates_account(change: &Change) -> bool {
         Ok(KeyRecordId::Account { av, .. }) if av.get() == 1
     ) && patch.get("kind").and_then(Value::as_u64) == Some(0);
     change.kind.as_str() == "key.account" && !genesis
+}
+
+fn replaces_recovery_key(change: &Change) -> bool {
+    matches!(&change.op, ChangeOp::Write { patch, .. }
+        if change.kind.as_str() == "key.account" && patch.get("kind").and_then(Value::as_u64) == Some(1))
 }
 
 fn named_twice(changes: &[Change]) -> bool {
