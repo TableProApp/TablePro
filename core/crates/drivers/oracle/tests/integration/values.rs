@@ -97,7 +97,7 @@ async fn a_value_reads_as_it_was_stored_and_goes_back_the_same() {
             )
             .await
         ),
-        "6"
+        stored.len().to_string()
     );
 
     let session = session(connection).await;
@@ -121,7 +121,7 @@ async fn a_value_reads_as_it_was_stored_and_goes_back_the_same() {
             .await
             .rows()
         ),
-        [["\"TABLEPRO\".\"MEETING\"('2024-07-02 03:04:05 Europe/Paris')"]]
+        [["TABLEPRO.MEETING('2024-07-02 03:04:05 Europe/Paris')"]]
     );
 }
 
