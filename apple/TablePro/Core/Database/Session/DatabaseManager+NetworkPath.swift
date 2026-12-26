@@ -68,7 +68,7 @@ extension DatabaseManager {
         if connection.activeTunnelKind != nil { return true }
         if connection.localSocketPath != nil { return false }
         guard PluginMetadataRegistry.shared.snapshot(for: connection.type)?.connectionMode == .network else { return true }
-        return !LoopbackHost.isLoopback(connection.host)
+        return !LoopbackHost.isLoopback(connection.networkHost)
     }
 
     /// Sleeps out a retry delay, cut short when the network comes back: the backoff is for a server that refuses,

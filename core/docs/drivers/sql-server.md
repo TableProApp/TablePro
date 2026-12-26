@@ -18,6 +18,19 @@ The driver needs SQL Server 2016 or later: every column read joins `sys.masked_c
 
 Every login gets its stream from the transport, so a direct route and an SSH forward behave the same. A stream must open within the connect timeout and the TDS login finish within the login timeout.
 
+## Named instances
+
+`HOST\NAME` stays in the connection's host field, in every app and in sync, so an older app reads the same record. No field says whether someone chose the port, and every form fills in 1433. So 1433 beside a name means "find the port", and any other port is dialed as it is. A named instance that really listens on 1433 is reached by leaving out `\NAME`. In a URL, a JDBC string or an ADO.NET string a written port is explicit, so the name is dropped there and nothing is looked up.
+
+`browser.rs` asks SQL Server Browser on UDP 1434 ([MC-SQLR](https://learn.microsoft.com/en-us/openspecs/windows_protocols/mc-sqlr/1ea6e25f-bff9-4364-ba21-5dc449a601b7), `CLNT_UCAST_INST`) before each login, because a dynamic port can change when the instance restarts:
+
+- All addresses of the host, 8 at most, are asked at once from connected sockets. The first usable answer wins. Each gets 3 tries of 1 s, and the lookup takes 4 s at most.
+- The answer is unauthenticated. It must match the protocol's grammar and name the instance, and only its port is read. The TLS name and the Kerberos SPN keep the host the user named.
+- An SSH forward carries no UDP, so the session refuses the connection before it opens the tunnel (`config.named_instance_over_ssh`).
+- Browser stays silent about a name it does not know, so a wrong name, a stopped service and a blocked port are one error, `instance.no_answer`. An instance with TCP/IP off is `instance.tcp_disabled`.
+
+tiberius has a `sql-browser-tokio` feature. We leave it off: it takes an answer from any sender, asks once, and opens its own stream past our transport. The macOS and iOS apps do the same lookup in `TableProMSSQLCore`, since FreeTDS' own runs under the lock every login takes and cannot be cancelled.
+
 ## Routing
 
 An Azure SQL gateway or an availability group listener can answer a login with a routing token that names another server. The driver follows it once: it asks the transport for a route to the new host and port (`Transport::reroute`, a new forward on the same SSH master when the connection goes through SSH) and logs in there, checking TLS and building the Kerberos SPN against the new host. A second routing answer is refused, so a gateway that keeps redirecting cannot loop.

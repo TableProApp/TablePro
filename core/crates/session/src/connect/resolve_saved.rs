@@ -3,8 +3,7 @@ use std::path::PathBuf;
 use secrecy::SecretString;
 use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::{
-    AuthMode, ConfigError, Credentials, DriverError, DriverRegistry, FileEndpoint, NetworkEndpoint, QueryTimeout,
-    WorkspaceSettings,
+    AuthMode, ConfigError, Credentials, DriverError, DriverRegistry, FileEndpoint, QueryTimeout, WorkspaceSettings,
 };
 use tablepro_ssh::{SshAuth, SshConfig, SshDestination};
 use tablepro_storage::{CredentialDemand, SavedConnection, SavedSshAuth, SavedSshConfig, SshJumpAuth, SshJumpHost};
@@ -45,7 +44,10 @@ fn saved_request(saved: &SavedConnection, drivers: &DriverRegistry) -> Result<Co
             .allowing_file_access(saved.allows_file_access());
         RequestTarget::File(endpoint)
     } else {
-        let endpoint = NetworkEndpoint::new(&saved.host, saved.port).map_err(DriverError::from)?;
+        let endpoint = driver
+            .capabilities()
+            .network_endpoint(&saved.host, saved.port)
+            .map_err(DriverError::from)?;
         let ssh = saved
             .ssh
             .as_ref()

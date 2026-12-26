@@ -442,6 +442,17 @@ struct AppSettingsJsonExtractorTests {
         #expect(result?.parsedURL.port == 1433)
     }
 
+    @Test("A SqlClient server keeps an instance name only without a port", arguments: [
+        ("db\\SALES", "db\\SALES", 1_433),
+        ("tcp:db\\SALES,1444", "db", 1_444),
+        ("tcp:db.example.com,1433", "db.example.com", 1_433)
+    ])
+    func sqlClientInstance(server: String, host: String, port: Int) {
+        let result = candidate("Server=\(server);Initial Catalog=appdb;User Id=sa;Password=pass")
+        #expect(result?.parsedURL.host == host)
+        #expect(result?.parsedURL.port == port)
+    }
+
     @Test("A MySqlConnector connection string maps to MySQL")
     func testMySqlConnector() {
         let result = candidate("Server=localhost;Database=appdb;Uid=appuser;Pwd=apppass")

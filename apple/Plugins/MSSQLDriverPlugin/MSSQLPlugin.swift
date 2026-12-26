@@ -409,6 +409,11 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         )
         let conn: FreeTDSConnection
         do {
+            let server = try await MSSQLBrowser.standard.endpoint(
+                host: config.host,
+                port: config.port,
+                withinMilliseconds: deadline.remainingMilliseconds
+            )
             let kerberosCachePath = try await acquireKerberosTicketIfNeeded(
                 authMethod: authMethod,
                 deadline: deadline
@@ -420,14 +425,15 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 }
             }
             let kerberosServicePrincipal = try await resolveKerberosServicePrincipal(
+                of: server,
                 authMethod: authMethod,
                 deadline: deadline
             )
             let fedAuthToken = try await resolveEntraTokenIfNeeded(authMethod: authMethod)
             let remainingMilliseconds = try remainingConnectTimeout(deadline, authMethod: authMethod)
             var options = MSSQLConnectionOptions(
-                host: config.host,
-                port: config.port,
+                host: server.host,
+                port: server.port,
                 user: config.username,
                 password: config.password,
                 database: config.database,
@@ -444,6 +450,8 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             conn = FreeTDSConnection(options: options, connectTimeoutMilliseconds: remainingMilliseconds)
             connectionOwnsKerberosCache = true
             try await conn.connect()
+        } catch let error as MSSQLInstanceLookupError {
+            throw MSSQLPluginError.connectionFailed(error.localizedDescription)
         } catch let error as MSSQLCoreError {
             switch error {
             case let .tlsHandshakeFailed(kind, serverMessage):
@@ -497,14 +505,15 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     private func resolveKerberosServicePrincipal(
+        of server: (host: String, port: Int),
         authMethod: MSSQLAuthMethod,
         deadline: MSSQLConnectDeadline
     ) async throws -> String? {
         guard authMethod == .windows else { return nil }
         let tunneledHost = config.tunneledServerName
-        let host = tunneledHost ?? config.host
+        let host = tunneledHost ?? server.host
         let port = tunneledHost == nil
-            ? config.port
+            ? server.port
             : config.additionalFields["preTunnelPort"].flatMap { Int($0) } ?? config.port
         let fallback = tunneledHost == nil ? nil : MSSQLKerberosSPN.unrealmed(host: host, port: port)
         let timeoutMilliseconds = try remainingConnectTimeout(deadline, authMethod: authMethod)

@@ -52,6 +52,7 @@ mod foreign_key_mode;
 pub mod grid;
 pub mod hex;
 pub mod import;
+mod instance_problem;
 pub mod keymap;
 pub mod keyspace;
 mod link_loss;
@@ -170,6 +171,7 @@ pub use filter::{
 pub use foreign_key_check::ForeignKeyCheck;
 pub use foreign_key_info::ForeignKeyInfo;
 pub use foreign_key_mode::ForeignKeyMode;
+pub use instance_problem::InstanceProblem;
 pub use link_loss::LoginTimeout;
 pub use link_watch::{LinkState, LinkWatch};
 pub use liveness_policy::LivenessPolicy;

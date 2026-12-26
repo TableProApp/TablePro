@@ -161,16 +161,23 @@ enum JDBCConnectionString {
         var database = slashSplit.tail ?? ""
 
         // `host\instance:port` names its port after the instance.
-        let host: String
+        var host: String
         let port: Int?
+        var instance = properties["instancename"] ?? properties["instance"]
         let instanceSplit = splitOnce(slashSplit.head, separator: "\\")
-        if let instance = instanceSplit.tail {
+        if let named = instanceSplit.tail {
+            let portSplit = splitOnce(named, separator: ":")
             host = instanceSplit.head
-            port = instance.lastIndex(of: ":").flatMap { Int(instance[instance.index(after: $0)...]) }
+            port = portSplit.tail.flatMap { Int($0) }
+            instance = portSplit.head
         } else {
             (host, port) = parseHostPort(slashSplit.head)
         }
         guard !host.isEmpty else { return nil }
+        // A port reaches the instance directly, and only a name without one is looked up.
+        if port == nil, let instance, !instance.isEmpty {
+            host += "\\" + instance
+        }
 
         if database.isEmpty {
             database = properties["databasename"] ?? properties["database"] ?? ""

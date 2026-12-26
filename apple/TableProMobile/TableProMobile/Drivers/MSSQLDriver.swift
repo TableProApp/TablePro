@@ -1,5 +1,6 @@
 import Foundation
 import os
+import TableProCoreTypes
 import TableProDatabase
 import TableProModels
 import TableProMSSQLCore
@@ -105,15 +106,25 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
         guard authMethod != .windows else {
             throw DatabaseError(message: String(localized: "Windows Authentication (Kerberos) isn't supported on iOS yet. Use SQL Server Authentication, or connect from the Mac app."))
         }
-        // The token is fetched asynchronously and FreeTDSConnection takes its options at init, so
-        // an Entra connection is rebuilt here once the token is in hand.
+        // The token and a named instance's port are fetched asynchronously and FreeTDSConnection takes its options at
+        // init, so the connection is rebuilt here once they are in hand.
+        var dialed = options
         if authMethod == .entra {
-            var entraOptions = options
-            entraOptions.fedAuthToken = try await EntraCredentialResolver.shared
-                .accessToken(fields: additionalFields)
-            conn = FreeTDSConnection(options: entraOptions)
+            dialed.fedAuthToken = try await EntraCredentialResolver.shared.accessToken(fields: additionalFields)
         }
-        try await LocalNetworkPermission.shared.ensureAccess(for: host)
+        try await LocalNetworkPermission.shared.ensureAccess(for: ServerInstanceName(host).host)
+        do {
+            (dialed.host, dialed.port) = try await MSSQLBrowser.standard.endpoint(
+                host: options.host,
+                port: options.port,
+                withinMilliseconds: options.loginTimeoutSeconds * 1_000
+            )
+        } catch let error as MSSQLInstanceLookupError {
+            throw DatabaseError(message: error.localizedDescription)
+        }
+        if dialed != options {
+            conn = FreeTDSConnection(options: dialed)
+        }
         do {
             try await conn.connect()
         } catch let error as MSSQLCoreError {

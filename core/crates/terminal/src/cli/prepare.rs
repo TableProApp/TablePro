@@ -119,7 +119,7 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
             }
             let target = CliTarget {
                 engine,
-                host: endpoint.host().to_owned(),
+                host: endpoint.named_host().into_owned(),
                 port: endpoint.port(),
                 database,
                 user,

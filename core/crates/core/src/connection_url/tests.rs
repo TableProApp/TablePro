@@ -364,14 +364,16 @@ fn sql_server_reads_urls_and_jdbc_properties() {
     );
     let named = read("sqlserver://db.example.com/s?encrypt=true&hostNameInCertificate=sql.internal");
     assert_eq!(named.tls.server_name.as_deref(), Some("sql.internal"));
-    assert_eq!(
-        refused("jdbc:sqlserver://db\\SQLEXPRESS;database=s"),
-        ConnectionUrlError::InstanceName
-    );
-    assert_eq!(
-        refused("jdbc:sqlserver://db;instanceName=SQLEXPRESS"),
-        ConnectionUrlError::InstanceName
-    );
+    for url in [
+        "jdbc:sqlserver://db\\SQLEXPRESS;database=s",
+        "jdbc:sqlserver://db;instanceName=SQLEXPRESS",
+        "sqlserver://sa:secret@db\\SQLEXPRESS/s",
+        "sqlserver://sa:secret@db%5CSQLEXPRESS/s",
+    ] {
+        let named = read(url);
+        assert_eq!((named.host.as_str(), named.port), ("db\\SQLEXPRESS", None), "{url}");
+    }
+    assert_eq!(refused("jdbc:sqlserver://\\SQLEXPRESS"), ConnectionUrlError::NoHost);
     assert_eq!(
         mode("jdbc:sqlserver://db;encrypt=true;trustServerCertificate=true;trustServerCertificate=false"),
         Some(TlsMode::VerifyFull),
@@ -391,6 +393,11 @@ fn sql_server_reads_urls_and_jdbc_properties() {
     );
     let instance = read("jdbc:sqlserver://db\\SQLEXPRESS:1434;database=s");
     assert_eq!((instance.host.as_str(), instance.port), ("db", Some(1434)));
+    let on_default_port = read("jdbc:sqlserver://db:1433;instanceName=SQLEXPRESS");
+    assert_eq!(
+        (on_default_port.host.as_str(), on_default_port.port),
+        ("db", Some(1433))
+    );
 
     let literal = read("jdbc:sqlserver://db:1433;user=ada;password=a#b?c%41;encrypt=strict");
     assert_eq!(password(&literal), Some("a#b?c%41"));

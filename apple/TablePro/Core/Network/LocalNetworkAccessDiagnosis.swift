@@ -139,7 +139,7 @@ internal enum LocalNetworkAccessDiagnosis {
         let mode = PluginMetadataRegistry.shared.snapshot(for: connection.type)?.connectionMode ?? .network
         guard mode == .network, connection.localSocketPath == nil else { return [] }
         let listed = connection.hostListEndpoints.map(\.host)
-        return listed.isEmpty ? [connection.host] : listed
+        return listed.isEmpty ? [connection.networkHost] : listed
     }
 
     private static func normalized(_ host: String) -> String {

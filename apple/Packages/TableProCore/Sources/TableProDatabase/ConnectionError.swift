@@ -9,6 +9,7 @@ public enum ConnectionError: Error, LocalizedError, Equatable {
     case sslModeNotSupported(mode: String, typeName: String)
     // The Connection Type as the form names it, or as stored when this build has no name for it.
     case connectionTypeNotSupported(String)
+    case instancePortUnknownOverSSH
     case previousSessionStillClosing
 
     public var errorDescription: String? {
@@ -34,6 +35,11 @@ public enum ConnectionError: Error, LocalizedError, Equatable {
                 format: String(localized: "This connection's Connection Type is “%@”, which TablePro on iPhone and iPad can't open."),
                 connectionType
             )
+        case .instancePortUnknownOverSSH:
+            return String(localized: """
+                An SSH tunnel can't carry the lookup of a SQL Server instance's port. Enter the instance's port, or \
+                remove the backslash and the name if it is 1433.
+                """)
         case .previousSessionStillClosing:
             return String(localized: "The previous session is still closing")
         }

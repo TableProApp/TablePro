@@ -3,6 +3,7 @@ use crate::config_error::ConfigError;
 use crate::file_format::FileFormat;
 use crate::local_socket::{LocalSocket, is_local_socket_host};
 use crate::meta::ObjectKind;
+use crate::network_endpoint::NetworkEndpoint;
 use crate::network_options::{NetworkOption, NetworkOptions};
 use crate::tls_capabilities::TlsCapabilities;
 use crate::tls_mode::TlsMode;
@@ -176,6 +177,16 @@ impl DriverCapabilities {
             NetworkOption::LocalSocket(socket) => Some(*socket),
             _ => None,
         })
+    }
+
+    /// The server a host and port name to this engine.
+    pub fn network_endpoint(&self, host: &str, port: u16) -> Result<NetworkEndpoint, ConfigError> {
+        match self.default_port() {
+            Some(default_port) if self.offers(NetworkOption::NamedInstance) => {
+                NetworkEndpoint::with_instance(host, port, default_port)
+            }
+            _ => NetworkEndpoint::new(host, port),
+        }
     }
 
     // The socket is this machine's, so a tunnel never reaches it, and TLS there is the engine's to take.

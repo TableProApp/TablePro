@@ -9,6 +9,7 @@
 //! reused.
 
 mod activity;
+mod browser;
 mod cancel;
 mod capabilities;
 mod catalog;

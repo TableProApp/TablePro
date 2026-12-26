@@ -241,7 +241,7 @@ struct Draft {
     tls: TlsHints,
     options: NetworkOptions,
     socket: Option<String>,
-    instance: bool,
+    instance: Option<String>,
     direct: Option<bool>,
     query_user: Option<String>,
     query_password: Option<SecretString>,
@@ -268,7 +268,7 @@ fn network_url(engine: Engine, rest: &str, properties: bool) -> Result<Connectio
         tls: TlsHints::new(matches!(engine, Engine::Mysql { mariadb: true, .. })),
         options: NetworkOptions::default(),
         socket: None,
-        instance: false,
+        instance: None,
         direct: None,
         query_user: None,
         query_password: None,
@@ -403,7 +403,9 @@ fn read_parameter(engine: Engine, draft: &mut Draft, key: &str, value: String) -
             draft.database = value;
         }
         (Engine::Mssql, "servername") if draft.host.is_empty() => draft.host = value,
-        (Engine::Mssql, "instancename") => draft.instance = !value.trim().is_empty(),
+        (Engine::Mssql, "instancename") => {
+            draft.instance = Some(value.trim().to_owned()).filter(|name| !name.is_empty())
+        }
         (Engine::Mysql { .. }, "socket" | "unix_socket") => draft.socket = Some(value),
         // The token, which the connection keeps where a password goes.
         (Engine::Libsql, "authtoken") => draft.query_password = Some(SecretString::from(value)),
@@ -507,21 +509,27 @@ fn finish(engine: Engine, draft: &mut Draft, more: &[HostPort], fragment: &str) 
             }
         }
         // Microsoft's drivers encrypt and check the certificate unless told otherwise.
-        Engine::Mssql => draft.tls.by_scheme = Some(Wanted::VerifyFull),
+        Engine::Mssql => {
+            draft.tls.by_scheme = Some(Wanted::VerifyFull);
+            if let Some((server, name)) = draft.host.split_once('\\') {
+                draft.instance = Some(name.to_owned())
+                    .filter(|name| !name.is_empty())
+                    .or(draft.instance.take());
+                draft.host = server.to_owned();
+            }
+            // A port goes straight to the instance, as in Microsoft's drivers, so its name says nothing more.
+            if let Some(name) = draft
+                .instance
+                .take()
+                .filter(|_| draft.port.is_none() && !draft.host.is_empty())
+            {
+                draft.host = format!("{}\\{name}", draft.host);
+            }
+        }
         Engine::Cassandra | Engine::Sqlite | Engine::Duckdb => {}
     }
     if draft.host.is_empty() && !engine.has_local_socket() {
         return Err(ConnectionUrlError::NoHost);
-    }
-    // An instance is found through SQL Server Browser, which is not read; its port reaches it directly.
-    if engine == Engine::Mssql {
-        if let Some((server, _instance)) = draft.host.split_once('\\') {
-            draft.host = server.to_owned();
-            draft.instance = true;
-        }
-        if draft.instance && draft.port.is_none() {
-            return Err(ConnectionUrlError::InstanceName);
-        }
     }
     Ok(())
 }

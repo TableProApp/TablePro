@@ -191,6 +191,65 @@ mod sspi {
     }
 }
 
+/// Run once `sql-server.ps1 -NamedInstance` has added `.\TABLEPRO`.
+mod named_instance {
+    use tablepro_core::{InstanceProblem, NetworkEndpoint, TransportError};
+    use tablepro_net::DirectTcpTransport;
+
+    use super::*;
+
+    async fn open_instance(host: &str) -> Result<Arc<dyn Connection>, DriverError> {
+        let liveness = test_liveness();
+        let endpoint = NetworkEndpoint::with_instance(host, PORT, PORT).expect("an instance");
+        dial(options_over(
+            Arc::new(DirectTcpTransport::new(endpoint, &liveness)),
+            Credentials::Integrated,
+            // The instance makes a certificate of its own, which nothing vouches for.
+            TlsConfig {
+                mode: TlsMode::Require,
+                ..TlsConfig::disabled()
+            },
+            WorkspaceSettings::workspace(false),
+            liveness,
+        ))
+        .await
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "requires a SQL Server on this Windows machine"]
+    async fn browser_gives_the_port_of_the_instance() {
+        let connection = open_instance(r".\tablepro").await.expect("a named instance");
+
+        let read = rows(
+            connection.as_ref(),
+            "SELECT CAST(@@SERVICENAME AS nvarchar(128)), CONVERT(int, CONNECTIONPROPERTY('local_tcp_port'))",
+        )
+        .await;
+
+        assert_eq!(read[0][0], Value::Text("TABLEPRO".to_owned()));
+        assert_ne!(read[0][1], Value::Int(i64::from(PORT)));
+        connection.close().await.expect("a close");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "requires a SQL Server on this Windows machine"]
+    async fn browser_answers_nothing_about_an_instance_it_does_not_know() {
+        let refused = open_instance(r".\NOSUCH").await;
+
+        assert!(
+            matches!(
+                refused,
+                Err(DriverError::Transport(TransportError::NamedInstance {
+                    problem: InstanceProblem::NoAnswer,
+                    ..
+                }))
+            ),
+            "{:?}",
+            refused.err()
+        );
+    }
+}
+
 /// Run after the server is set to Force Strict Encryption.
 mod force_strict {
     use super::*;

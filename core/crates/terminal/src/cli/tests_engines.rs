@@ -787,6 +787,20 @@ fn only_the_sqlcmd_that_checks_exactly_one_name_takes_another() {
 }
 
 #[test]
+fn sqlcmd_finds_the_port_of_an_instance_named_without_one() {
+    let mut named = sqlserver(TlsMode::Disable);
+    named.host = "sql01\\SALES".into();
+    let server = |target: &CliTarget| args(&plan_with(target, None, CliFlavour::GoSqlcmd, None))[1].clone();
+
+    assert_eq!(server(&named), "tcp:sql01\\SALES");
+    let mut relayed = named.clone();
+    relayed.relay_port = Some(61000);
+    assert_eq!(server(&relayed), "tcp:127.0.0.1,61000");
+    named.port = 51433;
+    assert_eq!(server(&named), "tcp:sql01,51433");
+}
+
+#[test]
 fn sqlcmd_checks_against_the_connection_s_ca_file_only_on_linux() {
     let mut own_roots = sqlserver(TlsMode::VerifyFull);
     own_roots.tls.ca_file = Some(absolute("ca.pem"));
@@ -1229,5 +1243,10 @@ fn clickhouse_sql_server_and_mongodb_requests_map_to_their_engines_and_oracle_ha
     let integrated = mapped("mssql", &account).unwrap();
     assert_eq!(integrated.engine, CliEngine::SqlServer);
     assert_eq!(integrated.user, "");
+    let instance = NetworkEndpoint::with_instance("sql01\\SALES", 1433, 1433).unwrap();
+    let named = target_from_request("mssql", network(&instance, &login, None, &tls))
+        .unwrap()
+        .0;
+    assert_eq!(named.host, "sql01\\SALES");
     assert_eq!(mapped("oracle", &login), None);
 }

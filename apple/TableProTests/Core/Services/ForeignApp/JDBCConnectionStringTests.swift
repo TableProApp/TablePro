@@ -69,8 +69,14 @@ struct JDBCConnectionStringTests {
             url: "jdbc:sqlserver://host\\SQLEXPRESS;databaseName=db",
             subprotocol: "sqlserver"
         )
-        #expect(endpoint?.host == "host")
+        #expect(endpoint?.host == "host\\SQLEXPRESS")
+        #expect(endpoint?.port == nil)
         #expect(endpoint?.database == "db")
+        let property = JDBCConnectionString.parse(
+            url: "jdbc:sqlserver://host;instanceName=SQLEXPRESS",
+            subprotocol: "sqlserver"
+        )
+        #expect(property?.host == "host\\SQLEXPRESS")
     }
 
     @Test("jTDS SQL Server path form")
@@ -228,7 +234,7 @@ struct JDBCConnectionStringTests {
         #expect(endpoint?.port == 1_444)
         #expect(endpoint?.database == "app")
         let bare = JDBCConnectionString.parse(url: "jdbc:sqlserver://db\\SALES;databaseName=app", subprotocol: "sqlserver")
-        #expect(bare?.host == "db")
+        #expect(bare?.host == "db\\SALES")
         #expect(bare?.port == nil)
     }
 

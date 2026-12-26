@@ -5,6 +5,7 @@ enum ConnectionTunnelError: Error, LocalizedError, Equatable {
     case remoteFileUnsupported(String)
     case remoteFilePathMissing
     case srvLookupBehindTunnel
+    case instancePortUnknownBehindTunnel
     case sshProfileMoved
 
     static func refusal(for connection: DatabaseConnection) -> ConnectionTunnelError? {
@@ -13,6 +14,9 @@ enum ConnectionTunnelError: Error, LocalizedError, Equatable {
         // An SRV name resolves to the cluster's own servers, which the driver dials around the one forwarded port.
         if connection.type.pluginTypeId == "MongoDB", connection.usesMongoSrv {
             return .srvLookupBehindTunnel
+        }
+        if connection.forwardNeedsInstancePort {
+            return .instancePortUnknownBehindTunnel
         }
         return nil
     }
@@ -36,6 +40,11 @@ enum ConnectionTunnelError: Error, LocalizedError, Equatable {
             return String(localized: """
                 An SRV record names servers the tunnel cannot reach, so the connection would go around it. Turn the tunnel \
                 off, or list the servers under Hosts and turn off Use SRV Record.
+                """)
+        case .instancePortUnknownBehindTunnel:
+            return String(localized: """
+                A tunnel or proxy can't carry the lookup of a SQL Server instance's port. Enter the instance's port, or \
+                remove the backslash and the name if it is 1433.
                 """)
         case .sshProfileMoved:
             return String(localized: "The SSH profile this connection uses now points to another server. Click Reconnect in its window to use it.")

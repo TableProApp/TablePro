@@ -26,9 +26,6 @@ pub enum ConnectionUrlError {
     #[error("a path in the URL must be absolute")]
     RelativePath,
 
-    #[error("a SQL Server instance name needs its port instead")]
-    InstanceName,
-
     #[error("the {mechanism} login is not supported")]
     AuthMechanism { mechanism: String },
 
@@ -50,7 +47,6 @@ impl ConnectionUrlError {
             Self::SeedListHost => "url.seed_list_host",
             Self::DatabaseNumber => "url.database_number",
             Self::RelativePath => "url.relative_path",
-            Self::InstanceName => "url.instance_name",
             Self::AuthMechanism { .. } => "url.auth_mechanism",
             Self::DirectConnection => "url.direct_connection",
             Self::UnsupportedParameter { .. } => "url.unsupported_parameter",
