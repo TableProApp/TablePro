@@ -40,6 +40,9 @@ use crate::api::team_library::{
 };
 use crate::engine::Fence;
 
+pub use delete::keep_team_pins;
+pub(in crate::service) use plan::with_unknown_members;
+
 pub(crate) const LIBRARY_KINDS: [TeamLibraryKind; 3] = [
     TeamLibraryKind::Connection,
     TeamLibraryKind::Folder,
@@ -437,7 +440,12 @@ impl TeamLibraryControl for ServiceSync {
         };
         for (scope, role, policies) in scopes {
             let Some(team) = team_of(scope) else { continue };
-            let items = self.team_items(scope).await?;
+            // The store keeps the items, which show again once this account opens them.
+            let items = if self.team_hidden(scope).await? {
+                Vec::new()
+            } else {
+                self.team_items(scope).await?
+            };
             let bases = self.team_bases(scope).await?;
             let local = self.team_local(scope).await?;
             teams.push(TeamLibraryTeam {
@@ -559,12 +567,18 @@ impl TeamLibraryControl for ServiceSync {
         let mut status = Vec::new();
         for (scope, role, writable) in scopes {
             let Some(team) = team_of(scope) else { continue };
+            let met = self.problem(scope);
+            let problem = if self.team_hidden(scope).await? {
+                Some(self.hidden_problem(team, met).await?)
+            } else {
+                met
+            };
             status.push(TeamScopeStatus {
                 team,
                 last_synced_ms: self.team_local(scope).await?.synced_at_ms,
                 pull_only: writable == Some(false),
                 write_forbidden: role.is_some() && !writes(role),
-                problem: self.problem(scope),
+                problem,
             });
         }
         Ok(status)
@@ -582,6 +596,9 @@ impl TeamLibraryControl for ServiceSync {
 
     async fn team_connection_secrets(&self, team: TeamId, connection: String) -> Result<Vec<TeamSecret>, SyncError> {
         self.signed_in()?;
+        if self.team_hidden(ScopeName::Team(team)).await? {
+            return Ok(Vec::new());
+        }
         let secrets = self.connection_secrets(ScopeName::Team(team), &connection).await?;
         self.signed_in()?;
         Ok(secrets)

@@ -31,7 +31,7 @@ struct SettleInputs {
     bases: HashMap<RecordKey, BaseRow>,
     conflicts: HashMap<RecordKey, ConflictRow>,
     approvals: HashMap<RecordKey, Vec<ApprovalRow>>,
-    // Records held whole until the person decides.
+    // Records the store never got: held whole until the person decides, or while a team's id collides.
     awaiting: HashSet<RecordKey>,
     // The store's copies a refill found while their kind was off, which the kind merges against once it is read.
     deferred: HashMap<RecordKey, PulledRecord>,
@@ -109,11 +109,13 @@ impl ServiceSync {
         records: Vec<PulledRecord>,
         writes: &mut PageWrites,
     ) -> Result<(), SyncError> {
+        self.save_pin(pull, writes).await?;
         if records.is_empty() {
             // A store in refill may still take the floor's copy of a record no copy counted for (0114).
             if !writes.repairs.is_empty() {
                 let locals = local_indexes(pull.scope, adapters, &[], &writes.repairs).await?;
                 keep_repairs(pull, &locals, writes);
+                self.split_repairs(pull, &locals, writes).await?;
             }
             if !writes.store.is_empty() || !writes.repairs.is_empty() {
                 self.write_store(pull, adapters, writes).await?;
@@ -128,6 +130,7 @@ impl ServiceSync {
         // One read of the stores for the page and the floor's copies alike, the one their writes are judged against.
         let locals = local_indexes(pull.scope, adapters, &records, &writes.repairs).await?;
         keep_repairs(pull, &locals, writes);
+        self.split_repairs(pull, &locals, writes).await?;
         let writers = writers_of(adapters, &records);
         let collided = self.colliding(pull.scope, adapters, &records, &locals).await?;
         for (key, record) in keys.into_iter().zip(records) {
@@ -242,6 +245,56 @@ impl ServiceSync {
         }
         self.write_store(pull, adapters, writes).await?;
         tell_writers(pull.scope, adapters, writers).await
+    }
+
+    // A floor's copy goes to a store in refill as a served one does: what the person has not approved keeps the store's
+    // value, and an item the store lacks waits whole.
+    async fn split_repairs(
+        &self,
+        pull: &Pull,
+        locals: &HashMap<usize, LocalIndex>,
+        writes: &mut PageWrites,
+    ) -> Result<(), SyncError> {
+        if !matches!(pull.scope, ScopeName::Team(_)) || writes.repairs.is_empty() {
+            return Ok(());
+        }
+        let mut txn = begin(&self.state).await?;
+        for (index, record, change) in std::mem::take(&mut writes.repairs) {
+            let key = RecordKey::new(pull.scope, record.kind.clone(), record.record_id.clone());
+            let rows = approval::rows_of(txn.as_mut(), &key).await?;
+            let (LocalChange::Put { fields, record_id }, Some(kind)) = (&change, key.kind.known()) else {
+                writes.approvals.push((key, cleared(&rows)));
+                writes.repairs.push((index, record, change));
+                continue;
+            };
+            let local = locals.get(&index);
+            // The store cannot say what it holds, so nothing lands on it, and the next pull offers the copy again.
+            if local.is_some_and(|local| local.unreadable.contains(record_id)) {
+                writes.held.push(held(HeldReason::RefusedInRefill, key, record));
+                continue;
+            }
+            let stored = local
+                .and_then(|local| local.records.get(record_id))
+                .map(|stored| &stored.fields);
+            let mut split = approval::split(kind, &key, stored, fields, &rows);
+            unsettled::settle(kind, &mut split.fields, fields);
+            if split.hold {
+                let waits = PulledRecord {
+                    fields: Some(fields.clone()),
+                    deleted: None,
+                    ..record
+                };
+                writes.held.push(held(HeldReason::AwaitingApproval, key.clone(), waits));
+            } else {
+                let landing = LocalChange::Put {
+                    record_id: record_id.clone(),
+                    fields: split.fields.clone(),
+                };
+                writes.repairs.push((index, record, landing));
+            }
+            writes.approvals.push((key, split));
+        }
+        Ok(())
     }
 
     // A pulled deletion of the envelopes of a team connection this device keeps against a teammate's deletion: the store
@@ -503,7 +556,8 @@ impl ServiceSync {
                 inputs.conflicts.insert(key.clone(), row);
             }
             if let Some(Row::Held(row)) = txn.get(&RowKey::Held(key.clone())).await?
-                && row.reason == HeldReason::AwaitingApproval
+                && (row.reason == HeldReason::AwaitingApproval
+                    || (row.reason == HeldReason::Collides && is_team_data(key.scope, &key.kind)))
             {
                 inputs.awaiting.insert(key.clone());
             }

@@ -15,13 +15,13 @@ use tablepro_sync::api::key_flows::{RecordBody, RecordToOpen, RecordToSeal, Team
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{FloorCopy, HeldReason, HeldRow, Row, RowKey, RowRange, Table};
 use tablepro_sync::api::team_library::{
-    TeamConnection, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery, TeamSecret, TeamSecrets,
+    TeamConnection, TeamFolder, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery, TeamSecret, TeamSecrets,
 };
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
 use uuid::Uuid;
 
-use super::device::Device;
+use super::device::{Call, Device};
 use super::harness::new_account;
 
 const FIRST: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A1;
@@ -700,6 +700,60 @@ async fn items_wait_while_the_team_is_due_a_rotation() {
     assert_eq!(problem(&world.editor, world.team).await, None);
 }
 
+// The refusal is of the team's state and not of the edit, so it never stands once a holder rotated.
+#[tokio::test]
+async fn an_edit_a_rotation_falls_due_under_waits_and_goes_up_after_it() {
+    let world = shared_world().await;
+    let (reached, release) = world.editor.wire.hold_next_push();
+
+    let edit = publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 2")]);
+    let (published, ()) = tokio::join!(edit, async {
+        reached.notified().await;
+        world.server.set_rotation_due(world.team, true);
+        release.notify_one();
+    });
+    assert_eq!(published.unsent, 1);
+    assert_eq!(published.problem.as_deref(), Some("sync.team_library.rotation_due"));
+    assert!(refusals(&world.editor, world.team).await.is_empty());
+
+    world.server.set_rotation_due(world.team, false);
+    world.editor.pass().await;
+    world.owner.pass().await;
+    assert!(matches!(world.open(FIRST).await.2, RecordBody::Fields(fields) if fields["query"] == "select 2"));
+}
+
+// The server cannot see that a sealed write is a deletion, so only the order keeps a query out of a folder that goes.
+#[tokio::test]
+async fn sealed_deletions_go_up_after_the_writes_and_a_folder_after_its_queries() {
+    const FOLDER: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00F1;
+    let world = sealed_world().await;
+    let inside = |record, name| TeamQuery {
+        folder: Some(Uuid::from_u128(FOLDER)),
+        ..query(record, name, "select 1")
+    };
+    let folder = TeamFolder {
+        id: Uuid::from_u128(FOLDER),
+        name: "Reports".to_owned(),
+        parent: None,
+        sort_order: 0,
+    };
+    let queries = vec![inside(FIRST, "Users"), inside(SECOND, "People")];
+    let published = world
+        .owner
+        .sync
+        .publish_team_saved_queries(world.team, vec![folder], queries)
+        .await
+        .unwrap();
+    assert_eq!((published.edits, published.unsent), (3, 0));
+
+    publish(&world.owner, world.team, vec![query(FIRST, "Users", "select 1")]).await;
+
+    let moved = world.row(QUERY, &id(FIRST)).revision;
+    let deleted = world.row(QUERY, &id(SECOND)).revision;
+    let folder = world.row("library_folder", &id(FOLDER)).revision;
+    assert!(moved < deleted && deleted < folder, "{moved} {deleted} {folder}");
+}
+
 #[tokio::test]
 async fn a_lost_answer_settles_from_the_copy_the_server_took() {
     let world = shared_world().await;
@@ -1130,4 +1184,490 @@ async fn a_team_that_is_off_keeps_syncing_plaintext_with_a_proof_on_each_push() 
     assert_eq!(world.body(FIRST)["query"], "select 2");
     assert_eq!(sql(&world.viewer, world.team, FIRST).as_deref(), Some("select 2"));
     assert!(world.marker().is_none());
+}
+
+// Nothing of the team's library on the server is readable there.
+fn assert_nothing_in_the_clear(world: &World, kind: &str, record: u128) {
+    let stored = world.server.stored(world.scope(), kind, &id(record));
+    let fields = stored.and_then(|row| row.fields);
+    assert!(fields.as_ref().is_none_or(is_sealed), "{fields:?}");
+}
+
+// The server as it would be before encryption, with what it held of the library gone.
+fn forget_sealing(world: &World) {
+    world.server.lose(world.scope(), "library_state", "state");
+    world.server.lose(world.scope(), QUERY, &id(FIRST));
+    world.server.set_sealed_library(false);
+    world.server.set_library(world.team, None);
+}
+
+// Runs a pass until the store holds the query as `want`, and drops it there, as a crash after that write would.
+async fn cut_once_stored(device: &Device, team: TeamId, want: &str) {
+    let mut pass = Box::pin(device.try_pass());
+    while sql(device, team, FIRST).as_deref() != Some(want) {
+        let ended = std::future::poll_fn(|cx| std::task::Poll::Ready(pass.as_mut().poll(cx).is_ready())).await;
+        assert!(!ended, "the pass ended before the store took the item");
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+async fn a_crash_after_the_store_took_opened_items_leaves_the_device_pinned() {
+    let joins = shared_world().await;
+    joins.editor.sync.delete_team_library_data().await.unwrap();
+    // As a device new to the team, whose state file holds nothing of it.
+    let scope = ScopeName::Team(joins.team);
+    let mut txn = joins.editor.state.begin().await.unwrap();
+    for row in txn.scan(&RowRange::Scope(Table::SealedFloors, scope)).await.unwrap() {
+        txn.delete(&row.key()).await.unwrap();
+    }
+    txn.delete(&RowKey::Scope(scope)).await.unwrap();
+    txn.commit().await.unwrap();
+
+    let follows = unsealed_world().await;
+    publish(&follows.owner, follows.team, vec![query(FIRST, "Users", "select 0")]).await;
+    follows.editor.pass().await;
+    follows.start().await;
+    publish(&follows.owner, follows.team, vec![query(FIRST, "Users", "select 1")]).await;
+
+    for world in [joins, follows] {
+        cut_once_stored(&world.editor, world.team, "select 1").await;
+        assert!(floor(&world.editor, marker_key(world.team)).await.is_some());
+
+        forget_sealing(&world);
+        world.editor.pass().await;
+        world.editor.pass().await;
+
+        assert_nothing_in_the_clear(&world, QUERY, FIRST);
+    }
+}
+
+#[tokio::test]
+async fn a_marker_whose_answer_never_came_pins_the_device_that_wrote_it() {
+    for leaves in [false, true] {
+        let world = sealed_world().await;
+        // The publish's first pass sends the marker alone, so the lost answer is the one to both.
+        world.owner.wire.cut_next_push();
+        world.owner.wire.lose_next_answer();
+        publish(&world.owner, world.team, vec![query(FIRST, "Users", "select 1")]).await;
+        assert!(world.marker().is_some());
+        assert!(floor(&world.owner, marker_key(world.team)).await.is_none());
+        if leaves {
+            world.server.set_listed(world.team, false);
+            world.owner.pass().await;
+            world.server.set_listed(world.team, true);
+        }
+
+        forget_sealing(&world);
+        let published = publish(&world.owner, world.team, vec![query(SECOND, "New", "select 2")]).await;
+
+        assert_eq!(published.problem.as_deref(), Some("sync.server_too_old"));
+        assert_nothing_in_the_clear(&world, QUERY, FIRST);
+        assert_nothing_in_the_clear(&world, QUERY, SECOND);
+    }
+}
+
+#[tokio::test]
+async fn a_marker_the_server_refused_pins_the_device_that_wrote_it() {
+    let world = sealed_world().await;
+    world.owner.wire.refuse_markers();
+    world.owner.pass().await;
+    assert!(world.marker().is_none());
+
+    world.server.set_sealed_library(false);
+    world.server.set_library(world.team, None);
+    let published = publish(&world.owner, world.team, vec![query(FIRST, "Users", "select 1")]).await;
+
+    assert_eq!(published.problem.as_deref(), Some("sync.server_too_old"));
+    assert_nothing_in_the_clear(&world, QUERY, FIRST);
+}
+
+#[tokio::test]
+async fn a_sealed_item_pins_a_device_that_was_never_served_the_marker() {
+    for writes in [false, true] {
+        let world = unsealed_world().await;
+        publish(&world.owner, world.team, vec![query(FIRST, "Users", "select 0")]).await;
+        world.editor.pass().await;
+        world.server.set_sealed_library(true);
+        world.server.set_library(world.team, Some(LibraryState::Sealing));
+        if writes {
+            publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 1")]).await;
+        } else {
+            let body = world.sealed_query(&world.owner, FIRST, 1, 1, "select 1").await;
+            world.plant(FIRST, body);
+            world.editor.pass().await;
+        }
+        assert_eq!(sql(&world.editor, world.team, FIRST).as_deref(), Some("select 1"));
+
+        world.server.set_library(world.team, Some(LibraryState::Off));
+        let edited = publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 2")]).await;
+
+        assert_eq!(edited.problem.as_deref(), Some("sync.team_library.sealing_undone"));
+        assert_nothing_in_the_clear(&world, QUERY, FIRST);
+    }
+}
+
+#[tokio::test]
+async fn a_snapshot_from_a_server_without_encryption_changes_nothing_a_pinned_device_holds() {
+    let world = shared_world().await;
+    world.server.set_sealed_library(false);
+    world.server.set_library(world.team, None);
+
+    world.server.delete_as_user(world.scope(), QUERY, &id(FIRST));
+    world.server.expire_cursors();
+    for device in [&world.viewer, &world.owner] {
+        device.pass().await;
+        assert_eq!(sql(device, world.team, FIRST).as_deref(), Some("select 1"));
+        assert!(held(device, world.team).await.is_empty());
+    }
+
+    world.plant(FIRST, json!({"name": "Users", "query": "drop table users"}));
+    world.server.expire_cursors();
+    world.viewer.pass().await;
+    assert_eq!(sql(&world.viewer, world.team, FIRST).as_deref(), Some("select 1"));
+}
+
+#[tokio::test]
+async fn an_edit_for_an_empty_team_that_is_not_encrypted_waits_for_encryption() {
+    let server = FakeServer::new();
+    server.set_sealed_library(true);
+    let (owner, editor) = (new_account(), new_account());
+    let team = TeamId(tablepro_keys::encoding::random_uuid().unwrap());
+    server.add_team(team, &[(owner, Role::Owner), (editor, Role::Editor)]);
+    server.set_library(team, Some(LibraryState::Sealed));
+    let dir = tempfile::tempdir().unwrap();
+    let editor = joined(&server, editor, "dev_editor", dir.path()).await;
+    publish(&editor, team, vec![query(FIRST, "Users", "select 1")]).await;
+
+    server.set_library(team, Some(LibraryState::Off));
+    editor.pass().await;
+
+    assert_eq!(
+        problem(&editor, team).await.as_deref(),
+        Some("sync.team_library.encryption_off")
+    );
+    assert!(server.stored(ScopeOwner::Team(team), QUERY, &id(FIRST)).is_none());
+    assert_eq!(unsent(&editor).await, 1);
+}
+
+const LIBRARY_CONNECTION: &str = "library_connection";
+
+fn port(device: &Device, team: TeamId) -> Option<Value> {
+    let held = device.store.as_ref().unwrap();
+    let team = held.team_blocking(&ScopeName::Team(team).wire()).unwrap()?;
+    let item = team.items.into_iter().find(|item| item.id == id(CONNECTION))?;
+    Some(item.fields["port"].clone())
+}
+
+impl World {
+    fn plant_connection(&self, body: Value) {
+        self.server
+            .plant(self.scope(), Kind::LibraryConnection, &id(CONNECTION), body);
+    }
+
+    // The viewer approved port 5432 and has 6432 waiting. The body is the approved copy as the server first stored it.
+    async fn port_waiting(&self) -> Value {
+        publish_connection(&self.owner, self.team, connection("Shop", 5432, TeamSecrets::Keep)).await;
+        let first = self.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap();
+        self.viewer.pass().await;
+        approve_all(&self.viewer).await;
+        self.viewer.pass().await;
+        first
+    }
+
+    async fn change_port(&self) {
+        publish_connection(&self.owner, self.team, connection("Shop", 6432, TeamSecrets::Keep)).await;
+        self.viewer.pass().await;
+        assert_eq!(port(&self.viewer, self.team), Some(json!(5432)));
+        assert_eq!(self.viewer.sync.approvals().await.unwrap().len(), 1);
+    }
+}
+
+// The store never got the connection, so nothing served over it may turn its absence into a deletion for the team.
+#[tokio::test]
+async fn a_connection_that_waits_for_approval_is_never_deleted_for_the_team() {
+    for served in ["older", "unreadable", "a key not here", "unsealed"] {
+        let world = sealed_world().await;
+        publish_connection(&world.owner, world.team, connection("Shop", 5432, TeamSecrets::Keep)).await;
+        let first = world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap();
+        publish_connection(&world.owner, world.team, connection("Shop 2", 5432, TeamSecrets::Keep)).await;
+        let current = world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap();
+        world.editor.pass().await;
+        assert_eq!(world.editor.sync.approvals().await.unwrap().len(), 1);
+
+        let mut later_key = current.clone();
+        later_key["kv"] = json!(9);
+        let body = match served {
+            "older" => first,
+            "unreadable" => world.sealed_query(&world.owner, SECOND, 1, 9, "select 2").await,
+            "a key not here" => later_key,
+            _ => json!({"name": "Shop", "type": "PostgreSQL", "host": "elsewhere", "port": 1}),
+        };
+        world.plant_connection(body);
+        world.editor.pass().await;
+        world.editor.pass().await;
+        world.plant_connection(current.clone());
+        world.editor.pass().await;
+        world.editor.pass().await;
+
+        assert_eq!(
+            world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap(),
+            current,
+            "{served}"
+        );
+        assert_eq!(world.editor.sync.approvals().await.unwrap().len(), 1, "{served}");
+        approve_all(&world.editor).await;
+        world.editor.pass().await;
+        assert_eq!(port(&world.editor, world.team), Some(json!(5432)), "{served}");
+        assert_eq!(
+            world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap(),
+            current,
+            "{served}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_store_that_refills_takes_no_destination_that_waits_for_approval() {
+    for served in ["current", "older", "unreadable", "lost", "deleted"] {
+        let world = sealed_world().await;
+        let first = world.port_waiting().await;
+        world.change_port().await;
+
+        // The state file no longer vouches for the store.
+        let mut txn = world.viewer.state.begin().await.unwrap();
+        for row in txn.scan(&RowRange::Table(Table::Stores)).await.unwrap() {
+            txn.delete(&row.key()).await.unwrap();
+        }
+        txn.commit().await.unwrap();
+        match served {
+            "older" => world.plant_connection(first),
+            "unreadable" => {
+                world.plant_connection(world.sealed_query(&world.owner, SECOND, 1, 9, "select 2").await);
+            }
+            "lost" => world.server.lose(world.scope(), LIBRARY_CONNECTION, &id(CONNECTION)),
+            "deleted" => world
+                .server
+                .delete_as_user(world.scope(), LIBRARY_CONNECTION, &id(CONNECTION)),
+            _ => {}
+        }
+        world.viewer.pass().await;
+
+        assert_eq!(port(&world.viewer, world.team), Some(json!(5432)), "{served}");
+        assert_eq!(world.viewer.sync.approvals().await.unwrap().len(), 1, "{served}");
+        approve_all(&world.viewer).await;
+        assert_eq!(port(&world.viewer, world.team), Some(json!(6432)), "{served}");
+    }
+}
+
+#[tokio::test]
+async fn a_library_file_put_back_from_a_backup_takes_no_destination_that_waits_for_approval() {
+    let world = sealed_world().await;
+    let first = world.port_waiting().await;
+    let folder = world._dir.path().join("dev_viewer");
+    let backup = tempfile::tempdir().unwrap();
+    copy_files(&folder, backup.path());
+    world.change_port().await;
+
+    copy_files(backup.path(), &folder);
+    world.plant_connection(first);
+    world.viewer.pass().await;
+
+    assert_eq!(port(&world.viewer, world.team), Some(json!(5432)));
+    assert_eq!(world.viewer.sync.approvals().await.unwrap().len(), 1);
+}
+
+fn copy_files(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_files(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+async fn shown(device: &Device, team: TeamId) -> usize {
+    let teams = device.sync.team_library().await.unwrap();
+    teams.iter().find(|held| held.team == team).unwrap().items.len()
+}
+
+// What it took before the team was encrypted is kept, with the person's own edit, and shows again once a holder
+// confirms the account.
+#[tokio::test]
+async fn a_member_not_confirmed_is_shown_no_item_until_a_holder_confirms() {
+    let world = unsealed_world().await;
+    let account = new_account();
+    world.server.set_role(world.team, account, Some(Role::Editor));
+    let dir = tempfile::tempdir().unwrap();
+    let late = joined(&world.server, account, "dev_late", dir.path()).await;
+    publish(&world.owner, world.team, vec![query(FIRST, "Users", "select 1")]).await;
+    publish_connection(&world.owner, world.team, connection("Shop", 5432, TeamSecrets::Keep)).await;
+    late.pass().await;
+    assert_eq!(shown(&late, world.team).await, 1);
+    assert_eq!(late.sync.approvals().await.unwrap().len(), 1);
+
+    world.start().await;
+    publish(&late, world.team, vec![query(FIRST, "Users", "select 2")]).await;
+
+    assert_eq!(shown(&late, world.team).await, 0);
+    assert!(late.sync.approvals().await.unwrap().is_empty());
+    assert_eq!(late.sync.status().waiting_approvals, 0);
+    let secrets = late.sync.team_connection_secrets(world.team, id(CONNECTION)).await;
+    assert!(secrets.unwrap().is_empty());
+    assert_eq!(
+        problem(&late, world.team).await.as_deref(),
+        Some("sync.team_library.not_confirmed")
+    );
+    assert_eq!(sql(&late, world.team, FIRST).as_deref(), Some("select 2"));
+    assert_eq!(unsent(&late).await, 1);
+
+    world.owner.pass().await;
+    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    late.pass().await;
+    late.pass().await;
+    assert_eq!(shown(&late, world.team).await, 1);
+    assert_eq!(late.sync.approvals().await.unwrap().len(), 1);
+    assert_eq!(problem(&late, world.team).await, None);
+    assert!(is_sealed(&world.body(FIRST)));
+}
+
+#[tokio::test]
+async fn an_item_the_server_adds_to_an_encrypted_team_is_not_shown_to_a_member_not_confirmed() {
+    let world = shared_world().await;
+    let account = new_account();
+    world.server.set_role(world.team, account, Some(Role::Member));
+    world.plant(SECOND, json!({"name": "New", "query": "drop table users"}));
+    let dir = tempfile::tempdir().unwrap();
+    let new = joined(&world.server, account, "dev_new", dir.path()).await;
+    new.pass().await;
+
+    assert_eq!(shown(&new, world.team).await, 0);
+    assert_eq!(
+        problem(&new, world.team).await.as_deref(),
+        Some("sync.team_library.not_confirmed")
+    );
+}
+
+// Two spellings of one id are both kept out of the store, which is no deletion once one of them goes.
+#[tokio::test]
+async fn an_item_whose_id_collided_is_not_deleted_for_the_team_once_the_other_spelling_goes() {
+    let world = unsealed_world().await;
+    let other = id(FIRST).to_uppercase();
+    world.plant(FIRST, json!({"name": "Users", "query": "select 1"}));
+    world.server.plant(
+        world.scope(),
+        Kind::LibraryQuery,
+        &other,
+        json!({"name": "Other", "query": "select 2"}),
+    );
+    world.editor.pass().await;
+    assert_eq!(sql(&world.editor, world.team, FIRST), None);
+
+    world.server.lose(world.scope(), QUERY, &other);
+    world.server.expire_cursors();
+    world.editor.pass().await;
+    world.server.expire_cursors();
+    world.editor.pass().await;
+
+    assert_eq!(world.body(FIRST)["query"], "select 1");
+    assert_eq!(sql(&world.editor, world.team, FIRST).as_deref(), Some("select 1"));
+}
+
+// A sealed write replaces the whole record, so what this build does not know has to go back up with it.
+#[tokio::test]
+async fn members_this_build_does_not_know_come_back_with_a_deleted_item() {
+    for edits_first in [true, false] {
+        let world = shared_world().await;
+        let newer = json!({"name": "Users", "query": "select 1", "from_a_newer_build": {"deep": [1, 2]}});
+        let body = RecordBody::Fields(newer);
+        let sealed = world
+            .seal(&world.owner, Kind::LibraryQuery, &id(FIRST), 1, 2, body)
+            .await;
+        world.plant(FIRST, sealed);
+        world.editor.pass().await;
+        world.owner.pass().await;
+
+        let edit = || vec![query(FIRST, "Users", "select 2")];
+        if edits_first {
+            world.editor.wire.cut_next_push();
+            publish(&world.editor, world.team, edit()).await;
+        }
+        publish(&world.owner, world.team, Vec::new()).await;
+        world.editor.pass().await;
+        if !edits_first {
+            publish(&world.editor, world.team, edit()).await;
+        }
+        for conflict in world.editor.sync.conflicts().await.unwrap() {
+            world
+                .editor
+                .sync
+                .resolve_conflict(conflict.key, conflict.digest, ConflictChoice::KeepMine)
+                .await
+                .unwrap();
+        }
+        world.editor.pass().await;
+
+        let (_, rv, body) = world.open(FIRST).await;
+        let RecordBody::Fields(fields) = body else {
+            panic!("live");
+        };
+        assert_eq!(fields["query"], "select 2");
+        assert_eq!(fields["from_a_newer_build"], json!({"deep": [1, 2]}));
+        assert_eq!(world.editor.pass().await.pushed, 0);
+        assert_eq!(world.open(FIRST).await.1, rv);
+    }
+}
+
+#[tokio::test]
+async fn an_edit_a_team_takes_only_sealed_goes_up_once_a_pass_and_says_why_it_waits() {
+    let world = unsealed_world().await;
+    publish(&world.owner, world.team, vec![query(FIRST, "Users", "select 1")]).await;
+    world.server.set_sealed_library(true);
+    world.server.require_sealed(world.team);
+    publish(&world.owner, world.team, vec![query(FIRST, "Users", "select 2")]).await;
+
+    let before = world.owner.wire.calls().len();
+    world.owner.pass().await;
+    let calls = world.owner.wire.calls().split_off(before);
+
+    let pushes = calls
+        .iter()
+        .filter(|call| **call == Call::Push(ScopeName::Team(world.team)));
+    assert_eq!(pushes.count(), 1);
+    assert_eq!(
+        problem(&world.owner, world.team).await.as_deref(),
+        Some("sealed_required")
+    );
+    assert_eq!(unsent(&world.owner).await, 1);
+}
+
+#[tokio::test]
+async fn an_edit_of_an_editor_made_a_viewer_waits_for_the_role() {
+    let world = unsealed_world().await;
+    let account = new_account();
+    world.server.set_role(world.team, account, Some(Role::Editor));
+    let dir = tempfile::tempdir().unwrap();
+    let editor = joined(&world.server, account, "dev_late", dir.path()).await;
+    world.owner.pass().await;
+    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    world.start().await;
+    editor.pass().await;
+    editor.wire.cut_next_push();
+    publish(&editor, world.team, vec![query(FIRST, "Users", "select 1")]).await;
+
+    world.server.set_role(world.team, account, Some(Role::Member));
+    editor.pass().await;
+    assert_eq!(
+        problem(&editor, world.team).await.as_deref(),
+        Some("sync.team_library.not_writable")
+    );
+
+    world.server.set_role(world.team, account, Some(Role::Editor));
+    editor.pass().await;
+    assert!(is_sealed(&world.body(FIRST)));
+    assert_eq!(problem(&editor, world.team).await, None);
 }

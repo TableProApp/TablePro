@@ -9,6 +9,8 @@
 )]
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
+use std::sync::PoisonError;
 
 use serde_json::{Map, Value};
 use tablepro_keys::encoding::{TeamId, Version};
@@ -23,7 +25,7 @@ use crate::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{OpenedRecord, RecordBody};
 use crate::api::scopes::{LibraryState, Role, ScopeInfo};
 use crate::api::state::{
-    BaseRow, FloorCopy, HeldRow, Row, RowKey, RowRange, ScopeRow, SealedFloorRow, StateTxn, Table,
+    BaseRow, FloorCopy, HeldReason, HeldRow, Row, RowKey, RowRange, SealedFloorRow, StateTxn, Table,
 };
 use crate::api::team_library::TeamLibraryError;
 use crate::api::transport::RejectedCode;
@@ -65,20 +67,49 @@ pub(super) fn is_sealed_body(fields: &Value) -> bool {
     })
 }
 
-// Whether the device holds the team's marker, in a row that outlives every other row of the team.
+// Whether the device ever took or sent anything sealed of the team: any floor row says so, one that waits for its answer
+// or holds no copy too, and each outlives every other row of the team.
 pub(super) async fn pinned(txn: &mut dyn StateTxn, scope: ScopeName) -> Result<bool, SyncError> {
-    let ScopeName::Team(team) = scope else {
+    if !matches!(scope, ScopeName::Team(_)) {
         return Ok(false);
-    };
-    Ok(sealed::floor(txn, &marker_key(team))
-        .await?
-        .is_some_and(|floor| floor.copy.is_some()))
+    }
+    Ok(!txn.scan(&RowRange::Scope(Table::SealedFloors, scope)).await?.is_empty())
 }
 
-// A held copy keeps the record out of the push, but for a sealed one whose tag the base already took: the device kept its
-// own copy of that record, and the person's next change goes up over the held one.
+// A floor row that says only that the team is sealed.
+pub(super) fn bare_pin(key: RecordKey) -> SealedFloorRow {
+    SealedFloorRow {
+        key,
+        copy: None,
+        sent: None,
+    }
+}
+
+// Which copy is too old, and nothing an item said: a write in flight goes too, since its digest is of the plaintext.
+pub(super) fn bare_floor(floor: &SealedFloorRow) -> SealedFloorRow {
+    SealedFloorRow {
+        key: floor.key.clone(),
+        copy: floor.copy.as_ref().map(|copy| FloorCopy {
+            wrote: false,
+            fields: None,
+            ..copy.clone()
+        }),
+        sent: None,
+    }
+}
+
+// A held copy keeps the record out of the push, but for a sealed one that did not count and whose tag the base already
+// took: the device kept its own copy of that record, and the person's next change goes up over the held one. Every other
+// reason can mean that the store never got the record, whose absence would read as a deletion.
 pub(super) async fn holds_back(txn: &mut dyn StateTxn, row: &HeldRow) -> Result<bool, SyncError> {
-    if !is_team_data(row.key.scope, &row.key.kind) || !row.record.fields.as_ref().is_some_and(is_sealed_body) {
+    if row.reason != HeldReason::Unreadable
+        || !is_team_data(row.key.scope, &row.key.kind)
+        || !row.record.fields.as_ref().is_some_and(is_sealed_body)
+    {
+        return Ok(true);
+    }
+    let own = sealed::floor(txn, &row.key).await?.and_then(|floor| floor.copy);
+    if !own.as_ref().is_some_and(has_copy) {
         return Ok(true);
     }
     Ok(match txn.get(&RowKey::Base(row.key.clone())).await? {
@@ -202,12 +233,7 @@ pub(super) fn no_common_copy(key: &RecordKey, copies: [Option<&Value>; 2]) -> Ba
 }
 
 impl ServiceSync {
-    pub(super) async fn team_push(
-        &self,
-        ctx: &PassCtx,
-        row: &ScopeRow,
-        info: &ScopeInfo,
-    ) -> Result<TeamPush, SyncError> {
+    pub(super) async fn team_push(&self, ctx: &PassCtx, info: &ScopeInfo) -> Result<TeamPush, SyncError> {
         let ScopeName::Team(team) = info.scope else {
             return Ok(TeamPush::Plain);
         };
@@ -231,8 +257,9 @@ impl ServiceSync {
             }
             None | Some(LibraryState::Off) => return Ok(TeamPush::Plain),
         }
-        if row.rotation_due {
-            return Ok(TeamPush::Waits(ROTATION_DUE));
+        // An edit from before the account's role was taken away.
+        if !writes(info.role) {
+            return Ok(TeamPush::Waits(TeamLibraryError::NotWritable.code()));
         }
         if !ctx.keys_ready || !ctx.approved {
             return Ok(TeamPush::Waits(TeamLibraryError::NotConfirmed.code()));
@@ -258,6 +285,70 @@ impl ServiceSync {
             }
             Err(error) => Err(error),
         }
+    }
+
+    // Whether the team is sealed and this account opens none of its items now, so no list, review or conflict shows one
+    // (0152, Keys over time). Before the first scopes body the state file says what it saw.
+    pub(super) async fn team_hidden(&self, scope: ScopeName) -> Result<bool, SyncError> {
+        let ScopeName::Team(team) = scope else {
+            return Ok(false);
+        };
+        let said = self
+            .scopes_seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|info| info.scope == scope)
+            .filter_map(|info| info.library.as_ref())
+            .any(|library| library.state != LibraryState::Off);
+        if !said && !self.saw_sealed(scope).await? {
+            return Ok(false);
+        }
+        Ok(!self.keys.team_opens(team).await?)
+    }
+
+    pub(super) async fn hidden_teams(
+        &self,
+        scopes: impl IntoIterator<Item = ScopeName>,
+    ) -> Result<HashSet<ScopeName>, SyncError> {
+        let mut hidden = HashSet::new();
+        for scope in scopes.into_iter().collect::<HashSet<_>>() {
+            if self.team_hidden(scope).await? {
+                hidden.insert(scope);
+            }
+        }
+        Ok(hidden)
+    }
+
+    async fn saw_sealed(&self, scope: ScopeName) -> Result<bool, SyncError> {
+        let mut txn = begin(&self.state).await?;
+        if pinned(txn.as_mut(), scope).await? {
+            return Ok(true);
+        }
+        Ok(txn
+            .scan(&RowRange::Scope(Table::Held, scope))
+            .await?
+            .iter()
+            .any(|row| match row {
+                Row::Held(row) => {
+                    is_team_data(scope, &row.key.kind) && row.record.fields.as_ref().is_some_and(is_sealed_body)
+                }
+                _ => false,
+            }))
+    }
+
+    // Why a hidden team shows nothing, unless the last pass met something the person has to know first.
+    pub(super) async fn hidden_problem(&self, team: TeamId, met: Option<String>) -> Result<String, SyncError> {
+        if let Some(met) = met.filter(|code| *code == SERVER_TOO_OLD || *code == TeamLibraryError::SealingUndone.code())
+        {
+            return Ok(met);
+        }
+        Ok(if self.team_has_no_key(team).await? {
+            TeamLibraryError::NoTeamKey.code()
+        } else {
+            TeamLibraryError::NotConfirmed.code()
+        }
+        .to_owned())
     }
 
     // No version record in what the team's pull left, as before its owner created its keys.

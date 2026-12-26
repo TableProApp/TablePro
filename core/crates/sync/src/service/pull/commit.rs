@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use tablepro_records::Kind;
 
-use super::super::library_seal::{is_sealed_body, is_team_data};
-use super::super::sealed::is_sealed;
+use super::super::library_seal::{bare_floor, is_sealed_body, is_team_data};
+use super::super::sealed::{floor, is_sealed};
 use super::super::{ServiceSync, begin};
 use super::Pull;
 use super::waiting::held;
@@ -16,7 +16,7 @@ use crate::api::adapter::{LocalChange, PulledWriter, RecordAdapter};
 use crate::api::error::SyncError;
 use crate::api::ids::{RecordKey, ScopeName};
 use crate::api::state::{
-    BaseRow, ConflictRow, DeferredRow, HeldReason, HeldRow, Row, RowKey, ScopeRow, SealedFloorRow,
+    BaseRow, ConflictRow, DeferredRow, HeldReason, HeldRow, Row, RowKey, ScopeRow, SealedFloorRow, StateTxn,
 };
 use crate::api::transport::PulledRecord;
 
@@ -246,7 +246,9 @@ impl ServiceSync {
             txn.delete(&RowKey::Base(key)).await?;
         }
         for held in writes.held {
-            txn.put(Row::Held(held)).await?;
+            if !keeps_whole_hold(txn.as_mut(), &held, &writes.refused).await? {
+                txn.put(Row::Held(held)).await?;
+            }
         }
         for key in writes.resolved {
             txn.delete(&RowKey::Conflict(key)).await?;
@@ -278,6 +280,31 @@ impl ServiceSync {
         self.check_stop()?;
         txn.commit().await?;
         Ok(())
+    }
+}
+
+// A team item the store never got, since it waits whole for approval or its id collides, keeps that hold when a copy that
+// does not count is served over it: under another reason its absence from the store would read as a deletion made here.
+// One the keys cannot judge yet takes the hold's place, to be read again once they can, so what the device agreed on goes
+// but for how old the copy was, and the item comes back as new.
+async fn keeps_whole_hold(txn: &mut dyn StateTxn, held: &HeldRow, refused: &[RecordKey]) -> Result<bool, SyncError> {
+    if !is_team_data(held.key.scope, &held.key.kind) || held.record.deleted.is_some() {
+        return Ok(false);
+    }
+    let whole = matches!(
+        txn.get(&RowKey::Held(held.key.clone())).await?,
+        Some(Row::Held(row)) if matches!(row.reason, HeldReason::AwaitingApproval | HeldReason::Collides)
+    );
+    match held.reason {
+        HeldReason::Unreadable => Ok(whole && !refused.contains(&held.key)),
+        HeldReason::AwaitingDeviceApproval if whole => {
+            txn.delete(&RowKey::Base(held.key.clone())).await?;
+            if let Some(floor) = floor(txn, &held.key).await? {
+                txn.put(Row::SealedFloor(bare_floor(&floor))).await?;
+            }
+            Ok(false)
+        }
+        _ => Ok(false),
     }
 }
 

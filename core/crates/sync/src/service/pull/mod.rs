@@ -95,13 +95,20 @@ struct TeamPull {
     role: Option<Role>,
     // This device keeps a Team Library. An app with none reads a team's marker and key objects alone.
     library: bool,
-    // The device holds the team's marker, so it takes no unsealed item.
+    // The device saw the team sealed, so it takes no unsealed item.
     pinned: bool,
     pinned_now: bool,
     // A snapshot keeps its items until it is caught up, since a marker anywhere in it holds back each unsealed one.
     waits_for_marker: bool,
     // The rows a store refused, offered again out of the server's order.
     again: bool,
+}
+
+impl TeamPull {
+    fn pin(&mut self) {
+        self.pinned_now |= !self.pinned;
+        self.pinned = true;
+    }
 }
 
 // A server that never lets a pull catch up, or a snapshot too large to keep, ends the pass instead of the device.

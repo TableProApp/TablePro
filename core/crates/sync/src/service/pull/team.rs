@@ -7,7 +7,8 @@ use tablepro_keys::encoding::{TeamId, Version};
 use tablepro_records::schema::readable;
 
 use super::super::library_seal::{
-    CAPABILITY, Verdict, has_copy, is_marker, is_sealed_body, judge, marker_fields, no_common_copy, pinned, writes_back,
+    CAPABILITY, Verdict, bare_pin, has_copy, is_marker, is_sealed_body, judge, marker_fields, marker_key,
+    no_common_copy, pinned, writes_back,
 };
 use super::super::sealed::{self, Place, kept_base, plain_record, store_fields};
 use super::super::team_library::library_kind;
@@ -19,7 +20,7 @@ use crate::api::error::SyncError;
 use crate::api::ids::{RecordKey, ScopeName};
 use crate::api::key_flows::{OpenedRecord, RecordBody};
 use crate::api::scopes::ScopeInfo;
-use crate::api::state::{BaseRow, FloorCopy, HeldReason, Row, RowKey, RowRange, SealedFloorRow, StateTxn, Table};
+use crate::api::state::{BaseRow, FloorCopy, HeldReason, Row, RowKey, SealedFloorRow, StateTxn};
 use crate::api::transport::PulledRecord;
 use crate::engine::base_of;
 
@@ -44,20 +45,17 @@ impl ServiceSync {
         }
         let mut txn = begin(&self.state).await?;
         let pinned = pinned(txn.as_mut(), info.scope).await?;
-        let floored = !txn
-            .scan(&RowRange::Scope(Table::SealedFloors, info.scope))
-            .await?
-            .is_empty();
         Ok(TeamPull {
             role: info.role,
             library: adapters.iter().any(|adapter| library_kind(adapter.kind()).is_some()),
             pinned,
-            waits_for_marker: floored || ctx.body.lists(CAPABILITY),
+            waits_for_marker: pinned || ctx.body.lists(CAPABILITY),
             ..TeamPull::default()
         })
     }
 
-    // In the server's order, but for a snapshot, whose marker comes first whatever its place.
+    // In the server's order, but for a snapshot, whose marker comes first whatever its place, and then its sealed items,
+    // the first of which pins the device where the server kept the marker back.
     pub(super) async fn take_team(
         &self,
         pull: &mut Pull,
@@ -69,7 +67,12 @@ impl ServiceSync {
     ) -> Result<(), SyncError> {
         self.check_stop()?;
         if pull.snapshot {
-            batch.sort_by_key(|(record, _)| !is_marker(pull.scope, &record.kind));
+            batch.sort_by_key(|(record, _)| {
+                (
+                    !is_marker(pull.scope, &record.kind),
+                    !record.fields.as_ref().is_some_and(is_sealed_body),
+                )
+            });
         }
         let (openings, mut newest) = self.open_batch(pull, &batch).await?;
         // A tombstone is judged by the newest key version too, read before the state is.
@@ -107,13 +110,13 @@ impl ServiceSync {
             if !pull.team.library {
                 continue;
             }
-            // A newer build's kind is held by id for it, sealed as it came.
+            // A newer build's kind is held by id for it, sealed as it came. It leaves no base: the store never got it, so a
+            // build that reads it takes it as new.
             if !record
                 .kind
                 .known()
                 .is_some_and(|kind| adapters.iter().any(|adapter| adapter.kind() == kind))
             {
-                writes.bases.push(base_of(&key, false, &record));
                 writes.held.push(held(HeldReason::UnknownKind, key, record));
                 continue;
             }
@@ -223,8 +226,31 @@ impl ServiceSync {
                 }
             }
         }
-        pull.team.pinned = true;
-        pull.team.pinned_now |= !before;
+        pull.team.pin();
+        Ok(())
+    }
+
+    // Before any store takes what the page opened: a crash after that write leaves a device that still knows the team is
+    // sealed, where opened items with no pin could go back up in the clear.
+    pub(super) async fn save_pin(&self, pull: &Pull, writes: &PageWrites) -> Result<(), SyncError> {
+        let ScopeName::Team(team) = pull.scope else {
+            return Ok(());
+        };
+        if !pull.team.pinned_now {
+            return Ok(());
+        }
+        let key = marker_key(team);
+        let mut txn = begin(&self.state).await?;
+        let stored = sealed::floor(txn.as_mut(), &key).await?;
+        let taken = writes.floors.iter().find(|floor| floor.key == key).cloned();
+        let pin = match (&stored, taken) {
+            (Some(stored), Some(taken)) if stored.copy.is_none() => taken,
+            (Some(_), _) => return Ok(()),
+            (None, taken) => taken.unwrap_or_else(|| bare_pin(key)),
+        };
+        txn.put(Row::SealedFloor(pin)).await?;
+        self.check_stop()?;
+        txn.commit().await?;
         Ok(())
     }
 
@@ -264,6 +290,7 @@ impl ServiceSync {
         let common = mine.as_ref().map(|copy| sealed::ancestor(&key, copy, None));
         match judge(&opened, floor.as_ref(), newest, place, pull.team.role) {
             Verdict::Take { floor: next } => {
+                pull.team.pin();
                 pull.sealed_floors
                     .insert(key.clone(), moved_floor(&key, floor.as_ref(), next));
                 settle_item(pull, &key, common, record, plain, to_settle);

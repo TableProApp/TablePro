@@ -48,6 +48,28 @@ impl KeyService {
             .collect()
     }
 
+    pub(super) async fn holds_newest(&self, team: TeamId) -> Result<bool, SyncError> {
+        if self.is_unanchored() || self.is_rebuilding() {
+            return Ok(false);
+        }
+        let mut txn = self.begin().await?;
+        if self.own_account(&mut *txn).await?.is_none() {
+            return Ok(false);
+        }
+        let book = self.load_team(&mut *txn, team).await?;
+        if book.check_anchor().is_err() {
+            return Ok(false);
+        }
+        let mut cache = FactsCache::default();
+        let mut facts = ServiceFacts {
+            service: self,
+            txn: &mut *txn,
+            scope: ScopeName::Team(team),
+            cache: &mut cache,
+        };
+        book.own_holds(&mut facts).await
+    }
+
     pub(super) async fn open_items(&self, team: TeamId, records: &[RecordToOpen]) -> Result<OpenedRecords, SyncError> {
         self.may_handle_secrets()?;
         let mut txn = self.begin().await?;

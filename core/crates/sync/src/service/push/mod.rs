@@ -373,7 +373,7 @@ impl ServiceSync {
             return Ok(AfterPush::Done);
         }
         ctx.report.team_problems.remove(&scope);
-        let mode = self.team_push(ctx, &row, info).await?;
+        let mode = self.team_push(ctx, info).await?;
         match mode {
             // The body this pass polled can be older than the marker it pulled.
             TeamPush::Undone(_) if ctx.newly_pinned.remove(&scope) && ctx.asked_again.insert(scope) => {
@@ -381,6 +381,12 @@ impl ServiceSync {
             }
             TeamPush::Undone(code) => return self.team_waits(ctx, scope, code, true).await,
             TeamPush::Waits(code) => return self.team_waits(ctx, scope, code, false).await,
+            // The scopes read again still say the team is not encrypted, so the same items would be refused again.
+            TeamPush::Plain if ctx.refused_plain.contains(&scope) => {
+                let code = RejectedCode::SealedRequired.as_str().to_owned();
+                ctx.report.team_problems.insert(scope, code);
+                return Ok(AfterPush::Done);
+            }
             TeamPush::Plain | TeamPush::Sealed(_) => {}
         }
         // Past grace or after a lapse only key-object writes are taken (0051, Gates).
@@ -440,7 +446,12 @@ impl ServiceSync {
                 }
             };
             match sent {
-                Sent::Answered { again: true, .. } if ctx.asked_again.insert(scope) => after = AfterPush::Scopes,
+                Sent::Answered { again: true, .. } if ctx.asked_again.insert(scope) => {
+                    if mode == TeamPush::Plain {
+                        ctx.refused_plain.insert(scope);
+                    }
+                    after = AfterPush::Scopes;
+                }
                 Sent::Answered { conflicts: true, .. } if after == AfterPush::Done => after = AfterPush::Pull,
                 Sent::Answered { .. } => {}
                 Sent::EpochChanged => return Ok(AfterPush::NewEpoch),

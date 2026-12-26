@@ -19,6 +19,7 @@ mod transfers;
 
 pub use identity::unsent_changes;
 use push::AfterPush;
+pub use team_library::keep_team_pins;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -211,6 +212,8 @@ struct PassCtx {
     newly_pinned: HashSet<ScopeName>,
     // Teams whose scopes body a push asked for again in this pass, which it does once.
     asked_again: HashSet<ScopeName>,
+    // Teams that are not encrypted and took no unsealed item in this pass.
+    refused_plain: HashSet<ScopeName>,
     // Scopes the network cut off this pass: the others still pull and push, and the pass fails with the first.
     cut_off: Vec<(ScopeName, SyncError)>,
     report: PassReport,
@@ -632,6 +635,7 @@ impl ServiceSync {
             sealed_sent: HashMap::new(),
             newly_pinned: HashSet::new(),
             asked_again: HashSet::new(),
+            refused_plain: HashSet::new(),
             cut_off: Vec::new(),
             report: PassReport::default(),
         };

@@ -543,6 +543,13 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.seal_team_records")
     }
 
+    // Whether this account holds the team's newest key, so a copy sealed under it opens here. False for a member no holder
+    // confirmed, and while the key tables cannot be trusted.
+    async fn team_opens(&self, team: TeamId) -> Result<bool, SyncError> {
+        let _ = team;
+        unimplemented("keys.team_opens")
+    }
+
     // Each body opened under TK at its own version. One that only waits for a key answers `NotAllowed`; one that names
     // a secret at any depth is `keys.encoding`, as the server refused it while it could read it.
     async fn open_team_records(&self, team: TeamId, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {

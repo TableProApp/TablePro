@@ -25,8 +25,8 @@ use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{Row, RowKey, ScopeRow, StateFiles, StateIdentity, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
 use tablepro_sync::api::transport::{
-    ChangeOutcome, ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice,
-    ServiceTransport, Transport, TransportError,
+    ChangeOutcome, ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RejectedCode,
+    RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
@@ -53,6 +53,7 @@ pub struct Wire {
     cut: AtomicBool,
     untagged: AtomicBool,
     unanswered: AtomicBool,
+    marker_refused: AtomicBool,
     calls: Mutex<Vec<Call>>,
 }
 
@@ -76,6 +77,7 @@ impl Wire {
             cut: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
             unanswered: AtomicBool::new(false),
+            marker_refused: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -105,6 +107,11 @@ impl Wire {
         self.unanswered.store(true, Ordering::SeqCst);
     }
 
+    // Every team marker sent from now on is refused and never lands, while the rest of its push does.
+    pub fn refuse_markers(&self) {
+        self.marker_refused.store(true, Ordering::SeqCst);
+    }
+
     // The next push's answer names no change tag for the writes it applied.
     pub fn untag_next_answer(&self) {
         self.untagged.store(true, Ordering::SeqCst);
@@ -118,7 +125,7 @@ impl Transport for Wire {
         self.client.pull(request).await
     }
 
-    async fn push(&self, batch: PushBatch) -> Result<PushAnswer, TransportError> {
+    async fn push(&self, mut batch: PushBatch) -> Result<PushAnswer, TransportError> {
         self.sent(Call::Push(batch.scope));
         if self.cut.swap(false, Ordering::SeqCst) {
             return Err(TransportError::Network {
@@ -130,7 +137,23 @@ impl Transport for Wire {
             reached.notify_one();
             release.notified().await;
         }
-        let mut answer = self.client.push(batch).await?;
+        let refused = batch
+            .changes
+            .iter()
+            .position(|change| change.kind.known() == Some(Kind::LibraryState))
+            .filter(|_| self.marker_refused.load(Ordering::SeqCst));
+        if let Some(at) = refused {
+            batch.changes.remove(at);
+        }
+        let mut answer = if refused.is_some() && batch.changes.is_empty() {
+            PushAnswer { outcomes: Vec::new() }
+        } else {
+            self.client.push(batch).await?
+        };
+        if let Some(at) = refused {
+            let code = RejectedCode::BadValue;
+            answer.outcomes.insert(at, ChangeOutcome::Rejected { code });
+        }
         if self.unanswered.swap(false, Ordering::SeqCst) {
             return Err(TransportError::Network {
                 detail: "the answer was lost".to_owned(),

@@ -6,11 +6,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use tablepro_keys::encoding::{TeamId, Version};
+use tablepro_records::Kind;
 
 use super::super::library_seal::{has_copy, is_team_data, marker_fields, marker_key, writes_back};
 use super::super::scopes::kind_off;
 use super::super::sealed::{self, SentPlain, store_fields};
-use super::super::team_library::{UnsentState, library_kind, writes};
+use super::super::team_library::{UnsentState, library_kind, with_unknown_members, writes};
 use super::super::{PassCtx, ServiceSync, begin};
 use super::{AfterPush, Refusals, fingerprint, going_up, hold_colliding, named_of, seal, standing_refusals};
 use crate::adapters::approval;
@@ -86,6 +87,26 @@ impl ItemDiff {
     }
 }
 
+// The store's copies with the members of the floor's this build does not know, a deletion's included. A sealed write
+// replaces the whole record, so what it leaves out is gone for every device, and a build never drops a member it does not
+// know on purpose.
+fn with_floor_members(kind: Kind, mut local: LocalRecords, floors: &HashMap<String, SealedFloorRow>) -> LocalRecords {
+    let Some(library) = library_kind(kind) else {
+        return local;
+    };
+    for record in &mut local.records {
+        let held = floors
+            .get(&record.record_id)
+            .and_then(|floor| floor.copy.as_ref())
+            .and_then(|copy| copy.fields.as_ref())
+            .map(store_fields);
+        if held.is_some() {
+            record.fields = with_unknown_members(library, held.as_ref(), record.fields.clone());
+        }
+    }
+    local
+}
+
 // The answers that say the team moved on since the body or the keys this push was built from: it reads them again and
 // seals again, and the change is never kept as refused.
 pub(super) fn asks_again(code: &RejectedCode) -> bool {
@@ -130,7 +151,8 @@ impl ServiceSync {
         unbased.sort_by(|a, b| a.key.record_id.cmp(&b.key.record_id));
         let absent: HashSet<String> = unbased.iter().map(|base| base.key.record_id.clone()).collect();
         bases.extend(unbased);
-        let local = going_up(kind, scope, adapter.records(scope).await?, &bases, held);
+        let records = with_floor_members(kind, adapter.records(scope).await?, &floors);
+        let local = going_up(kind, scope, records, &bases, held);
         let mut diffed = diff(scope, kind, &local, &bases, skipped);
         // The server holds nothing of the record, so there is nothing to delete.
         diffed
