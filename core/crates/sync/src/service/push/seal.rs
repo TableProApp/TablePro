@@ -134,7 +134,7 @@ pub(super) fn sealed_print(pending: &Pending, kv: Version) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-pub(super) fn next_rv(copy: Option<&FloorCopy>, kv: Version) -> Option<Version> {
+pub(in crate::service) fn next_rv(copy: Option<&FloorCopy>, kv: Version) -> Option<Version> {
     match copy {
         Some(copy) if copy.kv == kv => copy.rv.next().ok(),
         // A copy under a newer version than this device writes under is one it cannot go past yet.
@@ -236,7 +236,11 @@ impl ServiceSync {
 }
 
 // The floor a write that went up with no answer yet leaves: what it held, and the write's revision and digest.
-pub(super) fn sent_floor(key: &RecordKey, held: Option<SealedFloorRow>, sent: &SentPlain) -> SealedFloorRow {
+pub(in crate::service) fn sent_floor(
+    key: &RecordKey,
+    held: Option<SealedFloorRow>,
+    sent: &SentPlain,
+) -> SealedFloorRow {
     SealedFloorRow {
         key: key.clone(),
         copy: held.and_then(|held| held.copy),

@@ -543,6 +543,13 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.seal_team_records")
     }
 
+    // The newest restart of the team this account signed, below which no key reaches. None for a team that never started
+    // over, or whose restart another account signed.
+    async fn team_restarted_at(&self, team: TeamId) -> Result<Option<Version>, SyncError> {
+        let _ = team;
+        Ok(None)
+    }
+
     // Whether this account holds the team's newest key, so a copy sealed under it opens here. False for a member no holder
     // confirmed, and while the key tables cannot be trusted.
     async fn team_opens(&self, team: TeamId) -> Result<bool, SyncError> {

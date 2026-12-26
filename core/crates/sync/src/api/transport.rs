@@ -2,11 +2,12 @@ use std::fmt;
 
 use async_trait::async_trait;
 use serde_json::Value;
-use tablepro_keys::encoding::{KeyDeviceId, TeamId, Version};
+use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 use tablepro_keys::keys::Ed25519Seed;
 
 use super::ids::{ChangeTag, Cursor, DeviceRowId, EpochId, IdempotencyKey, KindName, ScopeName};
-use super::scopes::ScopesAnswer;
+use super::scopes::{LibraryState, ScopesAnswer};
+use super::team_encryption::TeamRiskDevice;
 
 // What both providers do under the engine (0054, Transports): pull a page from a cursor and push a batch, with an
 // answer per change. The service transport speaks `/v2/sync` over the generated client; the CloudKit one maps these to
@@ -48,6 +49,49 @@ pub trait ServiceTransport: Transport {
     // `GET /v2/devices`, every page: the account's rows that hold a key device. A removed row is not listed and a
     // signed-out one holds none, so a key device on no row is never kept by a rotation (0056, Removing a device).
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError>;
+
+    // `GET /v2/sync/scopes/{team}/library`, for the team's owner (0152, Turning it on).
+    async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {
+        let _ = (team, proof);
+        Err(TransportError::NotFound)
+    }
+
+    // `POST /v2/sync/scopes/{team}/library/seal`, which needs a fresh step-up and takes no idempotency key: a team
+    // already encrypted answers its state and nothing changes.
+    async fn seal_library(
+        &self,
+        team: TeamId,
+        marker: Value,
+        acknowledged: Vec<AccountId>,
+        proof: DpopKey,
+    ) -> Result<LibrarySeal, TransportError> {
+        let _ = (team, marker, acknowledged, proof);
+        Err(TransportError::NotFound)
+    }
+}
+
+// Where the server says a team's conversion stands. Live rows up to `sealed_from` are still to convert, whatever they
+// look like; None but while `sealing`. The number names what the server wants, never what may go up unasked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LibrarySeal {
+    pub state: LibraryState,
+    pub sealed_from: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryReadiness {
+    pub seal: LibrarySeal,
+    pub unsealed: u64,
+    // The server's codes, one this build does not know included.
+    pub blockers: Vec<String>,
+    pub people: Vec<LibraryPerson>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryPerson {
+    pub account: AccountId,
+    pub reasons: Vec<String>,
+    pub devices: Vec<TeamRiskDevice>,
 }
 
 // The key device a removal cleared, as the server read it under the row's lock (`Key-Device`), None for none. A server
@@ -191,6 +235,9 @@ pub enum ChangeOp {
     // `patch` is the RFC 7396 merge patch from the base to `fields`, which the service applies; CloudKit sets the
     // top-level fields the patch names from `fields`. A create's patch is its fields.
     Write { fields: Value, patch: Value },
+    // A team's unsealed row sealed as the server served it, by the owner while the team is being encrypted. The row
+    // keeps its author and time (0152, Turning it on). Never on CloudKit.
+    Convert { fields: Value },
     Delete,
 }
 
