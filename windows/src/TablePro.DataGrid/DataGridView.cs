@@ -518,6 +518,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         CancelColumnMove();
         ClearCellTip();
         CloseRefusal();
+        StopGlide();
         Cancel(EditorFocused);
         // A copy still reading the old data would read it after the host lets it go, then put it on the clipboard.
         _copy?.Cancel();
@@ -821,6 +822,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
             return;
         }
         CancelColumnMove();
+        StopGlide();
         ClearCellTip();
         CloseRefusal();
         // As when the editor loses focus, so text typed into a grid that leaves the window still reaches the host.
@@ -1014,8 +1016,14 @@ public sealed partial class DataGridView : UserControl, IGridWindow
 
     internal void ScrollTo(double x, double y)
     {
-        _scrolls++;
-        x =Math.Clamp(x, 0, Math.Max(0, _scroller.ScrollableWidth));
+        StopGlide();
+        MoveView(x, y);
+    }
+
+    // Leaves a sideways turn on its way, for the turn itself and for a row held in place under it.
+    private void MoveView(double x, double y)
+    {
+        x = Math.Clamp(x, 0, Math.Max(0, _scroller.ScrollableWidth));
         y = Math.Clamp(y, 0, Math.Max(0, _scroller.ScrollableHeight));
         _held = null;
         Follow(x, y);

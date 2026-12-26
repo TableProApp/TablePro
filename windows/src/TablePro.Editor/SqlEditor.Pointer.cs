@@ -4,12 +4,12 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using TablePro.Editor.Model;
 using TablePro.Graphics;
+using TablePro.Graphics.Input;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Storage;
 using Windows.System;
 using static TerraFX.Interop.Windows.SM;
-using static TerraFX.Interop.Windows.SPI;
 using static TerraFX.Interop.Windows.Windows;
 
 namespace TablePro.Editor;
@@ -271,12 +271,8 @@ public sealed partial class SqlEditor
         _lastClickPoint = position;
     }
 
-    private static unsafe int WheelLines()
-    {
-        uint lines = 3;
-        SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
-        return lines is 0 or uint.MaxValue ? 3 : (int)lines;
-    }
+    private static uint WheelLines() =>
+        Wheel.LinesPerNotch() is var lines and not (0 or Wheel.OneScreen) ? lines : Wheel.DefaultLines;
 
     private void OnDragStarting(UIElement sender, DragStartingEventArgs args)
     {

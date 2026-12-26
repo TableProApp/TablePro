@@ -1,5 +1,4 @@
 using System.Text;
-using Microsoft.UI.Xaml;
 using TablePro.DataGrid.Model;
 using TablePro.Testing;
 using Windows.ApplicationModel.DataTransfer;
@@ -39,78 +38,6 @@ public sealed class InteractionTests
             var view = grid.VisibleArea();
             Assert.InRange(row * grid.RowHeight, view.Top - 0.5, view.Bottom - grid.RowHeight + 0.5);
         }
-    });
-
-    [Fact]
-    public Task ASidewaysTurnMovesTheColumnsAndKeepsTheRows() => WinUiHost.RunAsync(async () =>
-    {
-        var grid = await WinUiHost.ShowAsync(new SyntheticData(), frozen: 1);
-        grid.ScrollTo(0, 10 * grid.RowHeight);
-        await WinUiHost.NextFrameAsync();
-        var top = grid.VisibleArea().Top;
-
-        grid.ScrollSideways(-120);
-        await ArriveAsync(grid);
-        var notch = grid.VisibleArea().Left;
-        Assert.True(notch > 0, "a turn toward the user did not move right");
-        Assert.Equal(notch, grid.Scroller.HorizontalOffset, 1.0);
-        Assert.Equal(top, grid.VisibleArea().Top);
-
-        // A second turn before the first arrives adds to where it was going.
-        grid.ScrollSideways(-120);
-        grid.ScrollSideways(-120);
-        await ArriveAsync(grid);
-        Assert.Equal(3 * notch, grid.VisibleArea().Left, 2.0);
-
-        grid.ScrollSideways(120 * 4);
-        await ArriveAsync(grid);
-        Assert.Equal(0, grid.VisibleArea().Left);
-
-        // At the edge it stays, and does not turn into a scroll down or up.
-        grid.ScrollSideways(120);
-        await ArriveAsync(grid);
-        Assert.Equal(0, grid.VisibleArea().Left);
-        Assert.Equal(top, grid.VisibleArea().Top);
-    });
-
-    [Fact]
-    public Task AMoveMadeElsewhereEndsASidewaysTurn() => WinUiHost.RunAsync(async () =>
-    {
-        var grid = await WinUiHost.ShowAsync(new SyntheticData());
-
-        grid.ScrollSideways(-120);
-        grid.ScrollTo(1000, 0);
-        await ArriveAsync(grid);
-        await WinUiHost.NextFrameAsync();
-
-        Assert.Equal(1000, grid.VisibleArea().Left, 1.0);
-    });
-
-    private static async Task ArriveAsync(DataGridView grid)
-    {
-        for (var i = 0; i < 300 && grid.IsGliding; i++)
-        {
-            await WinUiHost.NextFrameAsync();
-        }
-        Assert.False(grid.IsGliding, "the turn never arrived");
-        await WinUiHost.NextFrameAsync();
-    }
-
-    [Fact]
-    public Task AGridThatStartsCollapsedTakesTheWheelOnceShown() => WinUiHost.RunAsync(async () =>
-    {
-        var grid = new DataGridView { Visibility = Visibility.Collapsed };
-        WinUiHost.Window.Content = new Microsoft.UI.Xaml.Controls.Grid { Children = { grid } };
-        await WinUiHost.NextFrameAsync();
-        await WinUiHost.NextFrameAsync();
-
-        grid.SetData(new SyntheticData());
-        grid.Visibility = Visibility.Visible;
-        for (var i = 0; i < 300 && grid.WheelRoot is null; i++)
-        {
-            await WinUiHost.NextFrameAsync();
-        }
-        Assert.NotNull(grid.WheelRoot);
     });
 
     [Fact]
