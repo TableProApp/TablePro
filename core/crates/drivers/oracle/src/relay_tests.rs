@@ -278,6 +278,31 @@ mod encryption {
     }
 
     #[tokio::test]
+    async fn a_packet_nobody_sealed_ends_the_connection() {
+        const REFUSE: u8 = 4;
+        let (mut client, relayed) = tokio::io::duplex(64 * 1024);
+        let (mut server, upstream) = tokio::io::duplex(64 * 1024);
+        let (mut exchange, _breaks) = exchange();
+        let transport = Prepared::new([upstream]);
+        let running = tokio::spawn(async move { exchange.run(relayed, &transport).await });
+        let (mut to_client, mut to_server) = (PacketReader::new(), PacketReader::new());
+        server.write_all(&accept([0x11, 0])).await.unwrap();
+        to_server.set_lengths(Lengths::Wide);
+        next(&mut to_server, &mut server).await;
+        let peer = Peer::new();
+        server.write_all(&data(&peer.answer())).await.unwrap();
+        next(&mut to_server, &mut server).await;
+        next(&mut to_client, &mut client).await;
+
+        server.write_all(&wide(REFUSE, b"an answer")).await.unwrap();
+
+        assert!(matches!(running.await.unwrap(), Err(DriverError::Protocol(_))));
+        let mut seen = Vec::new();
+        client.read_to_end(&mut seen).await.unwrap();
+        assert!(seen.is_empty(), "the client read a packet nobody sealed");
+    }
+
+    #[tokio::test]
     async fn the_client_sees_a_server_that_asked_for_nothing() {
         let (mut client, relayed) = tokio::io::duplex(64 * 1024);
         let (mut server, upstream) = tokio::io::duplex(64 * 1024);
