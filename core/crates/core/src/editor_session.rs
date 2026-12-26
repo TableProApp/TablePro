@@ -7,6 +7,7 @@ use crate::plan::{ExplainStep, ExplainVariant};
 use crate::result_event::RunSummary;
 use crate::result_sink::ResultSink;
 use crate::run_options::RunOptions;
+use crate::session_control::SessionControl;
 use crate::transaction_state::TransactionState;
 use crate::user_sql::UserSql;
 
@@ -76,6 +77,10 @@ pub trait EditorSession: Send + Sync {
     ) -> Result<RunSummary, DriverError>;
 
     async fn transaction_state(&self, options: CallOptions) -> Result<TransactionState, DriverError>;
+
+    fn control(&self) -> Option<&dyn SessionControl> {
+        None
+    }
 
     // The plan's text goes to `sink` as the result sets the variant's format reads. A driver variant the session does
     // not fetch is `Unsupported`, which fails only this plan, as with `copy_in`.

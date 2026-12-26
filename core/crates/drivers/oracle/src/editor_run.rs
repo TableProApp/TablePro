@@ -1,7 +1,10 @@
+use oracledb::ToDbValue;
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan};
+use tablepro_core::statement::Statement;
 use tablepro_core::{DriverError, ResultEvent, RowLimit, RunEnd, StopReason, StopRequest, TransactionState};
 
+use crate::encode::{as_binds, encode_params};
 use crate::errors::ends_connection;
 use crate::server_output::{Notices, holds_transaction};
 use crate::session::{Events, Session, Streamed};
@@ -44,15 +47,35 @@ impl From<DriverError> for Halt {
 
 impl EditorRun<'_> {
     // An error is the connection's own: what the statements ended with is in the outcome.
-    pub(crate) fn script(mut self, sql: &str) -> Result<RunOutcome, DriverError> {
+    pub(crate) fn script(self, sql: &str) -> Result<RunOutcome, DriverError> {
+        self.each(sql, statements(sql), &[])
+    }
+
+    // Text that is not one statement goes whole, so its parameters keep their places.
+    pub(crate) fn bound(self, statement: &Statement) -> Result<RunOutcome, DriverError> {
+        let sql = statement.sql();
+        let binds = encode_params(statement.params())?;
+        let sent = match statements(sql) {
+            one if one.len() == 1 => one,
+            _ => vec![(0, sql)],
+        };
+        self.each(sql, sent, &as_binds(&binds))
+    }
+
+    fn each(
+        mut self,
+        sql: &str,
+        sent: Vec<(usize, &str)>,
+        binds: &[&dyn ToDbValue],
+    ) -> Result<RunOutcome, DriverError> {
         let mut notices = Notices::default();
         let mut end = RunEnd::Completed;
-        for (start, text) in statements(sql) {
+        for (start, text) in sent {
             if self.request.is_requested() {
                 end = stopped(self.request);
                 break;
             }
-            match self.statement(text, &mut notices) {
+            match self.statement(text, binds, &mut notices) {
                 Ok(()) => {}
                 Err(Halt::Failed(error)) if ends_connection(&error) => return Err(error),
                 Err(Halt::Failed(error)) => {
@@ -68,7 +91,7 @@ impl EditorRun<'_> {
         self.finish(end, &mut notices)
     }
 
-    fn statement(&mut self, text: &str, notices: &mut Notices) -> Result<(), Halt> {
+    fn statement(&mut self, text: &str, binds: &[&dyn ToDbValue], notices: &mut Notices) -> Result<(), Halt> {
         // The locks of a SELECT ... FOR UPDATE last no longer than the statement.
         if std::mem::take(&mut self.queried) && !self.open {
             self.save()?;
@@ -81,9 +104,13 @@ impl EditorRun<'_> {
         if role == StatementRole::EndsTransaction {
             return self.end_transaction(text);
         }
+        // One the person opened and wrote nothing in yet has nothing a block could end.
+        let empty = self.open
+            && matches!(role, StatementRole::Block | StatementRole::Definition)
+            && self.in_transaction()? == Some(false);
         let mut outcome = match role {
-            StatementRole::Query => self.query(text),
-            _ => self.command(text, role),
+            StatementRole::Query => self.query(text, binds),
+            _ => self.command(text, binds, role),
         };
         if role == StatementRole::Block && !matches!(&outcome, Err(Halt::Failed(error)) if ends_connection(error)) {
             let collected = notices.collect(self.session, self.events);
@@ -98,14 +125,14 @@ impl EditorRun<'_> {
                     self.open = self.open && self.in_transaction()?.unwrap_or(false);
                     notices.compile_errors(self.session, text, self.events)?;
                 }
-                StatementRole::Block if self.open => self.open = self.may_be_in_transaction()?,
+                StatementRole::Block if self.open => self.open = empty || self.may_be_in_transaction()?,
                 StatementRole::Block | StatementRole::RowChange | StatementRole::Other if !self.open => self.save()?,
                 _ => {}
             },
             Err(Halt::Failed(error)) if ends_connection(error) => {}
             Err(_) if self.open => {
                 if role.may_end_transaction() {
-                    self.open = self.may_be_in_transaction()?;
+                    self.open = empty || self.may_be_in_transaction()?;
                 }
             }
             Err(_) => self.session.roll_back()?,
@@ -113,16 +140,18 @@ impl EditorRun<'_> {
         outcome
     }
 
-    fn query(&self, text: &str) -> Result<(), Halt> {
-        let mut read = self.session.open_query(text, &[], self.limit.get().saturating_add(1))?;
+    fn query(&self, text: &str, binds: &[&dyn ToDbValue]) -> Result<(), Halt> {
+        let mut read = self
+            .session
+            .open_query(text, binds, self.limit.get().saturating_add(1))?;
         match self.session.stream(&mut read, Some(self.limit), self.events)? {
             Streamed::Finished { .. } => Ok(()),
             Streamed::ConsumerGone { .. } => Err(Halt::Stopped),
         }
     }
 
-    fn command(&self, text: &str, role: StatementRole) -> Result<(), Halt> {
-        let rows = self.session.run(text)?;
+    fn command(&self, text: &str, binds: &[&dyn ToDbValue], role: StatementRole) -> Result<(), Halt> {
+        let rows = self.session.run_with(text, binds)?;
         let rows_affected = (role == StatementRole::RowChange).then_some(rows);
         match self.events.send(ResultEvent::CommandCompleted { rows_affected }) {
             true => Ok(()),

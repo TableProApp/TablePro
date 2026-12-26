@@ -2,6 +2,8 @@ use std::sync::Arc;
 
 use oracledb::{Connection, Cursor, ToDbValue};
 use tablepro_core::column::ResultColumn;
+use tablepro_core::sql_syntax::SqlGrammar;
+use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
 use tablepro_core::statement::Statement;
 use tablepro_core::{DriverError, ResultBatch, ResultEvent, RowLimit, Truncation, Value};
 use tokio::sync::mpsc;
@@ -291,23 +293,25 @@ fn by_occurrence<'b>(sql: &str, binds: &[&'b dyn ToDbValue]) -> Vec<&'b dyn ToDb
         .collect()
 }
 
-// The numbers of the `:1` markers outside quotes. Only the driver's own SQL has any, and it holds no comment.
+// The numbers of the `:1` markers, which stand in no string, quoted name or comment.
 fn markers(sql: &str) -> Vec<usize> {
-    let mut numbers = Vec::new();
-    let mut quote = None;
-    for (at, character) in sql.char_indices() {
-        match (quote, character) {
-            (Some(open), _) if open == character => quote = None,
-            (None, '\'' | '"') => quote = Some(character),
-            (None, ':') => {
-                let digits = sql.get(at + 1..).unwrap_or_default();
-                let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
-                numbers.extend(digits.get(..end).and_then(|digits| digits.parse::<usize>().ok()));
-            }
-            _ => {}
-        }
+    if !sql.contains(':') {
+        return Vec::new();
     }
-    numbers
+    let plan = ScriptPlan::build(
+        sql,
+        SqlGrammar::Oracle,
+        LexicalSettings::default_for(SqlGrammar::Oracle),
+    );
+    let tokens: Vec<_> = plan.tokens(0..sql.len()).collect();
+    tokens
+        .windows(2)
+        .filter_map(|pair| {
+            let [colon, number] = pair else { return None };
+            let marked = sql.get(colon.range.clone()) == Some(":") && number.kind == ScriptTokenKind::Number;
+            sql.get(number.range.clone()).filter(|_| marked)?.parse().ok()
+        })
+        .collect()
 }
 
 pub(crate) struct OpenRead {
@@ -359,5 +363,6 @@ mod tests {
             [1, 1, 12]
         );
         assert_eq!(markers("SELECT 'it''s :3' FROM dual"), Vec::<usize>::new());
+        assert_eq!(markers("SELECT q'[it's :3]' -- don't :4\nFROM t WHERE a = :1"), [1]);
     }
 }
