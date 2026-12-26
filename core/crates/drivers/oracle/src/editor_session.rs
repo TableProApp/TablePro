@@ -230,8 +230,7 @@ impl Shared {
         Ok(same.then_some(link))
     }
 
-    // A question of the driver's own on the session's connection, stopped like a statement of the person's.
-    // On a task of its own like a run, so a dropped caller leaves no statement behind on the connection.
+    // A question of the driver's own, on a task of its own like a run, so a dropped caller leaves no statement behind.
     async fn ask<T, W>(self: &Arc<Self>, options: CallOptions, work: W) -> Result<T, DriverError>
     where
         T: Send + 'static,
@@ -434,7 +433,8 @@ impl EditorSession for OracleEditorSession {
     async fn reopen(&self, options: CallOptions) -> Result<bool, DriverError> {
         let shared = &self.shared;
         let mut held = shared.wait(&options).await?;
-        if held.is_some() && !shared.lost.load(Ordering::SeqCst) {
+        let alive = held.as_ref().is_some_and(|held| !held.link.is_closed());
+        if alive && !shared.lost.load(Ordering::SeqCst) {
             return Ok(true);
         }
         let Some(link) = shared.replacement(self.schema(), &options).await? else {
