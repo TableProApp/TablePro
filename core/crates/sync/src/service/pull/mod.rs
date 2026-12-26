@@ -18,11 +18,11 @@ use tablepro_records::move_marker;
 use tablepro_records::schema::readable;
 
 use super::keys::{Family, HistoryOpens, KeyMark, Opens, family, key_mark};
-use super::library_seal::{self, is_marker, is_sealed_body, is_team_data};
+use super::library_seal::{is_marker, is_sealed_body, is_team_data};
 use super::refill::Cut;
 use super::scopes::{kind_off, refresh};
 use super::sealed::{Place, Sealing, is_sealed};
-use super::{PassCtx, ServiceSync, begin};
+use super::{PassCtx, ServiceSync};
 use crate::adapters::categories::DeviceCategories;
 use crate::api::adapter::RecordAdapter;
 use crate::api::error::SyncError;

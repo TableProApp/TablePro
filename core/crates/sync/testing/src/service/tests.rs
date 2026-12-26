@@ -1725,9 +1725,10 @@ async fn the_scopes_body_lists_sealed_records_until_the_server_is_an_older_relea
     assert!(older.is_empty());
 }
 
-// 0152, What the server checks. A body the server can only look at the shape of.
+// 0152, What the server checks. No key sealed this: the server looks only at its shape, a 12-byte nonce and 128 padded
+// bytes with the tag.
 fn body(kv: u32) -> Value {
-    json!({"suite": "tp1", "kv": kv, "nonce": "n", "ct": "c"})
+    json!({"suite": "tp1", "kv": kv, "nonce": "A".repeat(16), "ct": "A".repeat(192)})
 }
 
 fn folder(base: Option<ChangeTag>, fields: Value) -> Change {

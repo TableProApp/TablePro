@@ -112,7 +112,7 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 - **Header.** `TablePro-Sealed-Library: 1`, on every `/v2/sync` call, says that this build follows this ADR: it reads sealed items and runs the team key steps (rotation, `key.member`, marks) for sealed teams. Every build of the core that has these rules sends it, whether or not its app has a Team Library, so iOS sends it, and Linux once it syncs. The server keeps on the device row whether the last call carried it.
 - **An app with no Team Library** pulls a team's scope for its key objects and the marker, and keeps the pin. It opens, stores and sends no item. When a later version gets a Team Library, it reads the scope as a snapshot, as a kind turned on does (0054, Rules for both providers).
 - **Capability.** `GET /v2/sync/scopes` lists `sealed_library`.
-- **Scopes body.** A team scope gains `"library": {"state": "off" | "sealing" | "sealed"}`, plus `"required_after": <RFC 3339 time>` when the install sets one. While turning on is closed for a team by a server setting, an `off` team has no `library` member.
+- **Scopes body.** A team scope gains `"library": {"state": "off" | "sealing" | "sealed"}`, plus `"required_after": <RFC 3339 time>` when the install sets one. While turning on is closed for a team by a server setting, an `off` team has no `library` member. A state a build does not know reads as `sealing`: it seals its items and writes no marker.
 - **Item writes in a `sealing` or `sealed` team** need a DPoP proof from an approved device and an interactive sign-in, else 403 `device_not_approved` or `interactive_sign_in_required` for the whole push. 0051 asked only for the bearer and the seat. Pulls, and an `off` team, still do.
 - **A push racing the start call.** The server cannot know before its transaction whether a push needs a proof. So it verifies a proof whenever one is sent, reads the team's state under the lock, and judges there:
   - no header and the team is not `off`: 404 `not_found` for the push;
@@ -292,6 +292,7 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
 | `sync.team_library.encryption_off` | client | A first publish to an empty `off` team |
 | `sync.team_library.no_team_key` | client | An item write by anyone but the owner in a `sealed` team with no TK version 1 |
 | `sync.team_library.not_confirmed` | client | An item write from a device that does not hold TK |
+| `sync.team_library.rotation_due` | client | An item write while the team is `rotation_due`, as for envelopes today |
 | `sealed_required` | server, per change | An item delete or a body that is not sealed in a `sealing` or `sealed` team, or after `required_after` |
 | `library_not_sealed` | server, per change | A sealed body, marker or `convert` in an `off` team |
 | `library_not_ready` | server, 409 | The start call with a blocker or a person not acknowledged |

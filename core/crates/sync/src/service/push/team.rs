@@ -7,12 +7,12 @@ use std::sync::Arc;
 
 use tablepro_keys::encoding::{TeamId, Version};
 
-use super::super::library_seal::{TeamPush, has_copy, is_marker, is_team_data, marker_fields, marker_key, writes_back};
+use super::super::library_seal::{has_copy, is_marker, is_team_data, marker_fields, marker_key, writes_back};
 use super::super::scopes::kind_off;
 use super::super::sealed::{self, SentPlain, store_fields};
 use super::super::team_library::{UnsentState, library_kind, writes};
 use super::super::{PassCtx, ServiceSync, begin};
-use super::{Refusals, fingerprint, going_up, hold_colliding, named_of, seal, standing_refusals};
+use super::{AfterPush, Refusals, fingerprint, going_up, hold_colliding, named_of, seal, standing_refusals};
 use crate::adapters::approval;
 use crate::api::adapter::{LocalRecords, RecordAdapter};
 use crate::api::error::SyncError;
@@ -146,14 +146,14 @@ impl ServiceSync {
         })
     }
 
-    // What a team whose items cannot go up now still has to send.
+    // Sends nothing of a team whose items cannot go up now, and says why: with edits waiting, or `always`.
     pub(super) async fn team_waits(
         &self,
         ctx: &mut PassCtx,
         scope: ScopeName,
         code: &str,
         always: bool,
-    ) -> Result<usize, SyncError> {
+    ) -> Result<AfterPush, SyncError> {
         let waiting = self
             .team_diff(scope)
             .await?
@@ -166,7 +166,7 @@ impl ServiceSync {
         }
         ctx.report.queued += waiting;
         *ctx.report.queued_in.entry(scope).or_default() += waiting;
-        Ok(waiting)
+        Ok(AfterPush::Done)
     }
 
     // The team's changes as plaintext, the marker first where the server stores none.
@@ -361,9 +361,4 @@ impl ServiceSync {
 
 pub(super) fn refused_marker(scope: ScopeName, pending: &Pending, code: &RejectedCode) -> bool {
     is_marker(scope, &pending.key.kind) && *code == RejectedCode::Role
-}
-
-// Whether the pass tells the app of a team that sends nothing even when nothing waits.
-pub(super) fn always_told(mode: TeamPush) -> bool {
-    matches!(mode, TeamPush::Undone(_))
 }

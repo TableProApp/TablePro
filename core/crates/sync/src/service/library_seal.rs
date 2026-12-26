@@ -2,6 +2,12 @@
 // the team stores them. The marker's floor is this device's pin: with it the device sends the team no unsealed item and
 // takes none, whatever the server says of the team.
 
+#![expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "record fields compare as JSON values, as Postgres jsonb does, so member order carries nothing"
+)]
+
 use std::cmp::Ordering;
 
 use serde_json::{Map, Value};
@@ -27,7 +33,7 @@ pub(super) const CAPABILITY: &str = "sealed_library";
 // What a pinned team on a server from before sealed libraries reports.
 const SERVER_TOO_OLD: &str = "sync.server_too_old";
 
-const ROTATION_DUE: &str = "sync.team_library.rotation_due";
+pub(super) const ROTATION_DUE: &str = "sync.team_library.rotation_due";
 
 // A record a sealed team holds sealed: every kind but the key objects and envelopes, the marker included.
 pub(crate) fn is_team_data(scope: ScopeName, kind: &KindName) -> bool {
@@ -283,10 +289,6 @@ impl ServiceSync {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::disallowed_types,
-    reason = "JSON in a test is written with json!; its key order means nothing here"
-)]
 mod tests {
     use serde_json::json;
     use uuid::Uuid;

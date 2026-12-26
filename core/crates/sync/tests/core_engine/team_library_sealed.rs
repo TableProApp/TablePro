@@ -3,16 +3,20 @@
 
 use std::sync::Arc;
 
+use secrecy::SecretString;
 use serde_json::{Value, json};
 use tablepro_keys::encoding::{AccountId, TeamId, Version};
 use tablepro_records::Kind;
+use tablepro_records::envelope::SecretKind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::ids::{RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{RecordBody, RecordToOpen, RecordToSeal, TeamFlows};
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{FloorCopy, HeldReason, HeldRow, Row, RowKey, RowRange, Table};
-use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery};
+use tablepro_sync::api::team_library::{
+    TeamConnection, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery, TeamSecret, TeamSecrets,
+};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
 use uuid::Uuid;
@@ -40,6 +44,11 @@ fn query(query: u128, name: &str, sql: &str) -> TeamQuery {
     }
 }
 
+// Exactly a sealed body, which says nothing of an item but its size.
+fn is_sealed(fields: &Value) -> bool {
+    tablepro_keys::body::parse_sealed(fields.to_string().as_bytes()).is_ok()
+}
+
 fn v(version: u32) -> Version {
     Version::new(version).unwrap()
 }
@@ -50,7 +59,7 @@ struct World {
     owner: Device,
     editor: Device,
     viewer: Device,
-    dir: tempfile::TempDir,
+    _dir: tempfile::TempDir,
 }
 
 async fn joined(server: &Arc<FakeServer>, account: AccountId, row: &str, dir: &std::path::Path) -> Device {
@@ -97,7 +106,7 @@ async fn unsealed_world() -> World {
         owner,
         editor,
         viewer,
-        dir,
+        _dir: dir,
     }
 }
 
@@ -126,13 +135,11 @@ impl World {
     }
 
     fn row(&self, kind: &str, record: &str) -> StoredRecord {
-        self.server
-            .stored(self.scope(), kind, record)
-            .expect("the server stores it")
+        self.server.stored(self.scope(), kind, record).unwrap()
     }
 
     fn body(&self, record: u128) -> Value {
-        self.row(QUERY, &id(record)).fields.expect("a live record")
+        self.row(QUERY, &id(record)).fields.unwrap()
     }
 
     fn marker(&self) -> Option<StoredRecord> {
@@ -207,9 +214,7 @@ impl World {
     fn assert_sealed(&self) {
         for record in self.server.records(self.scope()) {
             if record.kind.as_str().starts_with("library_") {
-                let fields = record.fields.expect("sealed, a deletion too");
-                assert_eq!(fields.as_object().unwrap().len(), 4, "{fields}");
-                assert!(fields.get("ct").is_some(), "{fields}");
+                assert!(is_sealed(&record.fields.unwrap()), "{}", record.kind.as_str());
             }
         }
     }
@@ -680,6 +685,14 @@ async fn items_wait_while_the_team_is_due_a_rotation() {
     assert_eq!(published.unsent, 1);
     assert_eq!(published.problem.as_deref(), Some("sync.team_library.rotation_due"));
     assert_eq!(world.row(QUERY, &id(FIRST)), before);
+
+    world.server.set_rotation_due(world.team, false);
+    world.editor.pass().await;
+    world.owner.pass().await;
+    let (kv, _, body) = world.open(FIRST).await;
+    assert!(kv > v(1), "a holder's device rotated on its own");
+    assert!(matches!(body, RecordBody::Fields(fields) if fields["query"] == "select 2"));
+    assert_eq!(problem(&world.editor, world.team).await, None);
 }
 
 #[tokio::test]
@@ -947,20 +960,131 @@ async fn a_device_that_writes_and_finds_no_marker_sends_it_once() {
 #[tokio::test]
 async fn an_app_with_no_team_library_keeps_the_pin_and_no_item() {
     let world = shared_world().await;
-    let account = world.owner.keys.account();
+    let account = new_account();
+    world.server.set_role(world.team, account, Some(Role::Editor));
     let phone = Device::new(&world.server, account, "dev_phone").await;
+    phone.genesis().await;
     phone.pass().await;
-    drop(phone);
+    world.owner.pass().await;
+    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    let before = world.row(QUERY, &id(FIRST));
 
-    let bare = Device::new(&world.server, world.viewer.keys.account(), "dev_bare").await;
-    bare.pass().await;
-    assert!(
-        held(&bare, world.team)
+    phone.pass().await;
+    world.server.expire_cursors();
+    phone.pass().await;
+
+    assert!(floor(&phone, marker_key(world.team)).await.is_some());
+    assert!(floor(&phone, query_key(world.team, FIRST)).await.is_none());
+    assert!(held(&phone, world.team).await.is_empty());
+    assert_eq!(world.row(QUERY, &id(FIRST)), before);
+}
+
+const CONNECTION: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00C1;
+
+fn connection(name: &str, port: u16, secrets: TeamSecrets) -> TeamConnection {
+    TeamConnection {
+        id: Uuid::from_u128(CONNECTION),
+        settings: json!({"name": name, "type": "PostgreSQL", "host": "db.internal", "port": port,
+            "database": "shop", "username": "app"}),
+        secrets,
+    }
+}
+
+async fn publish_connection(device: &Device, team: TeamId, connection: TeamConnection) -> TeamPublish {
+    device
+        .sync
+        .publish_team_connections(team, vec![connection])
+        .await
+        .unwrap()
+}
+
+async fn approve_all(device: &Device) {
+    for approval in device.sync.approvals().await.unwrap() {
+        device
+            .sync
+            .decide_record_approval(approval.key, approval.digest, true)
             .await
-            .iter()
-            .all(|row| row.key.kind.as_str() != QUERY)
-    );
-    let _ = &world.dir;
+            .unwrap();
+    }
+}
+
+fn password() -> TeamSecrets {
+    TeamSecrets::Set(vec![TeamSecret {
+        kind: SecretKind::Password,
+        value: SecretString::from("s3cret".to_owned()),
+    }])
+}
+
+#[tokio::test]
+async fn a_connection_s_password_follows_it_sealed_and_goes_with_its_sealed_deletion() {
+    let world = sealed_world().await;
+    let envelope = format!("library_connection/{}/password", id(CONNECTION));
+    let connection = connection("Shop", 5432, password());
+    let published = publish_connection(&world.owner, world.team, connection).await;
+    assert_eq!((published.unsent, published.problem), (0, None));
+    assert_eq!(published.secrets_left_out, None);
+    assert!(world.row("secret_envelope", &envelope).deleted.is_none());
+    world.viewer.pass().await;
+    approve_all(&world.viewer).await;
+    let read = world
+        .viewer
+        .sync
+        .team_connection_secrets(world.team, id(CONNECTION))
+        .await
+        .unwrap();
+    assert_eq!(read.len(), 1);
+
+    let item = TeamItemRef {
+        kind: TeamLibraryKind::Connection,
+        id: id(CONNECTION),
+    };
+    let removed = world
+        .owner
+        .sync
+        .remove_team_items(world.team, vec![item])
+        .await
+        .unwrap();
+
+    assert_eq!((removed.unsent, removed.problem), (0, None));
+    assert!(world.row("secret_envelope", &envelope).deleted.is_some());
+    let row = world.row("library_connection", &id(CONNECTION));
+    assert!(row.deleted.is_none());
+    assert!(is_sealed(&row.fields.unwrap()));
+}
+
+// The store still holds the old port, which is not the person's to send back.
+#[tokio::test]
+async fn an_edit_beside_a_change_that_waits_for_approval_seals_the_team_s_value_of_it() {
+    let world = sealed_world().await;
+    publish_connection(&world.owner, world.team, connection("Shop", 5432, TeamSecrets::Keep)).await;
+    world.editor.pass().await;
+    approve_all(&world.editor).await;
+    publish_connection(&world.owner, world.team, connection("Shop", 6432, TeamSecrets::Keep)).await;
+    world.editor.pass().await;
+    assert!(!world.editor.sync.approvals().await.unwrap().is_empty());
+
+    publish_connection(&world.editor, world.team, connection("Shop 2", 5432, TeamSecrets::Keep)).await;
+
+    let opened = world
+        .owner
+        .keys
+        .open_team_records(
+            world.team,
+            vec![RecordToOpen {
+                kind: tablepro_sync::api::ids::KindName::of(Kind::LibraryConnection),
+                wire_id: id(CONNECTION),
+                fields: world.row("library_connection", &id(CONNECTION)).fields.unwrap(),
+            }],
+        )
+        .await
+        .unwrap()
+        .records
+        .remove(0)
+        .unwrap();
+    let RecordBody::Fields(fields) = opened.body else {
+        panic!("live");
+    };
+    assert_eq!((&fields["name"], &fields["port"]), (&json!("Shop 2"), &json!(6432)));
 }
 
 #[tokio::test]

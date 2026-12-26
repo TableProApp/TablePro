@@ -72,6 +72,10 @@ impl ServiceSync {
             batch.sort_by_key(|(record, _)| !is_marker(pull.scope, &record.kind));
         }
         let (openings, mut newest) = self.open_batch(pull, &batch).await?;
+        // A tombstone is judged by the newest key version too, read before the state is.
+        if newest.is_none() && batch.iter().any(|(record, _)| record.deleted.is_some()) {
+            newest = self.newest_team(pull, team).await?;
+        }
         let mut txn = begin(&self.state).await?;
         for ((record, place), opening) in batch.into_iter().zip(openings) {
             let key = RecordKey::new(pull.scope, record.kind.clone(), record.record_id.clone());
@@ -86,9 +90,6 @@ impl ServiceSync {
                     to_settle.push(record);
                     continue;
                 };
-                if newest.is_none() {
-                    newest = self.newest_team(pull, team).await?;
-                }
                 // No tombstone deletes an item this device holds a floor for: honest devices delete by a sealed write.
                 let write_back =
                     !copy.deleted && newest.is_some_and(|newest| writes_back(&copy, newest, pull.team.role));

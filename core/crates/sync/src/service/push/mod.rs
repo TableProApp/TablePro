@@ -374,20 +374,15 @@ impl ServiceSync {
         }
         ctx.report.team_problems.remove(&scope);
         let mode = self.team_push(ctx, &row, info).await?;
-        let mode = match mode {
+        match mode {
             // The body this pass polled can be older than the marker it pulled.
             TeamPush::Undone(_) if ctx.newly_pinned.remove(&scope) && ctx.asked_again.insert(scope) => {
                 return Ok(AfterPush::Scopes);
             }
-            TeamPush::Waits(code) | TeamPush::Undone(code) => {
-                let waiting = self.team_waits(ctx, scope, code, team::always_told(mode)).await?;
-                if waiting > 0 || code != TeamLibraryError::EncryptionOff.code() {
-                    return Ok(AfterPush::Done);
-                }
-                TeamPush::Plain
-            }
-            mode => mode,
-        };
+            TeamPush::Undone(code) => return self.team_waits(ctx, scope, code, true).await,
+            TeamPush::Waits(code) => return self.team_waits(ctx, scope, code, false).await,
+            TeamPush::Plain | TeamPush::Sealed(_) => {}
+        }
         // Past grace or after a lapse only key-object writes are taken (0051, Gates).
         if !info.writable {
             ctx.report.pull_only = true;
@@ -403,30 +398,11 @@ impl ServiceSync {
         {
             self.reseal_unsent_envelopes(scope).await?;
         }
-        let mut pending = self.pending(ctx, &row, mode).await?;
-        let mut marker = None;
-        if let TeamPush::Sealed(kv) = mode {
-            let (due, items) = self.team_pending(ctx, &row, info, kv).await?;
-            marker = due;
-            pending.extend(items);
-        }
-        let mut waiting = false;
-        if matches!(scope, ScopeName::Team(_)) {
-            waiting = envelopes_after_connections(&mut pending);
-            deletes_last(&mut pending);
-        }
-        // Ordered as plaintext, since a sealed deletion is a write on the wire.
-        if let (TeamPush::Sealed(kv), ScopeName::Team(team)) = (mode, scope) {
-            pending.splice(0..0, marker);
-            pending = match self.seal_items(ctx, team, kv, pending).await? {
-                Some(sealed) => sealed,
-                None => {
-                    self.team_waits(ctx, scope, TeamLibraryError::NotConfirmed.code(), false)
-                        .await?;
-                    return Ok(AfterPush::Done);
-                }
-            };
-        }
+        let Some((pending, waiting)) = self.ordered(ctx, &row, info, mode).await? else {
+            return self
+                .team_waits(ctx, scope, TeamLibraryError::NotConfirmed.code(), false)
+                .await;
+        };
         ctx.report.queued += pending.len();
         *ctx.report.queued_in.entry(scope).or_default() += pending.len();
         if pending.is_empty() && !waiting {
@@ -471,6 +447,38 @@ impl ServiceSync {
             }
         }
         Ok(after)
+    }
+
+    // The scope's changes in the order they go up, sealed where they go sealed, and whether a team connection's envelopes
+    // wait for it. None when the keys cannot seal a team's items.
+    async fn ordered(
+        &self,
+        ctx: &mut PassCtx,
+        row: &ScopeRow,
+        info: &ScopeInfo,
+        mode: TeamPush,
+    ) -> Result<Option<(Vec<Pending>, bool)>, SyncError> {
+        let mut pending = self.pending(ctx, row, mode).await?;
+        let ScopeName::Team(team) = row.scope else {
+            return Ok(Some((pending, false)));
+        };
+        let mut marker = None;
+        if let TeamPush::Sealed(kv) = mode {
+            let (due, items) = self.team_pending(ctx, row, info, kv).await?;
+            marker = due;
+            pending.extend(items);
+        }
+        let waiting = envelopes_after_connections(&mut pending);
+        deletes_last(&mut pending);
+        // Ordered as plaintext, since a sealed deletion is a write on the wire.
+        if let TeamPush::Sealed(kv) = mode {
+            pending.splice(0..0, marker);
+            let Some(sealed) = self.seal_items(ctx, team, kv, pending).await? else {
+                return Ok(None);
+            };
+            pending = sealed;
+        }
+        Ok(Some((pending, waiting)))
     }
 
     // What the held, contested and refused records leave of each kind's diff.
@@ -1168,7 +1176,12 @@ impl ServiceSync {
                     if is_team_data(scope, &pending.key.kind) && team::asks_again(&code) =>
                 {
                     again = true;
-                    ctx.report.team_problems.insert(scope, code.as_str().to_owned());
+                    let code = if code == RejectedCode::RotationDue {
+                        library_seal::ROTATION_DUE
+                    } else {
+                        code.as_str()
+                    };
+                    ctx.report.team_problems.insert(scope, code.to_owned());
                 }
                 ChangeOutcome::Rejected { code } => {
                     // Another device's marker landed first, which the next pull brings.
