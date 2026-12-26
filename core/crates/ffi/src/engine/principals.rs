@@ -39,8 +39,8 @@ pub struct EnginePrincipal {
 pub enum EnginePrivilegeScope {
     Server,
     Schema { name: String },
-    Table { table: TableName },
-    Column { table: TableName, column: String },
+    Table { name: TableName },
+    Column { of: TableName, name: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -388,10 +388,10 @@ impl From<EnginePrivilegeScope> for PrivilegeScope {
         match scope {
             EnginePrivilegeScope::Server => Self::Server,
             EnginePrivilegeScope::Schema { name } => Self::Schema(name),
-            EnginePrivilegeScope::Table { table } => Self::Table(table.into()),
-            EnginePrivilegeScope::Column { table, column } => Self::Column {
-                table: table.into(),
-                column,
+            EnginePrivilegeScope::Table { name } => Self::Table(name.into()),
+            EnginePrivilegeScope::Column { of, name } => Self::Column {
+                table: of.into(),
+                column: name,
             },
         }
     }
@@ -402,10 +402,10 @@ impl From<PrivilegeScope> for EnginePrivilegeScope {
         match scope {
             PrivilegeScope::Server => Self::Server,
             PrivilegeScope::Schema(name) => Self::Schema { name },
-            PrivilegeScope::Table(table) => Self::Table { table: table.into() },
+            PrivilegeScope::Table(table) => Self::Table { name: table.into() },
             PrivilegeScope::Column { table, column } => Self::Column {
-                table: table.into(),
-                column,
+                of: table.into(),
+                name: column,
             },
         }
     }

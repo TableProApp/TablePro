@@ -158,3 +158,12 @@ impl Ended {
             .collect()
     }
 }
+
+pub async fn as_admin(fixture: &OracleFixture) -> Arc<EngineSession> {
+    let credentials = fixture.admin_credentials();
+    let mut options = fixture_options(fixture);
+    options.username = credentials.username;
+    connect_engine(options, SecretString::from(credentials.password), None)
+        .await
+        .unwrap()
+}

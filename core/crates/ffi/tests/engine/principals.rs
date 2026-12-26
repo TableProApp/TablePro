@@ -1,20 +1,10 @@
 use secrecy::SecretString;
 use tablepro_ffi::{
     CoreError, EngineGrant, EngineGrantsOf, EnginePrincipal, EnginePrincipalChange, EnginePrincipalRef,
-    EnginePrivilegeScope, EngineRoleMembership, EngineSession, TableName, connect_engine,
+    EnginePrivilegeScope, EngineRoleMembership, EngineSession, TableName,
 };
-use tablepro_test_fixtures::OracleFixture;
 
-use crate::support::{OWNER, connect, fixture_options, run, start};
-
-async fn as_admin(fixture: &OracleFixture) -> std::sync::Arc<EngineSession> {
-    let credentials = fixture.admin_credentials();
-    let mut options = fixture_options(fixture);
-    options.username = credentials.username;
-    connect_engine(options, SecretString::from(credentials.password), None)
-        .await
-        .unwrap()
-}
+use crate::support::{OWNER, as_admin, connect, run, start};
 
 fn user(name: &str) -> EnginePrincipalRef {
     EnginePrincipalRef {
@@ -136,10 +126,10 @@ async fn grants_are_given_and_taken(owner: &EngineSession, admin: &EngineSession
         schema: Some(OWNER.to_owned()),
         name: "ORDERS".to_owned(),
     };
-    let table = EnginePrivilegeScope::Table { table: orders.clone() };
+    let table = EnginePrivilegeScope::Table { name: orders.clone() };
     let note = EnginePrivilegeScope::Column {
-        table: orders,
-        column: "NOTE".to_owned(),
+        of: orders,
+        name: "NOTE".to_owned(),
     };
     let given = vec![
         EngineGrant {

@@ -2,9 +2,10 @@ use std::time::{Duration, Instant};
 
 use secrecy::SecretString;
 use tablepro_ffi::{CancelToken, CoreError, EngineOptions, connect_engine};
+use tablepro_test_fixtures::OracleFixture;
 use tokio::net::TcpListener;
 
-use crate::support::{connect, fixture_options, info, options, password, start};
+use crate::support::{as_admin, cell, connect, fixture_options, info, options, password, run, start};
 
 async fn refused(options: EngineOptions) -> CoreError {
     connect_engine(options, SecretString::from("secret"), None)
@@ -123,5 +124,28 @@ async fn a_session_names_its_server_answers_and_closes() {
 
     session.close().await.unwrap();
     assert!(session.ping(None).await.is_err());
+
+    a_killed_session_is_lost(&fixture).await;
+}
+
+async fn a_killed_session_is_lost(fixture: &OracleFixture) {
+    let session = connect(fixture).await;
+    let admin = as_admin(fixture).await;
+    let sid = cell(&session, "SELECT SYS_CONTEXT('USERENV', 'SID') FROM dual")
+        .await
+        .unwrap();
+    let serial = cell(
+        &admin,
+        &format!("SELECT TO_CHAR(serial#) FROM v$session WHERE sid = {sid}"),
+    )
+    .await
+    .unwrap();
+    let kill = format!("ALTER SYSTEM KILL SESSION '{sid},{serial}' IMMEDIATE");
+    run(&admin, &kill).await.completed();
+
+    let ended = run(&session, "SELECT 1 FROM dual").await;
+
+    ended.failure();
     assert!(session.is_lost());
+    assert!(session.ping(None).await.is_err());
 }
