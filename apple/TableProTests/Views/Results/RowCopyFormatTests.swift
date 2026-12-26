@@ -199,6 +199,18 @@ extension GlobalStateSuites {
             #expect(DataFilePasteParser.rows(from: hidden, into: ["name", "city"]) == [["", "Lima"]])
         }
 
+        @Test("Spreadsheet rows paste into a file with their line breaks and quotes inside the cells")
+        func spreadsheetRowsPasteWholeIntoAFile() {
+            let text = "1\tAnn\t\"12 High St\nLeeds\"\r\n2\tBob\t\"say \"\"hi\"\"\"\r\n"
+            #expect(DataFilePasteParser.rows(from: text) == [["1", "Ann", "12 High St\nLeeds"], ["2", "Bob", "say \"hi\""]])
+        }
+
+        @Test("Rows pasted into a file keep their empty cells, and empty lines are not rows")
+        func fileRowsKeepEmptyCells() {
+            #expect(DataFilePasteParser.rows(from: "\ta\t\n\n\t\t\nb\tc\n") == [["", "a", ""], ["", "", ""], ["b", "c"]])
+            #expect(DataFilePasteParser.rows(from: "\n").isEmpty)
+        }
+
         @Test("Every format copies the whole selection, however long", arguments: RowCopyFormat.allCases)
         func formattedCopyTakesEveryRow(format: RowCopyFormat) async throws {
             let clipboard = try #require(RecordingClipboard.current)
