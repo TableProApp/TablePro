@@ -118,7 +118,7 @@ public enum TeamUndecidedReason
     // It looks encrypted and doesn't open.
     Unreadable,
 
-    // The server refused it once encrypted, so only removing it settles it.
+    // The server refused it once encrypted. Resume sends it again; keeping it as it is isn't offered.
     Refused,
 
     // A connection, or a change to one, the owner hasn't approved on this computer yet. Keeping it doesn't approve it here.

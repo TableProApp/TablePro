@@ -392,7 +392,7 @@ public sealed partial class HomeView : UserControl
             LibraryNodeKind.TeamConnection => (node.Title, Describe(node.TeamConnection!.Connection), Symbol.Library),
             LibraryNodeKind.TeamNotice => (
                 TeamText.Team(node.Title),
-                TeamEncryptionText.Notice(node.TeamNotice!.Notice),
+                TeamEncryptionText.Notice(node.TeamNotice!.Notice, node.TeamNotice.WaitingItems),
                 Symbol.Important),
             _ => (node.Title, Describe(node.Connection!), Symbol.Library),
         };
@@ -719,7 +719,11 @@ public sealed partial class HomeView : UserControl
             .. _workbench.TeamLibrary.Teams
                 .Select(team => (Team: team, Notice: TeamLibraryNotices.Of(team)))
                 .Where(each => each.Notice is { } notice && TeamLibraryNotices.ShowsOnConnections(notice))
-                .Select(each => new TeamNoticeRow(each.Team.TeamId, each.Team.Name, each.Notice!.Value)),
+                .Select(each => new TeamNoticeRow(
+                    each.Team.TeamId,
+                    each.Team.Name,
+                    each.Notice!.Value,
+                    each.Team.WaitingItems)),
         ]
         : [];
 

@@ -358,7 +358,7 @@ public sealed partial class TeamKeysView : UserControl
             {
                 expander.Items.Add(Card(
                     "TeamLibraryNotice",
-                    TeamEncryptionText.Notice(notice),
+                    TeamEncryptionText.Notice(notice, model.View.WaitingItems),
                     null,
                     ActionButton("TeamLibraryNoticeAction", "TeamLibraryNoticeAction_" + act, () => RunNoticeAsync(act))));
             }

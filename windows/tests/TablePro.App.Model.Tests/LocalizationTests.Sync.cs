@@ -86,7 +86,10 @@ public sealed partial class LocalizationTests
         var names = Enum.GetValues<TeamEncryptionLine>().Select(line => "TeamEncryption_" + line)
             .Concat(Enum.GetValues<TeamEncryptionAction>().Select(action => "TeamEncryptionAction_" + action))
             .Concat(Enum.GetValues<TeamEncryptionState>().Select(state => "TeamEncryptionShort_" + state))
-            .Concat(Enum.GetValues<TeamLibraryNotice>().Select(notice => "TeamLibraryNotice_" + notice))
+            .Concat(Enum.GetValues<TeamLibraryNotice>().SelectMany(notice => notice
+                is TeamLibraryNotice.ItemsWaiting or TeamLibraryNotice.ItemsWaitingOwner
+                ? new[] { $"TeamLibraryNotice_{notice}_one", $"TeamLibraryNotice_{notice}_other" }
+                : ["TeamLibraryNotice_" + notice]))
             .Concat(acts.Select(action => "TeamLibraryNoticeAction_" + action))
             .Concat(Enum.GetValues<TeamRiskReason>().Select(reason => "TeamRisk_" + reason))
             .Concat(Enum.GetValues<TeamUndecidedReason>().Select(reason => "TeamDecisionReason_" + reason))
@@ -94,7 +97,7 @@ public sealed partial class LocalizationTests
                 new[] { "TeamItemKind_" + kind, "TeamItemKindName_" + kind }))
             .Concat(TeamShownFacts.Of(new TeamConnectionShown("a", "a", "1", "a", "a", "a", "a", "a"))
                 .Select(fact => "TeamField_" + fact.Field))
-            .Concat(["TeamDecisionRefused_too_large", "TeamDecisionRefused_secret_key", "TeamDecisionDestinationChanged"]);
+            .Concat(["TeamDecisionRefused_too_large", "TeamDecisionRefused_secret_key", "TeamDecisionRefused_quota_exceeded", "TeamDecisionDestinationChanged"]);
 
         var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();
 

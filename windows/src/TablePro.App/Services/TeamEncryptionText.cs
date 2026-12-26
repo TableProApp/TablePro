@@ -38,7 +38,12 @@ internal static class TeamEncryptionText
     public static string Short(TeamEncryption? encryption) =>
         encryption is null ? string.Empty : Strings.Get("TeamEncryptionShort_" + encryption.State);
 
-    public static string Notice(TeamLibraryNotice notice) => Strings.Get("TeamLibraryNotice_" + notice);
+    public static string Notice(TeamLibraryNotice notice, int waitingItems) => notice switch
+    {
+        TeamLibraryNotice.ItemsWaiting or TeamLibraryNotice.ItemsWaitingOwner =>
+            Strings.Plural("TeamLibraryNotice_" + notice, waitingItems, waitingItems),
+        _ => Strings.Get("TeamLibraryNotice_" + notice),
+    };
 
     public static string? NoticeAction(TeamLibraryNoticeAction action) =>
         action == TeamLibraryNoticeAction.None ? null : Strings.Get("TeamLibraryNoticeAction_" + action);
@@ -114,8 +119,7 @@ internal static class TeamEncryptionText
                 : Strings.Format("TeamItemKindUnknown", item.KindName),
             overtaken ? Strings.Get("TeamDecisionOvertaken") : null,
             item.DestinationChanged ? Strings.Get("TeamDecisionDestinationChanged") : null,
-            Strings.Format("TeamDecisionReason_" + item.Reason, item.Id),
-            item.Code is { } code ? Strings.Get("TeamDecisionRefused_" + code) : null);
+            Strings.Format(TeamItemDecisions.ReasonKey(item), item.Id));
     }
 
     // The button says what the click does.

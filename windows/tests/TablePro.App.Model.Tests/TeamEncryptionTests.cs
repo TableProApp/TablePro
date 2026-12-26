@@ -16,7 +16,8 @@ public sealed class TeamEncryptionTests
         TeamRole role = TeamRole.Owner,
         TeamAccess? access = TeamAccess.Ready,
         DateTimeOffset? requiredAfter = null,
-        int unreadable = 0) => new(
+        int unreadable = 0,
+        int waiting = 0) => new(
         Team,
         "Data",
         role,
@@ -26,7 +27,8 @@ public sealed class TeamEncryptionTests
         [],
         Encryption: state is { } known ? new TeamEncryption(known, requiredAfter) : null,
         Access: access,
-        UnreadableItems: unreadable);
+        UnreadableItems: unreadable,
+        WaitingItems: waiting);
 
     private static TeamUndecidedItem Item(
         string id,
@@ -175,27 +177,40 @@ public sealed class TeamEncryptionTests
     [InlineData(TeamEncryptionState.Undone, TeamAccess.ApprovalNeeded, true)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.Ready, false)]
     [InlineData(TeamEncryptionState.Sealed, TeamAccess.RotationDue, false)]
-    [InlineData(TeamEncryptionState.Sealing, TeamAccess.Ready, true)]
-    [InlineData(TeamEncryptionState.Sealing, null, true)]
+    [InlineData(TeamEncryptionState.Sealing, TeamAccess.Ready, false)]
+    [InlineData(TeamEncryptionState.Sealing, TeamAccess.Ready, true, 2)]
+    [InlineData(TeamEncryptionState.Sealed, TeamAccess.Ready, true, 1)]
     [InlineData(TeamEncryptionState.Off, TeamAccess.Ready, false)]
     [InlineData(null, null, false)]
-    public void ATeamMayMissItemsWhileItIsEncryptedOrThisAccountCanNotOpenThem(
+    public void ATeamMissesItemsWhileSomeWaitOrThisAccountCanNotOpenThem(
         TeamEncryptionState? state,
         TeamAccess? access,
-        bool misses) => Assert.Equal(misses, TeamEncryptions.MayMissItems(View(state, access: access)));
+        bool misses,
+        int waiting = 0) =>
+        Assert.Equal(misses, TeamEncryptions.MayMissItems(View(state, access: access, waiting: waiting)));
 
     [Theory]
-    [InlineData(TeamRole.Member, TeamAccess.Ready, TeamLibraryNotice.EncryptionUnfinished)]
-    [InlineData(TeamRole.Admin, TeamAccess.RotationDue, TeamLibraryNotice.EncryptionUnfinished)]
-    [InlineData(TeamRole.Member, TeamAccess.WaitingForConfirmation, TeamLibraryNotice.WaitingForConfirmation)]
-    [InlineData(TeamRole.Owner, TeamAccess.Ready, null)]
-    public void WhileALibraryIsBeingEncryptedItsMembersReadThatItemsCanBeMissing(
+    [InlineData(TeamEncryptionState.Sealing, TeamRole.Member, TeamAccess.Ready, 3, TeamLibraryNotice.ItemsWaiting)]
+    [InlineData(TeamEncryptionState.Sealed, TeamRole.Editor, TeamAccess.Ready, 1, TeamLibraryNotice.ItemsWaiting)]
+    [InlineData(TeamEncryptionState.Sealing, TeamRole.Owner, TeamAccess.Ready, 3, TeamLibraryNotice.ItemsWaitingOwner)]
+    [InlineData(TeamEncryptionState.Sealed, TeamRole.Admin, TeamAccess.RotationDue, 3, TeamLibraryNotice.ItemsWaiting)]
+    [InlineData(
+        TeamEncryptionState.Sealing,
+        TeamRole.Member,
+        TeamAccess.WaitingForConfirmation,
+        3,
+        TeamLibraryNotice.WaitingForConfirmation)]
+    [InlineData(TeamEncryptionState.Sealing, TeamRole.Member, TeamAccess.Ready, 0, null)]
+    [InlineData(TeamEncryptionState.Sealing, TeamRole.Owner, TeamAccess.Ready, 0, null)]
+    public void ItemsHeldBackUntilTheyAreEncryptedAreSaidOnlyWhileThereAreSome(
+        TeamEncryptionState state,
         TeamRole role,
         TeamAccess access,
+        int waiting,
         TeamLibraryNotice? notice)
     {
-        Assert.Equal(notice, TeamLibraryNotices.Of(View(TeamEncryptionState.Sealing, role, access)));
-        Assert.True(TeamLibraryNotices.ShowsOnConnections(TeamLibraryNotice.EncryptionUnfinished));
+        Assert.Equal(notice, TeamLibraryNotices.Of(View(state, role, access, waiting: waiting)));
+        Assert.True(TeamLibraryNotices.ShowsOnConnections(TeamLibraryNotice.ItemsWaiting));
     }
 
     [Fact]
@@ -427,6 +442,21 @@ public sealed class TeamEncryptionTests
 
         decisions.Choose(decisions.Shown[0], keep: false);
         Assert.Equal([new TeamItemDecision("library_query", "Q-1", "d1", false)], decisions.Decisions);
+    }
+
+    [Theory]
+    [InlineData("quota_exceeded", true, "TeamDecisionRefused_quota_exceeded")]
+    [InlineData("too_large", false, "TeamDecisionRefused_too_large")]
+    [InlineData("secret_key", false, "TeamDecisionRefused_secret_key")]
+    [InlineData("later", true, "TeamDecisionReason_Refused")]
+    [InlineData(null, true, "TeamDecisionReason_Refused")]
+    public void ARefusedItemIsTriedAgainUnlessWhatItHoldsWasRefused(string? code, bool tries, string words)
+    {
+        var item = Item("Q-1", reason: TeamUndecidedReason.Refused) with { Code = code };
+
+        Assert.Equal(tries, TeamItemDecisions.CanTryAgain(item));
+        Assert.Equal(words, TeamItemDecisions.ReasonKey(item));
+        Assert.False(TeamItemDecisions.CanTryAgain(Item("Q-1", reason: TeamUndecidedReason.SameId)));
     }
 
     [Theory]

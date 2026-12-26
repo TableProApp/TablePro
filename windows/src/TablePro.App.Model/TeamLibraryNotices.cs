@@ -48,12 +48,12 @@ public static class TeamEncryptions
         or TeamEncryptionState.ServerTooOld;
 
     // The team may have items this computer can't open now, so an empty list says nothing about what the team holds. The
-    // core always says why, so no access yet means it lists what it has. While the library is being encrypted, an edit
-    // from right before the start can be missing whatever the access.
+    // core always says why, so no access yet means it lists what it has. WaitingItems are
+    // missing or out of date whatever the access.
     public static bool MayMissItems(TeamView team)
     {
         ArgumentNullException.ThrowIfNull(team);
-        return team.Encryption?.State == TeamEncryptionState.Sealing
+        return team.WaitingItems > 0
             || (IsEncrypted(team.Encryption)
                 && team.Access is not (null or TeamAccess.Ready or TeamAccess.RotationDue));
     }
@@ -81,7 +81,10 @@ public enum TeamLibraryNotice
     NoTeamKey,
     NoTeamKeyOwner,
     RestartHeld,
-    EncryptionUnfinished,
+
+    // Some items are held back until the owner's computer has encrypted them. Its words count them.
+    ItemsWaiting,
+    ItemsWaitingOwner,
     RotationDue,
 }
 
@@ -117,9 +120,8 @@ public static class TeamLibraryNotices
             TeamAccess.WaitingForConfirmation => TeamLibraryNotice.WaitingForConfirmation,
             TeamAccess.NoTeamKey => isOwner ? TeamLibraryNotice.NoTeamKeyOwner : TeamLibraryNotice.NoTeamKey,
             TeamAccess.RestartHeld => TeamLibraryNotice.RestartHeld,
-            // The owner reads how far it got on the Team keys page.
-            _ when team.Encryption?.State == TeamEncryptionState.Sealing && !isOwner =>
-                TeamLibraryNotice.EncryptionUnfinished,
+            _ when team.WaitingItems > 0 =>
+                isOwner ? TeamLibraryNotice.ItemsWaitingOwner : TeamLibraryNotice.ItemsWaiting,
             TeamAccess.RotationDue => TeamLibraryNotice.RotationDue,
             _ => null,
         };
@@ -139,5 +141,5 @@ public static class TeamLibraryNotices
     public static bool ShowsOnConnections(TeamLibraryNotice notice) => notice is not TeamLibraryNotice.RotationDue;
 }
 
-// A team's notice as the Connections page lists it.
-public sealed record TeamNoticeRow(string Team, string? TeamName, TeamLibraryNotice Notice);
+// A team's notice as the Connections page lists it. WaitingItems is for the words that count them.
+public sealed record TeamNoticeRow(string Team, string? TeamName, TeamLibraryNotice Notice, int WaitingItems = 0);

@@ -11291,7 +11291,7 @@ New fingerprint: {2}</value>
     <value>Not encrypted. Ask the team's owner to turn it on.</value>
   </data>
   <data name="TeamEncryption_Encrypting" xml:space="preserve">
-    <value>The owner is encrypting this library. You can keep working, but some items can be missing or out of date until it's done.</value>
+    <value>The owner is encrypting this library. You can keep working.</value>
   </data>
   <data name="TeamEncryption_ReadingProgress" xml:space="preserve">
     <value>This library is being encrypted. Reading how far it got.</value>
@@ -11432,8 +11432,21 @@ New fingerprint: {2}</value>
   <data name="TeamLibraryNotice_RestartHeld" xml:space="preserve">
     <value>The team key was started over. Compare the owner's words under Settings &gt; Sync &gt; Team keys.</value>
   </data>
-  <data name="TeamLibraryNotice_EncryptionUnfinished" xml:space="preserve">
-    <value>Encryption isn't finished. Some items can be missing or out of date until the owner opens TablePro on their computer.</value>
+  <data name="TeamLibraryNotice_ItemsWaiting_one" xml:space="preserve">
+    <value>This library isn't complete on this computer. {0:N0} item shows once the owner's computer has encrypted it.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamLibraryNotice_ItemsWaiting_other" xml:space="preserve">
+    <value>This library isn't complete on this computer. {0:N0} items show once the owner's computer has encrypted them.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamLibraryNotice_ItemsWaitingOwner_one" xml:space="preserve">
+    <value>{0:N0} item shows once your computer has encrypted it.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamLibraryNotice_ItemsWaitingOwner_other" xml:space="preserve">
+    <value>{0:N0} items show once your computer has encrypted them.</value>
+    <comment>{0} is the count.</comment>
   </data>
   <data name="TeamLibraryNotice_RotationDue" xml:space="preserve">
     <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>
@@ -11600,7 +11613,7 @@ New fingerprint: {2}</value>
     <value>Keep or remove these items?</value>
   </data>
   <data name="TeamDecisionMessage" xml:space="preserve">
-    <value>This computer doesn't have these items the way the server does, or you haven't approved them. Keep only what you recognize: keeping an item encrypts it for the whole team, and removing it deletes it for everyone.</value>
+    <value>These items need your answer before they're encrypted. Keep only what you recognize: keeping an item encrypts it for the whole team, and removing it deletes it for everyone.</value>
   </data>
   <data name="TeamDecisionUnnamed" xml:space="preserve">
     <value>Unnamed item</value>
@@ -11618,7 +11631,7 @@ New fingerprint: {2}</value>
     <value>It looks encrypted, and this computer can't read it.</value>
   </data>
   <data name="TeamDecisionReason_Refused" xml:space="preserve">
-    <value>The server refused it once it was encrypted, so it can only be removed.</value>
+    <value>The server refused it once encrypted. Try again, or remove it if the team doesn't need it.</value>
   </data>
   <data name="TeamDecisionReason_WaitingForApproval" xml:space="preserve">
     <value>The server's version still waits for your approval on this computer, and keeping it doesn't approve it.</value>
@@ -11633,11 +11646,14 @@ New fingerprint: {2}</value>
     <value>Its ID ({0}) differs from another item's only in uppercase and lowercase letters, so it can only be removed.</value>
     <comment>{0} is the item's ID.</comment>
   </data>
+  <data name="TeamDecisionRefused_quota_exceeded" xml:space="preserve">
+    <value>The server has no room for it. Make room there, then try again.</value>
+  </data>
   <data name="TeamDecisionRefused_too_large" xml:space="preserve">
-    <value>It's too large.</value>
+    <value>It's too large once encrypted. Make it smaller, or remove it.</value>
   </data>
   <data name="TeamDecisionRefused_secret_key" xml:space="preserve">
-    <value>It holds a password, which isn't allowed there.</value>
+    <value>The server refused it once it was encrypted, so it can only be removed. It holds a password, which isn't allowed there.</value>
   </data>
   <data name="TeamDecisionDestinationChanged" xml:space="preserve">
     <value>The server's version signs in somewhere else than the one on this computer. The new values are listed here.</value>
@@ -11657,6 +11673,10 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamDecisionRemoveName" xml:space="preserve">
     <value>Remove {0} for the whole team</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="TeamDecisionTryAgainName" xml:space="preserve">
+    <value>Try again to encrypt {0}</value>
     <comment>{0} is the item's name.</comment>
   </data>
   <data name="TeamDecisionChoiceName" xml:space="preserve">

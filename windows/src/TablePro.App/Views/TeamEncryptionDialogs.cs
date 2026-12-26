@@ -259,15 +259,31 @@ internal static class TeamEncryptionDialogs
         using var guard = new KeyDialogs.SessionGuard(workbench, dialog);
         var asked = false;
         var answering = false;
+        List<Button> tries = [];
 
         void ShowButtons()
         {
+            foreach (var again in tries)
+            {
+                again.IsEnabled = model.Work is null;
+            }
+
             dialog.PrimaryButtonText = TeamEncryptionText.Apply(decisions);
             dialog.IsPrimaryButtonEnabled = decisions.CanApply && model.Work is null;
         }
 
+        async Task TryAgainAsync()
+        {
+            asked = true;
+            if (!await model.ResumeAsync().ConfigureAwait(true) && decisions.Shown.Count > 0)
+            {
+                Render();
+            }
+        }
+
         void Render()
         {
+            tries.Clear();
             var body = new StackPanel { Spacing = 20, MaxWidth = 560 };
             body.Children.Add(KeyDialogs.Paragraph(Strings.Get("TeamDecisionMessage")));
             if (asked && model.Failure is { } failure)
@@ -277,7 +293,19 @@ internal static class TeamEncryptionDialogs
 
             foreach (var item in decisions.Shown)
             {
-                body.Children.Add(DecisionRow(item, decisions, ShowButtons));
+                var row = DecisionRow(item, decisions, ShowButtons);
+                body.Children.Add(row);
+                if (TeamItemDecisions.CanTryAgain(item))
+                {
+                    var again = new Button { Content = Strings.Get("TeamEncryptionAction_TryAgain") };
+                    AutomationProperties.SetName(
+                        again,
+                        Strings.Format("TeamDecisionTryAgainName", TeamEncryptionText.ItemName(item.Name)));
+                    AutomationProperties.SetAutomationId(again, "TeamDecisionTryAgain");
+                    again.Click += async (_, _) => await TryAgainAsync().ConfigureAwait(true);
+                    tries.Add(again);
+                    row.Children.Add(again);
+                }
             }
 
             if (decisions.Later > 0)

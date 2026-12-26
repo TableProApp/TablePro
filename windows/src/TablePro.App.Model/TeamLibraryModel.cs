@@ -39,7 +39,8 @@ public sealed record TeamView(
     bool SyncsPasswords = true,
     TeamEncryption? Encryption = null,
     TeamAccess? Access = null,
-    int UnreadableItems = 0);
+    int UnreadableItems = 0,
+    int WaitingItems = 0);
 
 // A team as the person picked it, under the sign-in and Team Library owner shown then: a publish goes out only while
 // that sign-in holds, and the core refuses it on another owner's engine.
@@ -153,7 +154,8 @@ public static class TeamItems
             team.SyncsPasswords,
             team.Encryption,
             team.Access,
-            team.UnreadableItems);
+            team.UnreadableItems,
+            team.WaitingItems);
     }
 
     // The engine names a record's kind by its wire name.

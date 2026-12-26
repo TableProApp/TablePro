@@ -189,7 +189,7 @@ public sealed partial class SavedQueriesPane
         var notice = TeamLibraryNotices.Of(team);
         if (notice is { } why)
         {
-            content.Children.Add(NoticeRow(why));
+            content.Children.Add(NoticeRow(why, team.WaitingItems));
         }
 
         if (team.Queries.Count == 0 && notice is null)
@@ -244,13 +244,13 @@ public sealed partial class SavedQueriesPane
     }
 
     // In place of a team's queries, or above them while its changes wait.
-    private StackPanel NoticeRow(TeamLibraryNotice notice)
+    private StackPanel NoticeRow(TeamLibraryNotice notice, int waitingItems)
     {
         var row = new StackPanel { Margin = new Thickness(12, 4, 12, 8), Spacing = 8 };
         AutomationProperties.SetAutomationId(row, "TeamLibraryNotice");
         row.Children.Add(new TextBlock
         {
-            Text = TeamEncryptionText.Notice(notice),
+            Text = TeamEncryptionText.Notice(notice, waitingItems),
             TextWrapping = TextWrapping.Wrap,
             Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
         });
