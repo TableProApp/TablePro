@@ -14,7 +14,7 @@ pub enum RowNote {
     ClientCertificateMissing { path: String },
     ClientKeyMissing { path: String },
     TlsModeChanged { from: ForeignSslMode, to: TlsMode },
-    // The app saved TLS settings the importer cannot read, so the row starts unchecked.
+    // The app saved TLS settings the importer cannot read, so TLS floors to Verify Full and the row starts unchecked.
     TlsSettingsNotRead,
     // The app's SSL setting reads off, but it or its driver encrypted the connection anyway.
     TlsFromDriverDefault { mode: ForeignSslMode },

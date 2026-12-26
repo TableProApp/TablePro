@@ -106,7 +106,7 @@ fn row(
         reference: collected.reference.clone(),
         name: settings.name.clone(),
         engine: settings.engine.clone(),
-        // A connection whose TLS could not be read waits for the user, since importing it turns TLS off.
+        // A connection whose TLS could not be read waits for the user to check its floored TLS mode.
         selected_by_default: duplicate.is_none()
             && connection.is_some()
             && !row_notes.contains(&RowNote::TlsSettingsNotRead),
