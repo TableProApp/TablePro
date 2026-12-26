@@ -1464,7 +1464,7 @@
     <value>This connection opens DuckDB on a server or in MotherDuck, which TablePro for Windows can't do yet. Open it in TablePro on a Mac.</value>
   </data>
   <data name="Error_config_oracle_network_encryption" xml:space="preserve">
-    <value>This connection requires Oracle network encryption, and the server doesn't offer it. Set Network encryption to Accepted, or turn SSL/TLS on.</value>
+    <value>This connection requires Oracle network encryption, and the server doesn't offer it. Turn SSL/TLS on, or set Network encryption to Accepted to connect without encryption.</value>
   </data>
   <data name="Error_config_empty_host" xml:space="preserve">
     <value>Enter a host.</value>

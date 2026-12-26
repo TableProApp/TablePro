@@ -281,7 +281,7 @@ tiberius = { git = "https://github.com/TableProApp/tiberius", rev = "2f83a1ddc1f
 # TableProApp's fork of rust-oracledb, pinned by revision on its `tablepro` branch: the v26.0.0-beta.7
 # tag plus Oracle 11.2's older protocol and the 10G password verifier. Oracle's drivers leave both out
 # on purpose, so this one stays (core ADR 0153).
-oracledb = { git = "https://github.com/TableProApp/rust-oracledb", rev = "b073be91412a2f9ab86917b2ffd8c02699e30dd7" }
+oracledb = { git = "https://github.com/TableProApp/rust-oracledb", rev = "5aa4040ace8b9b8e3f5cdbd01545c93353fed455" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
