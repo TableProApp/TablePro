@@ -90,7 +90,7 @@ public sealed partial class SavedQueriesPane
         {
             bar = (failure, InfoBarSeverity.Error, null);
         }
-        else if (_outcome is { } outcome)
+        else if (_outcome is { } outcome and not TeamPublishOutcome.Cancelled)
         {
             bar = (TeamText.Outcome(outcome), Severity(outcome), outcome is TeamPublishOutcome.Conflicts ? ResolveButton() : null);
         }
@@ -108,6 +108,7 @@ public sealed partial class SavedQueriesPane
         {
             bar = (Strings.Sentences(
                     Strings.Plural("TeamUnsentNotice", library.Unsent.Count, library.Unsent.Count),
+                    library.UnsentProblem is { } problem ? TeamText.Problem(problem) : null,
                     Strings.List(library.Unsent.Select(TeamText.Unsent))),
                 InfoBarSeverity.Informational,
                 TeamButton("TeamDiscardUnsent", "TeamDiscardEllipsis", DiscardAsync));
@@ -142,7 +143,8 @@ public sealed partial class SavedQueriesPane
     private static InfoBarSeverity Severity(TeamPublishOutcome outcome) => outcome switch
     {
         TeamPublishOutcome.Published or TeamPublishOutcome.Unchanged => InfoBarSeverity.Success,
-        TeamPublishOutcome.Conflicts or TeamPublishOutcome.Queued => InfoBarSeverity.Warning,
+        TeamPublishOutcome.Conflicts or TeamPublishOutcome.Queued or TeamPublishOutcome.Waiting
+            or TeamPublishOutcome.NeedsEncryption => InfoBarSeverity.Warning,
         _ => InfoBarSeverity.Error,
     };
 
@@ -184,7 +186,13 @@ public sealed partial class SavedQueriesPane
             }
         };
         var content = new StackPanel();
-        if (team.Queries.Count == 0)
+        var notice = TeamLibraryNotices.Of(team);
+        if (notice is { } why)
+        {
+            content.Children.Add(NoticeRow(why, team.WaitingItems));
+        }
+
+        if (team.Queries.Count == 0 && notice is null)
         {
             content.Children.Add(new TextBlock
             {
@@ -194,14 +202,15 @@ public sealed partial class SavedQueriesPane
                 Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
             });
         }
-        else
+        else if (team.Queries.Count > 0)
         {
             content.Children.Add(list);
         }
 
+        var encryption = TeamEncryptionText.Short(team.Encryption);
         var expander = new Expander
         {
-            Header = name,
+            Header = encryption.Length == 0 ? name : TeamHeader(name, encryption),
             Content = content,
             IsExpanded = !_foldedTeams.Contains(team.TeamId),
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -209,10 +218,86 @@ public sealed partial class SavedQueriesPane
             Margin = new Thickness(8, 0, 8, 0),
         };
         AutomationProperties.SetAutomationId(expander, "TeamLibraryTeam");
+        AutomationProperties.SetName(expander, encryption.Length == 0 ? name : Strings.List([name, encryption]));
         var id = team.TeamId;
         expander.Expanding += (_, _) => _foldedTeams.Remove(id);
         expander.Collapsed += (_, _) => _foldedTeams.Add(id);
         return expander;
+    }
+
+    private static StackPanel TeamHeader(string name, string encryption)
+    {
+        var header = new StackPanel { Padding = new Thickness(0, 8, 0, 8) };
+        header.Children.Add(new TextBlock
+        {
+            Text = name,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+        });
+        header.Children.Add(new TextBlock
+        {
+            Text = encryption,
+            Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
+            TextWrapping = TextWrapping.Wrap,
+        });
+        return header;
+    }
+
+    // In place of a team's queries, or above them while its changes wait.
+    private StackPanel NoticeRow(TeamLibraryNotice notice, int waitingItems)
+    {
+        var row = new StackPanel { Margin = new Thickness(12, 4, 12, 8), Spacing = 8 };
+        AutomationProperties.SetAutomationId(row, "TeamLibraryNotice");
+        row.Children.Add(new TextBlock
+        {
+            Text = TeamEncryptionText.Notice(notice, waitingItems),
+            TextWrapping = TextWrapping.Wrap,
+            Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
+        });
+        // The others name the page in Settings that settles them.
+        Func<Task>? run = TeamLibraryNotices.ActionOf(notice) switch
+        {
+            TeamLibraryNoticeAction.ShowWords => ShowWordsAsync,
+            TeamLibraryNoticeAction.SignIn => SignInAsync,
+            _ => null,
+        };
+        if (run is not null)
+        {
+            row.Children.Add(TeamButton(
+                "TeamLibraryNoticeAction",
+                "TeamLibraryNoticeAction_" + TeamLibraryNotices.ActionOf(notice),
+                run));
+        }
+
+        return row;
+    }
+
+    private async Task ShowWordsAsync()
+    {
+        if (_workbench is { } workbench)
+        {
+            await TeamDialogs.OwnWordsAsync(this, workbench).ConfigureAwait(true);
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        if (_workbench is not { } workbench)
+        {
+            return;
+        }
+
+        try
+        {
+            await workbench.SignInAsync().ConfigureAwait(true);
+            _teamFailure = null;
+        }
+        catch (TableProException exception)
+        {
+            _teamFailure = Strings.Error(exception.Error);
+        }
+
+        ShowTeams();
     }
 
     private ListViewItem QueryRow(TeamView team, TeamQuery query)
@@ -302,7 +387,11 @@ public sealed partial class SavedQueriesPane
         }
 
         var (folders, queries) = TeamItems.Edits(contents);
-        _outcome = await workbench.TeamLibrary.PublishSavedQueriesAsync(destination, folders, queries).ConfigureAwait(true);
+        _outcome = await TeamEncryptionDialogs.PublishAsync(
+            this,
+            workbench,
+            destination,
+            () => workbench.TeamLibrary.PublishSavedQueriesAsync(destination, folders, queries)).ConfigureAwait(true);
         if (_outcome is TeamPublishOutcome.Failed failed)
         {
             CrashLog.Note("team publish", failed.Code);

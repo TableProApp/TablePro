@@ -78,6 +78,54 @@ public sealed partial class LocalizationTests
     }
 
     [Fact]
+    public void EveryTeamEncryptionStateHasItsWords()
+    {
+        TeamLibraryNoticeAction[] acts = [.. Enum.GetValues<TeamLibraryNoticeAction>()
+            .Where(action => action != TeamLibraryNoticeAction.None)];
+        // NeedsAnswers counts its items, so its words are a plural of their own.
+        var names = Enum.GetValues<TeamEncryptionLine>().Select(line => "TeamEncryption_" + line)
+            .Concat(Enum.GetValues<TeamEncryptionAction>().Select(action => "TeamEncryptionAction_" + action))
+            .Concat(Enum.GetValues<TeamEncryptionState>().Select(state => "TeamEncryptionShort_" + state))
+            .Concat(Enum.GetValues<TeamLibraryNotice>().SelectMany(notice => notice
+                is TeamLibraryNotice.ItemsWaiting or TeamLibraryNotice.ItemsWaitingOwner
+                ? new[] { $"TeamLibraryNotice_{notice}_one", $"TeamLibraryNotice_{notice}_other" }
+                : ["TeamLibraryNotice_" + notice]))
+            .Concat(acts.Select(action => "TeamLibraryNoticeAction_" + action))
+            .Concat(Enum.GetValues<TeamRiskReason>().Select(reason => "TeamRisk_" + reason))
+            .Concat(Enum.GetValues<TeamUndecidedReason>().Select(reason => "TeamDecisionReason_" + reason))
+            .Concat(Enum.GetValues<TeamItemKind>().SelectMany(kind =>
+                new[] { "TeamItemKind_" + kind, "TeamItemKindName_" + kind }))
+            .Concat(TeamShownFacts.Of(new TeamConnectionShown("a", "a", "1", "a", "a", "a", "a", "a"))
+                .Select(fact => "TeamField_" + fact.Field))
+            .Concat(["TeamDecisionRefused_too_large", "TeamDecisionRefused_secret_key", "TeamDecisionRefused_quota_exceeded", "TeamDecisionDestinationChanged"]);
+
+        var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();
+
+        Assert.Empty(missing);
+    }
+
+    // The same code says a publish left the passwords out, which is not why a team waits.
+    [Theory]
+    [InlineData(TeamProblems.EncryptionOff)]
+    [InlineData(TeamProblems.NoTeamKey)]
+    [InlineData(TeamProblems.NotConfirmed)]
+    [InlineData(TeamProblems.RotationDue)]
+    [InlineData(TeamProblems.SealingUndone)]
+    [InlineData(TeamProblems.NotReady)]
+    [InlineData(TeamProblems.EncryptionUnavailable)]
+    [InlineData(TeamProblems.ConversionStalled)]
+    [InlineData(TeamProblems.SeatRequired)]
+    [InlineData("sync.team_library.not_owner")]
+    [InlineData(TeamProblems.ServerTooOld)]
+    public void EveryTeamProblemIsWordedAsAProblem(string code)
+    {
+        var text = s_strings.Value.GetValueOrDefault(TeamProblems.TextKey(code) ?? "Error_" + code.Replace('.', '_'));
+
+        Assert.False(string.IsNullOrEmpty(text));
+        Assert.DoesNotContain("without their passwords", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void EveryValueTheApprovalsPageShowsHasItsWords()
     {
         var names = Enum.GetValues<ApprovalLabel>().Select(label => "SyncApprovalLabel_" + label)

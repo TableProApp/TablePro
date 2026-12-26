@@ -34,7 +34,7 @@ pub(in crate::service) struct Unsent {
     pub(super) digest: Option<[u8; 32]>,
 }
 
-fn name_of(fields: Option<&Value>) -> Option<String> {
+pub(super) fn name_of(fields: Option<&Value>) -> Option<String> {
     fields
         .and_then(|fields| fields.get("name"))
         .and_then(Value::as_str)
@@ -155,9 +155,12 @@ impl ServiceSync {
                 .body
                 .as_ref()
                 .is_none_or(|body| body.scopes.iter().any(|info| info.scope == scope));
+            // The team's own copy names nothing to someone who may not open it, and a deletion has no other.
+            let hidden = self.team_hidden(scope).await?;
             for unsent in self.team_diff(scope).await? {
-                let name = name_of(unsent.fields.as_ref())
-                    .or_else(|| name_of(unsent.base.as_ref().and_then(|base| base.fields.as_ref())));
+                let mine = unsent.fields.as_ref().filter(|_| !(hidden && unsent.deletion));
+                let team_s = unsent.base.as_ref().and_then(|base| base.fields.as_ref());
+                let name = name_of(mine).or_else(|| name_of(team_s.filter(|_| !hidden)));
                 out.push(UnsentTeamEdit {
                     team,
                     item: TeamItemRef {
@@ -172,7 +175,8 @@ impl ServiceSync {
             for imported in self.team_local(scope).await?.imports {
                 out.push(UnsentTeamEdit {
                     team,
-                    name: name_of(imported.fields.as_ref()).or_else(|| name_of(imported.base_fields.as_ref())),
+                    name: name_of(imported.fields.as_ref())
+                        .or_else(|| name_of(imported.base_fields.as_ref().filter(|_| !hidden))),
                     deletion: imported.fields.is_none(),
                     state: match imported.refused {
                         Some(code) => UnsentState::Refused { code },

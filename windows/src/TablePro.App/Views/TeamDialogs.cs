@@ -44,11 +44,14 @@ internal static class TeamDialogs
             picker.Items.Add(TeamText.Team(team.Name));
         }
 
-        void Describe() => message.Text = Strings.Plural(
-            "TeamPublishMessage",
-            queries,
-            queries,
-            TeamText.Team(teams[Math.Max(0, picker.SelectedIndex)].Name));
+        var keys = KeyDialogs.Paragraph(Strings.Get("TeamPublishCreatesKeys"));
+        void Describe()
+        {
+            var team = teams[Math.Max(0, picker.SelectedIndex)];
+            message.Text = Strings.Plural("TeamPublishMessage", queries, queries, TeamText.Team(team.Name));
+            keys.Visibility = TeamText.CreatesKeys(team) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         picker.SelectedIndex = 0;
         picker.SelectionChanged += (_, _) => Describe();
         Describe();
@@ -59,6 +62,7 @@ internal static class TeamDialogs
 
         body.Children.Add(message);
         body.Children.Add(KeyDialogs.Paragraph(Strings.Get("TeamPublishExplain")));
+        body.Children.Add(keys);
         dialog.Content = body;
         using var guard = new KeyDialogs.SessionGuard(workbench, dialog);
         return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary
@@ -317,6 +321,11 @@ internal static class TeamDialogs
         dialog.IsSecondaryButtonEnabled = false;
         var body = new StackPanel { Spacing = 12, MaxWidth = 480 };
         body.Children.Add(KeyDialogs.Paragraph(Strings.Format("TeamConfirmMessage", name)));
+        if (TeamEncryptions.IsEncrypted(workbench.TeamLibrary.Team(model.Team.Id)?.Encryption))
+        {
+            body.Children.Add(KeyDialogs.Paragraph(Strings.Format("TeamConfirmOpensLibrary", name)));
+        }
+
         var words = new StackPanel();
         words.Children.Add(KeyDialogs.Working(Strings.Get("TeamLoadingWords")));
         body.Children.Add(words);
@@ -421,6 +430,13 @@ internal static class TeamDialogs
             return;
         }
 
+        if (answer == ContentDialogResult.Secondary
+            && TeamEncryptions.KeysOpenALibrary(workbench.TeamLibrary.Teams)
+            && !await TeamEncryptionDialogs.ConfirmUncomparedAsync(owner, workbench, name).ConfigureAwait(true))
+        {
+            return;
+        }
+
         await model.AcceptKeyChangeAsync(member, change.OfferedIdentityKey, answer == ContentDialogResult.Primary)
             .ConfigureAwait(true);
     }
@@ -495,8 +511,13 @@ internal static class TeamDialogs
         }
     }
 
-    // An owner starts the key over to the members whose words they compared; the rest are confirmed later.
-    public static async Task RestartAsync(FrameworkElement owner, Workbench workbench, TeamKeysModel model)
+    // An owner starts the key over to the members whose words they compared; the rest are confirmed later. An encrypted
+    // library also loses what only the old key opened, so the owner reads how much first.
+    public static async Task RestartAsync(
+        FrameworkElement owner,
+        Workbench workbench,
+        TeamKeysModel model,
+        TeamEncryptionModel? encryption)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(workbench);
@@ -508,6 +529,14 @@ internal static class TeamDialogs
         dialog.DefaultButton = ContentDialogButton.Close;
         var body = new StackPanel { Spacing = 12, MaxWidth = 520 };
         body.Children.Add(KeyDialogs.Paragraph(Strings.Format("TeamRestartMessage", TeamText.Team(model.Team.Name))));
+        var library = new StackPanel { Spacing = 12 };
+        if (encryption is { IsEncrypted: true })
+        {
+            library.Children.Add(KeyDialogs.Working(Strings.Get("TeamRestartReadingLibrary")));
+            body.Children.Add(library);
+            dialog.IsPrimaryButtonEnabled = false;
+        }
+
         var candidates = model.RestartCandidates;
         var included = new HashSet<string>(StringComparer.Ordinal);
         var loads = new List<(MemberKeys Member, StackPanel Words, CheckBox Match)>();
@@ -551,6 +580,11 @@ internal static class TeamDialogs
         using (var guard = new KeyDialogs.SessionGuard(workbench, dialog))
         {
             var shown = WindowDialogs.ShowAsync(dialog, owner);
+            if (encryption is { IsEncrypted: true })
+            {
+                dialog.IsPrimaryButtonEnabled = await ShowRestartPreviewAsync(library, encryption).ConfigureAwait(true);
+            }
+
             foreach (var (member, words, match) in loads)
             {
                 var account = member.Account;
@@ -564,6 +598,24 @@ internal static class TeamDialogs
         if (answer == ContentDialogResult.Primary)
         {
             await model.RestartAsync([.. included]).ConfigureAwait(true);
+        }
+    }
+
+    // False when it could not be read: the owner then can't start over without knowing what is lost.
+    private static async Task<bool> ShowRestartPreviewAsync(StackPanel host, TeamEncryptionModel encryption)
+    {
+        try
+        {
+            var preview = await encryption.PreviewRestartAsync().ConfigureAwait(true);
+            host.Children.Clear();
+            TeamEncryptionDialogs.AddRestartPreview(host, preview);
+            return true;
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
+        {
+            host.Children.Clear();
+            KeyDialogs.AddFailure(host, error);
+            return false;
         }
     }
 

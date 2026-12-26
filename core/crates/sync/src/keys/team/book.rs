@@ -143,6 +143,17 @@ impl TeamBook {
         self.rings.get(&version)
     }
 
+    // Where the walk down the rings from the version in force ends at a restart this account signed.
+    pub(crate) fn restarted_at(&self) -> Option<Version> {
+        let mut at = self.row.as_ref()?.version;
+        while self.rings.contains_key(&at) {
+            at = at.previous()?;
+        }
+        self.version_record(at)
+            .filter(|record| record.start == Start::Over && record.signer == self.me && at > Version::FIRST)
+            .map(|record| record.key.version)
+    }
+
     pub(crate) fn wraps_of(&self, version: Version) -> impl Iterator<Item = &Wrap> {
         self.wraps.get(&version).into_iter().flatten().map(|item| &item.value)
     }

@@ -51,6 +51,7 @@ public sealed partial class HomeView : UserControl
     // The team's copies the tree was last built with, and what its section said waits.
     private IReadOnlyList<TeamConnectionRow> _shownTeamRows = [];
     private string _shownTeamDetail = string.Empty;
+    private IReadOnlyList<TeamNoticeRow> _shownTeamNotices = [];
 
     internal HomeView(Workbench workbench, IShell shell)
     {
@@ -288,7 +289,8 @@ public sealed partial class HomeView : UserControl
         var rebuild = ++_rebuild;
         _renaming = null;
         Items.Clear();
-        var roots = LibraryTree.Build(_snapshot, query, _workbench.EngineName, TeamConnectionRows());
+        var roots = LibraryTree.Build(
+            _snapshot, query, _workbench.EngineName, TeamConnectionRows(), _shownTeamNotices = TeamNotices());
         foreach (var node in roots)
         {
             Items.Add(ToItem(node, searching));
@@ -388,6 +390,10 @@ public sealed partial class HomeView : UserControl
             LibraryNodeKind.Group => (node.Title, string.Empty, Symbol.Folder),
             LibraryNodeKind.TeamLibrary => (Strings.Get("SectionTeamLibrary"), TeamSectionDetail(), Symbol.People),
             LibraryNodeKind.TeamConnection => (node.Title, Describe(node.TeamConnection!.Connection), Symbol.Library),
+            LibraryNodeKind.TeamNotice => (
+                TeamText.Team(node.Title),
+                TeamEncryptionText.Notice(node.TeamNotice!.Notice, node.TeamNotice.WaitingItems),
+                Symbol.Important),
             _ => (node.Title, Describe(node.Connection!), Symbol.Library),
         };
         var tags = node.Tags
@@ -443,7 +449,10 @@ public sealed partial class HomeView : UserControl
             return;
         }
 
-        if (args.InvokedItem is LibraryItem { Node.Kind: not (LibraryNodeKind.Connection or LibraryNodeKind.TeamConnection) } item
+        if (args.InvokedItem is LibraryItem
+            {
+                Node.Kind: not (LibraryNodeKind.Connection or LibraryNodeKind.TeamConnection or LibraryNodeKind.TeamNotice)
+            } item
             && sender.ContainerFromItem(item) is TreeViewItem container)
         {
             container.IsExpanded = !container.IsExpanded;
@@ -522,6 +531,11 @@ public sealed partial class HomeView : UserControl
             e.Handled = true;
             _shell.Connect(row);
         }
+        else if (item.Node.TeamNotice is { } notice)
+        {
+            e.Handled = true;
+            _ = RunNoticeAsync(notice.Notice);
+        }
     }
 
     private async void OnLibraryKeyDown(object sender, KeyRoutedEventArgs e)
@@ -541,6 +555,10 @@ public sealed partial class HomeView : UserControl
             case VirtualKey.Enter when !Selecting && item.Node.TeamConnection is { } row:
                 e.Handled = true;
                 _shell.Connect(row);
+                break;
+            case VirtualKey.Enter when !Selecting && item.Node.TeamNotice is { } notice:
+                e.Handled = true;
+                await RunNoticeAsync(notice.Notice).ConfigureAwait(true);
                 break;
             case VirtualKey.F2 when item.CanRename:
                 e.Handled = true;
@@ -639,6 +657,14 @@ public sealed partial class HomeView : UserControl
                 AddItem(menu, "MenuEdit", Symbol.Edit, () => _shell.EditTeamConnection(row));
             }
         }
+        else if (item.Node.TeamNotice is { } notice
+            && TeamEncryptionText.NoticeAction(TeamLibraryNotices.ActionOf(notice.Notice)) is { } act)
+        {
+            var run = new MenuFlyoutItem { Text = act };
+            AutomationProperties.SetAutomationId(run, "MenuTeamNotice");
+            run.Click += async (_, _) => await RunNoticeAsync(notice.Notice).ConfigureAwait(true);
+            menu.Items.Add(run);
+        }
         else if (item.Node.Group is { } group)
         {
             AddItem(menu, "MenuNewSubgroup", Symbol.NewFolder, async () => await NewGroupAsync(group.Id).ConfigureAwait(true));
@@ -682,7 +708,52 @@ public sealed partial class HomeView : UserControl
     private bool TeamRowsShown()
     {
         IReadOnlyList<TeamConnectionRow> now = _workbench.TeamLibraryAvailable ? _workbench.TeamLibrary.Connections : [];
-        return now.Select(Shown).SequenceEqual(_shownTeamRows.Select(Shown)) && TeamSectionDetail() == _shownTeamDetail;
+        return now.Select(Shown).SequenceEqual(_shownTeamRows.Select(Shown)) && TeamSectionDetail() == _shownTeamDetail
+            && TeamNotices().SequenceEqual(_shownTeamNotices);
+    }
+
+    // Why a team lists no connections here, or why its changes wait.
+    private IReadOnlyList<TeamNoticeRow> TeamNotices() => _workbench.TeamLibraryAvailable
+        ?
+        [
+            .. _workbench.TeamLibrary.Teams
+                .Select(team => (Team: team, Notice: TeamLibraryNotices.Of(team)))
+                .Where(each => each.Notice is { } notice && TeamLibraryNotices.ShowsOnConnections(notice))
+                .Select(each => new TeamNoticeRow(
+                    each.Team.TeamId,
+                    each.Team.Name,
+                    each.Notice!.Value,
+                    each.Team.WaitingItems)),
+        ]
+        : [];
+
+    private async Task RunNoticeAsync(TeamLibraryNotice notice)
+    {
+        switch (TeamLibraryNotices.ActionOf(notice))
+        {
+            case TeamLibraryNoticeAction.ShowWords:
+                await TeamDialogs.OwnWordsAsync(this, _workbench).ConfigureAwait(true);
+                break;
+            case TeamLibraryNoticeAction.OpenAccountKeys:
+                _shell.ShowAccountKeys();
+                break;
+            case TeamLibraryNoticeAction.OpenTeamKeys:
+                _shell.ShowTeamKeys();
+                break;
+            case TeamLibraryNoticeAction.SignIn:
+                try
+                {
+                    await _workbench.SignInAsync().ConfigureAwait(true);
+                }
+                catch (TableProException exception)
+                {
+                    ShowMessage(Strings.Error(exception.Error), InfoBarSeverity.Error);
+                }
+
+                break;
+            default:
+                break;
+        }
     }
 
     // What waits in Team Library, as the macOS section header counts it: conflicts first, then edits not uploaded.
@@ -740,15 +811,23 @@ public sealed partial class HomeView : UserControl
             return;
         }
 
-        await ShowTeamOutcomeAsync(
-            await _workbench.TeamLibrary.PublishConnectionsAsync(destination, Ids(targets)).ConfigureAwait(true))
-            .ConfigureAwait(true);
+        var outcome = await TeamEncryptionDialogs.PublishAsync(
+            this,
+            _workbench,
+            destination,
+            () => _workbench.TeamLibrary.PublishConnectionsAsync(destination, Ids(targets))).ConfigureAwait(true);
+        await ShowTeamOutcomeAsync(outcome).ConfigureAwait(true);
     }
 
     // What a publish or an edit of a team's copy did; what both sides changed is settled next.
     internal async Task ShowTeamOutcomeAsync(TeamPublishOutcome outcome)
     {
         ArgumentNullException.ThrowIfNull(outcome);
+        if (outcome is TeamPublishOutcome.Cancelled)
+        {
+            return;
+        }
+
         if (outcome is TeamPublishOutcome.Failed failed)
         {
             CrashLog.Note("team publish", failed.Code);
@@ -757,7 +836,8 @@ public sealed partial class HomeView : UserControl
         ShowMessage(TeamText.Outcome(outcome), outcome switch
         {
             TeamPublishOutcome.Published or TeamPublishOutcome.Unchanged => InfoBarSeverity.Success,
-            TeamPublishOutcome.Queued or TeamPublishOutcome.PublishedWithoutPasswords => InfoBarSeverity.Warning,
+            TeamPublishOutcome.Queued or TeamPublishOutcome.PublishedWithoutPasswords or TeamPublishOutcome.Waiting
+                or TeamPublishOutcome.NeedsEncryption => InfoBarSeverity.Warning,
             TeamPublishOutcome.Conflicts => InfoBarSeverity.Informational,
             _ => InfoBarSeverity.Error,
         });

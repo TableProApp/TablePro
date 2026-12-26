@@ -9016,7 +9016,7 @@ New fingerprint: {2}</value>
     <value>The connections went to the team without their passwords, because this computer doesn't hold the team key yet. An owner or admin needs to confirm you.</value>
   </data>
   <data name="Error_sync_team_library_rotation_due" xml:space="preserve">
-    <value>The connections went to the team without their passwords, because the team key needs to be rotated first.</value>
+    <value>The connections went to the team without their passwords, because the team key is being changed. Publish them again once a computer that holds the key has synced.</value>
   </data>
   <data name="Error_sync_team_library_passwords_role" xml:space="preserve">
     <value>The connections went to the team without their passwords, because your role on this team doesn't share passwords.</value>
@@ -9056,6 +9056,18 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_team_library_sealing_undone" xml:space="preserve">
     <value>The server says this team is no longer encrypted, so TablePro sends it nothing.</value>
+  </data>
+  <data name="Error_sync_team_library_not_ready" xml:space="preserve">
+    <value>Something changed since this was checked. Check again, then turn encryption on.</value>
+  </data>
+  <data name="Error_sync_team_library_not_owner" xml:space="preserve">
+    <value>Only the team's owner can do this.</value>
+  </data>
+  <data name="Error_sync_team_library_encryption_unavailable" xml:space="preserve">
+    <value>This server doesn't offer encryption for this team. Ask your server's administrator.</value>
+  </data>
+  <data name="Error_sync_team_library_conversion_stalled" xml:space="preserve">
+    <value>The server keeps asking for items that are already encrypted. Ask your server's administrator, then try again.</value>
   </data>
   <data name="Error_keys_suite" xml:space="preserve">
     <value>Your keys use a format this version can't read. Update TablePro.</value>
@@ -9760,7 +9772,7 @@ New fingerprint: {2}</value>
     <value>Team keys</value>
   </data>
   <data name="SyncTeamKeysCard.Description" xml:space="preserve">
-    <value>Your words, and each team's key and members</value>
+    <value>Your words, and each team's key, members and encryption</value>
   </data>
   <data name="TeamKeysTitle.Text" xml:space="preserve">
     <value>Team keys</value>
@@ -11175,6 +11187,9 @@ New fingerprint: {2}</value>
   <data name="TeamField_host" xml:space="preserve">
     <value>Host</value>
   </data>
+  <data name="TeamField_sshHost" xml:space="preserve">
+    <value>SSH host</value>
+  </data>
   <data name="TeamField_port" xml:space="preserve">
     <value>Port</value>
   </data>
@@ -11244,6 +11259,580 @@ New fingerprint: {2}</value>
   <data name="TeamSectionNotUploaded_other" xml:space="preserve">
     <value>{0:N0} not uploaded</value>
     <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="TeamProblem_NotConfirmed" xml:space="preserve">
+    <value>An owner or admin needs to confirm you before you can use this team's library.</value>
+  </data>
+  <data name="TeamProblem_RotationDue" xml:space="preserve">
+    <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>
+  </data>
+  <data name="TeamProblem_ServerTooOld" xml:space="preserve">
+    <value>This server is too old for this team's encrypted library. Ask your administrator to update it.</value>
+  </data>
+  <data name="TeamPublishKept" xml:space="preserve">
+    <value>Your changes stay on this computer until then.</value>
+  </data>
+  <data name="TeamPublishAskOwnerToEncrypt" xml:space="preserve">
+    <value>Nothing was shared. Ask the team's owner to turn on encryption first.</value>
+  </data>
+  <data name="TeamPublishCreatesKeys" xml:space="preserve">
+    <value>This team has no keys yet, so publishing creates them first. You may be asked to sign in again.</value>
+  </data>
+  <data name="TeamEncryptionHeader" xml:space="preserve">
+    <value>Library encryption</value>
+  </data>
+  <data name="TeamEncryption_ServerCannot" xml:space="preserve">
+    <value>Not encrypted.</value>
+  </data>
+  <data name="TeamEncryption_Off" xml:space="preserve">
+    <value>Not encrypted. Turn it on so only members you confirm can read this library.</value>
+  </data>
+  <data name="TeamEncryption_OffAskOwner" xml:space="preserve">
+    <value>Not encrypted. Ask the team's owner to turn it on.</value>
+  </data>
+  <data name="TeamEncryption_Encrypting" xml:space="preserve">
+    <value>The owner is encrypting this library. You can keep working.</value>
+  </data>
+  <data name="TeamEncryption_ReadingProgress" xml:space="preserve">
+    <value>This library is being encrypted. Reading how far it got.</value>
+  </data>
+  <data name="TeamEncryption_Converting" xml:space="preserve">
+    <value>Encrypting this library. You can keep working.</value>
+  </data>
+  <data name="TeamEncryption_Paused" xml:space="preserve">
+    <value>Encryption is paused on this computer, and some items aren't encrypted yet.</value>
+  </data>
+  <data name="TeamEncryption_NeedsAnswers" xml:space="preserve">
+    <value>Encryption waits for your answer.</value>
+  </data>
+  <data name="TeamEncryption_WaitingForNetwork" xml:space="preserve">
+    <value>Encryption goes on once the server answers.</value>
+  </data>
+  <data name="TeamEncryption_Stopped" xml:space="preserve">
+    <value>Encryption stopped before it was done.</value>
+  </data>
+  <data name="TeamEncryptionTriesAgain" xml:space="preserve">
+    <value>TablePro tries again the next time it syncs.</value>
+  </data>
+  <data name="TeamEncryption_Encrypted" xml:space="preserve">
+    <value>End-to-end encrypted. Only confirmed members can read this library.</value>
+  </data>
+  <data name="TeamEncryption_UndoneOwner" xml:space="preserve">
+    <value>The server says this library is no longer encrypted, so changes wait on this computer. This happens after a restore. If there was none, ask your server's administrator.</value>
+  </data>
+  <data name="TeamEncryption_Undone" xml:space="preserve">
+    <value>The server says this library is no longer encrypted, so changes wait on this computer. Ask the team's owner to turn encryption on again.</value>
+  </data>
+  <data name="TeamEncryption_ServerTooOld" xml:space="preserve">
+    <value>This server is too old for this encrypted library. Changes wait on this computer until it's updated.</value>
+  </data>
+  <data name="TeamEncryptionNeedsAnswers_one" xml:space="preserve">
+    <value>Encryption waits for your answer about {0:N0} item.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamEncryptionNeedsAnswers_other" xml:space="preserve">
+    <value>Encryption waits for your answers about {0:N0} items.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamEncryptionAsks_one" xml:space="preserve">
+    <value>{0:N0} item needs your answer.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamEncryptionAsks_other" xml:space="preserve">
+    <value>{0:N0} items need your answers.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamEncryptionRequired" xml:space="preserve">
+    <value>Your server requires encryption from {0:d}.</value>
+    <comment>{0} is a date.</comment>
+  </data>
+  <data name="TeamEncryptionOverdue" xml:space="preserve">
+    <value>Your server has required encryption since {0:d}, so changes to this library no longer upload.</value>
+    <comment>{0} is a date.</comment>
+  </data>
+  <data name="TeamEncryptionProgress" xml:space="preserve">
+    <value>{0:N0} of {1:N0}</value>
+    <comment>{0} is how many items are encrypted, {1} how many there are.</comment>
+  </data>
+  <data name="TeamEncryptionProgressName" xml:space="preserve">
+    <value>Encryption of {0}</value>
+    <comment>{0} is the team's name.</comment>
+  </data>
+  <data name="TeamEncryptionActionName" xml:space="preserve">
+    <value>{0} {1}</value>
+    <comment>A button's name for a screen reader. {0} is its text, {1} the team's name.</comment>
+  </data>
+  <data name="TeamEncryptionAction_TurnOn" xml:space="preserve">
+    <value>Turn on...</value>
+  </data>
+  <data name="TeamEncryptionAction_TurnOnAgain" xml:space="preserve">
+    <value>Turn on again...</value>
+  </data>
+  <data name="TeamEncryptionAction_Pause" xml:space="preserve">
+    <value>Pause</value>
+  </data>
+  <data name="TeamEncryptionAction_Resume" xml:space="preserve">
+    <value>Resume</value>
+  </data>
+  <data name="TeamEncryptionAction_TryAgain" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="TeamEncryptionAction_Review" xml:space="preserve">
+    <value>Review items...</value>
+  </data>
+  <data name="TeamEncryptionFailedTitle" xml:space="preserve">
+    <value>Couldn't change the encryption of {0}</value>
+    <comment>{0} is the team's name.</comment>
+  </data>
+  <data name="TeamEncryptionShort_Unavailable" xml:space="preserve">
+    <value>Not encrypted</value>
+  </data>
+  <data name="TeamEncryptionShort_Off" xml:space="preserve">
+    <value>Not encrypted</value>
+  </data>
+  <data name="TeamEncryptionShort_Sealing" xml:space="preserve">
+    <value>Being encrypted</value>
+  </data>
+  <data name="TeamEncryptionShort_Sealed" xml:space="preserve">
+    <value>End-to-end encrypted</value>
+  </data>
+  <data name="TeamEncryptionShort_Undone" xml:space="preserve">
+    <value>Encryption was undone</value>
+  </data>
+  <data name="TeamEncryptionShort_ServerTooOld" xml:space="preserve">
+    <value>Server too old</value>
+  </data>
+  <data name="TeamLibraryNotice_ServerTooOld" xml:space="preserve">
+    <value>This server is too old for this encrypted team. Changes wait on this computer until it's updated.</value>
+  </data>
+  <data name="TeamLibraryNotice_Undone" xml:space="preserve">
+    <value>The server says this team is no longer encrypted, so changes wait on this computer. Ask the team's owner to turn encryption on again.</value>
+  </data>
+  <data name="TeamLibraryNotice_UndoneOwner" xml:space="preserve">
+    <value>The server says this team is no longer encrypted, so changes wait on this computer. Turn encryption on again under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="TeamLibraryNotice_SignIn" xml:space="preserve">
+    <value>This library needs a sign-in to your TablePro account. A license key can't open it.</value>
+  </data>
+  <data name="TeamLibraryNotice_SetUpKeys" xml:space="preserve">
+    <value>This library is encrypted. Set up end-to-end encryption under Settings &gt; Sync to use it.</value>
+  </data>
+  <data name="TeamLibraryNotice_ApproveComputer" xml:space="preserve">
+    <value>This library is encrypted, and this computer isn't approved yet. Approve it under Settings &gt; Sync.</value>
+  </data>
+  <data name="TeamLibraryNotice_WaitingForConfirmation" xml:space="preserve">
+    <value>Waiting for an owner or admin to confirm you.</value>
+  </data>
+  <data name="TeamLibraryNotice_NoTeamKey" xml:space="preserve">
+    <value>Ask the owner of this team to create its keys.</value>
+  </data>
+  <data name="TeamLibraryNotice_NoTeamKeyOwner" xml:space="preserve">
+    <value>This team has no keys yet. The first thing you publish creates them.</value>
+  </data>
+  <data name="TeamLibraryNotice_RestartHeld" xml:space="preserve">
+    <value>The team key was started over. Compare the owner's words under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="TeamLibraryNotice_ItemsWaiting_one" xml:space="preserve">
+    <value>This library isn't complete on this computer. {0:N0} item shows once the owner's computer has encrypted it.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamLibraryNotice_ItemsWaiting_other" xml:space="preserve">
+    <value>This library isn't complete on this computer. {0:N0} items show once the owner's computer has encrypted them.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamLibraryNotice_ItemsWaitingOwner_one" xml:space="preserve">
+    <value>{0:N0} item shows once your computer has encrypted it.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamLibraryNotice_ItemsWaitingOwner_other" xml:space="preserve">
+    <value>{0:N0} items show once your computer has encrypted them.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamLibraryNotice_RotationDue" xml:space="preserve">
+    <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>
+  </data>
+  <data name="TeamLibraryNoticeAction_SignIn" xml:space="preserve">
+    <value>Sign in...</value>
+  </data>
+  <data name="TeamLibraryNoticeAction_ShowWords" xml:space="preserve">
+    <value>Show my words...</value>
+  </data>
+  <data name="TeamLibraryNoticeAction_OpenAccountKeys" xml:space="preserve">
+    <value>Open end-to-end encryption</value>
+  </data>
+  <data name="TeamLibraryNoticeAction_OpenTeamKeys" xml:space="preserve">
+    <value>Open team keys</value>
+  </data>
+  <data name="TeamTurnOnTitle" xml:space="preserve">
+    <value>Turn on encryption for {0}?</value>
+    <comment>{0} is the team's name.</comment>
+  </data>
+  <data name="TeamTurnOnAgainTitle" xml:space="preserve">
+    <value>Turn encryption on again for {0}?</value>
+    <comment>{0} is the team's name.</comment>
+  </data>
+  <data name="TeamTurnOnBeforePublish" xml:space="preserve">
+    <value>Nothing is shared with this team yet. Turn on encryption first, and TablePro then publishes what you picked.</value>
+  </data>
+  <data name="TeamTurnOnExplain" xml:space="preserve">
+    <value>The names, servers and queries in this library are encrypted on this computer, and only members you confirm can open them. You can't turn it off later.</value>
+  </data>
+  <data name="TeamTurnOnAfterRestore" xml:space="preserve">
+    <value>The server says this team is no longer encrypted. This happens after a restore from an older backup. If there was none, ask your server's administrator before you go on.</value>
+  </data>
+  <data name="TeamTurnOnItems_one" xml:space="preserve">
+    <value>{0:N0} item gets encrypted. Everyone can keep working meanwhile.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamTurnOnItems_other" xml:space="preserve">
+    <value>{0:N0} items get encrypted. Everyone can keep working meanwhile.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamTurnOnChecking" xml:space="preserve">
+    <value>Checking the team</value>
+  </data>
+  <data name="TeamTurnOnWorking" xml:space="preserve">
+    <value>Working</value>
+  </data>
+  <data name="TeamTurnOnFoundMore" xml:space="preserve">
+    <value>Something changed since this list was read. Check it again.</value>
+  </data>
+  <data name="TeamTurnOnFixFirst" xml:space="preserve">
+    <value>Fix these first</value>
+  </data>
+  <data name="TeamTurnOnPeople_one" xml:space="preserve">
+    <value>{0:N0} person loses this library until they're ready.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamTurnOnPeople_other" xml:space="preserve">
+    <value>{0:N0} people lose this library until they're ready.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamTurnOnPeopleEmail" xml:space="preserve">
+    <value>Each person listed gets an email when encryption starts, if your server sends email.</value>
+  </data>
+  <data name="TeamTurnOnSoleHolder" xml:space="preserve">
+    <value>You're the only one who holds this team's key. Confirm a second admin too, since the library is lost if you lose your keys.</value>
+  </data>
+  <data name="TeamTurnOnAlready" xml:space="preserve">
+    <value>Encryption is already on for this team.</value>
+  </data>
+  <data name="TeamTurnOnButton" xml:space="preserve">
+    <value>Turn on</value>
+  </data>
+  <data name="TeamTurnOnAnyway" xml:space="preserve">
+    <value>Turn on anyway</value>
+  </data>
+  <data name="TeamTurnOnAgainButton" xml:space="preserve">
+    <value>Turn on again</value>
+  </data>
+  <data name="TeamTurnOnCheckAgain" xml:space="preserve">
+    <value>Check again</value>
+  </data>
+  <data name="TeamBlocker_NoKeys" xml:space="preserve">
+    <value>This team has no keys yet. Create them here.</value>
+  </data>
+  <data name="TeamBlocker_NotHolder" xml:space="preserve">
+    <value>You don't hold this team's key. An admin needs to confirm you.</value>
+  </data>
+  <data name="TeamBlocker_RotationDue" xml:space="preserve">
+    <value>The team key is being changed. A computer that holds the key finishes that the next time it syncs, so check again in a moment.</value>
+  </data>
+  <data name="TeamBlocker_StoppedDevice" xml:space="preserve">
+    <value>A device stopped using the team key. Confirm it again under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="TeamBlockerUnsentEdits_one" xml:space="preserve">
+    <value>{0:N0} change on this computer isn't uploaded yet. Upload or discard it.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamBlockerUnsentEdits_other" xml:space="preserve">
+    <value>{0:N0} changes on this computer aren't uploaded yet. Upload or discard them.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamBlockerOpenConflicts_one" xml:space="preserve">
+    <value>{0:N0} change conflicts with the team's version. Choose which one to keep.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamBlockerOpenConflicts_other" xml:space="preserve">
+    <value>{0:N0} changes conflict with the team's version. Choose which ones to keep.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamBlockerTooLarge" xml:space="preserve">
+    <value>These items are too large to encrypt. Shorten or remove them: {0}.</value>
+    <comment>{0} is a list of item names.</comment>
+  </data>
+  <data name="TeamBlocker_Unknown" xml:space="preserve">
+    <value>The server gave a reason this version doesn't know. Update TablePro, or ask your server's administrator.</value>
+  </data>
+  <data name="TeamRisk_NoKeys" xml:space="preserve">
+    <value>Hasn't set up end-to-end encryption</value>
+  </data>
+  <data name="TeamRisk_NotConfirmed" xml:space="preserve">
+    <value>Isn't confirmed for this team yet</value>
+  </data>
+  <data name="TeamRisk_LicenseKey" xml:space="preserve">
+    <value>Signs in with a license key only</value>
+  </data>
+  <data name="TeamRisk_OldApp" xml:space="preserve">
+    <value>Uses an old version of TablePro on these computers:</value>
+  </data>
+  <data name="TeamRisk_Unknown" xml:space="preserve">
+    <value>Isn't ready, for a reason this version doesn't know</value>
+  </data>
+  <data name="TeamRiskAppVersion" xml:space="preserve">
+    <value>TablePro {0}</value>
+    <comment>{0} is a version number.</comment>
+  </data>
+  <data name="TeamRiskLastSeen" xml:space="preserve">
+    <value>last used {0:d}</value>
+    <comment>{0} is a date.</comment>
+  </data>
+  <data name="TeamItemKind_Connection" xml:space="preserve">
+    <value>Connection.</value>
+  </data>
+  <data name="TeamItemKind_Folder" xml:space="preserve">
+    <value>Folder.</value>
+  </data>
+  <data name="TeamItemKind_Query" xml:space="preserve">
+    <value>Query.</value>
+  </data>
+  <data name="TeamItemKindUnknown" xml:space="preserve">
+    <value>This version of TablePro can't show this kind of item ({0}).</value>
+    <comment>{0} is the kind's name on the server.</comment>
+  </data>
+  <data name="TeamItemKindName_Connection" xml:space="preserve">
+    <value>connection</value>
+  </data>
+  <data name="TeamItemKindName_Folder" xml:space="preserve">
+    <value>folder</value>
+  </data>
+  <data name="TeamItemKindName_Query" xml:space="preserve">
+    <value>query</value>
+  </data>
+  <data name="TeamDecisionTitle" xml:space="preserve">
+    <value>Keep or remove these items?</value>
+  </data>
+  <data name="TeamDecisionMessage" xml:space="preserve">
+    <value>These items need your answer before they're encrypted. Keep only what you recognize: keeping an item encrypts it for the whole team, and removing it deletes it for everyone.</value>
+  </data>
+  <data name="TeamDecisionUnnamed" xml:space="preserve">
+    <value>Unnamed item</value>
+  </data>
+  <data name="TeamDecisionReason_Changed" xml:space="preserve">
+    <value>It differs from the copy on this computer.</value>
+  </data>
+  <data name="TeamDecisionReason_NotOnThisDevice" xml:space="preserve">
+    <value>This computer never had it.</value>
+  </data>
+  <data name="TeamDecisionReason_NoLocalCopy" xml:space="preserve">
+    <value>This computer no longer has a copy to compare.</value>
+  </data>
+  <data name="TeamDecisionReason_Unreadable" xml:space="preserve">
+    <value>It looks encrypted, and this computer can't read it.</value>
+  </data>
+  <data name="TeamDecisionReason_Refused" xml:space="preserve">
+    <value>The server refused it once encrypted. Try again, or remove it if the team doesn't need it.</value>
+  </data>
+  <data name="TeamDecisionReason_WaitingForApproval" xml:space="preserve">
+    <value>The server's version still waits for your approval on this computer, and keeping it doesn't approve it.</value>
+  </data>
+  <data name="TeamDecisionReason_NotApplied" xml:space="preserve">
+    <value>You chose not to apply the server's version on this computer, and keeping it doesn't apply it.</value>
+  </data>
+  <data name="TeamDecisionReason_NewDestination" xml:space="preserve">
+    <value>Keeping it encrypts the new values for the team, but doesn't approve them on this computer.</value>
+  </data>
+  <data name="TeamDecisionReason_SameId" xml:space="preserve">
+    <value>Its ID ({0}) differs from another item's only in uppercase and lowercase letters, so it can only be removed.</value>
+    <comment>{0} is the item's ID.</comment>
+  </data>
+  <data name="TeamDecisionRefused_quota_exceeded" xml:space="preserve">
+    <value>The server has no room for it. Make room there, then try again.</value>
+  </data>
+  <data name="TeamDecisionRefused_too_large" xml:space="preserve">
+    <value>It's too large once encrypted. Make it smaller, or remove it.</value>
+  </data>
+  <data name="TeamDecisionRefused_secret_key" xml:space="preserve">
+    <value>The server refused it once it was encrypted, so it can only be removed. It holds a password, which isn't allowed there.</value>
+  </data>
+  <data name="TeamDecisionDestinationChanged" xml:space="preserve">
+    <value>The server's version signs in somewhere else than the one on this computer. The new values are listed here.</value>
+  </data>
+  <data name="TeamDecisionOvertaken" xml:space="preserve">
+    <value>It changed while you were deciding. Look at it again.</value>
+  </data>
+  <data name="TeamDecisionKeep" xml:space="preserve">
+    <value>Keep</value>
+  </data>
+  <data name="TeamDecisionRemove" xml:space="preserve">
+    <value>Remove for the whole team</value>
+  </data>
+  <data name="TeamDecisionKeepName" xml:space="preserve">
+    <value>Keep {0}</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="TeamDecisionRemoveName" xml:space="preserve">
+    <value>Remove {0} for the whole team</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="TeamDecisionTryAgainName" xml:space="preserve">
+    <value>Try again to encrypt {0}</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="TeamDecisionChoiceName" xml:space="preserve">
+    <value>Keep or remove {0}</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="TeamDecisionDetailName" xml:space="preserve">
+    <value>Contents of {0}</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="TeamDecisionFact" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>{0} is a setting's name, {1} its value.</comment>
+  </data>
+  <data name="TeamDecisionFactPart" xml:space="preserve">
+    <value>{0}: {1} (part of it isn't shown, since it can hold a password)</value>
+    <comment>{0} is a setting's name, {1} the part of its value that is shown.</comment>
+  </data>
+  <data name="TeamDecisionSecret" xml:space="preserve">
+    <value>{0}: not shown, since it's named like a password</value>
+    <comment>{0} is a setting's name.</comment>
+  </data>
+  <data name="TeamDecisionOthers_one" xml:space="preserve">
+    <value>{0:N0} more setting</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamDecisionOthers_other" xml:space="preserve">
+    <value>{0:N0} more settings</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamDecisionOthersName" xml:space="preserve">
+    <value>{0} of {1}</value>
+    <comment>{0} is how many more settings an item has, {1} the item's name.</comment>
+  </data>
+  <data name="TeamDecisionLater_one" xml:space="preserve">
+    <value>{0:N0} more item after these</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamDecisionLater_other" xml:space="preserve">
+    <value>{0:N0} more items after these</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamDecisionApply" xml:space="preserve">
+    <value>Apply</value>
+  </data>
+  <data name="TeamDecisionApplyKeep" xml:space="preserve">
+    <value>Keep {0:N0}</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamDecisionApplyRemove" xml:space="preserve">
+    <value>Remove {0:N0}</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamDecisionApplyBoth" xml:space="preserve">
+    <value>Keep {0:N0}, remove {1:N0}</value>
+    <comment>{0} is how many items are kept, {1} how many are removed.</comment>
+  </data>
+  <data name="TeamSendAgainHeader_one" xml:space="preserve">
+    <value>{0:N0} item is missing on the server</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamSendAgainHeader_other" xml:space="preserve">
+    <value>{0:N0} items are missing on the server</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamSendAgainExplain" xml:space="preserve">
+    <value>The server lost them or holds older versions, as after a restore. This computer still has them.</value>
+  </data>
+  <data name="TeamSendAgainEllipsis" xml:space="preserve">
+    <value>Send again...</value>
+  </data>
+  <data name="TeamSendAgainTitle" xml:space="preserve">
+    <value>Send these items again?</value>
+  </data>
+  <data name="TeamSendAgainMessage" xml:space="preserve">
+    <value>They replace what the server holds and show as changed by you.</value>
+  </data>
+  <data name="TeamSendAgainButton" xml:space="preserve">
+    <value>Send again</value>
+  </data>
+  <data name="TeamUnreadableHeader_one" xml:space="preserve">
+    <value>{0:N0} item can't be opened by anyone</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamUnreadableHeader_other" xml:space="preserve">
+    <value>{0:N0} items can't be opened by anyone</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamUnreadableExplain" xml:space="preserve">
+    <value>They were encrypted under the key the team lost.</value>
+  </data>
+  <data name="TeamUnreadableEllipsis" xml:space="preserve">
+    <value>Remove...</value>
+  </data>
+  <data name="TeamUnreadableTitle" xml:space="preserve">
+    <value>Remove the items no one can open?</value>
+  </data>
+  <data name="TeamUnreadableMessage_one" xml:space="preserve">
+    <value>{0:N0} item is deleted for the whole team. You can't undo this.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamUnreadableMessage_other" xml:space="preserve">
+    <value>{0:N0} items are deleted for the whole team. You can't undo this.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamUnreadableRemove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="TeamRestartReadingLibrary" xml:space="preserve">
+    <value>Reading what happens to the library</value>
+  </data>
+  <data name="TeamRestartLosesLibrary" xml:space="preserve">
+    <value>This computer has no copy of this team's library, so starting over loses all of it: every connection, folder and query. If another computer has it, start over there.</value>
+  </data>
+  <data name="TeamRestartLocal_one" xml:space="preserve">
+    <value>{0:N0} library item on this computer goes up again under the new key.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamRestartLocal_other" xml:space="preserve">
+    <value>{0:N0} library items on this computer go up again under the new key.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamRestartNewer_one" xml:space="preserve">
+    <value>{0:N0} item is newer on the server than here. That change is lost.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamRestartNewer_other" xml:space="preserve">
+    <value>{0:N0} items are newer on the server than here. Those changes are lost.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamRestartUnreadable_one" xml:space="preserve">
+    <value>{0:N0} item is only on the server, and no one can open it. You can remove it afterwards.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamRestartUnreadable_other" xml:space="preserve">
+    <value>{0:N0} items are only on the server, and no one can open them. You can remove them afterwards.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamConfirmOpensLibrary" xml:space="preserve">
+    <value>Confirming lets {0} open this team's whole library: its connections, queries and saved passwords.</value>
+    <comment>{0} is the member's name.</comment>
+  </data>
+  <data name="TeamUncomparedTitle" xml:space="preserve">
+    <value>Accept the new keys of {0} without comparing?</value>
+    <comment>{0} is the member's name.</comment>
+  </data>
+  <data name="TeamUncomparedWarning" xml:space="preserve">
+    <value>If these keys belong to someone else, that person can open the whole library of every encrypted team you share with {0}: connections, queries and saved passwords.</value>
+    <comment>{0} is the member's name.</comment>
+  </data>
+  <data name="TeamUncomparedMessage" xml:space="preserve">
+    <value>Only the six words show whose keys these are. Ask {0} to read them to you in a call or in person.</value>
+    <comment>{0} is the member's name.</comment>
+  </data>
+  <data name="TeamUncomparedAccept" xml:space="preserve">
+    <value>Accept anyway</value>
   </data>
   <data name="ApprovalBarApprove.Content" xml:space="preserve">
     <value>Approve...</value>

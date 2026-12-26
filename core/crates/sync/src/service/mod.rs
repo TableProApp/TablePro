@@ -494,6 +494,7 @@ impl ServiceSync {
 
     // A decision changed the stores and the counts: the app reads them again, and the record goes up soon.
     fn decided(&self, key: &RecordKey) {
+        self.conversion_looks_again(key.scope);
         if let Some(kind) = key.kind.known() {
             self.journal.changed(&[JournalEntry {
                 kind,
@@ -685,6 +686,9 @@ impl ServiceSync {
                 self.push_rounds(ctx, session, &info).await?;
             }
         }
+        if !ctx.approval_poll {
+            self.convert_libraries(ctx, names).await?;
+        }
         self.write_stores(ctx).await?;
         // A team's stop report goes again on every pass that sends them, so the sheet's poll leaves them to the others.
         if !ctx.approval_poll {
@@ -695,6 +699,19 @@ impl ServiceSync {
             Some((_, error)) => Err(error.clone()),
             None => Ok(()),
         }
+    }
+
+    // A team that was skipped or cut off in this pass is one whose rows and keys were not read.
+    async fn convert_libraries(&self, ctx: &mut PassCtx, names: &[ScopeName]) -> Result<(), SyncError> {
+        for scope in names {
+            let left_out = ctx.report.skipped.iter().any(|(skipped, _)| skipped == scope)
+                || ctx.cut_off.iter().any(|(cut, _)| cut == scope);
+            let info = ctx.body.scopes.iter().find(|info| info.scope == *scope).cloned();
+            if let Some(info) = info.filter(|_| !left_out) {
+                self.convert_library(ctx, &info).await?;
+            }
+        }
+        Ok(())
     }
 
     // An expired cursor reads the scopes body again first, so a new epoch behind it refills (0051, `cursor_expired`).
