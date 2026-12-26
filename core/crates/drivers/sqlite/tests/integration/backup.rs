@@ -312,16 +312,15 @@ async fn back_up_under_a_size_limit() {
         .await
         .unwrap();
 
-    // Apple's SQLite hands back another call's error number, so only the file is known.
-    let kind = if cfg!(any(not(target_vendor = "apple"), feature = "sqlcipher")) {
-        ErrorKind::FileTooLarge
-    } else {
-        ErrorKind::Other
+    let outcome = connection.backup_to_file(&backup, call()).await;
+    // Apple's SQLite can hand back another call's error number, so there only the file is certain.
+    let kind = match &outcome {
+        Err(DriverError::FileIo { kind, .. }) if cfg!(all(target_vendor = "apple", not(feature = "sqlcipher"))) => {
+            *kind
+        }
+        _ => ErrorKind::FileTooLarge,
     };
-    assert_eq!(
-        connection.backup_to_file(&backup, call()).await,
-        Err(DriverError::FileIo { path: backup, kind })
-    );
+    assert_eq!(outcome, Err(DriverError::FileIo { path: backup, kind }));
     connection.close().await.unwrap();
 }
 
