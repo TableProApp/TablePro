@@ -1,0 +1,84 @@
+//
+//  TeamItemDecisionList.swift
+//  TablePro
+//
+
+import SwiftUI
+
+// Items the owner's Mac can't vouch for, each shown as the server has it. Nothing is preselected and there is no
+// answer for all of them: a dishonest server could add items so that the owner encrypts them for everyone.
+internal struct TeamItemDecisionList: View {
+    @ObservedObject var model: TeamEncryptionModel
+    let items: [TeamItemToDecide]
+    let onRemove: (TeamItemToDecide) -> Void
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(items) { item in
+                    row(item)
+                }
+            } header: {
+                Text("Keep or Remove")
+            } footer: {
+                FormFooter {
+                    Text("Keep encrypts what the server has now. Remove deletes it for the whole team. Remove anything you don't recognize.")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        // A grouped Form answers any proposal with the whole height, so it alone is capped (#2930).
+        .frame(minHeight: 200, maxHeight: 360)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("team-encryption-decisions")
+    }
+
+    private func row(_ item: TeamItemToDecide) -> some View {
+        let title = TeamEncryptionText.title(of: item)
+        return VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title)
+                Text(verbatim: TeamEncryptionText.kind(of: item))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+
+            if let detail = item.detail, !detail.isEmpty {
+                Text(verbatim: detail)
+                    .font(item.kind == .query ? .callout.monospaced() : .callout)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("team-encryption-detail-\(item.record.id)")
+            }
+
+            if model.changedItems.contains(item.record) {
+                NoticeLabel(String(localized: "It changed while you were deciding. Look at it again."))
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: TeamEncryptionText.reason(item.reason))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 12)
+                if model.work == .deciding(item.record) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel(Text("Working"))
+                }
+                Button(String(localized: "Keep")) { Task { await model.decide(item, keeps: true) } }
+                    .fixedSize()
+                    .disabled(model.work != nil)
+                    .accessibilityLabel(Text(String(format: String(localized: "Keep %@"), title)))
+                    .accessibilityIdentifier("team-encryption-keep-\(item.record.id)")
+                Button(String(localized: "Remove…"), role: .destructive) { onRemove(item) }
+                    .fixedSize()
+                    .disabled(model.work != nil)
+                    .accessibilityLabel(Text(String(format: String(localized: "Remove %@"), title)))
+                    .accessibilityIdentifier("team-encryption-remove-\(item.record.id)")
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}

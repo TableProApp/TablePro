@@ -79,6 +79,9 @@ internal final class TeamLibrary: ObservableObject {
     @Published private(set) var status: TeamLibrarySyncStatus = .idle
     // Edits the team has not taken yet: pending, in conflict, refused or waiting for a first pull.
     @Published private(set) var unsent: [UnsentTeamEditInfo] = []
+    // Each team's encryption, by its scope name; a team the core has said nothing about is missing.
+    @Published private(set) var encryption: [String: TeamEncryptionStatus] = [:]
+    @Published private(set) var waits: [TeamLibraryWait] = []
     let conflicts: TeamLibraryConflictsModel
 
     private let source: any TeamLibraryEngineSource
@@ -147,6 +150,29 @@ internal final class TeamLibrary: ObservableObject {
         teamNames[teamID]
     }
 
+    // The engine's own signal: a conversion says through it that it moved.
+    var engineChanges: AnyPublisher<Void, Never> {
+        source.changes
+    }
+
+    // A team encryption call for the sign-in shown, whose answer is dropped once that sign-in ends.
+    func withEncryption<Value: Sendable>(
+        _ call: (any TeamEncryptionEngine, TeamLibraryOwnerArg) async throws -> Value
+    ) async throws -> Value {
+        guard let session = shownSession, let owner else { throw TeamLibraryFailure.signedOut }
+        let engine = try await source.engine()
+        guard session == shownSession else { throw TeamLibraryFailure.signedOut }
+        let value = try await call(engine, owner)
+        guard session == shownSession else { throw TeamLibraryFailure.signedOut }
+        return value
+    }
+
+    func discardUnsent(team teamID: String) async throws {
+        guard let owner else { throw TeamLibraryFailure.signedOut }
+        try await source.engine().discardTeamEdits(expectedOwner: owner, teamId: teamID)
+        await refresh()
+    }
+
     // A failed read keeps what shows.
     func refresh() async {
         guard let session = shownSession, let owner else {
@@ -166,7 +192,13 @@ internal final class TeamLibrary: ObservableObject {
             let statuses = (try? await engine.teamScopeStatus(expectedOwner: owner)) ?? lastStatuses
             let unsent = (try? await engine.unsentTeamEdits(expectedOwner: owner)) ?? self.unsent
             guard started == generation, session == shownSession else { return }
-            commit(teams: teams, statuses: statuses, unsent: unsent)
+            let encryption = teams.map { ($0.teamId, engine.encryptionStatus(of: $0)) }.filter { $0.1 != .unknown }
+            commit(
+                teams: teams,
+                statuses: statuses,
+                unsent: unsent,
+                encryption: Dictionary(encryption, uniquingKeysWith: { first, _ in first })
+            )
             // From the same service: one read while another provider's service opens would wait for the state file
             // this one still holds (E2E F17).
             await conflicts.refresh(from: engine)
@@ -292,7 +324,7 @@ internal final class TeamLibrary: ObservableObject {
         }
         if publish.unsent > 0 {
             let failure = publish.problem.map(TeamLibraryFailure.init(code:)) ?? .offline
-            guard failure.isRetryable else { throw .failed(failure) }
+            guard failure.isRetryable || failure.waitsOnTeam else { throw .failed(failure) }
             return .queued(failure)
         }
         // Before the count: a change of a password alone counts no library edit when the password stayed here.
@@ -315,22 +347,26 @@ internal final class TeamLibrary: ObservableObject {
             await refresh()
             guard session == shownSession else { throw .failed(.signedOut) }
         }
-        guard writableTeams.contains(where: { $0.id == destination.teamID }) else { throw .notWritable }
+        guard let team = writableTeams.first(where: { $0.id == destination.teamID }) else { throw .notWritable }
         publishing += 1
         status = .syncing
         defer {
             publishing -= 1
             if publishing == 0 {
-                status = Self.status(of: lastStatuses)
+                status = currentStatus
             }
         }
         let answer: Result<TeamPublishInfo, TeamLibraryFailure>
         do {
             let engine = try await source.engine()
             guard session == shownSession else { throw TeamLibraryFailure.signedOut }
+            if team.createsKeys {
+                try await Self.createKeys(for: team, through: engine)
+                guard session == shownSession else { throw TeamLibraryFailure.signedOut }
+            }
             answer = .success(try await call(engine, owner))
         } catch {
-            answer = .failure(error as? TeamLibraryFailure ?? TeamLibraryFailure(error))
+            answer = .failure(TeamLibraryFailure(error))
         }
         await refresh()
         switch answer {
@@ -341,6 +377,19 @@ internal final class TeamLibrary: ObservableObject {
         case .failure(let failure):
             Self.logger.error("Publishing to the team library failed: \(failure.logName, privacy: .public)")
             throw .failed(failure)
+        }
+    }
+
+    // The first publish to an encrypted team (core ADR 0152, New teams). Keys another of the owner's computers made at
+    // the same time do as well.
+    private static func createKeys(for team: TeamLibraryTeam, through engine: any TeamLibraryEngine) async throws {
+        do {
+            try await engine.createTeamKeys(team: team.id)
+        } catch {
+            if case .Failed(let info)? = error as? CoreError, case .rejected(let code)? = info.sync, code == "create_only" { return }
+            logger.error("Creating the team keys for a first publish failed: \(error.publicLogShape, privacy: .public)")
+            let failure = TeamLibraryFailure(error)
+            throw failure == .refused ? TeamLibraryFailure.keysNotCreated : failure
         }
     }
 
@@ -362,7 +411,7 @@ internal final class TeamLibrary: ObservableObject {
         if session == shownSession, let failure {
             status = .failed(failure)
         } else {
-            status = Self.status(of: lastStatuses)
+            status = currentStatus
         }
     }
 
@@ -537,13 +586,20 @@ internal final class TeamLibrary: ObservableObject {
         writableTeams = []
         unsent = []
         lastStatuses = []
+        encryption = [:]
+        waits = []
         teamNames = [:]
         status = .idle
         conflicts.end()
         forgetSecrets()
     }
 
-    private func commit(teams: [TeamLibraryTeamInfo], statuses: [TeamScopeStatusInfo], unsent: [UnsentTeamEditInfo]) {
+    private func commit(
+        teams: [TeamLibraryTeamInfo],
+        statuses: [TeamScopeStatusInfo],
+        unsent: [UnsentTeamEditInfo],
+        encryption: [String: TeamEncryptionStatus]
+    ) {
         let next = TeamLibraryContent(teams: teams)
         if next != content {
             content = next
@@ -569,7 +625,8 @@ internal final class TeamLibrary: ObservableObject {
                 TeamLibraryTeam(
                     id: $0.teamId,
                     name: $0.name ?? String(localized: "Team Library"),
-                    syncsPasswords: $0.syncsPasswords
+                    syncsPasswords: $0.syncsPasswords,
+                    createsKeys: $0.role == .owner && encryption[$0.teamId]?.access == .noTeamKey
                 )
             }
             .sorted { ($0.name, $0.id) < ($1.name, $1.id) }
@@ -579,15 +636,49 @@ internal final class TeamLibrary: ObservableObject {
         if unsent != self.unsent {
             self.unsent = unsent
         }
+        if encryption != self.encryption {
+            self.encryption = encryption
+        }
+        let waiting = Self.waits(teams: teams, statuses: statuses, encryption: encryption)
+        if waiting != waits {
+            waits = waiting
+        }
         lastStatuses = statuses
         if publishing == 0 {
-            status = Self.status(of: statuses)
+            status = currentStatus
         }
     }
 
+    private var currentStatus: TeamLibrarySyncStatus {
+        Self.status(of: lastStatuses, besides: Set(waits.map(\.teamID)))
+    }
+
+    nonisolated static func waits(
+        teams: [TeamLibraryTeamInfo],
+        statuses: [TeamScopeStatusInfo],
+        encryption: [String: TeamEncryptionStatus]
+    ) -> [TeamLibraryWait] {
+        teams.compactMap { team -> TeamLibraryWait? in
+            let problem = statuses.lazy.filter { $0.teamId == team.teamId }.compactMap(\.problem).first
+            let status = encryption[team.teamId] ?? .unknown
+            guard let reason = TeamLibraryWait.reason(status: status, role: team.role, problem: problem) else { return nil }
+            return TeamLibraryWait(
+                teamID: team.teamId,
+                teamName: team.name ?? String(localized: "Team Library"),
+                role: team.role,
+                reason: reason
+            )
+        }
+        .sorted { ($0.teamName, $0.teamID) < ($1.teamName, $1.teamID) }
+    }
+
     // A member that only reads is no failure; a team past its license's grace is, since its edits wait.
-    nonisolated static func status(of statuses: [TeamScopeStatusInfo]) -> TeamLibrarySyncStatus {
-        if let problem = statuses.lazy.compactMap(\.problem).first {
+    // What a team in `waiting` waits for has a notice of its own.
+    nonisolated static func status(
+        of statuses: [TeamScopeStatusInfo],
+        besides waiting: Set<String> = []
+    ) -> TeamLibrarySyncStatus {
+        if let problem = statuses.lazy.filter({ !waiting.contains($0.teamId) }).compactMap(\.problem).first {
             return .failed(TeamLibraryFailure(code: problem))
         }
         if statuses.contains(where: \.pullOnly) {

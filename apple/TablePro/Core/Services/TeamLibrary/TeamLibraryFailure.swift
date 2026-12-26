@@ -24,6 +24,16 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
     case deletePending
     // This Mac's sync state for the account can't be opened, so nothing of it can be read or sent.
     case stateUnreadable
+    // A team this Mac would be the first to share with, not encrypted yet (core ADR 0152, New teams).
+    case encryptionOff
+    case noTeamKey
+    case keysNotCreated
+    case notConfirmed
+    case approvalNeeded
+    case rotationDue
+    // The server says an encrypted team no longer is, so this Mac sends it nothing.
+    case sealingUndone
+    case serverTooOld
     case unavailable
 
     // The engine's code for a pass, a publish or a refused edit (core ADR 0051, Whole-request refusals).
@@ -52,13 +62,29 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
             self = .unavailable
         case "sync.state.wrong_identity", "sync.state.integrity", "sync.state.newer_format":
             self = .stateUnreadable
+        case "sync.team_library.encryption_off", "sealed_required":
+            self = .encryptionOff
+        case "sync.team_library.no_team_key":
+            self = .noTeamKey
+        case "sync.team_library.not_confirmed":
+            self = .notConfirmed
+        case "sync.device_not_approved":
+            self = .approvalNeeded
+        case "sync.team_library.rotation_due":
+            self = .rotationDue
+        case "sync.team_library.sealing_undone":
+            self = .sealingUndone
+        case "sync.server_too_old":
+            self = .serverTooOld
         default:
             self = .refused
         }
     }
 
     init(_ error: any Error) {
-        if case .Failed(let info) = error as? CoreError {
+        if let failure = error as? Self {
+            self = failure
+        } else if case .Failed(let info) = error as? CoreError {
             self.init(code: info.code)
         } else {
             self = .unavailable
@@ -78,6 +104,14 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
         case .refused: "refused"
         case .deletePending: "deletePending"
         case .stateUnreadable: "stateUnreadable"
+        case .encryptionOff: "encryptionOff"
+        case .noTeamKey: "noTeamKey"
+        case .keysNotCreated: "keysNotCreated"
+        case .notConfirmed: "notConfirmed"
+        case .approvalNeeded: "approvalNeeded"
+        case .rotationDue: "rotationDue"
+        case .sealingUndone: "sealingUndone"
+        case .serverTooOld: "serverTooOld"
         case .unavailable: "unavailable"
         }
     }
@@ -88,7 +122,19 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
         case .offline, .rateLimited, .server:
             true
         case .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired, .refused, .deletePending,
-             .stateUnreadable, .unavailable:
+             .stateUnreadable, .encryptionOff, .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue,
+             .sealingUndone, .serverTooOld, .unavailable:
+            false
+        }
+    }
+
+    // The edits stay on this Mac and go up by themselves once someone settles the team's keys or its server.
+    var waitsOnTeam: Bool {
+        switch self {
+        case .noTeamKey, .notConfirmed, .approvalNeeded, .rotationDue, .sealingUndone, .serverTooOld:
+            true
+        case .offline, .rateLimited, .server, .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired,
+             .refused, .deletePending, .stateUnreadable, .encryptionOff, .keysNotCreated, .unavailable:
             false
         }
     }

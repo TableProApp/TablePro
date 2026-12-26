@@ -1,0 +1,125 @@
+//
+//  TeamLibraryWaitNotice.swift
+//  TablePro
+//
+
+import SwiftUI
+import TableProFFI
+
+internal enum TeamLibraryWaitAction: Equatable {
+    case signIn
+    case openEncryption
+    case openTeam(id: String, name: String)
+
+    var title: String {
+        switch self {
+        case .signIn: LicenseNoticeAction.renewSignIn.title
+        case .openEncryption: String(localized: "Open Encryption Settings")
+        case .openTeam: String(localized: "Open Team Settings")
+        }
+    }
+
+    @MainActor
+    func perform() {
+        switch self {
+        case .signIn:
+            Task { await AccountSignInRenewal.run() }
+        case .openEncryption:
+            WindowOpener.shared.openSettings(SettingsLocation(page: .accountEncryption))
+        case .openTeam(let id, let name):
+            WindowOpener.shared.openSettings(SettingsLocation(
+                pane: .account,
+                routes: [.page(.accountTeams), .team(id: id, name: name)]
+            ))
+        }
+    }
+}
+
+// What a team waits for, over the lists its items would be in.
+internal struct TeamLibraryWaitPresentation: Equatable {
+    let severity: NoticeSeverity
+    let title: String
+    let detail: String
+    let action: TeamLibraryWaitAction
+
+    init(_ wait: TeamLibraryWait) {
+        let team = TeamLibraryWaitAction.openTeam(id: wait.teamID, name: wait.teamName)
+        switch wait.reason {
+        case .notConfirmed:
+            severity = .info
+            title = String(localized: "Waiting for an owner or admin to confirm you")
+            detail = Self.format(String(localized: "“%@” shows its connections and queries here after that."), wait)
+            action = team
+        case .noTeamKey:
+            severity = .info
+            title = Self.format(String(localized: "“%@” has no team keys yet"), wait)
+            detail = String(localized: "Ask the owner of this team to create its keys.")
+            action = team
+        case .signInNeeded:
+            severity = .warning
+            title = Self.format(String(localized: "Sign in to open “%@”"), wait)
+            detail = String(localized: "This Mac signed in with a license key, which can't open an encrypted team.")
+            action = .signIn
+        case .approvalNeeded:
+            severity = .warning
+            title = Self.format(String(localized: "Approve this Mac to open “%@”"), wait)
+            detail = String(localized: "Approve it from another of your devices, or with your recovery key.")
+            action = .openEncryption
+        case .rotationDue:
+            severity = .warning
+            title = Self.format(String(localized: "Changes to “%@” are waiting"), wait)
+            detail = wait.managesKeys
+                ? String(localized: "They go up once you rotate the team key.")
+                : String(localized: "They go up once an owner or admin finishes the key change.")
+            action = team
+        case .restartHeld:
+            severity = .warning
+            title = Self.format(String(localized: "The team key of “%@” was started over"), wait)
+            detail = String(localized: "Compare the owner's words before this Mac syncs the team again.")
+            action = team
+        case .undone:
+            severity = .warning
+            title = Self.format(String(localized: "“%@” is no longer encrypted on the server"), wait)
+            detail = wait.role == .owner
+                ? String(localized: "TablePro sends nothing to it. Turn on encryption again to go on.")
+                : String(localized: "TablePro sends nothing to it. Ask the owner to turn on encryption again.")
+            action = team
+        case .serverTooOld:
+            severity = .warning
+            title = Self.format(String(localized: "Changes to “%@” are waiting"), wait)
+            detail = String(localized: "This server is too old for this encrypted team.")
+            action = team
+        case .encryptionRequired(let date):
+            severity = .warning
+            title = Self.format(String(localized: "“%@” needs encryption"), wait)
+            detail = String(
+                format: String(localized: "Your server takes no unencrypted changes after %@."),
+                date.formatted(date: .long, time: .omitted)
+            )
+            action = team
+        }
+    }
+
+    private static func format(_ text: String, _ wait: TeamLibraryWait) -> String {
+        String(format: text, wait.teamName)
+    }
+}
+
+// The first team that waits, over the saved queries.
+internal struct TeamLibraryWaitNoticeBar: View {
+    @ObservedObject private var library = TeamLibrary.shared
+
+    var body: some View {
+        if let wait = library.waits.first {
+            let notice = TeamLibraryWaitPresentation(wait)
+            NoticeBar(
+                severity: notice.severity,
+                message: notice.title,
+                detail: notice.detail,
+                actions: [PaneAction(notice.action.title, identifier: "team-library-wait-action") { notice.action.perform() }],
+                detailLineLimit: 6
+            )
+            .accessibilityIdentifier("team-library-wait")
+        }
+    }
+}

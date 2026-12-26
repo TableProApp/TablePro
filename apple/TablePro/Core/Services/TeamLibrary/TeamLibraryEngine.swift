@@ -11,7 +11,7 @@ import TableProFFI
 // fake engine. Every call is bound to the sign-in the service opened with and refused once it ends; the unsent edits,
 // their discard, the status and the delete still answer after, as a sign-out needs. Each call names the owner it is
 // for, and the engine refuses one for another owner with `sync.team_library.other_owner`.
-nonisolated protocol TeamLibraryEngine: TeamConflictEngine {
+nonisolated protocol TeamLibraryEngine: TeamConflictEngine, TeamEncryptionEngine {
     func teamLibraryOwner() -> TeamLibraryOwnerArg?
     func teamLibrary(expectedOwner: TeamLibraryOwnerArg) async throws -> [TeamLibraryTeamInfo]
     func publishTeamConnections(

@@ -1,0 +1,79 @@
+//
+//  TeamLibraryWait.swift
+//  TablePro
+//
+
+import Foundation
+import TableProFFI
+
+// A team whose items don't show, or whose edits stay on this Mac, until someone acts.
+internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
+    enum Reason: Equatable, Sendable {
+        case notConfirmed
+        case noTeamKey
+        case signInNeeded
+        case approvalNeeded
+        case rotationDue
+        case restartHeld
+        case undone
+        case serverTooOld
+        case encryptionRequired(after: Date)
+    }
+
+    let teamID: String
+    let teamName: String
+    let role: TeamRoleTag?
+    let reason: Reason
+
+    var id: String { teamID }
+
+    var managesKeys: Bool {
+        role == .owner || role == .admin
+    }
+
+    // `problem` is the last pass's code, which says the same before the core has read the team's state this run.
+    static func reason(status: TeamEncryptionStatus, role: TeamRoleTag?, problem: String?) -> Reason? {
+        let found = reason(of: status, role: role) ?? problem.flatMap(reason(of:))
+        // The owner's first publish creates the keys, so nothing waits on anyone.
+        return found == .noTeamKey && role == .owner ? nil : found
+    }
+
+    // What hides the items comes before what only holds edits.
+    private static func reason(of status: TeamEncryptionStatus, role: TeamRoleTag?) -> Reason? {
+        switch status.state {
+        case nil, .unavailable:
+            return nil
+        case .off(let requiredAfter):
+            guard role == .owner, let requiredAfter else { return nil }
+            return .encryptionRequired(after: requiredAfter)
+        case .sealing, .sealed, .undone, .serverTooOld:
+            break
+        }
+        switch status.access {
+        case .signInNeeded: return .signInNeeded
+        case .approvalNeeded: return .approvalNeeded
+        case .waitingForConfirmation: return .notConfirmed
+        case .ready, .noTeamKey, .rotationDue, .restartHeld: break
+        }
+        if status.state == .undone { return .undone }
+        if status.state == .serverTooOld { return .serverTooOld }
+        switch status.access {
+        case .noTeamKey: return .noTeamKey
+        case .rotationDue: return .rotationDue
+        case .restartHeld: return .restartHeld
+        case .ready, .signInNeeded, .approvalNeeded, .waitingForConfirmation: return nil
+        }
+    }
+
+    private static func reason(of problem: String) -> Reason? {
+        switch TeamLibraryFailure(code: problem) {
+        case .notConfirmed: .notConfirmed
+        case .noTeamKey: .noTeamKey
+        case .rotationDue: .rotationDue
+        case .sealingUndone: .undone
+        case .serverTooOld: .serverTooOld
+        case .approvalNeeded: .approvalNeeded
+        default: nil
+        }
+    }
+}

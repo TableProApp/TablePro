@@ -21,6 +21,14 @@ internal enum TeamLibraryPublishing {
         let isError: Bool
     }
 
+    // The first publish to an encrypted team also makes the key its members open the library with.
+    static func confirmation(_ message: String, createsKeys: Bool) -> String {
+        guard createsKeys else { return message }
+        return message + "\n\n" + String(
+            localized: "This also creates the team's keys. Teammates see the library once you or an admin confirms them."
+        )
+    }
+
     // A publish that went through says nothing: the section shows the items once the pull after the push lands.
     static func message(for result: TeamLibraryPublishResult) -> Message? {
         switch result {
@@ -30,6 +38,12 @@ internal enum TeamLibraryPublishing {
             return Message(
                 title: String(localized: "Published Without Passwords"),
                 text: passwordsText(leftOut),
+                isError: false
+            )
+        case .queued(let failure) where failure.waitsOnTeam:
+            return Message(
+                title: String(localized: "Not Published Yet"),
+                text: String(format: String(localized: "%@ Your changes stay on this Mac until then."), failureText(failure)),
                 isError: false
             )
         case .queued(let failure):
@@ -97,6 +111,22 @@ internal enum TeamLibraryPublishing {
             return String(localized: "TablePro is still deleting the Team Library data of the last account on this Mac. Team Library stays off until it is gone.")
         case .stateUnreadable:
             return String(localized: "TablePro couldn't read this Mac's sync data for the account.")
+        case .encryptionOff:
+            return String(localized: "Turn on encryption for this team before sharing. Its owner does that in Settings > Account > Teams.")
+        case .noTeamKey:
+            return String(localized: "Ask the owner of this team to create its keys.")
+        case .keysNotCreated:
+            return String(localized: "TablePro couldn't create this team's keys. Create them in Settings > Account > Teams, then publish again.")
+        case .notConfirmed:
+            return String(localized: "Waiting for an owner or admin to confirm you.")
+        case .approvalNeeded:
+            return String(localized: "Approve this Mac from another of your devices first.")
+        case .rotationDue:
+            return String(localized: "Changes go up once an owner or admin finishes the key change.")
+        case .sealingUndone:
+            return String(localized: "The server says this team is no longer encrypted. TablePro sends nothing.")
+        case .serverTooOld:
+            return String(localized: "This server is too old for this encrypted team.")
         case .unavailable:
             return String(localized: "Team Library isn't available on this Mac right now.")
         }
@@ -122,6 +152,15 @@ internal enum TeamLibraryPublishing {
             showConflicts()
         case .finished(let result):
             TeamLibraryPublishNotice.shared.message = message(for: result)
+        case .failed(.failed(.encryptionOff)):
+            let message = Self.message(for: TeamLibraryPublishError.failed(.encryptionOff))
+            if await AlertHelper.confirm(
+                title: message.title,
+                message: message.text,
+                confirmButton: String(localized: "Open Team Settings")
+            ) {
+                WindowOpener.shared.openSettings(SettingsLocation(page: .accountTeams))
+            }
         case .failed(let error):
             await present(message(for: error))
         }
