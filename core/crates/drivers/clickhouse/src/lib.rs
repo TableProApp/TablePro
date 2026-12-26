@@ -24,7 +24,6 @@ mod editor_run;
 mod editor_session;
 mod endpoint;
 mod errors;
-mod http_call;
 mod instant_key;
 mod key_expression;
 mod line_reader;
@@ -36,8 +35,6 @@ mod result_origin;
 mod result_reader;
 mod row_seed;
 mod stream_read;
-mod transport_connector;
-mod transport_io;
 mod write_batch;
 mod write_error_class;
 

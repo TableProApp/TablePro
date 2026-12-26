@@ -6,12 +6,13 @@ use tablepro_storage::{ConnectionStore, SavedConnection};
 use super::share_link::{SHARE_LINK_SCHEME, is_share_link};
 
 // The schemes tablepro_core::connection_url::parse reads; the desktop entry claims each one.
-pub const LINK_SCHEMES: [&str; 22] = [
+pub const LINK_SCHEMES: [&str; 23] = [
     "cassandra",
     "ch",
     "clickhouse",
     "cql",
     "duckdb",
+    "libsql",
     "mariadb",
     "mongodb",
     "mongodb+srv",

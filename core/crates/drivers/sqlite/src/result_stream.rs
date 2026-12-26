@@ -5,29 +5,26 @@
 //! statement without columns is known to be a command. The read that
 //! follows hits the same cached statement, so nothing is compiled twice.
 
-use std::sync::Arc;
-
 use futures::TryStreamExt;
-use sqlx::sqlite::{SqliteColumn, SqliteConnection as SqlxConnection};
+use sqlx::sqlite::SqliteConnection as SqlxConnection;
 use sqlx::{AssertSqlSafe, Column, Executor, SqlSafeStr, Statement as _, TypeInfo};
-use tablepro_core::column::{ColumnOrigin, ColumnType, ResultColumn};
-use tablepro_core::sql_syntax::SqlGrammar;
-use tablepro_core::sql_syntax::script::{
-    LexicalSettings, OpenConstruct, ScriptDiagnostic, ScriptPlan, ScriptTokenKind,
-};
+use tablepro_core::sql_syntax::script::ScriptTokenKind;
 use tablepro_core::statement::{BoundParam, Statement};
 use tablepro_core::value::Value;
 use tablepro_core::{
     DriverError, QueryResult, ReadEmitter, ResultBatch, ResultEvent, ResultSink, RowLimit, SinkFlow, Truncation,
 };
+use tablepro_sqlite_dialect::result_code::SQLITE_NOTADB;
+use tablepro_sqlite_dialect::{
+    PendingColumns, first_word, reports_changes, result_column_type, script_plan, split_statements,
+};
 
-use crate::catalog::{result_column_type, storage_class_type};
 use crate::cipher::{self, CipherVersion};
 use crate::cipher_default::CipherDefault;
 use crate::column_origins::column_origins;
 use crate::decode::decode_row;
 use crate::encode::bind_all;
-use crate::errors::{SQLITE_NOTADB, map_error, primary_of};
+use crate::errors::{map_error, primary_of};
 use crate::interrupt::InterruptFlag;
 
 /// What a run of statements did.
@@ -62,9 +59,9 @@ pub(crate) async fn collect(
     }
     drop(stream);
     if let Some(first) = rows.first() {
-        resolve(&mut columns, first);
+        columns.resolve(first);
     }
-    Ok(QueryResult::new(finish(columns), rows).truncated(truncated))
+    Ok(QueryResult::new(columns.finish(), rows).truncated(truncated))
 }
 
 /// The single number a count query returned.
@@ -154,9 +151,7 @@ async fn run_one(
         && let Some(origins) = column_origins(connection, statement).await
         && origins.len() == columns.len()
     {
-        for (column, origin) in columns.iter_mut().zip(origins) {
-            column.origin = origin;
-        }
+        columns.set_origins(origins);
     }
     run_statement(connection, statement, &[], columns, limit, sink, outcome).await
 }
@@ -253,10 +248,10 @@ pub(crate) async fn stream_bound(
             }
             let values = decode_row(&row);
             if !emitter.is_open() {
-                if columns.iter().any(|column| column.column_type.is_none()) {
-                    resolve(&mut columns, &values);
+                if !columns.is_resolved() {
+                    columns.resolve(&values);
                 }
-                if let Err(error) = emitter.start(shared(&columns)).await {
+                if let Err(error) = emitter.start(columns.shared()).await {
                     failed = Some(error);
                     break;
                 }
@@ -279,7 +274,7 @@ pub(crate) async fn stream_bound(
         return Err(error);
     }
     if !emitter.is_open() {
-        emitter.start(shared(&columns)).await?;
+        emitter.start(columns.shared()).await?;
     }
     emitter.finish_with(more).await
 }
@@ -304,75 +299,11 @@ pub(crate) async fn run_bound(
     Ok(outcome)
 }
 
-/// The statements of a script, split where SQLite itself would end one
-/// (a trigger body's semicolons do not end it).
-///
-/// An unterminated string, identifier or comment runs to the end of the
-/// text. The statements before it still run one at a time, and the one
-/// it opens goes to SQLite as it stands, so the error is SQLite's own.
-/// Sent whole, the script would run as one statement under the first
-/// statement's columns. SQLite reads an open comment as a comment, so
-/// only the text before one is sent.
-pub(crate) fn split_statements(sql: &str) -> Vec<&str> {
-    let plan = script_plan(sql);
-    let open = plan
-        .diagnostics()
-        .iter()
-        .map(|ScriptDiagnostic::Unterminated { construct, start }| (*start, *construct))
-        .min_by_key(|(start, _)| *start);
-    let (open_at, tail_end) = match open {
-        Some((start, OpenConstruct::BlockComment)) => (start, start),
-        Some((start, _)) => (start, sql.len()),
-        None => (sql.len(), sql.len()),
-    };
-    let mut statements = Vec::with_capacity(plan.statements().len());
-    for statement in plan.statements() {
-        if statement.range.end <= open_at {
-            statements.push(statement.text(sql));
-            continue;
-        }
-        let tail = sql.get(statement.range.start..tail_end).unwrap_or_default().trim_end();
-        if !tail.is_empty() {
-            statements.push(tail);
-        }
-        break;
-    }
-    statements
-}
-
-/// Whether SQLite's change count describes this statement. It counts
-/// only INSERT, UPDATE and DELETE, and after anything else still holds
-/// the count of the last one of those.
-pub(crate) fn reports_changes(sql: &str) -> bool {
-    first_word(sql).is_some_and(|word| {
-        ["INSERT", "UPDATE", "DELETE", "REPLACE", "WITH"]
-            .iter()
-            .any(|keyword| word.eq_ignore_ascii_case(keyword))
-    })
-}
-
-fn script_plan(sql: &str) -> ScriptPlan {
-    ScriptPlan::build(
-        sql,
-        SqlGrammar::Sqlite,
-        LexicalSettings::default_for(SqlGrammar::Sqlite),
-    )
-}
-
-/// The statement's first word, past comments.
-fn first_word(sql: &str) -> Option<&str> {
-    script_plan(sql)
-        .tokens(0..sql.len())
-        .find(|token| !token.kind.is_trivia())
-        .filter(|token| token.kind == ScriptTokenKind::Word)
-        .and_then(|token| sql.get(token.range))
-}
-
 async fn run_statement(
     connection: &mut SqlxConnection,
     sql: &str,
     params: &[BoundParam],
-    mut columns: Vec<PendingColumn>,
+    mut columns: PendingColumns,
     limit: Option<RowLimit>,
     sink: &mut dyn ResultSink,
     outcome: &mut StreamOutcome,
@@ -388,7 +319,7 @@ async fn run_statement(
     let set_index = outcome.result_sets;
     outcome.result_sets += 1;
     let started = ResultEvent::ResultSetStarted {
-        columns: shared(&columns),
+        columns: columns.shared(),
     };
     if gone(sink.accept(started).await) {
         outcome.consumer_gone = true;
@@ -405,11 +336,11 @@ async fn run_statement(
             break;
         }
         let values = decode_row(&row);
-        if retained == 0 && columns.iter().any(|column| column.column_type.is_none()) {
-            resolve(&mut columns, &values);
+        if retained == 0 && !columns.is_resolved() {
+            columns.resolve(&values);
             let resolved = ResultEvent::ColumnsResolved {
                 set_index,
-                columns: shared(&columns),
+                columns: columns.shared(),
             };
             if gone(sink.accept(resolved).await) {
                 outcome.consumer_gone = true;
@@ -454,52 +385,14 @@ fn gone(flow: SinkFlow) -> bool {
     flow == SinkFlow::ConsumerGone
 }
 
-// The type may wait for the first row.
-#[derive(Debug, Clone)]
-struct PendingColumn {
-    name: String,
-    column_type: Option<ColumnType>,
-    origin: Option<ColumnOrigin>,
-}
-
-async fn prepare(connection: &mut SqlxConnection, sql: &str) -> Result<Vec<PendingColumn>, DriverError> {
+async fn prepare(connection: &mut SqlxConnection, sql: &str) -> Result<PendingColumns, DriverError> {
     let prepared = (&mut *connection)
         .prepare(AssertSqlSafe(sql.to_owned()).into_sql_str())
         .await
         .map_err(map_error)?;
-    Ok(prepared.columns().iter().map(pending).collect())
-}
-
-fn pending(column: &SqliteColumn) -> PendingColumn {
-    PendingColumn {
-        name: column.name().to_owned(),
-        column_type: result_column_type(column.type_info().name()),
-        origin: None,
-    }
-}
-
-/// Give an expression column the type of the value its first row
-/// holds, which is all SQLite can say about it.
-fn resolve(columns: &mut [PendingColumn], row: &[Value]) {
-    for (column, value) in columns.iter_mut().zip(row) {
-        if column.column_type.is_none() && !value.is_null() {
-            column.column_type = Some(storage_class_type(value));
-        }
-    }
-}
-
-fn finish(columns: Vec<PendingColumn>) -> Vec<ResultColumn> {
-    columns
-        .into_iter()
-        .map(|column| {
-            let column_type = column.column_type.unwrap_or_else(|| storage_class_type(&Value::Null));
-            ResultColumn::new(column.name, column_type).with_origin(column.origin)
-        })
-        .collect()
-}
-
-fn shared(columns: &[PendingColumn]) -> Arc<[ResultColumn]> {
-    finish(columns.to_vec()).into()
+    Ok(PendingColumns::new(prepared.columns().iter().map(|column| {
+        (column.name().to_owned(), result_column_type(column.type_info().name()))
+    })))
 }
 
 #[cfg(test)]
@@ -507,49 +400,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_trigger_body_stays_one_statement() {
-        let script = "CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; SELECT 2; END; SELECT 3;";
-
-        let statements = split_statements(script);
-
-        assert_eq!(statements.len(), 2, "{statements:?}");
-        assert!(statements[0].starts_with("CREATE TRIGGER"));
-        assert!(statements[1].starts_with("SELECT 3"));
-    }
-
-    #[test]
-    fn an_unfinished_script_goes_to_sqlite_whole() {
-        assert_eq!(split_statements("SELECT 'open"), ["SELECT 'open"]);
-        assert!(split_statements("  -- only a comment\n").is_empty());
-    }
-
-    #[test]
-    fn statements_before_an_unfinished_one_still_run_alone() {
-        assert_eq!(
-            split_statements("SELECT 1 AS a; SELECT 2 AS b, 3 AS c /* open"),
-            ["SELECT 1 AS a", "SELECT 2 AS b, 3 AS c"]
-        );
-        assert_eq!(
-            split_statements("SELECT 1; SELECT 'open; still open"),
-            ["SELECT 1", "SELECT 'open; still open"]
-        );
-        assert_eq!(split_statements("SELECT 1; /* open"), ["SELECT 1"]);
-    }
-
-    #[test]
     fn a_statement_that_opens_another_file_is_told_from_the_rest() {
         assert_eq!(OtherFile::of("/* a */ attach 'b.db' AS b"), OtherFile::Attached);
         assert_eq!(OtherFile::of("VACUUM main INTO 'copy.db'"), OtherFile::Copied);
         assert_eq!(OtherFile::of("VACUUM"), OtherFile::None);
         assert_eq!(OtherFile::of("INSERT INTO notes VALUES ('ATTACH')"), OtherFile::None);
-    }
-
-    #[test]
-    fn only_row_changes_report_a_change_count() {
-        assert!(reports_changes("  INSERT INTO t VALUES (1)"));
-        assert!(reports_changes("with x AS (SELECT 1) DELETE FROM t"));
-        assert!(reports_changes("/* why */ update t SET a = 1"));
-        assert!(!reports_changes("CREATE TABLE t (a)"));
-        assert!(!reports_changes("PRAGMA foreign_keys = ON"));
     }
 }

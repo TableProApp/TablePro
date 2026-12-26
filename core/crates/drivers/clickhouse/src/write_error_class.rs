@@ -1,6 +1,8 @@
 use clickhouse::error::Error as ClickHouseError;
 
-use crate::errors::{clickhouse_code, code, connect_phase};
+use tablepro_net::http::connect_phase;
+
+use crate::errors::{clickhouse_code, code};
 
 /// What a failed write statement left behind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

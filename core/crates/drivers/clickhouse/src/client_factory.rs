@@ -1,17 +1,13 @@
 use std::time::Duration;
 
-use hyper_rustls::{FixedServerNameResolver, HttpsConnectorBuilder};
 use hyper_util::client::legacy::Client as HyperClient;
 use hyper_util::rt::TokioExecutor;
-use rustls_pki_types::ServerName;
 use secrecy::ExposeSecret;
 use tablepro_core::{
     APPLICATION_NAME, ConfigError, ConnectEnvironment, Credentials, DriverError, LivenessPolicy, NetworkTarget,
-    TlsFailure,
 };
-use tablepro_net::tls::{CertificateRequests, TlsSetupError, build_client_config};
-
-use crate::transport_connector::TransportConnector;
+use tablepro_net::http::{HttpRoute, TransportConnector, secured};
+use tablepro_net::tls::{CertificateRequests, build_client_config};
 
 /// Shorter than the server's keep-alive, which is 3 s before 23.11 and
 /// 10 s after, so a pooled connection is never one the server is about
@@ -127,33 +123,26 @@ pub(crate) fn read_only_settings(login_level: u8) -> Vec<(&'static str, &'static
 // stays unused, since TLS is negotiated over the transport's stream against the trust the target names.
 pub(crate) fn base_client(
     target: &NetworkTarget,
+    route: &HttpRoute,
     liveness: &LivenessPolicy,
     environment: &ConnectEnvironment,
 ) -> Result<(clickhouse::Client, CertificateRequests), DriverError> {
     let connector = TransportConnector::new(target.transport.clone(), liveness.connect_timeout);
-    let mut tls = build_client_config(&target.tls).map_err(setup_error)?;
+    let mut tls = build_client_config(&target.tls)?;
     let certificate_requests = tls.as_mut().map(CertificateRequests::watch).unwrap_or_default();
     let mut builder = HyperClient::builder(TokioExecutor::new());
     builder.pool_idle_timeout(POOL_IDLE_TIMEOUT);
-    let scheme = if tls.is_some() { "https" } else { "http" };
     let client = match tls {
         None => clickhouse::Client::with_http_client(builder.build(connector)),
         Some(config) => {
-            let name = ServerName::try_from(target.tls_server_name().to_owned())
-                .map_err(|_| DriverError::Config(ConfigError::InvalidServerName))?;
-            let https = HttpsConnectorBuilder::new()
-                .with_tls_config((*config).clone())
-                .https_only()
-                .with_server_name_resolver(FixedServerNameResolver::new(name))
-                .enable_http1()
-                .wrap_connector(connector);
+            let https = secured(connector, config, target.tls_server_name())?;
             clickhouse::Client::with_http_client(builder.build(https))
         }
     };
     // A typed fetch then reads RowBinary, which names no column types, so no type name the server sends is parsed,
     // however deep it nests, nor a list sized by the column count the server claims.
     let client = client
-        .with_url(service_url(scheme, target))
+        .with_url(route.service_url())
         .with_validation(false)
         .with_product_info(APPLICATION_NAME, environment.client_version.clone());
     let mut client = with_credentials(client, target)?;
@@ -161,19 +150,6 @@ pub(crate) fn base_client(
         client = client.with_database(database);
     }
     Ok((client, certificate_requests))
-}
-
-/// The URL names the service the transport reaches, not the socket it
-/// opens, since that name is what the Host header and the certificate
-/// are about.
-fn service_url(scheme: &str, target: &NetworkTarget) -> String {
-    let service = target.transport.service_endpoint();
-    let host = service.host();
-    if host.contains(':') {
-        format!("{scheme}://[{host}]:{}", service.port())
-    } else {
-        format!("{scheme}://{host}:{}", service.port())
-    }
 }
 
 fn with_credentials(client: clickhouse::Client, target: &NetworkTarget) -> Result<clickhouse::Client, DriverError> {
@@ -192,20 +168,6 @@ fn with_credentials(client: clickhouse::Client, target: &NetworkTarget) -> Resul
         client = client.with_password(password);
     }
     Ok(client)
-}
-
-fn setup_error(error: TlsSetupError) -> DriverError {
-    match error {
-        TlsSetupError::Config(error) => DriverError::Config(error),
-        TlsSetupError::ClientIdentity(error) => DriverError::Tls {
-            failure: TlsFailure::ClientIdentityInvalid,
-            detail: error.to_string(),
-        },
-        other => DriverError::Tls {
-            failure: TlsFailure::Other,
-            detail: other.to_string(),
-        },
-    }
 }
 
 #[cfg(test)]
@@ -279,33 +241,5 @@ mod tests {
         assert_eq!(read_level(false, true, 1), Some("1"));
         assert_eq!(read_level(true, true, 1), Some("1"));
         assert_eq!(read_level(true, false, 1), Some("1"));
-    }
-
-    #[test]
-    fn only_a_refused_client_certificate_is_a_client_identity_failure() {
-        let refused_identity = setup_error(TlsSetupError::ClientIdentity(rustls::Error::InconsistentKeys(
-            rustls::InconsistentKeys::KeyMismatch,
-        )));
-        let no_trust_store = setup_error(TlsSetupError::Rustls(rustls::Error::General(
-            "no system certificates".to_owned(),
-        )));
-
-        assert!(matches!(
-            refused_identity,
-            DriverError::Tls {
-                failure: TlsFailure::ClientIdentityInvalid,
-                ..
-            }
-        ));
-        assert!(
-            matches!(
-                no_trust_store,
-                DriverError::Tls {
-                    failure: TlsFailure::Other,
-                    ..
-                }
-            ),
-            "{no_trust_store:?}"
-        );
     }
 }

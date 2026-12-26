@@ -21,11 +21,35 @@ use crate::catalog::{SqliteVersion, declared_column_type};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SqliteDialect {
     version: SqliteVersion,
+    host: SqliteHost,
+}
+
+/// What runs the SQL, which decides the statements it takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SqliteHost {
+    Library,
+    /// A libSQL server, which refuses VACUUM, ANALYZE and ATTACH.
+    LibSqlServer,
 }
 
 impl SqliteDialect {
     pub fn new(version: SqliteVersion) -> Self {
-        Self { version }
+        Self {
+            version,
+            host: SqliteHost::Library,
+        }
+    }
+
+    /// The dialect of a libSQL server, by the SQLite it was built from.
+    pub fn libsql_server(version: SqliteVersion) -> Self {
+        Self {
+            version,
+            host: SqliteHost::LibSqlServer,
+        }
+    }
+
+    pub(crate) fn host(&self) -> SqliteHost {
+        self.host
     }
 
     pub fn version(&self) -> SqliteVersion {

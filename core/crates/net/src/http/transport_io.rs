@@ -12,10 +12,10 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 /// metadata, which a boxed trait object cannot provide, so the stream is
 /// wrapped once here and the same type serves a TCP socket and the
 /// OpenSSH forward's Unix socket alike.
-pub(crate) struct TransportIo(Box<dyn TransportStream>);
+pub struct TransportIo(Box<dyn TransportStream>);
 
 impl TransportIo {
-    pub(crate) fn new(stream: Box<dyn TransportStream>) -> Self {
+    pub fn new(stream: Box<dyn TransportStream>) -> Self {
         Self(stream)
     }
 }

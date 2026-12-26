@@ -32,6 +32,7 @@ core/crates/
 ├── cli/                           the tablepro command line: parsing, the MCP client and the output formats
 ├── terminal/                      the terminal engine: VT state, sessions, frames and a connection's own client
 ├── ghostty-vt-sys/                libghostty-vt built with Zig from sha256-locked sources, and its bindings
+├── sqlite-dialect/                SQLite's dialect, DDL, dump and catalog reads, for files and for libSQL servers
 ├── sqlcipher-sys/                 SQLCipher compiled on aws-lc: the SQLite of Linux and Windows, empty on Apple targets
 ├── ffi/                           the library C# and Swift load: one UniFFI API, the grid's and the terminal's C ABI
 ├── bindgen/                       uniffi-bindgen-swift, which writes the Swift bindings from a built ffi
@@ -41,6 +42,7 @@ core/crates/
     ├── postgres/                  tokio-postgres
     ├── mysql/                     sqlx-mysql, MySQL and MariaDB
     ├── sqlite/                    sqlx-sqlite
+    ├── libsql/                    libSQL servers and Turso, Hrana over hyper
     ├── duckdb/                    duckdb, with DuckDB compiled in
     ├── mssql/                     tiberius
     ├── clickhouse/                clickhouse over hyper
@@ -62,7 +64,9 @@ core/crates/
 | `foreign-import` | `core`, `storage` |
 | `records` | `core`, `storage` |
 | `drivers/postgres`, `drivers/mysql`, `drivers/mssql`, `drivers/clickhouse`, `drivers/cassandra`, `drivers/redis`, `drivers/mongodb` | `core`, `net` |
-| `drivers/sqlite` | `core`; `sqlcipher-sys` on Linux and Windows |
+| `sqlite-dialect` | `core` |
+| `drivers/libsql` | `core`, `net`, `sqlite-dialect` |
+| `drivers/sqlite` | `core`, `sqlite-dialect`; `sqlcipher-sys` on Linux and Windows |
 | `drivers/duckdb` | `core` |
 | `drivers/hana` | `core`, `process` |
 | `session` | `core`, `net`, `process`, `ssh`, `storage` |
@@ -192,7 +196,7 @@ A save records each step, so after a lost connection the app can say what reache
 |---|---|---|---|
 | PostgreSQL | `;` | dollar-quoted bodies, the `BEGIN ... END` body of a `CREATE FUNCTION` or `PROCEDURE`, parentheses | `E'...'` escapes, nested block comments, backslash escapes only with `standard_conforming_strings` off |
 | MySQL, MariaDB | `;`, or the delimiter a `DELIMITER` line sets | nothing | backtick names, `"` strings, `#` comments, `--` only before whitespace, a control character or the end of the text, backslash escapes |
-| SQLite | `;` | a `CREATE TRIGGER` body, as `sqlite3_complete` reads it | `[name]` and backtick names |
+| SQLite, libSQL | `;` | a `CREATE TRIGGER` body, as `sqlite3_complete` reads it | `[name]` and backtick names |
 | DuckDB | `;` | `$tag$ ... $tag$` strings | `E'...'` escapes, nested block comments |
 | SQL Server | a `GO` line, with an optional count | the whole batch, whatever `;` it holds | `[name]` with `]]` inside, nested block comments |
 | ClickHouse | `;` | heredocs, `$tag$ ... $tag$` | backslash escapes in every quote, `//`, `# ` and `#!` comments, nested block comments |
@@ -259,6 +263,7 @@ A CA file works only with `VerifyFull` and `Strict`. With `Require` the connecti
 |---|---|---|---|
 | PostgreSQL | The system store (rustls-platform-verifier), plus the CA file | Yes | The rustls error |
 | ClickHouse | The system store (rustls-platform-verifier), plus the CA file | Yes, as the login, with no password sent | The rustls error |
+| libSQL | The system store (rustls-platform-verifier), plus the CA file | Yes, beside the token | The rustls error |
 | MySQL, MariaDB | The system store and the CA file as one PEM bundle (`tablepro_net::tls::ca_bundle_pem`), plus the Mozilla roots compiled into sqlx | Yes | The rustls error |
 | Redis | The system store (rustls-platform-verifier), plus the CA file | Yes | The rustls error |
 | MongoDB, direct | The system store and the CA file as one PEM bundle (`ca_bundle_pem`), written to a private file the mongodb crate reads once as its only roots | Yes | The rustls error |

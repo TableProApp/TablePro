@@ -13,12 +13,12 @@ use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::TableRef;
 
 use crate::catalog::MAIN_SCHEMA;
-use crate::dialect::SqliteDialect;
+use crate::dialect::{SqliteDialect, SqliteHost};
 
 const TABLE_KINDS: &[MaintenanceKind] = &[MaintenanceKind::Table];
 
-pub(crate) fn operations() -> Vec<MaintenanceInfo> {
-    vec![
+pub(crate) fn operations(host: SqliteHost) -> Vec<MaintenanceInfo> {
+    let mut operations = vec![
         MaintenanceInfo {
             operation: DdlOperation::Vacuum,
             scope: MaintenanceScope::Database,
@@ -43,7 +43,11 @@ pub(crate) fn operations() -> Vec<MaintenanceInfo> {
             applies_to: &[],
             options: Vec::new(),
         },
-    ]
+    ];
+    if host == SqliteHost::LibSqlServer {
+        operations.retain(|offered| !matches!(offered.operation, DdlOperation::Vacuum | DdlOperation::Analyze));
+    }
+    operations
 }
 
 pub(crate) fn plan(
@@ -52,7 +56,7 @@ pub(crate) fn plan(
     options: &MaintenanceOptions,
     target: &MaintenanceTarget,
 ) -> Result<DdlPlan, BuildDdlError> {
-    let info = operations()
+    let info = operations(dialect.host())
         .into_iter()
         .find(|offered| offered.operation == operation)
         .ok_or(BuildDdlError::Unsupported(operation))?;
@@ -288,5 +292,26 @@ mod tests {
         let plan = plan_maintenance(&d, DdlOperation::Vacuum, &MaintenanceOptions::new(), &table(None))
             .expect("the operation plans");
         assert_eq!(plan.kind, WriteKind::SchemaChanges);
+    }
+
+    #[test]
+    fn a_libsql_server_is_offered_only_what_it_runs() {
+        let dialect = SqliteDialect::libsql_server(SqliteVersion::new(3, 45, 1));
+        let offered: Vec<DdlOperation> = operations(dialect.host())
+            .into_iter()
+            .map(|operation| operation.operation)
+            .collect();
+
+        assert_eq!(offered, [DdlOperation::Reindex, DdlOperation::IntegrityCheck]);
+        assert_eq!(
+            plan(
+                &dialect,
+                DdlOperation::Vacuum,
+                &MaintenanceOptions::default(),
+                &table(None)
+            )
+            .err(),
+            Some(BuildDdlError::Unsupported(DdlOperation::Vacuum))
+        );
     }
 }

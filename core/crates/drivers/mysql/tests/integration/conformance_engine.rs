@@ -14,7 +14,7 @@ use tablepro_test_fixtures::{MysqlFixture, MysqlFlavour, MysqlOptions};
 use tablepro_test_support::FaultTransport;
 use tablepro_test_support::conformance::{
     BoundedDdlEngine, ConformanceDdlEngine, ConformanceEngine, ConformanceFailure, EditorTransactionEngine,
-    LargeTableEngine, NetworkConformanceEngine, PooledConformanceEngine, ServerStopEngine, TypedConformanceEngine,
+    LargeTableEngine, NetworkConformanceEngine, PooledConformanceEngine, StatementListEngine, TypedConformanceEngine,
     UnsupportedTypeCase,
 };
 
@@ -145,7 +145,7 @@ impl<S: Server> NetworkConformanceEngine for MySqlEngine<S> {
     }
 }
 
-impl<S: Server> ServerStopEngine for MySqlEngine<S> {
+impl<S: Server> StatementListEngine for MySqlEngine<S> {
     fn running_statement_count_sql(&self, marker: &str) -> String {
         format!(
             "SELECT COUNT(*) FROM information_schema.PROCESSLIST \

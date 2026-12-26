@@ -18,7 +18,7 @@ use tablepro_core::meta::TableInfo;
 use tablepro_core::sql_syntax::{LiteralToken, MAX_EXPRESSION_LEN, SqlGrammar, parse_expression};
 use tablepro_core::value::{SqlDecimal, Value};
 
-use crate::statement_limit::{byte_length, capped};
+use crate::stored_text::{byte_length, capped};
 
 pub(crate) use dependents::{SchemaRow, select_dependents};
 pub use runtime_version::{SQLITE_MIN_VERSION, SqliteVersion, check_runtime_version};
@@ -26,7 +26,7 @@ pub(crate) use sqlite_column_row::{SqliteColumnRow, TableFacts};
 pub(crate) use table_definition::{InboundKeyColumn, foreign_key_names, generated_expressions, inbound_foreign_keys};
 
 /// The schema unqualified names resolve to.
-pub(crate) const MAIN_SCHEMA: &str = "main";
+pub const MAIN_SCHEMA: &str = "main";
 
 /// `temp` belongs to the connection rather than the file, so another
 /// connection never sees what one put there.
@@ -42,7 +42,7 @@ pub(crate) const TABLE_LIST_SQL: &str = "SELECT type, wr, strict FROM pragma_tab
 /// unqualified name up in `temp`, then `main`, then each attached
 /// database in the order it was attached; a name with a schema only
 /// there. A view or a virtual table found first is not STRICT.
-pub(crate) const TABLE_STORAGE_SQL: &str = "SELECT l.strict FROM pragma_table_list(?1) AS l \
+pub(crate) const TABLE_STORAGE_SQL: &str = "SELECT l.strict AS strict FROM pragma_table_list(?1) AS l \
      JOIN pragma_database_list AS d ON d.name = l.schema \
      WHERE ?2 IS NULL OR l.schema = ?2 COLLATE NOCASE \
      ORDER BY l.schema <> 'temp', d.seq LIMIT 1";
@@ -154,14 +154,14 @@ pub(crate) fn schema_row_sql(schema_sql: &str) -> String {
 /// `sqlite_stat1` exists only once ANALYZE has run, so its presence is
 /// checked before it is read.
 pub(crate) fn has_table_sql(schema_sql: &str) -> String {
-    format!("SELECT count(*) FROM {schema_sql}.sqlite_schema WHERE type = 'table' AND name = ?1")
+    format!("SELECT count(*) AS found FROM {schema_sql}.sqlite_schema WHERE type = 'table' AND name = ?1")
 }
 
 /// The bytes `dbstat` counts for the table's own b-tree and for its
 /// indexes together, automatic ones included, by `sqlite_schema` type.
 pub(crate) fn table_pages_sql(schema_sql: &str) -> String {
     format!(
-        "SELECT s.type, sum(d.pgsize) FROM {schema_sql}.sqlite_schema s \
+        "SELECT s.type AS type, sum(d.pgsize) AS bytes FROM {schema_sql}.sqlite_schema s \
          JOIN dbstat d ON d.schema = ?1 AND d.name = s.name \
          WHERE s.tbl_name = ?2 AND s.type IN ('table', 'index') GROUP BY s.type"
     )
@@ -317,7 +317,7 @@ fn integer() -> ColumnKind {
 /// The type of a result column, from the name sqlx gives its declared
 /// type. `None` for an expression or a declaration sqlx does not name,
 /// which only a row can resolve.
-pub(crate) fn result_column_type(type_name: &str) -> Option<ColumnType> {
+pub fn result_column_type(type_name: &str) -> Option<ColumnType> {
     let kind = match type_name {
         "INTEGER" => integer(),
         "REAL" => ColumnKind::Float(FloatWidth::F64),
@@ -345,6 +345,16 @@ pub(crate) fn result_column_type(type_name: &str) -> Option<ColumnType> {
         _ => return None,
     };
     Some(result_type(type_name, kind))
+}
+
+/// The type of a result column from the declaration the server sends
+/// with it. `None` where that says nothing about the value, which only a
+/// row can resolve.
+pub fn declared_result_type(declared: &str) -> Option<ColumnType> {
+    match declared_kind(declared) {
+        ColumnKind::Other => None,
+        kind => Some(result_type(declared, kind)),
+    }
 }
 
 /// The type of a result column that has no declared type, from the

@@ -17,7 +17,7 @@ use tablepro_core::{
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::conformance::{ConformanceEngine, ConformanceFailure, test_liveness};
+use crate::conformance::{ConformanceEngine, ConformanceFailure, ServerStopEngine, test_liveness};
 use crate::lock;
 
 /// How long a setup call may take. It is not what a case measures, so
@@ -248,27 +248,35 @@ pub(crate) fn single_count(rows: &[Vec<Value>]) -> Option<u64> {
     }
 }
 
-/// Ask the server, through an editor session, how many statements are
-/// running, until `done` holds or `limit` passes. `limit` is checked
-/// between counts, so each count carries its own deadline.
-pub(crate) async fn wait_for_running(
+/// The count of running statements `count_sql` gives. It carries its own
+/// deadline, since a wait checks its limit only between two counts.
+pub(crate) async fn count_running(monitor: &dyn EditorSession, count_sql: &str) -> Result<u64, ConformanceFailure> {
+    let counting = run_options().with_deadline(Some(CALL_DEADLINE));
+    let rows = run_completed("running_statements", monitor, count_sql, counting)
+        .await?
+        .rows();
+    single_count(&rows).ok_or_else(|| {
+        ConformanceFailure::setup(format!(
+            "the running-statement count returned {rows:?}, not one integer"
+        ))
+    })
+}
+
+/// Ask the server how many statements are running, until `done` holds or
+/// `limit` passes.
+pub(crate) async fn wait_for_running<E: ServerStopEngine>(
     case: &'static str,
+    engine: &E,
     monitor: &dyn EditorSession,
-    count_sql: &str,
+    marker: &str,
     done: impl Fn(u64) -> bool,
     limit: Duration,
-) -> Result<u64, ConformanceFailure> {
+) -> Result<(), ConformanceFailure> {
     let give_up = Instant::now() + limit;
     loop {
-        let counting = run_options().with_deadline(Some(CALL_DEADLINE));
-        let rows = run_completed(case, monitor, count_sql, counting).await?.rows();
-        let Some(running) = single_count(&rows) else {
-            return Err(ConformanceFailure::setup(format!(
-                "the running-statement count returned {rows:?}, not one integer"
-            )));
-        };
+        let running = engine.running_statements(monitor, marker).await?;
         if done(running) {
-            return Ok(running);
+            return Ok(());
         }
         if Instant::now() >= give_up {
             return Err(unexpected(
@@ -286,19 +294,15 @@ mod tests {
     use crate::{FakeEditorSession, FakeRun, Replies};
 
     #[tokio::test(start_paused = true)]
-    async fn wait_for_running_fails_when_a_count_never_answers() {
+    async fn a_count_that_never_answers_fails() {
         let mut runs = Replies::default();
         runs.always(FakeRun::until_stopped());
         let monitor = FakeEditorSession::new(runs);
 
-        let waited = tokio::time::timeout(
-            CALL_DEADLINE * 2,
-            wait_for_running("case", &monitor, "SELECT count", |_| true, Duration::from_secs(1)),
-        )
-        .await;
+        let waited = tokio::time::timeout(CALL_DEADLINE * 2, count_running(&monitor, "SELECT count")).await;
 
         assert!(
-            matches!(&waited, Ok(Err(ConformanceFailure::Expectation { case: "case", detail })) if detail.contains("TimedOut")),
+            matches!(&waited, Ok(Err(ConformanceFailure::Expectation { detail, .. })) if detail.contains("TimedOut")),
             "{waited:?}"
         );
     }

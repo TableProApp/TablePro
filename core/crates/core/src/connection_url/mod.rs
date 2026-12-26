@@ -51,6 +51,7 @@ enum Engine {
     Mongo { seed_list: bool },
     Redis { tls: bool },
     Clickhouse,
+    Libsql,
     Cassandra,
     Sqlite,
     Duckdb,
@@ -78,6 +79,7 @@ impl Engine {
             "redis" | "valkey" => Self::Redis { tls: false },
             "rediss" | "valkeys" => Self::Redis { tls: true },
             "clickhouse" | "ch" => Self::Clickhouse,
+            "libsql" => Self::Libsql,
             "cassandra" | "cql" | "scylla" | "scylladb" => Self::Cassandra,
             "sqlite" | "sqlite3" => Self::Sqlite,
             "duckdb" => Self::Duckdb,
@@ -93,6 +95,7 @@ impl Engine {
             Self::Mongo { .. } => "mongodb",
             Self::Redis { .. } => "redis",
             Self::Clickhouse => "clickhouse",
+            Self::Libsql => "libsql",
             Self::Cassandra => "cassandra",
             Self::Sqlite => "sqlite",
             Self::Duckdb => "duckdb",
@@ -402,6 +405,8 @@ fn read_parameter(engine: Engine, draft: &mut Draft, key: &str, value: String) -
         (Engine::Mssql, "servername") if draft.host.is_empty() => draft.host = value,
         (Engine::Mssql, "instancename") => draft.instance = !value.trim().is_empty(),
         (Engine::Mysql { .. }, "socket" | "unix_socket") => draft.socket = Some(value),
+        // The token, which the connection keeps where a password goes.
+        (Engine::Libsql, "authtoken") => draft.query_password = Some(SecretString::from(value)),
         (_, "user" | "username") => draft.query_user = Some(value),
         (_, "password") => draft.query_password = Some(SecretString::from(value)),
         _ => draft.unread(key),
@@ -494,6 +499,13 @@ fn finish(engine: Engine, draft: &mut Draft, more: &[HostPort], fragment: &str) 
             }
         }
         Engine::Clickhouse => clickhouse_port(draft),
+        // The scheme is TLS unless `tls=0` says otherwise, which is how a server on its own port is named.
+        Engine::Libsql => {
+            draft.tls.by_scheme = Some(Wanted::VerifyFull);
+            if draft.port.is_none() && !draft.tls.asks_for_tls() {
+                draft.port = Some(8080);
+            }
+        }
         // Microsoft's drivers encrypt and check the certificate unless told otherwise.
         Engine::Mssql => draft.tls.by_scheme = Some(Wanted::VerifyFull),
         Engine::Cassandra | Engine::Sqlite | Engine::Duckdb => {}

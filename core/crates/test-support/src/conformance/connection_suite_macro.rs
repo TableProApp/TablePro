@@ -9,7 +9,8 @@
 ///   lost-transport cases and needs `NetworkConformanceEngine`; `file`
 ///   adds a dropped-editor-run case that checks the session instead.
 /// - `server_stop: true` on a network engine checks that a dropped
-///   caller stops the server's statement, and needs `ServerStopEngine`.
+///   caller stops the server's statement, and needs `ServerStopEngine`:
+///   `StatementListEngine` where the server lists what it runs.
 ///   `false` is an engine whose protocol carries no stop (CQL): the
 ///   dropped call ends at once and the connection serves the next one.
 /// - `pool: pooled` adds the busy-pool probe and needs
@@ -43,7 +44,7 @@
 /// # };
 /// # use tablepro_test_support::conformance::{
 /// #     BoundedDdlEngine, ConformanceEngine, ConformanceFailure, EditorTransactionEngine,
-/// #     NetworkConformanceEngine, PooledConformanceEngine, ServerStopEngine, TypedConformanceEngine,
+/// #     NetworkConformanceEngine, PooledConformanceEngine, StatementListEngine, TypedConformanceEngine,
 /// #     UnsupportedTypeCase,
 /// # };
 /// # use tablepro_test_support::{ConnectionScript, FakeDriver, FaultTransport};
@@ -93,7 +94,7 @@
 /// #         Ok((self.connect_options(settings, liveness), Arc::new(fault)))
 /// #     }
 /// # }
-/// # impl ServerStopEngine for ExampleEngine {
+/// # impl StatementListEngine for ExampleEngine {
 /// #     fn running_statement_count_sql(&self, marker: &str) -> String {
 /// #         format!("SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%{marker}%'")
 /// #     }

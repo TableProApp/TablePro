@@ -1,0 +1,19 @@
+[package]
+name = "tablepro-sqlite-dialect"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# What SQLite's SQL and catalog mean, for every driver whose server is SQLite. It opens no file and links no SQLite.
+[dependencies]
+tablepro-core.workspace = true
+async-trait.workspace = true
+sqlparser.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tablepro-test-support.workspace = true
+
+[lints]
+workspace = true

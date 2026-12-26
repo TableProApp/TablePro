@@ -78,8 +78,8 @@ Linux 네이티브 패키지에는 GNOME 50 라이브러리가 필요합니다. 
 |---|---|
 | macOS | PostgreSQL, MySQL, MariaDB, SQLite, Redis, MongoDB, SQL Server 등. 내장 드라이버와 서명된 플러그인을 사용합니다. [데이터베이스 목록](https://tablepro.app/databases)과 [플러그인 가이드](https://docs.tablepro.app/features/plugins)를 참고하세요. |
 | iPhone / iPad | PostgreSQL, MySQL, MariaDB, SQLite, DuckDB, Redis, MongoDB, SQL Server 등을 지원합니다. 드라이버는 앱에 포함됩니다. [모바일 데이터베이스 지원](https://docs.tablepro.app/ios#supported-databases)을 참고하세요. |
-| Linux | 11개 엔진: PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis, MongoDB. [지원 서버와 버전](linux/README.md#supported-servers)을 참고하세요. |
-| Windows | PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis, Valkey, MongoDB, SAP HANA. [데이터베이스별 제한](https://docs.tablepro.app/windows/connections#which-databases-work)을 참고하세요. |
+| Linux | 12개 엔진: PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, libSQL, DuckDB, Redis, MongoDB. [지원 서버와 버전](linux/README.md#supported-servers)을 참고하세요. |
+| Windows | PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, libSQL, DuckDB, Redis, Valkey, MongoDB, SAP HANA. [데이터베이스별 제한](https://docs.tablepro.app/windows/connections#which-databases-work)을 참고하세요. |
 
 ## 기능
 

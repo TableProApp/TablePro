@@ -9,7 +9,7 @@ use crate::conformance::support::{
     SCHEDULING_SLACK, connect, expect, no_deadline, run_completed, run_options, single_count, statement, unexpected,
     unique, within, writable,
 };
-use crate::conformance::{ConformanceFailure, PooledConformanceEngine, ServerStopEngine, test_liveness};
+use crate::conformance::{ConformanceFailure, PooledConformanceEngine, StatementListEngine, test_liveness};
 
 const CASE: &str = "probe_succeeds_while_every_pool_slot_is_busy";
 const HOLD: Duration = Duration::from_secs(6);
@@ -28,7 +28,7 @@ pub async fn probe_succeeds_while_every_pool_slot_is_busy<E: PooledConformanceEn
 /// the pool's size of statements is running.
 pub async fn probe_succeeds_while_every_network_pool_slot_is_busy<E>(engine: E) -> Result<(), ConformanceFailure>
 where
-    E: PooledConformanceEngine + ServerStopEngine,
+    E: PooledConformanceEngine + StatementListEngine,
 {
     let count_sql = |marker: &str| engine.running_statement_count_sql(marker);
     pool_case(&engine, Some(&count_sql)).await

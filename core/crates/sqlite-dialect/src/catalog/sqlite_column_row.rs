@@ -1,11 +1,9 @@
-use sqlx::Row;
-use sqlx::sqlite::SqliteRow;
 use tablepro_core::DriverError;
 use tablepro_core::column::{ColumnDefault, ColumnInfo};
 use tablepro_core::ddl::{ColumnAttributes, GeneratedStorage, IdentityStyle};
 
 use super::{classify_default, declared_column_type};
-use crate::errors::map_error;
+use crate::catalog_reader::{CatalogRow, integer, optional_text, text};
 
 /// One row of `pragma_table_xinfo`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,14 +33,14 @@ pub(crate) struct TableFacts {
 }
 
 impl SqliteColumnRow {
-    pub(crate) fn from_row(row: &SqliteRow) -> Result<Self, DriverError> {
+    pub(crate) fn from_row(row: &dyn CatalogRow) -> Result<Self, DriverError> {
         Ok(Self {
-            name: row.try_get("name").map_err(map_error)?,
-            declared_type: row.try_get("type").map_err(map_error)?,
-            not_null: row.try_get::<i64, _>("notnull").map_err(map_error)? != 0,
-            default: row.try_get("dflt_value").map_err(map_error)?,
-            pk: row.try_get("pk").map_err(map_error)?,
-            hidden: row.try_get("hidden").map_err(map_error)?,
+            name: text(row, "name")?,
+            declared_type: text(row, "type")?,
+            not_null: integer(row, "notnull")? != 0,
+            default: optional_text(row, "dflt_value")?,
+            pk: integer(row, "pk")?,
+            hidden: integer(row, "hidden")?,
         })
     }
 

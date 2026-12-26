@@ -302,7 +302,7 @@ impl DdlDialect for SqliteDialect {
     }
 
     fn maintenance_operations(&self) -> Vec<MaintenanceInfo> {
-        maintenance::operations()
+        maintenance::operations(self.host())
     }
 
     fn plan_maintenance(

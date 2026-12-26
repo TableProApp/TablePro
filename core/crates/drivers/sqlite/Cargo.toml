@@ -12,13 +12,13 @@ sqlcipher = ["dep:sqlcipher-sys"]
 
 [dependencies]
 tablepro-core.workspace = true
+tablepro-sqlite-dialect.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 # The calls sqlx does not wrap, such as sqlite3_get_autocommit, sqlite3_busy_handler and the authorizer. The workspace
 # pin stays inside sqlx-sqlite's range, because only one libsqlite3-sys can be linked.
 libsqlite3-sys.workspace = true
 secrecy.workspace = true
-sqlparser.workspace = true
 sqlx.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tokio-util.workspace = true

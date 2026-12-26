@@ -8,32 +8,25 @@
 //! elsewhere still holds up the COMMIT, which needs the file to itself,
 //! and the batch then rolls back.
 
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::time::Duration;
 
-use futures::TryStreamExt;
 use sqlx::sqlite::SqliteConnection as SqlxConnection;
-use sqlx::{AssertSqlSafe, Connection as _, Row};
-use tablepro_core::meta::TableRef;
+use sqlx::{AssertSqlSafe, Connection as _};
 use tablepro_core::statement::{GuardedStatement, RowGuard};
 use tablepro_core::{
-    BusyReason, CatalogBudget, DriverError, ForeignKeyCheck, ForeignKeyMode, LossPhase, SessionFate, StopReason,
-    StopRequest, TimeoutPhase, WriteBatch, WriteLedger, WriteReport,
+    BusyReason, DriverError, ForeignKeyCheck, ForeignKeyMode, LossPhase, SessionFate, StopReason, StopRequest,
+    TimeoutPhase, WriteBatch, WriteLedger, WriteReport,
 };
 
+use tablepro_sqlite_dialect::result_code::SQLITE_IOERR;
+use tablepro_sqlite_dialect::{ForeignKeyVerification, reports_changes};
+
 use crate::autocommit::is_autocommit;
-use crate::catalog::{
-    DECLARED_TABLE_NAME_SQL, FOREIGN_KEY_CHECK_SQL, FOREIGN_KEY_LIST_SQL, ListedKeyColumn, MAIN_SCHEMA, object_sql,
-};
-use crate::ddl::foreign_key_list_bytes;
+use crate::catalog::SqlxCatalog;
 use crate::encode::bind_all;
-use crate::errors::{SQLITE_IOERR, is_interrupt, map_error, primary_of};
-use crate::foreign_key_verification::{
-    BrokenKey, Renames, TableViolations, ViolatedKey, Violations, introduced, violation_error,
-};
+use crate::errors::{is_interrupt, map_error, primary_of};
 use crate::interrupt::InterruptFlag;
-use crate::result_stream::{count, reports_changes};
+use crate::result_stream::count;
 use crate::sqlite_pooled::SqlitePooled;
 
 /// Run `batch` on the held connection, recording each step in `ledger`.
@@ -125,17 +118,18 @@ impl Write<'_> {
             }
         };
 
-        // Shared by the check before the batch and the one after it, which are held together.
-        let mut budget = CatalogBudget::default();
-        let baseline = match checks {
-            Some(checks) => match baseline(&mut transaction, checks, &mut budget).await {
-                Ok(baseline) => baseline,
-                Err(error) => {
-                    let fate = self.rollback(transaction).await;
-                    return Err(self.failure(0, error, fate));
+        let mut verification = match checks {
+            Some(checks) => {
+                let before = ForeignKeyVerification::before(&mut SqlxCatalog::new(&mut transaction), checks).await;
+                match before {
+                    Ok(verification) => Some(verification),
+                    Err(error) => {
+                        let fate = self.rollback(transaction).await;
+                        return Err(self.failure(0, error, fate));
+                    }
                 }
-            },
-            None => Violations::default(),
+            }
+            None => None,
         };
 
         let mut rows_affected = Vec::with_capacity(self.batch.steps.len());
@@ -157,27 +151,23 @@ impl Write<'_> {
             }
         }
 
-        if let Some(checks) = checks {
-            let after = match violations_after(&mut transaction, checks, &mut budget).await {
-                Ok(after) => after,
+        if let Some(verification) = &mut verification {
+            match verification
+                .broken_by_batch(&mut SqlxCatalog::new(&mut transaction))
+                .await
+            {
+                Ok(None) => {}
+                Ok(Some(broken)) => {
+                    self.rollback(transaction).await;
+                    return Err(DriverError::RolledBack {
+                        statement_index: self.batch.steps.len(),
+                        source: Box::new(broken),
+                    });
+                }
                 Err(error) => {
                     let fate = self.rollback(transaction).await;
                     return Err(self.failure(self.batch.steps.len(), error, fate));
                 }
-            };
-            let introduced = match introduced(&baseline, &after, &mut budget) {
-                Ok(introduced) => introduced,
-                Err(error) => {
-                    let fate = self.rollback(transaction).await;
-                    return Err(self.failure(self.batch.steps.len(), error, fate));
-                }
-            };
-            if !introduced.is_empty() {
-                self.rollback(transaction).await;
-                return Err(DriverError::RolledBack {
-                    statement_index: self.batch.steps.len(),
-                    source: Box::new(violation_error(&introduced)),
-                });
             }
         }
 
@@ -312,130 +302,4 @@ fn stop_cause(reason: StopReason) -> DriverError {
             during: LossPhase::Statement,
         },
     }
-}
-
-/// The violations already there, named as they will be after the batch.
-async fn baseline(
-    connection: &mut SqlxConnection,
-    checks: &[ForeignKeyCheck],
-    budget: &mut CatalogBudget,
-) -> Result<Violations, DriverError> {
-    let mut found = Violations::default();
-    let mut renames = Renames::default();
-    for check in checks {
-        let Some(before) = &check.before else {
-            continue;
-        };
-        found.extend(violations(connection, before, check.rowids_renumbered, budget).await?);
-        renames.add(&before.name, &check.after.name, &check.renamed_columns);
-    }
-    Ok(renames.apply(found))
-}
-
-async fn violations_after(
-    connection: &mut SqlxConnection,
-    checks: &[ForeignKeyCheck],
-    budget: &mut CatalogBudget,
-) -> Result<Violations, DriverError> {
-    let mut found = Violations::default();
-    for check in checks {
-        found.extend(violations(connection, &check.after, check.rowids_renumbered, budget).await?);
-    }
-    Ok(found)
-}
-
-/// `foreign_key_check` for one child table: the rows whose parent row
-/// is missing. A rowid the batch changes names no row on the other side
-/// of it, so it is left out and the rows compare by count.
-async fn violations(
-    connection: &mut SqlxConnection,
-    table: &TableRef,
-    rowids_renumbered: bool,
-    budget: &mut CatalogBudget,
-) -> Result<Violations, DriverError> {
-    let schema = table
-        .schema
-        .as_deref()
-        .filter(|schema| !schema.is_empty())
-        .unwrap_or(MAIN_SCHEMA);
-    let declared: Option<String> = sqlx::query_scalar(DECLARED_TABLE_NAME_SQL)
-        .bind(table.name.as_str())
-        .bind(schema)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(map_error)?;
-    let mut found = TableViolations::new(declared.unwrap_or_else(|| table.name.clone()), budget)?;
-    let keys = foreign_keys(connection, table, schema).await?;
-    let mut positions: HashMap<i64, usize> = HashMap::new();
-    let mut rows = sqlx::query(FOREIGN_KEY_CHECK_SQL)
-        .bind(table.name.as_str())
-        .bind(schema)
-        .fetch(&mut *connection);
-    while let Some(row) = rows.try_next().await.map_err(map_error)? {
-        let rowid: Option<i64> = row.try_get("rowid").map_err(map_error)?;
-        let fkid: i64 = row.try_get("fkid").map_err(map_error)?;
-        let position = match positions.get(&fkid) {
-            Some(position) => *position,
-            None => {
-                let (parent, key) = keys.get(&fkid).cloned().unwrap_or_default();
-                let position = found.add_key(BrokenKey { parent, key }, budget)?;
-                positions.insert(fkid, position);
-                position
-            }
-        };
-        found.add_row(position, rowid.filter(|_| !rowids_renumbered), budget)?;
-    }
-    let mut violations = Violations::default();
-    violations.push(found);
-    Ok(violations)
-}
-
-/// The table's foreign keys by the id `foreign_key_check` names them by.
-async fn foreign_keys(
-    connection: &mut SqlxConnection,
-    table: &TableRef,
-    schema: &str,
-) -> Result<HashMap<i64, (String, ViolatedKey)>, DriverError> {
-    let mut budget = CatalogBudget::default();
-    let schema_sql = format!("\"{}\"", schema.replace('"', "\"\""));
-    let create: Option<String> = sqlx::query(AssertSqlSafe(object_sql(&schema_sql)))
-        .bind(table.name.as_str())
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(map_error)?
-        .map(|row| crate::statement_limit::stored_sql(&row))
-        .transpose()?
-        .flatten();
-    budget.fits(create.map_or(0, |sql| foreign_key_list_bytes(&sql)))?;
-    let mut rows = sqlx::query(FOREIGN_KEY_LIST_SQL)
-        .bind(table.name.as_str())
-        .bind(schema)
-        .fetch(&mut *connection);
-    let mut keys: HashMap<i64, (String, Vec<ListedKeyColumn>)> = HashMap::new();
-    while let Some(row) = rows.try_next().await.map_err(map_error)? {
-        let id: i64 = row.try_get("id").map_err(map_error)?;
-        let column = (
-            row.try_get("seq").map_err(map_error)?,
-            budget.keep(row.try_get("from").map_err(map_error)?)?,
-            budget.keep_optional(row.try_get("to").map_err(map_error)?)?,
-        );
-        match keys.entry(id) {
-            Entry::Occupied(entry) => entry.into_mut().1.push(column),
-            Entry::Vacant(entry) => {
-                entry.insert((budget.keep(row.try_get("table").map_err(map_error)?)?, vec![column]));
-            }
-        }
-    }
-    Ok(keys
-        .into_iter()
-        .map(|(id, (parent, mut columns))| {
-            columns.sort_by_key(|(seq, _, _)| *seq);
-            let mut key = ViolatedKey::default();
-            for (_, from, to) in columns {
-                key.columns.push(from);
-                key.parent_columns.extend(to);
-            }
-            (id, (parent, key))
-        })
-        .collect())
 }

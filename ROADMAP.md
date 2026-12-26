@@ -165,7 +165,7 @@ Microsoft's mssql-tds is checked again each release as a SQL Server client. Toda
 - **E-05** Snowflake, over the SQL REST API · STD
 - **E-06** BigQuery, over REST · STD
 - **E-07** Trino and Presto, over HTTP · STD
-- **E-08** libSQL/Turso and Cloudflare D1, over HTTP · ADV
+- **E-08** Cloudflare D1, over HTTP, and sharing libSQL connections with the Mac app through sync and import · ADV
 - **E-09** DynamoDB · ADV
 - **E-10** Elasticsearch and OpenSearch · ADV
 - **E-11** Kafka, Neo4j, InfluxDB, etcd, Typesense and the rest of macOS's registry, on user demand
