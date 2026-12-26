@@ -55,17 +55,13 @@ impl ConnectError {
         match (self, direct_host) {
             (
                 Self::Driver(
-                    source @ (DriverError::Transport(
+                    source @ DriverError::Transport(
                         TransportError::NameResolution { .. }
                         | TransportError::Unreachable { .. }
                         | TransportError::Timeout {
                             phase: TimeoutPhase::Connect,
                         },
-                    )
-                    | DriverError::Timeout {
-                        phase: TimeoutPhase::Connect,
-                        ..
-                    }),
+                    ),
                 ),
                 Some(host),
             ) => Self::SupabaseDirectHost {

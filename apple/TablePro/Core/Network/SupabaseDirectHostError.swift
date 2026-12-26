@@ -21,7 +21,8 @@ internal struct SupabaseDirectHostError: Error, LocalizedError {
             format: String(
                 localized: """
                 TablePro couldn't reach %@. Supabase gives this host only an IPv6 address unless the project has the \
-                IPv4 add-on, and this network may not support IPv6.
+                IPv4 add-on, and this network may not support IPv6. The same happens when the project is paused, the \
+                host name is mistyped, or this Mac is offline.
                 """
             ),
             host
@@ -30,24 +31,24 @@ internal struct SupabaseDirectHostError: Error, LocalizedError {
 
     internal var recoverySuggestion: String? {
         String(
-            localized: "In the Supabase dashboard, click Connect, choose Session pooler, and use the host, port and username it shows."
+            localized: """
+            In the Supabase dashboard, check that the project isn't paused. Then click Connect, choose Session pooler, \
+            and use the host, port and username it shows.
+            """
         )
     }
 
-    // libpq reports these in its own words with no SQLSTATE; a server that answered sends one, or a FATAL.
+    // libpq reports these in its own words with no SQLSTATE. A connect that ran out of time is left out: the host may have
+    // answered and stalled during sign-in, and the error doesn't say.
     private static let failurePhrases = [
         "could not translate host name", "nodename nor servname", "no route to host", "network is unreachable",
-        "can't assign requested address", "operation timed out", "timeout expired",
+        "can't assign requested address", "failed: operation timed out",
     ]
 
     private static func isAddressOrRoutingFailure(_ error: any Error) -> Bool {
-        if error is ConnectionTimeoutError { return true }
         let driverError = error as? any PluginDriverError
         guard driverError?.pluginSqlState == nil else { return false }
-        let message = driverError?.pluginErrorMessage ?? error.localizedDescription
-        // The PostgreSQL driver's own wording, in the app's language.
-        if message == String(localized: "Timed out while connecting to the server") { return true }
-        let lowered = message.lowercased()
-        return !lowered.contains("fatal:") && failurePhrases.contains { lowered.contains($0) }
+        let message = (driverError?.pluginErrorMessage ?? error.localizedDescription).lowercased()
+        return !message.contains("fatal:") && failurePhrases.contains { message.contains($0) }
     }
 }

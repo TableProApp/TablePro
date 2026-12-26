@@ -19,7 +19,6 @@ struct SupabaseDirectHostErrorTests {
         "connection to server at \"\(host)\" (2a05:d014::1), port 5432 failed: No route to host",
         "connection to server at \"\(host)\" (2a05:d014::1), port 5432 failed: Network is unreachable",
         "connection to server at \"\(host)\" (2a05:d014::1), port 5432 failed: Operation timed out",
-        String(localized: "Timed out while connecting to the server"),
     ])
     func routingFailureIsExplained(message: String) throws {
         let error = try #require(SupabaseDirectHostError(explaining: DriverFailure(message: message), hosts: [Self.host]))
@@ -28,6 +27,7 @@ struct SupabaseDirectHostErrorTests {
 
         #expect(info.message.contains(Self.host))
         #expect(info.recoverySuggestion?.contains("Session pooler") == true)
+        #expect(info.recoverySuggestion?.contains("paused") == true)
         #expect(info.details == message)
         #expect(ConnectionFailureClassifier.recoveryAction(for: error) == .editConnection)
         #expect(!ConnectionFailureClassifier.isAuthenticationFailure(error))
@@ -39,9 +39,16 @@ struct SupabaseDirectHostErrorTests {
         DriverFailure(message: "FATAL:  Operation timed out"),
         DriverFailure(message: "canceling statement: timeout expired", sqlState: "57014"),
         DriverFailure(message: "connection to server at \"\(host)\", port 5432 failed: Connection refused"),
+        DriverFailure(message: "connection to server at \"\(host)\", port 5432 failed: SSL SYSCALL error: Operation timed out"),
+        DriverFailure(message: String(localized: "Timed out while connecting to the server")),
     ])
     private func answeredFailureIsKept(error: DriverFailure) {
         #expect(SupabaseDirectHostError(explaining: error, hosts: [Self.host]) == nil)
+    }
+
+    @Test("a connect that ran out of time keeps its own error, since the host may have answered")
+    func connectTimeoutIsKept() {
+        #expect(SupabaseDirectHostError(explaining: ConnectionTimeoutError(endpoint: .database("App"), configuredSeconds: 10), hosts: [Self.host]) == nil)
     }
 
     @Test("other hosts keep the driver's error", arguments: [

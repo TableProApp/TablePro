@@ -1,6 +1,6 @@
 use tablepro_core::{
-    Credentials, FileEndpoint, NetworkEndpoint, NetworkOptions, TlsConfig, TransportClass, host_suspends_when_idle,
-    is_local_socket_host, is_supabase_direct_host,
+    Credentials, FileEndpoint, NetworkEndpoint, NetworkOptions, TlsConfig, TransportClass, is_local_socket_host,
+    is_supabase_direct_host,
 };
 use tablepro_ssh::SshConfig;
 
@@ -30,11 +30,6 @@ impl RequestTarget {
             Self::File(endpoint) => Self::File(endpoint.for_reopen()),
             network @ Self::Network { .. } => network.clone(),
         }
-    }
-
-    /// Whether the server is suspended while nobody uses it.
-    pub fn suspends_when_idle(&self) -> bool {
-        matches!(self, Self::Network { endpoint, .. } if host_suspends_when_idle(endpoint.host()))
     }
 
     /// The Supabase direct host this dials from here. One behind SSH is

@@ -719,6 +719,7 @@ fn connect_error_text_covers_every_variant() {
     let supabase = connect_error_message(&errors[6]);
     assert!(supabase.contains("db.abcdefghijklmnopqrst.supabase.co"), "{supabase}");
     assert!(supabase.contains("Session pooler"), "{supabase}");
+    assert!(supabase.contains("paused"), "{supabase}");
 }
 
 #[test]

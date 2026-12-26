@@ -86,7 +86,7 @@ async fn establish(
         }
         None => open(&services, &request, liveness, interaction, cancel.clone()).await,
     };
-    let established = opened.map_err(|error| error.explaining_host(request.target.supabase_direct_host()))?;
+    let established = opened?;
 
     let deadline = deadlines.deadline(OperationKind::Metadata);
     match first_catalog(&*established.connection, deadline, &cancel).await {
@@ -171,7 +171,8 @@ async fn open(
         .driver
         .connect(options, cancel.clone())
         .await
-        .map_err(|error| stage_error(&cancel, error))?;
+        // Before the connection's own timeout is told, which also ends a sign-in the host is slow to answer.
+        .map_err(|error| stage_error(&cancel, error).explaining_host(request.target.supabase_direct_host()))?;
     let established = EstablishedConnection {
         connection,
         ssh_session,
@@ -502,6 +503,25 @@ mod tests {
         );
         let refused = DriverError::auth(None);
         assert_eq!(outcome(direct, &refused).await, ConnectError::Driver(refused));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_supabase_direct_host_slow_to_sign_in_keeps_the_timeout() {
+        let driver = Arc::new(FakeDriver::new(
+            &FakeDriver::NETWORK_CAPABILITIES,
+            [FakeReply::UntilStopped],
+        ));
+        let mut slow = within(5, driver);
+        if let RequestTarget::Network { endpoint, .. } = &mut slow.target {
+            *endpoint = NetworkEndpoint::new("db.abcdefghijklmnopqrst.supabase.co", 5432).unwrap();
+        }
+
+        assert_eq!(
+            establish(slow, CancellationToken::new()).await.unwrap_err(),
+            ConnectError::Driver(DriverError::Transport(TransportError::Timeout {
+                phase: TimeoutPhase::Connect
+            }))
+        );
     }
 
     #[tokio::test(start_paused = true)]

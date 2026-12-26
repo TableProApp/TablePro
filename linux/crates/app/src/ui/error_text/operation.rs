@@ -28,7 +28,7 @@ pub fn connect_error_message(error: &ConnectError) -> String {
     match error {
         ConnectError::Driver(error) => driver_message(error),
         ConnectError::SupabaseDirectHost { host, .. } => crate::i18n::gettext_f(
-            "Could not reach {host}. Supabase gives this host only an IPv6 address unless the project has the IPv4 add-on, and this network may not support IPv6. In the Supabase dashboard, click Connect, choose Session pooler, and use the host, port and username it shows.",
+            "Could not reach {host}. Supabase gives this host only an IPv6 address unless the project has the IPv4 add-on, and this network may not support IPv6. The same happens when the project is paused, the host name is mistyped, or this computer is offline. In the Supabase dashboard, check that the project is not paused. Then click Connect, choose Session pooler, and use the host, port and username it shows.",
             &[("host", host)],
         ),
         ConnectError::Keyring(KeyringError::SecretNotStored { .. }) => crate::i18n::gettext(
