@@ -202,6 +202,7 @@ crates/app/src/ui/a11y/invalid.rs
 crates/app/src/ui/a11y/key_shortcuts.rs
 crates/app/src/ui/a11y/mod.rs
 crates/app/src/ui/a11y/tests.rs
+crates/app/src/ui/a11y/tree_expander.rs
 crates/app/src/ui/ai_policy.rs
 crates/app/src/ui/assistant/assistant_access.rs
 crates/app/src/ui/assistant/assistant_pane.rs
