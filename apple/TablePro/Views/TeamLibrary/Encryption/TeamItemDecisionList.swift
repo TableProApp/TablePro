@@ -45,13 +45,7 @@ internal struct TeamItemDecisionList: View {
             }
             .accessibilityElement(children: .combine)
 
-            if let detail = item.detail, !detail.isEmpty {
-                Text(verbatim: detail)
-                    .font(item.kind == .query ? .callout.monospaced() : .callout)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("team-encryption-detail-\(item.record.id)")
-            }
+            TeamItemContents(item: item)
 
             if model.changedItems.contains(item.record) {
                 NoticeLabel(String(localized: "It changed while you were deciding. Look at it again."))
@@ -68,11 +62,13 @@ internal struct TeamItemDecisionList: View {
                         .controlSize(.small)
                         .accessibilityLabel(Text("Working"))
                 }
-                Button(String(localized: "Keep")) { Task { await model.decide(item, keeps: true) } }
-                    .fixedSize()
-                    .disabled(model.work != nil)
-                    .accessibilityLabel(Text(String(format: String(localized: "Keep %@"), title)))
-                    .accessibilityIdentifier("team-encryption-keep-\(item.record.id)")
+                if item.canKeep {
+                    Button(String(localized: "Keep")) { Task { await model.decide(item, keeps: true) } }
+                        .fixedSize()
+                        .disabled(model.work != nil)
+                        .accessibilityLabel(Text(String(format: String(localized: "Keep %@"), title)))
+                        .accessibilityIdentifier("team-encryption-keep-\(item.record.id)")
+                }
                 Button(String(localized: "Remove…"), role: .destructive) { onRemove(item) }
                     .fixedSize()
                     .disabled(model.work != nil)
@@ -81,5 +77,60 @@ internal struct TeamItemDecisionList: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+// Everything the server's copy sets, since Keep vouches for all of it to the whole team.
+private struct TeamItemContents: View {
+    let item: TeamItemToDecide
+
+    var body: some View {
+        if let query = item.query, !query.isEmpty {
+            Text(verbatim: query)
+                .font(.callout.monospaced())
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("team-encryption-query-\(item.record.id)")
+        }
+
+        if let connection = item.connection {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(TeamEncryptionText.details(of: connection)) { detail in
+                    line(detail.label, detail.value, isCode: detail.isCode)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("team-encryption-connection-\(item.record.id)")
+        }
+
+        if !item.others.isEmpty {
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(item.others, id: \.path) { member in
+                        line(member.path, TeamEncryptionText.value(of: member), isCode: member.value != nil)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                Text(verbatim: TeamEncryptionText.moreSettings(item.others.count))
+                    .font(.callout)
+            }
+            .accessibilityIdentifier("team-encryption-others-\(item.record.id)")
+        }
+    }
+
+    private func line(_ label: String, _ value: String, isCode: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(verbatim: label)
+                .foregroundStyle(.secondary)
+                .frame(width: 130, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: value)
+                .font(isCode ? .callout.monospaced() : .callout)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout)
+        .accessibilityElement(children: .combine)
     }
 }

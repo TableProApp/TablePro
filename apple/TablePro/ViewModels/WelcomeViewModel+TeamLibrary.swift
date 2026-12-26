@@ -59,7 +59,7 @@ extension WelcomeViewModel {
         do throws(TeamLibraryPublishError) {
             return .finished(try await library.publishConnections(connections, to: destination))
         } catch {
-            return .failed(error)
+            return .ended(by: error)
         }
     }
 

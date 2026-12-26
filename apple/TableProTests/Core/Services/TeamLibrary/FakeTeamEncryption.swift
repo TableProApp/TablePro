@@ -16,6 +16,7 @@ final class FakeTeamEncryption: @unchecked Sendable {
         case resume
         case pause
         case answer([TeamItemAnswer])
+        case listSendAgain
         case sendAgain([String])
         case removeUnreadable
         case createKeys
@@ -29,10 +30,13 @@ final class FakeTeamEncryption: @unchecked Sendable {
         var progress: TeamEncryptionProgress?
         // Thrown by the next Turn On calls, one each.
         var turnOnRefusals: [CoreError] = []
+        // Thrown by the next Create Team Keys calls, one each.
+        var createKeysRefusals: [CoreError] = []
         // What the next answer leaves the conversion at.
         var afterAnswer: TeamEncryptionProgress?
         var itemsToSendAgain: [TeamEncryptionItem] = []
         var sendAgainAnswer = TeamPublishInfo(edits: 1, conflicts: 0, unsent: 0, problem: nil)
+        var removesUnreadable = true
         var restartLoss = TeamRestartLoss(localItems: 0, newerOnServer: 0, onlyOnServer: 0)
         // A failure per call name, thrown until it is cleared.
         var failures: [String: CoreError] = [:]
@@ -64,7 +68,7 @@ final class FakeTeamEncryption: @unchecked Sendable {
 enum TeamEncryptionFixtures {
     static func status(
         _ state: TeamEncryptionState?,
-        access: TeamLibraryAccess = .ready,
+        access: TeamLibraryAccess? = .ready,
         unreadable: Int = 0
     ) -> TeamEncryptionStatus {
         TeamEncryptionStatus(state: state, access: access, unreadableItems: unreadable)
@@ -83,10 +87,20 @@ enum TeamEncryptionFixtures {
     static func person(
         _ account: String,
         name: String? = nil,
+        email: String? = nil,
+        isYou: Bool = false,
         reasons: [TeamEncryptionCheck.Reason] = [.noKeys],
         devices: [TeamEncryptionCheck.Device] = []
     ) -> TeamEncryptionCheck.Person {
-        TeamEncryptionCheck.Person(account: account, name: name, reasons: reasons, devices: devices)
+        TeamEncryptionCheck.Person(account: account, name: name, email: email, isYou: isYou, reasons: reasons, devices: devices)
+    }
+
+    static func device(
+        _ name: String?,
+        platform: String? = "macos",
+        appVersion: String? = "0.88.0"
+    ) -> TeamEncryptionCheck.Device {
+        TeamEncryptionCheck.Device(id: "dev_1", name: name, platform: platform, appVersion: appVersion, lastSeen: nil)
     }
 
     static func progress(
@@ -100,18 +114,22 @@ enum TeamEncryptionFixtures {
 
     static func item(
         _ id: String,
-        digest: UInt8 = 1,
+        digest: String = "d1",
         kind: TeamLibraryKindTag? = .query,
         name: String? = "Orders",
-        detail: String? = "select 1",
+        connection: TeamItemToDecide.Connection? = nil,
+        query: String? = "select 1",
+        others: [TeamItemToDecide.Member] = [],
         reason: TeamItemToDecide.Reason = .changed
     ) -> TeamItemToDecide {
         TeamItemToDecide(
             record: TeamItemToDecide.Record(kindName: "library_query", id: id),
             kind: kind,
-            digest: Data([digest]),
+            digest: digest,
             name: name,
-            detail: detail,
+            connection: connection,
+            query: query,
+            others: others,
             reason: reason
         )
     }
@@ -177,7 +195,7 @@ extension FakeTeamLibraryEngine {
 
     func itemsToSendAgain(owner: TeamLibraryOwnerArg, team: String) async throws -> [TeamEncryptionItem] {
         try check(owner)
-        return try encryption.take("itemsToSendAgain") { $0.itemsToSendAgain }
+        return try encryption.take("itemsToSendAgain", .listSendAgain) { $0.itemsToSendAgain }
     }
 
     func sendAgain(owner: TeamLibraryOwnerArg, team: String, items: [TeamEncryptionItem]) async throws -> TeamPublishInfo {
@@ -195,13 +213,20 @@ extension FakeTeamLibraryEngine {
         return try encryption.take("restartLoss") { $0.restartLoss }
     }
 
-    func removeUnreadableItems(owner: TeamLibraryOwnerArg, team: String) async throws {
+    func removeUnreadableItems(owner: TeamLibraryOwnerArg, team: String) async throws -> Int {
         try check(owner)
-        try encryption.take("removeUnreadable", .removeUnreadable) { $0.statuses[team]?.unreadableItems = 0 }
+        return try encryption.take("removeUnreadable", .removeUnreadable) { state in
+            let removed = state.removesUnreadable ? state.statuses[team]?.unreadableItems ?? 0 : 0
+            state.statuses[team]?.unreadableItems -= removed
+            return removed
+        }
     }
 
     func createTeamKeys(team: String) async throws {
         try signedIn()
-        try encryption.take("createKeys", .createKeys) { $0.statuses[team]?.access = .ready }
+        try encryption.take("createKeys", .createKeys) { state in
+            guard state.createKeysRefusals.isEmpty else { throw state.createKeysRefusals.removeFirst() }
+            state.statuses[team]?.access = .ready
+        }
     }
 }

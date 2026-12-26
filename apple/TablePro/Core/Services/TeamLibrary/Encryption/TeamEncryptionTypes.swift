@@ -31,6 +31,8 @@ internal enum TeamLibraryAccess: Equatable, Sendable {
     case ready
     case waitingForConfirmation
     case noTeamKey
+    // This account never set up its own keys.
+    case noAccountKeys
     case signInNeeded
     case approvalNeeded
     case rotationDue
@@ -42,7 +44,8 @@ internal struct TeamEncryptionStatus: Equatable, Sendable {
 
     // Nil until the core has read what the server says, so nothing claims either way.
     var state: TeamEncryptionState?
-    var access: TeamLibraryAccess = .ready
+    // Nil until then too, which never reads as ready: the last items stay on screen with no reason beside them.
+    var access: TeamLibraryAccess?
     // Items under a key no one holds, left after a restart until the owner removes them.
     var unreadableItems = 0
 
@@ -67,6 +70,8 @@ internal struct TeamEncryptionCheck: Equatable, Sendable {
         case unsentEdits(Int)
         case openConflicts(Int)
         case tooLarge([TeamEncryptionItem])
+        // A newer server's reason, by its code.
+        case unknown(code: String)
     }
 
     enum Reason: Equatable, Sendable {
@@ -74,11 +79,13 @@ internal struct TeamEncryptionCheck: Equatable, Sendable {
         case notConfirmed
         case licenseKey
         case oldApp
+        case unknown(code: String)
     }
 
     struct Device: Equatable, Sendable {
-        let name: String
-        let platform: String
+        let id: String
+        let name: String?
+        let platform: String?
         let appVersion: String?
         let lastSeen: Date?
     }
@@ -87,6 +94,8 @@ internal struct TeamEncryptionCheck: Equatable, Sendable {
     struct Person: Equatable, Identifiable, Sendable {
         let account: String
         let name: String?
+        let email: String?
+        let isYou: Bool
         let reasons: [Reason]
         let devices: [Device]
 
@@ -106,6 +115,28 @@ internal struct TeamItemToDecide: Equatable, Identifiable, Sendable {
         case changed
         case notOnThisDevice
         case noLocalCopy
+        // It looks encrypted and does not open.
+        case unreadable
+        // Refused once encrypted, so only Remove settles it.
+        case refused(code: String)
+    }
+
+    // Where a connection goes and what it runs, as the server's copy spells it.
+    struct Connection: Equatable, Sendable {
+        var engine: String?
+        var host: String?
+        var port: String?
+        var database: String?
+        var username: String?
+        var sshHost: String?
+        var tunnelCommand: String?
+        var startupCommands: String?
+    }
+
+    // Any other member the copy sets, by its path. No value: its name reads as a secret's.
+    struct Member: Equatable, Sendable {
+        let path: String
+        let value: String?
     }
 
     struct Record: Hashable, Sendable {
@@ -117,18 +148,24 @@ internal struct TeamItemToDecide: Equatable, Identifiable, Sendable {
     // Nil for a kind this version doesn't know.
     let kind: TeamLibraryKindTag?
     // The exact copy on screen, which an answer names.
-    let digest: Data
+    let digest: String
     let name: String?
-    // A connection's host or a query's SQL.
-    let detail: String?
+    let connection: Connection?
+    let query: String?
+    let others: [Member]
     let reason: Reason
 
     var id: Record { record }
+
+    var canKeep: Bool {
+        if case .refused = reason { return false }
+        return true
+    }
 }
 
 internal struct TeamItemAnswer: Equatable, Sendable {
     let record: TeamItemToDecide.Record
-    let digest: Data
+    let digest: String
     let keeps: Bool
 }
 
@@ -140,11 +177,17 @@ internal struct TeamEncryptionProgress: Equatable, Sendable {
         case waitingForNetwork
         case failed(code: String)
         case done
+
+        // The core tries any other failure again by itself.
+        var isStalled: Bool {
+            self == .failed(code: "sync.team_library.conversion_stalled")
+        }
     }
 
     let phase: Phase
+    // Since this Mac started or resumed.
     let done: Int
-    // Can grow while it runs.
+    // Can grow while it runs; 0 until the server first said.
     let total: Int
     let undecided: [TeamItemToDecide]
 }

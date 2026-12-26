@@ -14,10 +14,16 @@ import TableProFFI
 internal final class TeamEncryptionModel: ObservableObject {
     enum Screen: Equatable {
         case checking
-        case checkFailed(String)
+        case checkFailed(CheckFailure)
         case review(TeamEncryptionCheck)
-        // Nil while the team is being encrypted and nothing runs on this Mac.
+        // Nil until the first sync of a run has read how far it is.
         case progress(TeamEncryptionProgress?)
+    }
+
+    struct CheckFailure: Equatable {
+        let message: String
+        // The owner has no seat, which only the web portal gives.
+        var needsSeat = false
     }
 
     enum Work: Equatable {
@@ -52,13 +58,11 @@ internal final class TeamEncryptionModel: ObservableObject {
 
     @Published private(set) var status: TeamEncryptionStatus
     @Published private(set) var check: TeamEncryptionCheck?
-    @Published private(set) var checkFailure: String?
+    @Published private(set) var checkFailure: CheckFailure?
     @Published private(set) var isChecking = false
     // The server found something new after the check on screen, so the button did nothing.
     @Published private(set) var checkWasOutdated = false
     @Published private(set) var progress: TeamEncryptionProgress?
-    // Items that came back after an answer, since the server's copy changed while it was read.
-    @Published private(set) var changedItems: Set<TeamItemToDecide.Record> = []
     @Published private(set) var itemsToSendAgain: [TeamEncryptionItem] = []
     @Published private var loadedRestartPreview: RestartPreview = .loading
     @Published private(set) var work: Work?
@@ -72,6 +76,9 @@ internal final class TeamEncryptionModel: ObservableObject {
     private var roster: TeamKeysSnapshot?
     // Set once this sheet turned encryption on, so it stays on the progress when the team ends up encrypted.
     private var followsConversion = false
+    private var listedSendAgain = false
+    // The digest each answer named, to tell an item that came back changed.
+    private var answered: [TeamItemToDecide.Record: String] = [:]
     private var checkGeneration = 0
     private var progressGeneration = 0
     private var observers: Set<AnyCancellable> = []
@@ -94,7 +101,7 @@ internal final class TeamEncryptionModel: ObservableObject {
             .dropFirst()
             .sink { [weak self] status in
                 self?.status = status
-                Task { @MainActor [weak self] in await self?.refresh() }
+                Task { @MainActor [weak self] in await self?.followStatus() }
             }
             .store(in: &observers)
         library.engineChanges
@@ -124,8 +131,8 @@ internal final class TeamEncryptionModel: ObservableObject {
     var canResume: Bool {
         guard isOwner, status.state == .sealing || followsConversion else { return false }
         switch progress?.phase {
-        case nil, .paused, .failed: return true
-        case .converting, .waitingForDecisions, .waitingForNetwork, .done: return false
+        case .paused, .failed: return true
+        case .converting, .waitingForDecisions, .waitingForNetwork, .done, nil: return false
         }
     }
 
@@ -148,14 +155,23 @@ internal final class TeamEncryptionModel: ObservableObject {
 
     var blockers: [TeamEncryptionBlockerLine] {
         let keyStatus = roster.map { TeamKeysPresentation.status($0, team: team) }
+        let ownKeys = roster?.members.first { $0.isYou }?.status
         return (check?.blockers ?? []).enumerated().map { index, blocker in
-            TeamEncryptionText.line(for: blocker, id: index, keys: keyStatus)
+            TeamEncryptionText.line(for: blocker, id: index, keys: keyStatus, hasOwnKeys: ownKeys != .noKeys)
         }
+    }
+
+    // Items that came back after an answer, since the server's copy changed while it was read.
+    var changedItems: Set<TeamItemToDecide.Record> {
+        Set((progress?.undecided ?? []).filter { item in
+            answered[item.record].map { $0 != item.digest } ?? false
+        }.map(\.record))
     }
 
     // Someone the core can't name still shows: the owner's click names everyone listed.
     func name(of person: TeamEncryptionCheck.Person) -> String {
-        person.name ?? roster?.member(person.account)?.displayName ?? String(localized: "Unknown person")
+        let name = person.name ?? roster?.member(person.account)?.displayName ?? person.email ?? String(localized: "Unknown person")
+        return person.isYou ? String(format: String(localized: "%@ (You)"), name) : name
     }
 
     var unsentNames: [String] {
@@ -164,10 +180,26 @@ internal final class TeamEncryptionModel: ObservableObject {
 
     // MARK: - Reading
 
-    // As the page opens, and each time the team's state changes.
+    // As the page opens.
     func refresh() async {
         await loadProgress()
-        guard status.state == .sealed, team.managesKeys, status.access == .ready else {
+        await listItemsToSendAgain()
+    }
+
+    // The list reads the server, so a page open before the team's state is known reads it once that is, not each time.
+    private func followStatus() async {
+        await loadProgress()
+        guard !(canSendAgain && listedSendAgain) else { return }
+        await listItemsToSendAgain()
+    }
+
+    private var canSendAgain: Bool {
+        status.state == .sealed && team.managesKeys && status.access == .ready
+    }
+
+    private func listItemsToSendAgain() async {
+        listedSendAgain = canSendAgain
+        guard canSendAgain else {
             itemsToSendAgain = []
             return
         }
@@ -183,7 +215,7 @@ internal final class TeamEncryptionModel: ObservableObject {
         check = nil
         checkFailure = nil
         checkWasOutdated = false
-        changedItems = []
+        answered = [:]
         presentsSheet = true
     }
 
@@ -212,10 +244,22 @@ internal final class TeamEncryptionModel: ObservableObject {
             checkFailure = nil
         } catch {
             guard current == checkGeneration else { return }
-            // An old check would offer a button the server no longer agrees with.
-            check = nil
-            checkFailure = TeamEncryptionText.failure(error) ?? String(localized: "Something went wrong. Try again.")
+            showCheckFailure(error)
         }
+    }
+
+    // An old check would offer a button the server no longer agrees with.
+    private func showCheckFailure(_ error: any Error) {
+        check = nil
+        checkFailure = CheckFailure(
+            message: TeamEncryptionText.failure(error) ?? String(localized: "Something went wrong. Try again."),
+            needsSeat: Self.code(of: error) == "sync.seat_required"
+        )
+    }
+
+    private static func code(of error: any Error) -> String? {
+        guard case .Failed(let info)? = error as? CoreError else { return nil }
+        return info.code
     }
 
     private func loadProgress() async {
@@ -256,12 +300,15 @@ internal final class TeamEncryptionModel: ObservableObject {
             await library.refresh()
             await loadProgress()
         } catch {
-            if case .Failed(let info)? = error as? CoreError, info.code == "sync.team_library.not_ready" {
+            switch Self.code(of: error) {
+            case "sync.team_library.not_ready":
                 checkWasOutdated = true
                 await runCheck()
-                return
+            case "sync.seat_required":
+                showCheckFailure(error)
+            default:
+                fail(String(localized: "Couldn't Turn On Encryption"), error)
             }
-            fail(String(localized: "Couldn't Turn On Encryption"), error)
         }
     }
 
@@ -272,9 +319,7 @@ internal final class TeamEncryptionModel: ObservableObject {
         do {
             switch fix {
             case .createKeys:
-                try await keys.createTeamKeys(team: team.id)
-            case .rotateKey:
-                try await keys.rotateTeamKey(team: team.id, remove: [])
+                try await stepUp.run { [keys, team] in try await keys.createTeamKeys(team: team.id) }
             case .upload:
                 if let failure = await library.upload().failure { throw failure }
             case .discard:
@@ -291,7 +336,6 @@ internal final class TeamEncryptionModel: ObservableObject {
     private static func failureTitle(of fix: TeamEncryptionFix) -> String {
         switch fix {
         case .createKeys: String(localized: "Couldn't Create Team Keys")
-        case .rotateKey: String(localized: "Couldn't Rotate the Team Key")
         case .upload: String(localized: "Couldn't Upload Your Changes")
         case .discard: String(localized: "Couldn't Discard Your Changes")
         case .resolveConflicts: String(localized: "Couldn't Resolve the Conflicts")
@@ -317,12 +361,7 @@ internal final class TeamEncryptionModel: ObservableObject {
         let answer = TeamItemAnswer(record: item.record, digest: item.digest, keeps: keeps)
         await perform(.deciding(item.record), failureTitle: String(localized: "Couldn't Save Your Choice")) { [self] in
             let next = try await library.withEncryption { [team] in try await $0.answer(owner: $1, team: team.id, [answer]) }
-            // An answer for a copy the server has replaced since changes nothing.
-            if next.undecided.contains(where: { $0.record == item.record && $0.digest != item.digest }) {
-                changedItems.insert(item.record)
-            } else {
-                changedItems.remove(item.record)
-            }
+            answered[item.record] = item.digest
             take(next)
         }
     }
@@ -339,7 +378,7 @@ internal final class TeamEncryptionModel: ObservableObject {
             }
         }
         await library.refresh()
-        await refresh()
+        await listItemsToSendAgain()
     }
 
     var restartPreview: RestartPreview {
@@ -360,9 +399,10 @@ internal final class TeamEncryptionModel: ObservableObject {
 
     func removeUnreadable() async {
         await perform(.removingUnreadable, failureTitle: String(localized: "Couldn't Remove the Items")) { [library, team] in
-            try await library.withEncryption { try await $0.removeUnreadableItems(owner: $1, team: team.id) }
+            let removed = try await library.withEncryption { try await $0.removeUnreadableItems(owner: $1, team: team.id) }
+            await library.refresh()
+            if removed == 0, library.encryption[team.id]?.unreadableItems ?? 0 > 0 { throw TeamLibraryFailure.server }
         }
-        await library.refresh()
     }
 
     private func perform(_ work: Work, failureTitle: String, _ call: () async throws -> Void) async {

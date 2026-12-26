@@ -13,6 +13,9 @@ import Testing
 struct TeamLibraryEncryptionTests {
     private typealias F = TeamEncryptionFixtures
     private static let team = TeamLibraryFixture.team
+    private static let challenge = TeamKeysFixtures.failure(
+        "sync.step_up_required", sync: .stepUp(acrValues: ["urn:tablepro:acr:passkey"], maxAgeSecs: 300)
+    )
 
     private func fixture(
         _ status: TeamEncryptionStatus?,
@@ -62,6 +65,7 @@ struct TeamLibraryEncryptionTests {
         (TeamLibraryAccess.ready, nil),
         (.waitingForConfirmation, .notConfirmed),
         (.noTeamKey, .noTeamKey),
+        (.noAccountKeys, .noAccountKeys),
         (.signInNeeded, .signInNeeded),
         (.approvalNeeded, .approvalNeeded),
         (.rotationDue, .rotationDue),
@@ -82,6 +86,7 @@ struct TeamLibraryEncryptionTests {
         #expect(reason(F.status(.serverTooOld)) == .serverTooOld)
         #expect(reason(F.status(.undone, access: .waitingForConfirmation)) == .notConfirmed)
         #expect(reason(F.status(.undone, access: .rotationDue)) == .undone)
+        #expect(reason(F.status(.sealed, access: nil)) == nil)
         #expect(reason(F.status(.sealing)) == nil)
         #expect(reason(F.status(.unavailable, access: .noTeamKey)) == nil)
         #expect(reason(F.status(.off(requiredAfter: nil), access: .waitingForConfirmation)) == nil)
@@ -89,12 +94,30 @@ struct TeamLibraryEncryptionTests {
         #expect(reason(F.status(.off(requiredAfter: date)), .owner) == .encryptionRequired(after: date))
     }
 
-    @Test("The owner waits for no one to create the team's keys")
-    func ownerCreatesTheKeys() {
-        let status = F.status(.sealed, access: .noTeamKey)
+    @Test("The owner of an undone team is always sent to turn encryption on again", arguments: [
+        TeamLibraryAccess.ready, .waitingForConfirmation, .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded,
+        .rotationDue, .restartHeld, nil,
+    ] as [TeamLibraryAccess?])
+    func undoneOwner(access: TeamLibraryAccess?) {
+        #expect(TeamLibraryWait.reason(status: F.status(.undone, access: access), role: .owner, problem: nil) == .undone)
+    }
 
-        #expect(TeamLibraryWait.reason(status: status, role: .owner, problem: nil) == nil)
-        #expect(TeamLibraryWait.reason(status: status, role: .admin, problem: nil) == .noTeamKey)
+    @Test("A team whose last pass said it was undone shows that on its page before its state is read")
+    func undoneFromTheProblem() async throws {
+        let fixture = try await fixture(nil, problem: "sync.team_library.sealing_undone")
+
+        #expect(fixture.library.encryption[Self.team]?.state == .undone)
+        #expect(fixture.library.waits.map { $0.reason } == [.undone])
+    }
+
+    @Test("Once the team's state and access are read, an older problem says nothing more")
+    func readStateWins() {
+        #expect(TeamLibraryWait.reason(
+            status: F.status(.sealed), role: .editor, problem: "sync.team_library.sealing_undone"
+        ) == nil)
+        #expect(TeamLibraryWait.reason(
+            status: F.status(.sealed, access: nil), role: .editor, problem: "sync.team_library.rotation_due"
+        ) == .rotationDue)
     }
 
     @Test("A pass's problem says the same before the team's state is known", arguments: [
@@ -130,9 +153,15 @@ struct TeamLibraryEncryptionTests {
         #expect(unconfirmed.action == .openTeam(id: "t1", name: "Acme"))
         #expect(notice(.signInNeeded).action == .signIn)
         #expect(notice(.approvalNeeded).action == .openEncryption)
-        #expect(notice(.rotationDue, .admin).detail != notice(.rotationDue).detail)
+        #expect(notice(.noAccountKeys).action == .openEncryption)
+        #expect(notice(.rotationDue, .owner) == notice(.rotationDue))
+        #expect(notice(.rotationDue).severity == .info)
+        #expect(notice(.noTeamKey, .owner).detail != notice(.noTeamKey).detail)
         #expect(notice(.undone, .owner).detail != notice(.undone).detail)
-        for reason in [TeamLibraryWait.Reason.noTeamKey, .signInNeeded, .approvalNeeded, .rotationDue, .restartHeld, .undone, .serverTooOld] {
+        let named: [TeamLibraryWait.Reason] = [
+            .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded, .rotationDue, .restartHeld, .undone, .serverTooOld,
+        ]
+        for reason in named {
             #expect(notice(reason).title.contains("Acme"))
         }
     }
@@ -153,6 +182,56 @@ struct TeamLibraryEncryptionTests {
         #expect(fixture.engine.encryption.calls == [.createKeys])
         #expect(fixture.engine.connectionPublishes.count == 1)
         #expect(fixture.library.writableTeams.map { $0.createsKeys } == [false])
+    }
+
+    @Test("Creating the keys asks for one step-up, then the publish goes on")
+    func firstPublishStepsUp() async throws {
+        let fixture = try await fixture(F.status(.sealed, access: .noTeamKey))
+        fixture.engine.encryption.update { $0.createKeysRefusals = [Self.challenge] }
+
+        let result = try await fixture.library.publishConnections(
+            [DatabaseConnection(name: "Prod")],
+            to: fixture.library.destination(Self.team)
+        )
+
+        #expect(result == .published(1))
+        #expect(fixture.stepUps.count == 1)
+        #expect(fixture.engine.encryption.calls == [.createKeys, .createKeys])
+    }
+
+    @Test("Closing the browser's confirmation publishes nothing and says nothing")
+    func cancelledFirstPublish() async throws {
+        let fixture = try await fixture(F.status(.sealed, access: .noTeamKey))
+        fixture.engine.encryption.update { $0.createKeysRefusals = [Self.challenge] }
+        fixture.stepUpFailure = .canceled
+
+        await #expect(throws: TeamLibraryPublishError.canceled) {
+            try await fixture.library.publishConnections(
+                [DatabaseConnection(name: "Prod")],
+                to: fixture.library.destination(Self.team)
+            )
+        }
+
+        #expect(fixture.engine.connectionPublishes.isEmpty)
+        #expect(TeamLibraryPublishOutcome.ended(by: .canceled) == .declined)
+        #expect(TeamLibraryPublishOutcome.ended(by: .notWritable) == .failed(.notWritable))
+    }
+
+    @Test("An owner whose keys turn out to be missing is told to create them, not to ask the owner")
+    func ownerIsToldToCreateKeys() async throws {
+        let fixture = try await fixture(F.status(.sealed, access: nil))
+        fixture.engine.encryption.update { $0.statuses[Self.team] = F.status(.sealed, access: .noTeamKey) }
+        fixture.engine.answerPublishes(with: .success(
+            TeamPublishInfo(edits: 1, conflicts: 0, unsent: 1, problem: "sync.team_library.no_team_key")
+        ))
+
+        let result = try await fixture.library.publishConnections(
+            [DatabaseConnection(name: "Prod")],
+            to: fixture.library.destination(Self.team)
+        )
+
+        #expect(result == .queued(.keysNotCreated))
+        #expect(fixture.engine.encryption.calls.isEmpty)
     }
 
     @Test("An admin's publish creates no keys, and stays on this Mac")

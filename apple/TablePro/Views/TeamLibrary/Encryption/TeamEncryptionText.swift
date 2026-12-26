@@ -9,7 +9,6 @@ import TableProFFI
 // What an owner can do about a blocker without leaving the sheet.
 internal enum TeamEncryptionFix: Equatable, Identifiable {
     case createKeys
-    case rotateKey
     case upload
     case discard
     case resolveConflicts
@@ -19,7 +18,6 @@ internal enum TeamEncryptionFix: Equatable, Identifiable {
     var title: String {
         switch self {
         case .createKeys: String(localized: "Create Team Keys")
-        case .rotateKey: String(localized: "Rotate Team Key")
         case .upload: String(localized: "Upload Now")
         case .discard: String(localized: "Discard…")
         case .resolveConflicts: String(localized: "Resolve…")
@@ -29,7 +27,6 @@ internal enum TeamEncryptionFix: Equatable, Identifiable {
     var identifier: String {
         switch self {
         case .createKeys: "team-encryption-create-keys"
-        case .rotateKey: "team-encryption-rotate-key"
         case .upload: "team-encryption-upload"
         case .discard: "team-encryption-discard"
         case .resolveConflicts: "team-encryption-resolve-conflicts"
@@ -71,7 +68,7 @@ internal enum TeamEncryptionText {
                 symbol: "lock.open",
                 isWarning: false,
                 title: title,
-                message: String(localized: "This server can't encrypt this team's library yet.")
+                message: String(localized: "This server doesn't offer encryption for this team.")
             )
         case .off(let requiredAfter):
             return TeamEncryptionStateLine(
@@ -134,13 +131,24 @@ internal enum TeamEncryptionText {
         }
     }
 
-    // `keys` is this team's key status, which says why this account doesn't hold the key.
-    static func line(for blocker: TeamEncryptionCheck.Blocker, id: Int, keys: TeamKeyStatus?) -> TeamEncryptionBlockerLine {
+    // `keys` is this team's key status, which says why this account doesn't hold the key. An account with no keys of its
+    // own can't create the team's either.
+    static func line(
+        for blocker: TeamEncryptionCheck.Blocker,
+        id: Int,
+        keys: TeamKeyStatus?,
+        hasOwnKeys: Bool = true
+    ) -> TeamEncryptionBlockerLine {
         let (text, fixes): (String, [TeamEncryptionFix]) = switch blocker {
         case .notHolder:
-            notHolder(keys)
+            hasOwnKeys
+                ? notHolder(keys)
+                : (String(localized: "Your account has no recovery key yet. Create it in Settings > Account > End-to-End Encryption first."), [])
         case .rotationDue:
-            (String(localized: "A team key rotation is due."), [.rotateKey])
+            (
+                String(localized: "A team key change is due. A computer that holds the key finishes it the next time it syncs. Check again after that."),
+                []
+            )
         case .stoppedDevice:
             (String(localized: "A computer stopped using the team key. Confirm it again under Stopped Devices on the team's page."), [])
         case .unsentEdits(let count):
@@ -163,6 +171,11 @@ internal enum TeamEncryptionText {
                     format: String(localized: "Too large to encrypt: %@. Shorten or remove them."),
                     items.map { name(of: $0) }.formatted(.list(type: .and))
                 ),
+                []
+            )
+        case .unknown:
+            (
+                String(localized: "The server has a reason this version of TablePro doesn't know. Update TablePro, or ask your server's admin."),
                 []
             )
         }
@@ -211,20 +224,27 @@ internal enum TeamEncryptionText {
         case .notConfirmed: String(localized: "Not confirmed by an owner or admin")
         case .licenseKey: String(localized: "Signs in with a license key only")
         case .oldApp: String(localized: "Uses an old version of TablePro")
+        case .unknown: String(localized: "Can't open the library, for a reason this version of TablePro doesn't know")
         }
     }
 
     static func device(_ device: TeamEncryptionCheck.Device) -> String {
-        let platform = switch device.platform {
+        let platform: String? = switch device.platform {
         case "macos": "Mac"
         case "windows": "Windows"
+        case "linux": "Linux"
         default: device.platform
         }
-        var parts = [device.name]
-        if let version = device.appVersion {
+        var parts = [device.name ?? String(localized: "Unnamed computer")]
+        switch (device.appVersion, platform) {
+        case let (version?, platform?):
             parts.append(String(format: String(localized: "TablePro %1$@ on %2$@"), version, platform))
-        } else {
+        case (let version?, nil):
+            parts.append(String(format: String(localized: "TablePro %@"), version))
+        case (nil, let platform?):
             parts.append(platform)
+        case (nil, nil):
+            break
         }
         if let lastSeen = device.lastSeen {
             let elapsed = Date.RelativeFormatStyle(presentation: .numeric, unitsStyle: .wide)
@@ -250,10 +270,15 @@ internal enum TeamEncryptionText {
         case .waitingForNetwork:
             String(localized: "Waiting for the server. This goes on by itself.")
         case .failed(let code):
-            failure(code: code)
+            failed(code, goesOn: !phase.isStalled)
         case .done:
             String(localized: "End-to-end encrypted")
         }
+    }
+
+    private static func failed(_ code: String, goesOn: Bool) -> String {
+        guard goesOn else { return failure(code: code) }
+        return String(format: String(localized: "%@ TablePro tries again shortly."), failure(code: code))
     }
 
     static func title(of item: TeamItemToDecide) -> String {
@@ -267,10 +292,43 @@ internal enum TeamEncryptionText {
 
     static func reason(_ reason: TeamItemToDecide.Reason) -> String {
         switch reason {
-        case .changed: String(localized: "It differs from the copy this Mac last got.")
-        case .notOnThisDevice: String(localized: "This Mac hasn't seen it before.")
-        case .noLocalCopy: String(localized: "This Mac no longer has its own copy.")
+        case .changed: String(localized: "It changed since this Mac last synced.")
+        case .notOnThisDevice: String(localized: "It isn't on this Mac.")
+        case .noLocalCopy: String(localized: "This Mac knew this item and no longer has a copy.")
+        case .unreadable: String(localized: "It looks encrypted and can't be read.")
+        case .refused: String(localized: "The server refused it once encrypted, for example as too large. It can only be removed.")
         }
+    }
+
+    struct Detail: Equatable, Identifiable {
+        let label: String
+        let value: String
+        var isCode = false
+
+        var id: String { label }
+    }
+
+    static func details(of connection: TeamItemToDecide.Connection) -> [Detail] {
+        [
+            connection.engine.map { Detail(label: String(localized: "Type"), value: $0) },
+            connection.host.map { Detail(label: String(localized: "Host"), value: $0) },
+            connection.port.map { Detail(label: String(localized: "Port"), value: $0) },
+            connection.database.map { Detail(label: String(localized: "Database"), value: $0) },
+            connection.username.map { Detail(label: String(localized: "Username"), value: $0) },
+            connection.sshHost.map { Detail(label: String(localized: "SSH Host"), value: $0) },
+            connection.tunnelCommand.map { Detail(label: String(localized: "Tunnel Command"), value: $0, isCode: true) },
+            connection.startupCommands.map { Detail(label: String(localized: "Startup Commands"), value: $0, isCode: true) },
+        ].compactMap { $0 }
+    }
+
+    static func moreSettings(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 more setting")
+            : String(format: String(localized: "%lld more settings"), Int64(count))
+    }
+
+    static func value(of member: TeamItemToDecide.Member) -> String {
+        member.value ?? String(localized: "A secret, not shown")
     }
 
     // MARK: - Failures
@@ -280,14 +338,35 @@ internal enum TeamEncryptionText {
         if let failure = error as? TeamLibraryFailure {
             return TeamLibraryPublishing.failureText(failure)
         }
-        if case .Failed(let info)? = error as? CoreError, let text = libraryText(info.code) {
+        if case .Failed(let info)? = error as? CoreError, let text = encryptionText(info.code) ?? libraryText(info.code) {
             return text
         }
         return TeamKeysFailureText.message(error)
     }
 
+    // A push's own refusal has no prefix.
     static func failure(code: String) -> String {
-        libraryText(code) ?? TeamKeysFailureText.message(code: code)
+        encryptionText(code) ?? libraryText(code)
+            ?? (code.contains(".") ? TeamKeysFailureText.message(code: code) : TeamKeysFailureText.rejected(code))
+    }
+
+    private static func encryptionText(_ code: String) -> String? {
+        switch code {
+        case "sync.team_library.encryption_unavailable":
+            String(localized: "This server doesn't offer encryption for this team.")
+        case "sync.team_library.not_owner":
+            String(localized: "Only the team's owner can do this.")
+        case "sync.team_library.not_ready":
+            String(localized: "Something changed on the team, so this can't start yet. Try again in a moment.")
+        case "sync.team_library.conversion_stalled":
+            String(localized: "The server keeps asking for items that are already encrypted. Ask your server's admin, then resume.")
+        case "sync.seat_required":
+            String(localized: "You need a seat on this team to turn on its encryption. Assign yourself one on the web, then try again.")
+        case "sync.unimplemented":
+            TeamLibraryPublishing.failureText(.unavailable)
+        default:
+            nil
+        }
     }
 
     private static func libraryText(_ code: String) -> String? {

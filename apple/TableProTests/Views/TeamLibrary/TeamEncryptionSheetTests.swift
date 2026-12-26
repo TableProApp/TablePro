@@ -16,10 +16,15 @@ import Testing
 struct TeamEncryptionSheetTests {
     private typealias F = TeamEncryptionFixtures
 
+    private static let teamWithoutKeys = TeamKeysFixtures.snapshot(version: nil)
+
     private func model(
         _ status: TeamEncryptionStatus = F.status(.off(requiredAfter: nil)),
+        keys snapshot: TeamKeysSnapshot = TeamKeysFixtures.snapshot(),
         _ change: (inout FakeTeamEncryption.State) -> Void
     ) async throws -> (TeamEncryptionModel, TeamLibraryFixture) {
+        let keys = FakeTeamKeysService()
+        keys.update { $0.snapshot = snapshot }
         let engine = FakeTeamLibraryEngine()
         engine.encryption.update { state in
             state.statuses[TeamLibraryFixture.team] = status
@@ -30,7 +35,7 @@ struct TeamEncryptionSheetTests {
         let model = TeamEncryptionModel(
             team: TeamKeysTeam(id: TeamLibraryFixture.team, name: "Acme", role: .owner),
             library: fixture.library,
-            keys: FakeTeamKeysService(),
+            keys: keys,
             stepUp: StepUpRetry { _ in }
         )
         return (model, fixture)
@@ -43,9 +48,7 @@ struct TeamEncryptionSheetTests {
 
     @Test("Turn On Anyway names who loses the library, then Keep settles the item in question and the sheet ends encrypted")
     func turnOnFlow() async throws {
-        let ana = F.person(TeamKeysFixtures.ana, name: "Ana", reasons: [.oldApp], devices: [
-            TeamEncryptionCheck.Device(name: "Ana's MacBook", platform: "macos", appVersion: "0.88.0", lastSeen: nil),
-        ])
+        let ana = F.person(TeamKeysFixtures.ana, name: "Ana", reasons: [.oldApp], devices: [F.device("Ana's MacBook")])
         let item = F.item("q1")
         let (model, fixture) = try await model { state in
             state.check = F.check(people: [ana])
@@ -76,17 +79,17 @@ struct TeamEncryptionSheetTests {
 
     @Test("A blocker keeps Turn On from doing anything until its fix ran")
     func blockedFlow() async throws {
-        let (model, fixture) = try await model { $0.check = F.check(blockers: [.rotationDue]) }
+        let (model, fixture) = try await model(keys: Self.teamWithoutKeys) { $0.check = F.check(blockers: [.notHolder]) }
         let window = try await HostedAccessibility.host(
             TeamEncryptionSheet(model: model),
-            showing: "team-encryption-rotate-key",
+            showing: "team-encryption-create-keys",
             size: NSSize(width: 560, height: 700)
         )
         defer { window.orderOut(nil) }
 
         try await press("team-encryption-confirm", in: window)
         fixture.engine.encryption.update { $0.check = F.check() }
-        try await press("team-encryption-rotate-key", in: window)
+        try await press("team-encryption-create-keys", in: window)
         try await waitUntil { model.check?.blockers.isEmpty == true && model.work == nil }
 
         #expect(fixture.engine.encryption.calls == [.check, .check])
@@ -122,8 +125,8 @@ struct TeamEncryptionSheetTests {
     @Test("Long names, every blocker and old computers draw in light and dark")
     func drawsLongContent() async throws {
         let long = "Quarterly revenue reconciliation across every regional warehouse"
-        let ana = F.person("acct_ana", name: "Ana, \(long)", reasons: [.noKeys, .oldApp], devices: [
-            TeamEncryptionCheck.Device(name: "Ana's MacBook, \(long)", platform: "macos", appVersion: "0.88.0", lastSeen: nil),
+        let ana = F.person("acct_ana", name: "Ana, \(long)", email: "ana@example.com", reasons: [.noKeys, .oldApp], devices: [
+            F.device("Ana's MacBook, \(long)"),
         ])
         let checks = [
             ("blockers", F.check(blockers: [
@@ -137,8 +140,62 @@ struct TeamEncryptionSheetTests {
             await model.prepareSheet()
             try Self.record(AnyView(TeamEncryptionSheet(model: model)), part: part)
         }
+        let (deciding, _) = try await model(F.status(.sealing)) {
+            $0.progress = F.progress(.waitingForDecisions, undecided: Self.questions(long))
+        }
+        await deciding.refresh()
+        try Self.record(AnyView(TeamEncryptionSheet(model: deciding)), part: "keep-or-remove")
         let wait = TeamLibraryWaitPresentation(TeamLibraryWait(teamID: "t1", teamName: long, role: .editor, reason: .undone))
         try Self.record(AnyView(TeamLibraryWaitNoticeRow(notice: wait).frame(width: 250)), part: "sidebar-notice")
+    }
+
+    private static func questions(_ long: String) -> [TeamItemToDecide] {
+        [
+            F.item("c1", kind: .connection, name: "Warehouse", connection: TeamItemToDecide.Connection(
+                engine: "postgresql", host: "db.internal", port: "5432", database: "shop", username: "app", sshHost: "jump",
+                tunnelCommand: "ssh -N -L 5432:db.internal:5432 jump, \(long)", startupCommands: "set role reporting"
+            ), query: nil, others: [
+                TeamItemToDecide.Member(path: "sshConfig.port", value: "22"),
+                TeamItemToDecide.Member(path: "additionalFields.pgPassword", value: nil),
+            ], reason: .notOnThisDevice),
+            F.item("q1", name: long, reason: .refused(code: "too_large")),
+        ]
+    }
+
+    @Test("Keep and Remove show with the whole connection, and a refused item offers Remove only", arguments: [0, 1])
+    func decisionRows(index: Int) async throws {
+        let item = Self.questions("Report")[index]
+        let (model, _) = try await model(F.status(.sealing)) {
+            $0.progress = F.progress(.waitingForDecisions, undecided: [item])
+        }
+        await model.refresh()
+
+        let window = try await HostedAccessibility.host(
+            TeamEncryptionSheet(model: model),
+            showing: "team-encryption-remove-\(item.record.id)",
+            size: NSSize(width: 560, height: 700)
+        )
+        defer { window.orderOut(nil) }
+
+        #expect((HostedAccessibility.element("team-encryption-keep-\(item.record.id)", in: window) != nil) == item.canKeep)
+        let connection = HostedAccessibility.element("team-encryption-connection-\(item.record.id)", in: window)
+        #expect((connection != nil) == (item.connection != nil))
+    }
+
+    @Test("An owner without a seat is offered the web page that gives one")
+    func seatlessSheet() async throws {
+        let (model, _) = try await model { $0.failures["check"] = TeamConflictFixture.failure("sync.seat_required") }
+        var opened = 0
+        let window = try await HostedAccessibility.host(
+            TeamEncryptionSheet(model: model, openSeats: { opened += 1 }),
+            showing: "team-encryption-seats",
+            size: NSSize(width: 560, height: 500)
+        )
+        defer { window.orderOut(nil) }
+
+        try await press("team-encryption-seats", in: window)
+
+        #expect(opened == 1)
     }
 
     @Test("Every state of the section and the sheet draws in light and dark", arguments: [

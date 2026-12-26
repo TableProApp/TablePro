@@ -74,6 +74,21 @@ struct TeamEncryptionModelTests {
         #expect(try await !rig(F.status(state), role: .admin).model.canTurnOn)
     }
 
+    @Test("Nothing offers turning on before the team's state is read")
+    func unreadStateOffersNothing() async throws {
+        let model = try await rig(.unknown).model
+        #expect(!model.canTurnOn)
+        #expect(!model.canResume)
+        #expect(model.itemsToSendAgain.isEmpty)
+    }
+
+    @Test("The owner of an undone team can always turn it on again", arguments: [
+        TeamLibraryAccess.waitingForConfirmation, .noTeamKey, .noAccountKeys, .approvalNeeded, .rotationDue, .restartHeld, nil,
+    ] as [TeamLibraryAccess?])
+    func undoneIsAlwaysOffered(access: TeamLibraryAccess?) async throws {
+        #expect(try await rig(F.status(.undone, access: access)).model.canTurnOn)
+    }
+
     @Test("Every state has its own words, and only an owner is told to act")
     func stateLines() {
         let states: [TeamEncryptionState] = [.unavailable, .off(requiredAfter: nil), .sealing, .sealed, .undone, .serverTooOld]
@@ -98,7 +113,7 @@ struct TeamEncryptionModelTests {
         await rig.model.prepareSheet()
 
         #expect(rig.model.screen == .review(rig.encryption.read { $0.check }))
-        #expect(rig.model.blockers.map { $0.fixes } == [[.rotateKey], [.resolveConflicts]])
+        #expect(rig.model.blockers.map { $0.fixes } == [[], [.resolveConflicts]])
         #expect(rig.model.name(of: ana) == "Ana")
     }
 
@@ -108,7 +123,9 @@ struct TeamEncryptionModelTests {
         await rig.model.runCheck()
 
         #expect(rig.model.name(of: F.person("acct_gone")) == String(localized: "Unknown person"))
-        #expect(rig.model.name(of: F.person("acct_gone", name: "Cy")) == "Cy")
+        #expect(rig.model.name(of: F.person("acct_gone", name: "Cy", email: "cy@example.com")) == "Cy")
+        #expect(rig.model.name(of: F.person("acct_gone", email: "cy@example.com")) == "cy@example.com")
+        #expect(rig.model.name(of: F.person("acct_gone", name: "Cy", isYou: true)) != "Cy")
     }
 
     @Test("A check that fails says why and offers nothing to turn on")
@@ -116,11 +133,37 @@ struct TeamEncryptionModelTests {
         let rig = try await rig { $0.failures["check"] = TeamConflictFixture.failure("sync.network") }
 
         await rig.model.prepareSheet()
-        #expect(rig.model.screen == .checkFailed(TeamKeysFailureText.message(code: "sync.network")))
+        #expect(rig.model.screen == .checkFailed(
+            TeamEncryptionModel.CheckFailure(message: TeamKeysFailureText.message(code: "sync.network"))
+        ))
 
         rig.encryption.update { $0.failures = [:] }
         await rig.model.runCheck()
         #expect(rig.model.screen == .review(F.check()))
+    }
+
+    @Test("An owner without a seat is sent to the web for one, whichever call says so")
+    func seatlessOwner() async throws {
+        let seatless = TeamConflictFixture.failure("sync.seat_required")
+        let checked = try await rig { $0.failures["check"] = seatless }
+        await checked.model.prepareSheet()
+        #expect(checked.model.checkFailure?.needsSeat == true)
+
+        let refused = try await rig { $0.turnOnRefusals = [seatless] }
+        await refused.model.prepareSheet()
+        await refused.model.turnOn()
+        #expect(refused.model.checkFailure?.needsSeat == true)
+        #expect(refused.model.failure == nil)
+    }
+
+    @Test("Each code of its own reads as its own reason", arguments: [
+        "sync.team_library.encryption_unavailable", "sync.team_library.not_owner", "sync.team_library.not_ready",
+        "sync.team_library.conversion_stalled", "sync.seat_required", "sync.unimplemented", "rotation_due",
+    ])
+    func ownCodes(code: String) {
+        let text = TeamEncryptionText.failure(code: code)
+        #expect(text != TeamKeysFailureText.message(code: "sync.cancelled"))
+        #expect(text != TeamLibraryPublishing.failureText(.refused))
     }
 
     @Test("A missing team key offers the fix this account has")
@@ -132,7 +175,10 @@ struct TeamEncryptionModelTests {
         #expect(line(.noKeys(canCreate: true)).fixes == [.createKeys])
         #expect(line(.noHolderLeft(canRestart: true)).fixes.isEmpty)
         #expect(line(.awaitingConfirmation).fixes.isEmpty)
-        #expect(Set([line(.noKeys(canCreate: true)).text, line(.noHolderLeft(canRestart: true)).text, line(nil).text]).count == 3)
+        let noOwnKeys = TeamEncryptionText.line(for: .notHolder, id: 0, keys: .noKeys(canCreate: true), hasOwnKeys: false)
+        #expect(noOwnKeys.fixes.isEmpty)
+        let texts = [line(.noKeys(canCreate: true)).text, line(.noHolderLeft(canRestart: true)).text, line(nil).text, noOwnKeys.text]
+        #expect(Set(texts).count == 4)
     }
 
     @Test("The app's own blockers count, name and offer their fixes")
@@ -145,6 +191,9 @@ struct TeamEncryptionModelTests {
         #expect(line(.unsentEdits(4)).fixes == [.upload, .discard])
         #expect(line(.openConflicts(1)).text != line(.openConflicts(2)).text)
         #expect(line(.stoppedDevice).fixes.isEmpty)
+        #expect(line(.rotationDue).fixes.isEmpty)
+        #expect(line(.unknown(code: "new_reason")).fixes.isEmpty)
+        #expect(!line(.unknown(code: "new_reason")).text.isEmpty)
         let large = line(.tooLarge([
             TeamEncryptionItem(kind: .query, id: "q1", name: "Big Report"),
             TeamEncryptionItem(kind: .folder, id: "f1", name: nil),
@@ -156,25 +205,37 @@ struct TeamEncryptionModelTests {
 
     @Test("Each reason and an old computer read plainly")
     func peopleText() {
-        let reasons: [TeamEncryptionCheck.Reason] = [.noKeys, .notConfirmed, .licenseKey, .oldApp]
+        let reasons: [TeamEncryptionCheck.Reason] = [.noKeys, .notConfirmed, .licenseKey, .oldApp, .unknown(code: "x")]
         #expect(Set(reasons.map { TeamEncryptionText.reason($0) }).count == reasons.count)
 
-        let device = TeamEncryptionCheck.Device(name: "Ana's MacBook", platform: "macos", appVersion: "0.88.0", lastSeen: nil)
-        let text = TeamEncryptionText.device(device)
+        #expect(TeamEncryptionText.device(F.device(nil, platform: nil, appVersion: nil)) == String(localized: "Unnamed computer"))
+        #expect(TeamEncryptionText.device(F.device("Ana's MacBook", platform: nil)).contains("0.88.0"))
+        let text = TeamEncryptionText.device(F.device("Ana's MacBook"))
         #expect(text.contains("Ana's MacBook"))
         #expect(text.contains("0.88.0"))
         #expect(text.contains("Mac"))
     }
 
-    @Test("A fix runs its call, then the team is checked again", arguments: [TeamEncryptionFix.createKeys, .rotateKey])
-    func keyFixes(fix: TeamEncryptionFix) async throws {
+    @Test("Creating the team's keys runs its call, then the team is checked again")
+    func keyFix() async throws {
         let rig = try await rig()
 
-        await rig.model.apply(fix)
+        await rig.model.apply(.createKeys)
 
-        let team = TeamLibraryFixture.team
-        #expect(rig.keys.calls == [fix == .createKeys ? .create(team: team) : .rotate(team: team, remove: [])])
+        #expect(rig.keys.calls == [.create(team: TeamLibraryFixture.team)])
         #expect(rig.encryption.calls == [.check])
+    }
+
+    @Test("A step-up the keys ask for runs once, and a second challenge says so")
+    func keyFixStepsUp() async throws {
+        let rig = try await rig()
+        rig.keys.update { $0.failures["createTeamKeys"] = Self.challenge }
+
+        await rig.model.apply(.createKeys)
+
+        #expect(rig.stepUps.asked.count == 1)
+        #expect(rig.keys.calls.count == 2)
+        #expect(rig.model.failure != nil)
     }
 
     @Test("Unsent changes upload in one pass, or go once the owner discards them")
@@ -343,29 +404,36 @@ struct TeamEncryptionModelTests {
         #expect(rig.encryption.calls == [.pause, .resume])
     }
 
-    @Test("Another of the owner's Macs has no conversion of its own and offers Resume")
+    @Test("Before the first sync of a run nothing is offered; after it another Mac or a relaunch offers Resume")
     func secondMacResumes() async throws {
         let rig = try await rig(F.status(.sealing))
         await rig.model.refresh()
-
         #expect(rig.model.screen == .progress(nil))
-        #expect(rig.model.canResume)
+        #expect(!rig.model.canResume)
+        #expect(!rig.model.canPause)
+
+        rig.encryption.update { $0.progress = F.progress(.paused, done: 0, total: 0) }
+        rig.fixture.source.signals.send()
+        try await waitUntil { rig.model.canResume }
     }
 
-    @Test("A conversion that stopped says why")
+    @Test("A conversion that failed says why, and that it goes on by itself unless it stalled")
     func failedPhaseText() {
-        #expect(TeamEncryptionText.phase(.failed(code: "sync.server")) == TeamKeysFailureText.message(code: "sync.server"))
-        #expect(
-            TeamEncryptionText.phase(.failed(code: "sync.team_library.rotation_due"))
-                == TeamLibraryPublishing.failureText(.rotationDue)
-        )
+        let failed = TeamEncryptionText.phase(.failed(code: "sync.server"))
+        #expect(failed.hasPrefix(TeamKeysFailureText.message(code: "sync.server")))
+        #expect(failed != TeamKeysFailureText.message(code: "sync.server"))
+        #expect(TeamEncryptionText.phase(.failed(code: "rotation_due")).hasPrefix(TeamLibraryPublishing.failureText(.rotationDue)))
+
+        let stalled = "sync.team_library.conversion_stalled"
+        #expect(TeamEncryptionProgress.Phase.failed(code: stalled).isStalled)
+        #expect(TeamEncryptionText.phase(.failed(code: stalled)) == TeamEncryptionText.failure(code: stalled))
     }
 
     // MARK: - Keep or Remove
 
     @Test("An answer names the item and the exact copy on screen", arguments: [true, false])
     func answersNameTheCopy(keeps: Bool) async throws {
-        let item = F.item("q1", digest: 7)
+        let item = F.item("q1", digest: "d7")
         let waiting = F.progress(.waitingForDecisions, undecided: [item, F.item("q2")])
         let rig = try await rig(F.status(.sealing)) { state in
             state.progress = waiting
@@ -375,15 +443,15 @@ struct TeamEncryptionModelTests {
 
         await rig.model.decide(item, keeps: keeps)
 
-        #expect(rig.encryption.calls == [.answer([TeamItemAnswer(record: item.record, digest: Data([7]), keeps: keeps)])])
+        #expect(rig.encryption.calls == [.answer([TeamItemAnswer(record: item.record, digest: "d7", keeps: keeps)])])
         #expect(rig.model.progress?.undecided.map { $0.record.id } == ["q2"])
         #expect(rig.model.changedItems.isEmpty)
     }
 
     @Test("An item that changed under the person comes back marked, and an answer for the new copy clears it")
     func staleAnswerComesBack() async throws {
-        let shown = F.item("q1", digest: 1)
-        let changed = F.item("q1", digest: 2, detail: "drop table orders")
+        let shown = F.item("q1", digest: "d1")
+        let changed = F.item("q1", digest: "d2", query: "drop table orders")
         let rig = try await rig(F.status(.sealing)) { state in
             state.progress = F.progress(.waitingForDecisions, undecided: [shown])
             state.afterAnswer = F.progress(.waitingForDecisions, undecided: [changed])
@@ -399,9 +467,50 @@ struct TeamEncryptionModelTests {
         #expect(rig.model.changedItems.isEmpty)
     }
 
+    @Test("An item that changes after its answer was taken comes back marked by the engine's signal")
+    func laterChangeComesBack() async throws {
+        let shown = F.item("q1", digest: "d1")
+        let rig = try await rig(F.status(.sealing)) { state in
+            state.progress = F.progress(.waitingForDecisions, undecided: [shown])
+            state.afterAnswer = F.progress(.converting)
+        }
+        await rig.model.refresh()
+        await rig.model.decide(shown, keeps: true)
+
+        rig.encryption.update {
+            $0.progress = F.progress(.waitingForDecisions, undecided: [F.item("q1", digest: "d2"), F.item("q2")])
+        }
+        rig.fixture.source.signals.send()
+
+        try await waitUntil { rig.model.changedItems == [shown.record] }
+    }
+
+    @Test("Only an item the server refused can't be kept")
+    func refusedItemIsOnlyRemoved() {
+        #expect(!F.item("q1", reason: .refused(code: "too_large")).canKeep)
+        for reason in [TeamItemToDecide.Reason.changed, .notOnThisDevice, .noLocalCopy, .unreadable] {
+            #expect(F.item("q1", reason: reason).canKeep)
+        }
+    }
+
+    @Test("A connection shows everything its copy sets, and a secret only by its name")
+    func connectionDetails() {
+        let connection = TeamItemToDecide.Connection(
+            engine: "postgresql", host: "db", port: "5432", database: "shop", username: "app", sshHost: "jump",
+            tunnelCommand: "ssh -L", startupCommands: "set role x"
+        )
+        #expect(TeamEncryptionText.details(of: connection).map { $0.value }
+            == ["postgresql", "db", "5432", "shop", "app", "jump", "ssh -L", "set role x"])
+        #expect(TeamEncryptionText.details(of: TeamItemToDecide.Connection(host: "db")).count == 1)
+        #expect(TeamEncryptionText.value(of: TeamItemToDecide.Member(path: "sshConfig.port", value: "22")) == "22")
+        #expect(TeamEncryptionText.value(of: TeamItemToDecide.Member(path: "additionalFields.pgPassword", value: nil))
+            == String(localized: "A secret, not shown"))
+        #expect(TeamEncryptionText.moreSettings(1) != TeamEncryptionText.moreSettings(2))
+    }
+
     @Test("Each reason, a missing name and a kind this version doesn't know read plainly")
     func undecidedText() {
-        let reasons: [TeamItemToDecide.Reason] = [.changed, .notOnThisDevice, .noLocalCopy]
+        let reasons: [TeamItemToDecide.Reason] = [.changed, .notOnThisDevice, .noLocalCopy, .unreadable, .refused(code: "x")]
         #expect(Set(reasons.map { TeamEncryptionText.reason($0) }).count == reasons.count)
         #expect(TeamEncryptionText.title(of: F.item("q1", name: nil)) == String(localized: "Untitled"))
         #expect(TeamEncryptionText.title(of: F.item("x", kind: nil, name: nil)) == "library_query")
@@ -418,11 +527,29 @@ struct TeamEncryptionModelTests {
             (F.status(.sealed), .editor, false),
             (F.status(.sealing), .owner, false),
             (F.status(.sealed, access: .rotationDue), .owner, false),
+            (F.status(.sealed, access: nil), .owner, false),
         ] as [(TeamEncryptionStatus, TeamRoleTag, Bool)] {
             let rig = try await rig(status, role: role) { $0.itemsToSendAgain = [item] }
             await rig.model.refresh()
             #expect(rig.model.itemsToSendAgain.isEmpty == !listed)
         }
+    }
+
+    @Test("The list is read as the page opens, or once the state is known, and not on each signal")
+    func listsOnce() async throws {
+        let rig = try await rig(F.status(.sealed, access: nil))
+        await rig.model.refresh()
+        #expect(rig.encryption.calls.isEmpty)
+
+        rig.encryption.update { $0.statuses[TeamLibraryFixture.team] = F.status(.sealed) }
+        rig.fixture.source.signals.send()
+        try await waitUntil { rig.encryption.calls == [.listSendAgain] }
+
+        rig.encryption.update { $0.statuses[TeamLibraryFixture.team] = F.status(.sealed, unreadable: 1) }
+        rig.fixture.source.signals.send()
+        try await waitUntil { rig.model.status.unreadableItems == 1 }
+        await rig.model.apply(.resolveConflicts)
+        #expect(rig.encryption.calls == [.listSendAgain, .check])
     }
 
     @Test("Send Again sends the item and the list shrinks; one that stays says why")
@@ -432,7 +559,7 @@ struct TeamEncryptionModelTests {
         await rig.model.refresh()
 
         await rig.model.sendAgain([items[0]])
-        #expect(rig.encryption.calls == [.sendAgain(["q1"])])
+        #expect(rig.encryption.calls == [.listSendAgain, .sendAgain(["q1"]), .listSendAgain])
         #expect(rig.model.itemsToSendAgain == [items[1]])
 
         rig.encryption.update {
@@ -484,8 +611,18 @@ struct TeamEncryptionModelTests {
 
         await rig.model.removeUnreadable()
 
-        #expect(rig.encryption.calls == [.removeUnreadable])
+        #expect(rig.encryption.calls.first == .removeUnreadable)
         try await waitUntil { rig.model.status.unreadableItems == 0 }
+        #expect(rig.model.failure == nil)
+    }
+
+    @Test("Items that stay after Remove are an error")
+    func unreadableThatStay() async throws {
+        let rig = try await rig(F.status(.sealed, unreadable: 2)) { $0.removesUnreadable = false }
+
+        await rig.model.removeUnreadable()
+
+        #expect(rig.model.failure?.message == TeamLibraryPublishing.failureText(.server))
     }
 
     // MARK: - Accepting keys without comparing

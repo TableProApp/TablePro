@@ -11,6 +11,11 @@ internal enum TeamLibraryPublishOutcome: Equatable {
     case declined
     case finished(TeamLibraryPublishResult)
     case failed(TeamLibraryPublishError)
+
+    // Closing the browser's confirmation is a no, not a failure.
+    static func ended(by error: TeamLibraryPublishError) -> Self {
+        error == .canceled ? .declined : .failed(error)
+    }
 }
 
 // What the welcome window and the Favorites sidebar say once a publish to the team library ends.
@@ -62,6 +67,12 @@ internal enum TeamLibraryPublishing {
                 title: String(localized: "Couldn't Publish to the Team Library"),
                 text: String(localized: "Only the team's owner, admins and editors publish to its library."),
                 isError: true
+            )
+        case .canceled:
+            return Message(
+                title: String(localized: "Not Published Yet"),
+                text: String(localized: "TablePro creates this team's keys first, and you didn't confirm it's you."),
+                isError: false
             )
         case .failed(let failure):
             return Message(
@@ -122,7 +133,7 @@ internal enum TeamLibraryPublishing {
         case .approvalNeeded:
             return String(localized: "Approve this Mac from another of your devices first.")
         case .rotationDue:
-            return String(localized: "Changes go up once an owner or admin finishes the key change.")
+            return String(localized: "Changes go up once the key change is finished. A computer that holds the key finishes it the next time it syncs.")
         case .sealingUndone:
             return String(localized: "The server says this team is no longer encrypted. TablePro sends nothing.")
         case .serverTooOld:

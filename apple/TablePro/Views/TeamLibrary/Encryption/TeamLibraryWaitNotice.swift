@@ -53,8 +53,15 @@ internal struct TeamLibraryWaitPresentation: Equatable {
         case .noTeamKey:
             severity = .info
             title = Self.format(String(localized: "“%@” has no team keys yet"), wait)
-            detail = String(localized: "Ask the owner of this team to create its keys.")
+            detail = wait.role == .owner
+                ? String(localized: "Create them so your teammates can open its connections and queries.")
+                : String(localized: "Ask the owner of this team to create its keys.")
             action = team
+        case .noAccountKeys:
+            severity = .warning
+            title = Self.format(String(localized: "Set up encryption to open “%@”"), wait)
+            detail = String(localized: "Create your recovery key first. Then an owner or admin confirms you.")
+            action = .openEncryption
         case .signInNeeded:
             severity = .warning
             title = Self.format(String(localized: "Sign in to open “%@”"), wait)
@@ -66,11 +73,9 @@ internal struct TeamLibraryWaitPresentation: Equatable {
             detail = String(localized: "Approve it from another of your devices, or with your recovery key.")
             action = .openEncryption
         case .rotationDue:
-            severity = .warning
+            severity = .info
             title = Self.format(String(localized: "Changes to “%@” are waiting"), wait)
-            detail = wait.managesKeys
-                ? String(localized: "They go up once you rotate the team key.")
-                : String(localized: "They go up once an owner or admin finishes the key change.")
+            detail = String(localized: "They go up once the key change is finished. A computer that holds the key finishes it the next time it syncs.")
             action = team
         case .restartHeld:
             severity = .warning

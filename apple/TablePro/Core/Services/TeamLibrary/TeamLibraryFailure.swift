@@ -70,7 +70,7 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
             self = .notConfirmed
         case "sync.device_not_approved":
             self = .approvalNeeded
-        case "sync.team_library.rotation_due":
+        case "sync.team_library.rotation_due", "rotation_due":
             self = .rotationDue
         case "sync.team_library.sealing_undone":
             self = .sealingUndone
@@ -131,10 +131,10 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
     // The edits stay on this Mac and go up by themselves once someone settles the team's keys or its server.
     var waitsOnTeam: Bool {
         switch self {
-        case .noTeamKey, .notConfirmed, .approvalNeeded, .rotationDue, .sealingUndone, .serverTooOld:
+        case .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue, .sealingUndone, .serverTooOld:
             true
         case .offline, .rateLimited, .server, .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired,
-             .refused, .deletePending, .stateUnreadable, .encryptionOff, .keysNotCreated, .unavailable:
+             .refused, .deletePending, .stateUnreadable, .encryptionOff, .unavailable:
             false
         }
     }

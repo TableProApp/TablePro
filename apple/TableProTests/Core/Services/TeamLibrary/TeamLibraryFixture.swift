@@ -292,6 +292,8 @@ final class TeamLibraryFixture {
     let directory: URL
     let legacy: TeamLibraryLegacyImport
     private(set) var discarded: [[String]] = []
+    private(set) var stepUps: [StepUpChallenge] = []
+    var stepUpFailure: AccountError?
     private(set) var library: TeamLibrary!
 
     init(engine: FakeTeamLibraryEngine = FakeTeamLibraryEngine(), signedIn: Bool = true) async throws {
@@ -325,9 +327,16 @@ final class TeamLibraryFixture {
     }
 
     private func makeLibrary() -> TeamLibrary {
-        TeamLibrary(source: source, account: account.services, legacy: legacy) { [weak self] in
-            self?.discarded.append($0)
-        }
+        TeamLibrary(
+            source: source,
+            account: account.services,
+            legacy: legacy,
+            reportDiscarded: { [weak self] in self?.discarded.append($0) },
+            stepUp: StepUpRetry { [weak self] challenge in
+                self?.stepUps.append(challenge)
+                if let failure = self?.stepUpFailure { throw failure }
+            }
+        )
     }
 
     // Started; signed in, until it shows the engine's teams this account writes.

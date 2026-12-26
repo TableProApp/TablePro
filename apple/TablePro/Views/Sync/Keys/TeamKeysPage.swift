@@ -76,7 +76,7 @@ internal struct TeamKeysPage: View {
                 TeamOwnWordsSheet(model: model)
             }
         }
-        .modifier(TeamEncryptionPresentations(model: encryption))
+        .modifier(TeamEncryptionPresentations(model: encryption, openSeats: manage.map { url in { openPortal(url) } }))
         .errorAlert($model.failure) { $0.presentation }
         .messageAlert(isPresented: $model.asksRotation) { [model] in
             .command(
@@ -252,7 +252,7 @@ private struct TeamKeyStatusSection: View {
         case .rotationDue:
             actionRow(
                 NoticeLabel(encrypted
-                    ? String(localized: "A team key rotation is due. Changes to this team's library wait until the key is rotated.")
+                    ? String(localized: "A team key change is due. Changes to this team's library go up once a computer that holds the key finishes it.")
                     : String(localized: "A team key rotation is due. New passwords for this team wait until the key is rotated.")),
                 title: String(localized: "Rotate Team Key…")
             ) { model.asksRotation = true }

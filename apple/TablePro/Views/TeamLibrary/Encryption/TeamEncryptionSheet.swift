@@ -9,6 +9,7 @@ import SwiftUI
 // owner decides about. Closing it stops nothing.
 internal struct TeamEncryptionSheet: View {
     @ObservedObject var model: TeamEncryptionModel
+    var openSeats: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @State private var asksToDiscard = false
@@ -74,15 +75,15 @@ internal struct TeamEncryptionSheet: View {
         switch model.screen {
         case .checking:
             AccountKeysLoadingRow(label: String(localized: "Checking the team"))
-        case .checkFailed(let message):
-            NoticeLabel(message, severity: .error)
+        case .checkFailed(let failure):
+            NoticeLabel(failure.message, severity: .error)
                 .accessibilityIdentifier("team-encryption-check-failed")
         case .review(let check):
             TeamEncryptionReview(model: model, check: check) { fix in
                 switch fix {
                 case .discard: asksToDiscard = true
                 case .resolveConflicts: showsConflicts = true
-                case .createKeys, .rotateKey, .upload: Task { await model.apply(fix) }
+                case .createKeys, .upload: Task { await model.apply(fix) }
                 }
             }
         case .progress(let progress):
@@ -115,7 +116,11 @@ internal struct TeamEncryptionSheet: View {
     @ViewBuilder
     private var auxiliary: some View {
         switch model.screen {
-        case .checkFailed:
+        case .checkFailed(let failure):
+            if failure.needsSeat, let openSeats {
+                Button(String(localized: "Manage on the Web…"), action: openSeats)
+                    .accessibilityIdentifier("team-encryption-seats")
+            }
             checkAgain(String(localized: "Try Again"))
         case .review(let check) where !check.blockers.isEmpty || !check.people.isEmpty:
             checkAgain(String(localized: "Check Again"))
@@ -274,6 +279,11 @@ private struct TeamEncryptionReview: View {
     private func personRow(_ person: TeamEncryptionCheck.Person) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: model.name(of: person))
+            if let email = person.email, email != model.name(of: person) {
+                Text(verbatim: email)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
             ForEach(Array(person.reasons.enumerated()), id: \.offset) { _, reason in
                 Text(verbatim: TeamEncryptionText.reason(reason))
                     .font(.subheadline)

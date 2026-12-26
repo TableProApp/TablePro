@@ -111,20 +111,24 @@ internal struct TeamEncryptionProgressView: View {
                 } else {
                     Text(verbatim: TeamEncryptionText.phase(progress.phase))
                 }
-                ProgressView(value: Double(min(progress.done, progress.total)), total: Double(max(progress.total, 1)))
-                    .accessibilityLabel(Text("Encrypting this library"))
-                    .accessibilityValue(Text(verbatim: TeamEncryptionText.progress(progress)))
-                    .accessibilityIdentifier("team-encryption-progress")
-                Text(verbatim: TeamEncryptionText.progress(progress))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .accessibilityHidden(true)
+                if progress.total > 0 {
+                    ProgressView(value: Double(min(progress.done, progress.total)), total: Double(progress.total))
+                        .accessibilityLabel(Text("Encrypting this library"))
+                        .accessibilityValue(Text(verbatim: TeamEncryptionText.progress(progress)))
+                        .accessibilityIdentifier("team-encryption-progress")
+                    Text(verbatim: TeamEncryptionText.progress(progress))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .accessibilityHidden(true)
+                } else if progress.phase == .converting {
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                        .accessibilityLabel(Text("Encrypting this library"))
+                }
             }
         } else {
-            Text("This Mac isn't encrypting this library right now. Resume to go on here.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            AccountKeysLoadingRow(label: String(localized: "Reading how far it is"))
         }
     }
 }
@@ -173,11 +177,13 @@ private struct TeamSendAgainSection: View {
 // The team page's sheet and questions, apart from the page's own.
 internal struct TeamEncryptionPresentations: ViewModifier {
     @ObservedObject var model: TeamEncryptionModel
+    // The web portal's page for this team's seats.
+    let openSeats: (() -> Void)?
 
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: $model.presentsSheet) {
-                TeamEncryptionSheet(model: model)
+                TeamEncryptionSheet(model: model, openSeats: openSeats)
             }
             // The sheet shows its own failures while it is open.
             .errorAlert(Binding(

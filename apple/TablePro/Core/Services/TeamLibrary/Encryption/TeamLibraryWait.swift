@@ -11,6 +11,7 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
     enum Reason: Equatable, Sendable {
         case notConfirmed
         case noTeamKey
+        case noAccountKeys
         case signInNeeded
         case approvalNeeded
         case rotationDue
@@ -27,18 +28,15 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
 
     var id: String { teamID }
 
-    var managesKeys: Bool {
-        role == .owner || role == .admin
-    }
-
-    // `problem` is the last pass's code, which says the same before the core has read the team's state this run.
+    // `problem` is the last pass's code, which says the same until the core has read the team's state this run.
     static func reason(status: TeamEncryptionStatus, role: TeamRoleTag?, problem: String?) -> Reason? {
-        let found = reason(of: status, role: role) ?? problem.flatMap(reason(of:))
-        // The owner's first publish creates the keys, so nothing waits on anyone.
-        return found == .noTeamKey && role == .owner ? nil : found
+        if let found = reason(of: status, role: role) { return found }
+        guard status.state == nil || status.access == nil else { return nil }
+        return problem.flatMap(reason(of:))
     }
 
-    // What hides the items comes before what only holds edits.
+    // What hides the items comes before what only holds edits, but for the owner of an undone team: only they can turn
+    // encryption on again, and the check names whatever else is missing.
     private static func reason(of status: TeamEncryptionStatus, role: TeamRoleTag?) -> Reason? {
         switch status.state {
         case nil, .unavailable:
@@ -49,11 +47,13 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
         case .sealing, .sealed, .undone, .serverTooOld:
             break
         }
+        if status.state == .undone, role == .owner { return .undone }
         switch status.access {
         case .signInNeeded: return .signInNeeded
+        case .noAccountKeys: return .noAccountKeys
         case .approvalNeeded: return .approvalNeeded
         case .waitingForConfirmation: return .notConfirmed
-        case .ready, .noTeamKey, .rotationDue, .restartHeld: break
+        case .ready, .noTeamKey, .rotationDue, .restartHeld, nil: break
         }
         if status.state == .undone { return .undone }
         if status.state == .serverTooOld { return .serverTooOld }
@@ -61,7 +61,7 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
         case .noTeamKey: return .noTeamKey
         case .rotationDue: return .rotationDue
         case .restartHeld: return .restartHeld
-        case .ready, .signInNeeded, .approvalNeeded, .waitingForConfirmation: return nil
+        case .ready, .signInNeeded, .noAccountKeys, .approvalNeeded, .waitingForConfirmation, nil: return nil
         }
     }
 

@@ -45,6 +45,8 @@ internal enum TeamPasswordsLeftOut: Equatable, Sendable {
 
 internal enum TeamLibraryPublishError: Error, Equatable {
     case notWritable
+    // The person closed the confirmation that creating the team's keys asked for.
+    case canceled
     case failed(TeamLibraryFailure)
 }
 
@@ -89,6 +91,7 @@ internal final class TeamLibrary: ObservableObject {
     private let legacy: TeamLibraryLegacyImport
     private let reportDiscarded: @MainActor ([String]) -> Void
     private let forgetSecrets: @MainActor () -> Void
+    private let stepUp: StepUpRetry
     private var teamNames: [String: String] = [:]
     private var lastStatuses: [TeamScopeStatusInfo] = []
     private var observers: Set<AnyCancellable> = []
@@ -113,13 +116,15 @@ internal final class TeamLibrary: ObservableObject {
         forgetSecrets: @escaping @MainActor () -> Void = {
             ConnectionStorage.shared.removeSharedRowSecrets()
             ConnectionEditorSheetController.closeTeamCopyEditors()
-        }
+        },
+        stepUp: StepUpRetry = .live
     ) {
         self.source = source
         self.account = account
         self.legacy = legacy
         self.reportDiscarded = reportDiscarded
         self.forgetSecrets = forgetSecrets
+        self.stepUp = stepUp
         conflicts = TeamLibraryConflictsModel(engine: { try await source.engine() })
     }
 
@@ -192,7 +197,9 @@ internal final class TeamLibrary: ObservableObject {
             let statuses = (try? await engine.teamScopeStatus(expectedOwner: owner)) ?? lastStatuses
             let unsent = (try? await engine.unsentTeamEdits(expectedOwner: owner)) ?? self.unsent
             guard started == generation, session == shownSession else { return }
-            let encryption = teams.map { ($0.teamId, engine.encryptionStatus(of: $0)) }.filter { $0.1 != .unknown }
+            let encryption = teams
+                .map { ($0.teamId, Self.encryption(engine.encryptionStatus(of: $0), problem: Self.problem(of: $0.teamId, in: statuses))) }
+                .filter { $0.1 != .unknown }
             commit(
                 teams: teams,
                 statuses: statuses,
@@ -356,38 +363,46 @@ internal final class TeamLibrary: ObservableObject {
                 status = currentStatus
             }
         }
-        let answer: Result<TeamPublishInfo, TeamLibraryFailure>
+        let answer: Result<TeamPublishInfo, TeamLibraryPublishError>
         do {
             let engine = try await source.engine()
             guard session == shownSession else { throw TeamLibraryFailure.signedOut }
             if team.createsKeys {
-                try await Self.createKeys(for: team, through: engine)
+                try await createKeys(for: team, through: engine)
                 guard session == shownSession else { throw TeamLibraryFailure.signedOut }
             }
             answer = .success(try await call(engine, owner))
         } catch {
-            answer = .failure(TeamLibraryFailure(error))
+            answer = .failure(error as? TeamLibraryPublishError ?? .failed(TeamLibraryFailure(error)))
         }
         await refresh()
         switch answer {
         case .success(let publish):
-            return try Self.result(of: publish)
-        case .failure(.writeForbidden):
+            let result = try Self.result(of: publish)
+            // The core answers the owner as anyone else, and only the owner can create the keys.
+            let ownsMissingKeys = result == .queued(.noTeamKey) && writableTeams.contains { $0.id == team.id && $0.createsKeys }
+            return ownsMissingKeys ? .queued(.keysNotCreated) : result
+        case .failure(.failed(.writeForbidden)):
             throw .notWritable
-        case .failure(let failure):
-            Self.logger.error("Publishing to the team library failed: \(failure.logName, privacy: .public)")
-            throw .failed(failure)
+        case .failure(let error):
+            if case .failed(let failure) = error {
+                Self.logger.error("Publishing to the team library failed: \(failure.logName, privacy: .public)")
+            }
+            throw error
         }
     }
 
     // The first publish to an encrypted team (core ADR 0152, New teams). Keys another of the owner's computers made at
     // the same time do as well.
-    private static func createKeys(for team: TeamLibraryTeam, through engine: any TeamLibraryEngine) async throws {
+    private func createKeys(for team: TeamLibraryTeam, through engine: any TeamLibraryEngine) async throws {
         do {
-            try await engine.createTeamKeys(team: team.id)
+            try await stepUp.run { try await engine.createTeamKeys(team: team.id) }
         } catch {
             if case .Failed(let info)? = error as? CoreError, case .rejected(let code)? = info.sync, code == "create_only" { return }
-            logger.error("Creating the team keys for a first publish failed: \(error.publicLogShape, privacy: .public)")
+            if let stepUp = StepUpRetry.failure(error) {
+                throw stepUp == .canceled ? TeamLibraryPublishError.canceled : .failed(.keysNotCreated)
+            }
+            Self.logger.error("Creating the team keys for a first publish failed: \(error.publicLogShape, privacy: .public)")
             let failure = TeamLibraryFailure(error)
             throw failure == .refused ? TeamLibraryFailure.keysNotCreated : failure
         }
@@ -653,13 +668,25 @@ internal final class TeamLibrary: ObservableObject {
         Self.status(of: lastStatuses, besides: Set(waits.map(\.teamID)))
     }
 
+    nonisolated private static func problem(of teamID: String, in statuses: [TeamScopeStatusInfo]) -> String? {
+        statuses.lazy.filter { $0.teamId == teamID }.compactMap(\.problem).first
+    }
+
+    // An undone team stays one on its page while its state isn't read, so its owner can always turn encryption on again.
+    nonisolated private static func encryption(_ status: TeamEncryptionStatus, problem: String?) -> TeamEncryptionStatus {
+        guard status.state == nil, problem.map(TeamLibraryFailure.init(code:)) == .sealingUndone else { return status }
+        var undone = status
+        undone.state = .undone
+        return undone
+    }
+
     nonisolated static func waits(
         teams: [TeamLibraryTeamInfo],
         statuses: [TeamScopeStatusInfo],
         encryption: [String: TeamEncryptionStatus]
     ) -> [TeamLibraryWait] {
         teams.compactMap { team -> TeamLibraryWait? in
-            let problem = statuses.lazy.filter { $0.teamId == team.teamId }.compactMap(\.problem).first
+            let problem = Self.problem(of: team.teamId, in: statuses)
             let status = encryption[team.teamId] ?? .unknown
             guard let reason = TeamLibraryWait.reason(status: status, role: team.role, problem: problem) else { return nil }
             return TeamLibraryWait(

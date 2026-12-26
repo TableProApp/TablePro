@@ -17,11 +17,14 @@ nonisolated protocol TeamEncryptionEngine: Sendable {
     func turnOnEncryption(owner: TeamLibraryOwnerArg, team: String, acknowledging accounts: [String]) async throws -> TeamEncryptionProgress
     func resumeEncrypting(owner: TeamLibraryOwnerArg, team: String) async throws -> TeamEncryptionProgress
     func pauseEncrypting(owner: TeamLibraryOwnerArg, team: String) async throws
+    // Never waits on the network. Nil before the first sync of a run, and once encrypted after a relaunch.
     func encryptionProgress(owner: TeamLibraryOwnerArg, team: String) async throws -> TeamEncryptionProgress?
     func answer(owner: TeamLibraryOwnerArg, team: String, _ answers: [TeamItemAnswer]) async throws -> TeamEncryptionProgress
+    // Reads the server.
     func itemsToSendAgain(owner: TeamLibraryOwnerArg, team: String) async throws -> [TeamEncryptionItem]
     func sendAgain(owner: TeamLibraryOwnerArg, team: String, items: [TeamEncryptionItem]) async throws -> TeamPublishInfo
     func restartLoss(owner: TeamLibraryOwnerArg, team: String) async throws -> TeamRestartLoss
-    func removeUnreadableItems(owner: TeamLibraryOwnerArg, team: String) async throws
+    // How many went.
+    func removeUnreadableItems(owner: TeamLibraryOwnerArg, team: String) async throws -> Int
     func createTeamKeys(team: String) async throws
 }
