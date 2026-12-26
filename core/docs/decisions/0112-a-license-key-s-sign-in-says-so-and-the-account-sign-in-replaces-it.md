@@ -1,6 +1,6 @@
 # 0112: A license key's sign-in says so, and the account sign-in replaces it
 
-- **Status**: Accepted; amends 0016, 0047 and 0051
+- **Status**: Accepted; amends 0016, 0047 and 0051; the Team Library records a license key's sign-in gets amended by 0152
 - **Date**: 2026-12-01
 
 ## Context
