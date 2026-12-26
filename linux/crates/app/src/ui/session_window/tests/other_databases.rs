@@ -556,7 +556,7 @@ fn a_database_on_its_way_to_a_drop_does_not_open_again() {
         test.window
             .toast_titles()
             .iter()
-            .any(|title| title == "“analytics” is being dropped, so it cannot open.")
+            .any(|title| title == "“analytics” is being dropped, so it cannot open")
     };
     assert!(!refused());
 

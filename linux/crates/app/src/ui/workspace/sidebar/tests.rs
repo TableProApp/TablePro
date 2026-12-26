@@ -30,7 +30,9 @@ use super::tree_row::TreeRow;
 use super::*;
 use crate::services::library_outline::{LibraryItem, LibraryMove, LibraryOutline, LibrarySection};
 use crate::services::saved_connection_list::SavedConnectionList;
-use crate::test_support::{MemorySettings, NestedLibrary, descendants, drain_main_context, test_runtime, wait_until};
+use crate::test_support::{
+    MemorySettings, NestedLibrary, after_next_frame, descendants, drain_main_context, test_runtime, wait_until,
+};
 use crate::ui::library_drag::LibraryDragItem;
 use crate::ui::session_window::tests::{TestWindow, WAIT};
 use crate::ui::workspace::WorkspaceTab;
@@ -3237,9 +3239,11 @@ fn the_keyboard_stays_on_a_database_as_it_opens_and_closes() {
     focus_row(&shown, "analytics");
 
     shown.join(&analytics, &one_database(&["events"]));
+    after_next_frame(&shown.window);
     wait_until(WAIT, || keyboard_is_on(&shown, "analytics")).expect("the keyboard on the database that opened");
 
     shown.tree.remove_session(&analytics);
+    after_next_frame(&shown.window);
     wait_until(WAIT, || keyboard_is_on(&shown, "analytics")).expect("the keyboard on the database that closed");
 }
 
@@ -3263,7 +3267,7 @@ fn the_keyboard_stays_on_a_database_the_search_found_as_it_opens_and_closes() {
     focus_row(&shown, "sales_us");
 
     shown.join(&sales, &one_database(&["events"]));
-    drain_main_context();
+    after_next_frame(&shown.window);
     assert_eq!(shown.rows(), ["sales_eu", "sales_us"]);
     assert!(
         keyboard_is_on(&shown, "sales_us"),
@@ -3271,7 +3275,7 @@ fn the_keyboard_stays_on_a_database_the_search_found_as_it_opens_and_closes() {
     );
 
     shown.tree.remove_session(&sales);
-    drain_main_context();
+    after_next_frame(&shown.window);
     assert!(
         keyboard_is_on(&shown, "sales_us"),
         "the keyboard left the database that closed"
