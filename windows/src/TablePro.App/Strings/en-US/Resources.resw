@@ -11480,6 +11480,9 @@ New fingerprint: {2}</value>
     <value>{0:N0} people lose this library until they're ready.</value>
     <comment>{0} is the count.</comment>
   </data>
+  <data name="TeamTurnOnPeopleEmail" xml:space="preserve">
+    <value>Each person listed gets an email when encryption starts, if your server sends email.</value>
+  </data>
   <data name="TeamTurnOnSoleHolder" xml:space="preserve">
     <value>You're the only one who holds this team's key. Confirm a second admin too, since the library is lost if you lose your keys.</value>
   </data>
@@ -11502,7 +11505,7 @@ New fingerprint: {2}</value>
     <value>This team has no keys yet. Create them here.</value>
   </data>
   <data name="TeamBlocker_NotHolder" xml:space="preserve">
-    <value>You don't hold this team's key. Another owner or admin needs to confirm you.</value>
+    <value>You don't hold this team's key. An admin needs to confirm you.</value>
   </data>
   <data name="TeamBlocker_RotationDue" xml:space="preserve">
     <value>The team key needs to be rotated under Settings &gt; Sync &gt; Team keys.</value>

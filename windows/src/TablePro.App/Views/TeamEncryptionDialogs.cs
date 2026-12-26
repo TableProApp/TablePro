@@ -188,6 +188,7 @@ internal static class TeamEncryptionDialogs
             InfoBarSeverity.Warning,
             Strings.Plural("TeamTurnOnPeople", people.Count, people.Count),
             "TeamTurnOnPeopleWarning"));
+        body.Children.Add(KeyDialogs.Paragraph(Strings.Get("TeamTurnOnPeopleEmail")));
         var list = new StackPanel { Spacing = 12 };
         AutomationProperties.SetAutomationId(list, "TeamTurnOnPeople");
         foreach (var person in people)
