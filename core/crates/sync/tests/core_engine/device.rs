@@ -25,8 +25,8 @@ use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{Row, RowKey, ScopeRow, StateFiles, StateIdentity, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
 use tablepro_sync::api::transport::{
-    ChangeOutcome, ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RejectedCode,
-    RowKeyDevice, ServiceTransport, Transport, TransportError,
+    ChangeOutcome, ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage,
+    PushAnswer, PushBatch, RejectedCode, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
@@ -67,6 +67,8 @@ pub enum Call {
     RevokeKeyDevice,
     RemoveDeviceRow,
     RowsWithKeyDevices,
+    Library(TeamId),
+    SealLibrary(TeamId),
 }
 
 impl Wire {
@@ -206,6 +208,34 @@ impl ServiceTransport for Wire {
         self.sent(Call::RowsWithKeyDevices);
         self.client.rows_with_key_devices().await
     }
+
+    async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {
+        self.sent(Call::Library(team));
+        self.client.library(team, proof).await
+    }
+
+    // Cut off, or its answer lost, as a push is.
+    async fn seal_library(
+        &self,
+        team: TeamId,
+        marker: serde_json::Value,
+        acknowledged: Vec<AccountId>,
+        proof: DpopKey,
+    ) -> Result<LibrarySeal, TransportError> {
+        self.sent(Call::SealLibrary(team));
+        if self.cut.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the link went down".to_owned(),
+            });
+        }
+        let said = self.client.seal_library(team, marker, acknowledged, proof).await?;
+        if self.unanswered.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the answer was lost".to_owned(),
+            });
+        }
+        Ok(said)
+    }
 }
 
 // The device's secret store, which keeps each connection's password.
@@ -308,7 +338,7 @@ pub struct Device {
     // waits at.
     pub policy_allows: Arc<AtomicBool>,
     pub policy_gate: Arc<tablepro_account::PolicyGate>,
-    account: AccountId,
+    pub account: AccountId,
     mode: ServiceMode,
     device_store: Arc<FakeDeviceStore>,
     library: Option<PersonalLibrary>,
@@ -506,6 +536,12 @@ impl Device {
                 .unwrap();
         }
         device
+    }
+
+    // The device store lost everything it held, as a wiped keychain, and the app started again over the rest.
+    pub async fn without_its_keys(mut self) -> Self {
+        self.device_store = Arc::new(FakeDeviceStore::new());
+        self.restarted().await
     }
 
     pub async fn pass(&self) -> PassReport {

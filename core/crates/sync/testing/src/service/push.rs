@@ -845,7 +845,8 @@ const fn owner_of(team: TeamId) -> ScopeOwner {
 
 fn seals_item(owner: ScopeOwner, change: &Change) -> bool {
     sealed::is_team_data(owner, &change.kind)
-        && matches!(&change.op, ChangeOp::Write { patch, .. } if sealed::is_sealed_body(patch))
+        && matches!(&change.op, ChangeOp::Write { patch, .. } | ChangeOp::Convert { fields: patch }
+            if sealed::is_sealed_body(patch))
 }
 
 // The account has a wrap of the team key at `version`.

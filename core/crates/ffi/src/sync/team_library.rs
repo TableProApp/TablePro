@@ -712,6 +712,7 @@ mod tests {
     use tablepro_records::envelope::SecretKind;
     use tablepro_storage::TeamLibraryItem;
     use tablepro_sync::adapters::library::team_connection;
+    use tablepro_sync::api::team_encryption::{TeamAccess, TeamEncryption};
     use tablepro_sync_host::team_library::published;
 
     use super::*;

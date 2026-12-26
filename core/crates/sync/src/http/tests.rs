@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::api::ids::{ChangeTag, EpochId, IdempotencyKey, KindName};
-use crate::api::scopes::Role;
+use crate::api::scopes::{LibraryState, Role};
 use crate::api::transport::{AppliedStamp, Change, ChangeOp, ChangeOutcome, DeletedReason, RejectedCode};
 
 const TOKEN: &str = "access-1";
@@ -299,6 +299,7 @@ async fn a_push_names_its_epoch_key_and_bases_and_reads_each_outcome_in_order() 
     assert_eq!(body["changes"][0].get("base_tag"), None);
     assert_eq!(body["changes"][1]["base_tag"], "t1");
     assert_eq!(body["changes"][1]["patch"]["name"], "db");
+    assert_eq!(body["changes"][1].get("convert"), None);
     assert_eq!(body["changes"][2]["op"], "delete");
     assert_eq!(body["changes"][2].get("patch"), None);
     assert_eq!(
@@ -323,6 +324,91 @@ async fn a_push_names_its_epoch_key_and_bases_and_reads_each_outcome_in_order() 
             code: RejectedCode::TooLarge
         }
     );
+}
+
+// 0152, Turning it on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_team_s_encryption_reads_starts_and_converts_as_the_server_words_it() {
+    let team = TeamId(Uuid::from_u128(7));
+    let path = format!("/v2/sync/scopes/{}/library", ScopeName::Team(team).wire());
+    let (api, log) = server(move |index, _| match index {
+        0 => ok(format!(
+            r#"{{"state":"off","unsealed":2,"blockers":["rotation_due","later"],"people":[{{"account":"{ACCOUNT_TYPEID}",
+                "reasons":["old_app"],"devices":[{{"device":"{DEVICE}","name":"Mac","platform":"macos","app_version":"0.88.0",
+                "last_seen_at":"1970-01-01T00:00:02Z"}}]}}]}}"#
+        )),
+        1 => ok(r#"{"state":"sealing","sealed_from":1234}"#.to_owned()),
+        2 => ok(r#"{"state":"sealing","sealed_from":1234,"unsealed":2,"blockers":[],"people":[]}"#.to_owned()),
+        3 => ok(r#"{"state":"sealed"}"#.to_owned()),
+        4 => (
+            409,
+            String::new(),
+            r#"{"type":"about:blank","title":"Not ready","status":409,"code":"library_not_ready"}"#.to_owned(),
+        ),
+        5 => ok(r#"{"state":"sealing","sealed_from":-1}"#.to_owned()),
+        _ => ok(
+            r#"{"outcomes":[{"kind":"library_query","record_id":"A","status":"applied","change_tag":"t"}]}"#.to_owned(),
+        ),
+    });
+    let (transport, _) = transport(&api).await;
+    let marker = serde_json::json!({"suite": "tp1", "kv": 3, "nonce": "n", "ct": "c"});
+
+    let off = transport.library(team, key()).await.unwrap();
+    let person = off.people[0].account;
+    let started = transport.seal_library(team, marker.clone(), vec![person], key()).await;
+    let sealing = transport.library(team, key()).await.unwrap();
+    let sealed = transport.seal_library(team, marker.clone(), Vec::new(), key()).await;
+    let refused = transport.seal_library(team, marker.clone(), Vec::new(), key()).await;
+    let below = transport.library(team, key()).await;
+    let convert = Change {
+        kind: KindName::parse("library_query").unwrap(),
+        record_id: "A".to_owned(),
+        base: Some(ChangeTag::Service("t0".to_owned())),
+        op: ChangeOp::Convert { fields: marker.clone() },
+    };
+    transport
+        .push(PushBatch {
+            scope: ScopeName::Team(team),
+            epoch: Some(epoch().0),
+            idempotency_key: None,
+            changes: vec![convert],
+            proof: Proof::Dpop(key()),
+        })
+        .await
+        .unwrap();
+
+    let seal = |state, sealed_from| crate::api::transport::LibrarySeal { state, sealed_from };
+    assert_eq!((off.seal, off.unsealed), (seal(LibraryState::Off, None), 2));
+    assert_eq!(off.blockers, ["rotation_due", "later"]);
+    assert_eq!(off.people[0].reasons, ["old_app"]);
+    assert_eq!(off.people[0].devices[0].app_version.as_deref(), Some("0.88.0"));
+    assert_eq!(off.people[0].devices[0].last_seen_ms, Some(2_000));
+    assert_eq!(started, Ok(seal(LibraryState::Sealing, Some(1234))));
+    assert_eq!(sealing.seal, seal(LibraryState::Sealing, Some(1234)));
+    assert_eq!(sealed, Ok(seal(LibraryState::Sealed, None)));
+    assert!(
+        matches!(&refused, Err(TransportError::Server { status: 409, code, .. }) if code == "library_not_ready"),
+        "{refused:?}"
+    );
+    assert!(below.is_err(), "{below:?}");
+
+    let log = log.lock().unwrap();
+    assert_eq!((log[0].method.as_str(), &log[0].target), ("GET", &path));
+    assert_eq!(
+        (log[1].method.as_str(), &log[1].target),
+        ("POST", &format!("{path}/seal"))
+    );
+    for sent in log.iter() {
+        assert!(sent.header("dpop").is_some());
+        assert_eq!(sent.header("tablepro-sealed-library"), Some("1"));
+    }
+    let start: Value = serde_json::from_str(&log[1].body).unwrap();
+    assert_eq!(start["marker"], marker);
+    assert_eq!(start["acknowledged"], serde_json::json!([ACCOUNT_TYPEID]));
+    let push: Value = serde_json::from_str(&log[6].body).unwrap();
+    assert_eq!(push["changes"][0]["convert"], true);
+    assert_eq!(push["changes"][0]["op"], "patch");
+    assert_eq!(push["changes"][0]["patch"], marker);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

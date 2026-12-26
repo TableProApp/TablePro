@@ -238,7 +238,7 @@ On 2026-12-26 the maintainer accepted risk 5 widened to a sealed team's items, w
 16. **A push racing a device removal.** A team or history push that read its device as approved just before the device's removal committed can still land, since the push holds its own scope and the removal holds the account and the personal scope. A member removal takes the team row a team push holds, so it has no such race (0072).
 17. **A secret that never syncs,** an AI key or a password while password sync is off, follows a pulled host or endpoint change from the person's own devices, as on 0.88 (0114).
 18. **Plaintext from before a team was sealed** stays in backups: about 5 weeks in point-in-time backups, 31 days in nightly dumps, 366 days in monthly ones. `manual/` dumps and the old site's archive keep it until they are deleted after the release. Members' computers keep readable copies (0152).
-19. **A device that never took or sent anything sealed of a team,** or lost its state file, can be fooled into taking plaintext items and sending plaintext: the server says the team is not sealed, lists no `sealed_library`, or puts a plaintext item into a new team so that it looks like an old one. The app shows "Not encrypted" there (0152).
+19. **A device that never took or sent anything sealed of a team,** or lost its state file, can be fooled into taking plaintext items and sending plaintext: the server says the team is not sealed, lists no `sealed_library`, or puts a plaintext item into a new team so that it looks like an old one. While the server says `sealing` or `sealed`, such a device takes no plaintext it did not hold already. The app shows "Not encrypted" there (0152).
 
 ## Out of scope
 

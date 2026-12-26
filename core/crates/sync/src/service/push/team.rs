@@ -360,11 +360,13 @@ impl ServiceSync {
         let ScopeName::Team(team) = info.scope else {
             return Ok(None);
         };
-        let sealed = info
-            .library
-            .as_ref()
-            .is_some_and(|library| library.state == LibraryState::Sealed);
-        if !sealed || !writes(info.role) {
+        let due = match info.library.as_ref().map(|library| library.state) {
+            Some(LibraryState::Sealed) => true,
+            // The start call left the marker, which only a restart puts under a key nobody holds.
+            Some(LibraryState::Sealing) => resend.is_some(),
+            _ => false,
+        };
+        if !due || !writes(info.role) {
             return Ok(None);
         }
         let key = marker_key(team);

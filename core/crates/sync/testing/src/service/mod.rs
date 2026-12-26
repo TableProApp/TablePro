@@ -370,6 +370,28 @@ impl FakeServer {
         }
     }
 
+    // A dishonest server that names every row it holds now as still to convert, once.
+    pub fn seal_from_now(&self, team: TeamId) {
+        let mut state = self.lock();
+        let from = state.scopes.get(&ScopeOwner::Team(team)).map_or(0, ScopeData::horizon);
+        if let Some(data) = state.teams.get_mut(&team) {
+            data.sealed_from = Some(from);
+        }
+    }
+
+    // Other content under the tag and revision the row had, which an honest server never serves.
+    pub fn rewrite(&self, owner: ScopeOwner, kind: &str, record_id: &str, fields: Value) {
+        let mut state = self.lock();
+        let slot = (kind.to_owned(), record_id.to_owned());
+        if let Some(record) = state
+            .scopes
+            .get_mut(&owner)
+            .and_then(|data| data.records.get_mut(&slot))
+        {
+            record.fields = Some(fields);
+        }
+    }
+
     pub fn set_at_risk(&self, team: TeamId, people: Vec<LibraryPerson>) {
         if let Some(data) = self.lock().teams.get_mut(&team) {
             data.at_risk = people;

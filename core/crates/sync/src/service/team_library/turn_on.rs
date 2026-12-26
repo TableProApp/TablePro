@@ -9,7 +9,7 @@ use tablepro_keys::padding::padded_len;
 use tablepro_records::record_id::LIBRARY_STATE_ID;
 use tablepro_records::{Kind, limits};
 
-use super::super::library_seal::{CAPABILITY, marker_fields, marker_key};
+use super::super::library_seal::{marker_fields, marker_key};
 use super::super::push::{next_rv, sent_floor};
 use super::super::sealed::{self, SentPlain};
 use super::super::{ServiceSync, Session, begin};

@@ -24,15 +24,15 @@ use uuid::Uuid;
 use super::device::{Call, Device};
 use super::harness::new_account;
 
-const FIRST: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A1;
-const SECOND: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A2;
-const QUERY: &str = "library_query";
+pub(super) const FIRST: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A1;
+pub(super) const SECOND: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A2;
+pub(super) const QUERY: &str = "library_query";
 
-fn id(query: u128) -> String {
+pub(super) fn id(query: u128) -> String {
     Uuid::from_u128(query).hyphenated().to_string()
 }
 
-fn query(query: u128, name: &str, sql: &str) -> TeamQuery {
+pub(super) fn query(query: u128, name: &str, sql: &str) -> TeamQuery {
     TeamQuery {
         id: Uuid::from_u128(query),
         name: name.to_owned(),
@@ -45,31 +45,31 @@ fn query(query: u128, name: &str, sql: &str) -> TeamQuery {
 }
 
 // Exactly a sealed body, which says nothing of an item but its size.
-fn is_sealed(fields: &Value) -> bool {
+pub(super) fn is_sealed(fields: &Value) -> bool {
     tablepro_keys::body::parse_sealed(fields.to_string().as_bytes()).is_ok()
 }
 
-fn v(version: u32) -> Version {
+pub(super) fn v(version: u32) -> Version {
     Version::new(version).unwrap()
 }
 
-struct World {
-    server: Arc<FakeServer>,
-    team: TeamId,
-    owner: Device,
-    editor: Device,
-    viewer: Device,
-    _dir: tempfile::TempDir,
+pub(super) struct World {
+    pub(super) server: Arc<FakeServer>,
+    pub(super) team: TeamId,
+    pub(super) owner: Device,
+    pub(super) editor: Device,
+    pub(super) viewer: Device,
+    pub(super) dir: tempfile::TempDir,
 }
 
-async fn joined(server: &Arc<FakeServer>, account: AccountId, row: &str, dir: &std::path::Path) -> Device {
+pub(super) async fn joined(server: &Arc<FakeServer>, account: AccountId, row: &str, dir: &std::path::Path) -> Device {
     let device = Device::with_team_library(server, account, row, dir).await;
     device.genesis().await;
     device.pass().await;
     device
 }
 
-async fn publish(device: &Device, team: TeamId, queries: Vec<TeamQuery>) -> TeamPublish {
+pub(super) async fn publish(device: &Device, team: TeamId, queries: Vec<TeamQuery>) -> TeamPublish {
     device
         .sync
         .publish_team_saved_queries(team, Vec::new(), queries)
@@ -78,7 +78,7 @@ async fn publish(device: &Device, team: TeamId, queries: Vec<TeamQuery>) -> Team
 }
 
 // An owner with the team's key, and an editor and a viewer it confirmed, on a server that lists no `sealed_library` yet.
-async fn unsealed_world() -> World {
+pub(super) async fn unsealed_world() -> World {
     let server = FakeServer::new();
     let (owner_id, editor_id, viewer_id) = (new_account(), new_account(), new_account());
     let team = TeamId(tablepro_keys::encoding::random_uuid().unwrap());
@@ -106,12 +106,12 @@ async fn unsealed_world() -> World {
         owner,
         editor,
         viewer,
-        _dir: dir,
+        dir,
     }
 }
 
 // The same team created encrypted, with nothing in it.
-async fn sealed_world() -> World {
+pub(super) async fn sealed_world() -> World {
     let world = unsealed_world().await;
     world.server.set_sealed_library(true);
     world.server.set_library(world.team, Some(LibraryState::Sealed));
@@ -119,7 +119,7 @@ async fn sealed_world() -> World {
 }
 
 // An encrypted team whose first query every device holds.
-async fn shared_world() -> World {
+pub(super) async fn shared_world() -> World {
     let world = sealed_world().await;
     let published = publish(&world.owner, world.team, vec![query(FIRST, "Users", "select 1")]).await;
     assert_eq!((published.edits, published.unsent, published.problem), (1, 0, None));
@@ -130,23 +130,31 @@ async fn shared_world() -> World {
 }
 
 impl World {
-    fn scope(&self) -> ScopeOwner {
+    pub(super) fn scope(&self) -> ScopeOwner {
         ScopeOwner::Team(self.team)
     }
 
-    fn row(&self, kind: &str, record: &str) -> StoredRecord {
+    pub(super) fn row(&self, kind: &str, record: &str) -> StoredRecord {
         self.server.stored(self.scope(), kind, record).unwrap()
     }
 
-    fn body(&self, record: u128) -> Value {
+    pub(super) fn body(&self, record: u128) -> Value {
         self.row(QUERY, &id(record)).fields.unwrap()
     }
 
-    fn marker(&self) -> Option<StoredRecord> {
+    pub(super) fn marker(&self) -> Option<StoredRecord> {
         self.server.stored(self.scope(), "library_state", "state")
     }
 
-    async fn seal(&self, by: &Device, kind: Kind, record: &str, kv: u32, rv: u32, body: RecordBody) -> Value {
+    pub(super) async fn seal(
+        &self,
+        by: &Device,
+        kind: Kind,
+        record: &str,
+        kv: u32,
+        rv: u32,
+        body: RecordBody,
+    ) -> Value {
         let mut sealed = by
             .keys
             .seal_team_records(
@@ -165,13 +173,13 @@ impl World {
         sealed.remove(0).fields
     }
 
-    async fn sealed_query(&self, by: &Device, record: u128, kv: u32, rv: u32, sql: &str) -> Value {
+    pub(super) async fn sealed_query(&self, by: &Device, record: u128, kv: u32, rv: u32, sql: &str) -> Value {
         let fields = json!({"name": "Users", "query": sql});
         self.seal(by, Kind::LibraryQuery, &id(record), kv, rv, RecordBody::Fields(fields))
             .await
     }
 
-    async fn open(&self, record: u128) -> (Version, Version, RecordBody) {
+    pub(super) async fn open(&self, record: u128) -> (Version, Version, RecordBody) {
         let mut opened = self
             .owner
             .keys
@@ -189,7 +197,7 @@ impl World {
         (opened.kv, opened.rv, opened.body)
     }
 
-    fn plant(&self, record: u128, body: Value) {
+    pub(super) fn plant(&self, record: u128, body: Value) {
         self.server.plant(self.scope(), Kind::LibraryQuery, &id(record), body);
     }
 
@@ -211,7 +219,7 @@ impl World {
     }
 
     // No row of the library says anything in the clear.
-    fn assert_sealed(&self) {
+    pub(super) fn assert_sealed(&self) {
         for record in self.server.records(self.scope()) {
             if record.kind.as_str().starts_with("library_") {
                 assert!(is_sealed(&record.fields.unwrap()), "{}", record.kind.as_str());
@@ -220,7 +228,7 @@ impl World {
     }
 }
 
-fn fields(device: &Device, team: TeamId, query: u128) -> Option<Value> {
+pub(super) fn fields(device: &Device, team: TeamId, query: u128) -> Option<Value> {
     device
         .store
         .as_ref()
@@ -233,11 +241,11 @@ fn fields(device: &Device, team: TeamId, query: u128) -> Option<Value> {
         .map(|item| item.fields)
 }
 
-fn sql(device: &Device, team: TeamId, query: u128) -> Option<String> {
+pub(super) fn sql(device: &Device, team: TeamId, query: u128) -> Option<String> {
     fields(device, team, query).map(|fields| fields["query"].as_str().unwrap().to_owned())
 }
 
-async fn held(device: &Device, team: TeamId) -> Vec<HeldRow> {
+pub(super) async fn held(device: &Device, team: TeamId) -> Vec<HeldRow> {
     device
         .state
         .begin()
@@ -259,7 +267,7 @@ async fn refusals(device: &Device, team: TeamId) -> Vec<Row> {
     device.state.begin().await.unwrap().scan(&range).await.unwrap()
 }
 
-async fn holds(device: &Device, team: TeamId, query: u128) -> Option<HeldReason> {
+pub(super) async fn holds(device: &Device, team: TeamId, query: u128) -> Option<HeldReason> {
     held(device, team)
         .await
         .into_iter()
@@ -267,7 +275,7 @@ async fn holds(device: &Device, team: TeamId, query: u128) -> Option<HeldReason>
         .map(|row| row.reason)
 }
 
-async fn floor(device: &Device, key: RecordKey) -> Option<FloorCopy> {
+pub(super) async fn floor(device: &Device, key: RecordKey) -> Option<FloorCopy> {
     match device
         .state
         .begin()
@@ -282,15 +290,15 @@ async fn floor(device: &Device, key: RecordKey) -> Option<FloorCopy> {
     }
 }
 
-fn query_key(team: TeamId, query: u128) -> RecordKey {
+pub(super) fn query_key(team: TeamId, query: u128) -> RecordKey {
     RecordKey::new(ScopeName::Team(team), Kind::LibraryQuery, id(query))
 }
 
-fn marker_key(team: TeamId) -> RecordKey {
+pub(super) fn marker_key(team: TeamId) -> RecordKey {
     RecordKey::new(ScopeName::Team(team), Kind::LibraryState, "state")
 }
 
-async fn problem(device: &Device, team: TeamId) -> Option<String> {
+pub(super) async fn problem(device: &Device, team: TeamId) -> Option<String> {
     device
         .sync
         .team_scope_status()
@@ -301,7 +309,7 @@ async fn problem(device: &Device, team: TeamId) -> Option<String> {
         .and_then(|status| status.problem)
 }
 
-async fn unsent(device: &Device) -> usize {
+pub(super) async fn unsent(device: &Device) -> usize {
     device.sync.unsent_team_edits().await.unwrap().len()
 }
 
@@ -967,7 +975,7 @@ async fn a_current_app_never_starts_a_library_unencrypted_and_leaves_an_old_one_
 }
 
 #[tokio::test]
-async fn only_the_owner_s_first_publish_makes_the_keys_of_a_team_created_encrypted() {
+async fn the_first_edits_of_a_team_created_encrypted_wait_for_the_owner_to_make_its_keys() {
     let server = FakeServer::new();
     server.set_sealed_library(true);
     let (owner_id, editor_id) = (new_account(), new_account());
@@ -983,7 +991,13 @@ async fn only_the_owner_s_first_publish_makes_the_keys_of_a_team_created_encrypt
     assert_eq!(early.problem.as_deref(), Some("sync.team_library.no_team_key"));
 
     let first = publish(&owner, team, vec![query(SECOND, "Orders", "select 2")]).await;
-    assert_eq!((first.unsent, first.problem), (0, None));
+    assert_eq!(first.unsent, 1);
+    assert_eq!(first.problem.as_deref(), Some("sync.team_library.no_team_key"));
+    assert!(server.stored(ScopeOwner::Team(team), QUERY, &id(SECOND)).is_none());
+
+    owner.keys.create_team_keys(team).await.unwrap();
+    owner.pass().await;
+    assert_eq!(unsent(&owner).await, 0);
     editor.pass().await;
     assert_eq!(
         problem(&editor, team).await.as_deref(),
@@ -1062,9 +1076,9 @@ async fn an_app_with_no_team_library_keeps_the_pin_and_no_item() {
     assert_eq!(world.row(QUERY, &id(FIRST)), before);
 }
 
-const CONNECTION: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00C1;
+pub(super) const CONNECTION: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00C1;
 
-fn connection(name: &str, port: u16, secrets: TeamSecrets) -> TeamConnection {
+pub(super) fn connection(name: &str, port: u16, secrets: TeamSecrets) -> TeamConnection {
     TeamConnection {
         id: Uuid::from_u128(CONNECTION),
         settings: json!({"name": name, "type": "PostgreSQL", "host": "db.internal", "port": port,
@@ -1073,7 +1087,7 @@ fn connection(name: &str, port: u16, secrets: TeamSecrets) -> TeamConnection {
     }
 }
 
-async fn publish_connection(device: &Device, team: TeamId, connection: TeamConnection) -> TeamPublish {
+pub(super) async fn publish_connection(device: &Device, team: TeamId, connection: TeamConnection) -> TeamPublish {
     device
         .sync
         .publish_team_connections(team, vec![connection])
@@ -1081,7 +1095,7 @@ async fn publish_connection(device: &Device, team: TeamId, connection: TeamConne
         .unwrap()
 }
 
-async fn approve_all(device: &Device) {
+pub(super) async fn approve_all(device: &Device) {
     for approval in device.sync.approvals().await.unwrap() {
         device
             .sync
@@ -1091,7 +1105,7 @@ async fn approve_all(device: &Device) {
     }
 }
 
-fn password() -> TeamSecrets {
+pub(super) fn password() -> TeamSecrets {
     TeamSecrets::Set(vec![TeamSecret {
         kind: SecretKind::Password,
         value: SecretString::from("s3cret".to_owned()),
@@ -1240,6 +1254,49 @@ async fn a_crash_after_the_store_took_opened_items_leaves_the_device_pinned() {
 
         assert_nothing_in_the_clear(&world, QUERY, FIRST);
     }
+}
+
+// The pin is there before the store has the item, whoever kept the marker back.
+#[tokio::test]
+async fn a_crash_after_the_store_took_a_sealed_item_with_no_marker_leaves_the_device_pinned() {
+    let world = unsealed_world().await;
+    world.server.set_sealed_library(true);
+    world.server.set_library(world.team, Some(LibraryState::Sealing));
+    let body = world.sealed_query(&world.owner, FIRST, 1, 1, "select 1").await;
+    world.plant(FIRST, body);
+
+    cut_once_stored(&world.editor, world.team, "select 1").await;
+    let range = RowRange::Scope(Table::SealedFloors, ScopeName::Team(world.team));
+    let pins = world.editor.state.begin().await.unwrap().scan(&range).await.unwrap();
+    assert!(!pins.is_empty());
+
+    forget_sealing(&world);
+    world.editor.pass().await;
+    world.editor.pass().await;
+    assert_nothing_in_the_clear(&world, QUERY, FIRST);
+}
+
+// A deletion of theirs met by a teammate's edit, and the team is encrypted before anyone confirms them.
+#[tokio::test]
+async fn the_unsent_list_names_no_teammate_s_item_to_a_member_not_confirmed() {
+    let world = unsealed_world().await;
+    let account = new_account();
+    world.server.set_role(world.team, account, Some(Role::Editor));
+    let late = joined(&world.server, account, "dev_late", world.dir.path()).await;
+    publish(&late, world.team, vec![query(FIRST, "Users", "select 1")]).await;
+    late.wire.cut_next_push();
+    publish(&late, world.team, Vec::new()).await;
+    world.plant(FIRST, json!({"name": "Teammate name", "query": "select 'theirs'"}));
+    late.pass().await;
+    let shown = late.sync.unsent_team_edits().await.unwrap();
+    assert_eq!(shown[0].name.as_deref(), Some("Teammate name"));
+
+    world.start().await;
+    late.pass().await;
+
+    let edits = late.sync.unsent_team_edits().await.unwrap();
+    assert_eq!(edits.len(), 1, "the person still learns that an edit waits");
+    assert_eq!(edits[0].name, None);
 }
 
 #[tokio::test]
