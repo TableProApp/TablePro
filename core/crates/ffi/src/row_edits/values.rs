@@ -62,12 +62,24 @@ pub(super) fn copies_exactly(
         .all(|(index, _)| edited(index) || copied_value(read, columns, rows, row, index).is_some())
 }
 
-// The value a copy of `row` writes in column `index`, or None where none names the stored value exactly. A key matches
-// only what `stored_value` reads, but a copy also takes the text of a float or JSON value read typed, as typing it
-// would, where the column is of that type; server text a key could not match, a value of another type than its
-// column's (a document store's sampled schema), a value the server rounded, and one the driver could not decode, copy as
-// nothing.
+// The value a copy of `row` writes in column `index`, or None where none names the stored value exactly: what
+// `shown_value` reads, but for a value the server rounded.
 pub(super) fn copied_value(
+    read: &[ResultColumn],
+    columns: &[ColumnInfo],
+    rows: &ResultSet,
+    row: u64,
+    index: usize,
+) -> Option<Value> {
+    let rounded = read.get(index)?.column_type.read_form == ReadForm::Rounded;
+    shown_value(read, columns, rows, row, index).filter(|value| value.is_null() || !rounded)
+}
+
+// The value a cell shows, as its column's own type. A key matches only what `stored_value` reads, but this also takes
+// the text of a float or JSON value read typed, as typing it would, where the column is of that type; server text a key
+// could not match, a value of another type than its column's (a document store's sampled schema), and one the driver
+// could not decode, name nothing.
+fn shown_value(
     read: &[ResultColumn],
     columns: &[ColumnInfo],
     rows: &ResultSet,
@@ -80,7 +92,7 @@ pub(super) fn copied_value(
         return value_for_column(&value, read_type, &column.column_type);
     }
     let kind = rows.cell_kind(row, index)??;
-    if kind == ValueKind::Undecodable || read_type.read_form == ReadForm::Rounded {
+    if kind == ValueKind::Undecodable {
         return None;
     }
     // A document store's JSON column has no declared type, and its text is extended JSON, where a document holding
@@ -122,8 +134,9 @@ fn same_double(parsed: &Value, read: &Value) -> bool {
 }
 
 // The original of an edit to a cell `stored` has no typed read for. A float or JSON value is not NULL, so a NULL set
-// over it is an edit: its exact copy where one names it, so typing it back drops the edit, the double it was read as
-// for a float, and otherwise a value equal to no edit, as its text may spell another type's (a document's `{}`).
+// over it is an edit: the value it shows where one names it, rounded or not, so typing it back drops the edit, the
+// double it was read as for a float, and otherwise a value equal to no edit, as its text may spell another type's (a
+// document's `{}`).
 pub(super) fn unread_original(
     read: &[ResultColumn],
     columns: &[ColumnInfo],
@@ -131,7 +144,7 @@ pub(super) fn unread_original(
     row: u64,
     index: usize,
 ) -> Value {
-    if let Some(value) = copied_value(read, columns, rows, row, index) {
+    if let Some(value) = shown_value(read, columns, rows, row, index) {
         return value;
     }
     match rows.cell_kind(row, index).flatten() {
@@ -297,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn a_float_the_server_rounded_is_not_copied() {
+    fn a_float_the_server_rounded_is_not_copied_and_typing_it_back_is_no_edit() {
         let columns = [catalog("ratio", ColumnKind::Float(FloatWidth::F32))];
         let read: Arc<[ResultColumn]> = vec![ResultColumn::new(
             "ratio",
@@ -314,6 +327,13 @@ mod tests {
         assert!(!copies_exactly(&read, &columns, &rows, 0, |_| false));
         assert!(copies_exactly(&read, &columns, &rows, 0, |index| index == 0));
         assert!(copies_exactly(&read, &columns, &rows, 1, |_| false));
+
+        let typed_back = parse_edit_text("16777200", &columns[0], EditContext::UpdateRow, None).unwrap();
+        assert_eq!(typed_back, CellInput::Value(Value::Float32(16_777_200.0)));
+        assert_eq!(
+            unread_original(&read, &columns, &rows, 0, 0),
+            Value::Float32(16_777_200.0)
+        );
     }
 
     #[test]

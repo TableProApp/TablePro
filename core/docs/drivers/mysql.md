@@ -139,7 +139,7 @@ Whether a write can be undone depends on the table's storage engine, not on the 
 
 ## Values
 
-- **A FLOAT read as text is rounded.** The server writes it with six significant digits over the text protocol, which the editor runs on, and in full over the binary one, which the grid reads through. The editor's `FLOAT` columns are `ReadForm::Rounded`, so a query result that holds one is not duplicated and a `FLOAT` key leaves its row read-only.
+- **A FLOAT read as text is rounded.** The server writes it with six significant digits over the text protocol, which typed statements run on, and in full over the binary one, which the grid and table exports read through. The editor's `FLOAT` columns are `ReadForm::Rounded`, so a query result that holds one is not duplicated and a `FLOAT` key leaves its row read-only. A copy or an export of a typed query keeps the server's rounded text.
 - **A DOUBLE literal has an exponent outside 1e-5 to 1e16.** Without one the server reads a DECIMAL, which holds 65 digits: it would clamp 1e82 to 1e65 and store 4.2e-85 as 0.
 - **A JSON column compares with `CAST(? AS JSON)` on MySQL**, where a document never equals a string. MariaDB keeps JSON as text and has no such cast.
 
