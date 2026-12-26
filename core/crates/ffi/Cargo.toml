@@ -29,6 +29,8 @@ engines = [
 ]
 # On its own for the Apple build, which runs Oracle on the core (docs/decisions/0010-macos-on-the-core.md).
 oracle = ["dep:tablepro-driver-oracle"]
+# Debugging a routine, for macOS alone: it opens a listener. Without it the same API says no routine can be debugged.
+debugger = ["oracle", "tablepro-driver-oracle/debugger"]
 # The terminal, on libghostty-vt built with Zig (core ADR 0132). Without it the same API answers terminal.unavailable.
 terminal = ["dep:tablepro-terminal"]
 

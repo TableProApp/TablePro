@@ -29,8 +29,11 @@ impl Transport for AppTunnel {
         &self.service
     }
 
+    // Whatever kind of tunnel it is, the server sees another computer, so no address of this one is guessed for it.
     fn kind(&self) -> TransportKind {
-        self.local.kind()
+        TransportKind::SshForward {
+            destination: self.service.to_string(),
+        }
     }
 
     fn route(&self) -> TransportRoute {

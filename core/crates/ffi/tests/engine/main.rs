@@ -8,6 +8,8 @@
 
 mod catalog;
 mod connect;
+#[cfg(feature = "debugger")]
+mod debugger;
 mod principals;
 mod run;
 mod sql;
