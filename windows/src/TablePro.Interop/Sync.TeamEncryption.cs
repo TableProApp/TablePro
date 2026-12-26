@@ -119,6 +119,18 @@ public enum TeamUndecidedReason
 
     // The server refused it once encrypted, so only removing it settles it.
     Refused,
+
+    // A connection, or a change to one, the owner hasn't approved on this computer yet. Keeping it doesn't approve it here.
+    WaitingForApproval,
+
+    // The same, once the owner chose not to apply it on this computer.
+    NotApplied,
+
+    // The server's copy signs in elsewhere than the one on this computer.
+    NewDestination,
+
+    // Its id differs from another item's only in case, so only removing it settles it.
+    SameId,
 }
 
 // Where a connection goes and what it runs. Port is text, since the server's copy may hold anything.
@@ -137,6 +149,7 @@ public sealed record TeamMemberShown(string Path, string? Value);
 
 // An item the owner answers for, with all its copy on the server sets. Kind is null for one this version doesn't know,
 // which KindName then names. Digest names the exact copy shown, and Code is the server's own word for why a Refused one was.
+// DestinationChanged holds under any reason, and is false for a connection this computer doesn't have.
 public sealed record TeamUndecidedItem(
     TeamItemKind? Kind,
     string KindName,
@@ -147,7 +160,8 @@ public sealed record TeamUndecidedItem(
     string? Query,
     IReadOnlyList<TeamMemberShown> Others,
     TeamUndecidedReason Reason,
-    string? Code = null);
+    string? Code = null,
+    bool DestinationChanged = false);
 
 public sealed record TeamItemDecision(string KindName, string Id, string Digest, bool Keep);
 

@@ -395,20 +395,71 @@ public sealed class TeamEncryptionTests
         Assert.False(decisions.Overtaken(decisions.Shown[1]));
     }
 
-    [Fact]
-    public void AnItemTheServerRefusedCanOnlyBeRemoved()
+    [Theory]
+    [InlineData(TeamUndecidedReason.Refused)]
+    [InlineData(TeamUndecidedReason.SameId)]
+    public void AnItemThatCannotStayCanOnlyBeRemoved(TeamUndecidedReason reason)
     {
         var decisions = new TeamItemDecisions();
         decisions.Follow([Item("Q-1")]);
         decisions.Choose(decisions.Shown[0], keep: true);
 
-        Assert.True(decisions.Follow([Item("Q-1", reason: TeamUndecidedReason.Refused)]));
+        Assert.True(decisions.Follow([Item("Q-1", reason: reason)]));
         Assert.False(decisions.CanApply);
         decisions.Choose(decisions.Shown[0], keep: true);
         Assert.False(decisions.CanApply);
 
         decisions.Choose(decisions.Shown[0], keep: false);
         Assert.Equal([new TeamItemDecision("library_query", "Q-1", "d1", false)], decisions.Decisions);
+    }
+
+    [Theory]
+    [InlineData(TeamUndecidedReason.WaitingForApproval)]
+    [InlineData(TeamUndecidedReason.NotApplied)]
+    [InlineData(TeamUndecidedReason.NewDestination)]
+    public void AnItemTheOwnerNeverAcceptedCanStillBeKept(TeamUndecidedReason reason)
+    {
+        var decisions = new TeamItemDecisions();
+        decisions.Follow([Item("C-1", reason: reason)]);
+        Assert.Null(decisions.ChoiceOf(decisions.Shown[0]));
+
+        decisions.Choose(decisions.Shown[0], keep: true);
+
+        Assert.True(Assert.Single(decisions.Decisions).Keep);
+    }
+
+    [Theory]
+    [InlineData(TeamUndecidedReason.Changed, false)]
+    [InlineData(TeamUndecidedReason.WaitingForApproval, true)]
+    [InlineData(TeamUndecidedReason.NewDestination, true)]
+    [InlineData(TeamUndecidedReason.SameId, true)]
+    public void AnItemThatChangedMeanwhileStillSaysWhyItIsAsked(TeamUndecidedReason reason, bool shows)
+    {
+        var decisions = new TeamItemDecisions();
+        decisions.Follow([Item("C-1", reason: reason)]);
+        Assert.True(decisions.ShowsReason(decisions.Shown[0]));
+
+        decisions.Follow([Item("C-1", "d2", reason)]);
+
+        Assert.True(decisions.Overtaken(decisions.Shown[0]));
+        Assert.Equal(shows, decisions.ShowsReason(decisions.Shown[0]));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AKeepGivenBeforeTheDestinationWarningIsDropped(bool keep, bool stays)
+    {
+        var decisions = new TeamItemDecisions();
+        decisions.Follow([Item("C-1")]);
+        decisions.Choose(decisions.Shown[0], keep);
+
+        Assert.True(decisions.Follow([Item("C-1") with { DestinationChanged = true }]));
+
+        Assert.Equal(stays, decisions.CanApply);
+        decisions.Choose(decisions.Shown[0], keep: true);
+        Assert.False(decisions.Follow([Item("C-1") with { DestinationChanged = true }]));
+        Assert.True(decisions.ChoiceOf(decisions.Shown[0]));
     }
 
     [Fact]

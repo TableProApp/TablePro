@@ -33,13 +33,13 @@ public sealed class TeamItemDecisions
     public bool Follow(IReadOnlyList<TeamUndecidedItem> items)
     {
         ArgumentNullException.ThrowIfNull(items);
-        var before = _items.ToDictionary(Key, item => item.Digest);
+        var before = _items.ToDictionary(Key);
         var shown = Shown;
         _items = items;
         Shown = [.. items.Take(PageSize)];
         foreach (var item in items)
         {
-            if (before.TryGetValue(Key(item), out var digest) && digest != item.Digest)
+            if (before.TryGetValue(Key(item), out var old) && old.Digest != item.Digest)
             {
                 _overtaken.Add(Key(item));
             }
@@ -48,7 +48,10 @@ public sealed class TeamItemDecisions
         var now = Shown.ToDictionary(Key);
         foreach (var (key, choice) in _choices.ToList())
         {
-            if (!now.TryGetValue(key, out var item) || item.Digest != choice.Digest || (choice.Keep && !CanKeep(item)))
+            // This computer's own copy can change too, and a Keep given before the warning showed doesn't answer it.
+            var warnsNow = now.TryGetValue(key, out var item) && item.DestinationChanged
+                && !(before.TryGetValue(key, out var old) && old.DestinationChanged);
+            if (item is null || item.Digest != choice.Digest || (choice.Keep && (warnsNow || !CanKeep(item))))
             {
                 _choices.Remove(key);
             }
@@ -57,11 +60,10 @@ public sealed class TeamItemDecisions
         return !shown.Select(Seen).SequenceEqual(Shown.Select(Seen));
     }
 
-    // One the server refused once encrypted can only be removed.
     public static bool CanKeep(TeamUndecidedItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        return item.Reason != TeamUndecidedReason.Refused;
+        return item.Reason is not (TeamUndecidedReason.Refused or TeamUndecidedReason.SameId);
     }
 
     public bool? ChoiceOf(TeamUndecidedItem item)
@@ -86,8 +88,15 @@ public sealed class TeamItemDecisions
         return _overtaken.Contains(Key(item));
     }
 
-    private static ((string Kind, string Id) Key, string Digest, TeamUndecidedReason Reason) Seen(TeamUndecidedItem item) =>
-        (Key(item), item.Digest, item.Reason);
+    // Overtaken already says that it changed. Every other reason still stands beside it.
+    public bool ShowsReason(TeamUndecidedItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item.Reason != TeamUndecidedReason.Changed || !Overtaken(item);
+    }
+
+    private static ((string Kind, string Id) Key, string Digest, TeamUndecidedReason Reason, bool Moved) Seen(
+        TeamUndecidedItem item) => (Key(item), item.Digest, item.Reason, item.DestinationChanged);
 
     // Ids that differ only in case are two items here.
     private static (string Kind, string Id) Key(TeamUndecidedItem item) => (item.KindName, item.Id);

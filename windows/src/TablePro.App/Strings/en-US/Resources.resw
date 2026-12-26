@@ -11581,7 +11581,7 @@ New fingerprint: {2}</value>
     <value>Query.</value>
   </data>
   <data name="TeamItemKindUnknown" xml:space="preserve">
-    <value>A kind this version doesn't know ({0}).</value>
+    <value>This version of TablePro can't show this kind of item ({0}).</value>
     <comment>{0} is the kind's name on the server.</comment>
   </data>
   <data name="TeamItemKindName_Connection" xml:space="preserve">
@@ -11597,7 +11597,7 @@ New fingerprint: {2}</value>
     <value>Keep or remove these items?</value>
   </data>
   <data name="TeamDecisionMessage" xml:space="preserve">
-    <value>This computer didn't get these items the way the server has them now. Keep only what you recognize: keeping an item encrypts it for the whole team, and removing it deletes it for everyone.</value>
+    <value>This computer doesn't have these items the way the server does, or you haven't approved them. Keep only what you recognize: keeping an item encrypts it for the whole team, and removing it deletes it for everyone.</value>
   </data>
   <data name="TeamDecisionUnnamed" xml:space="preserve">
     <value>Unnamed item</value>
@@ -11617,11 +11617,27 @@ New fingerprint: {2}</value>
   <data name="TeamDecisionReason_Refused" xml:space="preserve">
     <value>The server refused it once it was encrypted, so it can only be removed.</value>
   </data>
+  <data name="TeamDecisionReason_WaitingForApproval" xml:space="preserve">
+    <value>The server's version still waits for your approval on this computer, and keeping it doesn't approve it.</value>
+  </data>
+  <data name="TeamDecisionReason_NotApplied" xml:space="preserve">
+    <value>You chose not to apply the server's version on this computer, and keeping it doesn't apply it.</value>
+  </data>
+  <data name="TeamDecisionReason_NewDestination" xml:space="preserve">
+    <value>Keeping it encrypts the new values for the team, but doesn't approve them on this computer.</value>
+  </data>
+  <data name="TeamDecisionReason_SameId" xml:space="preserve">
+    <value>Its ID ({0}) differs from another item's only in uppercase and lowercase letters, so it can only be removed.</value>
+    <comment>{0} is the item's ID.</comment>
+  </data>
   <data name="TeamDecisionRefused_too_large" xml:space="preserve">
     <value>It's too large.</value>
   </data>
   <data name="TeamDecisionRefused_secret_key" xml:space="preserve">
     <value>It holds a password, which isn't allowed there.</value>
+  </data>
+  <data name="TeamDecisionDestinationChanged" xml:space="preserve">
+    <value>The server's version signs in somewhere else than the one on this computer. The new values are listed here.</value>
   </data>
   <data name="TeamDecisionOvertaken" xml:space="preserve">
     <value>It changed while you were deciding. Look at it again.</value>
@@ -11630,7 +11646,7 @@ New fingerprint: {2}</value>
     <value>Keep</value>
   </data>
   <data name="TeamDecisionRemove" xml:space="preserve">
-    <value>Remove</value>
+    <value>Remove for the whole team</value>
   </data>
   <data name="TeamDecisionKeepName" xml:space="preserve">
     <value>Keep {0}</value>
