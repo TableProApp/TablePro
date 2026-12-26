@@ -109,7 +109,7 @@ public sealed class ForeignImportTests : IDisposable
         Assert.False(review.ConnectionsMissing);
         Assert.Contains(new ForeignRowNote.UnsupportedEngine("MySQL LDAP"), review.Connections[1].Notes);
         var saved = Assert.Single((await _core.Library.GetSnapshotAsync()).Connections);
-        Assert.Equal(("Orders", "db.example.com", "mysql"), (saved.Name, saved.Host, saved.DriverId));
+        Assert.Equal(("Orders", "db.example.com", "mysql"), (saved.Name, saved.Host, saved.EngineId));
     }
 
     [Fact]
