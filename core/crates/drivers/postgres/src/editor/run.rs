@@ -275,12 +275,13 @@ impl<'a> Run<'a> {
         };
         let declaring = self.queue(&declare(text)).await?;
         let client = &self.core.client;
+        let product = self.core.product;
         let mut flight = std::pin::pin!(async move {
             let trace = async move {
                 match traced {
                     Some(statement) => Some(futures_util::join!(
                         client.batch_execute(result_origin::SAVEPOINT),
-                        result_origin::lookup(client, statement),
+                        result_origin::lookup(client, product, statement),
                         client.batch_execute(result_origin::RELEASE_SAVEPOINT),
                     )),
                     None => None,
