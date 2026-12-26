@@ -202,6 +202,7 @@ crates/app/src/ui/a11y/invalid.rs
 crates/app/src/ui/a11y/key_shortcuts.rs
 crates/app/src/ui/a11y/mod.rs
 crates/app/src/ui/a11y/tests.rs
+crates/app/src/ui/a11y/tree_expander.rs
 crates/app/src/ui/ai_policy.rs
 crates/app/src/ui/assistant/assistant_access.rs
 crates/app/src/ui/assistant/assistant_pane.rs
@@ -407,6 +408,9 @@ crates/app/src/ui/editor/find_state.rs
 crates/app/src/ui/editor/imp.rs
 crates/app/src/ui/editor/inline_suggestion.rs
 crates/app/src/ui/editor/mod.rs
+crates/app/src/ui/editor/query_plan/mod.rs
+crates/app/src/ui/editor/query_plan/plan_row.rs
+crates/app/src/ui/editor/query_plan/plan_view.rs
 crates/app/src/ui/editor/result_editing.rs
 crates/app/src/ui/editor/result_item.rs
 crates/app/src/ui/editor/result_widgets.rs
@@ -899,6 +903,7 @@ data/resources/ui/preferences-general-page.ui
 data/resources/ui/preferences-grid-page.ui
 data/resources/ui/preferences-history-group.ui
 data/resources/ui/preferences-mcp-group.ui
+data/resources/ui/query-plan-view.ui
 data/resources/ui/results-pane.ui
 data/resources/ui/row-detail-pane.ui
 data/resources/ui/saved-queries-dialog.ui

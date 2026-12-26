@@ -30,6 +30,7 @@ impl SqlEditor {
             entry("save-as", SqlEditor::save_as),
             entry("run", SqlEditor::run),
             entry("run-statement", SqlEditor::run_at_cursor),
+            entry("explain", SqlEditor::explain),
             entry("cancel", SqlEditor::close_popup_or_stop),
             entry("format", SqlEditor::format),
             entry("share-query", SqlEditor::share_query),
@@ -82,7 +83,7 @@ impl SqlEditor {
             }
         });
         actions.add_action(&database);
-        sync_run_actions(&actions, false, None);
+        sync_run_actions(&actions, false, self);
         sync_caret_actions(&actions, &self.imp().source_view);
         // Commands have no comments, and no layout to format them into.
         let sql = self.grammar().is_sql();
@@ -95,7 +96,7 @@ impl SqlEditor {
             .source_view
             .connect_carets_changed(move |view| sync_caret_actions(&carets, view));
         self.connect_run_state_changed(move |editor, running| {
-            sync_run_actions(&actions, running, editor.open_transaction());
+            sync_run_actions(&actions, running, editor);
         });
 
         let imp = self.imp();
@@ -251,9 +252,11 @@ fn close_view_popups(view: &impl IsA<gtk4::Widget>) -> bool {
 /// Cancel is off while nothing runs, so Escape goes on to the view and
 /// its completion popup. The session takes one run at a time, so a
 /// commit or rollback waits for the run in flight.
-fn sync_run_actions(actions: &gio::SimpleActionGroup, running: bool, open: Option<OpenTransaction>) {
+fn sync_run_actions(actions: &gio::SimpleActionGroup, running: bool, editor: &SqlEditor) {
+    let open = editor.open_transaction();
     // A tab moves between runs, and never away from its transaction.
     set_enabled(actions, super::tab_scope::MOVE_ACTION, !running && open.is_none());
+    set_enabled(actions, "explain", !running && editor.explain_variant().is_some());
     set_enabled(actions, "cancel", running);
     set_enabled(actions, "roll-back", !running && open.is_some());
     set_enabled(actions, "commit", !running && open == Some(OpenTransaction::Open));

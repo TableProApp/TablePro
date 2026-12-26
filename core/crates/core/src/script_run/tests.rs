@@ -58,6 +58,7 @@ fn run_spec(run_row_limit: u64, row_limit: RowLimit, byte_limit: ByteLimit) -> S
         row_limit,
         run_row_limit,
         byte_limit,
+        explain: None,
     }
 }
 

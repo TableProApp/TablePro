@@ -115,6 +115,7 @@ async fn run_as_script(editor: &Arc<dyn EditorSession>, sql: &str, refused: &[us
         row_limit: RowLimit::EDITOR_DEFAULT,
         run_row_limit: RUN_ROW_LIMIT,
         byte_limit: ByteLimit::EDITOR_DEFAULT,
+        explain: None,
     };
     let kept = Arc::new(Kept::default());
     let store: Arc<dyn ScriptResultStore> = kept.clone();

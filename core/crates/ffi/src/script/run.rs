@@ -151,6 +151,7 @@ fn build_run(batches: Vec<ScriptBatch>, policy: BatchErrorPolicyTag, settings: &
             .byte_limit
             .and_then(ByteLimit::new)
             .unwrap_or(ByteLimit::EDITOR_DEFAULT),
+        explain: None,
     }
 }
 
