@@ -157,7 +157,7 @@ pub use connection_warning::ConnectionWarning;
 pub use copy_in::{CopyInPiece, CopyInRows, CopyInSummary};
 pub use credentials::Credentials;
 pub use driver::DatabaseDriver;
-pub use editor_session::{EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState};
+pub use editor_session::{EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState, SessionHeldState};
 pub use editor_session_status::EditorSessionStatus;
 pub use engine_category::EngineCategory;
 pub use engine_stop::{CallResource, EngineStop, StopDelivery, StopScope};

@@ -12,6 +12,7 @@ mod login;
 mod metadata;
 mod query_plan;
 mod round_trip;
+mod session_state;
 mod sessions;
 mod support;
 mod tls;

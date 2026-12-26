@@ -3,11 +3,19 @@ use tablepro_core::{DriverError, ResultEvent, ServerNotice};
 
 use crate::errors::{ends_connection, map_error};
 use crate::session::{Events, Session};
+use crate::session_state::{CURRENT_SCHEMA, current_schema};
 use crate::statement_role::CompiledUnit;
 
 const ENABLE_SQL: &str = "BEGIN sys.DBMS_OUTPUT.ENABLE(NULL); END;";
 
 const TRANSACTION: &str = "sys.DBMS_TRANSACTION.LOCAL_TRANSACTION_ID";
+
+// What the server says of the session after a run. None for what the login may not ask.
+#[derive(Debug, Default)]
+pub(crate) struct Settled {
+    pub(crate) in_transaction: Option<bool>,
+    pub(crate) schema: Option<String>,
+}
 
 // A text bind returns at most 4,000 characters, and a VARCHAR2 may hold 32,767.
 const PIECE: usize = 4_000;
@@ -28,7 +36,7 @@ fn pieces(variable: &str, first_bind: usize) -> String {
 // One line may fill a VARCHAR2 too: the line that no longer fits goes on its own.
 fn read_sql(transaction: &str) -> String {
     let (lines, line) = (pieces("o", 1), pieces("l", PIECES + 1));
-    let (more, open) = (2 * PIECES + 1, 2 * PIECES + 2);
+    let (more, open, schema) = (2 * PIECES + 1, 2 * PIECES + 2, 2 * PIECES + 3);
     format!(
         "DECLARE l VARCHAR2(32767); o VARCHAR2(32767); s INTEGER; f VARCHAR2(1); BEGIN \
             LOOP \
@@ -37,7 +45,7 @@ fn read_sql(transaction: &str) -> String {
                 IF NVL(LENGTHB(o), 0) + NVL(LENGTHB(l), 0) > 32000 THEN f := 'Y'; EXIT; END IF; \
                 o := o || l || CHR(10); \
             END LOOP; \
-            {lines}{line}:{more} := f; :{open} := {transaction}; \
+            {lines}{line}:{more} := f; :{open} := {transaction}; :{schema} := {CURRENT_SCHEMA}; \
         END;"
     )
 }
@@ -89,20 +97,23 @@ impl Notices {
         }
     }
 
-    // What DBMS_OUTPUT holds, and whether the session is inside a transaction, where the server says. A login may have
-    // lost either package, and the one it still has counts.
-    pub(crate) fn collect(&mut self, session: &Session<'_>, events: &Events) -> Result<Option<bool>, DriverError> {
-        if let Some(holds) = self.read(session, events, &read_sql(TRANSACTION))? {
-            return Ok(Some(holds));
+    // What DBMS_OUTPUT holds, and how the session stands. A login may have lost either package, and the one it still has
+    // counts.
+    pub(crate) fn collect(&mut self, session: &Session<'_>, events: &Events) -> Result<Settled, DriverError> {
+        if let Some(settled) = self.read(session, events, &read_sql(TRANSACTION))? {
+            return Ok(settled);
         }
         self.read(session, events, &read_sql("NULL"))?;
-        holds_transaction(session)
+        Ok(Settled {
+            in_transaction: holds_transaction(session)?,
+            schema: current_schema(session)?,
+        })
     }
 
     // None when the login may not run it.
-    fn read(&mut self, session: &Session<'_>, events: &Events, sql: &str) -> Result<Option<bool>, DriverError> {
+    fn read(&mut self, session: &Session<'_>, events: &Events, sql: &str) -> Result<Option<Settled>, DriverError> {
         loop {
-            let binds: [&dyn oracledb::ToDbValue; 2 * PIECES + 2] = [&DB_TYPE_VARCHAR; 2 * PIECES + 2];
+            let binds: [&dyn oracledb::ToDbValue; 2 * PIECES + 3] = [&DB_TYPE_VARCHAR; 2 * PIECES + 3];
             let mut done = match session.client().execute(sql, &binds).map_err(|error| map_error(&error)) {
                 Ok(done) => done,
                 Err(DriverError::Cancelled) => {
@@ -128,7 +139,12 @@ impl Notices {
             // An empty line is NULL too, so the line alone does not say whether there was one.
             match more {
                 Some(_) => self.send("NOTICE", line, events),
-                None => return Ok(Some(transaction.is_some())),
+                None => {
+                    return Ok(Some(Settled {
+                        in_transaction: Some(transaction.is_some()),
+                        schema: text(2 * PIECES + 2)?,
+                    }));
+                }
             }
         }
     }

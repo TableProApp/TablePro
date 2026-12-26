@@ -62,6 +62,17 @@ impl OracleLink {
     pub(crate) async fn work<T, W>(&self, gate: Arc<StopGate>, work: W) -> Result<T, DriverError>
     where
         T: Send + 'static,
+    pub(crate) fn is_closed(&self) -> bool {
+        self.relay.as_ref().is_none_or(|relay| relay.is_closed())
+    }
+
+    pub(crate) fn failure(&self) -> Option<DriverError> {
+        self.relay
+            .as_ref()
+            .and_then(|relay| relay.take_failure())
+            .filter(|failure| !matches!(failure, DriverError::ConnectionLost { .. }))
+    }
+
         W: FnOnce(&Session<'_>) -> Result<T, DriverError> + Send + 'static,
     {
         let regions = self.regions.clone();

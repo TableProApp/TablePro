@@ -26,6 +26,7 @@ mod relay;
 mod server;
 mod server_output;
 mod session;
+mod session_state;
 mod settings;
 mod statement_role;
 mod stop;

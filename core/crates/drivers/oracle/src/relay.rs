@@ -92,6 +92,11 @@ impl Relay {
         self.stop.cancel();
     }
 
+    // Whether the connection ended, which an idle session hears of only here.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.breaks.is_closed()
+    }
+
     // Why the relay closed, which says more than the closed socket the client library saw.
     pub(crate) fn take_failure(&self) -> Option<DriverError> {
         self.failure.lock().unwrap_or_else(PoisonError::into_inner).take()
