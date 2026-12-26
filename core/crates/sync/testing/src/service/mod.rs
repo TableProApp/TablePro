@@ -18,7 +18,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 use tablepro_keys::encoding::{AccountId, TeamId};
 use tablepro_sync::api::ids::{ChangeTag, DeviceRowId, EpochId, KindName, ScopeName};
-use tablepro_sync::api::scopes::{Role, StopReport};
+use tablepro_sync::api::scopes::{LibraryState, Role, StopReport};
 use tablepro_sync::api::transport::{DeletedReason, Proof, TransportError};
 use uuid::Uuid;
 
@@ -104,6 +104,18 @@ pub(crate) struct Team {
     pub(crate) members: BTreeMap<AccountId, Role>,
     pub(crate) rotation_due: bool,
     pub(crate) password_sync: bool,
+    // 0152, States. None gives the team no `library` member, as while a server setting keeps turning it on closed.
+    pub(crate) library: Option<LibraryState>,
+    // The install's date passed: an `off` team takes no unsealed item.
+    pub(crate) sealed_required: bool,
+    // A server that leaves the team out of the scopes body and answers its paths `not_found`.
+    pub(crate) unlisted: bool,
+}
+
+impl Team {
+    pub(crate) fn seals(&self) -> bool {
+        matches!(self.library, Some(LibraryState::Sealing | LibraryState::Sealed))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,6 +189,8 @@ pub(crate) struct State {
     pub(crate) writer_names: HashMap<String, String>,
     // The scopes body lists `sealed_records` (0114, Capability).
     pub(crate) sealed_records: bool,
+    // It lists `sealed_library` (0152, Capability).
+    pub(crate) sealed_library: bool,
     // The current personal key version of an account whose scope holds no `key.version` record, as a test sets it.
     pub(crate) personal_versions: HashMap<AccountId, u32>,
 }
@@ -244,6 +258,7 @@ impl FakeServer {
             clock_us: 1_767_225_600_000_000,
             writer_names: HashMap::new(),
             sealed_records: true,
+            sealed_library: false,
             personal_versions: HashMap::new(),
         };
         state.lineage.push(EpochRow {
@@ -271,6 +286,64 @@ impl FakeServer {
             account,
             device_row,
             sealed_header: true,
+            library_header: true,
+        }
+    }
+
+    // A server release with 0152: its scopes body lists `sealed_library` and gives each team its library's state.
+    pub fn set_sealed_library(&self, listed: bool) {
+        self.lock().sealed_library = listed;
+    }
+
+    // The state as the server says it, whatever its records are: a team created `sealed`, or a server that says less than
+    // it knows.
+    pub fn set_library(&self, team: TeamId, library: Option<LibraryState>) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.library = library;
+        }
+    }
+
+    pub fn library(&self, team: TeamId) -> Option<LibraryState> {
+        self.lock().teams.get(&team).and_then(|data| data.library)
+    }
+
+    // The start call's transaction (0152, Turning it on): the marker over any stored one, and `sealing`, or `sealed` at
+    // once with no live unsealed item.
+    pub fn start_sealing(&self, team: TeamId, marker: Value) {
+        self.plant(
+            ScopeOwner::Team(team),
+            tablepro_records::Kind::LibraryState,
+            tablepro_records::record_id::LIBRARY_STATE_ID,
+            marker,
+        );
+        let mut state = self.lock();
+        if let Some(data) = state.teams.get_mut(&team) {
+            data.library = Some(LibraryState::Sealing);
+        }
+        sealed::complete(&mut state, team);
+    }
+
+    pub fn require_sealed(&self, team: TeamId) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.sealed_required = true;
+        }
+    }
+
+    pub fn set_listed(&self, team: TeamId, listed: bool) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.unlisted = !listed;
+        }
+    }
+
+    // Every cursor served so far answers `cursor_expired`, so each device's next pull is a snapshot.
+    pub fn expire_cursors(&self) {
+        self.cursors().clear();
+    }
+
+    // A record the server loses with no tombstone.
+    pub fn lose(&self, owner: ScopeOwner, kind: &str, record_id: &str) {
+        if let Some(data) = self.lock().scopes.get_mut(&owner) {
+            data.records.remove(&(kind.to_owned(), record_id.to_owned()));
         }
     }
 
@@ -329,6 +402,9 @@ impl FakeServer {
                 members: members.iter().copied().collect(),
                 rotation_due: false,
                 password_sync: true,
+                library: Some(LibraryState::Off),
+                sealed_required: false,
+                unlisted: false,
             },
         );
     }
@@ -557,6 +633,8 @@ pub struct FakeClient {
     pub device_row: DeviceRowId,
     // Each call carries `TablePro-Sealed-Records: 1`, as every build since 0114's does.
     pub sealed_header: bool,
+    // Each call carries `TablePro-Sealed-Library: 1`, as every build since 0152's does.
+    pub library_header: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -578,6 +656,13 @@ impl FakeClient {
         self
     }
 
+    // A build before 0152, which sends no `TablePro-Sealed-Library`.
+    #[must_use]
+    pub fn without_library_header(mut self) -> Self {
+        self.library_header = false;
+        self
+    }
+
     // The checks every call makes first: injected failures, a removed row, a seat in a team.
     pub(crate) fn admit(&self, state: &mut State, scope: Option<ScopeName>) -> Result<(), TransportError> {
         if !state.fail_next.is_empty() {
@@ -591,8 +676,16 @@ impl FakeClient {
             if !data.members.contains_key(&self.account) {
                 return Err(TransportError::SeatRequired);
             }
+            if !self.serves(data) {
+                return Err(TransportError::NotFound);
+            }
         }
         Ok(())
+    }
+
+    // An app that cannot read sealed items does not see a team that has them (0152).
+    pub(crate) fn serves(&self, team: &Team) -> bool {
+        !team.unlisted && (self.library_header || !team.seals())
     }
 
     pub(crate) fn approval(&self, state: &State, proof: &Proof) -> Approval {

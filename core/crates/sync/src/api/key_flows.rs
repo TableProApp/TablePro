@@ -530,6 +530,32 @@ pub trait TeamFlows: Send + Sync {
         let _ = (team, envelope, fields);
         unimplemented("keys.open_held_team_envelope")
     }
+
+    // A team's items and its marker, sealed under `kv`, which must be the version this device writes under now; each
+    // `wire_id` is the record id itself (0152, The sealed record).
+    async fn seal_team_records(
+        &self,
+        team: TeamId,
+        kv: Version,
+        records: Vec<RecordToSeal>,
+    ) -> Result<Vec<SealedOut>, SyncError> {
+        let _ = (team, kv, records);
+        unimplemented("keys.seal_team_records")
+    }
+
+    // Whether this account holds the team's newest key, so a copy sealed under it opens here. False for a member no holder
+    // confirmed, and while the key tables cannot be trusted.
+    async fn team_opens(&self, team: TeamId) -> Result<bool, SyncError> {
+        let _ = team;
+        unimplemented("keys.team_opens")
+    }
+
+    // Each body opened under TK at its own version. One that only waits for a key answers `NotAllowed`; one that names
+    // a secret at any depth is `keys.encoding`, as the server refused it while it could read it.
+    async fn open_team_records(&self, team: TeamId, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {
+        let _ = (team, records);
+        unimplemented("keys.open_team_records")
+    }
 }
 
 // K7-4: After a restore; What cannot go back.

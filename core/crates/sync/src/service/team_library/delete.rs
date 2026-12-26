@@ -10,11 +10,12 @@ use std::sync::atomic::Ordering;
 
 use tablepro_records::Kind;
 
+use super::super::library_seal::bare_floor;
 use super::super::{ServiceSync, begin};
 use super::{library_kind, team_of};
-use crate::api::error::SyncError;
+use crate::api::error::{StateError, SyncError};
 use crate::api::ids::ScopeName;
-use crate::api::state::{Row, RowKey, RowRange, Table};
+use crate::api::state::{Row, RowKey, RowRange, SealedFloorRow, StateFiles, StateIdentity, Table};
 use crate::api::team_library::TeamLibraryError;
 
 // The tables that hold a record's data or what waits on it. Scope rows keep their cursor and key version, which hold
@@ -55,10 +56,58 @@ fn library_row(row: &Row, only: &[ScopeName]) -> bool {
     };
     team_of(key.scope).is_some()
         && (only.is_empty() || only.contains(&key.scope))
-        && key
-            .kind
-            .known()
-            .is_some_and(|kind| kind == Kind::SecretEnvelope || library_kind(kind).is_some())
+        && key.kind.known().is_some_and(|kind| {
+            kind == Kind::SecretEnvelope || kind == Kind::LibraryState || library_kind(kind).is_some()
+        })
+}
+
+// What stays of a floor once the team's rows go: which copy is too old, and nothing an item said. Without it a server
+// could leave the team out of one scopes body and list it again unencrypted, or with older items (0152, On the device).
+// A row with no copy stays too: it can be all that says the team is sealed. None for one that is left as it is.
+fn bared(row: &Row, only: &[ScopeName]) -> Option<SealedFloorRow> {
+    let Row::SealedFloor(floor) = row else {
+        return None;
+    };
+    if team_of(floor.key.scope).is_none() || !(only.is_empty() || only.contains(&floor.key.scope)) {
+        return None;
+    }
+    let bare = bare_floor(floor);
+    (bare != *floor).then_some(bare)
+}
+
+// The state file of an account this device left for another: everything goes but what pins its teams, so a sign-in back
+// to it sends a sealed team no plaintext (0152, On the device). A file that pins nothing, or that does not
+// verify, goes whole.
+pub async fn keep_team_pins(files: &dyn StateFiles, identity: StateIdentity) -> Result<(), StateError> {
+    let state = match files.open(identity.clone()).await {
+        Ok(state) => state,
+        Err(StateError::Integrity | StateError::WrongIdentity) => return files.delete(identity).await,
+        Err(error) => return Err(error),
+    };
+    let mut txn = state.begin().await?;
+    let mut pins = Vec::new();
+    for row in txn.scan(&RowRange::Table(Table::SealedFloors)).await? {
+        match row {
+            Row::SealedFloor(floor) if team_of(floor.key.scope).is_some() => pins.push(bare_floor(&floor)),
+            _ => {}
+        }
+    }
+    if pins.is_empty() {
+        drop(txn);
+        drop(state);
+        return files.delete(identity).await;
+    }
+    for table in Table::SYNC.into_iter().filter(|table| *table != Table::Binding) {
+        for row in txn.scan(&RowRange::Table(table)).await? {
+            txn.delete(&row.key()).await?;
+        }
+    }
+    txn.clear_key_tables().await?;
+    for pin in pins {
+        txn.put(Row::SealedFloor(pin)).await?;
+    }
+    txn.commit().await?;
+    state.purge().await
 }
 
 impl ServiceSync {
@@ -125,6 +174,11 @@ impl ServiceSync {
                 }
             }
         }
+        for row in txn.scan(&RowRange::Table(Table::SealedFloors)).await? {
+            if let Some(bare) = bared(&row, only) {
+                txn.put(Row::SealedFloor(bare)).await?;
+            }
+        }
         if only.is_empty() {
             txn.delete(&RowKey::Store(STORE.to_owned())).await?;
         }
@@ -143,6 +197,17 @@ impl ServiceSync {
                 }
                 .into());
             }
+        }
+        if check
+            .scan(&RowRange::Table(Table::SealedFloors))
+            .await?
+            .iter()
+            .any(|row| bared(row, only).is_some())
+        {
+            return Err(TeamLibraryError::DeleteFailed {
+                detail: "the sealed_floors table still holds library items".to_owned(),
+            }
+            .into());
         }
         if only.is_empty() && check.get(&RowKey::Store(STORE.to_owned())).await?.is_some() {
             return Err(TeamLibraryError::DeleteFailed {

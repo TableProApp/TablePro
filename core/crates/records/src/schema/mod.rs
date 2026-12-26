@@ -177,6 +177,7 @@ pub fn schema(kind: Kind) -> Schema {
         Kind::LibraryConnection => team::LIBRARY_CONNECTION,
         Kind::LibraryFolder => team::LIBRARY_FOLDER,
         Kind::LibraryQuery => team::LIBRARY_QUERY,
+        Kind::LibraryState => team::LIBRARY_STATE,
         Kind::SecretEnvelope | Kind::HistoryEntry => sealed::SEALED,
         Kind::KeyAccount | Kind::KeyMember => keys::ACCOUNT,
         Kind::KeyDevice => keys::DEVICE,
