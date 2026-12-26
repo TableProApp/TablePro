@@ -274,7 +274,12 @@ public sealed partial class TeamKeysView : UserControl
             AddEncryptionBars(encryption, name);
         }
 
-        var card = new SettingsExpander { Header = name, Description = Describe(model), IsExpanded = true };
+        var card = new SettingsExpander
+        {
+            Header = name,
+            Description = Strings.Sentences(Describe(model), TeamEncryptionText.KeyHoldsEdits(encryption?.View.Access)),
+            IsExpanded = true,
+        };
         if (model.Work is not null)
         {
             card.Content = Ring();
@@ -455,6 +460,7 @@ public sealed partial class TeamKeysView : UserControl
         {
             TeamKeyStatus.NoKeys when model.Team.IsOwner => Strings.Get("TeamKeyStatus_NoKeysCreate"),
             TeamKeyStatus.NoHolderLeft when model.Team.IsOwner => Strings.Get("TeamKeyStatus_NoHolderLeftRestart"),
+            TeamKeyStatus.Ended when model.Team.IsOwner => Strings.Get("TeamKeyStatus_EndedOwner"),
             // The pass that reads the team failed, as offline.
             TeamKeyStatus.ReadingKeys when model.LoadFailure is { } failure => Strings.Error(failure),
             TeamKeyStatus.Holder => Strings.Format("TeamKeyStatus_Holder", snapshot.Version ?? 0),

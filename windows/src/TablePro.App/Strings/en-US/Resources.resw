@@ -10240,13 +10240,22 @@ New fingerprint: {2}</value>
     <comment>{0} is your name.</comment>
   </data>
   <data name="TeamKeyStatus_Ended" xml:space="preserve">
-    <value>This team's keys ended on this computer. An owner needs to create a new team and share its connections again.</value>
+    <value>This computer can no longer use this team's key. The team's owner needs to create a new team and share the items there.</value>
+  </data>
+  <data name="TeamKeyStatus_EndedOwner" xml:space="preserve">
+    <value>This computer can no longer use this team's key. Create a new team and share the items there.</value>
   </data>
   <data name="TeamKeyStatus_StoppedCatchUp" xml:space="preserve">
-    <value>This computer stopped using the team key: it couldn't verify a newer version. An owner or admin needs to confirm this computer again.</value>
+    <value>This computer couldn't check a newer version of this team's key. An owner or admin who held the version it stopped at needs to confirm this computer again in their team keys.</value>
   </data>
   <data name="TeamKeyStatus_RestoreWait" xml:space="preserve">
-    <value>The server lost a team key in a restore. This computer waits until the device that made it sends it again, then carries on by itself.</value>
+    <value>The server was restored from a backup and lost this team's newest key. This computer goes on by itself once the computer that made the key is online again.</value>
+  </data>
+  <data name="TeamKeyHoldsEdits" xml:space="preserve">
+    <value>Your edits to this library wait until then.</value>
+  </data>
+  <data name="TeamKeyEndedEdits" xml:space="preserve">
+    <value>Your edits to this library stay on this computer.</value>
   </data>
   <data name="TeamKeyStatus_RestartHeld" xml:space="preserve">
     <value>The team key was started over. Compare the words of the owner who did it before this computer uses it.</value>
@@ -11299,6 +11308,9 @@ New fingerprint: {2}</value>
   <data name="TeamEncryption_Converting" xml:space="preserve">
     <value>Encrypting this library. You can keep working.</value>
   </data>
+  <data name="TeamEncryption_Finishing" xml:space="preserve">
+    <value>Every item is encrypted. Waiting for the server to confirm it.</value>
+  </data>
   <data name="TeamEncryption_Paused" xml:space="preserve">
     <value>Encryption is paused on this computer, and some items aren't encrypted yet.</value>
   </data>
@@ -11316,6 +11328,17 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamEncryption_Encrypted" xml:space="preserve">
     <value>End-to-end encrypted. Only confirmed members can read this library.</value>
+  </data>
+  <data name="TeamEncryption_NotFullyEncrypted" xml:space="preserve">
+    <value>Not fully encrypted.</value>
+  </data>
+  <data name="TeamEncryptionNotFully_one" xml:space="preserve">
+    <value>The server still holds {0:N0} item that isn't encrypted.</value>
+    <comment>{0} is the count.</comment>
+  </data>
+  <data name="TeamEncryptionNotFully_other" xml:space="preserve">
+    <value>The server still holds {0:N0} items that aren't encrypted.</value>
+    <comment>{0} is the count.</comment>
   </data>
   <data name="TeamEncryption_UndoneOwner" xml:space="preserve">
     <value>The server says this library is no longer encrypted, so changes wait on this computer. This happens after a restore. If there was none, ask your server's administrator.</value>
@@ -11396,6 +11419,9 @@ New fingerprint: {2}</value>
   <data name="TeamEncryptionShort_Sealed" xml:space="preserve">
     <value>End-to-end encrypted</value>
   </data>
+  <data name="TeamEncryptionShortNotFully" xml:space="preserve">
+    <value>Not fully encrypted</value>
+  </data>
   <data name="TeamEncryptionShort_Undone" xml:space="preserve">
     <value>Encryption was undone</value>
   </data>
@@ -11431,6 +11457,15 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamLibraryNotice_RestartHeld" xml:space="preserve">
     <value>The team key was started over. Compare the owner's words under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="TeamLibraryNotice_KeyStopped" xml:space="preserve">
+    <value>This team's key is on hold on this computer, so your edits wait here. Settings &gt; Sync &gt; Team keys says why.</value>
+  </data>
+  <data name="TeamLibraryNotice_KeyEnded" xml:space="preserve">
+    <value>This computer can no longer use this team's key, so your edits stay on this computer. Ask the team's owner to create a new team and share the items there.</value>
+  </data>
+  <data name="TeamLibraryNotice_KeyEndedOwner" xml:space="preserve">
+    <value>This computer can no longer use this team's key, so your edits stay on this computer. Create a new team and share the items there.</value>
   </data>
   <data name="TeamLibraryNotice_ItemsWaiting_one" xml:space="preserve">
     <value>This library isn't complete on this computer. {0:N0} item shows once the owner's computer has encrypted it.</value>

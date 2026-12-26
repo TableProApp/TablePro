@@ -15,12 +15,20 @@ public static class TeamProblems
 
     // The server keeps asking for items that are already encrypted, so only Resume starts that conversion again.
     public const string ConversionStalled = "sync.team_library.conversion_stalled";
+
+    // The server calls the team encrypted and still holds items that aren't. Only a new turn on tries again.
+    public const string LeftInTheClear = "sync.team_library.left_in_the_clear";
+    public const string KeyStopped = "sync.team_library.key_stopped";
+    public const string KeyEnded = "sync.team_library.key_ended";
     public const string SeatRequired = "sync.seat_required";
     public const string ServerTooOld = "sync.server_too_old";
 
     // The edits stay on this computer until someone acts, so a later pass alone never sends them.
     public static bool Holds(string? code) =>
-        code is NoTeamKey or NotConfirmed or RotationDue or SealingUndone or ServerTooOld;
+        code is NoTeamKey or NotConfirmed or RotationDue or SealingUndone or ServerTooOld or KeyStopped or KeyEnded;
+
+    // The rest of a conversion's failures the core tries again by itself.
+    public static bool WaitsForTheOwner(string? code) => code is ConversionStalled or LeftInTheClear;
 
     // Three of the codes mean something else outside a problem: the passwords a publish left out, or TablePro Sync as a
     // whole. Null for a code the general wording covers.
@@ -81,6 +89,9 @@ public enum TeamLibraryNotice
     NoTeamKey,
     NoTeamKeyOwner,
     RestartHeld,
+    KeyStopped,
+    KeyEnded,
+    KeyEndedOwner,
 
     // Some items are held back until the owner's computer has encrypted them. Its words count them.
     ItemsWaiting,
@@ -120,6 +131,8 @@ public static class TeamLibraryNotices
             TeamAccess.WaitingForConfirmation => TeamLibraryNotice.WaitingForConfirmation,
             TeamAccess.NoTeamKey => isOwner ? TeamLibraryNotice.NoTeamKeyOwner : TeamLibraryNotice.NoTeamKey,
             TeamAccess.RestartHeld => TeamLibraryNotice.RestartHeld,
+            TeamAccess.KeyStopped => TeamLibraryNotice.KeyStopped,
+            TeamAccess.KeyEnded => isOwner ? TeamLibraryNotice.KeyEndedOwner : TeamLibraryNotice.KeyEnded,
             _ when team.WaitingItems > 0 =>
                 isOwner ? TeamLibraryNotice.ItemsWaitingOwner : TeamLibraryNotice.ItemsWaiting,
             TeamAccess.RotationDue => TeamLibraryNotice.RotationDue,
@@ -132,8 +145,9 @@ public static class TeamLibraryNotices
         TeamLibraryNotice.SignIn => TeamLibraryNoticeAction.SignIn,
         TeamLibraryNotice.WaitingForConfirmation => TeamLibraryNoticeAction.ShowWords,
         TeamLibraryNotice.SetUpKeys or TeamLibraryNotice.ApproveComputer => TeamLibraryNoticeAction.OpenAccountKeys,
-        TeamLibraryNotice.UndoneOwner or TeamLibraryNotice.NoTeamKeyOwner or TeamLibraryNotice.RestartHeld =>
-            TeamLibraryNoticeAction.OpenTeamKeys,
+        // A stopped key's cause is on the Team keys page.
+        TeamLibraryNotice.UndoneOwner or TeamLibraryNotice.NoTeamKeyOwner or TeamLibraryNotice.RestartHeld
+            or TeamLibraryNotice.KeyStopped => TeamLibraryNoticeAction.OpenTeamKeys,
         _ => TeamLibraryNoticeAction.None,
     };
 

@@ -97,6 +97,8 @@ public sealed partial class LocalizationTests
                 new[] { "TeamItemKind_" + kind, "TeamItemKindName_" + kind }))
             .Concat(TeamShownFacts.Of(new TeamConnectionShown("a", "a", "1", "a", "a", "a", "a", "a"))
                 .Select(fact => "TeamField_" + fact.Field))
+            .Concat(["TeamKeyStatus_EndedOwner", "TeamKeyHoldsEdits", "TeamKeyEndedEdits", "TeamEncryptionShortNotFully"])
+            .Concat(["TeamEncryptionNotFully_one", "TeamEncryptionNotFully_other"])
             .Concat(["TeamDecisionRefused_too_large", "TeamDecisionRefused_secret_key", "TeamDecisionRefused_quota_exceeded", "TeamDecisionDestinationChanged"]);
 
         var missing = names.Where(name => !s_strings.Value.ContainsKey(name)).ToList();
