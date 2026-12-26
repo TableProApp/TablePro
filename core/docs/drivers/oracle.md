@@ -1,14 +1,14 @@
 # Oracle Database
 
-Driver id `oracle`, crate `core/crates/drivers/oracle`. It runs on Oracle's own `oracledb` crate, pinned to `=26.0.0-beta.7`: pure Rust, the thin protocol, and no Instant Client to install. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
+Driver id `oracle`, crate `core/crates/drivers/oracle`. It runs on Oracle's own `oracledb` crate, from [our fork](https://github.com/TableProApp/rust-oracledb) of `26.0.0-beta.7`: pure Rust, the thin protocol, and no Instant Client to install. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
 
-The driver needs Oracle Database 12.1 or later.
+The driver needs Oracle Database 11.2 or later. The fork is what adds 11.2 ([ADR 0153](../decisions/0153-oracle-11-2-through-a-fork-we-keep.md)).
 
 ## Signing in
 
 A connection names a service or a SID, and signs in as itself, as `SYSDBA` or as `SYSOPER`. The Mac keeps these in fields of its own, and `core/crates/storage/src/connections/oracle.rs` reads and writes the same ones, so the connection syncs whole.
 
-- **An account whose password has only a 10G verifier can't sign in.**
+- An account whose password has only a 10G verifier signs in through the fork too. The server compares that password in capitals.
 - A name with a parenthesis, a quote, `=`, `\`, `#` or a space in it is refused before the login, because it goes into a connect descriptor.
 
 ## TLS
@@ -103,6 +103,14 @@ The driver doesn't use `SET TRANSACTION READ ONLY`: a table read right after a s
 SQL\*Plus looks for commands on every line, inside a string or a quoted name too. A line that is only `/` in a view's text ends the statement, and a `HOST` on the next line then runs on the machine of whoever loads the file. So `dump/client_text.rs` checks each statement. It rewords a comment that would split, and skips an object whose strings or names would (`DumpSkipReason::SplitsApart`). A value never spans lines, in a dump or in an export of rows.
 
 External tables, tables of objects and tables with a nested table are skipped too. The export names everything it skipped.
+
+## Oracle 11.2
+
+- **The dictionary.** Nothing marks Oracle's own accounts there, so `catalog/dictionary.rs` lists them. It also says what stands in for each column and view 12.1 added.
+- **Paging** wraps the sorted read in two queries that count with `ROWNUM` (`OracleDialect::page_read`).
+- **No identity columns.** A new table with one is refused before anything is sent, and the editor's `ctab` snippet has one.
+- **Stop from the sessions list** ends a session. `ALTER SYSTEM CANCEL SQL` came with 18.
+- **Checksums** are SHA-1 and MD5 only.
 
 ## Values
 

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use oracledb::DB_TYPE_VARCHAR;
 use tablepro_core::DriverError;
 
-use crate::catalog::Cells;
+use crate::catalog::{Cells, dictionary_sql};
 use crate::dialect::quote;
 use crate::errors::{ends_connection, map_statement_error, oracle_number};
 use crate::session::Session;
@@ -66,13 +66,13 @@ pub(crate) enum Description {
 // are thousands, so one of those has to be named.
 const OBJECT_TYPES_SQL: &str = "SELECT c.data_type_owner, c.data_type, 'Y' FROM sys.all_tab_cols c \
     WHERE c.data_type_owner IS NOT NULL AND c.data_type <> 'XMLTYPE' \
-        AND c.owner IN (SELECT username FROM sys.all_users WHERE oracle_maintained = 'N') \
+        AND c.owner IN (SELECT username FROM {users} WHERE oracle_maintained = 'N') \
     UNION SELECT t.owner, t.type_name, DECODE(u.oracle_maintained, 'N', 'Y', 'N') FROM sys.all_types t \
-    JOIN sys.all_users u ON u.username = t.owner WHERE t.type_name <> 'XMLTYPE'";
+    JOIN {users} u ON u.username = t.owner WHERE t.type_name <> 'XMLTYPE'";
 
 pub(crate) fn load_object_types(session: &Session<'_>, sql: &str) -> Result<(), DriverError> {
     let sql = sql.to_uppercase();
-    for row in session.rows(OBJECT_TYPES_SQL, &[])? {
+    for row in session.rows(&dictionary_sql(OBJECT_TYPES_SQL, session.version()?.major), &[])? {
         let cells = Cells::new(&row, "ALL_TYPES");
         let (owner, name) = (cells.required_text(0)?, cells.required_text(1)?);
         if cells.required_text(2)? != "Y" && !sql.contains(&name) {

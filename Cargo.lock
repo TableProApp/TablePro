@@ -5122,13 +5122,13 @@ checksum = "7c87def4c32ab89d880effc9e097653c8da5d6ef28e6b539d313baaacfbafcbe"
 [[package]]
 name = "oracledb"
 version = "26.0.0-beta.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ecc27de77428684ccbe236394838a5caf93d8c60f5c96f9ac22570d3e4efddb"
+source = "git+https://github.com/TableProApp/rust-oracledb?rev=5aa4040ace8b9b8e3f5cdbd01545c93353fed455#5aa4040ace8b9b8e3f5cdbd01545c93353fed455"
 dependencies = [
  "aes 0.9.4",
  "base16ct",
  "base64ct",
  "cbc 0.2.1",
+ "des",
  "jiff 1.1.1",
  "md-5",
  "pbkdf2",
@@ -8385,6 +8385,7 @@ dependencies = [
  "http",
  "hyper-rustls",
  "hyper-util",
+ "libc",
  "pem-rfc7468",
  "rcgen",
  "rustix",
@@ -8701,7 +8702,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

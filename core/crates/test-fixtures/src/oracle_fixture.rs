@@ -113,8 +113,12 @@ impl OracleFixture {
 
     fn files(version: OracleVersion, password: &str) -> Vec<ContainerFile> {
         let service = version.service();
+        let entered = match version.is_container() {
+            true => format!("ALTER SESSION SET CONTAINER = {service};\n"),
+            false => String::new(),
+        };
         let grants = format!(
-            "ALTER SESSION SET CONTAINER = {service};\n\
+            "{entered}\
              GRANT CREATE VIEW, CREATE MATERIALIZED VIEW, CREATE SYNONYM, CREATE SEQUENCE, CREATE TRIGGER, \
              CREATE PROCEDURE, CREATE TYPE TO {OWNER};\n\
              GRANT SELECT ON sys.v_$session TO {OWNER};\n\

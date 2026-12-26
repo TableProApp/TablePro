@@ -637,6 +637,9 @@ jobs:
             release: mssql-2025
             mssql: "2025"
           - package: tablepro-driver-oracle
+            release: oracle-11
+            oracle: "11"
+          - package: tablepro-driver-oracle
             release: oracle-18
             oracle: "18"
           - package: tablepro-driver-oracle

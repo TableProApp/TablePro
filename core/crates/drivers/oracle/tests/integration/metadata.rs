@@ -34,16 +34,22 @@ fn named<'a>(columns: impl IntoIterator<Item = &'a ColumnInfo>, name: &str) -> &
 async fn a_table_is_described_as_it_was_declared() {
     let fixture = start().await;
     let connection = connect(&fixture, false).await;
+    let (numbered, hidden) = match fixture.version().major() >= 12 {
+        true => (" GENERATED ALWAYS AS IDENTITY", " INVISIBLE"),
+        false => ("", ""),
+    };
     setup(
         connection.as_ref(),
         &[
             "CREATE TABLE places (id NUMBER(9) CONSTRAINT places_key PRIMARY KEY, name VARCHAR2(20 CHAR))",
-            "CREATE TABLE people (id NUMBER GENERATED ALWAYS AS IDENTITY, first_name VARCHAR2(40) NOT NULL, \
+            &format!(
+                "CREATE TABLE people (id NUMBER{numbered}, first_name VARCHAR2(40) NOT NULL, \
              status VARCHAR2(10) DEFAULT 'new', born DATE DEFAULT SYSDATE, \
-             shout GENERATED ALWAYS AS (UPPER(first_name)) VIRTUAL, secret NUMBER INVISIBLE, place NUMBER(9), \
+             shout GENERATED ALWAYS AS (UPPER(first_name)) VIRTUAL, secret NUMBER{hidden}, place NUMBER(9), \
              CONSTRAINT people_key PRIMARY KEY (id), \
              CONSTRAINT people_place FOREIGN KEY (place) REFERENCES places (id) ON DELETE SET NULL, \
-             CONSTRAINT people_name UNIQUE (first_name, place))",
+             CONSTRAINT people_name UNIQUE (first_name, place))"
+            ),
             "CREATE INDEX people_lower ON people (LOWER(first_name), born DESC)",
             "COMMENT ON TABLE people IS 'who''s who'",
             "COMMENT ON COLUMN people.status IS 'where they stand'",
@@ -58,11 +64,16 @@ async fn a_table_is_described_as_it_was_declared() {
         .expect("the columns");
     let attributes = |name: &str| &people.column(name).expect("the column").attributes;
 
-    assert_eq!(attributes("ID").identity, IdentityStyle::GeneratedAlways);
-    assert!(named(&columns, "ID").primary_key && named(&columns, "ID").is_auto_increment);
+    let is_numbered = !numbered.is_empty();
+    assert_eq!(attributes("ID").identity == IdentityStyle::GeneratedAlways, is_numbered);
+    assert_eq!(named(&columns, "ID").is_auto_increment, is_numbered);
+    assert!(named(&columns, "ID").primary_key);
     assert!(!named(&columns, "FIRST_NAME").nullable);
     assert!(named(&columns, "SHOUT").is_generated);
-    assert_eq!(attributes("SECRET").visibility, ColumnVisibility::Invisible);
+    assert_eq!(
+        attributes("SECRET").visibility == ColumnVisibility::Invisible,
+        !hidden.is_empty()
+    );
     assert_eq!(
         named(&columns, "STATUS").default.literal().map(text).as_deref(),
         Some("new")

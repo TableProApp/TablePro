@@ -49,9 +49,10 @@ pub(crate) fn statement(sql: &str) -> Statement {
 
 /// A lowercase name no other case uses, so cases sharing a server never
 /// see each other's tables or statements.
+// Short, since Oracle 11.2 takes a name of 30 bytes and an index is named after its table.
 pub(crate) fn unique(prefix: &str) -> String {
     let suffix = uuid::Uuid::new_v4().simple().to_string();
-    format!("tp_{prefix}_{}", suffix.get(..12).unwrap_or(&suffix))
+    format!("tp_{prefix}_{}", suffix.get(..8).unwrap_or(&suffix))
 }
 
 pub(crate) fn expect(

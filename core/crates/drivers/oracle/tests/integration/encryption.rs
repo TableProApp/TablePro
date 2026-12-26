@@ -1,14 +1,19 @@
 use std::time::Duration;
 
+use tablepro_core::dialect::BindTarget;
+use tablepro_core::statement::{GuardedStatement, StatementBuilder};
 use tablepro_core::{
-    ConnectOptions, ConnectTarget, Connection, DriverError, OracleEncryption, OracleLogin, RunEnd, RunOptions,
-    ServerCode, TlsConfig, WorkspaceSettings,
+    CallOptions, ConnectOptions, ConnectTarget, Connection, DriverError, ForeignKeyMode, OracleEncryption, OracleLogin,
+    RunEnd, RunOptions, ServerCode, TlsConfig, Value, WorkspaceSettings, WriteBatch, WriteKind,
 };
 use tablepro_test_fixtures::OracleFixture;
 use tablepro_test_support::conformance::test_liveness;
 use tokio_util::sync::CancellationToken;
 
-use crate::support::{dial, direct, options_over, password, rows, run, run_with, session, start, text};
+use crate::support::{
+    columns, connect, dial, direct, options_over, owned, password, rows, run, run_with, scalar, session, setup, start,
+    text,
+};
 
 fn login(fixture: &OracleFixture, encryption: OracleEncryption) -> ConnectOptions {
     let liveness = test_liveness();
@@ -34,7 +39,7 @@ async fn serve(fixture: &OracleFixture, settings: &[(&str, &str)]) {
     assert!(output.succeeded(), "{}", output.stderr_text());
 }
 
-// What the server says this session uses.
+// What the server says this session uses, which 11.2 words in small letters.
 async fn adapters(connection: &dyn Connection) -> String {
     let banners = rows(
         connection,
@@ -44,7 +49,7 @@ async fn adapters(connection: &dyn Connection) -> String {
     banners
         .iter()
         .flatten()
-        .map(text)
+        .map(|banner| text(banner).to_lowercase())
         .filter(|banner| banner.contains("service adapter"))
         .collect::<Vec<_>>()
         .join("\n")
@@ -54,16 +59,15 @@ async fn adapters(connection: &dyn Connection) -> String {
 #[ignore = "requires docker"]
 async fn a_server_that_requires_encryption_is_worked_with_in_every_algorithm() {
     let fixture = start().await;
-    let mut algorithms = vec![
-        ("AES256", "SHA512"),
-        ("AES192", "SHA384"),
-        ("AES128", "SHA256"),
-        ("AES256", "SHA1"),
-    ];
-    // Oracle 23 took it out.
-    if fixture.version().major() < 23 {
-        algorithms.push(("AES256", "MD5"));
-    }
+    let sha2 = [("AES256", "SHA512"), ("AES192", "SHA384"), ("AES128", "SHA256")];
+    let older = [("AES192", "MD5"), ("AES128", "SHA1")];
+    let sha1 = [("AES256", "SHA1")];
+    // 12.1 brought SHA-2, and 23 took MD5 out.
+    let algorithms = match fixture.version().major() {
+        ..12 => [&sha1[..], &older].concat(),
+        12..23 => [&sha2[..], &sha1, &older].concat(),
+        23.. => [&sha2[..], &sha1].concat(),
+    };
     for (cipher, checksum) in algorithms {
         serve(
             &fixture,
@@ -80,8 +84,11 @@ async fn a_server_that_requires_encryption_is_worked_with_in_every_algorithm() {
             .unwrap_or_else(|error| panic!("{cipher} with {checksum}: {error:?}"));
 
         let used = adapters(connection.as_ref()).await;
-        assert!(used.contains(&format!("{cipher} Encryption")), "{used}");
-        assert!(used.contains(&format!("{checksum} Crypto-checksumming")), "{used}");
+        assert!(used.contains(&format!("{cipher} encryption").to_lowercase()), "{used}");
+        assert!(
+            used.contains(&format!("{checksum} crypto-checksumming").to_lowercase()),
+            "{used}"
+        );
 
         let session = session(connection.as_ref()).await;
         // Longer than a packet, both ways.
@@ -129,7 +136,7 @@ async fn both_ends_levels_decide_whether_a_login_is_encrypted() {
         Ok::<_, DriverError>(
             adapters(connection.as_ref())
                 .await
-                .contains(" Encryption service adapter"),
+                .contains(" encryption service adapter"),
         )
     };
 
@@ -162,4 +169,95 @@ fn assert_incompatible(outcome: Result<bool, DriverError>) {
         ),
         "{outcome:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_save_of_many_rows_is_stopped_on_an_encrypted_connection() {
+    let fixture = start().await;
+    serve(
+        &fixture,
+        &[
+            ("ENCRYPTION_SERVER", "REQUIRED"),
+            ("CRYPTO_CHECKSUM_SERVER", "REQUIRED"),
+        ],
+    )
+    .await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE slow (id NUMBER(5) PRIMARY KEY)",
+            "CREATE TRIGGER slow_row BEFORE INSERT ON slow FOR EACH ROW \
+             BEGIN IF work_for(1) IS NULL THEN NULL; END IF; END;",
+        ],
+    )
+    .await;
+    let dialect = connection.dialect();
+    let ids = columns(connection.as_ref(), &owned("SLOW")).await;
+    let inserts = (0..200)
+        .map(|id| {
+            let mut insert = StatementBuilder::new();
+            insert.push_sql("INSERT INTO slow VALUES (");
+            insert
+                .push_value(dialect.as_ref(), Value::Int(id), BindTarget::Column(&ids[0]))
+                .expect("a number");
+            insert.push_sql(")");
+            GuardedStatement::unguarded(insert.finish())
+        })
+        .collect();
+    let batch = WriteBatch::new(WriteKind::RowChanges, owned("SLOW"), inserts, ForeignKeyMode::Enforced);
+    let stop = CancellationToken::new();
+    let stopping = async {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        stop.cancel();
+    };
+
+    let (stopped, ()) = tokio::join!(
+        connection.write_batch(&batch, CallOptions::new(None, stop.clone())),
+        stopping
+    );
+
+    assert!(
+        matches!(&stopped, Err(DriverError::RolledBack { source, .. }) if **source == DriverError::Cancelled),
+        "{stopped:?}"
+    );
+    assert_eq!(
+        text(&scalar(connection.as_ref(), "SELECT COUNT(*) FROM slow").await),
+        "0"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_server_with_small_packets_is_sent_small_packets() {
+    let fixture = start().await;
+    let set = fixture
+        .exec(&[
+            "bash",
+            "-c",
+            "printf '\\nDEFAULT_SDU_SIZE=1024\\n' >> \"$(readlink -f \"$ORACLE_HOME/network/admin/sqlnet.ora\")\"",
+        ])
+        .await
+        .expect("the setting");
+    assert!(set.succeeded(), "{}", set.stderr_text());
+
+    for level in ["REJECTED", "REQUIRED"] {
+        serve(
+            &fixture,
+            &[("ENCRYPTION_SERVER", level), ("CRYPTO_CHECKSUM_SERVER", level)],
+        )
+        .await;
+        let connection = connect(&fixture, false).await;
+        let session = session(connection.as_ref()).await;
+        let padded = format!(
+            "SELECT '{}' || LEVEL FROM dual CONNECT BY LEVEL <= 100 /* {} */",
+            "x".repeat(3000),
+            "y".repeat(20_000)
+        );
+
+        let (_, events) = run(session.as_ref(), &padded).await;
+
+        assert_eq!(events.rows().len(), 100, "encryption {level}");
+    }
 }

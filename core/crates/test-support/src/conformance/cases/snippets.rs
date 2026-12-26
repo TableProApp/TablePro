@@ -51,6 +51,7 @@ pub async fn builtin_snippets_run_as_written<E: ConformanceEngine>(engine: E) ->
             .ok_or_else(|| unexpected(CASE, format!("{grammar:?} has no `{trigger}` snippet")))?;
         let sql = expand_snippet(snippet.text, |default| fill(grammar, default, &table, &index))
             .ok_or_else(|| unexpected(CASE, format!("`{trigger}` does not expand: {}", snippet.text)))?;
+        let sql = engine.snippet_sql(sql);
         let plan = ScriptPlan::build(&sql, grammar, LexicalSettings::default_for(grammar));
         let statements: Vec<&str> = plan
             .batches()

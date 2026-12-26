@@ -1,6 +1,7 @@
 mod cells;
 mod columns;
 mod declared_type;
+mod dictionary;
 mod indexes;
 mod keys;
 mod objects;
@@ -11,6 +12,7 @@ use tablepro_core::{DriverError, Value};
 pub(crate) use cells::Cells;
 pub(crate) use columns::{column_definitions, columns};
 pub(crate) use declared_type::column_type;
+pub(crate) use dictionary::dictionary_sql;
 pub(crate) use indexes::indexes;
 pub(crate) use keys::{foreign_keys, inbound_foreign_keys};
 pub(crate) use objects::{SEQUENCE_COLUMNS, object_definition, objects, schemas, sequence_statement, without_padding};

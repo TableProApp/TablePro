@@ -31,6 +31,7 @@ pub fn build_page(dialect: &dyn SqlDialect, request: &PageRequest<'_>) -> Result
     let address_width = address.as_ref().map_or(0, |(count, _)| *count);
     let layout = PageLayout::new(request.columns.len(), address_width + exact.len());
 
+    let names = returned_names(dialect, request, &row_key, &exact);
     let mut projection = projection_list(dialect, request.columns)?;
     let hidden = address
         .map(|(_, sql)| sql)
@@ -60,23 +61,24 @@ pub fn build_page(dialect: &dyn SqlDialect, request: &PageRequest<'_>) -> Result
     conditions.extend(walk.condition);
 
     let order_by = (!walk.order.is_empty()).then(|| walk.order.join(", "));
-    // The server keeps the window itself, so the statement is the same
-    // for every page and a paging state from one resumes the next.
-    let window = match mode {
-        PagingMode::ServerPaging => String::new(),
-        PagingMode::Keyset | PagingMode::CtidWindow | PagingMode::Offset => {
-            dialect.row_window(order_by.as_deref(), request.limit, walk.offset)
-        }
-    };
     let suffix = match conditions.is_empty() {
         true => "",
         false => dialect.filtered_read_suffix(),
     };
-    builder.push_sql(&format!(
-        "SELECT {projection} FROM {}{}{window}{suffix}",
+    let read = format!(
+        "SELECT {projection} FROM {}{}",
         dialect.qualify(request.table),
         where_clause(&conditions),
-    ));
+    );
+    let page = match mode {
+        // The server keeps the window itself, so the statement is the same
+        // for every page and a paging state from one resumes the next.
+        PagingMode::ServerPaging => read,
+        PagingMode::Keyset | PagingMode::CtidWindow | PagingMode::Offset => {
+            dialect.page_read(&read, &names, order_by.as_deref(), request.limit, walk.offset)
+        }
+    };
+    builder.push_sql(&format!("{page}{suffix}"));
 
     Ok(PageSpec {
         statement: builder.finish(),
@@ -85,6 +87,25 @@ pub fn build_page(dialect: &dyn SqlDialect, request: &PageRequest<'_>) -> Result
         stability: walk.stability,
         cost: walk.cost,
     })
+}
+
+/// The quoted names of the columns a page returns, in order.
+fn returned_names(
+    dialect: &dyn SqlDialect,
+    request: &PageRequest<'_>,
+    row_key: &RowKeyLayout,
+    exact: &[ExactKey],
+) -> Vec<String> {
+    let parts: &[EngineRowIdPart] = match row_key {
+        RowKeyLayout::EngineRowId { parts, .. } => parts,
+        RowKeyLayout::ReadOnly | RowKeyLayout::Columns(_) => &[],
+    };
+    let columns = request.columns.iter().map(|column| column.name.as_str());
+    columns
+        .chain(parts.iter().map(|part| part.projection_alias()))
+        .map(|name| dialect.quote_identifier(name))
+        .chain(exact.iter().map(|key| key.name.clone()))
+        .collect()
 }
 
 /// How the page is located within the table.

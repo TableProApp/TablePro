@@ -38,9 +38,6 @@ const ACCEPT_PROTOCOL_FLAGS: usize = 41;
 // The login in one packet, which a server takes only in the clear.
 const FAST_LOGIN: u8 = 0x10;
 
-// An interrupt marker, as the client library sends for its own call timeout.
-pub(crate) const BREAK: [u8; 11] = [0, 0, 0, 11, 12, 0, 0, 0, 1, 0, 3];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Lengths {
     Narrow,
@@ -170,6 +167,14 @@ pub(crate) fn data_packet(flags: [u8; 2], payload: &[u8], lengths: Lengths) -> i
     bytes.extend_from_slice(&flags);
     bytes.extend_from_slice(payload);
     Ok(bytes)
+}
+
+// An interrupt marker, as the client library sends for its own call timeout.
+pub(crate) fn break_packet(lengths: Lengths) -> [u8; 11] {
+    match lengths {
+        Lengths::Narrow => [0, 11, 0, 0, 12, 0, 0, 0, 1, 0, 3],
+        Lengths::Wide => [0, 0, 0, 11, 12, 0, 0, 0, 1, 0, 3],
+    }
 }
 
 fn packet(kind: u8, body: &[u8]) -> io::Result<Packet> {

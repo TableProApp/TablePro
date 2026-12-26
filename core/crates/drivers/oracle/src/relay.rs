@@ -20,7 +20,9 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::network_encryption::{self, Seal, Unseal};
-use crate::tns::{ACCEPT, BREAK, DATA, DATA_HEADER, Lengths, Packet, PacketReader, REDIRECT, data_packet, redirect_to};
+use crate::tns::{
+    ACCEPT, DATA, DATA_HEADER, Lengths, Packet, PacketReader, REDIRECT, break_packet, data_packet, redirect_to,
+};
 use crate::upstream::{TlsPlan, Upstream};
 
 const COPY_BUFFER: usize = 64 * 1024;
@@ -188,7 +190,7 @@ impl Exchange {
             }
             None => {
                 send(&mut client, &from_server.take_rest()).await?;
-                self.stream(client, upstream, from_client).await?;
+                self.stream(client, upstream, from_client, lengths).await?;
             }
         }
         Ok(None)
@@ -240,6 +242,7 @@ impl Exchange {
         client: C,
         upstream: Upstream,
         mut from_client: PacketReader,
+        lengths: Lengths,
     ) -> Result<(), DriverError> {
         let (mut client_reads, mut client_writes) = tokio::io::split(client);
         let (mut server_reads, mut server_writes) = tokio::io::split(upstream);
@@ -247,7 +250,7 @@ impl Exchange {
         let to_server = async {
             loop {
                 match next_to_send(breaks, &mut from_client, &mut client_reads).await? {
-                    ToSend::Break => send(&mut server_writes, &BREAK).await?,
+                    ToSend::Break => send(&mut server_writes, &break_packet(lengths)).await?,
                     ToSend::Packet(packet) => send(&mut server_writes, packet.bytes()).await?,
                     ToSend::Nothing => return Ok(()),
                 }
@@ -281,7 +284,7 @@ impl Exchange {
         let to_server = async {
             loop {
                 match next_to_send(breaks, &mut from_client, &mut client_reads).await? {
-                    ToSend::Break => send(&mut server_writes, &BREAK).await?,
+                    ToSend::Break => send(&mut server_writes, &break_packet(lengths)).await?,
                     ToSend::Packet(packet) => sealed.send(&mut server_writes, &packet).await?,
                     ToSend::Nothing => return Ok(()),
                 }

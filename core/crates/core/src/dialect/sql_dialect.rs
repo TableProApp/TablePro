@@ -82,6 +82,13 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// or WHERE clause.
     fn row_window(&self, order_by: Option<&str>, limit: u64, offset: u64) -> String;
 
+    /// The whole read of one page, from the SELECT without its window.
+    /// `names` are the quoted names of what it returns, in order, for an
+    /// engine that can only number the rows of a query around it.
+    fn page_read(&self, read: &str, _names: &[String], order_by: Option<&str>, limit: u64, offset: u64) -> String {
+        format!("{read}{}", self.row_window(order_by, limit, offset))
+    }
+
     /// The comparison that reads the page after (or before) a row,
     /// given the key columns and the markers bound to its values.
     fn row_value_after(&self, key_sql: &[String], markers: &[String], direction: KeysetDirection) -> String;

@@ -8,17 +8,17 @@ use tablepro_core::sql_syntax::{LiteralToken, MAX_EXPRESSION_LEN, SqlGrammar, pa
 use tablepro_core::{DriverError, ServerInfo, Value};
 
 use super::declared_type::TypeFacts;
-use super::{Cells, relation_rows};
+use super::{Cells, dictionary_sql, relation_rows};
 use crate::server::{Relation, Server};
 use crate::session::Session;
 
 // ALL_TAB_COLS also lists the columns Oracle made for itself, as behind an index on an expression.
 const COLUMNS_SQL: &str = "SELECT c.column_name, c.data_type, c.data_length, c.data_precision, c.data_scale, \
         c.char_length, c.char_used, c.data_type_owner, c.data_type_mod, {vector_info}, c.nullable, \
-        c.virtual_column, c.hidden_column, c.default_on_null, {on_null_update}, i.generation_type, \
+        c.virtual_column, c.hidden_column, {default_on_null}, {on_null_update}, i.generation_type, \
         i.identity_options, m.comments, k.column_name, c.data_default \
     FROM sys.all_tab_cols c \
-    LEFT JOIN sys.all_tab_identity_cols i \
+    LEFT JOIN {identities} i \
         ON i.owner = c.owner AND i.table_name = c.table_name AND i.column_name = c.column_name \
     LEFT JOIN sys.all_col_comments m \
         ON m.owner = c.owner AND m.table_name = c.table_name AND m.column_name = c.column_name \
@@ -28,7 +28,7 @@ const COLUMNS_SQL: &str = "SELECT c.column_name, c.data_type, c.data_length, c.d
         JOIN sys.all_cons_columns pc ON pc.owner = p.owner AND pc.constraint_name = p.constraint_name \
         WHERE p.constraint_type = 'P' \
     ) k ON k.owner = c.owner AND k.table_name = c.table_name AND k.column_name = c.column_name \
-    WHERE c.owner = :1 AND c.table_name = :2 AND c.user_generated = 'YES' \
+    WHERE c.owner = :1 AND c.table_name = :2 AND {own_column} \
     ORDER BY c.column_id NULLS LAST, c.internal_column_id";
 
 fn columns_sql(server: &ServerInfo) -> String {
@@ -36,7 +36,7 @@ fn columns_sql(server: &ServerInfo) -> String {
         true => ("c.vector_info", "c.default_on_null_upd"),
         false => ("NULL", "'NO'"),
     };
-    COLUMNS_SQL
+    dictionary_sql(COLUMNS_SQL, server.major)
         .replace("{vector_info}", vector_info)
         .replace("{on_null_update}", on_null_update)
 }

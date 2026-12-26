@@ -13,7 +13,9 @@ use tablepro_core::meta::TableRef;
 use tablepro_core::sql_syntax::{SqlGrammar, qualify_created_name};
 use tablepro_core::{DriverError, Value};
 
-use crate::catalog::{Cells, SEQUENCE_COLUMNS, column_definitions, indexes, sequence_statement, without_padding};
+use crate::catalog::{
+    Cells, SEQUENCE_COLUMNS, column_definitions, dictionary_sql, indexes, sequence_statement, without_padding,
+};
 use crate::dialect::{OracleDialect, quote};
 use crate::encode::{Bind, text};
 use crate::server::{Relation, Server};
@@ -35,7 +37,7 @@ const SEQUENCES_SQL: &str = "SELECT s.sequence_owner, s.sequence_name, {columns}
     WHERE s.sequence_owner {owner} ORDER BY s.sequence_owner, s.sequence_name";
 
 const IDENTITIES_SQL: &str = "SELECT i.owner, i.table_name, i.column_name, {columns} \
-    FROM sys.all_tab_identity_cols i \
+    FROM {identities} i \
     JOIN sys.all_sequences s ON s.sequence_owner = i.owner AND s.sequence_name = i.sequence_name \
     WHERE i.owner {owner}";
 
@@ -76,7 +78,7 @@ const REFERENCED_KEYS_SQL: &str = "SELECT r.owner, r.constraint_name, r.table_na
         WHERE f.constraint_type = 'R' AND f.owner {owner}) \
     ORDER BY r.owner, r.constraint_name, c.position";
 
-const VIEWS_SQL: &str = "SELECT v.owner, v.view_name, v.bequeath, {unsupported}, m.comments, v.text \
+const VIEWS_SQL: &str = "SELECT v.owner, v.view_name, {bequeath}, {unsupported}, m.comments, v.text \
     FROM sys.all_views v \
     LEFT JOIN sys.all_tab_comments m ON m.owner = v.owner AND m.table_name = v.view_name \
     WHERE v.owner {owner} ORDER BY v.owner, v.view_name";
@@ -95,7 +97,7 @@ const VIEW_COLUMNS_SQL: &str = "SELECT c.owner, c.table_name, c.column_name, c.h
         ON v.owner = c.owner AND v.name = c.table_name \
     LEFT JOIN sys.all_col_comments m \
         ON m.owner = c.owner AND m.table_name = c.table_name AND m.column_name = c.column_name \
-    WHERE c.user_generated = 'YES' AND c.owner {owner} \
+    WHERE {own_column} AND c.owner {owner} \
     ORDER BY c.owner, c.table_name, c.internal_column_id";
 
 // A type that was changed has a row in ALL_OBJECTS for each version it had, the old ones with a version's name.
@@ -218,7 +220,8 @@ struct Source {
 impl CatalogRead<'_> {
     fn rows(&self, sql: &str) -> Result<Vec<Vec<Value>>, DriverError> {
         let (owner, binds) = scope_condition(self.scope);
-        self.session.rows(&sql.replace("{owner}", owner), &binds)
+        let sql = dictionary_sql(&sql.replace("{owner}", owner), self.server.info.major);
+        self.session.rows(&sql, &binds)
     }
 
     fn skip(&mut self, kind: DumpObjectKind, owner: &str, name: &str, reason: DumpSkipReason) {
@@ -619,7 +622,7 @@ fn scope_condition(scope: &DumpScope) -> (&'static str, Vec<Bind>) {
     match scope {
         DumpScope::Schema(schema) => ("= :1", vec![text(schema)]),
         DumpScope::Database => (
-            "IN (SELECT username FROM sys.all_users WHERE oracle_maintained = 'N')",
+            "IN (SELECT username FROM {users} WHERE oracle_maintained = 'N')",
             Vec::new(),
         ),
     }
