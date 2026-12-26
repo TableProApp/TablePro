@@ -200,22 +200,22 @@ struct MySQLClientArgumentsTests {
         #expect(
             MySQLClientArguments.dumpCompatibility(
                 tool: tool(.mysql, Self.mysql8), serverVersion: "12.3.3-MariaDB"
-            ) == ["--skip-column-statistics"]
+            ) == ["--set-gtid-purged=OFF", "--skip-column-statistics"]
         )
         #expect(
             MySQLClientArguments.dumpCompatibility(
                 tool: tool(.mysql, Self.mysql8), serverVersion: "5.7.44-log"
-            ) == ["--skip-column-statistics"]
+            ) == ["--set-gtid-purged=OFF", "--skip-column-statistics"]
         )
         #expect(
             MySQLClientArguments.dumpCompatibility(
                 tool: tool(.mysql, Self.mysql8), serverVersion: "8.0.36"
-            ).isEmpty
+            ) == ["--set-gtid-purged=OFF"]
         )
         #expect(
             MySQLClientArguments.dumpCompatibility(
                 tool: tool(.mysql, Self.mysql57), serverVersion: "12.3.3-MariaDB"
-            ).isEmpty,
+            ) == ["--set-gtid-purged=OFF"],
             "a 5.7 tool does not know the flag and never reads the table"
         )
         #expect(
@@ -227,7 +227,7 @@ struct MySQLClientArgumentsTests {
         #expect(
             MySQLClientArguments.dumpCompatibility(
                 tool: tool(.mysql, Self.mysql8), serverVersion: nil
-            ).isEmpty,
+            ) == ["--set-gtid-purged=OFF"],
             "an unreadable server banner keeps the argument list it has always had"
         )
     }

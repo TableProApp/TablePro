@@ -81,9 +81,14 @@ mod tests {
     use super::*;
 
     fn spec(visible: usize, row_key: RowKeyLayout) -> PageSpec {
+        let hidden = match &row_key {
+            RowKeyLayout::EngineRowId { parts, .. } => parts.len(),
+            RowKeyLayout::Columns(positions) => positions.iter().filter(|position| **position >= visible).count(),
+            RowKeyLayout::ReadOnly => 0,
+        };
         PageSpec {
             statement: StatementBuilder::new().finish(),
-            layout: PageLayout::new(visible, row_key.hidden_count()),
+            layout: PageLayout::new(visible, hidden),
             row_key,
             stability: PageStability::Stable,
             cost: PageCost::KeySeek,
@@ -156,6 +161,23 @@ mod tests {
 
         assert_eq!(split.key(0), Some(&vec![Value::Int(7), Value::Int(1)]));
         assert_eq!(split.columns.len(), 3, "a column-keyed page hid a column");
+    }
+
+    #[test]
+    fn split_page_reads_a_key_from_the_hidden_column_that_holds_it_exactly() {
+        let page = result(
+            &["at", "hits", "__tablepro_key_0"],
+            vec![vec![
+                Value::Text("01:00".to_owned()),
+                Value::Int(2),
+                Value::Int(1_730_613_600),
+            ]],
+        );
+
+        let split = split(page, 2, RowKeyLayout::Columns(vec![2])).expect("the page");
+
+        assert_eq!(split.key(0), Some(&vec![Value::Int(1_730_613_600)]));
+        assert_eq!(split.rows, vec![vec![Value::Text("01:00".to_owned()), Value::Int(2)]]);
     }
 
     #[test]

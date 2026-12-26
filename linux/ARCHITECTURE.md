@@ -120,6 +120,8 @@ The sidebar and the editor's completion have to stay fast with tens of thousands
 
 The Schemas button chooses which schemas the sidebar lists. A banner says how many are hidden.
 
+PostgreSQL and SQL Server describe one database per connection, so the connection's row lists the server's databases, and each one opens as a session of its own ([ADR 0060](docs/decisions/0060-a-servers-databases-are-listed-under-its-connection.md)).
+
 Snippets come from the core's own set and from saved queries with a keyword ([ADR 0050](docs/decisions/0050-snippets-move-into-keyword-saved-queries.md)).
 
 ## Workspace tab system

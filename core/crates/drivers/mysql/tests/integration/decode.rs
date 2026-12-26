@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use tablepro_core::column::{BoolStorage, ColumnKind, FloatWidth, TemporalZone};
+use tablepro_core::column::{BoolStorage, ColumnKind, FloatWidth, ReadForm, TemporalZone};
 use tablepro_core::edit::CellInput;
 use tablepro_core::save::{ChangeSet, RowChange, RowUpdate, plan_save};
 use tablepro_core::value::Temporal;
-use tablepro_core::{Connection, Value};
+use tablepro_core::{Connection, ResultEvent, Value};
 
 use crate::support::{CALL, FLAVOURS, connect, rows, run_ok, session, setup, start, table, text, within};
 
@@ -208,6 +208,55 @@ async fn wire_only_types_read_back() {
             );
             assert_eq!(values[5], Value::Int(2), "{flavour:?} {protocol}: tinyint(1) keeps 2");
         }
+        connection.close().await.expect("a close");
+    }
+}
+
+/// The server rounds a FLOAT it sends as text, so an editor's one names no
+/// stored value: a copied row or a key built from it would be another number.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_float_is_exact_in_the_grid_and_marked_rounded_in_the_editor() {
+    for flavour in FLAVOURS {
+        let fixture = start(flavour).await;
+        let connection = connect(&fixture, false).await;
+        setup(
+            connection.as_ref(),
+            &[
+                "CREATE TABLE ratios (id int PRIMARY KEY, single float, twice double)",
+                "INSERT INTO ratios VALUES (1, 16777216, 16777216.1234)",
+            ],
+        )
+        .await;
+        let sql = "SELECT single, twice FROM ratios";
+
+        let (binary, text) = both_protocols(&connection, sql).await;
+        let editor = session(connection.as_ref()).await;
+        let events = run_ok(editor.as_ref(), sql).await;
+        editor.close().await;
+        let read_forms: Vec<ReadForm> = events
+            .all()
+            .iter()
+            .filter_map(|event| match event {
+                ResultEvent::ResultSetStarted { columns } => Some(columns.clone()),
+                _ => None,
+            })
+            .flat_map(|columns| {
+                columns
+                    .iter()
+                    .map(|column| column.column_type.read_form)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+
+        let double = Value::Float64(16_777_216.123_4);
+        assert_eq!(
+            binary,
+            vec![Value::Float32(16_777_216.0), double.clone()],
+            "{flavour:?}"
+        );
+        assert_eq!(text, vec![Value::Float32(16_777_200.0), double], "{flavour:?}");
+        assert_eq!(read_forms, vec![ReadForm::Rounded, ReadForm::Native], "{flavour:?}");
         connection.close().await.expect("a close");
     }
 }

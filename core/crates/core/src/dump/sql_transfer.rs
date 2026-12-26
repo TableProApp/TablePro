@@ -22,7 +22,7 @@ impl SqlTransfer {
             return Self::default();
         };
         Self {
-            dumps: true,
+            dumps: dump.writes(),
             import: Some(level.gate(StatementAccess::Write)),
             one_transaction: dump.transactional_ddl(),
         }
@@ -51,6 +51,23 @@ mod tests {
     struct Commits;
 
     impl DumpDialect for Commits {}
+
+    #[derive(Debug)]
+    struct OnlyRuns;
+
+    impl DumpDialect for OnlyRuns {
+        fn writes(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn a_server_the_app_cannot_dump_still_takes_an_import() {
+        let transfer = SqlTransfer::of(Some(&OnlyRuns), SafeModeLevel::Silent);
+
+        assert!(!transfer.dumps);
+        assert!(transfer.imports());
+    }
 
     #[test]
     fn an_engine_with_no_dump_offers_neither() {

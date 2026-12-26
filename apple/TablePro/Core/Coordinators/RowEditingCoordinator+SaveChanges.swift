@@ -431,6 +431,16 @@ extension RowEditingCoordinator {
         parent.reloadActiveResult(onTab: savedTabId)
     }
 
+    private func viewBaseTable(of plan: DataWritePlan) -> DataWriteTarget? {
+        plan.viewTarget.map { target in
+            DataWriteTarget(
+                database: target.baseTable.database ?? plan.scope.database,
+                schema: target.baseTable.schema ?? plan.scope.schema,
+                table: target.baseTable.name
+            )
+        }
+    }
+
     // The saving tab reloads itself and is left out.
     private func announceWrittenTables(
         plan: DataWritePlan,
@@ -442,12 +452,8 @@ extension RowEditingCoordinator {
         var written = Set(plan.steps.filter { $0.kind == .rowWrite }.compactMap { step in
             step.tableName.map { DataWriteTarget(database: plan.scope.database, schema: plan.scope.schema, table: $0) }
         })
-        if let base = plan.viewTarget?.baseTable, plan.steps.contains(where: { $0.kind == .rowWrite }) {
-            written.insert(DataWriteTarget(
-                database: base.database ?? plan.scope.database,
-                schema: base.schema ?? plan.scope.schema,
-                table: base.name
-            ))
+        if let base = viewBaseTable(of: plan), plan.steps.contains(where: { $0.kind == .rowWrite }) {
+            written.insert(base)
         }
         for ref in truncatedTables {
             guard let scope = adoption.objectScope(for: ref, connectionId: connectionId) else { continue }
@@ -636,6 +642,7 @@ extension RowEditingCoordinator {
         let connectionId = connection.id
         let capturedAt = Date()
         let writtenThroughView: Bool? = plan.viewTarget == nil ? nil : true
+        let baseTable = viewBaseTable(of: plan)
 
         Task(priority: .utility) {
             var historyId: UUID?
@@ -654,7 +661,8 @@ extension RowEditingCoordinator {
                     identityColumns: identityColumns,
                     columnTypeNames: columnTypeNames,
                     operations: operations,
-                    writtenThroughView: writtenThroughView
+                    writtenThroughView: writtenThroughView,
+                    viewBaseTable: baseTable
                 )
             )
         }

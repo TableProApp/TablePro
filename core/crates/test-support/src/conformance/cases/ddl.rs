@@ -93,10 +93,10 @@ pub async fn failed_ddl_batch_outcome_matches_ddl_atomicity<E: ConformanceDdlEng
     engine: E,
 ) -> Result<(), ConformanceFailure> {
     let case = FAILED_CASE;
-    let atomicity = E::driver().capabilities().ddl_writes;
     let connection = connect(case, &engine, writable()).await?;
     let dialect = connection.dialect();
     let ddl = ddl_of(case, dialect.as_ref())?;
+    let atomicity = ddl.ddl_writes(E::driver().capabilities().ddl_writes);
     let parent = engine.scratch_table(&unique("ddl_failed"));
     create(
         case,

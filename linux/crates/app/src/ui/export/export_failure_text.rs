@@ -195,6 +195,8 @@ pub(crate) fn failure_text(failure: &ExportFailure, file: Option<AbortOutcome>, 
         ExportFailure::Image(_) => gettext("The image couldn’t be drawn."),
         ExportFailure::Dump(error) => crate::ui::error_text::dump_error_message(error),
         ExportFailure::DumpSession(error) => operation_error_message(error),
+        ExportFailure::Backup { path, error } => crate::ui::error_text::backup_error_message(error, path),
+        ExportFailure::BackupTask(_) => gettext("The backup stopped unexpectedly."),
         ExportFailure::Task(TaskFailure::Panicked(_) | TaskFailure::Aborted)
         | ExportFailure::Stream(ExportStreamFailure::Task(_)) => gettext("The export stopped unexpectedly."),
     };
@@ -307,6 +309,7 @@ impl ExportReporter {
                 ),
                 None => self.toast_written(&dumped_text(report, name), file),
             },
+            ExportOutcome::BackedUp => self.toast_written(&gettext_f("Backed up to {name}", &[("name", name)]), file),
             ExportOutcome::Exported { .. } | ExportOutcome::Saved => {
                 let text = match outcome {
                     ExportOutcome::Exported { rows } => exported_text(*rows, name),
@@ -314,15 +317,21 @@ impl ExportReporter {
                 };
                 self.toast_written(&text, file);
             }
+            ExportOutcome::StoppedBackup => self.toast(crate::ui::plain_toast(&gettext("Backup stopped"))),
             ExportOutcome::Stopped(left) => self.toast(crate::ui::plain_toast(&stopped_text(*left, name))),
             ExportOutcome::Failed { failure, file: left } => {
                 tracing::warn!(%failure, "an export failed");
-                self.toast_with_details(
-                    &gettext_f("Could not export {name}", &[("name", name)]),
-                    gettext("Could Not Export"),
-                    failure_text(failure, *left, name),
-                    None,
-                );
+                let (summary, heading) = match failure {
+                    ExportFailure::Backup { .. } | ExportFailure::BackupTask(_) => (
+                        gettext_f("Could not back up to {name}", &[("name", name)]),
+                        gettext("Could Not Back Up"),
+                    ),
+                    _ => (
+                        gettext_f("Could not export {name}", &[("name", name)]),
+                        gettext("Could Not Export"),
+                    ),
+                };
+                self.toast_with_details(&summary, heading, failure_text(failure, *left, name), None);
             }
         }
     }
@@ -618,6 +627,73 @@ pub(crate) mod tests {
         assert_eq!(
             text,
             "The column “note” holds a control character XML can’t carry. Export it as CSV or JSON instead."
+        );
+    }
+
+    #[gtk4::test]
+    fn a_backup_reports_success_and_failure_in_backup_wording() {
+        adw::init().expect("libadwaita initialises under the test backend");
+        let toasts = adw::ToastOverlay::new();
+        let window = adw::Window::new();
+        window.set_content(Some(&toasts));
+        let window = crate::test_support::OwnedWindow::presented(window);
+        let revealer = Rc::new(crate::ui::file_reveal::RecordingRevealer::succeeding());
+        let reporter = ExportReporter::new(&*window, &toasts, revealer);
+
+        reporter.report(
+            &gio::File::for_path("/tmp/shop.db"),
+            "shop.db",
+            &ExportOutcome::BackedUp,
+        );
+        crate::test_support::wait_until(WAIT, || {
+            crate::test_support::descendants(&toasts)
+                .iter()
+                .filter_map(|widget| widget.downcast_ref::<gtk::Label>())
+                .any(|label| label.label() == "Backed up to shop.db")
+        })
+        .expect("the backup toast");
+
+        reporter.report(
+            &gio::File::for_path("/tmp/shop.db"),
+            "shop.db",
+            &ExportOutcome::Failed {
+                failure: ExportFailure::Backup {
+                    path: "/tmp/shop.db".into(),
+                    error: Box::new(OperationError::Driver(DriverError::FileAccessDenied {
+                        path: "/tmp/shop.db".into(),
+                    })),
+                },
+                file: Some(AbortOutcome::Untouched),
+            },
+        );
+        let details = details_button(&toasts);
+        details.emit_clicked();
+        crate::test_support::wait_until(WAIT, || crate::workspace::visible_alert(&*window).is_some())
+            .expect("the Details");
+        let alert = crate::workspace::visible_alert(&*window).expect("the Details");
+        assert_eq!(alert.heading().as_deref(), Some("Could Not Back Up"));
+        assert!(alert.body().contains("/tmp/shop.db"), "{}", alert.body());
+
+        reporter.report(
+            &gio::File::for_path("/tmp/shop.db"),
+            "shop.db",
+            &ExportOutcome::StoppedBackup,
+        );
+        crate::test_support::wait_until(WAIT, || {
+            crate::test_support::descendants(&toasts)
+                .iter()
+                .filter_map(|widget| widget.downcast_ref::<gtk::Label>())
+                .any(|label| label.label() == "Backup stopped")
+        })
+        .expect("the stopped backup toast");
+
+        assert_eq!(
+            failure_text(
+                &ExportFailure::BackupTask(TaskFailure::Aborted),
+                Some(AbortOutcome::Untouched),
+                "shop.db",
+            ),
+            "The backup stopped unexpectedly."
         );
     }
 }

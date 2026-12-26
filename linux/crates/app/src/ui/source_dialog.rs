@@ -38,21 +38,7 @@ pub(crate) struct SourceDialog {
 }
 
 pub(crate) fn source_dialog(text: SourceText, settings: Option<&Rc<AppSettings>>) -> SourceDialog {
-    let buffer = sourceview5::Buffer::new(None);
-    if let Some(language) = sourceview5::LanguageManager::default().language(text.language) {
-        buffer.set_language(Some(&language));
-    }
-    buffer.set_text(&text.shown);
-    let guards = follow_scheme(&buffer, settings);
-    let view = sourceview5::View::with_buffer(&buffer);
-    view.set_editable(false);
-    view.set_monospace(true);
-    view.set_show_line_numbers(true);
-    view.set_top_margin(8);
-    view.set_left_margin(8);
-    view.upcast_ref::<gtk::Widget>()
-        .update_property(&[gtk::accessible::Property::Label(&text.label)]);
-    let scrolled = gtk::ScrolledWindow::builder().child(&view).vexpand(true).build();
+    let (scrolled, release) = source_text(&text.shown, text.language, &text.label, settings);
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&scrolled));
 
@@ -85,15 +71,42 @@ pub(crate) fn source_dialog(text: SourceText, settings: Option<&Rc<AppSettings>>
         .content_height(text.size.1)
         .child(&toolbar)
         .build();
-    let guards = RefCell::new(guards);
+    dialog.connect_closed(move |_| release());
+    SourceDialog { dialog, header }
+}
+
+/// `text` to read and scroll, and what empties the view. Whoever takes the text
+/// off the screen calls it, since a view can outlive its place there
+/// (docs/toolkit-workarounds.md).
+pub(crate) fn source_text(
+    text: &str,
+    language: &str,
+    label: &str,
+    settings: Option<&Rc<AppSettings>>,
+) -> (gtk::ScrolledWindow, impl Fn() + 'static) {
+    let buffer = sourceview5::Buffer::new(None);
+    if let Some(language) = sourceview5::LanguageManager::default().language(language) {
+        buffer.set_language(Some(&language));
+    }
+    buffer.set_text(text);
+    let guards = RefCell::new(follow_scheme(&buffer, settings));
+    let view = sourceview5::View::with_buffer(&buffer);
+    view.set_editable(false);
+    view.set_monospace(true);
+    view.set_show_line_numbers(true);
+    view.set_top_margin(8);
+    view.set_left_margin(8);
+    view.upcast_ref::<gtk::Widget>()
+        .update_property(&[gtk::accessible::Property::Label(label)]);
+    let scrolled = gtk::ScrolledWindow::builder().child(&view).vexpand(true).build();
     let shown_in = view.downgrade();
-    dialog.connect_closed(move |_| {
+    let release = move || {
         guards.borrow_mut().clear();
         if let Some(view) = shown_in.upgrade() {
             crate::ui::text_view_teardown::release(&view);
         }
-    });
-    SourceDialog { dialog, header }
+    };
+    (scrolled, release)
 }
 
 pub(crate) fn follow_scheme(buffer: &sourceview5::Buffer, settings: Option<&Rc<AppSettings>>) -> Vec<HandlerGuard> {

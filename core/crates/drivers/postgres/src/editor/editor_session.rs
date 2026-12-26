@@ -16,6 +16,7 @@ use super::notice_queue::{NOTICES_PER_RUN, notice_channel};
 use super::session_core::SessionCore;
 use super::session_status::SessionStatus;
 use crate::physical::PgEndpoint;
+use crate::server_product::ServerProduct;
 
 /// One editor tab's own connection, run by an actor task that owns it.
 ///
@@ -37,6 +38,7 @@ pub(crate) struct PgEditorSession {
 impl PgEditorSession {
     pub(crate) async fn open(
         endpoint: Arc<PgEndpoint>,
+        product: ServerProduct,
         read_only: bool,
         options: EditorSessionOptions,
         cancel: CancellationToken,
@@ -51,6 +53,7 @@ impl PgEditorSession {
         let core = SessionCore::new(
             client,
             endpoint,
+            product,
             read_only,
             options.statement_timeout,
             notices,

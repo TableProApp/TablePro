@@ -104,7 +104,7 @@ async fn prepare_as_one(
         Ok(statement) => Ok(statement
             .columns()
             .iter()
-            .map(|column| result_column(column, MySqlTimestampMode::WorkspaceUtc))
+            .map(|column| result_column(column, MySqlWireFormat::Text, MySqlTimestampMode::WorkspaceUtc))
             .collect()),
         Err(sqlx::Error::Database(error))
             if error
@@ -157,7 +157,7 @@ async fn row_of(
         let columns: Arc<[ResultColumn]> = row
             .columns()
             .iter()
-            .map(|column| result_column(column, MySqlTimestampMode::WorkspaceUtc))
+            .map(|column| result_column(column, format, MySqlTimestampMode::WorkspaceUtc))
             .collect();
         emitter.start(columns).await?;
     }

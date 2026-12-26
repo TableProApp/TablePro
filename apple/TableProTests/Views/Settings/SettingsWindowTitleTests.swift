@@ -461,6 +461,41 @@ extension GlobalStateSuites {
             await host.tearDown()
         }
 
+        @Test("Pressing a Dock icon applies it immediately and the first button restores the default")
+        func dockIconButtonsApplySelection() async throws {
+            let host = try Host()
+            let (controller, window) = try host.makeController()
+            let choice = AppSettingsManager.shared.dockIconSlice
+            let original = choice.value
+            let originalImage = NSApp.applicationIconImage
+            defer {
+                choice.value = original
+                NSApp.applicationIconImage = originalImage
+            }
+            choice.value = .system
+            // An equal settings write does nothing. Ask AppKit for the default even if the Dock started with a custom icon.
+            NSApp.applicationIconImage = nil
+            let defaultImage = try #require(NSApp.applicationIconImage.tiffRepresentation)
+            controller.prepareToShow(.root(.appearance))
+            window.orderFront(nil)
+            window.layoutIfNeeded()
+
+            try await waitUntil { Self.settingsElement("dock-icon-black") != nil }
+            let black = try #require(Self.settingsElement("dock-icon-black"))
+            #expect(AXUIElementPerformAction(black, kAXPressAction as CFString) == .success)
+            try await waitUntil { choice.value == .black }
+            #expect(AppSettingsStorage.shared.loadDockIcon() == .black)
+            // AppKit returns one rendered size, while the bundled icon has several resolutions.
+            #expect(NSApp.applicationIconImage.tiffRepresentation != defaultImage)
+
+            let reset = try #require(Self.settingsElement("dock-icon-system"))
+            #expect(AXUIElementPerformAction(reset, kAXPressAction as CFString) == .success)
+            try await waitUntil { choice.value == .system }
+            #expect(AppSettingsStorage.shared.loadDockIcon() == .system)
+            #expect(NSApp.applicationIconImage.tiffRepresentation == defaultImage)
+            await host.tearDown()
+        }
+
         @Test("Only Keyboard and Extensions put a filter in the toolbar")
         func paneFilterFollowsThePane() async throws {
             let host = try Host()

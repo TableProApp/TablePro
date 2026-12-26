@@ -69,12 +69,8 @@ struct SparseRowState: Equatable, Sendable {
         }
     }
 
-    mutating func setExportSnapshot(_ snapshot: DocumentExportSnapshot?, for id: RowID) {
-        if let snapshot {
-            exportSnapshots[id] = snapshot
-        } else if !exportSnapshots.isEmpty {
-            exportSnapshots.removeValue(forKey: id)
-        }
+    mutating func setExportSnapshot(_ snapshot: DocumentExportSnapshot, for id: RowID) {
+        exportSnapshots[id] = snapshot
     }
 
     mutating func setAbsent(_ isAbsent: Bool, column: Int, for id: RowID) {
@@ -94,9 +90,17 @@ struct SparseRowState: Equatable, Sendable {
         return true
     }
 
-    mutating func mapExportSnapshots(_ transform: (DocumentExportSnapshot) -> DocumentExportSnapshot) {
-        guard !exportSnapshots.isEmpty else { return }
-        exportSnapshots = exportSnapshots.mapValues(transform)
+    mutating func maskExportSnapshots(_ maskings: [TableRows.RowShape]) {
+        guard !maskings.isEmpty else { return }
+        exportSnapshots = exportSnapshots.mapValues { snapshot in
+            var snapshot = snapshot
+            snapshot.addMaskings(maskings)
+            return snapshot
+        }
+    }
+
+    mutating func dropExportSnapshots() {
+        exportSnapshots = [:]
     }
 
     mutating func removeRow(_ id: RowID) {
@@ -117,15 +121,46 @@ struct SparseRowState: Equatable, Sendable {
     }
 }
 
-/// The original cells let an undo restore document export without assigning types to edited text.
+/// The driver's document for a row, with the masks an export writes it under. They go on when the document is exported,
+/// so a page loaded or masked for the grid builds no document, and nothing reads one without them.
 struct DocumentExportSnapshot: Equatable, Sendable {
-    var document: PluginExportDocument
-    var values: ContiguousArray<PluginCellValue>
+    private let stored: PluginExportDocument
     let absentColumns: Set<Int>
-    var maskedFields: Set<String> = []
+    private var maskings: [TableRows.RowShape]
 
-    func document(matching values: ContiguousArray<PluginCellValue>, absentColumns: Set<Int>) -> PluginExportDocument? {
-        guard values == self.values, absentColumns == self.absentColumns else { return nil }
+    init(document: PluginExportDocument, absentColumns: Set<Int>, maskings: [TableRows.RowShape]) {
+        stored = document
+        self.absentColumns = absentColumns
+        self.maskings = maskings
+    }
+
+    var isMasked: Bool { !maskings.isEmpty }
+
+    mutating func addMaskings(_ added: [TableRows.RowShape]) {
+        maskings += added
+    }
+
+    // `fetchedValues` are the row's cells before any mask. A field an earlier rule masked keeps that mask.
+    func document(fetchedValues: [PluginCellValue]) -> PluginExportDocument {
+        guard isMasked else { return stored }
+        var document = PluginExportDocument(fields: stored.fields, bsonSizeUpperBound: stored.bsonSizeUpperBound)
+        var masked: Set<String> = []
+        for shape in maskings {
+            let newlyMasked = ExportDocumentMasking.maskedFields(in: document, shape: shape)
+            document = ExportDocumentMasking.document(
+                document, columns: shape.columns, masks: shape.masks, policy: shape.exportPolicy,
+                table: shape.exportTable, excluding: masked, row: fetchedValues
+            )
+            masked.formUnion(newlyMasked)
+        }
         return document
     }
+}
+
+/// A row's document taken for an export. Masking builds the fields, so it waits for the exporter to read the row.
+struct RowExportDocument: Sendable {
+    let snapshot: DocumentExportSnapshot
+    let fetchedValues: [PluginCellValue]
+
+    var document: PluginExportDocument { snapshot.document(fetchedValues: fetchedValues) }
 }

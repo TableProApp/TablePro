@@ -5,6 +5,8 @@
 //! helpers fail a case with `unwrap`, as the case bodies do.
 
 #[cfg(test)]
+mod backup;
+#[cfg(test)]
 mod catalog;
 #[cfg(test)]
 mod conformance_engine;

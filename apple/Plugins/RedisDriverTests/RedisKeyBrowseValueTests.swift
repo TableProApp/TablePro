@@ -63,6 +63,20 @@ struct RedisKeyBrowseValueTests {
         #expect(result.rows.first?[4] == .bytes(blob))
     }
 
+    @Test("GET and HGET show a binary value as its bytes, and NULL only when there is none", arguments: ["GET k", "HGET h f"])
+    func singleValueReadsKeepBinary(command: String) async throws {
+        let blob = Data([0xFF, 0xFE, 0x00, 0x01])
+        let channel = StubRedisChannel([.data(blob), .string("text"), .null])
+        var cells: [PluginCellValue?] = []
+        for _ in 0 ..< 3 {
+            let result = try await driver().executeOperation(
+                try RedisCommandParser.parse(command), connection: channel, startTime: Date()
+            )
+            cells.append(result.rows.first?[1])
+        }
+        #expect(cells == [.bytes(blob), .text("text"), .null])
+    }
+
     @Test("The export summary reads every string whole")
     func exportSummaryReadsWholeValues() async throws {
         let whole = String(repeating: "b", count: RedisStringPreview.byteLimit + 10)

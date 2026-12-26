@@ -135,10 +135,102 @@ struct MongoBsonDocumentReaderTests {
         let batch = MongoScriptDocumentBatch(documents: [.bson(bytes)], isTruncated: false)
         #expect(batch.json == [try Self.canonicalText(bytes)])
         let read = batch.readDocuments
-        #expect(read.bsonSizes == [bytes.count])
+        #expect(read.documents.map(\.bsonSize) == [bytes.count])
         #expect(read.identifiers == [#"{"$oid":"64b7f0a1b2c3d4e5f6a7b8c9"}"#])
         let exported = try MongoExportDocument.read(read, representation: .unspecified)
         #expect(exported.first?.canonicalJSON == (try MongoDocumentText(parsing: batch.json[0])).compactText)
         #expect(exported.first?.bsonSizeUpperBound == bytes.count)
+    }
+
+    // The fields as they were built at the read, before a page kept only the bytes.
+    private static func eagerDocuments(
+        _ read: MongoReadDocuments, representation: MongoDBUuidRepresentation
+    ) throws -> [PluginExportDocument] {
+        try read.documents.map { document in
+            PluginExportDocument(
+                fields: try MongoExportDocument.fields(
+                    canonical: try #require(document.canonical), dictionary: document.dictionary,
+                    representation: representation
+                ),
+                bsonSizeUpperBound: document.bsonSize
+            )
+        }
+    }
+
+    @Test("A document exported from its stored bytes has the fields, types and size the read gave it")
+    func storedBytesGiveTheSameDocument() throws {
+        let batch = MongoScriptDocumentBatch(
+            documents: try Self.corpus.map { .bson(try Self.bson($0)) }, isTruncated: false
+        )
+        let read = batch.readDocuments
+        #expect(read.documents.allSatisfy { $0.stored != nil })
+        for representation in MongoDBUuidRepresentation.allCases {
+            let exported = try MongoExportDocument.read(read, representation: representation)
+            let expected = try Self.eagerDocuments(read, representation: representation)
+            #expect(exported.count == Self.corpus.count)
+            for (document, eager) in zip(exported, expected) {
+                #expect(document.fields == eager.fields)
+                #expect(document.fieldNames.map { Data($0.utf8) } == eager.fields.map { Data($0.name.utf8) })
+                #expect(document.bsonSizeUpperBound == eager.bsonSizeUpperBound)
+            }
+        }
+    }
+
+    @Test("A UUID stays binary in an exported document, whatever the grid shows it as")
+    func storedUuidStaysBinary() throws {
+        let bson = try Self.bson(
+            #"{"_id":{"$numberInt":"1"},"u3":{"$binary":{"base64":"EjRWeJASNFZ4kBI0VniQEg==","subType":"03"}},"u4":{"$binary":{"base64":"EjRWeJASNFZ4kBI0VniQEg==","subType":"04"}}}"#
+        )
+        let read = MongoScriptDocumentBatch(documents: [.bson(bson)], isTruncated: false).readDocuments
+        for representation in [MongoDBUuidRepresentation.unspecified, .javaLegacy] {
+            let fields = try #require(try MongoExportDocument.read(read, representation: representation).first?.fields)
+            #expect(fields.count == 3)
+            #expect(fields.dropFirst().allSatisfy { $0.canonicalJSON.contains(#""$binary""#) })
+            // Subtype 3 has no byte order until the connection names one.
+            #expect((fields[1].cellValue.asText == nil) == (representation == .unspecified))
+            #expect(fields[2].cellValue.asText?.contains("12345678-9012-3456-7890-123456789012") == true)
+        }
+    }
+
+    @Test("A page holding a document with a repeated name exports none of them, as before")
+    func repeatedNameRefusesThePage() throws {
+        let page = MongoScriptDocumentBatch(documents: [
+            .bson(try Self.bson(Self.corpus[0])),
+            .bson(try Self.bson(#"{"_id":{"$numberInt":"1"},"a":{"$numberInt":"1"},"a":"again"}"#))
+        ], isTruncated: false)
+        #expect(page.readDocuments.documents.count == 2)
+        #expect(throws: (any Error).self) {
+            _ = try MongoExportDocument.read(page.readDocuments, representation: .unspecified)
+        }
+    }
+
+    @Test("A document a script built has no stored bytes and still exports")
+    func scriptBuiltDocumentExports() throws {
+        let read = MongoScriptDocumentBatch(json: [#"{"b":{"$numberInt":"1"},"a":"x"}"#], isTruncated: false).readDocuments
+        let document = try #require(try MongoExportDocument.read(read, representation: .unspecified).first)
+        #expect(read.documents.first?.stored == nil)
+        #expect(document.canonicalJSON == #"{"b":{"$numberInt":"1"},"a":"x"}"#)
+        #expect(document.fieldNames == ["b", "a"])
+    }
+
+    @Test("A column or nested field holding as many values of one type as of another takes the type read first, on every read")
+    func tiedColumnTakesTheFirstType() {
+        let values: [(Any, BsonValueKind)] = [
+            ("text", .string), (Int32(1), .int32), (1.5, .double), (Date(), .date),
+            (MongoDBObjectId(hex: "64b7f0a1b2c3d4e5f6a7b8c9"), .objectId),
+            (MongoDBBinaryValue(data: Data(count: 16), subtype: 4), .uuid)
+        ]
+        for start in values.indices {
+            let rotated = values[start...] + values[..<start]
+            let kinds = BsonDocumentFlattener.columnKinds(
+                for: ["v"], documents: rotated.map { ["v": $0.0] }, representation: .unspecified
+            )
+            #expect(kinds == [values[start].1])
+
+            let pathKinds = BsonDocumentFlattener.fieldPathKinds(
+                from: rotated.map { ["meta": ["code": $0.0]] }, representation: .unspecified
+            )
+            #expect(pathKinds == ["meta": .document, "meta.code": values[start].1])
+        }
     }
 }

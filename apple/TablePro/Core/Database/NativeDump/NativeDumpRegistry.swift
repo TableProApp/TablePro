@@ -639,7 +639,11 @@ enum NativeDumpRegistry {
                             )
                         ]
                     },
-                    restoreArguments: { request, _ in try ["-safe", "-bail", sqlitePath(request)] }
+                    // A dump recreates a virtual table by writing to sqlite_master. Homebrew's build starts in defensive
+                    // mode, which refuses that. `-safe` still refuses shell commands with it off.
+                    restoreArguments: { request, _ in
+                        try ["-cmd", ".dbconfig defensive off", "-safe", "-bail", sqlitePath(request)]
+                    }
                 )
             ),
             archiveFormat: NativeDumpDescriptor.ArchiveFormat(

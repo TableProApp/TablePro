@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -8,8 +9,8 @@ use tablepro_core::dump::SqlTransfer;
 use tablepro_core::meta::{ObjectInfo, ObjectScope, SchemaInfo, TableStorage};
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::{
-    CallOptions, ColumnInfo, ConnectionWarning, DriverError, EditorSession, EditorSessionOptions, FileEndpoint,
-    SafeModeLevel, ServerInfo, TableRef, TlsConfig, UnsupportedFeature, WorkspaceSettings,
+    CallOptions, ColumnInfo, ConnectionWarning, DatabaseDriver, DriverError, EditorSession, EditorSessionOptions,
+    FileEndpoint, SafeModeLevel, ServerInfo, TableRef, TlsConfig, UnsupportedFeature, WorkspaceSettings,
 };
 use tablepro_storage::{CredentialDemand, KeyringError};
 use tokio::sync::watch;
@@ -198,6 +199,28 @@ impl Session {
         let level = self.safe_mode();
         self.current_dialect()
             .map_or_else(SqlTransfer::default, |dialect| SqlTransfer::of(dialect.dump(), level))
+    }
+
+    /// The driver the connection was opened with.
+    pub fn driver(&self) -> &dyn DatabaseDriver {
+        self.origin.request.driver.as_ref()
+    }
+
+    /// Copy the whole database into the file at `destination`
+    /// (`Connection::backup_to_file`).
+    pub async fn backup_to_file(&self, destination: &Path, cancel: &CancellationToken) -> Result<(), OperationError> {
+        let destination = destination.to_path_buf();
+        self.runner
+            .run_cancellable(OperationKind::Export, cancel, move |lease, options| {
+                let destination = destination.clone();
+                async move {
+                    lease
+                        .backup_to_file(&destination, options)
+                        .await
+                        .map_err(OperationError::from)
+                }
+            })
+            .await
     }
 
     /// Move to `level` on the connection as it is. False when `level` is

@@ -44,6 +44,7 @@ use tablepro_core::value::Value;
 
 use crate::flavour::MySqlFlavour;
 use crate::mysql_timestamp_mode::MySqlTimestampMode;
+use crate::mysql_wire_format::MySqlWireFormat;
 use escaped_expression::unescape_expression;
 use mysql_column_type::scan;
 
@@ -328,7 +329,11 @@ fn literal(text: &str, column_type: &ColumnType) -> Option<ColumnDefault> {
 
 /// A column of a result set, typed from what the server sent with it.
 /// It has no catalogue entry, so nothing splices it into SQL.
-pub(crate) fn result_column(column: &MySqlColumn, timestamps: MySqlTimestampMode) -> ResultColumn {
+pub(crate) fn result_column(
+    column: &MySqlColumn,
+    format: MySqlWireFormat,
+    timestamps: MySqlTimestampMode,
+) -> ResultColumn {
     let type_info = column.type_info();
     let name = type_info.name();
     let signed = !<u64 as Type<MySql>>::compatible(type_info);
@@ -386,11 +391,20 @@ pub(crate) fn result_column(column: &MySqlColumn, timestamps: MySqlTimestampMode
         ColumnType {
             name: name.to_ascii_lowercase(),
             dynamic_storage: has_dynamic_storage(&kind),
+            read_form: result_read_form(&kind, format),
             kind,
             catalog: None,
-            read_form: ReadForm::Native,
         },
     )
+}
+
+/// The server writes a FLOAT as text with six significant digits, and a
+/// DOUBLE with as many as name it.
+fn result_read_form(kind: &ColumnKind, format: MySqlWireFormat) -> ReadForm {
+    match (kind, format) {
+        (ColumnKind::Float(FloatWidth::F32), MySqlWireFormat::Text) => ReadForm::Rounded,
+        _ => ReadForm::Native,
+    }
 }
 
 #[cfg(test)]
@@ -404,6 +418,16 @@ mod tests {
             has_character_set: true,
             ..TypeFacts::default()
         }
+    }
+
+    #[test]
+    fn only_a_float_sent_as_text_is_rounded() {
+        let float = ColumnKind::Float(FloatWidth::F32);
+        let double = ColumnKind::Float(FloatWidth::F64);
+
+        assert_eq!(result_read_form(&float, MySqlWireFormat::Text), ReadForm::Rounded);
+        assert_eq!(result_read_form(&float, MySqlWireFormat::Binary), ReadForm::Native);
+        assert_eq!(result_read_form(&double, MySqlWireFormat::Text), ReadForm::Native);
     }
 
     #[test]

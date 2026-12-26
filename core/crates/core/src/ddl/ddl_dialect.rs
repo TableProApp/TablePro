@@ -9,6 +9,7 @@ use super::{
 };
 use crate::dialect::SqlDialect;
 use crate::meta::{IndexInfo, TableRef};
+use crate::write_ledger::WriteAtomicity;
 
 /// How one engine plans structure changes.
 ///
@@ -22,6 +23,13 @@ use crate::meta::{IndexInfo, TableRef};
 /// refuse, with the same reasons the structure tab shows.
 pub trait DdlDialect: Send + Sync + std::fmt::Debug {
     fn capabilities(&self) -> &DdlCapabilities;
+
+    /// Whether a failed structure change on this server is undone. It is
+    /// what the driver declares, unless a product behind the same driver
+    /// differs: CockroachDB does behind PostgreSQL's.
+    fn ddl_writes(&self, driver: WriteAtomicity) -> WriteAtomicity {
+        driver
+    }
 
     /// The dialect that quotes, binds and parses for this engine.
     fn sql_dialect(&self) -> &dyn SqlDialect;

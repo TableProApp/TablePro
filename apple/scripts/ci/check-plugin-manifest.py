@@ -26,6 +26,10 @@ def embedded_plugins(app):
             if "target" in dependency and (dependency.get("copy") or {}).get("destination") == "plugins"}
 
 
+def is_dock_tile_plugin(target):
+    return ((target.get("settings") or {}).get("base") or {}).get("WRAPPER_EXTENSION") == "docktileplugin"
+
+
 def aggregate_problems(project, plugins):
     targets, aggregates = project.get("targets") or {}, project.get("aggregateTargets") or {}
     problems = []
@@ -46,7 +50,11 @@ def aggregate_problems(project, plugins):
     for name in sorted(registry - published):
         problems.append(f"{REGISTRY} builds {name} but {MANIFEST.name} does not publish it")
 
-    embedded = embedded_plugins(targets.get(APP_TARGET) or {})
+    # macOS loads NSDockTilePlugIn bundles from Contents/PlugIns independently of BundledPlugins.
+    embedded = {
+        name for name in embedded_plugins(targets.get(APP_TARGET) or {})
+        if not is_dock_tile_plugin(targets.get(name) or {})
+    }
     for name in sorted(embedded - bundled):
         problems.append(f"the {APP_TARGET} target embeds {name} but {BUNDLED} does not list it")
     for name in sorted(bundled - embedded):

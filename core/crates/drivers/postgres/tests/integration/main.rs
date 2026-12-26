@@ -9,6 +9,8 @@
 mod activity;
 mod cancellation;
 mod catalog_ddl;
+mod cockroach;
+mod cockroach_engine;
 mod conformance_engine;
 mod copy_in;
 mod csv_import;

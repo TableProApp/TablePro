@@ -65,6 +65,16 @@ nonisolated struct SQLImportStatements {
         }
     }
 
+    // How many rows' conditions one chain of ORs may join. SQLite nests a chain one level per term and stops at 1,000
+    // levels, D1 at 100. Half of that leaves room for the terms inside a row's own condition.
+    static func maxChainedRowConditions(forDatabaseTypeId databaseTypeId: String) -> Int {
+        switch databaseTypeId {
+        case "SQLite", "libSQL", "Turso": 500
+        case "Cloudflare D1": 50
+        default: .max
+        }
+    }
+
     // MARK: - Statements
 
     // For statements built without the table's columns, the caller names the one Oracle needs.

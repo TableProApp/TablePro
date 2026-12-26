@@ -115,7 +115,7 @@ pub async fn write_dump(
     options: CallOptions,
 ) -> Result<DumpReport, DumpError> {
     let dialect = connection.dialect();
-    if dialect.dump().is_none() {
+    if !dialect.dump().is_some_and(DumpDialect::writes) {
         return Err(DriverError::Unsupported {
             feature: UnsupportedFeature::SqlDump,
         }

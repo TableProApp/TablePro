@@ -27,6 +27,8 @@ mod imp {
         #[template_child]
         pub restore_session_row: TemplateChild<adw::SwitchRow>,
         #[template_child]
+        pub system_databases_row: TemplateChild<adw::SwitchRow>,
+        #[template_child]
         pub terminal_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
         pub terminal_row: TemplateChild<adw::SwitchRow>,
@@ -93,6 +95,10 @@ impl GeneralPage {
         settings
             .gio()
             .bind(keys::RESTORE_SESSION, &imp.restore_session_row.get(), "active")
+            .build();
+        settings
+            .gio()
+            .bind(keys::SHOW_SYSTEM_DATABASES, &imp.system_databases_row.get(), "active")
             .build();
         settings
             .gio()
@@ -255,9 +261,9 @@ mod tests {
 
         let titles: Vec<String> = groups(&page).iter().map(|group| group.title().to_string()).collect();
         let expected: &[&str] = if cfg!(feature = "terminal") {
-            &["Startup", "Terminal", "Query History"]
+            &["Startup", "Sidebar", "Terminal", "Query History"]
         } else {
-            &["Startup", "Query History"]
+            &["Startup", "Sidebar", "Query History"]
         };
         assert_eq!(titles, expected);
     }
@@ -275,9 +281,9 @@ mod tests {
 
         assert_eq!(page.title(), "General");
         let expected: &[&str] = if cfg!(feature = "terminal") {
-            &["Startup", "Terminal", "Query History"]
+            &["Startup", "Sidebar", "Terminal", "Query History"]
         } else {
-            &["Startup", "Query History"]
+            &["Startup", "Sidebar", "Query History"]
         };
         assert_eq!(titles, expected);
         assert!(groups.last().is_some_and(|group| group.is::<HistoryGroup>()));
@@ -313,6 +319,26 @@ mod tests {
 
         settings.get().set_restore_session(true).expect("store the flag");
         assert!(row.is_active());
+    }
+
+    #[gtk4::test]
+    fn the_system_databases_row_is_bound_and_starts_off() {
+        let settings = MemorySettings::new();
+        let runtime = test_runtime();
+        let storage = test_storage(&runtime.tasks());
+        let root = tempfile::tempdir().expect("tempdir");
+        let page = bound_page(&settings, &storage, &root, &runtime.tasks());
+        let row = page.imp().system_databases_row.get();
+        assert!(
+            !row.is_active(),
+            "the server's own databases are listed before anyone asked"
+        );
+
+        row.set_active(true);
+        assert!(settings.get().show_system_databases());
+
+        settings.get().set_show_system_databases(false).expect("store the flag");
+        assert!(!row.is_active());
     }
 
     #[gtk4::test]

@@ -15,7 +15,7 @@ nonisolated enum ImportTypeMapper {
             )
         case "MySQL", "MariaDB", "TiDB", "OceanBase":
             return mysqlType(type)
-        case "SQLite":
+        case "SQLite", "libSQL", "Turso", "Cloudflare D1":
             return sqliteType(type)
         case "SQL Server":
             return mssqlType(type)
@@ -100,9 +100,11 @@ nonisolated enum ImportTypeMapper {
         return Int(banner[range].drop { !$0.isNumber })
     }
 
+    // `INTEGER` is 32-bit on ClickHouse, DuckDB, Databend, PGlite and Teradata, and ClickHouse stores a longer number as
+    // NULL or another number without an error.
     private static func genericType(_ type: PluginImportFieldType) -> String {
         switch type {
-        case .integer: return "INTEGER"
+        case .integer: return "BIGINT"
         case .real: return "DOUBLE PRECISION"
         case .boolean: return "BOOLEAN"
         case .json, .text: return "TEXT"

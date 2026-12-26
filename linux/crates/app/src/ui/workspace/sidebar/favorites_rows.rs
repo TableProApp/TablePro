@@ -46,7 +46,7 @@ fn setup(item: &glib::Object) {
     let expander = gtk::TreeExpander::new();
     expander.set_indent_for_icon(true);
     expander.set_child(Some(&row));
-    follow_expansion(&expander);
+    crate::ui::a11y::follow_expansion(&expander);
     item.set_child(Some(&expander));
 }
 
@@ -128,36 +128,6 @@ fn accessible_label(node: &Node, index: &Index) -> String {
         Some(path) => gettext_f("{item} in {folder}", &[("item", &label), ("folder", path)]),
         None => label,
     }
-}
-
-fn follow_expansion(expander: &gtk::TreeExpander) {
-    // GTK updates the arrow's expanded state; the row's accessible node needs it too.
-    let watched: Rc<RefCell<Option<(gtk::TreeListRow, glib::SignalHandlerId)>>> = Rc::default();
-    expander.connect_list_row_notify({
-        let watched = watched.clone();
-        move |expander| {
-            if let Some((row, watch)) = watched.take() {
-                row.disconnect(watch);
-            }
-            let Some(row) = expander.list_row().filter(|row| row.is_expandable()) else {
-                expander.update_state(&[gtk::accessible::State::Expanded(None)]);
-                return;
-            };
-            expander.update_state(&[gtk::accessible::State::Expanded(Some(row.is_expanded()))]);
-            let weak = expander.downgrade();
-            let watch = row.connect_expanded_notify(move |row| {
-                if let Some(expander) = weak.upgrade() {
-                    expander.update_state(&[gtk::accessible::State::Expanded(Some(row.is_expanded()))]);
-                }
-            });
-            watched.replace(Some((row, watch)));
-        }
-    });
-    expander.connect_destroy(move |_| {
-        if let Some((row, watch)) = watched.take() {
-            row.disconnect(watch);
-        }
-    });
 }
 
 pub(super) fn install_menu(

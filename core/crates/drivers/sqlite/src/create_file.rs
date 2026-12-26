@@ -37,11 +37,7 @@ pub(crate) fn replace(path: &Path) -> Result<(), DriverError> {
     if tablepro_core::held_by_this_process(path) {
         return Err(DriverError::Busy(BusyReason::FileLocked));
     }
-    let temporary = parent.join(format!(
-        ".{}.{}.tmp",
-        name.to_string_lossy(),
-        uuid::Uuid::new_v4().simple()
-    ));
+    let temporary = beside(parent, name);
     let created = private_file().open(&temporary).and_then(|file| file.sync_all());
     if let Err(error) = created {
         let _ = std::fs::remove_file(&temporary);
@@ -55,9 +51,18 @@ pub(crate) fn replace(path: &Path) -> Result<(), DriverError> {
     sync_folder(parent, path)
 }
 
+/// A hidden file next to `name` that nothing has yet, to be renamed over it.
+pub(crate) fn beside(parent: &Path, name: &OsStr) -> PathBuf {
+    parent.join(format!(
+        ".{}.{}.tmp",
+        name.to_string_lossy(),
+        uuid::Uuid::new_v4().simple()
+    ))
+}
+
 // Windows refuses a rename onto a file any process has open, where Unix renames over it.
 #[cfg(windows)]
-fn rename_error(error: &std::io::Error, path: &Path) -> DriverError {
+pub(crate) fn rename_error(error: &std::io::Error, path: &Path) -> DriverError {
     use std::os::windows::fs::OpenOptionsExt;
 
     const ERROR_ACCESS_DENIED: i32 = 5;
@@ -82,11 +87,11 @@ fn rename_error(error: &std::io::Error, path: &Path) -> DriverError {
 }
 
 #[cfg(not(windows))]
-fn rename_error(error: &std::io::Error, path: &Path) -> DriverError {
+pub(crate) fn rename_error(error: &std::io::Error, path: &Path) -> DriverError {
     file_error(error.kind(), path)
 }
 
-fn target(path: &Path) -> Result<(&Path, &OsStr), DriverError> {
+pub(crate) fn target(path: &Path) -> Result<(&Path, &OsStr), DriverError> {
     let parent = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => {
@@ -103,7 +108,7 @@ fn target(path: &Path) -> Result<(&Path, &OsStr), DriverError> {
     Ok((parent, name))
 }
 
-fn private_file() -> OpenOptions {
+pub(crate) fn private_file() -> OpenOptions {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -111,11 +116,9 @@ fn private_file() -> OpenOptions {
     options
 }
 
-fn remove_sidecars(path: &Path) -> Result<(), DriverError> {
-    for suffix in SIDECARS {
-        let mut sidecar = path.as_os_str().to_owned();
-        sidecar.push(suffix);
-        match std::fs::remove_file(PathBuf::from(sidecar)) {
+pub(crate) fn remove_sidecars(path: &Path) -> Result<(), DriverError> {
+    for sidecar in sidecars(path) {
+        match std::fs::remove_file(sidecar) {
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(file_error(error.kind(), path)),
             _ => {}
         }
@@ -123,11 +126,20 @@ fn remove_sidecars(path: &Path) -> Result<(), DriverError> {
     Ok(())
 }
 
+/// The files SQLite keeps beside the database at `path`.
+pub(crate) fn sidecars(path: &Path) -> impl Iterator<Item = PathBuf> {
+    SIDECARS.iter().map(move |suffix| {
+        let mut sidecar = path.as_os_str().to_owned();
+        sidecar.push(suffix);
+        PathBuf::from(sidecar)
+    })
+}
+
 fn sync_folder(parent: &Path, path: &Path) -> Result<(), DriverError> {
     tablepro_core::sync_directory(parent).map_err(|error| file_error(error.kind(), path))
 }
 
-fn file_error(kind: ErrorKind, path: &Path) -> DriverError {
+pub(crate) fn file_error(kind: ErrorKind, path: &Path) -> DriverError {
     let path = path.to_path_buf();
     match kind {
         ErrorKind::NotFound => DriverError::FileNotFound { path },
@@ -151,14 +163,7 @@ mod tests {
     }
 
     fn sidecars_of(path: &Path) -> Vec<PathBuf> {
-        SIDECARS
-            .iter()
-            .map(|suffix| {
-                let mut sidecar = path.as_os_str().to_owned();
-                sidecar.push(suffix);
-                PathBuf::from(sidecar)
-            })
-            .collect()
+        sidecars(path).collect()
     }
 
     #[test]

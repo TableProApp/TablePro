@@ -82,7 +82,7 @@ Linux paths are under `linux/crates/app/src/`.
 ### SQL editor
 
 - **S-16** Query parameters (`:name`, `?`) with a prompt, LIKE and IN expansion · STD. Core: a parameter scan in `sql_syntax`, binding per driver
-- **S-17** EXPLAIN as a tree and a diagram, with EXPLAIN ANALYZE where the engine has it · STD · Linux (#3655); Windows: the compare modes. The core's plan model is done
+- **S-17** Linux (#3655): the EXPLAIN tree on engines other than PostgreSQL, the diagram, and EXPLAIN ANALYZE where the engine has it · STD; Windows: the compare modes. The core's plan model is done
 - **S-18** Result tabs: keep earlier results, pin one, compare two · STD · Linux, Windows
 - **S-19** Split editor or tab groups · STD · Linux, Windows; not on macOS (#4276)
 - **S-20** Inline diagnostics: syntax errors, unknown tables and columns · ADV; partly on macOS
@@ -109,7 +109,7 @@ Linux paths are under `linux/crates/app/src/`.
 - **S-32** Import JSON, JSON Lines and XLSX; CSV into a new table; lift Linux's 64 MiB CSV limit · STD
 - **S-33** Export Parquet, and JSON Lines on Linux · STD
 - **S-34** Copy rows to another connection with a column mapping · STD
-- **S-35** Backup and restore through the engines' tools (pg_dump and pg_restore, mysqldump, mongodump). Flatpak needs `flatpak-spawn --host` or bundled tools; MSIX needs them on PATH · STD (#3654)
+- **S-35** Backup and restore through the engines' tools (pg_dump and pg_restore, mysqldump, mongodump). Flatpak needs `flatpak-spawn --host` or bundled tools; MSIX needs them on PATH. Windows still needs Back Up Database for a SQLite file, which the core already writes · STD (#3654)
 - **S-36** Reusable export presets · STD; not on macOS
 
 ### NoSQL
@@ -128,7 +128,7 @@ Linux paths are under `linux/crates/app/src/`.
 - **S-42** An app theme override and custom themes (Linux follows the system; Windows has Light, Dark, System) · STD · Linux, Windows
 - **S-43** French, Korean, Turkish, Simplified and Traditional Chinese, which macOS ships · STD · Linux, Windows
 - **S-44** GNOME Shell search provider for connections · STD · Linux
-- **S-45** Every database on the server in the sidebar for PostgreSQL and SQL Server: the connection's own expanded and marked active, others opened on expand, system and template databases hidden behind a filter · STD · Linux, Windows (#4261)
+- **S-45** Every database on the server in the sidebar for PostgreSQL and SQL Server: the connection's own expanded and marked active, others opened when activated, system and template databases hidden behind a filter · STD · Windows (#4261)
 
 ## Phase 4: Advanced tier
 
@@ -159,7 +159,7 @@ Each engine is a core crate on a client library that meets [adding-drivers.md, T
 Microsoft's mssql-tds is checked again each release as a SQL Server client. Today its TLS on Linux goes through OpenSSL and it takes no outside pull requests, so tiberius stays.
 
 - **E-01** MariaDB as its own entry · Windows
-- **E-02** Test and list Redshift, CockroachDB, YugabyteDB, TiDB, OceanBase, Databend and Valkey
+- **E-02** Test and list Redshift, YugabyteDB, TiDB, OceanBase, Databend and Valkey
 - **E-03** MongoDB sharded clusters and Amazon Keyspaces tested · core
 - **E-04** Oracle · STD · blocked: the oracle crate has one maintainer, no release since 2025-01-02, and needs the proprietary Oracle client; checked again each release
 - **E-05** Snowflake, over the SQL REST API · STD
