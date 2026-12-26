@@ -8137,6 +8137,7 @@ dependencies = [
  "secrecy",
  "serde_json",
  "tablepro-core",
+ "tablepro-driver-oracle",
  "tablepro-net",
  "tablepro-test-fixtures",
  "tablepro-test-support",

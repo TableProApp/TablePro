@@ -5,6 +5,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Debugging PL/SQL. JDWP opens a listener, which an app that never debugs should not carry.
+debugger = ["tokio/net", "tokio/time"]
+
 [dependencies]
 async-trait.workspace = true
 aws-lc-rs.workspace = true
@@ -26,6 +30,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true
+tablepro-driver-oracle = { path = ".", features = ["debugger"] }
 tablepro-test-fixtures.workspace = true
 tablepro-test-support.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

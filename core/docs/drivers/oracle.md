@@ -123,6 +123,27 @@ External tables, tables of objects and tables with a nested table are skipped to
 - **Stop from the sessions list** ends a session. `ALTER SYSTEM CANCEL SQL` came with 18.
 - **Checksums** are SHA-1 and MD5 only.
 
+## Debugging PL/SQL
+
+Behind the cargo feature `debugger`, off by default. `OracleConnection` is the `RoutineDebugger`, and `src/debugger/` holds two engines. Each session opens two connections of its own.
+
+| | `DBMS_DEBUG_JDWP` | `DBMS_DEBUG` |
+|---|---|---|
+| How | The server connects back to a listener here (`CONNECT_TCP`). The second connection reads sources and line maps | The second connection attaches to the target and drives it |
+| Needs | An address the server can reach, and from 12.1 on the `jdwp` privilege on that host (else ORA-24247) | Only the database connection, so it works through a tunnel |
+| A stop while the routine runs | Closes the socket, which ends it with ORA-30687. A call that never returns to PL/SQL is killed | Kills the session, which takes `ALTER SYSTEM` |
+
+- Automatic tries JDWP and falls back to `DBMS_DEBUG`, except on a missing privilege, which both need, and on an error nobody recognizes.
+- The listener takes only the addresses the database host resolves to, and this computer's own behind SSH. The first peer that sends the JDWP greeting is kept.
+- A routine that ends is committed. One that raises, or is stopped, is rolled back.
+- A stop answers within 3 seconds: `Ended` only when the server answered for the routine's own call, else `Unconfirmed` with the session's number and the statement that ends it.
+- After ORA-30687 the server keeps the session's transaction and locks until its client goes, so a JDWP stop closes the target's connection. The server then took 1 to 4 seconds to free them.
+- A wait of the `DBMS_DEBUG` supervisor lasts 1 second, so that a stop is seen between two. A question to a paused target gets 10: 11.2 took over 2 now and then, and a late answer leaves the two out of step.
+- JDWP bytes come from whoever connects, so every length and count is checked against what was sent. Every loop over the server's answers has a limit.
+- `DBMS_DEBUG` tells no variable's name, so `declaration_scan` reads the declarations a line sees from the source.
+- A plan compiles a package's body alone, so the specification's own variables show only once it is compiled for debugging too.
+- The driver writes no variable, as in the Mac app.
+
 ## Values
 
 - An empty CLOB or BLOB reads as NULL in the grid and the editor. A SQL dump tells them apart, and it writes JSON in Oracle's extended form, so a binary value or a timestamp inside keeps its type.

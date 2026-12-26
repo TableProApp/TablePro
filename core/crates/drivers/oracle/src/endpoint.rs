@@ -68,6 +68,11 @@ impl OracleEndpoint {
         })
     }
 
+    #[cfg(feature = "debugger")]
+    pub(crate) fn transport(&self) -> &dyn Transport {
+        self.transport.as_ref()
+    }
+
     pub(crate) fn liveness(&self) -> &LivenessPolicy {
         &self.liveness
     }
