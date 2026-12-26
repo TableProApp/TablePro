@@ -281,6 +281,13 @@ fn parse_sql_server(body: &str) -> Option<Endpoint> {
             (host, "", port)
         }
     };
+    // Read over the authority's, as the connection URL reader does.
+    let port = properties
+        .get("portnumber")
+        .or_else(|| properties.get("port"))
+        .and_then(|port| port.trim().parse().ok())
+        .filter(|port| *port != 0)
+        .or(port);
     let instance = Some(named)
         .filter(|name| !name.is_empty())
         .or_else(|| {
@@ -508,6 +515,7 @@ mod tests {
         for url in [
             "jdbc:sqlserver://host\\SQLEXPRESS:1433;databaseName=db",
             "jdbc:sqlserver://host:1433;instanceName=SQLEXPRESS",
+            "jdbc:sqlserver://host;instanceName=SQLEXPRESS;portNumber=1433",
         ] {
             let endpoint = parsed(url, "sqlserver");
             assert_eq!((endpoint.host.as_str(), endpoint.port), ("host", Some(1433)), "{url}");
@@ -706,6 +714,18 @@ mod tests {
         );
         let bare = parse("jdbc:sqlserver://db\\SALES;databaseName=app", "sqlserver").expect("an endpoint");
         assert_eq!((bare.host.as_str(), bare.port), ("db\\SALES", None));
+    }
+
+    #[test]
+    fn a_sql_server_port_property_reaches_the_instance_directly() {
+        for (url, port) in [
+            ("jdbc:sqlserver://db;instanceName=SALES;portNumber=1444", 1444),
+            ("jdbc:sqlserver://db\\SALES;portNumber=1433", 1433),
+            ("jdbc:sqlserver://db;port=1444", 1444),
+        ] {
+            let endpoint = parse(url, "sqlserver").expect("an endpoint");
+            assert_eq!((endpoint.host.as_str(), endpoint.port), ("db", Some(port)), "{url}");
+        }
     }
 
     #[test]

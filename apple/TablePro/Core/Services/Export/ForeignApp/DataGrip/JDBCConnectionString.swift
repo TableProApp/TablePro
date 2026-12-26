@@ -162,7 +162,7 @@ enum JDBCConnectionString {
 
         // `host\instance:port` names its port after the instance.
         var host: String
-        let port: Int?
+        var port: Int?
         var instance = properties["instancename"] ?? properties["instance"]
         let instanceSplit = splitOnce(slashSplit.head, separator: "\\")
         if let named = instanceSplit.tail {
@@ -174,6 +174,11 @@ enum JDBCConnectionString {
             (host, port) = parseHostPort(slashSplit.head)
         }
         guard !host.isEmpty else { return nil }
+        // Read over the authority's, as the core's connection URL reader does.
+        if let written = (properties["portnumber"] ?? properties["port"])
+            .flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }), (1...65_535).contains(written) {
+            port = written
+        }
         // A port reaches the instance directly, and only a name without one is looked up.
         if port == nil, let instance, !instance.isEmpty {
             host += "\\" + instance

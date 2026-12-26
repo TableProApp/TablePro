@@ -244,6 +244,17 @@ struct JDBCConnectionStringTests {
         #expect(bare?.port == nil)
     }
 
+    @Test("A SQL Server port property reaches the instance directly", arguments: [
+        ("jdbc:sqlserver://db;instanceName=SALES;portNumber=1444", 1_444),
+        ("jdbc:sqlserver://db\\SALES;portNumber=1433", 1_433),
+        ("jdbc:sqlserver://db;port=1444", 1_444)
+    ])
+    func sqlServerPortProperty(url: String, port: Int) {
+        let endpoint = JDBCConnectionString.parse(url: url, subprotocol: "sqlserver")
+        #expect(endpoint?.host == "db")
+        #expect(endpoint?.port == port)
+    }
+
     @Test("An escaped database name is decoded")
     func escapedDatabase() {
         let endpoint = JDBCConnectionString.parse(url: "jdbc:postgresql://db/team%20db?ssl=true", subprotocol: "postgresql")
