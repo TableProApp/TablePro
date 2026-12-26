@@ -944,10 +944,22 @@ internal struct ObjectCopyPlanner {
         driver: any PluginDatabaseDriver,
         databaseType: DatabaseType
     ) -> [ObjectCopyKeyCheck]? {
+        keyChecks(
+            on: snapshot.name, foreignKeys: snapshot.foreignKeys, schema: schema, driver: driver, databaseType: databaseType
+        )
+    }
+
+    nonisolated static func keyChecks(
+        on table: String,
+        foreignKeys: [EditableForeignKeyDefinition],
+        schema: String?,
+        driver: any PluginDatabaseDriver,
+        databaseType: DatabaseType
+    ) -> [ObjectCopyKeyCheck]? {
         let quote = driver.quoteIdentifier
-        let child = SchemaQualifiedName.render(name: snapshot.name, schema: schema, databaseType: databaseType, quote: quote)
+        let child = SchemaQualifiedName.render(name: table, schema: schema, databaseType: databaseType, quote: quote)
         var checks: [ObjectCopyKeyCheck] = []
-        for key in snapshot.foreignKeys {
+        for key in foreignKeys {
             guard !key.columns.isEmpty, key.columns.count == key.referencedColumns.count else { return nil }
             let parent = SchemaQualifiedName.render(
                 name: key.referencedTable, schema: key.referencedSchema ?? schema, databaseType: databaseType, quote: quote
