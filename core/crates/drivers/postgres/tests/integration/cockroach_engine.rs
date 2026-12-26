@@ -13,7 +13,7 @@ use tablepro_test_fixtures::CockroachFixture;
 use tablepro_test_support::FaultTransport;
 use tablepro_test_support::conformance::{
     ConformanceDdlEngine, ConformanceEngine, ConformanceFailure, EditorTransactionEngine, NetworkConformanceEngine,
-    PooledConformanceEngine, ServerStopEngine,
+    PooledConformanceEngine, StatementListEngine,
 };
 
 use crate::support::{direct, options_over, password};
@@ -94,7 +94,7 @@ impl NetworkConformanceEngine for CockroachEngine {
     }
 }
 
-impl ServerStopEngine for CockroachEngine {
+impl StatementListEngine for CockroachEngine {
     /// `pg_stat_activity` is empty here. The server's own list drops
     /// comments, so the marker is also a value the statement returns.
     fn running_statement_count_sql(&self, marker: &str) -> String {
