@@ -407592,6 +407592,9 @@
         }
       }
     },
+    "SQL snippets in MySQL Workbench aren't imported." : {
+
+    },
     "SQL statements" : {
       "localizations" : {
         "fr" : {
@@ -408370,6 +408373,9 @@
           }
         }
       }
+    },
+    "SSH config file not imported: %@" : {
+
     },
     "SSH Host" : {
       "localizations" : {
