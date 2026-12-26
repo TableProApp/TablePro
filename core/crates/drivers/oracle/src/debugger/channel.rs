@@ -1,3 +1,4 @@
+use std::error::Error as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -27,10 +28,7 @@ impl ChannelError {
         // The crate adds a link to Oracle's error help below the server's text.
         let message = message.split("\nHelp: ").next().unwrap_or_default().trim_end();
         Self {
-            number: match error.kind() {
-                ErrorKind::DbError(error) => u32::try_from(error.code()).ok(),
-                _ => None,
-            },
+            number: number_of(error),
             message: message.to_owned(),
             error: Box::new(map_error(error)),
         }
@@ -46,6 +44,15 @@ impl ChannelError {
 
     pub(super) fn is_marked_for_kill(&self) -> bool {
         self.number == Some(MARKED_FOR_KILL)
+    }
+}
+
+// The crate reports an answer that ends the session, ORA-00028 of a kill for one, as a dead connection caused by it.
+fn number_of(error: &Error) -> Option<u32> {
+    let caused = error.source().and_then(|cause| cause.downcast_ref::<Error>());
+    match caused.unwrap_or(error).kind() {
+        ErrorKind::DbError(error) => u32::try_from(error.code()).ok(),
+        _ => None,
     }
 }
 
