@@ -17,8 +17,9 @@ const ORACLES_OWN: &str = "(SELECT username FROM {users} WHERE oracle_maintained
 
 const FIRST_WITH_PRIVATE_TABLES: u32 = 18;
 
-const PRIVATE_TABLES_SQL: &str = "SELECT owner, table_name FROM sys.user_private_temp_tables WHERE duration = 'SESSION' \
-    ORDER BY owner, table_name";
+// 23ai ends the duration with a zero byte.
+const PRIVATE_TABLES_SQL: &str = "SELECT owner, table_name FROM sys.user_private_temp_tables \
+    WHERE duration LIKE 'SESSION%' ORDER BY owner, table_name";
 
 // One IN list takes 1,000.
 const MAX_NAMES: usize = 1_000;

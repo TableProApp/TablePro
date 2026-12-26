@@ -57,9 +57,9 @@ pub(crate) fn map_statement_error(error: &Error, sql: &str) -> DriverError {
 pub(crate) fn map_login_error(error: &Error, database: &str) -> DriverError {
     let mapped = match error.kind() {
         ErrorKind::DbError(error) => match error.code() {
-            // SYS without a role, a missing SYSDBA grant, no CREATE SESSION, and an account locked or its password
+            // SYS without a role, a missing SYSDBA grant, a restricted database, no CREATE SESSION, and an account locked or its password
             // expired: typing the password again changes none of them.
-            1031 | 1045 | 28000 | 28001 | 28009 => DriverError::LoginRefused(Box::new(diagnostics(error, None))),
+            1031 | 1035 | 1045 | 28000 | 28001 | 28009 => DriverError::LoginRefused(Box::new(diagnostics(error, None))),
             1005 | 1017 | 28040 => DriverError::auth(Some(diagnostics(error, None))),
             _ => server_error(error, None),
         },
@@ -87,11 +87,12 @@ fn listener_refused(number: usize, detail: String) -> DriverError {
     DriverError::LoginRefused(Box::new(ServerDiagnostics::new(code, detail)))
 }
 
-// ORA-28002 names the days left, and ORA-28011 only says it will be soon. The number is in every language's text.
+// ORA-28002 names the days left, which 23ai says as ORA-28098, and ORA-28011 only says it will be soon. The number is
+// in every language's text.
 pub(crate) fn password_expiry(warning: &str) -> Option<ConnectionWarning> {
-    let (_, rest) = warning
-        .split_once("ORA-28002")
-        .or_else(|| warning.split_once("ORA-28011"))?;
+    let (_, rest) = ["ORA-28002", "ORA-28098", "ORA-28011"]
+        .into_iter()
+        .find_map(|code| warning.split_once(code))?;
     let digits: String = rest
         .chars()
         .skip_while(|c| !c.is_ascii_digit())
@@ -233,6 +234,13 @@ mod tests {
         let days = |text| password_expiry(text);
         assert_eq!(
             days("ORA-28002: the password will expire within 7 days"),
+            Some(ConnectionWarning::PasswordExpires { days: Some(7) })
+        );
+        assert_eq!(
+            days(
+                "ORA-28098: Profile limits PASSWORD_LIFE_TIME and PASSWORD_GRACE_TIME are not unlimited, password will \
+                 expire within 7 days."
+            ),
             Some(ConnectionWarning::PasswordExpires { days: Some(7) })
         );
         assert_eq!(

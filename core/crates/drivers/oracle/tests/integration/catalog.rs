@@ -413,8 +413,9 @@ async fn numbering_goes_on(connection: &dyn Connection, ddl: &dyn DdlDialect) {
         always.columns[0].attributes.identity,
         tablepro_core::ddl::IdentityStyle::GeneratedAlways
     );
-    assert_eq!(
-        definition(connection, "ON_NULL").await.columns[0].attributes,
-        kept.columns[0].attributes
-    );
+    // The server keeps the number it went on with as the column's start.
+    let after = definition(connection, "ON_NULL").await.columns[0].attributes.clone();
+    let before = &kept.columns[0].attributes;
+    assert_eq!((after.identity, &after.unmodeled), (before.identity, &before.unmodeled));
+    assert_eq!(after.identity_seed.expect("a start").seed(), "71");
 }

@@ -75,7 +75,7 @@ When the server's end fails, the relay keeps the reason. The client library sees
 |---|---|
 | ORA-01013 | `Cancelled`, or `Timeout` when the deadline asked for it |
 | ORA-01005, 01017, 28040 at login | `Auth` |
-| ORA-01031, 01045, 28000, 28001, 28009 at login | `LoginRefused`, since typing the password again changes none of them |
+| ORA-01031, 01035, 01045, 28000, 28001, 28009 at login | `LoginRefused`, since typing the password again changes none of them |
 | An unknown service or SID | `DatabaseNotFound` |
 | Any other refusal of the listener, such as ORA-12516, 12520 or 12528 | `LoginRefused`, with that number |
 | ORA-00054, 30006 | `Timeout { phase: LockWait }` |

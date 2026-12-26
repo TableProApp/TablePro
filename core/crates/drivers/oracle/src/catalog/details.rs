@@ -44,7 +44,7 @@ const SCHEMAS_SQL: &str = "SELECT u.username, NVL(c.tables, 0) FROM sys.all_user
 
 // There is no ALL_SEGMENTS: another schema's take a grant on the DBA view.
 const ALL_SIZES_SQL: &str = "SELECT s.owner, SUM(s.bytes) FROM sys.dba_segments s GROUP BY s.owner";
-const OWN_SIZE_SQL: &str = "SELECT :1, SUM(s.bytes) FROM sys.user_segments s";
+const OWN_SIZE_SQL: &str = "SELECT :1, NVL(SUM(s.bytes), 0) FROM sys.user_segments s";
 
 // A packaged routine has no source apart from its package.
 const ROUTINES_SQL: &str = "SELECT o.object_name, o.object_type, o.status FROM sys.all_objects o \
@@ -65,9 +65,13 @@ const SUBPARTITIONS_SQL: &str = "SELECT s.subpartition_name, s.subpartition_posi
 
 pub(crate) fn schema_summaries(session: &Session<'_>, server: &Server) -> Result<Vec<SchemaSummary>, DriverError> {
     let schemas = session.rows(&SCHEMAS_SQL.replace("{own_table}", OWN_TABLE), &[])?;
-    let sizes = match unless_refused(session.rows(ALL_SIZES_SQL, &[]))? {
-        Some(sizes) => sizes,
-        None => unless_refused(session.rows(OWN_SIZE_SQL, &[text(&server.user)]))?.unwrap_or_default(),
+    // A schema with nothing stored has no segment, so it is missing from the whole list.
+    let (sizes, unlisted) = match unless_refused(session.rows(ALL_SIZES_SQL, &[]))? {
+        Some(sizes) => (sizes, Some(0)),
+        None => (
+            unless_refused(session.rows(OWN_SIZE_SQL, &[text(&server.user)]))?.unwrap_or_default(),
+            None,
+        ),
     };
     let sizes: HashMap<String, u64> = sizes
         .iter()
@@ -81,7 +85,7 @@ pub(crate) fn schema_summaries(session: &Session<'_>, server: &Server) -> Result
             let name = cells.required_text(0)?;
             Ok(SchemaSummary {
                 tables: count(&cells, 1).unwrap_or_default(),
-                bytes: sizes.get(&name).copied(),
+                bytes: sizes.get(&name).copied().or(unlisted),
                 name,
             })
         })

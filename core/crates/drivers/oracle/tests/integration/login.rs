@@ -195,5 +195,7 @@ async fn a_listener_that_turns_a_login_away_gives_its_number() {
     let DriverError::LoginRefused(diagnostics) = refused else {
         unreachable!("{refused:?}");
     };
-    assert_eq!(diagnostics.code, Some(ServerCode::Oracle { number: 12526 }));
+    // 23ai's listener lets it through to the server, which refuses it.
+    let number = if fixture.version().major() < 12 { 12526 } else { 1035 };
+    assert_eq!(diagnostics.code, Some(ServerCode::Oracle { number }));
 }
