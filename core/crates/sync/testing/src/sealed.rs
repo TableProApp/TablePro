@@ -8,7 +8,7 @@ use tablepro_keys::body::{parse_sealed, sealed_json};
 use tablepro_keys::encoding::{AccountId, Origin, Version};
 use tablepro_keys::json::{self, JsonValue};
 use tablepro_keys::keys::ScopeKey;
-use tablepro_keys::record::{self as sealing, RecordIdKey};
+use tablepro_keys::record::{self as sealing, RecordIdKey, RecordReader, RecordScope};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::KindName;
 use tablepro_sync::api::key_flows::{
@@ -83,7 +83,7 @@ impl TestPersonalKeys {
                 let sealed = sealing::seal_record(
                     &key,
                     &self.origin,
-                    self.account,
+                    RecordScope::Personal(self.account),
                     record.kind.as_str(),
                     &record.wire_id,
                     kv,
@@ -133,10 +133,12 @@ impl TestPersonalKeys {
         let plaintext = sealing::open_record(
             &self.pk(sealed.kv),
             &self.origin,
-            self.account,
+            RecordReader::Personal {
+                account: self.account,
+                ids,
+            },
             record.kind.as_str(),
             &record.wire_id,
-            ids,
             &sealed,
         )?;
         let body = match plaintext.fields() {

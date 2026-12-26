@@ -20,7 +20,7 @@ Build with what AppKit, SwiftUI and the system offer, used the way Apple documen
 | Something developers use every week | The app |
 | UI for one engine | The app, shown only when the driver supports it |
 | A database driver, or anything with a heavy library | A plugin from the registry |
-| Any other advanced tool | A module, off by default |
+| Any other advanced tool | A module, off by default. Compare & Sync is on, because Pro sells it |
 
 A module that's off leaves nothing behind: no menu item, shortcut, Settings page, background work, Keychain read or network call. A link or script that asks for it gets an error saying where to turn it on. Test that. Don't put code for one engine in `TablePro/`.
 

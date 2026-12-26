@@ -1,0 +1,367 @@
+# 0152: Team Library items go up sealed under the team key, and turning it on is one way
+
+- **Status**: Accepted; amends 0044, 0051, 0052, 0054, 0056, 0064, 0079, 0100, 0112 and 0114
+- **Date**: 2026-12-26
+
+## Context
+
+- [0114](0114-personal-records-go-up-sealed-under-the-personal-key-and-only-a-team-s-changes-wait-for-approval.md) sealed personal records and left every team scope in plaintext. The server reads a team's connections, folders and queries in full. Team passwords are already sealed under the team key, TK ([0056](0056-end-to-end-keys-per-account-and-device.md), [0079](0079-team-connection-secrets-go-up-sealed-with-a-publish-and-open-at-use.md)).
+- The server needs little of what it reads. It checks a folder's and a query's name and SQL and scans for secret keys. The portal's library page, the 0.88 facade and `/v1` serve the fields. Conflicts are merged by the apps.
+- 0.88 Macs use the facade, older ones `/v1`, and 0.89 builds use `/v2/sync` with plaintext team records. All three are in use, so existing teams need a way over.
+
+On 2026-12-26 the maintainer decided:
+
+1. Any member with the server's help can forge an item, since records carry no writer signature. Accepted for now; signatures are planned separately.
+2. A self-hosted install may set "Encrypt new teams" and "Require encryption". Nothing forbids encryption.
+3. Monthly dumps with old plaintext expire within 366 days, and we publish that. The library data in the old site's archive and in the `manual/` backups is deleted after the release, not before.
+
+## Decision
+
+A team library item goes to the server as 0114's sealed record, under TK and the team scope. A deletion is a sealed write. A team is `off`, `sealing` or `sealed`; it only moves forward, and only its owner starts it, from an app. A sealed marker record tells each device that the team is sealed, and a device that opened it never again sends that team plaintext, whatever the server says. Apps that cannot read sealed items lose the team until they update. The server keeps ids, sizes, times and authors, and no field of an item.
+
+## How it works
+
+Where this ADR is silent, 0114's rules for a personal record hold for a sealed team record, with TK for PK and the team for the account.
+
+### Which records
+
+- **Sealed kinds:** every kind of a team scope but `key.*` and `secret_envelope`. Today `library_connection`, `library_folder` and `library_query`, plus `library_state` (The marker). This ADR calls the first three, and any kind added later, items.
+- **Not sealed again:** `secret_envelope` is already under TK and keeps its format, rules and unsealed deletes. `key.*` are signed objects the server reads.
+- **Record ids stay as they are:** the id the team stores, byte for byte and in its case ([0052](0052-synced-records-have-canonical-ids.md), Team scope). They are UUIDs that name nothing, and envelopes point at them. There is no wire id. `id_case_collision` stays.
+- **Parents are sealed.** `parent_client_id`, `folder_client_id` and `connection_client_id` are fields like any other.
+
+### The sealed record
+
+- **Body.** `fields` holds exactly `suite` (`tp1`), `kv` (the TK version), `nonce` (12 bytes) and `ct` (ciphertext and 16-byte tag), encoded as in 0051, Key object bodies.
+- **Scope bytes.** `scope = LP("team") || LP(<the team's UUID, 16 bytes>)` (0056, Encoding).
+- **Subkey.** `HKDF-SHA256(salt = none, IKM = TK_kv, info = LP("tablepro/v1/record-key") || LP("tp1") || LP(origin) || scope || LP(kind) || LP(record id), L = 32)`.
+- **AAD.** `LP("tablepro/v1/record") || LP("tp1") || LP(origin) || scope || LP(kind) || LP(record id) || u32(kv)`.
+- **Plaintext.** `{"v": 1, "id": <record id>, "rv": <revision>, "fields": <object>}`, or `{"v": 1, "id": <record id>, "rv": <revision>, "deleted": true}`. `id` equals the record id byte for byte, else `keys.mismatch`. `rv` is 1 to 2^31-1 and counts within one `kv`; the revision is the pair (`kv`, `rv`).
+- **Labels.** They are 0114's. The scope type keeps a team record apart from a personal one.
+- **Size.** 1 MiB for the sealed body, so about 760 KiB of plaintext. The facade's 256 KiB no longer applies.
+- **Secret keys.** The server can no longer scan for them. The writer strips them (0051, What syncs), and a reader refuses a plaintext that holds one at any depth: `keys.encoding`.
+- **Unknown members** of an item go back up with it.
+
+### The marker
+
+- **Record.** Kind `library_state`, record id `state`, sealed as above, with `fields` `{"state": "sealed"}`. It is written when sealing starts and says the same from then on; how far the conversion got is the server's state, not the marker's. The kind is reserved: outside a team scope it is `kind_not_in_scope`. A marker with `deleted`, or another `state`, is `keys.encoding`.
+- **The pin.** The marker's `sealed_floors` row is the device's pin. It survives everything that drops the team's other rows: the team leaving the scopes body, a lost seat, Sign Out. Otherwise a server could drop the team, list it again as `off` and get plaintext.
+- **What a pinned device does,** whatever the scopes body says:
+  - it never sends the team an unsealed item or an item delete;
+  - it takes no unsealed item. The copy is held by id as `keys.encoding`, and the store keeps what it has.
+- **Order.** In a delta, unsealed items at a place before the marker's are taken as today, and none after it. In a snapshot that holds a marker that opens, every unsealed item is held, wherever it stands. An honest server takes no unsealed write after the marker, so this holds back only what is not converted yet.
+- **During the conversion,** a device that syncs by delta has every item. A new device, or one that takes a snapshot, shows each item once it is converted.
+- **An edit to an item whose unsealed copy is held** waits for the sealed copy, then merges against it.
+- **Who writes it:**
+  - the start call (Turning it on);
+  - in a team created `sealed`, the device that publishes first, as the first change of that push. A device whose role writes and that finds no marker in a `sealed` team writes it before anything else;
+  - an approved device of the owner, after a team key restart (Keys over time).
+- **A forged marker** can only make a team stricter, so any holder's copy counts.
+
+### Writing
+
+- An item is sealed at push time under the newest TK version the device holds. An edit made offline waits as today and is sealed when it goes up.
+- `rv` is the floor's plus one under the floor's `kv`, and 1 under a newer version or with no floor.
+- Every write sends the whole record: `patch` is the sealed body, on the stored `base_tag`, or with none for a create.
+- A deletion is the sealed deletion at the next revision. A connection's envelopes are deleted as today, in the push that carries its sealed deletion. While a rotation is due both wait.
+- Push order stays 0075's: live writes first, then deletions of queries, folders and connections.
+- Nothing goes up from a device that does not hold the current TK, or while the team is `rotation_due`. The edits stay on the device.
+- `key_version_stale`: pull, merge, seal again. A lost answer is settled by the digest in the floor's `sent` (0114, Writing).
+
+### Reading
+
+1. **It opens** under TK at its `kv`, through the rings for an older version, and passes the checks above. A copy that does not open is held by id. One that waits only for a key is tried again when the key arrives, as an envelope is.
+2. **Its key version.** This differs from 0114, since a team's writer and the person who rotates are different people:
+   - in a delta, a copy counts only under the version in force at its place in the revision order (0056, Rollback, In order);
+   - in a snapshot, a copy counts under any version up to the newest.
+3. **Its revision** against the floor's: above is taken, equal and the same changes nothing, below is refused as `keys.stale`.
+4. **A write-back** of a refused older copy, of a record a snapshot leaves out, or over a server tombstone, needs 0114's vouching and a role that writes. Vouching: the device wrote the copy, or took it under the newest TK version it holds.
+5. **Equal revision, another value.** Only a restore or a dishonest server makes this. A device that wrote its copy opens a conflict on every differing member, since taking its own would overwrite a teammate unasked. Any other device takes the served copy, and so does one whose floor has no fields (On the device).
+6. **A server tombstone** (`user`) deletes a local item only when the device holds no floor for it. With a floor it deletes nothing.
+7. **The first sealed copy** of an item the device holds only unsealed merges against the base the device last agreed on. Sealing proves nothing about what an item held before it.
+
+**No resealing after a rotation.** An item stays under its version until its next edit, as team envelopes do (0056, Old data).
+
+### Conflicts
+
+- The server still never merges. It takes a write on the matching tag or answers `conflict` with no fields.
+- The merge is 0044's team rule on the opened plaintext, with the floor's copy as the common copy. A field one side changed merges, a field both changed waits for Keep Mine or Keep Theirs.
+- An edit against a sealed deletion is a conflict too, as against a tombstone today. 0114's silent revival is for personal records only. Keep Mine writes the live record at the next revision.
+- Approval of a changed destination ([0082](0082-a-team-conflict-decides-the-members-it-contests.md), [0085](0085-the-device-s-own-value-outlives-a-review-a-deletion-it-keeps-and-a-group-a-pull-deletes.md)) stays, and so does an envelope's wait for its connection's conflict ([0080](0080-team-secrets-follow-their-connection-s-conflict-and-an-edit-names-what-it-changes.md)).
+
+### Keys over time
+
+- **A member not confirmed** opens no item. The app shows "Waiting for an owner or admin to confirm you" in place of the items. Copies it took before sealing are hidden too, since they no longer update; the store keeps them and any unsent edit, and shows them again once the person is confirmed.
+- **A license key sign-in** can write no key object, so it never holds TK. The app offers Sign In… ([0112](0112-a-license-key-s-sign-in-says-so-and-the-account-sign-in-replaces-it.md)).
+- **A removal** marks the team `rotation_due`, which now holds items back as well as envelopes. The removed person keeps what they read.
+- **The owner loses their keys.** Recovery works as before. After a reset, an admin who holds TK confirms them again. If only an editor or member holds it, the owner makes that person an admin first.
+- **A sole holder.** The app asks an owner who is the only holder to confirm a second admin.
+- **A restart** (0056, No holder left; [0064](0064-a-team-restart-waits-for-a-word-comparison-and-the-sync-lanes-readings-are-settled.md)) has no ring when nobody holds the old key. The owner's device then writes the marker under the new version, whether the team is `sealing` or `sealed`, and after it every item its store holds, at `rv` 1. A conversion goes on under the new version. It first shows how many stored rows changed since its own copies, which are lost. Rows with no local copy cannot be opened and stay until the owner confirms removing them, as sealed deletions. With no local copy the library is gone. While a device holds the restart for comparison, it syncs no item.
+
+### On the device
+
+- `sealed_floors` gains rows for team scopes, with the same columns.
+- **When a team leaves the scopes body,** and at Sign Out, its other rows go, but each floor stays with `kv`, `rv`, `wrote` false and `deleted`. Only `fields` and `sent` are dropped. Otherwise a server could leave the team out of one scopes body and list it again with older or deleted items. The rows keep ids and counters, and nothing an item said.
+- **When the team comes back,** a copy above or equal to such a floor is taken with its fields, and one below is refused as always. The device cannot write back a copy it has no fields for, so a refused item is missing here until a teammate's device writes it back.
+- **State file format 5,** oldest reader 5, with no new table. [0105](0105-the-state-file-names-its-oldest-reader-and-a-slow-or-limited-link-still-syncs.md) raises the oldest reader for a changed meaning: a format 4 build would ignore the pin and could send plaintext.
+- `team_library.json` keeps opened items as readable JSON, as today.
+
+### What the server checks, stores and serves
+
+- **State.** Kept with the team, not with its scope row, which exists only from the first write. A team push and every state change take the same locks, so one push is judged under one state.
+- **Header.** `TablePro-Sealed-Library: 1`, on every `/v2/sync` call, says that this build follows this ADR: it reads sealed items and runs the team key steps (rotation, `key.member`, marks) for sealed teams. Every build of the core that has these rules sends it, whether or not its app has a Team Library, so iOS sends it, and Linux once it syncs. The server keeps on the device row whether the last call carried it.
+- **An app with no Team Library** pulls a team's scope for its key objects and the marker, and keeps the pin. It opens, stores and sends no item. When a later version gets a Team Library, it reads the scope as a snapshot, as a kind turned on does (0054, Rules for both providers).
+- **Capability.** `GET /v2/sync/scopes` lists `sealed_library`.
+- **Scopes body.** A team scope gains `"library": {"state": "off" | "sealing" | "sealed"}`, plus `"required_after": <RFC 3339 time>` when the install sets one. While turning on is closed for a team by a server setting, an `off` team has no `library` member.
+- **Item writes in a `sealing` or `sealed` team** need a DPoP proof from an approved device and an interactive sign-in, else 403 `device_not_approved` or `interactive_sign_in_required` for the whole push. 0051 asked only for the bearer and the seat. Pulls, and an `off` team, still do.
+- **A push racing the start call.** The server cannot know before its transaction whether a push needs a proof. So it verifies a proof whenever one is sent, reads the team's state under the lock, and judges there:
+  - no header and the team is not `off`: 404 `not_found` for the push;
+  - else a change that is not a sealed body: `sealed_required` for that change, proof or not. The app pulls, meets the marker and seals the edit;
+  - else a sealed body with no valid proof: the whole push is 403.
+- **Current apps send a proof on every team push** when they hold device keys, `off` teams included.
+- **Checks per change** on a sealed kind, in this order. The first four are in the order the server has today:
+
+| Check | Code |
+|---|---|
+| Syntax of the kind, then of the id | `bad_kind`, `bad_record_id` |
+| A reserved kind outside its scopes | `kind_not_in_scope` |
+| The id form of a reserved kind; for `library_state`, anything but `state` | `bad_record_id` |
+| The gates, and a role that does not write | `policy`, `role` |
+| Team is `off`, and the change is a sealed body, a `library_state` write or has `convert` | `library_not_sealed` |
+| Team is `off`, `required_after` has passed, and the change is not a delete | `sealed_required` |
+| Team is not `off`, and the change is a delete, or its `patch` is not exactly a sealed body | `sealed_required` |
+| `library_state` from a writer it does not take, or `convert` outside its rule (Turning it on) | `role` |
+| `rotation_due` | `rotation_due` |
+| `kv` below or above the current version | `key_version_stale`, `key_version_unknown` |
+| The writer's account does not hold the current version | `role` |
+| The tag, the id's case, and the depth, NUL, secret key and size rules | As in 0051 |
+
+- **Writers of `library_state` by push:** the owner, or any role that writes while the team is `sealed` and stores no marker. Others get `role`.
+- **Whole replacement.** A sealed write replaces `fields` whole. It is never patched onto a stored plaintext row or a tombstone's fields, or old names would survive in the row. The tag must still match.
+- **What it reads:** `kv`. Not whether a write is a deletion.
+- **Audit.** `library.changed` keeps its counts. A sealed deletion counts as an update.
+
+### Turning it on
+
+**Who.** The team's owner, from the Mac or Windows app: an approved device, an interactive sign-in and a fresh step-up. Never the portal, which holds no keys.
+
+**`GET /v2/sync/scopes/{team}/library`**, owner only, with a DPoP proof:
+
+```json
+{
+  "state": "off",
+  "unsealed": 42,
+  "blockers": ["not_holder", "rotation_due", "stopped"],
+  "people": [
+    {
+      "account": "acct_…",
+      "reasons": ["no_keys", "not_confirmed", "license_key", "old_app"],
+      "devices": [{"device": "dev_…", "name": "…", "platform": "macos", "app_version": "0.88.0", "last_seen_at": "…"}]
+    }
+  ]
+}
+```
+
+- `unsealed` counts live unsealed items.
+- `blockers` must be fixed: the caller's account does not hold the current TK, a rotation is due, or a device reports a stopped key.
+- `people` lists members with a seat who would lose the library, and `reasons` why: no `key.member`, no wrap of the current TK, only license key sign-ins, or a device on an old app. `devices` lists the old-app devices.
+- A device counts as `old_app` when it is a `tablepro` device on `macos` or `windows`, not revoked, seen in the last 30 days, and its last call carried no header. iOS and Linux have no Team Library to lose and do not count.
+- The app adds what only it knows, and will not start with them: unsent edits, open conflicts, and items too large to seal.
+
+**`POST /v2/sync/scopes/{team}/library/seal`**, owner only, with a DPoP proof and a fresh step-up:
+
+```json
+{"marker": {"suite": "tp1", "kv": 3, "nonce": "…", "ct": "…"}, "acknowledged": ["acct_…"]}
+```
+
+- The server works the readiness out again. A blocker, or a person with a reason who is not in `acknowledged`, is 409 `library_not_ready`. The app sends `acknowledged` for Turn On Anyway. A hard stop would let one forgotten laptop block the team.
+- In one transaction it writes the marker, over a stored one when a restore left it, and sets `sealing`. The answer is 200 `{"state": …}`.
+- It takes no `Idempotency-Key`. On a team already `sealing` or `sealed` it writes nothing and answers the state.
+- The server mails the people it listed, where mail is set up. Their old apps cannot say why the team vanished.
+- Both paths answer 404 `not_found` to anyone but the owner, and while turning on is closed.
+
+**Conversion.**
+
+- **Reading.** A pinned device holds unsealed items, so the job reads them itself: a snapshot pull of its own, with no cursor, that changes neither the store nor the scope's cursor. What it reads is only sealed or shown.
+- **Without asking,** it converts a row only when this device took it by an ordinary pull before its pin, and both its tag and its fields, compared as JSON values, equal the base the device keeps for it (`BaseRow`). Those are the items the owner saw in the library. The tag alone proves nothing: the server makes it, and could serve other SQL under the same one. A base with no fields does not count. The job records the ids, tags and fields it starts with.
+- **Every other unsealed row** is listed for the owner with its name, kind and host or SQL: Keep converts it, Remove writes a sealed deletion over it. That covers content that differs from what this device took, an edit that landed just before the start, a second device with no copy of its own, and items a server added so that the owner's app would seal them for everyone. The conversion waits for the answer.
+- **A row the device holds a floor for** goes up as the device's sealed copy, a deletion included, at the next revision and without `convert`, whether or not the device vouches for it, since the owner asked.
+- **A floor with no fields,** left when the team left this device or at Sign Out (On the device), has no copy to send unless it is a deletion. Its row is listed for Keep or Remove.
+- A converted row goes up as a sealed write with `"convert": true` on the change, on its tag. Its revision follows Writing: 1 with no floor, and the floor's next with one, or devices that hold the item would refuse it as `keys.stale`. At most 100 records or 3 MiB a push.
+- It seals the fields as the server served them, not its store's copy. The store holds a value that waits for approval at its old value.
+- It seals items of kinds it does not know, and both of a pair whose ids differ only in case, the same way.
+- `convert` is taken only from an approved device of the owner, while `sealing`, over a stored unsealed live row. The row keeps `updated_by`, `updated_device` and `updated_at`, and gets a new version, revision and tag. Only the owner may send it because it hides who wrote the ciphertext.
+- A teammate's edit in between is a `conflict`: read the row again, and convert only if it is still unsealed.
+
+**Completion.** In the transaction of the start call or push that leaves no live unsealed item, the server:
+
+1. clears `fields` on the team's unsealed tombstones, with no new revision;
+2. removes `name` and `folder_name` from `metadata` of the team's `library.changed` audit events, and of no other action;
+3. sets `sealed`.
+
+The app role may only select and insert audit events, so step 2 needs a function that runs as the table's owner, as `forget_audit_account` does.
+
+**Resuming.** The rows are the progress. After a quit, a crash or Pause, any approved device of the owner converts what is still unsealed, by the same rules. Teammates on new apps keep working meanwhile.
+
+**States.** `off` to `sealing` to `sealed`, or created `sealed`. There is no way back and no call for one: a server that could ask for plaintext again is the attack.
+
+### Apps that cannot read sealed items
+
+In a `sealing` or `sealed` team:
+
+| Caller | Answer | What it shows |
+|---|---|---|
+| `/v2/sync` with no header | The team is not in the scopes body, and its paths answer 404 `not_found`, key objects included | 0.89 removes the team once nothing is unsent, and gets it back after an update |
+| Facade pull | 410 `library_sealed` | 0.88 keeps its last copy, since only 403 and 404 drop it |
+| Facade push | 503 `library_sealed` | 0.88 keeps its unsent edits. On a 410 it would delete them |
+| `/v1` | 403 `library_sealed`, "Update TablePro to open this team's library." | The message |
+| Portal item list and item delete | 409 `library_sealed` | Not called: the page shows counts, last change and state |
+
+This replaces the single 410 in 0051, The facade, Retirement, for pushes too: a retired facade answers pushes 503.
+
+The body of an old app's write still reaches the server before it is refused.
+
+**Key rotations from an old app.** A device removal, a recovery or a replace rotates the account's keys, and then owes each team a rotation without the members the person marked ([0100](0100-an-account-rotation-owes-its-teams-until-each-is-rotated-without-the-members-it-marked.md)). An old app cannot see a sealed team: its step reads `not_found` as "left the team" and drops the marks, while the server has set `rotation_due`, which holds every item write. So:
+
+- **The server refuses that rotation.** A change set with a `key.account` of kind 1, or a next version of kind 0, from a caller with no `TablePro-Sealed-Library` header is 403 `library_sealed` for the whole push, while the account holds the current key of a team that is `sealing` or `sealed`. A reset's activation, `key.account` of kind 2 or 3, is refused the same way: it marks the same teams `rotation_due`, and an old app cannot send them its new `key.member`. A genesis, a reset's proposal, a cancel and an approval are not refused.
+- **It must refuse the whole request.** Released builds read a refused change as final and throw the rotation away. A whole-request error keeps the flow, its marks included, and sends it again on each pass. After the update the same flow applies and rotates the teams. An activation stays built the same way, and has 7 days after `held_until` to apply (0056, Reset).
+- **The stolen computer is cut off anyway.** Removing its device row is a call of its own that comes first (0056, Removing a device, step 1). It is never refused for this, and from then on the honest server answers that computer `device_removed`. Until the rotation applies, a dishonest server could still give it what is written meanwhile, as before the recovery key is typed.
+- **Telling the person.** An old app shows only that the server refused and that it will try again. So the server mails them "Update TablePro to finish changing your keys", once per change set, and the portal's device page says the same.
+- This holds on every platform. A build from before this ADR is an old app here, on an iPhone too, although it has no Team Library to lose.
+
+### New teams
+
+- **Later, by a server setting,** a new team is created `sealed`. Its first publish takes two pushes, since a key change set refuses other records:
+  1. the owner's app runs Create Team Keys inline: `key.member`, TK version 1 and its wrap;
+  2. the marker, then the items. If the app stops between the two, the next device that writes sends the marker.
+- **Only the owner can create the keys.** The server takes version 1 from no one else. Until then an admin's or editor's publish waits as `sync.team_library.no_team_key`: "Ask the owner of this team to create its keys."
+- **Until then, or where an install turned "Encrypt new teams" off,** a new team starts `off`. Old apps can use it unencrypted.
+- **A current app never starts a plaintext library.** When the scopes body gives a team state `off` and the device's caught-up pull holds no live item, it does not publish: `sync.team_library.encryption_off`. It asks the owner to turn encryption on, which completes at once with nothing to convert.
+- **Once an old app has put items in,** it is an ordinary unencrypted team. Current apps show "Not encrypted" there, and the owner can turn it on.
+
+### Servers without it, and restores
+
+- With a server that lists no `sealed_library`, or a team with no `library` member, an unpinned device syncs plaintext as today and shows "Not encrypted".
+- **A pinned device never does.** With no capability it reports `sync.server_too_old` for the team. With no `library` member or with `off`, it sends the team no item and reports `sync.team_library.sealing_undone`. It keeps its copies.
+- **A restore from before sealing** gives exactly that state. The owner's app offers to turn it on again: the start call carries the marker at the floor's next revision, so pinned devices take it. Items the device holds a floor with a copy for, or a deletion, go up as its sealed copies, which replaces plaintext that old apps wrote to them meanwhile. Every other unsealed row waits for Keep or Remove, since no device can tell an old app's new item from one the server made up. The sheet says that this happens after a restore, and to ask the server's admin if there was none.
+- **A restore from during sealing** resumes. One from after sealing is 0114's: floors decide.
+- **Items nobody sends back.** A device sends back on its own only a copy it vouches for. After a restore that follows a rotation, a copy written by someone who has left has no such device. The app lists, to an owner or admin, the items its store holds that the server lacks or serves older and that it does not vouch for, with **Send Again**. That sends them as the person's own edit, at the next revision.
+
+### Company servers
+
+Under **Server > Sync**, owners and admins of the install get:
+
+- **Encrypt new teams,** on by default. Off while computers are still being updated.
+- **Require encryption,** with a date. Owners of unencrypted teams are asked to turn it on. After the date, unsealed item writes to an `off` team are refused, deletes not included: `sealed_required` on `/v2/sync`, 503 on the facade, 403 on `/v1`, both `library_sealed`. Pulls go on.
+
+Neither setting changes a team that is `sealing` or `sealed`, and an app never lowers protection because of one. Each change is audited. There is no "forbid": it would be a downgrade switch, and an admin who must read queries already controls the endpoints.
+
+Admins lose reading items in the database and portal, deleting one item in the portal, deleted items' names in the audit log, and any recovery of a library whose key nobody holds. They keep members, roles, team deletion, counts, who changed which kind and when, backups, and the **Saved passwords** switch.
+
+### What stays readable
+
+- Kind, record id, `kv`, padded size, author, device, times and version of every item, and the team's state.
+- Which connections have a password, an SSH password or a TOTP secret: an envelope's id names its connection.
+- Whose connection it was. A publish keeps the saved connection's id, and that person's own envelopes carry the same UUID.
+- A count per kind. It includes sealed deletions, which the server cannot tell from live items, so the portal and admin show an upper bound. A 128-byte padded body hints at a deletion.
+- Share links, a separate feature.
+
+**Where old plaintext remains** after completion:
+
+- point-in-time backups, about 5 weeks; nightly dumps, 31 days; monthly dumps, 366 days. We hold their keys;
+- `manual/` dumps and the old site's archive, until they are deleted (Context, decision 3);
+- members' computers, and copies old apps keep.
+
+### What we may say
+
+> Team Library is end-to-end encrypted. Connection names, servers and queries are locked on your computer, and only teammates you confirm can open them. We can't.
+
+- Next to it: "We still see how many items there are, their size, when they change and who changed them. Teams from before [version] turn it on themselves."
+- Only once new teams are created `sealed`, so that it is true for what people buy.
+- Never: zero knowledge, audited, "we see nothing", that a removed teammate loses what they saw, or that share links are covered.
+
+The threats are in the [sync threat model](../security/sync-threat-model.md).
+
+### Errors
+
+| Code | Side | When |
+|---|---|---|
+| `keys.open`, `keys.encoding`, `keys.mismatch`, `keys.stale` | client | As in 0114, plus: an unsealed item after the marker, a secret-named key, a bad marker (`keys.encoding`) |
+| `sync.server_too_old` | client | A pinned team on a server that lists no `sealed_library` |
+| `sync.team_library.sealing_undone` | client | A pinned team the server says is `off`, or gives no state for |
+| `sync.team_library.encryption_off` | client | A first publish to an empty `off` team |
+| `sync.team_library.no_team_key` | client | An item write by anyone but the owner in a `sealed` team with no TK version 1 |
+| `sync.team_library.not_confirmed` | client | An item write from a device that does not hold TK |
+| `sealed_required` | server, per change | An item delete or a body that is not sealed in a `sealing` or `sealed` team, or after `required_after` |
+| `library_not_sealed` | server, per change | A sealed body, marker or `convert` in an `off` team |
+| `library_not_ready` | server, 409 | The start call with a blocker or a person not acknowledged |
+| `library_sealed` | server, 403, 409, 410 or 503 | The old paths, the portal's item calls, and an account rotation or a reset's activation from an app with no header |
+
+## Tests that pin it
+
+- **`tablepro-keys`,** `core/crates/keys/vectors/team_records.json`: known answers for a live team record and a deletion; a wrong team, kind, id, id case or `kv` is `keys.open`; a plaintext `id` that differs is `keys.mismatch`; `records.json` does not change.
+- **`tablepro-sync`:**
+  - a replayed, swapped, moved or rewritten item is held and the store keeps its value;
+  - a pinned device sends no plaintext when the server says `off`, lists no capability, or drops the team and lists it again;
+  - a team left out of one scopes body and listed again with older, or deleted, items: the older copies are refused, on a device that signed out and in too;
+  - a new device served the marker and unsealed items holds the items, in a snapshot and after the marker in a delta;
+  - an edit made before a rotation lands after it in a delta; one slipped in after is refused; a snapshot takes older versions but nothing below a floor;
+  - no item is resealed after a rotation;
+  - two editors on different fields both land, on one field a conflict opens; an edit against a sealed deletion is a conflict;
+  - unknown members survive an edit; a lost answer is settled; an offline edit goes up under the newest key;
+  - a server tombstone deletes only an item with no floor;
+  - conversion seals the served fields when an approval waits, asks about a row the device did not take before its pin, one served with other fields under the same tag and one whose floor has no fields, seals the last above its floor, removes one the owner declines, resumes after a kill at each batch and on a second device, and meets a teammate's edit;
+  - turning on again after a restore: pinned devices take the marker, floors go up, other rows wait for the owner;
+  - Send Again after a restore that follows a rotation;
+  - a plaintext edit that races the start call comes back `sealed_required` and goes up sealed;
+  - a restart with and without a local copy, and during a conversion;
+  - format 5 is refused by a format 4 build with `sync.state.newer_format`.
+- **Server,** in tablepro-cloud:
+  - every row of the check table, and that no old key survives a sealed write;
+  - each readiness reason, with iOS and Linux devices not counted; only the owner starts and converts; a conversion keeps author and time;
+  - completion clears tombstone fields and audit names, and leaves another action's `name`;
+  - an account rotation, and a reset's activation, with no header is refused whole while the account holds a sealed team's key, and applies when sent again with it; the device row removal before it applies;
+  - `required_after` refuses plaintext writes and takes deletes;
+  - the recorded 0.88 and `/v1` answers; `off` teams unchanged; a setting never changes a sealed team.
+
+## What changes elsewhere
+
+| Where | Now |
+|---|---|
+| 0044, Consequences and Conflict rules | The operator cannot read a sealed team's items. The field merge is unchanged |
+| 0051, What the server reads | Of an item in a `sealing` or `sealed` team, `kv` only |
+| 0051, Keys on the wire, "Team scopes" | Item writes in a sealed team need DPoP, an approved device and an interactive sign-in |
+| 0051, The facade, Retirement | Pulls 410, pushes 503 |
+| 0052, Team scope | The kind `library_state` with the one id `state` |
+| 0054, the state file | Team rows in `sealed_floors`, format 5, oldest reader 5 |
+| 0056, Teams | `rotation_due` holds items too; a member not confirmed reads none |
+| 0064, A restart is held | "Plaintext team records still sync" is for `off` teams only |
+| 0079 | In a sealed team nothing is published without TK, where a publish left only the secrets out |
+| 0100, A team step is done | `not_found` no longer hides a sealed team: the server refuses the rotation that would owe it |
+| 0112 | A license key sign-in gets no items of a sealed team |
+| 0114, Which records; The floor and the mark | Team scopes are sealed by this ADR, and write floors |
+
+Their Status lines say so.
+
+## Consequences
+
+- Everyone in a team needs a recovery key and a confirmation before they see anything.
+- The portal can no longer show, search or delete items.
+- A key nobody holds means a lost library, apart from the owner's local copy.
+- A removed member with the server's help can plant an item in a forced snapshot, under any version they held. It can replace an item that was not edited since the rotation, also on a device that holds it, since nothing is resealed. A changed destination waits for approval; changed SQL does not.
+- "Last changed by" is the server's word.
+- Someone on an old app who removes a computer has to update before the keys change. The computer loses access at once.
+- An old app can still owe a team a rotation from before the team was sealed, when someone else rotated it since. It drops those marks.
+- A device that comes back to a team misses an item the server serves older, until a teammate's device writes it back.
+- Turning "Encrypt new teams" off helps teams on old apps only, since a current app starts no plaintext library.
+
+## Alternatives considered
+
+- **A second key for items.** It would need a second confirmation per person, for the same readers.
+- **Reseal after a rotation.** It hides nothing already read, and every rotation would rewrite the library.
+- **Keyed record ids, as 0114's.** Team ids name nothing, and envelopes and stored libraries point at them.
+- **Decrypt in the portal.** The server would send the code that handles the keys.
+- **Turn it on for every team at once.** Members with no confirmed key would lose the library with no warning.
+- **A way to turn it off.** It is the downgrade the marker exists to stop.
+- **Keep old apps on a frozen copy.** An old host is worse than a missing one, where we can choose.
+- **Writer signatures now.** They would close the forging gap. A signature can come later as a kind of its own (0114, Signed team changes).

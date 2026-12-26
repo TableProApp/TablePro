@@ -65,8 +65,7 @@ The core's `ConnectionStore` holds it, read once into memory and written whole o
 | Generate Rows settings; sidebar filters; recent tables; history drawer; dashboard tiles; routine debugger options; toolbar arrangement | UserDefaults, local | `RowGenerationSettingsStore`, `DatabaseTreeFilterStorage`, `RecentTablesStore`, `HistoryPanelPreferencesStorage`, `ServerDashboardTileStorage`, `RoutineDebugOptionStore`, `MainWindowToolbar` |
 | Table Health history, per connection | JSON under `TableHealth/`, local | `TableHealthHistoryStorage` |
 | Module on or off | UserDefaults, local | `AppModuleSettings` |
-| A module's default on this Mac, for one that was core before: on when an earlier build ran here, restored by Reset All Settings | UserDefaults `com.TablePro.modules.<id>.default`, local | `AppModule.recordDefaults`, called first in `applicationWillFinishLaunching` |
-| Whether the setup guide ended here. The older `com.TablePro.settings.hasCompletedOnboarding` is read only by `hasLaunchedBefore()` | UserDefaults `com.TablePro.settings.setupGuideSeen`, local | `AppSettingsStorage`, written by `SetupGuidePresenter.guideDidClose()` |
+| Whether the setup guide ended here | UserDefaults `com.TablePro.settings.setupGuideSeen`, local | `AppSettingsStorage`, written by `SetupGuidePresenter.guideDidClose()` |
 | Reopen the last session once after Relaunch to Update, cleared by the next launch | UserDefaults, local | `AppRelauncher` |
 | The AI model catalog last accepted, used over the bundled copy when its `generated` is newer | `AIModels/models-v1.json`, `AIModels/URLCache`, local | `AIModelReference` |
 

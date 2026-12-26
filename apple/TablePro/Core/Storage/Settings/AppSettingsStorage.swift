@@ -25,8 +25,6 @@ final class AppSettingsStorage: Sendable {
         static let mcp = "com.TablePro.settings.mcp"
         static let notifications = "com.TablePro.settings.notifications"
         static let typography = "com.TablePro.settings.typography"
-        // Builds before the setup guide wrote it when their welcome sheet closed; read only as proof of an earlier launch.
-        static let hasSeenWelcomeSheet = "com.TablePro.settings.hasCompletedOnboarding"
         static let setupGuideSeen = "com.TablePro.settings.setupGuideSeen"
         static let startupReopenMigration = "com.TablePro.settings.didMigrateStartupToReopenLast"
         // One height per editor kind, before a height belonged to its column.
@@ -50,11 +48,6 @@ final class AppSettingsStorage: Sendable {
 
     func saveGeneral(_ settings: GeneralSettings) {
         save(settings, key: Keys.general)
-    }
-
-    // Every launch since 0.51.0 sets the startup migration flag, with no user action; read it before this launch does.
-    func hasLaunchedBefore() -> Bool {
-        defaults.object(forKey: Keys.startupReopenMigration) != nil || defaults.bool(forKey: Keys.hasSeenWelcomeSheet)
     }
 
     func migrateStartupBehaviorToReopenLastIfNeeded() {
